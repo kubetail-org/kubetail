@@ -35,6 +35,7 @@ type Config struct {
 	// Global settings
 	General struct {
 		KubeconfigPath string `mapstructure:"kubeconfig"`
+		UpdateCheck    bool   `mapstructure:"update-check"`
 	} `mapstructure:"general"`
 
 	// Settings specific to sub-commands
@@ -79,6 +80,7 @@ func DefaultCLIConfig() *Config {
 	cfg.Commands.Serve.SkipOpen = false
 
 	cfg.General.KubeconfigPath = ""
+	cfg.General.UpdateCheck = true
 
 	cfg.Dashboard.Columns = []string{"timestamp", "dot"}
 

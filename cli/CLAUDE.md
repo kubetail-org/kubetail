@@ -29,12 +29,14 @@ CI also runs `make staticcheck-cli`.
 - **A command's logic is a function tests can call**: `loadLogsCmdConfig(cmd)`, `selectBackend(flag, tryKubetail)`, `loadServerConfig(cmd)`. Tests never execute `rootCmd`; they build a bare `&cobra.Command{}`, add the flags with `addLogsCmdFlags(cmd)` or `addServerCmdFlags(cmd)`, set them and call the function.
 - **`headFlag` and `tailFlag` are package variables** shared by every command built with `addLogsCmdFlags`, so a value set in one subtest is still set in the next, and no test resets them. Don't add another flag that way.
 - **Flag names are kebab-case.** `applyFlagNormalization` accepts `_` for `-` in any flag and `--context` for `--kube-context`. `-h` is `--head`; `--help` has no shorthand.
+- **`Execute` starts the update check once cobra has resolved the command** (`cmd/update_check.go`). A subcommand's `PersistentPreRun` would replace the root's and skip it.
 - **A fatal error exits the process**: `cli.ExitOnError(err)` in `logs` and `cluster`, `zlog.Fatal()` in `serve` and `config init`. Neither returns, so code behind one cannot be tested: decide in a function that returns an error and exit in `Run`.
 
 ## Config
 
 - **Precedence is flag, then file, then `DefaultCLIConfig()`.** The file is `~/.kubetail/config.yaml` unless `--config` names another. No environment variable is read by name; the file's text goes through `os.ExpandEnv`, so a literal `$` in a value is consumed.
 - **`config/default/cli.{yaml,toml,json}` are the source and `assets/config.*` are copies**, which `config init` writes out. After editing one, run `go generate ./...` here and commit both. Nothing checks they match.
+- **`general.update-check: false` turns the update check off**; so does a config that does not load, or a stderr that is no terminal.
 - **`cluster` commands read `--kubeconfig` from the flag alone**, not the config file.
 
 ## logs
@@ -54,10 +56,11 @@ CI also runs `make staticcheck-cli`.
 - **`internal/updatecheck.InstallChannel` names the package manager that owns the install, or `direct`**: the id in the marker `<prefix>/lib/kubetail/install-channel` for `<prefix>/bin/kubetail` (empty: `unknown`), else a path rule in `install_channel_{unix,windows}.go`. A failed lookup or a bad marker is an error, never `direct`. A new channel installs the marker or adds a rule. `kubetail version` prints it; scripts parse `--version`: keep it. → [ADR](../docs/adr/2026-12-13-know-a-managed-install-by-a-marker-or-its-path.md)
 - **`internal/updatecheck.Verify` reads the DSSE envelope's payload only once both keys of one listed pair have signed it**: ML-DSA-87 and ECDSA P-384. It then requires the CLI's payload type, the `stable` channel and a final version. It reads an envelope as the desktop's `manifest::verify` does: change both together.
 - **The pairs are `pairs` in the embedded `internal/updatecheck/update-keys.json`**; [`update-keys.md`](../apps/desktop/docs/update-keys.md) says how to make and change them. A placeholder, an empty key, verifies nothing, and `release-cli.yml` refuses it (`scripts/check-update-keys.sh`). → [ADR](../docs/adr/2026-12-12-give-the-cli-update-key-pairs-of-its-own.md)
-- **`publish-cli-updates.yml` signs and uploads the envelope**, dispatched on `main` for each final; its `verify` job runs `cmd/verify-update-envelope`. `check-channels-cli.yml`'s `updates-envelope` checks the live one daily (`cmd/check-update-envelope`).
+- **`updatecheck.Check`'s cache holds the last verified envelope, its ETag and its times, never a decision**: binaries of other versions and keys share it, so each reader runs `Verify` with its own pairs. → [ADR](../docs/adr/2026-12-13-check-a-signed-manifest-in-the-background-and-only-notify.md)
+- **`publish-cli-updates.yml` signs and uploads the envelope**, dispatched on `main` for each final; its `verify` job runs `cmd/verify-update-envelope`. `check-channels-cli.yml`'s `updates-envelope` checks the live one daily (`cmd/check-update-envelope`) with `updatecheck.Fetch`, the fetch every install makes.
 - **`internal/updatecheck/testdata` is written by the desktop's `src/updater/testdata/make-fixtures.sh`**; rerun it, never edit one. The manifest's schema is the desktop's `schemas/cli-update.v1.schema.json`.
 
 ## Tests
 
-- **Seams are fields and interfaces.** `internal/clusterapi` has `newClientForTest` and `newStreamForTest`, and `Stream` talks to an unexported `clientIface` a test fakes.
+- **Seams are fields and interfaces.** `internal/clusterapi` has `newClientForTest` and `newStreamForTest`, and `Stream` talks to an unexported `clientIface` a test fakes. `updatecheck.Check`'s clock, endpoint, cache writer and waits are fields.
 - **A test that loads config sets `HOME` to a `t.TempDir()`** (`t.Setenv`), or it reads the developer's own `~/.kubetail/config.yaml`.

@@ -23,6 +23,17 @@ general:
   #
   kubeconfig: ""
 
+  ## update-check ##
+  #
+  # If true, a direct install checks updates.kubetail.com about twice a day
+  # and prints a line on stderr when a newer release is out. An install that
+  # a package manager owns never checks, and nothing checks when stderr is
+  # not a terminal.
+  #
+  # Default value: true
+  #
+  update-check: true
+
 ## commands ##
 #
 commands:

@@ -34,8 +34,8 @@ both keys of a pair in its list have signed it.
 ## The CLI's keys
 
 The `kubetail` CLI trusts a list of pairs of its own, handled as the app's are under other names.
-It installs nothing: its manifest names only a version, for a notice. No CLI reads the envelope
-yet, so its keys guard nothing until the CLI's check is built.
+It installs nothing: its manifest names only a version, for a notice. A CLI that no package
+manager owns reads the envelope about twice a day and prints that version on stderr.
 
 Publishing a CLI final dispatches `publish-cli-updates.yml` on `main`, which signs as the app's
 does. Its manifest names no release file, so `sign` checks only that the release key pair signed

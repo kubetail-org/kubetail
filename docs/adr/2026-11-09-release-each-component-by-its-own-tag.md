@@ -3,6 +3,7 @@ title: Release each component by its own tag
 date: 2026-11-09
 scope: repo
 status: Accepted
+amended_by: 2026-12-13-check-a-signed-manifest-in-the-background-and-only-notify.md
 ---
 
 # Release each component by its own tag

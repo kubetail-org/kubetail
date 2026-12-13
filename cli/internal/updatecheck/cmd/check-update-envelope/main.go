@@ -37,9 +37,6 @@ import (
 	"github.com/kubetail-org/kubetail/cli/internal/updatecheck"
 )
 
-// errAbsent is a 404 or a 403 for the envelope.
-var errAbsent = errors.New("no envelope")
-
 func main() { // coverage:ignore the process's entry point; run is tested
 	c := checker{
 		client:   newClient(),
@@ -49,15 +46,10 @@ func main() { // coverage:ignore the process's entry point; run is tested
 	os.Exit(c.run(context.Background(), os.Args[1:], os.Stdout, os.Stderr))
 }
 
-// newClient returns a client that follows no redirect, so the status checked
-// is the endpoint's own.
 func newClient() *http.Client {
-	return &http.Client{
-		Timeout: time.Minute,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
+	client := updatecheck.NewClient()
+	client.Timeout = time.Minute
+	return client
 }
 
 type checker struct {
@@ -85,7 +77,7 @@ func (c checker) run(ctx context.Context, args []string, stdout, stderr io.Write
 
 	manifest, err := c.check(ctx)
 	switch {
-	case errors.Is(err, errAbsent) && *allowAbsent:
+	case errors.Is(err, updatecheck.ErrAbsent) && *allowAbsent:
 		fmt.Fprintln(stdout, "is absent or unreadable: public reads are untested until the first publication")
 		return 0
 	case err != nil:
@@ -99,29 +91,8 @@ func (c checker) run(ctx context.Context, args []string, stdout, stderr io.Write
 	return 0
 }
 
-// check fetches the envelope and verifies it.
+// check fetches the envelope and verifies it, as an installed CLI does.
 func (c checker) check(ctx context.Context) (updatecheck.Manifest, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.endpoint, nil)
-	if err != nil {
-		return updatecheck.Manifest{}, err
-	}
-	req.Header.Set("User-Agent", "kubetail-channel-check")
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return updatecheck.Manifest{}, err
-	}
-	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-	case http.StatusNotFound, http.StatusForbidden:
-		return updatecheck.Manifest{}, fmt.Errorf("%w: %s", errAbsent, resp.Status)
-	default:
-		return updatecheck.Manifest{}, errors.New(resp.Status)
-	}
-	// One byte over the limit, so Verify refuses an envelope that is too large.
-	data, err := io.ReadAll(io.LimitReader(resp.Body, updatecheck.MaxEnvelope+1))
-	if err != nil {
-		return updatecheck.Manifest{}, err
-	}
-	return updatecheck.Verify(data, c.pairs)
+	fetched, err := updatecheck.Fetch(ctx, c.client, c.endpoint, "kubetail-channel-check", "", c.pairs)
+	return fetched.Manifest, err
 }

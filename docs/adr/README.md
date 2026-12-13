@@ -124,4 +124,5 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-12-12 | [Pass secrets to the called publish workflows](2026-12-12-pass-secrets-to-the-called-publish-workflows.md) | repo | Accepted |
 | 2026-12-12 | [Give the CLI update key pairs of its own](2026-12-12-give-the-cli-update-key-pairs-of-its-own.md) | cli | Accepted |
 | 2026-12-13 | [Know a managed install by a marker or its path](2026-12-13-know-a-managed-install-by-a-marker-or-its-path.md) | cli | Accepted |
+| 2026-12-13 | [Check a signed manifest in the background and only notify](2026-12-13-check-a-signed-manifest-in-the-background-and-only-notify.md) | cli | Accepted |
 | 2026-11-09 | [Share informers and gate each caller with an access review](2026-11-09-share-informers-and-gate-each-caller-with-an-access-review.md) | shared | Accepted |
