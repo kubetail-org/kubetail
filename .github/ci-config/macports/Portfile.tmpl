@@ -38,6 +38,13 @@ build.args-append \
 destroot {
     xinstall -m 0755 ${worksrcpath}/bin/kubetail ${destroot}${prefix}/bin/kubetail
 
+    # Tells the CLI a package manager owns this install, so it makes no update check.
+    xinstall -d ${destroot}${prefix}/lib/kubetail
+    set marker [open ${destroot}${prefix}/lib/kubetail/install-channel w]
+    puts $marker "macports:kubetail"
+    close $marker
+    file attributes ${destroot}${prefix}/lib/kubetail/install-channel -permissions 0644
+
     xinstall -d ${destroot}${prefix}/share/doc/${name}
     if {[file exists ${worksrcpath}/LICENSE]} {
         xinstall -m 0644 ${worksrcpath}/LICENSE ${destroot}${prefix}/share/doc/${name}/

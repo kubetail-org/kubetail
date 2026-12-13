@@ -42,4 +42,8 @@ src_install() {
 	newbashcomp "${PN}.bash" "${PN}"
 	newzshcomp "${PN}.zsh" "_${PN}"
 	dofishcomp "${PN}.fish"
+
+	# Tells the CLI a package manager owns this install, so it makes no update check.
+	insinto /usr/lib/kubetail
+	newins - install-channel <<<"guru:${CATEGORY}/${PN}"
 }
