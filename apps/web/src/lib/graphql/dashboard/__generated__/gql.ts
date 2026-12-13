@@ -83,8 +83,6 @@ type Documents = {
     "\n  subscription HomeStatefulSetsListWatch($kubeContext: String, $namespace: String = \"\", $resourceVersion: String = \"\") {\n    appsV1StatefulSetsWatch(kubeContext: $kubeContext, namespace: $namespace, options: { resourceVersion: $resourceVersion }) {\n      type\n      object {\n        ...HomeStatefulSetsListItemFragment\n      }\n    }\n  }\n": typeof types.HomeStatefulSetsListWatchDocument,
     "\n  subscription ClusterAPIReadyWait($kubeContext: String!) {\n    clusterAPIReadyWait(kubeContext: $kubeContext)\n  }\n": typeof types.ClusterApiReadyWaitDocument,
     "\n  query HelmListReleases($kubeContext: String) {\n    helmListReleases(kubeContext: $kubeContext) {\n      ...HelmReleaseFragment\n    }\n  }\n": typeof types.HelmListReleasesDocument,
-    "\n  query CliLatestVersion {\n    cliLatestVersion\n  }\n": typeof types.CliLatestVersionDocument,
-    "\n  query ClusterVersionStatus($kubeContext: String) {\n    clusterVersionStatus(kubeContext: $kubeContext) {\n      currentVersion\n      latestVersion\n      updateAvailable\n    }\n  }\n": typeof types.ClusterVersionStatusDocument,
     "\n  query KubeConfigGet {\n    kubeConfigGet {\n      ...KubeConfigFragment\n    }\n  }\n": typeof types.KubeConfigGetDocument,
     "\n  subscription KubeConfigWatch {\n    kubeConfigWatch {\n      type\n      object {\n        ...KubeConfigFragment\n      }\n    }\n  }\n": typeof types.KubeConfigWatchDocument,
     "\n  subscription KubernetesAPIReadyWait($kubeContext: String) {\n    kubernetesAPIReadyWait(kubeContext: $kubeContext)\n  }\n": typeof types.KubernetesApiReadyWaitDocument,
@@ -198,8 +196,6 @@ const documents: Documents = {
     "\n  subscription HomeStatefulSetsListWatch($kubeContext: String, $namespace: String = \"\", $resourceVersion: String = \"\") {\n    appsV1StatefulSetsWatch(kubeContext: $kubeContext, namespace: $namespace, options: { resourceVersion: $resourceVersion }) {\n      type\n      object {\n        ...HomeStatefulSetsListItemFragment\n      }\n    }\n  }\n": types.HomeStatefulSetsListWatchDocument,
     "\n  subscription ClusterAPIReadyWait($kubeContext: String!) {\n    clusterAPIReadyWait(kubeContext: $kubeContext)\n  }\n": types.ClusterApiReadyWaitDocument,
     "\n  query HelmListReleases($kubeContext: String) {\n    helmListReleases(kubeContext: $kubeContext) {\n      ...HelmReleaseFragment\n    }\n  }\n": types.HelmListReleasesDocument,
-    "\n  query CliLatestVersion {\n    cliLatestVersion\n  }\n": types.CliLatestVersionDocument,
-    "\n  query ClusterVersionStatus($kubeContext: String) {\n    clusterVersionStatus(kubeContext: $kubeContext) {\n      currentVersion\n      latestVersion\n      updateAvailable\n    }\n  }\n": types.ClusterVersionStatusDocument,
     "\n  query KubeConfigGet {\n    kubeConfigGet {\n      ...KubeConfigFragment\n    }\n  }\n": types.KubeConfigGetDocument,
     "\n  subscription KubeConfigWatch {\n    kubeConfigWatch {\n      type\n      object {\n        ...KubeConfigFragment\n      }\n    }\n  }\n": types.KubeConfigWatchDocument,
     "\n  subscription KubernetesAPIReadyWait($kubeContext: String) {\n    kubernetesAPIReadyWait(kubeContext: $kubeContext)\n  }\n": types.KubernetesApiReadyWaitDocument,
@@ -534,14 +530,6 @@ export function gql(source: "\n  subscription ClusterAPIReadyWait($kubeContext: 
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function gql(source: "\n  query HelmListReleases($kubeContext: String) {\n    helmListReleases(kubeContext: $kubeContext) {\n      ...HelmReleaseFragment\n    }\n  }\n"): (typeof documents)["\n  query HelmListReleases($kubeContext: String) {\n    helmListReleases(kubeContext: $kubeContext) {\n      ...HelmReleaseFragment\n    }\n  }\n"];
-/**
- * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function gql(source: "\n  query CliLatestVersion {\n    cliLatestVersion\n  }\n"): (typeof documents)["\n  query CliLatestVersion {\n    cliLatestVersion\n  }\n"];
-/**
- * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
- */
-export function gql(source: "\n  query ClusterVersionStatus($kubeContext: String) {\n    clusterVersionStatus(kubeContext: $kubeContext) {\n      currentVersion\n      latestVersion\n      updateAvailable\n    }\n  }\n"): (typeof documents)["\n  query ClusterVersionStatus($kubeContext: String) {\n    clusterVersionStatus(kubeContext: $kubeContext) {\n      currentVersion\n      latestVersion\n      updateAvailable\n    }\n  }\n"];
 /**
  * The gql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
