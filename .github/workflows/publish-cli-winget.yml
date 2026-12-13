@@ -64,10 +64,26 @@ jobs:
             echo "dry_run=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Checkout winget-pkgs upstream repo
+      # The checkout is one commit deep, so the push's base must be a commit
+      # the fork already has: from upstream's master, git would send the
+      # whole tree instead of the manifests.
+      - name: Sync fork with upstream
+        if: steps.config.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.AMOREY_PAT }}
+        run: |
+          for attempt in 1 2 3; do
+            gh repo sync "$FORK_REPO" --source "$UPSTREAM_REPO" --branch master && exit 0
+            echo "attempt $attempt failed" >&2
+            sleep $((attempt * 15))
+          done
+          gh repo sync "$FORK_REPO" --source "$UPSTREAM_REPO" --branch master
+
+      - name: Checkout winget-pkgs fork
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: "${{ env.UPSTREAM_REPO }}"
+          repository: "${{ env.FORK_REPO }}"
+          ref: master
           sparse-checkout: manifests/k/Kubetail/Kubetail
           sparse-checkout-cone-mode: false
           path: winget-pkgs
