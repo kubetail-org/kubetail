@@ -100,7 +100,7 @@ func init() {
 func addConfigInitCmdFlags(cmd *cobra.Command) {
 	flagset := cmd.Flags()
 	flagset.SortFlags = false
-	flagset.String("path", "", "Target path for configuration file (default is $HOME/.kubetail/config.yaml)")
+	flagset.String("path", "", "Target path for configuration file (default is kubetail-cli/config.yaml in the user config directory)")
 	flagset.String("format", "yaml", "Configuration file format (yaml|json|toml)")
 	flagset.Bool("force", false, "Overwrite existing configuration file")
 }

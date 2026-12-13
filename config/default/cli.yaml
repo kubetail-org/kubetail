@@ -3,6 +3,9 @@
 # This file defines the behavior for the kubetail CLI tool,
 # including logs command defaults and dashboard server settings.
 #
+# The CLI reads it from kubetail-cli/config.yaml in the user config
+# directory: $XDG_CONFIG_HOME (~/.config) on Linux, ~/Library/Application
+# Support on macOS, %AppData% on Windows. --config names another file.
 
 ## version ##
 #

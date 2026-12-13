@@ -26,10 +26,21 @@ import (
 	"github.com/kubetail-org/kubetail/cli/assets"
 )
 
-// setHome points the user's home directory at dir on every OS.
+// setHome points the home directory and every platform directory derived
+// from it at dir, on every OS. An empty dir leaves the process without any.
 func setHome(t *testing.T, dir string) {
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_STATE_HOME", "")
+	var appData, localAppData string
+	if dir != "" {
+		appData = filepath.Join(dir, "AppData", "Roaming")
+		localAppData = filepath.Join(dir, "AppData", "Local")
+	}
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localAppData)
 }
 
 func TestRunConfigInit_Formats(t *testing.T) {
@@ -67,8 +78,11 @@ func TestRunConfigInit_DefaultPath(t *testing.T) {
 	path, err := runConfigInit("", "json", false)
 
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(home, ".kubetail", "config.json"), path)
+	userConfigDir, err := os.UserConfigDir()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(userConfigDir, "kubetail-cli", "config.json"), path)
 	assert.FileExists(t, path)
+	assert.NoDirExists(t, filepath.Join(home, ".kubetail"))
 }
 
 func TestRunConfigInit_NoHome(t *testing.T) {

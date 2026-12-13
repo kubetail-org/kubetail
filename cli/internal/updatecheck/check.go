@@ -23,7 +23,6 @@ import (
 	"maps"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -45,14 +44,14 @@ const (
 	// announceInterval is how long a version stays quiet once announced.
 	announceInterval = 24 * time.Hour
 
-	cacheFileName = "update-check.json"
+	// cacheFileName is the cache file's name in the cache directory, and
+	// stateFileName the state file's in the state directory. The two
+	// directories are one on Windows.
+	cacheFileName = "update-envelope.json"
+	stateFileName = "update-check.json"
 
 	releaseURLPrefix = "https://github.com/kubetail-org/kubetail/releases/tag/cli/v"
 )
-
-// oldCacheFiles are the files of an earlier update check, which Start
-// deletes.
-var oldCacheFiles = []string{"cli-update-check.json", "cluster-update-check.json"}
 
 // errStopped is a fetch's write refused once Finish has stopped the fetch.
 var errStopped = errors.New("the fetch was stopped")
@@ -65,6 +64,7 @@ type Check struct {
 	version     *semver.Version
 	versionText string
 	cachePath   string
+	statePath   string
 	stderr      io.Writer
 
 	pairs          []Pair
@@ -77,7 +77,7 @@ type Check struct {
 
 	cancel context.CancelFunc
 
-	// mu serializes the fetch's cache writes with stop, and stopped refuses
+	// mu serializes the fetch's writes with stop, and stopped refuses
 	// them once Finish has stopped the fetch, so a fetch that outlives the
 	// wait never writes over what announce writes.
 	mu      sync.Mutex
@@ -89,9 +89,9 @@ type Check struct {
 }
 
 // NewCheck returns the check of the binary of version, which keeps its cache
-// in cacheDir and prints its notice on stderr. It refuses a version that is
-// not semver, such as dev.
-func NewCheck(version, cacheDir string, stderr io.Writer) (*Check, error) {
+// file in cacheDir and its state file in stateDir, and prints its notice on
+// stderr. It refuses a version that is not semver, such as dev.
+func NewCheck(version, cacheDir, stateDir string, stderr io.Writer) (*Check, error) {
 	parsed, err := semver.StrictNewVersion(version)
 	if err != nil {
 		return nil, fmt.Errorf("version %q: %w", version, err)
@@ -100,6 +100,7 @@ func NewCheck(version, cacheDir string, stderr io.Writer) (*Check, error) {
 		version:        parsed,
 		versionText:    version,
 		cachePath:      filepath.Join(cacheDir, cacheFileName),
+		statePath:      filepath.Join(stateDir, stateFileName),
 		stderr:         stderr,
 		pairs:          TrustedKeys().Pairs,
 		endpoint:       Endpoint,
@@ -111,20 +112,14 @@ func NewCheck(version, cacheDir string, stderr io.Writer) (*Check, error) {
 	}, nil
 }
 
-// Start deletes the earlier check's cache files and, when a fetch is due,
-// starts one in the background.
+// Start starts a fetch in the background when one is due.
 func (c *Check) Start() {
-	dir := filepath.Dir(c.cachePath)
-	for _, name := range oldCacheFiles {
-		os.Remove(filepath.Join(dir, name))
-	}
-
 	ctx, cancel := context.WithCancel(context.Background())
 	c.cancel = cancel
 	c.fetched = make(chan error, 1)
-	record := readCache(c.cachePath)
+	record := readRecord[cacheRecord](c.cachePath)
 	trusted := c.trusts(record)
-	if !c.fetchDue(record, trusted) {
+	if !c.fetchDue(record, readRecord[stateRecord](c.statePath), trusted) {
 		c.fetched <- nil
 		return
 	}
@@ -182,9 +177,9 @@ func (c *Check) trusts(record cacheRecord) bool {
 // fetchDue reports whether a fetch is due: an hour after the last one tried,
 // and 12 hours after the last one completed, or at once when the cached
 // envelope is not trusted.
-func (c *Check) fetchDue(record cacheRecord, trusted bool) bool {
+func (c *Check) fetchDue(record cacheRecord, state stateRecord, trusted bool) bool {
 	now := c.now()
-	if age(now, record.Tried) < retryInterval {
+	if age(now, state.Tried) < retryInterval {
 		return false
 	}
 	if record.Envelope != nil && !trusted {
@@ -208,7 +203,9 @@ func age(now, t time.Time) time.Duration {
 // envelope that etag names, unchanged. It returns the result write's error
 // alone. When the try cannot be recorded it makes no request.
 func (c *Check) fetch(ctx context.Context, etag string) error {
-	if err := c.record(func(r *cacheRecord) { r.Tried = c.now() }); err != nil {
+	if err := c.fetchWrite(func() error {
+		return c.updateState(func(s *stateRecord) { s.Tried = c.now() })
+	}); err != nil {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, c.requestTimeout)
@@ -216,17 +213,21 @@ func (c *Check) fetch(ctx context.Context, etag string) error {
 	fetched, err := Fetch(ctx, c.client, c.endpoint, "kubetail-cli/"+c.versionText, etag, c.pairs)
 	switch {
 	case err == nil, errors.Is(err, ErrAbsent):
-		return c.record(func(r *cacheRecord) {
-			r.Envelope = jsontext.Value(fetched.Data)
-			r.ETag = fetched.ETag
-			r.Completed = c.now()
+		return c.fetchWrite(func() error {
+			return c.updateCache(func(r *cacheRecord) {
+				r.Envelope = jsontext.Value(fetched.Data)
+				r.ETag = fetched.ETag
+				r.Completed = c.now()
+			})
 		})
 	case errors.Is(err, ErrNotModified):
-		return c.record(func(r *cacheRecord) {
-			// Another invocation may have replaced the envelope since.
-			if r.ETag == etag {
-				r.Completed = c.now()
-			}
+		return c.fetchWrite(func() error {
+			return c.updateCache(func(r *cacheRecord) {
+				// Another invocation may have replaced the envelope since.
+				if r.ETag == etag {
+					r.Completed = c.now()
+				}
+			})
 		})
 	}
 	return nil
@@ -249,16 +250,15 @@ func (c *Check) offer(record cacheRecord) *semver.Version {
 // announce prints the offer on stderr when the version was not announced in
 // the last 24 hours. It prints only once the announced time is written.
 func (c *Check) announce() {
-	record := readCache(c.cachePath)
-	offer := c.offer(record)
+	offer := c.offer(readRecord[cacheRecord](c.cachePath))
 	if offer == nil {
 		return
 	}
 	now := c.now()
-	if last, ok := record.Announced[offer.String()]; ok && age(now, last) < announceInterval {
+	if last, ok := readRecord[stateRecord](c.statePath).Announced[offer.String()]; ok && age(now, last) < announceInterval {
 		return
 	}
-	err := c.update(func(r *cacheRecord) {
+	err := c.updateState(func(r *stateRecord) {
 		maps.DeleteFunc(r.Announced, func(_ string, t time.Time) bool { return age(now, t) >= announceInterval })
 		if r.Announced == nil {
 			r.Announced = map[string]time.Time{}
@@ -271,26 +271,39 @@ func (c *Check) announce() {
 	fmt.Fprintf(c.stderr, "kubetail %s is available (this is %s): %s%s\n", offer, c.versionText, releaseURLPrefix, offer)
 }
 
-// record is update for the fetch: it refuses the write once Finish has
+// fetchWrite makes write, one of the fetch's writes, unless Finish has
 // stopped the fetch.
-func (c *Check) record(change func(*cacheRecord)) error {
+func (c *Check) fetchWrite(write func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.stopped {
 		return errStopped
 	}
-	return c.update(change)
+	return write()
 }
 
-// update applies change to the cache as it stands and writes it back. The
-// last writer's copy stands.
-func (c *Check) update(change func(*cacheRecord)) error {
-	record := readCache(c.cachePath)
+// updateCache applies change to the cache file as it stands and writes it
+// back. The last writer's copy stands.
+func (c *Check) updateCache(change func(*cacheRecord)) error {
+	record := readRecord[cacheRecord](c.cachePath)
 	record.SchemaVersion = cacheSchemaVersion
 	change(&record)
-	data, err := marshalCache(record)
-	if err != nil { // coverage:ignore a cacheRecord marshals once Verify has accepted its envelope
+	return c.writeRecord(c.cachePath, record)
+}
+
+// updateState applies change to the state file as it stands and writes it
+// back. The last writer's copy stands.
+func (c *Check) updateState(change func(*stateRecord)) error {
+	state := readRecord[stateRecord](c.statePath)
+	state.SchemaVersion = cacheSchemaVersion
+	change(&state)
+	return c.writeRecord(c.statePath, state)
+}
+
+func (c *Check) writeRecord(path string, record any) error {
+	data, err := marshalRecord(record)
+	if err != nil { // coverage:ignore a record marshals once Verify has accepted its envelope
 		return err
 	}
-	return c.write(c.cachePath, data)
+	return c.write(path, data)
 }

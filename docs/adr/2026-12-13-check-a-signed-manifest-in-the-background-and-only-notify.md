@@ -3,6 +3,7 @@ title: Check a signed manifest in the background and only notify
 date: 2026-12-13
 scope: cli
 status: Accepted
+amended_by: 2026-12-13-keep-the-clis-files-in-the-platforms-directories.md
 ---
 
 # Check a signed manifest in the background and only notify

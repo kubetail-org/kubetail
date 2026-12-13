@@ -25,10 +25,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	sharedcfg "github.com/kubetail-org/kubetail/libs/go-common/config"
+
+	"github.com/kubetail-org/kubetail/cli/pkg/config"
 )
 
 func TestLoadServerConfig_Defaults(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	setHome(t, t.TempDir())
 
 	cmd := &cobra.Command{}
 	addServerCmdFlags(cmd)
@@ -43,6 +45,9 @@ func TestLoadServerConfig_Defaults(t *testing.T) {
 	assert.Equal(t, "", cfg.KubeconfigPath)
 	assert.Equal(t, false, cfg.Logging.AccessLog.Enabled)
 	assert.Equal(t, []string{"timestamp", "dot"}, cfg.UI.Columns)
+	stateDir, err := config.DefaultStateDir()
+	require.NoError(t, err)
+	assert.Equal(t, stateDir, cfg.LocalStorageDir)
 
 	// validate serveOptions
 	assert.Equal(t, 7500, opts.port)
@@ -102,8 +107,39 @@ func TestLoadServerConfig(t *testing.T) {
 	}
 }
 
+func TestServeStorageDir_KeepsTheLegacyFilesWhereTheyAre(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	stateDir, err := config.DefaultStateDir()
+	require.NoError(t, err)
+
+	dir, err := serveStorageDir()
+	require.NoError(t, err)
+	assert.Equal(t, stateDir, dir)
+
+	legacyDir := filepath.Join(home, ".kubetail")
+	require.NoError(t, os.Mkdir(legacyDir, 0o700))
+	for _, name := range []string{"preferences.json", "session-keys.json"} {
+		path := filepath.Join(legacyDir, name)
+		require.NoError(t, os.WriteFile(path, nil, 0o600))
+		dir, err = serveStorageDir()
+		require.NoError(t, err)
+		assert.Equal(t, legacyDir, dir, name)
+		require.NoError(t, os.Remove(path))
+	}
+}
+
+func TestLoadServerConfig_FailsWithoutAHomeForItsStorage(t *testing.T) {
+	setHome(t, "")
+	cmd := &cobra.Command{}
+	addServerCmdFlags(cmd)
+
+	_, _, err := loadServerConfig(cmd)
+	assert.Error(t, err)
+}
+
 func TestLoadServerConfig_DashboardColumns(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	setHome(t, t.TempDir())
 
 	configYAML := `
 dashboard:

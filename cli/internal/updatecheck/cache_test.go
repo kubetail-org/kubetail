@@ -24,27 +24,49 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestReadCache_ReadsAMissingCorruptOrOtherSchemaCacheAsNone(t *testing.T) {
+func TestReadRecord_ReadsAMissingCorruptOrOtherSchemaFileAsNone(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "update-check.json")
-	assert.Equal(t, cacheRecord{}, readCache(path))
+	assert.Equal(t, stateRecord{}, readRecord[stateRecord](path))
 
 	for _, data := range []string{
 		`not json`,
 		`{"schemaVersion": 2, "tried": "2026-12-13T00:00:00Z"}`,
 		`{"tried": "2026-12-13T00:00:00Z"}`,
-		`{"schemaVersion": 1, "envelope": }`,
+		`{"schemaVersion": 1, "tried": }`,
 	} {
 		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
-		assert.Equal(t, cacheRecord{}, readCache(path), data)
+		assert.Equal(t, stateRecord{}, readRecord[stateRecord](path), data)
 	}
 }
 
-func TestReadCache_ReadsWhatWasWritten(t *testing.T) {
+func TestReadRecord_ReadsWhatWasWritten(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "update-check.json")
 	tried := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
 	require.NoError(t, os.WriteFile(path, []byte(`{"schemaVersion": 1, "tried": "2026-12-13T00:00:00Z", "unknown": 1}`), 0o600))
-	assert.Equal(t, cacheRecord{SchemaVersion: 1, Tried: tried}, readCache(path))
+	assert.Equal(t, stateRecord{SchemaVersion: 1, Tried: tried}, readRecord[stateRecord](path))
+}
+
+func TestRemoveLegacyCache_DeletesItsFilesAndTheEmptyDirectory(t *testing.T) {
+	for _, keep := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "cache")
+		require.NoError(t, os.Mkdir(dir, 0o700))
+		for _, name := range legacyCacheFiles {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+		}
+		if keep {
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "other"), nil, 0o600))
+		}
+		RemoveLegacyCache(dir)
+		for _, name := range legacyCacheFiles {
+			assert.NoFileExists(t, filepath.Join(dir, name))
+		}
+		if keep {
+			assert.FileExists(t, filepath.Join(dir, "other"))
+		} else {
+			assert.NoDirExists(t, dir)
+		}
+	}
 }
 
 func TestWriteFileAtomic_CreatesTheDirectoryAndReplacesTheFile(t *testing.T) {

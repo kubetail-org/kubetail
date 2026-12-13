@@ -46,8 +46,7 @@ func channel(name string) func() (string, error) {
 }
 
 func TestUpdateCheckWanted_RunsOnlyOnADirectInstall(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	setHome(t, t.TempDir())
 	_, logs := commandTree("logs")
 
 	assert.True(t, updateCheckWanted(logs, channel(updatecheck.Direct), true))
@@ -57,8 +56,7 @@ func TestUpdateCheckWanted_RunsOnlyOnADirectInstall(t *testing.T) {
 }
 
 func TestUpdateCheckWanted_RunsOnlyWithATerminalOnStderr(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	setHome(t, t.TempDir())
 	_, logs := commandTree("logs")
 
 	assert.False(t, updateCheckWanted(logs, channel(updatecheck.Direct), false))
@@ -66,8 +64,7 @@ func TestUpdateCheckWanted_RunsOnlyWithATerminalOnStderr(t *testing.T) {
 }
 
 func TestUpdateCheckWanted_SkipsVersionAndCompletion(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	setHome(t, t.TempDir())
 	for _, names := range [][]string{
 		{"version"},
 		{"completion", "bash"},
@@ -81,8 +78,7 @@ func TestUpdateCheckWanted_SkipsVersionAndCompletion(t *testing.T) {
 }
 
 func TestUpdateCheckWanted_RunsOnlyWhenTheConfigLeavesItOn(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	setHome(t, t.TempDir())
 	dir := t.TempDir()
 	write := func(name, text string) string {
 		path := filepath.Join(dir, name)
@@ -110,8 +106,7 @@ func TestUpdateCheckWanted_RunsOnlyWhenTheConfigLeavesItOn(t *testing.T) {
 }
 
 func TestNewUpdateCheck_MakesNoCheckForADevBuild(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", os.Getenv("HOME"))
+	setHome(t, t.TempDir())
 	_, logs := commandTree("logs")
 
 	assert.Nil(t, newUpdateCheck(logs, "dev", channel(updatecheck.Direct), true))
@@ -122,13 +117,25 @@ func TestNewUpdateCheck_MakesNoCheckForADevBuild(t *testing.T) {
 func TestNewUpdateCheck_MakesNoCheckWithoutAHome(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "config.yaml")
 	require.NoError(t, os.WriteFile(config, nil, 0o600))
-	t.Setenv("HOME", "")
-	t.Setenv("USERPROFILE", "")
+	setHome(t, "")
 	root, logs := commandTree("logs")
 	require.NoError(t, root.PersistentFlags().Set("config", config))
 
 	require.True(t, updateCheckWanted(logs, channel(updatecheck.Direct), true))
 	assert.Nil(t, newUpdateCheck(logs, "0.12.1", channel(updatecheck.Direct), true))
+}
+
+func TestNewUpdateCheck_RemovesTheLegacyCache(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	legacyCache := filepath.Join(home, ".kubetail", "cache")
+	require.NoError(t, os.MkdirAll(legacyCache, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(legacyCache, "update-check.json"), nil, 0o600))
+	_, logs := commandTree("logs")
+
+	require.NotNil(t, newUpdateCheck(logs, "0.12.1", channel(updatecheck.Direct), true))
+	assert.NoDirExists(t, legacyCache)
+	assert.DirExists(t, filepath.Join(home, ".kubetail"))
 }
 
 func TestIsTerminal_AFileIsNotATerminal(t *testing.T) {

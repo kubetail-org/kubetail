@@ -16,6 +16,7 @@ package cmd
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
@@ -48,6 +49,7 @@ func executeWithUpdateCheck(root *cobra.Command, newCheck func(cmd *cobra.Comman
 }
 
 // newUpdateCheck returns the update check for cmd, or nil when none runs.
+// With a check it removes the legacy cache.
 func newUpdateCheck(cmd *cobra.Command, version string, installChannel func() (string, error), terminal bool) updateCheck {
 	if !updateCheckWanted(cmd, installChannel, terminal) {
 		return nil
@@ -56,9 +58,16 @@ func newUpdateCheck(cmd *cobra.Command, version string, installChannel func() (s
 	if err != nil {
 		return nil
 	}
-	check, err := updatecheck.NewCheck(version, cacheDir, os.Stderr)
+	stateDir, err := config.DefaultStateDir()
 	if err != nil {
 		return nil
+	}
+	check, err := updatecheck.NewCheck(version, cacheDir, stateDir, os.Stderr)
+	if err != nil {
+		return nil
+	}
+	if legacyDir, err := config.LegacyDir(); err == nil {
+		updatecheck.RemoveLegacyCache(filepath.Join(legacyDir, "cache"))
 	}
 	return check
 }

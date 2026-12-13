@@ -16,11 +16,13 @@ package config
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
-	"strconv"
-
 	"path/filepath"
+	"runtime"
+	"strconv"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/spf13/viper"
@@ -87,34 +89,95 @@ func DefaultCLIConfig() *Config {
 	return cfg
 }
 
-// DefaultLocalStorageDir returns the directory where kubetail stores
-// local files (config, preferences, future cache/state). Files inside
-// follow a lowercase, purpose-named convention: config.yaml,
-// preferences.json, etc.
-func DefaultLocalStorageDir() (string, error) {
+// dirName is the CLI's folder in each platform directory. The desktop app
+// owns kubetail, and Kubetail on macOS and Windows, which fold case.
+const dirName = "kubetail-cli"
+
+// LegacyDir returns ~/.kubetail, the CLI's one directory before it used the
+// platform's. NewConfig reads its config.yaml when DefaultConfigDir has none.
+func LegacyDir() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("get home dir: %w", err)
 	}
-
 	return filepath.Join(home, ".kubetail"), nil
 }
 
-func DefaultCacheDir() (string, error) {
-	dir, err := DefaultLocalStorageDir()
+// DefaultConfigDir returns the CLI's directory in the platform's config
+// directory: $XDG_CONFIG_HOME, ~/Library/Application Support or %AppData%.
+func DefaultConfigDir() (string, error) {
+	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, "cache"), nil
+	return filepath.Join(dir, dirName), nil
 }
 
-func DefaultConfigPath(format string) (string, error) {
-	dir, err := DefaultLocalStorageDir()
+// DefaultCacheDir returns the CLI's directory in the platform's cache
+// directory: $XDG_CACHE_HOME, ~/Library/Caches or %LocalAppData%. What it
+// holds can be deleted at the cost of a refetch.
+func DefaultCacheDir() (string, error) {
+	dir, err := os.UserCacheDir()
 	if err != nil {
 		return "", err
 	}
+	return filepath.Join(dir, dirName), nil
+}
 
-	return filepath.Join(dir, fmt.Sprintf("config.%s", format)), nil
+// DefaultStateDir returns the CLI's directory for state that outlives a
+// cache cleaner but is no config: $XDG_STATE_HOME, by default
+// ~/.local/state, on Linux and the BSDs; ~/Library/Application Support on
+// macOS and %LocalAppData% on Windows, which have no state directory.
+func DefaultStateDir() (string, error) {
+	return stateDir(runtime.GOOS)
+}
+
+func stateDir(goos string) (string, error) {
+	switch goos {
+	case "windows":
+		return DefaultCacheDir()
+	case "darwin", "ios":
+		return DefaultConfigDir()
+	}
+	// The XDG spec ignores a relative path.
+	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, dirName), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("get home dir: %w", err)
+	}
+	return filepath.Join(home, ".local", "state", dirName), nil
+}
+
+// DefaultConfigPath returns the path of the config file in format in
+// DefaultConfigDir.
+func DefaultConfigPath(format string) (string, error) {
+	dir, err := DefaultConfigDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "config."+format), nil
+}
+
+// defaultConfigPathToRead returns DefaultConfigPath("yaml"), or the legacy
+// config.yaml when only that one exists. It returns "" when there is neither
+// a config directory, such as with a relative $XDG_CONFIG_HOME, nor a legacy
+// file: the defaults then stand, as for a missing file.
+func defaultConfigPathToRead() string {
+	path, err := DefaultConfigPath("yaml")
+	if err == nil {
+		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+			return path
+		}
+	}
+	if legacyDir, err := LegacyDir(); err == nil {
+		legacy := filepath.Join(legacyDir, "config.yaml")
+		if _, err := os.Stat(legacy); err == nil {
+			return legacy
+		}
+	}
+	return path
 }
 
 func NewConfig(configPath string, v *viper.Viper) (*Config, error) {
@@ -128,21 +191,21 @@ func NewConfig(configPath string, v *viper.Viper) (*Config, error) {
 
 	// Use default path if custom path not given
 	if configPath == "" {
-		if f, err := DefaultConfigPath("yaml"); err != nil {
-			return nil, err
-		} else {
-			configPath = f
-		}
+		configPath = defaultConfigPathToRead()
 	}
 
 	// Read contents
-	if configBytes, err := os.ReadFile(configPath); err != nil && (hasCustomPath || !os.IsNotExist(err)) {
-		// If custom path was specified, always return error
-		// If default path was used, return error only if not file-missing error
-		return nil, err
-	} else if len(configBytes) == 0 {
-		// Do nothing
-	} else {
+	var configBytes []byte
+	if configPath != "" {
+		var err error
+		configBytes, err = os.ReadFile(configPath)
+		if err != nil && (hasCustomPath || !os.IsNotExist(err)) {
+			// If custom path was specified, always return error
+			// If default path was used, return error only if not file-missing error
+			return nil, err
+		}
+	}
+	if len(configBytes) > 0 {
 		// Expand env vars
 		configBytes = []byte(os.ExpandEnv(string(configBytes)))
 

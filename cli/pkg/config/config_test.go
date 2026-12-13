@@ -52,12 +52,111 @@ commands:
     tail: 30
 `
 
-func TestDefaultCacheDir(t *testing.T) {
-	home, err := os.UserHomeDir()
+// setHome points the home directory and every platform directory derived
+// from it at dir, on every OS. An empty dir leaves the process without any.
+func setHome(t *testing.T, dir string) {
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("XDG_CACHE_HOME", "")
+	t.Setenv("XDG_STATE_HOME", "")
+	var appData, localAppData string
+	if dir != "" {
+		appData = filepath.Join(dir, "AppData", "Roaming")
+		localAppData = filepath.Join(dir, "AppData", "Local")
+	}
+	t.Setenv("APPDATA", appData)
+	t.Setenv("LOCALAPPDATA", localAppData)
+}
+
+func TestDefaultDirs_AreKubetailInThePlatformsDirectories(t *testing.T) {
+	setHome(t, t.TempDir())
+	userConfigDir, err := os.UserConfigDir()
 	require.NoError(t, err)
-	dir, err := DefaultCacheDir()
+	userCacheDir, err := os.UserCacheDir()
 	require.NoError(t, err)
-	assert.Equal(t, filepath.Join(home, ".kubetail", "cache"), dir)
+
+	dir, err := DefaultConfigDir()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(userConfigDir, "kubetail-cli"), dir)
+	path, err := DefaultConfigPath("toml")
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(userConfigDir, "kubetail-cli", "config.toml"), path)
+	dir, err = DefaultCacheDir()
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(userCacheDir, "kubetail-cli"), dir)
+}
+
+func TestDefaultDirs_FailWithoutAHome(t *testing.T) {
+	setHome(t, "")
+	for name, dir := range map[string]func() (string, error){
+		"config": DefaultConfigDir,
+		"cache":  DefaultCacheDir,
+		"state":  DefaultStateDir,
+		"legacy": LegacyDir,
+	} {
+		_, err := dir()
+		assert.Error(t, err, name)
+	}
+	_, err := DefaultConfigPath("yaml")
+	assert.Error(t, err)
+	cfg, err := NewConfig("", nil)
+	require.NoError(t, err)
+	assert.Equal(t, DefaultCLIConfig(), cfg, "defaults with no file to read")
+}
+
+func TestStateDir_FollowsEachPlatform(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	configDir, err := DefaultConfigDir()
+	require.NoError(t, err)
+	cacheDir, err := DefaultCacheDir()
+	require.NoError(t, err)
+	xdg := filepath.Join(t.TempDir(), "state")
+
+	tests := []struct {
+		goos         string
+		xdgStateHome string
+		want         string
+	}{
+		{"windows", xdg, cacheDir},
+		{"darwin", xdg, configDir},
+		{"ios", xdg, configDir},
+		{"linux", xdg, filepath.Join(xdg, "kubetail-cli")},
+		{"freebsd", "", filepath.Join(home, ".local", "state", "kubetail-cli")},
+		{"linux", "relative", filepath.Join(home, ".local", "state", "kubetail-cli")},
+	}
+	for _, tt := range tests {
+		t.Setenv("XDG_STATE_HOME", tt.xdgStateHome)
+		dir, err := stateDir(tt.goos)
+		require.NoError(t, err)
+		assert.Equal(t, tt.want, dir, tt.goos, tt.xdgStateHome)
+	}
+}
+
+func TestNewConfig_ReadsTheLegacyConfigOnlyWhenTheDefaultOneIsMissing(t *testing.T) {
+	home := t.TempDir()
+	setHome(t, home)
+	write := func(path, text string) {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+	}
+
+	cfg, err := NewConfig("", nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(10), cfg.Commands.Logs.Head, "defaults with no file")
+
+	write(filepath.Join(home, ".kubetail", "config.yaml"), "commands:\n  logs:\n    head: 20\n")
+	cfg, err = NewConfig("", nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(20), cfg.Commands.Logs.Head, "the legacy file alone")
+
+	path, err := DefaultConfigPath("yaml")
+	require.NoError(t, err)
+	write(path, "commands:\n  logs:\n    head: 30\n")
+	cfg, err = NewConfig("", nil)
+	require.NoError(t, err)
+	assert.Equal(t, int64(30), cfg.Commands.Logs.Head, "the default file over the legacy one")
 }
 
 func TestDefaultCLIConfig(t *testing.T) {

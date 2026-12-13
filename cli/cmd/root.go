@@ -111,7 +111,7 @@ func addRootCmdFlags(cmd *cobra.Command) {
 func addRootCmdFlagsTo(flagset *pflag.FlagSet) {
 	flagset.String(KubeconfigFlag, "", "Path to kubeconfig file")
 	flagset.Bool(InClusterFlag, false, "Use in-cluster Kubernetes configuration")
-	flagset.StringP("config", "c", "", "Path to config file (default is $HOME/.kubetail/config.yaml)")
+	flagset.StringP("config", "c", "", "Path to config file (default is kubetail-cli/config.yaml in the user config directory)")
 }
 
 func init() {

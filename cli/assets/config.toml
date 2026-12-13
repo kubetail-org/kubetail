@@ -2,6 +2,11 @@
 #
 # Defines behavior for the kubetail CLI tool, including
 # logs command defaults and dashboard server settings.
+#
+# `kubetail config init --format toml` writes it to kubetail-cli/config.toml
+# in the user config directory: $XDG_CONFIG_HOME (~/.config) on Linux,
+# ~/Library/Application Support on macOS, %AppData% on Windows. The CLI
+# reads a TOML file only when --config names it.
 
 # Schema version for the configuration file
 version = 1

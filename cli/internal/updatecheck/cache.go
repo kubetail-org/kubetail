@@ -22,13 +22,14 @@ import (
 	"time"
 )
 
-// cacheSchemaVersion is the version of the cache's layout. A cache of
-// another is read as none.
+// cacheSchemaVersion is the version of the layout of the cache and state
+// files. A file of another reads as none.
 const cacheSchemaVersion = 1
 
-// cacheRecord is what the cache holds: what the channel last said and when,
-// never a decision. Binaries of different versions and keys can share one,
-// so each reader verifies Envelope against its own pairs.
+// cacheRecord is what the cache file holds: what the channel last said and
+// when, never a decision. Binaries of different versions and keys can share
+// one, so each reader verifies Envelope against its own pairs. Deleting it
+// costs a refetch.
 type cacheRecord struct {
 	SchemaVersion int `json:"schemaVersion"`
 
@@ -41,33 +42,57 @@ type cacheRecord struct {
 	// next fetch sends back to ask whether the envelope has changed.
 	ETag string `json:"etag,omitzero"`
 
-	// Completed is when a fetch last completed, and Tried when one was last
-	// tried.
+	// Completed is when the fetch that wrote Envelope completed.
 	Completed time.Time `json:"completed,omitzero"`
-	Tried     time.Time `json:"tried,omitzero"`
+}
+
+// stateRecord is what the state file holds: when a fetch was last tried and
+// when each version was last announced. It outlives a cache cleaner, so a
+// cleaner never repeats a notice or a failed fetch early.
+type stateRecord struct {
+	SchemaVersion int `json:"schemaVersion"`
+
+	Tried time.Time `json:"tried,omitzero"`
 
 	// Announced holds when each version was last announced.
 	Announced map[string]time.Time `json:"announced,omitempty"`
 }
 
-// readCache reads the cache at path. A cache that is missing, corrupt or of
-// another schema reads as none.
-func readCache(path string) cacheRecord {
+// readRecord reads the cache or state file at path. One that is missing,
+// corrupt or of another schema reads as none.
+func readRecord[T cacheRecord | stateRecord](path string) T {
+	var none T
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return cacheRecord{}
+		return none
 	}
-	var record cacheRecord
-	if err := unmarshal(data, &record); err != nil || record.SchemaVersion != cacheSchemaVersion {
-		return cacheRecord{}
+	var header struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	var record T
+	if unmarshal(data, &header) != nil || header.SchemaVersion != cacheSchemaVersion || unmarshal(data, &record) != nil {
+		return none
 	}
 	return record
 }
 
-// marshalCache encodes record. It allows a name repeated in the envelope,
+// marshalRecord encodes record. It allows a name repeated in the envelope,
 // as Verify does.
-func marshalCache(record cacheRecord) ([]byte, error) {
+func marshalRecord(record any) ([]byte, error) {
 	return json.Marshal(record, jsontext.AllowDuplicateNames(true))
+}
+
+// legacyCacheFiles are the update check's files in the cache folder of the
+// CLI's legacy directory.
+var legacyCacheFiles = []string{"update-check.json", "cli-update-check.json", "cluster-update-check.json"}
+
+// RemoveLegacyCache deletes the update check's files in dir, the legacy
+// cache folder, and dir itself once it is empty.
+func RemoveLegacyCache(dir string) {
+	for _, name := range legacyCacheFiles {
+		os.Remove(filepath.Join(dir, name))
+	}
+	os.Remove(dir)
 }
 
 // writeFileAtomic replaces the file at path with data, creating its

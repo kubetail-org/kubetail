@@ -235,7 +235,7 @@ func loadServerConfig(cmd *cobra.Command) (*dashcfg.Config, *serveOptions, error
 		if configPath != "" {
 			dashCfg.LocalStorageDir = filepath.Dir(configPath)
 		} else {
-			dir, err := config.DefaultLocalStorageDir()
+			dir, err := serveStorageDir()
 			if err != nil {
 				return nil, nil, err
 			}
@@ -255,6 +255,21 @@ func loadServerConfig(cmd *cobra.Command) (*dashcfg.Config, *serveOptions, error
 	}
 
 	return dashCfg, serveOptions, nil
+}
+
+// serveStorageDir returns where serve keeps its preferences and session
+// keys: the legacy directory when it already holds either, so an upgrade
+// keeps them, else the state directory.
+func serveStorageDir() (string, error) {
+	if legacyDir, err := config.LegacyDir(); err == nil {
+		legacy := dashcfg.Config{LocalStorageDir: legacyDir}
+		for _, path := range []string{legacy.PreferencesPath(), legacy.SessionKeysPath()} {
+			if _, err := os.Stat(path); err == nil {
+				return legacyDir, nil
+			}
+		}
+	}
+	return config.DefaultStateDir()
 }
 
 func addServerCmdFlags(cmd *cobra.Command) {

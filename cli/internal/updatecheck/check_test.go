@@ -196,6 +196,7 @@ func (e *testEndpoint) revalidations() (ifNoneMatch string, notModified int) {
 type testHome struct {
 	t        *testing.T
 	dir      string
+	stateDir string
 	clock    *testClock
 	endpoint *testEndpoint
 	pairs    []Pair
@@ -212,6 +213,7 @@ func newTestHome(t *testing.T, pairs ...Pair) *testHome {
 	return &testHome{
 		t:        t,
 		dir:      filepath.Join(t.TempDir(), "cache"),
+		stateDir: filepath.Join(t.TempDir(), "state"),
 		clock:    &testClock{t: time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)},
 		endpoint: newTestEndpoint(t),
 		pairs:    pairs,
@@ -222,7 +224,7 @@ func newTestHome(t *testing.T, pairs ...Pair) *testHome {
 // check returns the check of a binary of version in this home.
 func (h *testHome) check(version string) *Check {
 	h.t.Helper()
-	c, err := NewCheck(version, h.dir, &h.stderr)
+	c, err := NewCheck(version, h.dir, h.stateDir, &h.stderr)
 	require.NoError(h.t, err)
 	c.pairs = h.pairs
 	c.endpoint = h.endpoint.url
@@ -263,7 +265,11 @@ func (h *testHome) fetch(version string) {
 }
 
 func (h *testHome) cache() cacheRecord {
-	return readCache(filepath.Join(h.dir, cacheFileName))
+	return readRecord[cacheRecord](filepath.Join(h.dir, cacheFileName))
+}
+
+func (h *testHome) state() stateRecord {
+	return readRecord[stateRecord](filepath.Join(h.stateDir, stateFileName))
 }
 
 func notice(offer, current string) string {
@@ -272,7 +278,7 @@ func notice(offer, current string) string {
 
 func TestNewCheck_RefusesAVersionThatIsNotSemver(t *testing.T) {
 	for _, version := range []string{"dev", "v0.12.1", ""} {
-		_, err := NewCheck(version, t.TempDir(), &bytes.Buffer{})
+		_, err := NewCheck(version, t.TempDir(), t.TempDir(), &bytes.Buffer{})
 		assert.Error(t, err, version)
 	}
 }
@@ -288,7 +294,7 @@ func TestCheck_RecordsEachOutcomeOfAFetch(t *testing.T) {
 		record := h.cache()
 		assert.JSONEq(t, string(envelope), string(record.Envelope))
 		assert.Equal(t, h.clock.now(), record.Completed)
-		assert.Equal(t, h.clock.now(), record.Tried)
+		assert.Equal(t, h.clock.now(), h.state().Tried)
 	})
 
 	for _, status := range []int{http.StatusNotFound, http.StatusForbidden} {
@@ -317,7 +323,7 @@ func TestCheck_RecordsEachOutcomeOfAFetch(t *testing.T) {
 			record := h.cache()
 			assert.JSONEq(t, string(envelope), string(record.Envelope))
 			assert.Equal(t, completed, record.Completed)
-			assert.Equal(t, h.clock.now(), record.Tried)
+			assert.Equal(t, h.clock.now(), h.state().Tried)
 		})
 	}
 }
@@ -352,7 +358,7 @@ func TestCheck_TriesAStalledFetchAtItsDeadline(t *testing.T) {
 	c.Finish(true)
 	<-h.endpoint.cancelled
 	record := h.cache()
-	assert.Equal(t, h.clock.now(), record.Tried)
+	assert.Equal(t, h.clock.now(), h.state().Tried)
 	assert.True(t, record.Completed.IsZero())
 }
 
@@ -456,20 +462,35 @@ func TestCheck_ReadsACorruptCacheAsNoneAndCreatesItsDirectory(t *testing.T) {
 	assert.FileExists(t, filepath.Join(h.dir, cacheFileName))
 
 	require.NoError(t, os.WriteFile(filepath.Join(h.dir, cacheFileName), []byte("{"), 0o600))
+	h.clock.advance(retryInterval)
 	h.run("0.12.1")
 	assert.Equal(t, 2, h.endpoint.requestCount())
 }
 
-func TestCheck_DeletesTheEarlierChecksCacheFiles(t *testing.T) {
-	h := newTestHome(t)
-	require.NoError(t, os.MkdirAll(h.dir, 0o700))
-	for _, name := range oldCacheFiles {
-		require.NoError(t, os.WriteFile(filepath.Join(h.dir, name), []byte("{}"), 0o600))
-	}
-	h.run("0.12.1")
-	for _, name := range oldCacheFiles {
-		assert.NoFileExists(t, filepath.Join(h.dir, name))
-	}
+func TestCheck_ADeletedCacheCostsARefetchAndNoNotice(t *testing.T) {
+	signer := newSigningPair(t)
+	h := newTestHome(t, signer.pair)
+	h.endpoint.serveEnvelope(signedEnvelope(t, "0.13.0", signer))
+	require.Equal(t, notice("0.13.0", "0.12.1"), h.run("0.12.1"))
+
+	require.NoError(t, os.RemoveAll(h.dir))
+	h.clock.advance(retryInterval)
+	assert.Empty(t, h.run("0.12.1"), "announced again within 24 hours")
+	assert.Equal(t, 2, h.endpoint.requestCount())
+	assert.NotNil(t, h.cache().Envelope)
+}
+
+// The cache and state directories are one on Windows.
+func TestCheck_KeepsItsCacheAndStateApartInOneDirectory(t *testing.T) {
+	signer := newSigningPair(t)
+	h := newTestHome(t, signer.pair)
+	h.stateDir = h.dir
+	h.endpoint.serveEnvelope(signedEnvelope(t, "0.13.0", signer))
+
+	assert.Equal(t, notice("0.13.0", "0.12.1"), h.run("0.12.1"))
+	assert.NotNil(t, h.cache().Envelope)
+	assert.Equal(t, h.clock.now(), h.state().Tried)
+	assert.Equal(t, h.clock.now(), h.state().Announced["0.13.0"])
 }
 
 func TestCheck_AFetchOfAnOlderVersionReplacesTheOfferItWithdraws(t *testing.T) {
@@ -531,7 +552,7 @@ func TestCheck_AResultWriteThatFailsInTheWaitPrintsNothing(t *testing.T) {
 		return writeFileAtomic(path, data)
 	}
 	assert.Empty(t, h.run("0.12.1"), "printed after its result write failed")
-	assert.Equal(t, h.clock.now(), h.cache().Tried)
+	assert.Equal(t, h.clock.now(), h.state().Tried)
 
 	h.write = nil
 	h.clock.advance(retryInterval - time.Second)
@@ -618,7 +639,7 @@ func TestCheck_AFetchThatOutlivesTheWaitWritesNothingOverTheNotice(t *testing.T)
 	close(tr.release)
 	assert.ErrorIs(t, <-c.fetched, errStopped)
 	record := h.cache()
-	assert.Equal(t, h.clock.now(), record.Announced["0.13.0"])
+	assert.Equal(t, h.clock.now(), h.state().Announced["0.13.0"])
 	manifest, err := Verify(record.Envelope, h.pairs)
 	require.NoError(t, err)
 	assert.Equal(t, "0.13.0", manifest.Version.String())
@@ -629,9 +650,9 @@ func TestCheck_AnAnnouncedTimeWriteThatFailsPrintsNothing(t *testing.T) {
 	h := newTestHome(t, signer.pair)
 	h.endpoint.serveEnvelope(signedEnvelope(t, "0.13.0", signer))
 	h.write = func(path string, data []byte) error {
-		var record cacheRecord
-		require.NoError(t, json.Unmarshal(data, &record))
-		if record.Announced != nil {
+		var state stateRecord
+		require.NoError(t, json.Unmarshal(data, &state))
+		if state.Announced != nil {
 			return errors.New("disk full")
 		}
 		return writeFileAtomic(path, data)
@@ -688,7 +709,7 @@ func TestCheck_AnnouncesAVersionOnceIn24Hours(t *testing.T) {
 	h := newTestHome(t, signer.pair)
 	h.endpoint.serveEnvelope(signedEnvelope(t, "0.13.0", signer))
 	assert.Equal(t, notice("0.13.0", "0.12.1"), h.run("0.12.1"))
-	assert.Equal(t, h.clock.now(), h.cache().Announced["0.13.0"], "the printed version is the one written")
+	assert.Equal(t, h.clock.now(), h.state().Announced["0.13.0"], "the printed version is the one written")
 
 	h.clock.advance(announceInterval - time.Second)
 	assert.Empty(t, h.run("0.12.1"))
@@ -723,7 +744,7 @@ func TestCheck_DropsAnnouncedTimesOver24HoursOld(t *testing.T) {
 	h.clock.advance(announceInterval)
 	h.endpoint.serveEnvelope(signedEnvelope(t, "1.3.0", signer))
 	h.run("1.1.0")
-	assert.Equal(t, map[string]time.Time{"1.3.0": h.clock.now()}, h.cache().Announced)
+	assert.Equal(t, map[string]time.Time{"1.3.0": h.clock.now()}, h.state().Announced)
 }
 
 func TestCheck_AnnouncesNoOfferUnconfirmedFor7Days(t *testing.T) {
