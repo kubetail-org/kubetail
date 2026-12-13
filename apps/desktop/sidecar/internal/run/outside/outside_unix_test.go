@@ -200,7 +200,7 @@ func TestAKillIsToldFromAnExitOf137(t *testing.T) {
 // forwarder's exit code is the command's.
 func TestAStopReachesTheCommand(t *testing.T) {
 	ready := filepath.Join(t.TempDir(), "ready")
-	cmd, err := Command(t.Context(), "", "/bin/sh", "-c", `trap 'exit 7' TERM; : > "$1"; sleep 1000 & wait`, "sh", ready)
+	cmd, err := Command(t.Context(), "", "/bin/sh", "-c", `trap 'exit 7' TERM; sleep 1000 & : > "$1"; wait`, "sh", ready)
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	t.Cleanup(func() { _ = cmd.Kill(); _ = cmd.Wait() })
