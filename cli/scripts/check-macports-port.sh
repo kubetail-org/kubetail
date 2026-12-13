@@ -2,19 +2,26 @@
 # Builds the CLI's MacPorts port from a vendored source archive and checks it:
 # installs MacPorts if it is missing, renders the Portfile with
 # render-macports-portfile.sh into a local ports tree, then runs `port lint`,
-# `port test` and `port install` on it and checks `kubetail --version`.
+# `port test` and `port install` on it and checks `kubetail --version` and
+# that `kubetail version` names macports:kubetail.
 # check-builds-cli.yml runs it on main's archive, and publish-cli-macports.yml
-# on the release's.
+# on the release's, with --since, as check-install-channel.sh takes it, so a
+# republished release that predates the version command still passes.
 #
 # The archive goes into MacPorts' distfiles, so the port builds without
 # fetching it from a release. For a CI runner: it installs MacPorts and the
 # port system-wide and puts the local tree first in sources.conf.
 #
-# Usage: cli/scripts/check-macports-port.sh <version> <archive>
+# Usage: cli/scripts/check-macports-port.sh [--since <version>] <version> <archive>
 #   (needs macOS 26, the MacPorts release it installs, and sudo)
 set -euo pipefail
 
-usage="usage: check-macports-port.sh <version> <archive>"
+usage="usage: check-macports-port.sh [--since <version>] <version> <archive>"
+since=()
+if [ "${1:-}" = --since ]; then
+  since=(--since "${2?$usage}")
+  shift 2
+fi
 version="${1:?$usage}"
 archive="${2:?$usage}"
 scripts_dir="$(cd "$(dirname "$0")" && pwd)"
@@ -68,3 +75,4 @@ if [ "$actual" != "$expected" ]; then
   echo "expected \"$expected\" but got \"$actual\"" >&2
   exit 1
 fi
+sh "$scripts_dir/check-install-channel.sh" ${since[@]+"${since[@]}"} macports:kubetail /opt/local/bin/kubetail

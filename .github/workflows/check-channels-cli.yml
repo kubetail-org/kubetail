@@ -1,8 +1,8 @@
 name: check-channels-cli
 
 # Whether each published channel of the CLI (AUR, krew, Homebrew, COPR,
-# Launchpad, the kubetail-cli image, …) still installs and runs: what already
-# shipped, not what main would ship.
+# Launchpad, the kubetail-cli image, …) still installs and runs, and names its
+# install channel: what already shipped, not what main would ship.
 
 # check-channels.yml calls this daily and holds the concurrency group; a
 # dispatch runs it alone.
@@ -12,6 +12,12 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # The first CLI final with `kubetail version`. Until a maintainer sets it,
+  # each job skips its install channel check and says so; from it on, a job
+  # whose channel installed it or a later final must name its channel.
+  FIRST_VERSION: ""
 
 jobs:
   # GitHub starts check-channels.yml's scheduled runs in forks too, and a
@@ -49,6 +55,12 @@ jobs:
     env:
       TRIPLET: alpine_edge_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         uses: jirutka/setup-alpine@ae3b3ddba35054804fc4a3507b519fa7e8152050 # v1.4.1
         with:
@@ -68,6 +80,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/results"
           kubetail --version | tee "$GITHUB_WORKSPACE/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        shell: alpine.sh {0}
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" alpine:kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -101,6 +118,12 @@ jobs:
     env:
       TRIPLET: asdf_linux_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           brew install asdf
@@ -114,6 +137,11 @@ jobs:
         run: |
           mkdir -p /tmp/results
           asdf latest kubetail | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          asdf set --home kubetail latest
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" asdf "${ASDF_DATA_DIR:-$HOME/.asdf}/shims/kubetail"
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -146,6 +174,12 @@ jobs:
     env:
       TRIPLET: asdf_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           brew install asdf
@@ -159,6 +193,11 @@ jobs:
         run: |
           mkdir -p /tmp/results
           asdf latest kubetail | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          asdf set --home kubetail latest
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" asdf "${ASDF_DATA_DIR:-$HOME/.asdf}/shims/kubetail"
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -197,6 +236,12 @@ jobs:
       PACKAGE: ${{ matrix.package }}
       TRIPLET: aur_${{ matrix.package }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       # The rootfs comes over plain HTTP from a mirror; its signature must
       # be by the Arch Linux ARM Build System's key.
       - name: Import Arch Linux ARM
@@ -241,6 +286,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/results"
           docker exec arch kubetail --version | tee "$RUNNER_TEMP/results/${TRIPLET}.txt"
 
+      - name: Check the install channel
+        run: |
+          docker exec -i arch sh -s -- --since "$FIRST_VERSION" "aur:$PACKAGE" kubetail <cli/scripts/check-install-channel.sh
+
       # Artifact names are unique across a run, and under check-channels.yml
       # every component uploads into one: each name carries cli.
       - name: Upload result
@@ -272,6 +321,12 @@ jobs:
     env:
       TRIPLET: chocolatey_windows_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           if ($env:ChocolateyInstall) {
@@ -297,6 +352,11 @@ jobs:
           $resultsDir = Join-Path $env:RUNNER_TEMP "results"
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
           Set-Content -Path "$resultsDir\$env:TRIPLET.txt" -Value $ver
+
+      - name: Check the install channel
+        shell: bash
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" chocolatey "$(cygpath "$ChocolateyInstall")/bin/kubetail.exe"
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -360,6 +420,12 @@ jobs:
     env:
       TRIPLET: copr_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           dnf -y install dnf-plugins-core
@@ -374,6 +440,11 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        shell: bash
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" copr:kubetail/kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -405,7 +476,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: scripts
+          sparse-checkout: |
+            scripts
+            cli/scripts
           sparse-checkout-cone-mode: false
 
       - name: Install Cosign
@@ -417,6 +490,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/results"
           bash scripts/check-docker-image.sh cli > "$RUNNER_TEMP/results/$TRIPLET.txt"
+
+      - name: Check the install channel
+        run: |
+          for image in docker.io/kubetail/kubetail-cli:latest docker.io/kubetail/kubetail-cli:latest-alpine; do
+            sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" docker docker run --rm "$image"
+          done
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -451,6 +530,12 @@ jobs:
     env:
       TRIPLET: guru_gentoo_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           emaint sync -a > /dev/null
@@ -466,6 +551,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" guru:dev-util/kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -499,6 +588,12 @@ jobs:
     env:
       TRIPLET: homebrew_linux_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Install
         run: |
           brew install kubetail
@@ -507,6 +602,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" homebrew kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -539,6 +638,12 @@ jobs:
     env:
       TRIPLET: homebrew_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Install
         run: |
           brew update
@@ -548,6 +653,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" homebrew kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -596,6 +705,12 @@ jobs:
     env:
       TRIPLET: install-sh_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Install
         run: |
           curl -sS https://www.kubetail.com/install.sh | bash
@@ -604,6 +719,10 @@ jobs:
         run: |
           mkdir -p "${RUNNER_TEMP}/results"
           kubetail --version | tee "${RUNNER_TEMP}/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" direct kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -638,6 +757,12 @@ jobs:
       ARCH: ${{ matrix.arch }}
       TRIPLET: krew_linux_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           apt-get update && apt-get install -y curl tar git
@@ -654,6 +779,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubectl kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          PATH="$HOME/.krew/bin:$PATH" sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" krew kubectl kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -687,6 +816,12 @@ jobs:
       ARCH: ${{ matrix.arch }}
       TRIPLET: krew_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           brew install kubectl
@@ -704,6 +839,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubectl kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" krew kubectl kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -752,6 +891,12 @@ jobs:
     env:
       TRIPLET: launchpad_${{ matrix.series }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           apt-get update
@@ -767,6 +912,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" ppa:kubetail/kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -818,12 +967,21 @@ jobs:
     env:
       TRIPLET: launchpad_${{ matrix.series }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Check
         uses: uraimo/run-on-arch-action@9893a0f995e5148dcc313ba661820f3992cffcc1 # v3.3
         with:
           arch: ${{ matrix.arch }}
           distro: ${{ matrix.distro }}
           githubToken: ${{ github.token }}
+          env: |
+            FIRST_VERSION: ${{ env.FIRST_VERSION }}
+            TRIPLET: ${{ env.TRIPLET }}
           install: |
             apt-get update
             apt-get install -y software-properties-common curl jq
@@ -834,7 +992,9 @@ jobs:
             apt-get install -y kubetail-cli
 
             mkdir -p "${GITHUB_WORKSPACE}/results"
-            kubetail --version | tee "${GITHUB_WORKSPACE}/results/${{ env.TRIPLET }}.txt"
+            kubetail --version | tee "${GITHUB_WORKSPACE}/results/${TRIPLET}.txt"
+            sh "${GITHUB_WORKSPACE}/cli/scripts/check-install-channel.sh" --since "$FIRST_VERSION" \
+              ppa:kubetail/kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -871,6 +1031,12 @@ jobs:
       MACPORTS_URL: ${{ matrix.installer }}
       TRIPLET: macports_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           curl -fL -o MacPorts.pkg "$MACPORTS_URL"
@@ -886,6 +1052,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" macports:kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -919,6 +1089,12 @@ jobs:
     env:
       TRIPLET: nix_ubuntu-24.04_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           apt-get update && apt-get install -y curl
@@ -934,6 +1110,11 @@ jobs:
           . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" nix kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -963,6 +1144,12 @@ jobs:
     env:
       TRIPLET: nix_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           curl --proto '=https' --tlsv1.2 -sSf -L https://install.determinate.systems/nix | sh -s -- install --no-confirm
@@ -977,6 +1164,11 @@ jobs:
           . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" nix kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1055,6 +1247,12 @@ jobs:
       REPO_URL: https://download.opensuse.org/repositories/home:/kubetail/${{ matrix.repo }}/
       TRIPLET: obs_${{ matrix.os }}_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Install
         run: |
           zypper -n refresh
@@ -1067,6 +1265,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" obs:home:kubetail kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1097,6 +1299,12 @@ jobs:
     env:
       TRIPLET: scoop_windows_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           $ProgressPreference = 'SilentlyContinue'
@@ -1133,6 +1341,11 @@ jobs:
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
           Set-Content -Path "$resultsDir\$env:TRIPLET.txt" -Value $ver
 
+      - name: Check the install channel
+        shell: bash
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" scoop kubetail.exe
+
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1159,6 +1372,12 @@ jobs:
     env:
       TRIPLET: snapcraft_ubuntu-24.04_${{ matrix.arch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Setup
         run: |
           sudo apt-get update
@@ -1175,6 +1394,10 @@ jobs:
         run: |
           mkdir -p /tmp/results
           kubetail --version | tee "/tmp/results/${TRIPLET}.txt"
+
+      - name: Check the install channel
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" snap /snap/bin/kubetail
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1194,6 +1417,12 @@ jobs:
     env:
       TRIPLET: winget_windows_amd64
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/scripts
+          sparse-checkout-cone-mode: false
+
       - name: Install
         run: |
           winget install -e kubetail --accept-source-agreements --accept-package-agreements
@@ -1224,6 +1453,11 @@ jobs:
           $resultsDir = Join-Path $env:RUNNER_TEMP "results"
           New-Item -ItemType Directory -Force -Path $resultsDir | Out-Null
           Set-Content -Path "$resultsDir\$env:TRIPLET.txt" -Value $ver
+
+      - name: Check the install channel
+        shell: bash
+        run: |
+          sh cli/scripts/check-install-channel.sh --since "$FIRST_VERSION" winget "$(cygpath "$LOCALAPPDATA")/Microsoft/WinGet/Links/kubetail.exe"
 
       - name: Upload result
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
