@@ -33,11 +33,15 @@ cd cli && \
 
 %install
 install -D -m 0755 bin/kubetail %{buildroot}/usr/bin/kubetail
+# Tells the CLI a package manager owns this install, so it makes no update check.
+printf 'obs:home:kubetail\n' | install -D -m 0644 /dev/stdin %{buildroot}%{_prefix}/lib/kubetail/install-channel
 
 %files
 %doc LICENSE
 %doc README.md
 /usr/bin/kubetail
+%dir %{_prefix}/lib/kubetail
+%{_prefix}/lib/kubetail/install-channel
 
 %changelog
 * ${TIMESTAMP} kubetail-bot <bot@kubetail.com> - ${RPM_VERSION}-${RPM_RELEASE}

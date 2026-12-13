@@ -17,6 +17,8 @@ override_dh_auto_build:
 
 override_dh_auto_install:
 	install -D -m 0755 bin/kubetail debian/kubetail-cli/usr/bin/kubetail
+	# Tells the CLI a package manager owns this install, so it makes no update check.
+	printf 'ppa:kubetail/kubetail\n' | install -D -m 0644 /dev/stdin debian/kubetail-cli/usr/lib/kubetail/install-channel
 
 override_dh_dwz:
 	# Skip dwz compression for Go binaries with compressed debug sections
