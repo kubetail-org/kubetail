@@ -143,7 +143,7 @@ func TestTheCommandDoesNotLeadItsGroup(t *testing.T) {
 func TestTheForwarderRelaysAStop(t *testing.T) {
 	t.Parallel()
 	ready := filepath.Join(t.TempDir(), "ready")
-	o := startOutside(t, "", "/bin/sh", "-c", "trap 'exit 7' TERM; sleep 1000 & : > \"$1\"; wait", "sh", ready)
+	o := startOutside(t, "", "/bin/sh", "-c", "trap 'exit 7' TERM; sleep 1000 & : > \"$1\"; "+waitForever, "sh", ready)
 	require.Equal(t, "\x00", o.startedLine(t))
 	waitForFile(t, ready)
 
@@ -153,6 +153,13 @@ func TestTheForwarderRelaysAStop(t *testing.T) {
 	assert.Equal(t, 7, o.wait(t))
 	assert.Equal(t, string(signalledFirst), o.exitLine(t))
 }
+
+// waitForever ends a test command's script: the shell waits on its children,
+// and again once they are gone, so it ends only by a signal. On macOS a signal
+// sent to a group reaches its members one at a time: the sleep can die first,
+// and a plain wait would then end the shell with 0 before the signal reaches
+// it.
+const waitForever = "while :; do wait; done"
 
 // waitForFile waits for the command to make path.
 func waitForFile(t *testing.T, path string) {
@@ -174,7 +181,7 @@ func TestTheForwarderKillsTheGroup(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ready := filepath.Join(t.TempDir(), "ready")
-			o := startOutside(t, "", "/bin/sh", "-c", "trap '' TERM; sleep 1000 & : > \"$1\"; wait", "sh", ready)
+			o := startOutside(t, "", "/bin/sh", "-c", "trap '' TERM; sleep 1000 & : > \"$1\"; "+waitForever, "sh", ready)
 			require.Equal(t, "\x00", o.startedLine(t))
 			waitForFile(t, ready)
 
