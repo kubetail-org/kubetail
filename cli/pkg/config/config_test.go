@@ -27,6 +27,7 @@ import (
 var validCLIConfig = `
 general:
   kubeconfig: "/path/to/kubeconfig"
+  update-check: false
 commands:
   logs:
     kube-context: "my-context"
@@ -70,6 +71,7 @@ func TestDefaultCLIConfig(t *testing.T) {
 	assert.Equal(t, "localhost", cfg.Commands.Serve.Host)
 	assert.Equal(t, false, cfg.Commands.Serve.SkipOpen)
 	assert.Equal(t, "", cfg.General.KubeconfigPath)
+	assert.True(t, cfg.General.UpdateCheck)
 	assert.Equal(t, []string{"timestamp", "dot"}, cfg.Dashboard.Columns)
 }
 
@@ -84,6 +86,7 @@ func TestNewCLIConfigSuccess(t *testing.T) {
 		cfg, err := NewConfig(filePath, nil)
 		require.Nil(t, err)
 		assert.Equal(t, "/path/to/kubeconfig", cfg.General.KubeconfigPath)
+		assert.False(t, cfg.General.UpdateCheck)
 		assert.Equal(t, "my-context", cfg.Commands.Logs.KubeContext)
 		assert.Equal(t, int64(20), cfg.Commands.Logs.Head)
 		assert.Equal(t, int64(30), cfg.Commands.Logs.Tail)

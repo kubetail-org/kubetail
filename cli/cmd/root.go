@@ -24,6 +24,8 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"github.com/kubetail-org/kubetail/libs/go-common/logging"
+
+	"github.com/kubetail-org/kubetail/cli/internal/updatecheck"
 )
 
 const (
@@ -63,7 +65,11 @@ var rootCmd = &cobra.Command{
 func Execute() {
 	// Ensure all commands/flagsets use the shared normalizer before parsing
 	applyFlagNormalization(rootCmd)
-	err := rootCmd.Execute()
+	// coverage:ignore-start Execute ends the process
+	err := executeWithUpdateCheck(rootCmd, func(cmd *cobra.Command) updateCheck {
+		return newUpdateCheck(cmd, version, updatecheck.InstallChannel, isTerminal(os.Stderr))
+	})
+	// coverage:ignore-stop
 	if err != nil {
 		os.Exit(1)
 	}
