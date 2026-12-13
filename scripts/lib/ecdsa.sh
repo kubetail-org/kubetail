@@ -9,8 +9,9 @@
 
 # The DER SubjectPublicKeyInfo of every P-384 public key starts with these
 # bytes, which name id-ecPublicKey and secp384r1 (OID 1.3.132.0.34), and is 120
-# bytes long.
-ECDSA_P384_SPKI_PREFIX=3076301006072a8648ce3d020106052b81040022036200
+# bytes long. The last byte, 04, marks an uncompressed point: Go's crypto/x509
+# reads no other form, and one key in two forms would compare as two.
+ECDSA_P384_SPKI_PREFIX=3076301006072a8648ce3d020106052b8104002203620004
 ECDSA_P384_SPKI_LENGTH=120
 
 # ecdsa_der_hex <public key PEM> prints the key's DER SubjectPublicKeyInfo as

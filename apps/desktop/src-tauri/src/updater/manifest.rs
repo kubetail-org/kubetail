@@ -138,7 +138,19 @@ pub struct Manifest {
         allow(dead_code, reason = "Linux installs no bundle")
     )]
     pub minisign_pubkey: String,
+    #[serde(deserialize_with = "entries")]
     pub platforms: BTreeMap<String, Entry>,
+}
+
+/// Each target's bundle, each an object.
+fn entries<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Entry>, D::Error> {
+    let entries = BTreeMap::<String, dsse::Object<Entry>>::deserialize(deserializer)?;
+    Ok(entries
+        .into_iter()
+        .map(|(target, dsse::Object(entry))| (target, entry))
+        .collect())
 }
 
 /// A target's bundle.
@@ -169,8 +181,8 @@ impl Payload {
 
     /// Reads the manifest, refusing one the app would not offer.
     pub fn manifest(&self) -> Result<Manifest, Refused> {
-        let manifest: Manifest =
-            serde_json::from_slice(&self.0).map_err(|err| Refused::Manifest(err.to_string()))?;
+        let dsse::Object(manifest) = serde_json::from_slice::<dsse::Object<Manifest>>(&self.0)
+            .map_err(|err| Refused::Manifest(err.to_string()))?;
         checked(manifest)
     }
 
@@ -578,10 +590,13 @@ pub(crate) mod tests {
                 let mut renamed = mixed.clone();
                 renamed["signatures"][at]["keyid"] = base["signatures"][at]["keyid"].clone();
                 for envelope in [&mixed, &renamed] {
-                    for pair in ["first", "second"] {
+                    // Trusting both pairs pools no keys between them.
+                    for pairs in [&["first"][..], &["second"], &["first", "second"]] {
+                        let trusted: Vec<Pair> = pairs.iter().map(|p| fixture_pair(p)).collect();
                         assert_eq!(
-                            verify(&bytes(envelope), &[fixture_pair(pair)]).unwrap_err(),
-                            UNSIGNED
+                            verify(&bytes(envelope), &trusted).unwrap_err(),
+                            UNSIGNED,
+                            "{pairs:?}"
                         );
                     }
                 }
@@ -652,6 +667,48 @@ pub(crate) mod tests {
             verify(&fixture("first-not-json.json"), &[fixture_pair("third")]).unwrap_err(),
             UNSIGNED
         );
+    }
+
+    /// DSSE defines an object. `make-fixtures.sh` writes the same refusals
+    /// for the CLI's verifier, so neither reads an envelope the other refuses.
+    #[test]
+    fn update_refuses_an_envelope_or_signature_written_as_an_array() {
+        let first = [fixture_pair("first")];
+        for file in ["first-array.json", "first-signature-array.json"] {
+            assert_eq!(
+                verify(&fixture(file), &first).unwrap_err(),
+                Refused::Envelope(dsse::Error::Malformed),
+                "{file}"
+            );
+        }
+    }
+
+    /// The manifest's schema defines objects; serde would also read a derived
+    /// struct from an array of its fields.
+    #[test]
+    fn update_refuses_a_manifest_or_bundle_written_as_an_array() {
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&payload("first-1.2.0.json")).unwrap();
+        assert!(Payload::unverified(bytes(&manifest)).manifest().is_ok());
+
+        let array = serde_json::json!([
+            manifest["channel"],
+            manifest["version"],
+            manifest["minisign_pubkey"],
+            manifest["platforms"],
+        ]);
+        let bundle = &manifest["platforms"]["darwin-aarch64"];
+        let mut bundle_array = manifest.clone();
+        bundle_array["platforms"]["darwin-aarch64"] = serde_json::json!([
+            bundle["url"],
+            bundle["size"],
+            bundle["sha512"],
+            bundle["minisign_signature"],
+        ]);
+        for bad in [array, bundle_array] {
+            let refused = Payload::unverified(bytes(&bad)).manifest().unwrap_err();
+            assert!(matches!(refused, Refused::Manifest(_)), "{bad}");
+        }
     }
 
     #[test]

@@ -24,4 +24,4 @@ Every platform checks; macOS and Windows install, and Linux's notice links the r
 - **Only `publish-desktop-updates.yml`'s `sign` job reads the pairs' secrets**, with `main`'s code, once the release key pair's signatures over `SHA512SUMS` verify. `publish.yml` dispatches it on `main` when a final is published. It signs with each slot of secrets set ([`docs/update-keys.md`](../../../docs/update-keys.md)).
 - **One envelope carries each signing pair's signatures.** `upload` takes only the envelope `sign` wrote in the same attempt, once `verify` accepts it, and moves the channel back only with `force`.
 - **`check-channels-desktop.yml` checks the live envelope daily** (`updates-envelope`, `examples/check_update_manifest.rs`): a listed pair must verify it, its payload less `channel` must be the latest final's unsigned manifest, and each bundle must match. The examples are why `updater` is `pub`.
-- `testdata/make-fixtures.sh` makes the fixtures. **`schemas/` describes what the signer writes**: change both together.
+- `testdata/make-fixtures.sh` makes the fixtures, the CLI's too. **`schemas/` describes what each product's signer writes**: change both together.

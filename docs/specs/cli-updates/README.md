@@ -10,7 +10,7 @@ Today `cli/internal/updatecheck` asks the GitHub API for the repo's latest relea
 
 When this lands:
 
-- **The CLI is the one checker**, and it trusts only a manifest signed by both keys of a pair built into it.
+- **The CLI is the one checker**, and it trusts only a manifest signed by both keys of a pair in the list built into it.
 - **An install a package manager owns makes no request and shows nothing.**
 - **A direct install sees one line, at most once a day per version across successive commands**, naming the version and its release page. The CLI never installs anything.
 - **The check can be turned off.**
@@ -23,7 +23,7 @@ Settled before these specs. Each step's *When it lands* names the ADR that recor
 
 | Decision | Choice | Step |
 |---|---|---|
-| Keys | A CLI update pair of its own, current and standby, apart from the desktop's and the release's | 1a |
+| Keys | A list of CLI update pairs of its own, apart from the desktop's and the release's | 1a |
 | Who checks | Direct installs. A managed install is one with a marker file or under a package manager's own directory | 1b |
 | Notice or self-update | Notice only | 2b |
 | Chart check | Removed from the CLI, the Dashboard and the web UI | 0, 3 |
@@ -36,7 +36,6 @@ Every step in a wave can be built at the same time. Each is one PR into `wip/cli
 
 | Step | Spec | Needs | Status |
 |---|---|---|---|
-| 1a | [Verifier and keys](1a-verifier-and-keys.md) | 0 | Planned |
 | 1b | [Install channel](1b-install-channel.md) | 0 | Planned |
 | 2a | [Publication](2a-publication.md) | 1a | Planned |
 | 2b | [The check](2b-check.md) | 1a, 1b | Planned |
@@ -46,9 +45,9 @@ Every step in a wave can be built at the same time. Each is one PR into `wip/cli
 
 A maintainer does these. The first two come before `wip/cli-updates` lands, since `release-cli.yml` refuses placeholder keys from step 1a on.
 
-1. Generate both pairs and commit their public keys (`apps/desktop/docs/update-keys.md`, *Set up the keys*).
-2. Create the `cli-update-signing` environment and set its two secrets.
-3. Give the `updates` environment's AWS role what the upload job uses, scoped to the CLI's prefix: `s3:ListBucket` on the bucket for the listing the job sends, whose prefix is `cli/stable/latest-`, and `s3:GetObject`, `s3:PutObject` and `s3:DeleteObject` on `cli/stable/latest-*.json`. A condition that admits only `cli/stable/` refuses that listing. The job lists and downloads the live envelopes before it plans, and deletes retired ones. Run the listing with the role, on the empty prefix, before the first publication.
+1. Make two pairs and commit their public keys (`apps/desktop/docs/update-keys.md`, *The CLI's keys* and *Set up*).
+2. Create the `cli-update-signing` environment and set slot 1's two secrets.
+3. Give the `updates` environment's AWS role what the upload job uses, scoped to the CLI's envelope: `s3:ListBucket` on the bucket for the listing the job sends, whose prefix is `cli/stable/latest.json`, and `s3:GetObject` and `s3:PutObject` on `cli/stable/latest.json`. The job lists and downloads the live envelope before it checks the upload. Run the listing with the role, on the empty prefix, before the first publication.
 4. After the first signed final is published, remove step 2a's bootstrap condition from the daily check, and set step 1b's first version in `check-channels-cli.yml` to that final.
 
 ## Rollout

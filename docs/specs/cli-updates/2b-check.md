@@ -48,22 +48,13 @@ The check deletes the cache files of the check step 0 removed, `cli-update-check
 
 A fetch is due 12 hours after the last one that completed and no sooner than an hour after the last one tried. A due fetch starts in the background when the command starts.
 
-It reads the current pair's envelope, then the standby's. Each request has a deadline of its own, a parameter, reads at most 64 KiB and one byte of the body, and carries a User-Agent of `kubetail-cli/<version>` and nothing else. Each endpoint gives one of three answers:
+It reads one envelope, `updatecheck.Endpoint`, which carries the signatures of every pair publication signs with. The request has a deadline, a parameter, reads at most 64 KiB and one byte of the body, and carries a User-Agent of `kubetail-cli/<version>` and nothing else. It gives one of three answers:
 
-| Answer | Meaning |
+| Answer | Outcome |
 |---|---|
-| A verified manifest | What that pair publishes |
-| 404 or 403 | That pair publishes nothing |
-| Anything else: an error, a deadline, a refused manifest | Unknown |
-
-The first verified manifest, in that order, is the fetch's answer:
-
-| Current | Standby | Outcome |
-|---|---|---|
-| verified | not read | Completed. The cache takes the current pair's envelope. |
-| absent or unknown | verified | Completed. The cache takes the standby's envelope. |
-| absent | absent | Completed. The cache takes no envelope: nothing is published. |
-| anything else | | Tried. The cache keeps its envelope, and the next fetch is due in an hour. |
+| A manifest a pair in the reader's list verifies | Completed. The cache takes the envelope. |
+| 404 or 403 | Completed. The cache takes no envelope: nothing is published. |
+| Anything else: an error, a deadline, a refused manifest | Tried. The cache keeps its envelope, and the next fetch is due in an hour. |
 
 A completed fetch replaces the cached envelope whatever its version, so a release moved back replaces the one it withdraws.
 
@@ -138,14 +129,14 @@ Each a test, named for the property, with a supplied clock and injected write re
 
 **The fetch**
 
-- Each row of the outcome table, in both orders where the two pairs differ.
-- A verified standby completes the fetch when the current endpoint times out, and when it is absent.
-- A stalled current endpoint fails at its deadline and the standby is still read.
+- Each row of the outcome table.
+- An envelope signed by a pair the reader lists completes the fetch, whatever other pairs signed it.
+- A stalled endpoint fails at its deadline, and the fetch is tried.
 - A tried fetch is tried again after an hour, not before, and keeps the cached envelope.
 - A completed fetch is not repeated within 12 hours, where the cached envelope is absent or verifies with the reader's pairs.
 - A completed fetch that names an older version than the cached one replaces it, and the notice stops naming the withdrawn version.
 - A body over 64 KiB is refused, and at most 64 KiB and one byte of it are read.
-- Two absent endpoints clear an offer cached before.
+- An absent envelope clears an offer cached before.
 - An rc build is offered its final; a final is never offered a pre-release or an older version.
 - The request carries no header that names the user, the machine or a cluster.
 
