@@ -36,6 +36,11 @@ func pathRules(getenv func(string) string, resolve func(string) (string, error))
 	}
 }
 
+// resolvePath returns path with its symlinks resolved.
+func resolvePath(path string) (string, error) {
+	return filepath.EvalSymlinks(path)
+}
+
 func sameName(a, b string) bool {
 	return a == b
 }

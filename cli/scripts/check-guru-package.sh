@@ -4,7 +4,8 @@
 # prints replaces dev-util/kubetail's ebuilds in a clone of GURU's dev branch,
 # with the archive in DISTDIR and a Manifest generated from it. pkgcheck scans
 # the package as publish-cli-guru.yml scans it, emerge builds and installs it
-# with the testing keyword, and kubetail --version must print its version.
+# with the testing keyword, kubetail --version must print its version, and
+# kubetail version must name the GURU package as its install channel.
 # check-builds-cli.yml runs it daily on main.
 #
 # A Gentoo version has no SemVer prerelease, so the package's is the archive's
@@ -34,6 +35,7 @@ bash "$(dirname "$0")/render-guru-ebuild.sh" "$archive" >"$work/kubetail.ebuild"
 # shellcheck disable=SC2016 # expanded by the container's shell
 docker run --rm \
   -v "$work:/in:ro" -v "$archive:/archive.tar.gz:ro" \
+  -v "$(cd "$(dirname "$0")" && pwd)/check-install-channel.sh:/check-install-channel.sh:ro" \
   -e VERSION="$version" -e PV="$pv" \
   gentoo/stage3 bash -c '
     set -euo pipefail
@@ -64,4 +66,5 @@ docker run --rm \
     pkgcheck scan -v --exit warning
     ACCEPT_KEYWORDS="~$(portageq envvar ARCH)" emerge --quiet "=dev-util/kubetail-$PV"
     kubetail --version | tee /dev/stderr | grep -qF "$PV"
+    sh /check-install-channel.sh guru:dev-util/kubetail kubetail
   '

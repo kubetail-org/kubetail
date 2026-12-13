@@ -61,7 +61,7 @@ func InstallChannel() (string, error) {
 // installChannel returns the channel that owns the program at exe: the one
 // its marker names, else the one whose directory holds it, else Direct.
 func installChannel(exe string, getenv func(string) string) (string, error) {
-	path, err := filepath.EvalSymlinks(exe)
+	path, err := resolvePath(exe)
 	if err != nil {
 		return "", fmt.Errorf("resolving the program's path: %w", err)
 	}
@@ -81,7 +81,7 @@ func channelAt(path string, getenv func(string) string) (string, error) {
 			return channel, nil
 		}
 	}
-	return pathChannel(path, getenv, filepath.EvalSymlinks)
+	return pathChannel(path, getenv, resolvePath)
 }
 
 // pathChannel returns the channel whose directory holds the program at path,

@@ -27,6 +27,10 @@ check() {
 
 package() {
 	install -Dm755 bin/$pkgname "$pkgdir"/usr/bin/$pkgname
+	# Tells the CLI a package manager owns this install, so it makes no update check.
+	mkdir -p "$pkgdir"/usr/lib/kubetail
+	printf 'alpine:kubetail\n' >"$pkgdir"/usr/lib/kubetail/install-channel
+	chmod 0644 "$pkgdir"/usr/lib/kubetail/install-channel
 }
 
 sha512sums="
