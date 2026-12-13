@@ -45,6 +45,7 @@ jobs:
         || startsWith(github.event.release.tag_name, 'cli/v'))
     environment: production
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     env:
       UPSTREAM_REPO: microsoft/winget-pkgs
       FORK_REPO: kubetail-org/winget-pkgs
@@ -63,10 +64,26 @@ jobs:
             echo "dry_run=false" >> $GITHUB_OUTPUT
           fi
 
-      - name: Checkout winget-pkgs upstream repo
+      # The checkout is one commit deep, so the push's base must be a commit
+      # the fork already has: from upstream's master, git would send the
+      # whole tree instead of the manifests.
+      - name: Sync fork with upstream
+        if: steps.config.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.AMOREY_PAT }}
+        run: |
+          for attempt in 1 2 3; do
+            gh repo sync "$FORK_REPO" --source "$UPSTREAM_REPO" --branch master && exit 0
+            echo "attempt $attempt failed" >&2
+            sleep $((attempt * 15))
+          done
+          gh repo sync "$FORK_REPO" --source "$UPSTREAM_REPO" --branch master
+
+      - name: Checkout winget-pkgs fork
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: "${{ env.UPSTREAM_REPO }}"
+          repository: "${{ env.FORK_REPO }}"
+          ref: master
           sparse-checkout: manifests/k/Kubetail/Kubetail
           sparse-checkout-cone-mode: false
           path: winget-pkgs
@@ -137,48 +154,62 @@ jobs:
           GH_TOKEN: ${{ secrets.AMOREY_PAT }}
           VERSION: ${{ steps.config.outputs.version }}
           DRY_RUN: ${{ steps.config.outputs.dry_run }}
+          # Fail rather than wait on a prompt.
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_SSH_COMMAND: ssh -o BatchMode=yes -o ConnectTimeout=30
         run: |
           BRANCH_NAME="release-kubetail-${VERSION}"
           MANIFESTS_DIR="manifests/k/Kubetail/Kubetail/${VERSION}"
 
           FORK_REPO_OWNER=${FORK_REPO%%/*}
 
-          # Add fork
-          git remote add fork "git@github.com:${FORK_REPO}.git"
+          retry() {
+            local attempt
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "attempt $attempt failed: $*" >&2
+              sleep $((attempt * 15))
+            done
+            "$@"
+          }
 
-          # Exit if branch already exists
-          if git ls-remote --exit-code --heads fork "${BRANCH_NAME}" >/dev/null 2>&1; then
-            echo "remote branch ${BRANCH_NAME} already exists"
-            exit 1
+          # A re-run after the PR was opened succeeds without opening another.
+          # --head matches the branch name alone, so the owner is filtered here.
+          open_pr="$(retry gh pr list \
+            --repo "$UPSTREAM_REPO" \
+            --head "${BRANCH_NAME}" \
+            --state open \
+            --json url,headRepositoryOwner \
+            --jq ".[] | select(.headRepositoryOwner.login == \"${FORK_REPO_OWNER}\") | .url")"
+          if [ -n "$open_pr" ]; then
+            echo "PR already open: $open_pr"
+            exit 0
           fi
 
-          # Create new branch
+          git remote add fork "git@github.com:${FORK_REPO}.git"
+
           git switch -C "${BRANCH_NAME}"
 
-          # Stage release updates
           git add "${MANIFESTS_DIR}"
 
-          # Exit if there are no changes to commit
           if git diff --staged --quiet; then
             echo "No changes to commit"
             exit 0
           fi
 
-          # Commit
           git commit -s -m "New version: Kubetail.Kubetail ${VERSION}"
 
-          # Exit if dry_run
           if [ "$DRY_RUN" == "true" ]; then
             ls -lah "${MANIFESTS_DIR}"
             cat "${MANIFESTS_DIR}"/*
             exit 0
           fi
 
-          # Push to fork
-          git push --set-upstream fork "${BRANCH_NAME}"
+          # A branch left by a run that failed before its PR has no PR, so it
+          # is replaced by this run's commit.
+          retry git push --force --set-upstream fork "${BRANCH_NAME}"
 
-          # Raise PR
-          gh pr create \
+          retry gh pr create \
             --repo "$UPSTREAM_REPO" \
             --head "${FORK_REPO_OWNER}:${BRANCH_NAME}" \
             --base master \
