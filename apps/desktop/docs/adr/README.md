@@ -294,3 +294,4 @@ What differs here:
 | 2026-12-11 | [An install a package manager owns makes no update check](2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md) | repo | Accepted |
 | 2026-12-11 | [Sync a localStorage key across windows where every window must agree](2026-12-11-sync-a-localstorage-key-across-windows-where-every-window-must-agree.md) | frontend | Accepted |
 | 2026-12-12 | [Sign update manifests in a DSSE envelope and describe them with JSON Schema](2026-12-12-sign-update-manifests-in-a-dsse-envelope-and-describe-them-with-json-schema.md) | cross-cutting | Accepted |
+| 2026-12-13 | [The updater trusts a list of update key pairs](2026-12-13-the-updater-trusts-a-list-of-update-key-pairs.md) | cross-cutting | Accepted |

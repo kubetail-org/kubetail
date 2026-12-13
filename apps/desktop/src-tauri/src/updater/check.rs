@@ -79,14 +79,25 @@ pub enum CheckError {
     Refused(#[from] Refused),
 }
 
-/// Fetches the envelope at `endpoint` and verifies it against `pairs`. Before
-/// the first publication there is none: S3 answers 403 for a missing object it
-/// may not list.
+/// Fetches the envelope at `endpoint` and verifies it against `pairs`.
 pub async fn fetch(
     client: &reqwest::Client,
     endpoint: &str,
     pairs: &[Pair],
 ) -> Result<Option<Manifest>, CheckError> {
+    let Some(envelope) = fetch_envelope(client, endpoint).await? else {
+        return Ok(None);
+    };
+    Ok(Some(manifest::verify(&envelope, pairs)?))
+}
+
+/// Fetches the envelope at `endpoint`, unverified, reading no more than an
+/// app reads. Before the first publication there is none: S3 answers 403 for
+/// a missing object it may not list.
+pub async fn fetch_envelope(
+    client: &reqwest::Client,
+    endpoint: &str,
+) -> Result<Option<Vec<u8>>, CheckError> {
     let mut response = client.get(endpoint).timeout(CHECK_TIMEOUT).send().await?;
     match response.status() {
         StatusCode::NOT_FOUND | StatusCode::FORBIDDEN => return Ok(None),
@@ -100,7 +111,7 @@ pub async fn fetch(
         }
         envelope.extend_from_slice(&chunk);
     }
-    Ok(Some(manifest::verify(&envelope, pairs)?))
+    Ok(Some(envelope))
 }
 
 /// Checks the endpoint for an update to `installed` on `target`.
@@ -156,7 +167,7 @@ mod tests {
 
     /// The pairs an app trusts.
     fn pairs() -> [Pair; 2] {
-        [fixture_pair("current"), fixture_pair("standby")]
+        [fixture_pair("first"), fixture_pair("second")]
     }
 
     fn installed() -> Version {
@@ -172,22 +183,22 @@ mod tests {
 
     #[tokio::test]
     async fn a_verified_newer_manifest_offers_its_bundle() {
-        let available = check_fixture("current-1.2.0.json").await.unwrap().unwrap();
+        let available = check_fixture("first-1.2.0.json").await.unwrap().unwrap();
         assert_eq!(available.version(), "1.2.0");
         assert_eq!(available.entry.url, "https://example.invalid/bundle");
 
-        let base = serve(|_, stream| ok(stream, fixture("current-1.2.0.json"))).await;
+        let base = serve(|_, stream| ok(stream, fixture("first-1.2.0.json"))).await;
         let none = check(&client(), &base, &pairs(), "linux-x86_64", &installed())
             .await
             .unwrap();
         assert!(none.is_none());
     }
 
-    /// After a rotation the standby signs, and an app built before it still
-    /// updates.
+    /// An envelope only the list's second pair signed still updates the app:
+    /// publication may have stopped signing with the first since its build.
     #[tokio::test]
-    async fn an_envelope_the_standby_signed_offers_its_bundle() {
-        let available = check_fixture("standby-1.2.0.json").await.unwrap().unwrap();
+    async fn an_envelope_another_listed_pair_signed_offers_its_bundle() {
+        let available = check_fixture("second-1.2.0.json").await.unwrap().unwrap();
         assert_eq!(available.version(), "1.2.0");
     }
 
@@ -252,7 +263,7 @@ mod tests {
     /// version alone.
     #[tokio::test]
     async fn a_release_check_offers_a_verified_newer_final_whatever_its_targets() {
-        for envelope in ["current-1.2.0.json", "current-macos-only.json"] {
+        for envelope in ["first-1.2.0.json", "first-macos-only.json"] {
             let found = check_release_of(envelope, "1.0.0").await;
             assert_eq!(found.unwrap().unwrap().version(), "1.2.0", "{envelope}");
         }
@@ -261,7 +272,7 @@ mod tests {
     #[tokio::test]
     async fn a_release_check_offers_nothing_not_newer() {
         for installed in ["1.2.0", "1.3.0"] {
-            let found = check_release_of("current-1.2.0.json", installed).await;
+            let found = check_release_of("first-1.2.0.json", installed).await;
             assert_eq!(found.unwrap(), None, "from {installed}");
         }
     }
@@ -279,7 +290,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_release_check_refuses_a_prerelease() {
-        let err = check_release_of("current-prerelease.json", "0.1.0")
+        let err = check_release_of("first-prerelease.json", "0.1.0")
             .await
             .unwrap_err();
         assert!(

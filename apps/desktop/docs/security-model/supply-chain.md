@@ -38,9 +38,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-29 | The twenty-one advisories Tauri's Linux stack, `urlpattern`, the Tauri plugins' zbus 5 and `tauri-utils`' `serde_with` pin are left unresolved. | **By decision** | — |
 | SUPPLY-30 | picomatch's ReDoS advisory, unpatched upstream, is left unresolved in build and test tooling. | **By decision** | — |
 | SUPPLY-31 | The app tells the user a newer release exists only from a manifest both keys of one of its pairs signed, a final newer than the app, and an install a package manager owns asks `updates.kubetail.com` nothing. | **Built**, not yet checked end to end | As SUPPLY-32. A package manager's install learns of a release only from its package manager. A channel that drops the marker makes its users' apps check. |
-| SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only a bundle whose size and SHA-512 a manifest names that both keys of one of its two pairs signed, an ML-DSA-87 and an ECDSA P-384 key. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". The manual check waits on the real keys. A signed manifest carries no expiry, so whoever answers for `updates.kubetail.com` can replay a withdrawn release's to an app older than it. Linux installs no update; a direct install opens the release page. |
+| SUPPLY-32 | Signed in-app updates on macOS and Windows: the app installs only a bundle whose size and SHA-512 a manifest names that both keys of one pair in its list signed, an ML-DSA-87 and an ECDSA P-384 key. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end". The manual check waits on the real keys. A signed manifest carries no expiry, so whoever answers for `updates.kubetail.com` can replay a withdrawn release's to an app older than it. Linux installs no update; a direct install opens the release page. |
 | SUPPLY-33 | An in-app update is a final on the stable channel, newer than the app, in a manifest of the updater's format. | **Built**, not yet checked end to end | As SUPPLY-32. |
-| SUPPLY-34 | An update's envelope is accepted only when both keys of one pair the app trusts, the current or the standby, signed it; no other pair's signatures stand in. | **Built**, not yet checked end to end | As SUPPLY-32. |
+| SUPPLY-34 | An update's envelope is accepted only when both keys of one pair in the list the app was built with signed it; no other pair's signatures stand in. | **Built**, not yet checked end to end | As SUPPLY-32. |
 | SUPPLY-35 | A release is gated on the checks for its own commit. | **Not built** | `release-desktop.yml` grants write permissions to every job, and audits run only per pull request. |
 | SUPPLY-36 | The macOS bundle grants only the hardened-runtime exceptions it needs. | **Not built** | Three exceptions ship whose necessity has never been tested against a signed build. |
 | SUPPLY-37 | A tagged release signs its MSIs with SignPath's release certificate, and fails on an MSI whose Authenticode signature is not `Valid` before the update manifest names it. | **Built**, not yet run on a tag | No `desktop/v*` tag has run it. |
@@ -182,10 +182,10 @@ What our jobs run, what a build installs and what a release signs are each pinne
 ### SUPPLY-21
 
 - **Where:** `.github/workflows/publish-desktop-updates.yml`, `.github/workflows/publish.yml`, `scripts/sign-update-manifest.sh`, `scripts/check-signing-policy-current.sh`
-- Note: only `publish-desktop-updates.yml`'s `sign` job reads `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY`, `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY` and, when a retired pair is kept, their `_PREVIOUS` secrets, from `desktop-update-signing`. It installs nothing and holds no AWS role; `upload` holds the role and no key.
+- Note: only `publish-desktop-updates.yml`'s `sign` job reads the numbered slots `DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_<n>` and `DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_<n>`, from `desktop-update-signing`. It installs nothing and holds no AWS role; `upload` holds the role and no key.
 - Note: the workflow runs only by dispatch from `main`; `publish.yml`'s `desktop-updates` job dispatches it when a final is published, and holds no secret.
 - Note: `scripts/check-signing-policy-current.sh` fails a rerun whose commit's keys, signing code or upload verifier (`verify`'s Rust sources and their Cargo inputs) `main` has since changed, and `upload` refuses an envelope `sign` did not write in the same attempt.
-- Note: the standby pair is offline and never a secret. `release-desktop.yml` holds no update key: its manifest is unsigned.
+- Note: an offline pair is listed in `update-keys.json`, and its private keys are never secrets. `release-desktop.yml` holds no update key: its manifest is unsigned.
 - Note: `desktop-update-signing` also admits any workflow on `staging`, which only admins can push: accepted, and closed by restricting the environment to `main`.
 
 ### SUPPLY-22
@@ -269,7 +269,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 ### SUPPLY-32
 
 - **Where:** `src-tauri/src/updater/`, `src-tauri/update-keys.json`, `scripts/sign-update-manifest.sh`
-- **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [records](../security/2026-11-08-in-app-updater.md), [2026-12-06](../security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md), [the update keys](../update-keys.md), [TODO](../TODO.md#security)
+- **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [a list of pairs](../adr/2026-12-13-the-updater-trusts-a-list-of-update-key-pairs.md), [records](../security/2026-11-08-in-app-updater.md), [2026-12-06](../security/2026-12-06-updater-keys-become-ml-dsa-87-and-ecdsa-p384-pairs.md), [2026-12-13](../security/2026-12-13-update-keys-become-a-list.md), [the update keys](../update-keys.md), [TODO](../TODO.md#security)
 - `update_refuses_manifest_not_signed_by_a_pinned_key` — a third pair, a signature cut by a byte and changed signed bytes are refused.
 - `update_refuses_manifest_missing_either_signature` — each signature alone is refused.
 - `update_refuses_signatures_from_two_pairs` — both signatures must be one pair's.
@@ -285,8 +285,8 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - `a_verified_manifest_builds_restores_and_verifies_an_update` — the plugin installs the verified bundle through its `Update`.
 - Note: the source gives this row the status **Built, not yet checked end to end**.
 - Note: the plugin's minisign check, by a throwaway key the signed manifest names, is no part of the trust.
-- Note: a rotation promotes the standby, so a lost or stolen current pair strands no app.
-- Note: the release fails on placeholder or malformed `update-keys.json` (`scripts/check-update-keys.sh`); publication fails on a current pair that is not the committed one or a standby that is unset.
+- Note: a release lists at least two pairs, so losing one need not strand the apps built with it.
+- Note: the release fails on a placeholder, a malformed `update-keys.json`, fewer than two pairs or a key in two pairs (`check_update_keys_refuses_placeholders`, `check_update_keys_refuses_a_key_shared_between_pairs`); publication fails on a slot with one secret, a slot holding one key of a listed pair but not the other, or no signing pair in `main`'s list (`sign_update_manifest_refuses_a_slot_holding_one_key_of_a_listed_pair`, `sign_update_manifest_refuses_when_no_signing_pair_is_listed`).
 - Note: Linux installs no update; a direct install opens the release page (SUPPLY-31).
 - Note: the manual check (an update installs, a changed bundle is refused) waits on the real keys.
 
@@ -305,13 +305,16 @@ What our jobs run, what a build installs and what a release signs are each pinne
 ### SUPPLY-34
 
 - **Where:** `src-tauri/src/updater/`, `src-tauri/update-keys.json`
-- **Records:** [the updater trusts ML-DSA-87 and ECDSA P-384 pairs](../adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md), [TODO](../TODO.md#security)
-- `the_updater_pins_its_keys_and_manifests` — the app's two pairs are distinct, and it reads one fixed endpoint.
-- `an_envelope_either_trusted_pair_signed_verifies` — either trusted pair's signatures verify, and a third pair's do not.
+- **Records:** [the updater trusts a list of update key pairs](../adr/2026-12-13-the-updater-trusts-a-list-of-update-key-pairs.md), [TODO](../TODO.md#security)
+- `the_updater_pins_its_keys_and_manifests` — the app lists at least two pairs, no key in two of them, and it reads one fixed endpoint.
+- `an_envelope_any_listed_pair_signed_verifies` — any listed pair's signatures verify, whatever its place, and an unlisted pair's do not.
 - `update_refuses_another_pairs_manifest` — one pair's envelope does not pass for another's.
-- `an_envelope_the_standby_signed_offers_its_bundle` — an app built before a rotation accepts the promoted standby.
+- `an_envelope_another_listed_pair_signed_offers_its_bundle` — an envelope a later pair in the list signed updates the app.
 - `a_key_id_is_the_sha256_of_its_der` — the id is the one the scripts compute.
-- Note: every app reads one envelope, which carries the signatures of each pair in service.
+- `the_daily_check_refuses_a_payload_that_changes_the_release_manifest` — the live payload matches the release's unsigned manifest only with `channel` added and nothing else changed.
+- `without_a_verified_release_manifest_the_check_downloads_nothing`, `a_payload_the_release_did_not_vouch_for_downloads_nothing` — the daily check fetches no bundle on the update signer's word alone.
+- Note: every app reads one envelope, which carries the signatures of each pair that signs.
+- Note: `check-channels-desktop.yml` checks daily that the live payload, less `channel`, is the latest final's unsigned manifest, which the release key pair vouches for, so a forgery it misses needs the release key pair too.
 - Note: the source's status is **Built, not yet checked end to end**, as SUPPLY-32.
 
 ### SUPPLY-35
@@ -343,7 +346,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 - **Where:** `.github/workflows/publish-desktop-updates.yml`, `scripts/check-update-upload.sh`, `scripts/download-live-update-envelope.sh`, `scripts/check-desktop-release-published.sh`, `scripts/verify-release-checksums.sh`
 - Note: `sign` requires the release key pair's signatures over `SHA512SUMS` for `desktop/v<version>` and the manifest's line in it, against `main`'s `release-keys.json`, and the manifest's attestation by `release-desktop.yml` at the tag.
-- Note: `upload` checks with `scripts/check-update-upload.sh` before it writes: it refuses a rollback of the live envelope without `force`, and anything but `latest.json` for the version, of the desktop's payload type, with a signature under each key id of the current pair (`scripts/check-update-upload.bats`). It needs `verify` first, which checks the envelope with the app's own `manifest::verify` against the current pair and requires the version (`examples/verify_update_envelope.rs`), so an envelope every app would refuse never replaces the live one.
+- Note: `upload` checks with `scripts/check-update-upload.sh` before it writes: it refuses a rollback of the live envelope without `force`, and anything but `latest.json` for the version, of the desktop's payload type, with a signature under each key id of at least one listed pair (`scripts/check-update-upload.bats`). It needs `verify` first, which checks the envelope with the app's own `manifest::verify` against `main`'s list and requires the version (`examples/verify_update_envelope.rs`), so an envelope every app would refuse never replaces the live one.
 - Note: the check reads the live envelope; a listing or a download that fails fails the job, so none read means none live. Only the key `<prefix>/latest.json` is read, so a longer key cannot stand in for it (`scripts/download-live-update-envelope.bats`).
 - Note: the release must be a published final when the run plans, when `sign` starts after its approval, and before `upload` writes (`scripts/check-desktop-release-published.bats`).
 - Note: the AWS role, the bucket and the distribution are made by hand; the role trusts only the `updates` environment, which holds no secrets.

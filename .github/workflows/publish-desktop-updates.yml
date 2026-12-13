@@ -140,16 +140,18 @@ jobs:
       - name: Check the release is still a published final
         run: bash scripts/check-desktop-release-published.sh "$VERSION"
 
-      # The previous pair's secrets are set only while a retired pair is kept
-      # (apps/desktop/docs/update-keys.md). The standby is offline.
+      # Signs with each slot whose two secrets are set
+      # (apps/desktop/docs/update-keys.md). An offline pair has no slot.
       - name: Sign
         id: sign
         env:
           DRY_RUN: ${{ needs.check.outputs.dry_run }}
-          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY }}
-          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY }}
-          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_PREVIOUS }}
-          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_PREVIOUS }}
+          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_1 }}
+          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_1 }}
+          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_2 }}
+          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_2 }}
+          DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_3: ${{ secrets.DESKTOP_UPDATE_MLDSA87_SIGNING_KEY_3 }}
+          DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_3: ${{ secrets.DESKTOP_UPDATE_ECDSAP384_SIGNING_KEY_3 }}
         run: |
           throwaway=()
           if [ "$DRY_RUN" = true ]; then
@@ -173,9 +175,9 @@ jobs:
           name: throwaway-update-keys
           path: throwaway/update-keys.json
 
-  # The app's own code checks the envelope sign wrote, against the pair it
-  # names current: what an app would refuse never reaches the upload. It reads
-  # no secret.
+  # The app's own code checks the envelope sign wrote, against the pairs main
+  # lists: what an app built from main would refuse never reaches the upload.
+  # It reads no secret.
   verify:
     name: Verify · Manifests
     needs: [check, sign]
@@ -247,9 +249,9 @@ jobs:
         if: ${{ needs.check.outputs.dry_run == 'false' }}
         run: bash scripts/check-signing-policy-current.sh "$GITHUB_SHA"
 
-      # Retiring the previous pair deletes its secrets and changes no file, so
-      # only a sign in this attempt shows which pairs are in service: a rerun
-      # of this job alone would replay the retired pair's signatures.
+      # Deleting a pair's secrets changes no file, so only a sign in this
+      # attempt shows which pairs sign: a rerun of this job alone would replay
+      # the signatures of a pair whose secrets are gone.
       - name: Check sign ran in this attempt
         if: ${{ needs.check.outputs.dry_run == 'false' }}
         env:

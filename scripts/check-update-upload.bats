@@ -6,14 +6,17 @@ setup() {
   mkdir "$dir/live" "$dir/new"
   # The check hashes the keys and reads none, so any bytes stand for one.
   jq -n --arg ml "$(printf ml | openssl base64 -A)" --arg ec "$(printf ec | openssl base64 -A)" \
-    '{current: {ml_dsa_87: $ml, ecdsa_p384: $ec}}' >"$dir/update-keys.json"
+    --arg ml2 "$(printf ml2 | openssl base64 -A)" --arg ec2 "$(printf ec2 | openssl base64 -A)" \
+    '{pairs: [{ml_dsa_87: $ml, ecdsa_p384: $ec}, {ml_dsa_87: $ml2, ecdsa_p384: $ec2}]}' >"$dir/update-keys.json"
   ML=$(printf ml | openssl dgst -sha256 -r | cut -c1-64)
   EC=$(printf ec | openssl dgst -sha256 -r | cut -c1-64)
+  ML2=$(printf ml2 | openssl dgst -sha256 -r | cut -c1-64)
+  EC2=$(printf ec2 | openssl dgst -sha256 -r | cut -c1-64)
 }
 
 # envelope <dir> <version>: an envelope whose payload names the version, with
-# a signature under each key id of the current pair. The check verifies none:
-# sign made them.
+# a signature under each key id of the first listed pair. The check verifies
+# none: sign made them.
 envelope() {
   jq -n --arg p "$(jq -cn --arg v "$2" '{version: $v}' | openssl base64 -A)" --arg ml "$ML" --arg ec "$EC" \
     '{payloadType: "application/vnd.kubetail.desktop-update.v1+json", payload: $p,
@@ -97,15 +100,30 @@ check() {
   [[ "$output" == *"latest.json is version unreadable, not 1.2.0"* ]]
 }
 
-@test "check_update_upload_refuses_an_envelope_the_current_pair_did_not_sign" {
+@test "check_update_upload_refuses_an_envelope_no_listed_pair_signed" {
   for filter in '.signatures = []' 'del(.signatures[0])' 'del(.signatures[1])' \
-    '.signatures[1].keyid = .signatures[0].keyid' '.signatures[0].sig = ""'; do
+    '.signatures[1].keyid = .signatures[0].keyid' '.signatures[0].sig = ""' \
+    ".signatures[1].keyid = \"$EC2\""; do
     envelope "$dir/new" 1.2.0
     edit "$filter"
     check
     [ "$status" -eq 1 ]
-    [[ "$output" == *"carries no signature by the current pair's"* ]]
+    [[ "$output" == *"carries no signature by both keys of a pair"* ]]
   done
+}
+
+@test "check_update_upload_passes_an_envelope_any_listed_pair_signed" {
+  # The second pair alone.
+  envelope "$dir/new" 1.2.0
+  edit ".signatures = [{keyid: \"$ML2\", sig: \"c2ln\"}, {keyid: \"$EC2\", sig: \"c2ln\"}]"
+  check
+  [ "$status" -eq 0 ]
+
+  # The first pair beside a pair no longer listed.
+  envelope "$dir/new" 1.2.0
+  edit '.signatures += [{keyid: "00", sig: "c2ln"}, {keyid: "01", sig: "c2ln"}]'
+  check
+  [ "$status" -eq 0 ]
 }
 
 @test "check_update_upload_reads_a_payload_in_either_base64_alphabet" {

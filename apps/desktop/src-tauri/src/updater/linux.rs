@@ -40,8 +40,7 @@ pub fn spawn_update_checker(app: &AppHandle) {
                 return;
             }
         };
-        let keys = super::manifest::keys();
-        let pairs = [keys.current, keys.standby];
+        let pairs = super::manifest::keys().pairs;
         let installed = app.package_info().version.clone();
         let shutdown = app.state::<AppState>().shutdown.clone();
         let marker = std::env::current_exe().and_then(|exe| super::package_manager_marker(&exe));

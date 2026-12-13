@@ -45,11 +45,31 @@ setup() {
   [[ "$output" == *"is not a public key"* ]]
 }
 
-@test "update_keys_pair writes a slot's keys" {
-  run update_keys_pair "$dir/update-keys.json" standby "$dir"
+@test "update_keys_count counts the pairs, and fails with no list" {
+  run update_keys_count "$dir/update-keys.json"
   [ "$status" -eq 0 ]
-  cmp "$dir/standby.ml_dsa_87.pem" "$dir/b.pub.pem"
-  cmp "$dir/standby.ecdsa_p384.pem" "$dir/b.p384.pub.pem"
+  [ "$output" = 2 ]
+  echo '{"pairs": {}}' >"$dir/keys.json"
+  run update_keys_count "$dir/keys.json"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no list of pairs"* ]]
+}
+
+@test "update_keys_pair writes the nth pair's keys" {
+  run update_keys_pair "$dir/update-keys.json" 2 "$dir"
+  [ "$status" -eq 0 ]
+  cmp "$dir/pair-2.ml_dsa_87.pem" "$dir/b.pub.pem"
+  cmp "$dir/pair-2.ecdsa_p384.pem" "$dir/b.p384.pub.pem"
+}
+
+@test "update_keys_pair refuses a pair past the list's end, and a placeholder" {
+  run update_keys_pair "$dir/update-keys.json" 3 "$dir"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no ml_dsa_87 key in pair 3"* ]]
+  update_test_edit_keys "$dir" '.pairs[0].ecdsa_p384 = ""'
+  run update_keys_pair "$dir/update-keys.json" 1 "$dir"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"has no ecdsa_p384 key in pair 1"* ]]
 }
 
 @test "update_keys_private_pair writes the public halves of the private keys" {
@@ -61,31 +81,34 @@ setup() {
 @test "update_keys_private_pair refuses each key in the other's slot, and a P-256 key" {
   run update_keys_private_pair "$dir/a.p384.pem" "$dir/a.p384.pem" "$dir" x
   [ "$status" -eq 1 ]
-  [[ "$output" == *"ML-DSA-87 secret is not an ML-DSA-87 key"* ]]
+  [[ "$output" == *"x's ML-DSA-87 secret is not an ML-DSA-87 key"* ]]
   run update_keys_private_pair "$dir/a.pem" "$dir/a.pem" "$dir" x
   [ "$status" -eq 1 ]
-  [[ "$output" == *"ECDSA P-384 secret is not an ECDSA P-384 key"* ]]
+  [[ "$output" == *"x's ECDSA P-384 secret is not an ECDSA P-384 key"* ]]
   ecdsa_test_key "$dir" p256 P-256
   run update_keys_private_pair "$dir/a.pem" "$dir/p256.pem" "$dir" x
   [ "$status" -eq 1 ]
   run update_keys_private_pair "$dir/a.pem" "$dir/missing.pem" "$dir" x
   [ "$status" -eq 1 ]
-  [[ "$output" == *"cannot read the x pair's private keys"* ]]
+  [[ "$output" == *"cannot read x's private keys"* ]]
 }
 
-@test "update_keys_share tells pairs that share a key from pairs that do not" {
-  update_keys_pair "$dir/update-keys.json" current "$dir" >/dev/null
-  update_keys_pair "$dir/update-keys.json" standby "$dir" >/dev/null
-  ! update_keys_share "$dir/current" "$dir/standby"
-  cp "$dir/current.ecdsa_p384.pem" "$dir/standby.ecdsa_p384.pem"
-  update_keys_share "$dir/current" "$dir/standby"
+@test "update_keys_share and update_keys_same tell pairs apart" {
+  update_keys_pair "$dir/update-keys.json" 1 "$dir" >/dev/null
+  update_keys_pair "$dir/update-keys.json" 2 "$dir" >/dev/null
+  ! update_keys_share "$dir/pair-1" "$dir/pair-2"
+  ! update_keys_same "$dir/pair-1" "$dir/pair-2"
+  update_keys_same "$dir/pair-1" "$dir/pair-1"
+  cp "$dir/pair-1.ecdsa_p384.pem" "$dir/pair-2.ecdsa_p384.pem"
+  update_keys_share "$dir/pair-1" "$dir/pair-2"
+  ! update_keys_same "$dir/pair-1" "$dir/pair-2"
 }
 
-@test "update_keys_throwaway_pair makes a pair of the slot's algorithms" {
+@test "update_keys_throwaway_pair makes a pair of the list's algorithms" {
   update_keys_throwaway_pair "$dir" t >"$dir/t.json"
-  jq --argjson t "$(cat "$dir/t.json")" '.current = $t' \
+  jq --argjson t "$(cat "$dir/t.json")" '.pairs[0] = $t' \
     "$dir/update-keys.json" >"$dir/keys.json"
-  run update_keys_pair "$dir/keys.json" current "$dir"
+  run update_keys_pair "$dir/keys.json" 1 "$dir"
   [ "$status" -eq 0 ]
   run update_keys_private_pair "$dir/t.ml_dsa_87.key" "$dir/t.ecdsa_p384.key" "$dir" t
   [ "$status" -eq 0 ]

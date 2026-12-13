@@ -84,9 +84,9 @@ mod tests {
             .unwrap()
     }
 
-    /// The fixture release, 1.2.0, verified against the current pair.
+    /// The fixture release, 1.2.0, verified against the first fixture pair.
     fn available() -> Available {
-        let manifest = verify(&fixture("current-1.2.0.json"), &[fixture_pair("current")]).unwrap();
+        let manifest = verify(&fixture("first-1.2.0.json"), &[fixture_pair("first")]).unwrap();
         let entry = manifest.platforms["darwin-aarch64"].clone();
         Available::new(manifest, entry)
     }

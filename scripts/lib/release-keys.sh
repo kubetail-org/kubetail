@@ -2,8 +2,9 @@
 # Sourced, after ml-dsa.sh and ecdsa.sh, by the scripts that read
 # release-keys.json or update-keys.json: check-release-keys.sh,
 # sign-release.sh, verify-release-checksums.sh, check-update-keys.sh and
-# sign-update-manifest.sh. Each slot of either file holds one key per
-# algorithm, as base64 of its DER SubjectPublicKeyInfo.
+# sign-update-manifest.sh. Each slot of release-keys.json, and each pair of
+# update-keys.json, holds one key per algorithm, as base64 of its DER
+# SubjectPublicKeyInfo.
 
 # The algorithms of a release key pair, each a field of a slot. The scripts
 # that source this file read it.
@@ -12,9 +13,7 @@ RELEASE_KEY_ALGORITHMS="ml_dsa_87 ecdsa_p384"
 
 # release_key <release-keys.json> <slot> <algorithm> <out PEM> writes a slot's
 # key of the algorithm as a PEM. Fails when the slot or its key is absent or
-# empty, or the key is not of the algorithm. The decoded bytes must be the
-# key's DER exactly: openssl ignores trailing bytes, which the fingerprint the
-# release notes print would hash.
+# empty, or the key is not of the algorithm.
 release_key() {
 	_b64=$(jq -r --arg slot "$2" --arg alg "$3" '.[$slot] | objects | .[$alg] // "" | strings' "$1") || {
 		echo "$1 is not a JSON object" >&2
@@ -24,12 +23,20 @@ release_key() {
 		echo "$1 has no $2 $3 key" >&2
 		return 1
 	fi
-	printf '%s' "$_b64" | openssl base64 -d -A | openssl pkey -pubin -inform DER -out "$4" 2>/dev/null || {
-		echo "$1's $2 $3 key is not a public key" >&2
+	release_key_decode "$_b64" "$1's $2 $3 key" "$3" "$4"
+}
+
+# release_key_decode <base64 DER> <name> <algorithm> <out PEM> writes a key
+# of the algorithm as a PEM, naming it <name> when it fails. The decoded bytes
+# must be the key's DER exactly: openssl ignores trailing bytes, which the
+# fingerprint the release notes print would hash.
+release_key_decode() {
+	printf '%s' "$1" | openssl base64 -d -A | openssl pkey -pubin -inform DER -out "$4" 2>/dev/null || {
+		echo "$2 is not a public key" >&2
 		return 1
 	}
-	if [ "$(printf '%s' "$_b64" | openssl base64 -d -A | ml_dsa_hex)" != "$(ml_dsa_der_hex "$4")" ]; then
-		echo "$1's $2 $3 key is not exactly one key's DER" >&2
+	if [ "$(printf '%s' "$1" | openssl base64 -d -A | ml_dsa_hex)" != "$(ml_dsa_der_hex "$4")" ]; then
+		echo "$2 is not exactly one key's DER" >&2
 		return 1
 	fi
 	case "$3" in
