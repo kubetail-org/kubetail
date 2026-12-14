@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.kubetail.desktop",
   "build": {
-    "beforeDevCommand": "go run scripts/build-sidecar.go -tags debug && pnpm dev",
+    "beforeDevCommand": "go run scripts/build-server.go -tags debug && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "go run scripts/build-sidecar.go && pnpm build",
+    "beforeBuildCommand": "go run scripts/build-server.go && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

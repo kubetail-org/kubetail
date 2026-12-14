@@ -18,7 +18,7 @@ DEST := debian/kubetail-desktop
 	dh $@
 
 override_dh_auto_build:
-	cd $(DESKTOP) && go run scripts/build-sidecar.go
+	cd $(DESKTOP) && go run scripts/build-server.go
 	cd $(DESKTOP) && bash scripts/build-bwrap.sh
 	cd $(DESKTOP) && bash scripts/build-pasta.sh
 	cd $(HOST) && cargo build --release --frozen --features tauri/custom-protocol
@@ -45,7 +45,7 @@ override_dh_auto_install:
 override_dh_compress:
 	dh_compress -XLICENSE -XTHIRD_PARTY_NOTICES.md
 
-# The Go sidecar's compressed debug sections are not dwz's to rewrite.
+# The Local Server's compressed debug sections are not dwz's to rewrite.
 override_dh_dwz:
 
 # dh_clean deletes *.orig files, and each vendored crate's checksums cover its

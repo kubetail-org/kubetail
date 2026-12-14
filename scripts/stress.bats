@@ -54,8 +54,8 @@ EOF
   grep -q -- "go -C . test -cpu 4 -shuffle=on -count=3 -timeout 90m -json ./libs/go-common/... " "$GO_LOG"
 }
 
-@test "the sidecar runs in its module with SSH_AUTH_SOCK empty" {
-  run bash "$tree/scripts/stress.sh" desktop-sidecar
+@test "the server runs in its module with SSH_AUTH_SOCK empty" {
+  run bash "$tree/scripts/stress.sh" desktop-server
   [ "$status" -eq 0 ]
   grep -q -- "go -C local-server test -race .* ./... (in , SSH_AUTH_SOCK=)" "$GO_LOG"
 }
@@ -73,19 +73,19 @@ EOF
 }
 
 @test "the replay carries KUBETAIL_REQUIRE_SANDBOX when set" {
-  KUBETAIL_REQUIRE_SANDBOX=1 run bash "$tree/scripts/stress.sh" desktop-sidecar
+  KUBETAIL_REQUIRE_SANDBOX=1 run bash "$tree/scripts/stress.sh" desktop-server
   [ "$status" -eq 0 ]
-  [ "${lines[0]}" = "CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 KUBETAIL_REQUIRE_SANDBOX=1 bash scripts/stress.sh desktop-sidecar" ]
+  [ "${lines[0]}" = "CPU=4 COUNT=3 RACE=true STRESS_ID=cli-ubuntu-24.04-race-cpu4 KUBETAIL_REQUIRE_SANDBOX=1 bash scripts/stress.sh desktop-server" ]
 }
 
-@test "the report's commands for the sidecar set SSH_AUTH_SOCK empty" {
-  run bash "$tree/scripts/stress.sh" desktop-sidecar
+@test "the report's commands for the server set SSH_AUTH_SOCK empty" {
+  run bash "$tree/scripts/stress.sh" desktop-server
   [ "$status" -eq 0 ]
   grep -q -- "go run ./scripts/stress.go .* -env SSH_AUTH_SOCK= stress/stress.json" "$GO_LOG"
 }
 
 @test "the report's commands carry KUBETAIL_REQUIRE_SANDBOX when set, quoted" {
-  KUBETAIL_REQUIRE_SANDBOX='1 x' run bash "$tree/scripts/stress.sh" desktop-sidecar
+  KUBETAIL_REQUIRE_SANDBOX='1 x' run bash "$tree/scripts/stress.sh" desktop-server
   [ "$status" -eq 0 ]
   grep -qF -- '-env SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1\ x stress/stress.json' "$GO_LOG"
 }

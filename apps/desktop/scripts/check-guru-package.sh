@@ -128,7 +128,7 @@ docker run --rm \
           status=1
           continue
         fi
-        # The sidecar is static Go, so ldd exits nonzero on it; only a missing
+        # The Local Server is static Go, so ldd exits nonzero on it; only a missing
         # library fails the check.
         if ldd "$program" 2>&1 | grep "not found" >&2; then
           echo "$package: $program links what this system lacks" >&2

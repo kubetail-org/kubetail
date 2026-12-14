@@ -36,7 +36,7 @@ build() {
   cd "kubetail-desktop-${pkgver}/apps/desktop"
 
   export GOTOOLCHAIN=local RUSTUP_TOOLCHAIN=stable
-  go run scripts/build-sidecar.go
+  go run scripts/build-server.go
   bash scripts/build-bwrap.sh
   bash scripts/build-pasta.sh
   cd src-tauri

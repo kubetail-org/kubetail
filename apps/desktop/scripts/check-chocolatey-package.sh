@@ -45,7 +45,7 @@ if [ -z "$package_version" ] || [ "$msi_version" != "$package_version" ]; then
   exit 1
 fi
 
-# The host spawns the sidecar in its setup, so a running sidecar means the
+# The host spawns the Local Server in its setup, so a running Local Server means the
 # app started.
 dir="$(cygpath -u "$PROGRAMFILES")/Kubetail"
 mapfile -t apps < <(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'kubetail-server.exe')
@@ -58,16 +58,16 @@ app=$!
 deadline=$((SECONDS + 60))
 until tasklist //FI "IMAGENAME eq kubetail-server.exe" //NH | grep -qi kubetail-server; do
   if ! kill -0 "$app" 2>/dev/null; then
-    echo "the app exited before it started its sidecar" >&2
+    echo "the app exited before it started its server" >&2
     exit 1
   fi
   if [ "$SECONDS" -gt "$deadline" ]; then
-    echo "the app started no sidecar within 60s" >&2
+    echo "the app started no server within 60s" >&2
     exit 1
   fi
   sleep 0.5
 done
-echo "the app started its sidecar"
+echo "the app started its server"
 # taskkill fails when one process in the tree cannot be ended, such as one
 # already exiting; the wait below still waits for the app.
 taskkill //F //T //IM "$(basename "${apps[0]}")" || true

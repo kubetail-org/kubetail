@@ -34,11 +34,11 @@ flag_management:
       carryforward: true
     - name: web
       carryforward: true
-    - name: desktop-sidecar-linux
+    - name: desktop-server-linux
       carryforward: true
-    - name: desktop-sidecar-darwin
+    - name: desktop-server-darwin
       carryforward: true
-    - name: desktop-sidecar-windows
+    - name: desktop-server-windows
       carryforward: true
     - name: desktop-host-linux
       carryforward: true

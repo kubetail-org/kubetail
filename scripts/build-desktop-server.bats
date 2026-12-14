@@ -7,7 +7,7 @@ setup() {
   tree="$BATS_TEST_TMPDIR/tree"
   bin="$BATS_TEST_TMPDIR/bin"
   mkdir -p "$tree/scripts/lib" "$tree/apps/desktop/src-tauri/binaries" "$bin"
-  cp "$BATS_TEST_DIRNAME/build-desktop-sidecar.sh" "$tree/scripts/"
+  cp "$BATS_TEST_DIRNAME/build-desktop-server.sh" "$tree/scripts/"
   cp "$BATS_TEST_DIRNAME/lib/changed.sh" "$tree/scripts/lib/"
   git -C "$tree" init -q -b main
   git -C "$tree" -c user.name=t -c user.email=t@t commit -q --allow-empty -m base
@@ -17,7 +17,7 @@ setup() {
   chmod +x "$bin/go" "$bin/rustc"
   PATH="$bin:$PATH"
   unset KUBETAIL_HOST_TRIPLE
-  script="$tree/scripts/build-desktop-sidecar.sh"
+  script="$tree/scripts/build-desktop-server.sh"
 }
 
 @test "no mode fails" {
@@ -26,11 +26,11 @@ setup() {
   [[ "$output" == *"usage:"* ]]
 }
 
-@test "always builds the sidecar" {
+@test "always builds the server" {
   run bash "$script" always
   [ "$status" -eq 0 ]
-  [ "$output" = "cd apps/desktop && go run scripts/build-sidecar.go" ]
-  grep -qx "go run scripts/build-sidecar.go (in /apps/desktop)" "$GO_LOG"
+  [ "$output" = "cd apps/desktop && go run scripts/build-server.go" ]
+  grep -qx "go run scripts/build-server.go (in /apps/desktop)" "$GO_LOG"
 }
 
 @test "reached builds nothing when the change misses the host" {
@@ -42,26 +42,26 @@ setup() {
   [ ! -e "$GO_LOG" ]
 }
 
-@test "reached builds the sidecar when the change reaches the host" {
+@test "reached builds the server when the change reaches the host" {
   touch "$tree/apps/desktop/src-tauri/build.rs"
   run bash "$script" reached
   [ "$status" -eq 0 ]
-  grep -q "go run scripts/build-sidecar.go" "$GO_LOG"
+  grep -q "go run scripts/build-server.go" "$GO_LOG"
 }
 
 @test "the empty stub stays in place" {
   touch "$tree/apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE"
   run bash "$script" always
   [ "$status" -eq 0 ]
-  [ "$output" = "Built no sidecar: apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE is the stub." ]
+  [ "$output" = "Built no server: apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE is the stub." ]
   [ ! -e "$GO_LOG" ]
 }
 
-@test "a built sidecar is rebuilt" {
+@test "a built server is rebuilt" {
   echo binary >"$tree/apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE"
   run bash "$script" always
   [ "$status" -eq 0 ]
-  grep -q "go run scripts/build-sidecar.go" "$GO_LOG"
+  grep -q "go run scripts/build-server.go" "$GO_LOG"
 }
 
 @test "a Windows triple's stub ends in .exe" {
@@ -69,7 +69,7 @@ setup() {
   touch "$tree/apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE.exe"
   run bash "$script" always
   [ "$status" -eq 0 ]
-  [[ "$output" == "Built no sidecar: "*"-$FAKE_TRIPLE.exe is the stub." ]]
+  [[ "$output" == "Built no server: "*"-$FAKE_TRIPLE.exe is the stub." ]]
 }
 
 @test "KUBETAIL_HOST_TRIPLE names the triple in place of rustc" {

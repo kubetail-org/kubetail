@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# Sourced by scripts/*-changed.sh and build-desktop-sidecar.sh, from the repo
+# Sourced by scripts/*-changed.sh and build-desktop-server.sh, from the repo
 # root. Sets what the working tree changes since the branch left main:
 # committed, staged, unstaged and untracked.
 #
@@ -150,7 +150,7 @@ go_scope() {
 }
 
 # desktop_host_reached: the change reaches the desktop host's Rust. The layout
-# fixture sits in the sidecar's module, and the host's tests read it; the host
+# fixture sits in the Local Server's module, and the host's tests read it; the host
 # embeds the webview's CSP violation log.
 desktop_host_reached() {
   has_code '^apps/desktop/(src-tauri|proto)/|^local-server/internal/app/layout/testdata/|^apps/desktop/src/lib/csp-violation-log[.]ts$'

@@ -4,7 +4,7 @@
 # release-desktop.yml and check-builds-desktop.yml run it through
 # `make build-desktop-linux-packages`.
 #
-# It bundles what is already built: the sidecar in src-tauri/binaries/ and
+# It bundles what is already built: the Local Server in src-tauri/binaries/ and
 # bwrap and pasta in src-tauri/linux/. VERSION is the app's SemVer version;
 # RPM_VERSION and RPM_RELEASE are the rpm's, since an RPM version cannot hold
 # a prerelease's `-` (check-release-version.sh prints a release's).
@@ -29,7 +29,7 @@ esac
 cd "$(dirname "$0")/.."
 bundle_dir="${CARGO_TARGET_DIR:-src-tauri/target}/release/bundle"
 
-# The sidecar is prebuilt, so beforeBuildCommand builds the webview alone.
+# The Local Server is prebuilt, so beforeBuildCommand builds the webview alone.
 pnpm tauri build --bundles deb \
   -c "{\"version\":\"$VERSION\",\"build\":{\"beforeBuildCommand\":\"pnpm build\"}}"
 

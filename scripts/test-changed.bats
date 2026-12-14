@@ -33,11 +33,11 @@ workspace() {
   commit_to_main
 }
 
-# sidecar: commits to main the desktop's sidecar, a module outside go.work. Its
+# Local Server: commits to main the desktop's Local Server, a module outside go.work. Its
 # root package imports internal/p; internal/q stands alone.
-# scripts/build-sidecar.go prints that it ran, which no case expects: make
-# builds the sidecar.
-sidecar() {
+# scripts/build-server.go prints that it ran, which no case expects: make
+# builds the Local Server.
+server() {
   command -v go >/dev/null || skip "needs go"
   mkdir -p "$repo/local-server"
   echo 'module github.com/kubetail-org/kubetail/local-server' >"$repo/local-server/go.mod"
@@ -46,7 +46,7 @@ sidecar() {
   gopkg local-server/internal/p
   gopkg local-server/internal/q
   mkdir -p "$repo/apps/desktop/scripts" "$repo/apps/desktop/src-tauri"
-  printf '//go:build ignore\n\npackage main\n\nfunc main() { println("built the sidecar") }\n' >"$repo/apps/desktop/scripts/build-sidecar.go"
+  printf '//go:build ignore\n\npackage main\n\nfunc main() { println("built the server") }\n' >"$repo/apps/desktop/scripts/build-server.go"
   commit_to_main
 }
 
@@ -120,15 +120,15 @@ test_changed() {
   [[ "$output" == *"FAIL"*"/libs/go-common/b"* ]]
 }
 
-@test "a Go area and desktop-sidecar fail when go fails" {
+@test "a Go area and desktop-server fail when go fails" {
   workspace
-  sidecar
+  server
   printf '#!/bin/sh\nexit 1\n' >"$bin/go"
   chmod +x "$bin/go"
   test_changed libs libs/go-common/a/a.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
-  test_changed desktop-sidecar local-server/internal/p/p.go
+  test_changed desktop-server local-server/internal/p/p.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
 }
@@ -182,35 +182,35 @@ test_changed() {
   [[ "$output" == *"Skipped cargo test: no change in cluster/agent/ or libs/proto/."* ]]
 }
 
-@test "desktop runs a changed sidecar package and its importers, as test-desktop-sidecar FULL=1 does" {
-  sidecar
+@test "desktop runs a changed server package and its importers, as test-desktop-server FULL=1 does" {
+  server
   test_changed desktop local-server/internal/p/p.go
   [ "$status" -eq 0 ]
   [[ "$output" == *"→ env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C local-server test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false . ./internal/p"$'\n'* ]]
   [[ "$output" == *"ok  "*"/internal/p"* ]]
 }
 
-@test "desktop runs cargo test, and no Go test, on a host change, leaving the sidecar build to make" {
-  sidecar
+@test "desktop runs cargo test, and no Go test, on a host change, leaving the server build to make" {
+  server
   test_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
-  [[ "$output" != *"built the sidecar"* ]]
+  [[ "$output" != *"built the server"* ]]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo test"$'\n'"ran cargo test in apps/desktop/src-tauri"* ]]
   [[ "$output" != *"go -C local-server test"* ]]
 }
 
 @test "desktop runs vitest on the webview's change and says which suites it skipped" {
-  sidecar
+  server
   test_changed desktop apps/desktop/src/app.tsx
   [ "$status" -eq 0 ]
   [[ "$output" == *"ran pnpm -C apps/desktop exec vitest related --run --passWithNoTests src/app.tsx"* ]]
-  [[ "$output" == *"Skipped the sidecar's go test: no change reaches a package in local-server."* ]]
+  [[ "$output" == *"Skipped the server's go test: no change reaches a package in local-server."* ]]
   [[ "$output" == *"Skipped the host's cargo test: no change in apps/desktop/src-tauri/, apps/desktop/proto/ or the layout fixture."* ]]
 }
 
-@test "desktop-sidecar runs the sidecar's tests alone" {
-  sidecar
-  test_changed desktop-sidecar local-server/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
+@test "desktop-server runs the server's tests alone" {
+  server
+  test_changed desktop-server local-server/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
   [ "$status" -eq 0 ]
   [[ "$output" == *"go -C local-server test"*" . ./internal/p"$'\n'* ]]
   [[ "$output" != *"cargo test"* ]]

@@ -13,14 +13,14 @@
 #   cluster-agent  cluster/agent/ and libs/proto/, with cargo-llvm-cov
 #   web            apps/web/, the tests vitest relates to the changed files in
 #                  src/, or the whole suite when the toolchain changed
-#   desktop        apps/desktop/: the sidecar as the Go areas, untagged; the
+#   desktop        apps/desktop/: the Local Server as the Go areas, untagged; the
 #                  webview as web, src/, lint/ and vite/; and the host's whole suite
 #                  when its inputs changed, with cargo-llvm-cov
 #
 # A Go area runs the changed packages' tests, and -coverpkg names them alone,
 # since only their lines are judged: a dashboard/ line only the CLI's tests
 # reach is listed. FULL=1 runs every suite of the area through
-# scripts/cover-profile.sh, as its coverage-*.yml does, the sidecar's -tags
+# scripts/cover-profile.sh, as its coverage-*.yml does, the Local Server's -tags
 # debug run included, even when no line changed. The Rust suites run whole
 # through it every time. A scoped run measures its packages with
 # cover-profile.sh's flags; keep the two in step.
@@ -156,23 +156,23 @@ case "$area" in
     fi
     ;;
   desktop)
-    sidecar=server
+    server=local-server
     if [ "$full" = 1 ]; then
-      profile desktop-sidecar "$out/sidecar.out"
-      reports+=(-go "$sidecar=$out/sidecar.out")
+      profile desktop-server "$out/server.out"
+      reports+=(-go "$server=$out/server.out")
       profile desktop-webview "$out/webview.lcov"
       reports+=(-lcov "$out/webview.lcov")
     else
-      pkgs=$(go_dirs "$sidecar")
+      pkgs=$(go_dirs "$server")
       if [ -n "$pkgs" ]; then
         # The login shell's tests read SSH_AUTH_SOCK, as in CI's run. cgo as
         # the release builds it: on macOS alone.
         cgo=0
         [ "$(go env GOOS)" != darwin ] || cgo=1
         # shellcheck disable=SC2086 # one argument per package
-        CGO_ENABLED=$cgo SSH_AUTH_SOCK="" go -C "$sidecar" test -covermode=atomic -coverpkg=./... -coverprofile="$out/sidecar.out" $pkgs
-        (cd tools && go run ./coverignore -dir "../$sidecar" -o "$out/sidecar-filtered.out" "$out/sidecar.out")
-        reports+=(-go "$sidecar=$out/sidecar-filtered.out")
+        CGO_ENABLED=$cgo SSH_AUTH_SOCK="" go -C "$server" test -covermode=atomic -coverpkg=./... -coverprofile="$out/server.out" $pkgs
+        (cd tools && go run ./coverignore -dir "../$server" -o "$out/server-filtered.out" "$out/server.out")
+        reports+=(-go "$server=$out/server-filtered.out")
       fi
       vitest=$(vitest_scope apps/desktop)
       if [ -n "$vitest" ]; then
@@ -183,7 +183,7 @@ case "$area" in
         reports+=(-lcov "$PWD/apps/desktop/coverage/lcov.info")
       fi
     fi
-    # cover-profile.sh builds the sidecar first, which tauri-build needs.
+    # cover-profile.sh builds the Local Server first, which tauri-build needs.
     if [ "$full" = 1 ] || desktop_host_reached; then
       profile desktop-host "$out/host.lcov"
       reports+=(-lcov "$out/host.lcov")

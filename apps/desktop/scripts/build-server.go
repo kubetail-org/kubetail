@@ -14,22 +14,22 @@
 
 //go:build ignore
 
-// Builds the Go sidecar and places it in src-tauri/binaries/ with the
+// Builds the Local Server and places it in src-tauri/binaries/ with the
 // Tauri-required `<basename>-<target-triple>` filename so externalBin can pick
 // it up. Run from apps/desktop/:
 //
-//	go run scripts/build-sidecar.go              # release build, untagged
-//	go run scripts/build-sidecar.go -tags debug  # `make build-desktop-sidecar-dev`
+//	go run scripts/build-server.go              # release build, untagged
+//	go run scripts/build-server.go -tags debug  # `make build-desktop-server-dev`
 //
 // It is Go rather than shell because `tauri dev` runs it through cmd.exe on
 // Windows, where there is no POSIX shell and `bash` is WSL's.
 //
-// The macOS sidecar is built with cgo, for the bundle's minimum macOS; every
+// The macOS Local Server is built with cgo, for the bundle's minimum macOS; every
 // other is not.
 //
 // KUBETAIL_HOST_TRIPLE names the Rust host triple, so CI can skip installing
 // Rust. The version stamped into internal/lib/version is
-// KUBETAIL_SIDECAR_VERSION, or else the VERSION file beside scripts/, which
+// KUBETAIL_SERVER_VERSION, or else the VERSION file beside scripts/, which
 // only the vendored source archive carries.
 package main
 
@@ -55,7 +55,7 @@ func main() {
 	flag.Parse()
 
 	if err := build(*tags); err != nil {
-		fmt.Fprintln(os.Stderr, "build-sidecar:", err)
+		fmt.Fprintln(os.Stderr, "build-server:", err)
 		os.Exit(1)
 	}
 }
@@ -83,7 +83,7 @@ func build(tags string) error {
 	}
 	out := filepath.Join(outDir, basename+"-"+triple+ext)
 
-	version, err := sidecarVersion()
+	version, err := serverVersion()
 	if err != nil {
 		return err
 	}
@@ -141,7 +141,7 @@ func cgoFlags(name string) string {
 	return "-O2 -g"
 }
 
-// isMacOS reports whether triple is a macOS target, whose sidecar calls
+// isMacOS reports whether triple is a macOS target, whose Local Server calls
 // Security.framework through cgo. Each macOS architecture is built on a macOS
 // runner of its own, so the host's clang is the target's.
 func isMacOS(triple string) bool { return strings.HasSuffix(triple, "-apple-darwin") }
@@ -169,12 +169,12 @@ func macOSMinimum() (string, error) {
 	return "", errors.New("tauri.conf.json names no bundle.macOS.minimumSystemVersion")
 }
 
-// sidecarVersion is KUBETAIL_SIDECAR_VERSION, or else the VERSION file, so a
+// serverVersion is KUBETAIL_SERVER_VERSION, or else the VERSION file, so a
 // build farm's plain `go run` stamps the release it builds. A checkout has no
-// VERSION file, so without KUBETAIL_SIDECAR_VERSION it is empty and the
-// sidecar reports dev.
-func sidecarVersion() (string, error) {
-	if v := os.Getenv("KUBETAIL_SIDECAR_VERSION"); v != "" {
+// VERSION file, so without KUBETAIL_SERVER_VERSION it is empty and the
+// Local Server reports dev.
+func serverVersion() (string, error) {
+	if v := os.Getenv("KUBETAIL_SERVER_VERSION"); v != "" {
 		return v, nil
 	}
 	b, err := os.ReadFile("VERSION")

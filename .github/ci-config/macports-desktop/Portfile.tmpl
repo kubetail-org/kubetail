@@ -33,7 +33,7 @@ checksums           ${distname}${extract.suffix} \
 platforms           {darwin >= 24}
 supported_archs     arm64 x86_64
 
-# The sidecar's Go and the host's Rust: at least the versions Kubetail pins.
+# The Local Server's Go and the host's Rust: at least the versions Kubetail pins.
 go.toolchain_min    ${GO_VERSION}
 set rust_min        ${RUST_VERSION}
 
@@ -67,15 +67,15 @@ pre-build {
 # VENDORED.md's commands, for each architecture. Without default features the
 # app makes no update checks: MacPorts owns the install and its updates.
 build {
-    set sidecar_env "GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-modcacherw"
+    set server_env "GOTOOLCHAIN=local GOPROXY=off GOFLAGS=-modcacherw"
 
     # Built for this machine: under another GOARCH, `go run` would build it for
     # that architecture too.
-    system -W ${desktop_dir} "env ${sidecar_env} ${go.bin} build -o ${workpath}/build-sidecar scripts/build-sidecar.go"
+    system -W ${desktop_dir} "env ${server_env} ${go.bin} build -o ${workpath}/build-server scripts/build-server.go"
 
     foreach arch [get_canonical_archs] {
         system -W ${desktop_dir} \
-            "env ${sidecar_env} GOARCH=$kubetail_goarch(${arch}) KUBETAIL_HOST_TRIPLE=$kubetail_rusttarget(${arch}) ${workpath}/build-sidecar"
+            "env ${server_env} GOARCH=$kubetail_goarch(${arch}) KUBETAIL_HOST_TRIPLE=$kubetail_rusttarget(${arch}) ${workpath}/build-server"
         system -W ${desktop_dir}/src-tauri \
             "env RUSTC=${prefix}/bin/rustc ${prefix}/bin/cargo build --release --frozen -j${build.jobs} \
                 --no-default-features --features tauri/custom-protocol \
@@ -83,20 +83,20 @@ build {
     }
 }
 
-# The bundle Tauri's bundler makes: the host and the sidecar in Contents/MacOS,
-# where the host finds the sidecar, and the icon. Signed ad hoc, inside out.
+# The bundle Tauri's bundler makes: the host and the Local Server in Contents/MacOS,
+# where the host finds the Local Server, and the icon. Signed ad hoc, inside out.
 destroot {
     set contents ${destroot}${desktop_app}/Contents
     xinstall -d ${contents}/MacOS ${contents}/Resources
 
     set hosts {}
-    set sidecars {}
+    set servers {}
     foreach arch [get_canonical_archs] {
         lappend hosts ${desktop_dir}/src-tauri/target/$kubetail_rusttarget(${arch})/release/kubetail-desktop
-        lappend sidecars ${desktop_dir}/src-tauri/binaries/kubetail-server-$kubetail_rusttarget(${arch})
+        lappend servers ${desktop_dir}/src-tauri/binaries/kubetail-server-$kubetail_rusttarget(${arch})
     }
     system "/usr/bin/lipo -create [join ${hosts}] -output ${contents}/MacOS/kubetail-desktop"
-    system "/usr/bin/lipo -create [join ${sidecars}] -output ${contents}/MacOS/kubetail-server"
+    system "/usr/bin/lipo -create [join ${servers}] -output ${contents}/MacOS/kubetail-server"
     file attributes ${contents}/MacOS/kubetail-desktop -permissions 0755
     file attributes ${contents}/MacOS/kubetail-server -permissions 0755
 
@@ -145,7 +145,7 @@ destroot {
 
 notes "
 Kubetail keeps your sign-ins and keys in the login keychain, where each item
-trusts the sidecar that saved it. MacPorts signs the app ad hoc, by the build's
+trusts the server that saved it. MacPorts signs the app ad hoc, by the build's
 hash, so after each upgrade macOS asks once for each saved item: allow
-Kubetail's sidecar to read it.
+Kubetail's server to read it.
 "

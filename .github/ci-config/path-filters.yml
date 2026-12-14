@@ -79,8 +79,8 @@ desktop:
   - .github/workflows/ci-desktop.yml
   - .github/workflows/coverage-desktop.yml
   - '!**/*.md'
-# The desktop's sidecar, and what Check · AppArmor profiles builds and runs.
-desktop-sidecar:
+# The desktop's Local Server, and what Check · AppArmor profiles builds and runs.
+desktop-server:
   - apps/desktop/proto/**
   - apps/desktop/scripts/**
   - local-server/**
@@ -92,16 +92,16 @@ desktop-sidecar:
   - scripts/restore-mtime.go
   - scripts/staticcheck.sh
   - '!**/*.md'
-# The desktop's host builds against a stub sidecar, so the sidecar is not its
-# input, but its tests read the sidecar's layout fixture.
+# The desktop's host builds against a stub Local Server, so the Local Server is not its
+# input, but its tests read the Local Server's layout fixture.
 desktop-host:
-  - .github/actions/stub-sidecar/**
+  - .github/actions/stub-server/**
   - apps/desktop/proto/**
   - local-server/internal/app/layout/testdata/**
   # The host injects it into every window.
   - apps/desktop/src/lib/csp-violation-log.ts
   - apps/desktop/src-tauri/**
-  - scripts/build-desktop-sidecar.sh
+  - scripts/build-desktop-server.sh
   - '!**/*.md'
 desktop-webview:
   - .gitignore

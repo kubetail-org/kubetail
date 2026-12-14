@@ -1,7 +1,7 @@
 name: stress-desktop
 
-# Runs the desktop sidecar's tests as stress-cli.yml runs the CLI's: the
-# sidecar is a module outside go.work, tested on the desktop's runners.
+# Runs the Local Server's tests as stress-cli.yml runs the CLI's: the
+# Local Server is a module outside go.work, tested on the desktop's runners.
 # stress.yml calls this nightly; a dispatch runs it alone.
 # A red run means a concurrency bug was found and nothing else.
 
@@ -120,11 +120,11 @@ jobs:
           # ci-desktop.yml's Build and Test · Go cache, restored to skip
           # compiling what that job built. This job never saves one: its flags
           # differ from a PR's.
-          go-cache-key: desktop-sidecar-test-${{ matrix.os }}-${{ matrix.arch }}
+          go-cache-key: desktop-server-test-${{ matrix.os }}-${{ matrix.arch }}
       # Its first line is the command that replays the job.
       - name: Run tests under stress
         shell: bash
-        run: bash scripts/stress.sh desktop-sidecar
+        run: bash scripts/stress.sh desktop-server
       # On a cancel, too: timeout-minutes cancels the job, and the partial
       # stress.json is all that says where it stopped.
       - name: Upload failures

@@ -35,18 +35,18 @@ workspace() {
   commit_to_main
 }
 
-# sidecar: commits to main the desktop's sidecar, a module outside go.work,
-# whose root package imports internal/p. scripts/build-sidecar.go prints that
-# it ran, which no case expects: make builds the sidecar.
-sidecar() {
+# Local Server: commits to main the desktop's Local Server, a module outside go.work,
+# whose root package imports internal/p. scripts/build-server.go prints that
+# it ran, which no case expects: make builds the Local Server.
+server() {
   command -v go >/dev/null || skip "needs go"
   local dir="$repo/local-server"
   mkdir -p "$dir/internal/p" "$repo/apps/desktop/scripts" "$repo/apps/desktop/src-tauri"
   printf 'module github.com/kubetail-org/kubetail/local-server\n\ngo 1.26\n' >"$dir/go.mod"
   printf 'go 1.26\n\nuse .\n' >"$dir/go.work"
-  printf 'package sidecar\n\nimport _ "github.com/kubetail-org/kubetail/local-server/internal/p"\n' >"$dir/sidecar.go"
+  printf 'package server\n\nimport _ "github.com/kubetail-org/kubetail/local-server/internal/p"\n' >"$dir/server.go"
   echo 'package p' >"$dir/internal/p/p.go"
-  printf '//go:build ignore\n\npackage main\n\nfunc main() { println("built the sidecar") }\n' >"$repo/apps/desktop/scripts/build-sidecar.go"
+  printf '//go:build ignore\n\npackage main\n\nfunc main() { println("built the server") }\n' >"$repo/apps/desktop/scripts/build-server.go"
   commit_to_main
 }
 
@@ -136,17 +136,17 @@ vet_changed() {
   [[ "$output" == *"Skipped clippy: no change in cluster/agent/ or libs/proto/."* ]]
 }
 
-@test "desktop runs clippy, and no go vet, on a host change, leaving the sidecar build to make" {
-  sidecar
+@test "desktop runs clippy, and no go vet, on a host change, leaving the server build to make" {
+  server
   vet_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
-  [[ "$output" != *"built the sidecar"* ]]
+  [[ "$output" != *"built the server"* ]]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all --all-targets -- -D warnings"$'\n'"ran cargo clippy --all --all-targets -- -D warnings in apps/desktop/src-tauri"* ]]
   [[ "$output" != *"→ go -C local-server vet"* ]]
 }
 
-@test "desktop vets a changed sidecar package and its importers once" {
-  sidecar
+@test "desktop vets a changed server package and its importers once" {
+  server
   vet_changed desktop local-server/internal/p/p.go
   [ "$status" -eq 0 ]
   [[ "$output" == *"→ go -C local-server vet . ./internal/p"$'\n'* ]]
@@ -154,7 +154,7 @@ vet_changed() {
 }
 
 @test "desktop-host runs the host's clippy alone" {
-  sidecar
+  server
   vet_changed desktop-host apps/desktop/src-tauri/src/lib.rs local-server/internal/p/p.go
   [ "$status" -eq 0 ]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all --all-targets -- -D warnings"* ]]
@@ -162,22 +162,22 @@ vet_changed() {
   [[ "$output" != *"tsc"* ]]
 }
 
-@test "a Go area and desktop-sidecar fail when go fails" {
+@test "a Go area and desktop-server fail when go fails" {
   workspace
-  sidecar
+  server
   printf '#!/bin/sh\nexit 1\n' >"$bin/go"
   chmod +x "$bin/go"
   vet_changed libs libs/go-common/a/a.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
-  vet_changed desktop-sidecar local-server/internal/p/p.go
+  vet_changed desktop-server local-server/internal/p/p.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
 }
 
-@test "a Go area and desktop-sidecar run no go when nothing changed in their workspace" {
+@test "a Go area and desktop-server run no go when nothing changed in their workspace" {
   workspace
-  sidecar
+  server
   printf '#!/bin/sh\nexit 1\n' >"$bin/go"
   chmod +x "$bin/go"
   vet_changed libs apps/desktop/src/app.ts
@@ -185,7 +185,7 @@ vet_changed() {
   [[ "$output" == *"Skipped go vet and go fix"* ]]
   vet_changed desktop apps/desktop/src/app.ts
   [ "$status" -eq 0 ]
-  [[ "$output" == *"Skipped the sidecar's go vet and go fix"* ]]
+  [[ "$output" == *"Skipped the server's go vet and go fix"* ]]
 }
 
 @test "a Go area names the passes it leaves to CI" {
@@ -195,7 +195,7 @@ vet_changed() {
 }
 
 @test "desktop names the passes it leaves to CI" {
-  sidecar
+  server
   vet_changed desktop local-server/internal/p/p.go
-  [[ "$output" == *"Skipped the sidecar's debug, livecache and liveswitch tags and check-sidecar-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-sidecar runs, and the other platforms, which CI runs."* ]]
+  [[ "$output" == *"Skipped the server's debug, livecache and liveswitch tags and check-server-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."* ]]
 }

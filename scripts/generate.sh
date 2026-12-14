@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Regenerates every committed output: the protoc and gqlgen code in the Go
 # modules, the CLI's copy of config/default/cli.*, the UI's __generated__/,
-# and the desktop app's sidecar bindings and src/gql/. With `desktop`, it
+# and the Local Server bindings and src/gql/. With `desktop`, it
 # regenerates the desktop app's alone.
 #
 # The *.pb.go headers record the protoc and plugin versions, so it needs the
@@ -56,6 +56,6 @@ if [ -z "$only" ]; then
   done
   codegen apps/web graphql-codegen
 fi
-# The webview's codegen reads the schema the sidecar's gqlgen reads.
+# The webview's codegen reads the schema the Local Server's gqlgen reads.
 (cd local-server && go generate ./...)
 codegen apps/desktop codegen

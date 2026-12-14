@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds Kubetail Desktop from its vendored source with no network, as a build
 # farm does: in an Ubuntu 22.04 container started with --network none, it
-# unpacks the archive and builds the sidecar, bwrap, pasta and the host as
+# unpacks the archive and builds the Local Server, bwrap, pasta and the host as
 # VENDORED.md says. A dependency the archive lacks fails the build, and so does
-# a sidecar or host that does not report the version the archive is named for.
+# a Local Server or host that does not report the version the archive is named for.
 # check-builds-desktop.yml runs it daily on main.
 #
 # The container takes the system libraries from apt, before its network goes,
@@ -46,7 +46,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     mkdir "$TMPDIR"
     tar -xzf /vendored.tar.gz -C /build
     cd /build/kubetail-desktop-*/apps/desktop
-    go run scripts/build-sidecar.go
+    go run scripts/build-server.go
     bash scripts/build-bwrap.sh
     bash scripts/build-pasta.sh
     cd src-tauri

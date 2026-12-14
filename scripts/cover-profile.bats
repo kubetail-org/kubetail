@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # go stubbed: it logs each call, and the CGO_ENABLED each list runs under,
-# reports GOOS as $FAKE_GOOS, lists two sidecar packages of which b splits by
+# reports GOOS as $FAKE_GOOS, lists two Local Server packages of which b splits by
 # OS, and writes each file a profile or coverignore names.
 setup() {
   bin="$BATS_TEST_TMPDIR/bin"
@@ -55,55 +55,55 @@ EOF
   grep -q -- "go run ./coverignore -dir .. -o $out " "$GO_LOG"
 }
 
-@test "a leg is the sidecar's alone" {
+@test "a leg is the server's alone" {
   run bash "$script" libs "$out" linux
   [ "$status" -eq 2 ]
-  [[ "$output" == *"desktop-sidecar"* ]]
+  [[ "$output" == *"desktop-server"* ]]
 }
 
 @test "a leg must name this host's GOOS" {
-  run bash "$script" desktop-sidecar "$out" windows
+  run bash "$script" desktop-server "$out" windows
   [ "$status" -eq 2 ]
   [[ "$output" == *"windows"*"linux"* ]]
 }
 
-@test "the sidecar's linux leg runs every package, then the debug pass" {
-  run bash "$script" desktop-sidecar "$out" linux
+@test "the server's linux leg runs every package, then the debug pass" {
+  run bash "$script" desktop-server "$out" linux
   [ "$status" -eq 0 ]
   grep -q -- "go test -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=.*/untagged.out ./...$" "$GO_LOG"
   grep -q -- "go test -tags debug " "$GO_LOG"
   grep -q -- "go run ./coverignore -dir ../local-server -o $out .*/untagged.out .*/debug.out$" "$GO_LOG"
 }
 
-@test "the sidecar with no leg runs every package and the debug pass on any OS" {
-  FAKE_GOOS=darwin run bash "$script" desktop-sidecar "$out"
+@test "the server with no leg runs every package and the debug pass on any OS" {
+  FAKE_GOOS=darwin run bash "$script" desktop-server "$out"
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out ./...$" "$GO_LOG"
   grep -q -- "go test -tags debug " "$GO_LOG"
 }
 
-@test "the sidecar's other legs run only the packages that split by OS, with no debug pass" {
-  FAKE_GOOS=darwin run bash "$script" desktop-sidecar "$out" darwin
+@test "the server's other legs run only the packages that split by OS, with no debug pass" {
+  FAKE_GOOS=darwin run bash "$script" desktop-server "$out" darwin
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/b$" "$GO_LOG"
   ! grep -q -- "-tags debug" "$GO_LOG"
 }
 
-@test "the sidecar's other legs list its packages as the release builds them" {
-  CGO_ENABLED=0 FAKE_GOOS=darwin run bash "$script" desktop-sidecar "$out" darwin
+@test "the server's other legs list its packages as the release builds them" {
+  CGO_ENABLED=0 FAKE_GOOS=darwin run bash "$script" desktop-server "$out" darwin
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=1$" "$GO_LOG")" -eq 2 ]
   ! grep -q "^list under CGO_ENABLED=[^1]" "$GO_LOG"
 }
 
-@test "every sidecar leg but macOS's builds without cgo" {
-  CGO_ENABLED=1 FAKE_GOOS=windows run bash "$script" desktop-sidecar "$out" windows
+@test "every server leg but macOS's builds without cgo" {
+  CGO_ENABLED=1 FAKE_GOOS=windows run bash "$script" desktop-server "$out" windows
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=0$" "$GO_LOG")" -eq 2 ]
   ! grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
 }
 
-@test "the sidecar's other legs run a package whose tests alone split by OS" {
+@test "the server's other legs run a package whose tests alone split by OS" {
   cat >"$bin/go" <<'EOF'
 #!/bin/sh
 echo "go $*" >>"$GO_LOG"
@@ -115,12 +115,12 @@ list)
   ;;
 esac
 EOF
-  run bash "$script" desktop-sidecar "$out" windows
+  run bash "$script" desktop-server "$out" windows
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/c$" "$GO_LOG"
 }
 
-@test "the sidecar's other legs run a package whose cgo files alone split by OS" {
+@test "the server's other legs run a package whose cgo files alone split by OS" {
   cat >"$bin/go" <<'EOF'
 #!/bin/sh
 echo "go $*" >>"$GO_LOG"
@@ -132,12 +132,12 @@ list)
   ;;
 esac
 EOF
-  run bash "$script" desktop-sidecar "$out" darwin
+  run bash "$script" desktop-server "$out" darwin
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/d$" "$GO_LOG"
 }
 
-@test "the sidecar's other legs fail when no package splits by OS" {
+@test "the server's other legs fail when no package splits by OS" {
   cat >"$bin/go" <<'EOF'
 #!/bin/sh
 case "$1" in
@@ -145,9 +145,9 @@ env) echo darwin ;;
 list) echo "example.com/a [a.go] [] []" ;;
 esac
 EOF
-  run bash "$script" desktop-sidecar "$out" darwin
+  run bash "$script" desktop-server "$out" darwin
   [ "$status" -eq 1 ]
-  [[ "$output" == *"no sidecar package splits by OS on darwin"* ]]
+  [[ "$output" == *"no server package splits by OS on darwin"* ]]
 }
 
 @test "a failing test fails the profile" {
@@ -156,15 +156,15 @@ EOF
   [ "$status" -ne 0 ]
 }
 
-@test "the desktop host builds the sidecar, then measures the host" {
+@test "the desktop host builds the server, then measures the host" {
   printf '#!/bin/sh\necho "cargo $*" >>"$GO_LOG"\nfor a; do [ "$prev" = --output-path ] && : >"$a"; prev=$a; done; exit 0\n' >"$bin/cargo"
   printf '#!/bin/sh\nexit 0\n' >"$bin/rustup"
   chmod +x "$bin/cargo" "$bin/rustup"
-  # A triple with no binary, so the sidecar builds whatever this checkout holds.
+  # A triple with no binary, so the Local Server builds whatever this checkout holds.
   KUBETAIL_HOST_TRIPLE=bats-no-such-triple run bash "$script" desktop-host "$out"
   [ "$status" -eq 0 ]
   [ -f "$out" ]
-  build=$(grep -n "go run scripts/build-sidecar.go" "$GO_LOG" | cut -d: -f1)
+  build=$(grep -n "go run scripts/build-server.go" "$GO_LOG" | cut -d: -f1)
   measure=$(grep -n "cargo llvm-cov --lcov" "$GO_LOG" | cut -d: -f1)
   [ -n "$build" ] && [ -n "$measure" ] && [ "$build" -lt "$measure" ]
 }

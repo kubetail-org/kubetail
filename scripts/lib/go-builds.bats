@@ -31,7 +31,7 @@ gofile() {
   [ "$output" = "darwin - - ./..." ]
 }
 
-@test "go_builds checks the sidecar whole on linux/amd64 and each other platform where it differs" {
+@test "go_builds checks the server whole on linux/amd64 and each other platform where it differs" {
   tagged_packages() { :; }
   platform_packages() { [ "$2/$3" = linux/arm64 ] || printf '%s\n' "example.com/$2" example.com/c; }
   run go_builds local-server
@@ -40,20 +40,20 @@ gofile() {
     'windows amd64 - example.com/windows example.com/c' 'linux - livecache,liveswitch ./internal/agent/catalog')" ]
 }
 
-@test "go_builds with GO_BUILDS=host keeps each set of the sidecar's tags" {
+@test "go_builds with GO_BUILDS=host keeps each set of the server's tags" {
   tagged_packages() { printf '%s\n' example.com/a example.com/b; }
   platform_packages() { echo example.com/c; }
   GO_BUILDS=host run go_builds local-server
   [ "$output" = "$(printf 'darwin - %s\n' '- ./...' 'debug example.com/a example.com/b' 'livecache,liveswitch ./internal/agent/catalog')" ]
 }
 
-@test "go_builds fails when the sidecar's packages cannot be listed" {
+@test "go_builds fails when the server's packages cannot be listed" {
   tagged_packages() { return 1; }
   run go_builds local-server
   [ "$status" -ne 0 ]
 }
 
-@test "go_builds fails when the sidecar's packages on a platform cannot be listed" {
+@test "go_builds fails when the server's packages on a platform cannot be listed" {
   tagged_packages() { :; }
   platform_packages() { return 1; }
   run go_builds local-server
@@ -125,7 +125,7 @@ gofile() {
   [ "$output" = "" ]
 }
 
-@test "go_builds gives the sidecar's macOS debug build cgo" {
+@test "go_builds gives the server's macOS debug build cgo" {
   platform_packages() { :; }
   tagged_packages() { [ "$2" != darwin ] || [ "${CGO_ENABLED:-}" = 1 ] && echo "example.com/$2"; }
   run go_builds local-server

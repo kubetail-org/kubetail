@@ -9,16 +9,16 @@
 #
 #   <module>...           go build, which links each main package, then
 #                         discards it, then go test, then go test -race
-#   local-server          in the sidecar's module, outside go.work: go build,
-#                         then the race pass, or the plain one where the
-#                         platform has no race detector. Its first line is the
-#                         command that replays the run, with
+#   local-server          in the Local Server's module, outside go.work:
+#                         go build, then the race pass, or the plain one where
+#                         the platform has no race detector. Its first line is
+#                         the command that replays the run, with
 #                         KUBETAIL_REQUIRE_SANDBOX and KUBETAIL_TEST_AZ when
 #                         set: the first fails the sandbox's tests rather than
 #                         skipping them, the second names the az the Azure
 #                         tests run.
 #
-# The sidecar's race pass: checkptr, which -race turns on, is off for
+# The Local Server's race pass: checkptr, which -race turns on, is off for
 # modernc's packages, where it spends a quarter of agent/chat's CPU. modernc's
 # transpiled SQLite (sqlite/lib) is also left out of the race instrumentation,
 # which runs every memory access it makes through ThreadSanitizer. The later
@@ -50,8 +50,8 @@ case "$platform" in
 esac
 skipped="Skipped go test -race: $platform has no race detector."
 
-sidecar=server
-if [ "$1" = "$sidecar" ]; then
+server=local-server
+if [ "$1" = "$server" ]; then
   [ $# -eq 1 ] || usage
   # Each value is quoted, so none is read as code: a dispatch input sets some.
   vars=""
@@ -60,8 +60,8 @@ if [ "$1" = "$sidecar" ]; then
       vars+="$v=$(printf %q "${!v}") "
     fi
   done
-  echo "${vars}bash scripts/test-go.sh $sidecar"
-  cd "$sidecar"
+  echo "${vars}bash scripts/test-go.sh $server"
+  cd "$server"
   run go build ./...
   if [ "$race" = true ]; then
     echo "GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' ./..."
@@ -77,7 +77,7 @@ fi
 
 pkgs=()
 for m in "$@"; do
-  [ "$m" != "$sidecar" ] || usage
+  [ "$m" != "$server" ] || usage
   pkgs+=("./$m/...")
 done
 run go build "${pkgs[@]}"
