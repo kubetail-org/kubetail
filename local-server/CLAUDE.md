@@ -1,12 +1,14 @@
 # Local Server — Go backend
 
-A Go binary the Tauri host starts. It serves GraphQL and a gRPC control channel and owns all
-Kubernetes logic. **No TCP**: it listens on a Unix socket (named pipe on Windows), prints
-`READY unix:<path>` and exits on `SIGINT`/`SIGTERM` or **stdin EOF**. **It places Kubetail's
-folders itself** (`internal/app/layout`, from its environment's roots), as the host places its own
-from the same roots; `layout/testdata/layouts.json` pins both. The host passes only `--runtime-dir`
-(required, absolute, no `..` on Unix) and `--dev` and `--dev-id`, its profile. Run tests point the roots at
-`t.TempDir()` (`scratchRoots`). → [ADR](../apps/desktop/docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md).
+A Go binary a host app starts (the desktop's Tauri host). It serves GraphQL and gRPC
+and owns all Kubernetes logic, with **no TCP**. **What a host and the server
+promise each other is [`docs/host-contract.md`](docs/host-contract.md)**; change both sides
+together. **It places Kubetail's folders itself** (`internal/app/layout`), as the host does from
+the same roots; `layout/testdata/layouts.json`, not the package, is the contract. →
+[ADR](../apps/desktop/docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md),
+[ADR](docs/adr/2026-12-14-pin-the-shared-folder-layout-by-its-fixture-and-keep-the-layout-package-internal.md).
+Tests point the roots at `t.TempDir()` (`scratchRoots`). `scripts/` holds the desktop's dev and
+uninstall scripts, which import `layout`. Decisions: [`docs/adr/`](docs/adr/README.md).
 
 **`<data>/server/app.db` belongs to `internal/appdb`, and the app owns it.** `build`
 (`internal/app/build.go`) opens it before any service, under the data directory's lock, and hands

@@ -12,7 +12,7 @@ docs/adr/YYYY-MM-DD-short-slug.md
 
 The date is the day the ADR was **written**. For a decision made earlier, the body says roughly when it was made. Several ADRs can share a date. There is one flat sequence for the whole repo, with no per-area directories: the decisions with the most reasoning behind them cross areas and would have no natural home. Scope is a frontmatter field instead.
 
-The desktop app is the exception: its decisions are its own sequence, in [`apps/desktop/docs/adr/`](../../apps/desktop/docs/adr/README.md). A decision about the app goes there; one that holds for the whole repo, the desktop included, goes here.
+The desktop app and the Local Server are the exceptions: each keeps its decisions in a sequence of its own, in [`apps/desktop/docs/adr/`](../../apps/desktop/docs/adr/README.md) and [`local-server/docs/adr/`](../../local-server/docs/adr/README.md). A decision about one of them goes there; one that holds for the whole repo goes here.
 
 ## Frontmatter
 

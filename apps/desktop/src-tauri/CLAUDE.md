@@ -72,7 +72,7 @@ A log window (`logs-N`) shows one tool call's logs, paired to the app window tha
 
 ## Local Server IPC (`services/server/`)
 
-The Local Server is a bundled child process on a per-instance socket picked before the spawn, inside an owner-only runtime directory (`paths.rs::runtime_dir`).
+The Local Server is a bundled child process on a per-instance socket picked before the spawn, inside an owner-only runtime directory (`paths.rs::runtime_dir`). What the host owes it, and it the host, is [`local-server/docs/host-contract.md`](../../../local-server/docs/host-contract.md).
 
 - **A fake Local Server accepts with `accept_host`**, which writes the challenge every dial echoes (`ipc.rs`).
 - **Stdout carries the readiness protocol and nothing else**: `READY `, or `FATAL <reason>` when the Local Server cannot compose its app, which `ready()` returns for the start screen to show.
