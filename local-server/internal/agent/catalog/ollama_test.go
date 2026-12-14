@@ -249,9 +249,7 @@ func TestOllamaDiscoveryFails(t *testing.T) {
 		assert.Error(t, err, name)
 	}
 
-	stub := newOllamaStub(t, "", nil)
-	stub.Close()
-	_, err := ReadOllamaModels(t.Context(), ollamaRow(stub.URL))
+	_, err := ReadOllamaModels(t.Context(), ollamaRow(noDaemon(t)))
 	assert.Error(t, err, "no daemon")
 
 	_, err = ReadOllamaModels(t.Context(), ollamaRow("http://[private-host"))
@@ -278,11 +276,30 @@ func TestOllamaDiscoveryFails(t *testing.T) {
 	}
 }
 
-// ollamaApp is the catalog over a stub daemon at the debug base, its catalog
-// synced, read through reader.
-func ollamaApp(t *testing.T, stub *ollamaStub, keys map[string]string, reader func(context.Context, llm.Provider) ([]llm.Model, error)) (*providercredentials.Service, *llm.Service) {
+// noDaemon is the base URL of a listener that hangs up on every connection,
+// held until the test ends so no other test's server can take its port.
+func noDaemon(t *testing.T) string {
 	t.Helper()
-	baseURLs := map[string]string{OllamaID: stub.URL}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			conn.Close()
+		}
+	}()
+	return "http://" + ln.Addr().String()
+}
+
+// ollamaApp is the catalog with Ollama's debug base at baseURL, its catalog
+// synced, read through reader.
+func ollamaApp(t *testing.T, baseURL string, keys map[string]string, reader func(context.Context, llm.Provider) ([]llm.Model, error)) (*providercredentials.Service, *llm.Service) {
+	t.Helper()
+	baseURLs := map[string]string{OllamaID: baseURL}
 	creds := newCredentials(t, credentials{keys: keys, baseURLs: baseURLs})
 	svc := llm.New(New(Config{Credentials: creds, BaseURLs: baseURLs}).Providers()...)
 	if reader == nil {
@@ -298,7 +315,7 @@ func ollamaApp(t *testing.T, stub *ollamaStub, keys map[string]string, reader fu
 func TestOllamaIsDialedOnlyOnceTurnedOn(t *testing.T) {
 	t.Parallel()
 	stub := newOllamaStub(t, `{"models":[{"name":"m","capabilities":["completion","tools"]}]}`, nil)
-	creds, svc := ollamaApp(t, stub, nil, nil)
+	creds, svc := ollamaApp(t, stub.URL, nil, nil)
 	frames, cancel := svc.WatchProvidersState()
 	defer cancel()
 	listed := func() []llm.Model {
@@ -339,11 +356,10 @@ func TestOllamaIsDialedOnlyOnceTurnedOn(t *testing.T) {
 // as it was.
 func TestOllamaWithNoDaemonListsNothing(t *testing.T) {
 	t.Parallel()
-	stub := newOllamaStub(t, "", nil)
-	stub.Close()
+	baseURL := noDaemon(t)
 	reads := make(chan error, 8)
-	models := Models(map[string]string{OllamaID: stub.URL}, "")
-	creds, svc := ollamaApp(t, stub, map[string]string{"openai": "sk-test-0123456789abcdef"}, func(ctx context.Context, p llm.Provider) ([]llm.Model, error) {
+	models := Models(map[string]string{OllamaID: baseURL}, "")
+	creds, svc := ollamaApp(t, baseURL, map[string]string{"openai": "sk-test-0123456789abcdef"}, func(ctx context.Context, p llm.Provider) ([]llm.Model, error) {
 		m, err := models(ctx, p)
 		if p.ID == OllamaID {
 			reads <- err
@@ -363,11 +379,10 @@ func TestOllamaWithNoDaemonListsNothing(t *testing.T) {
 // endpoint: catalogsync logs it on every retry.
 func TestOllamaDiscoveryErrorNamesNoEndpoint(t *testing.T) {
 	t.Parallel()
-	stub := newOllamaStub(t, "", nil)
-	stub.Close()
-	host := strings.TrimPrefix(stub.URL, "http://")
+	baseURL := noDaemon(t)
+	host := strings.TrimPrefix(baseURL, "http://")
 
-	_, err := ReadOllamaModels(t.Context(), ollamaRow(stub.URL+"/private-path"))
+	_, err := ReadOllamaModels(t.Context(), ollamaRow(baseURL+"/private-path"))
 
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), host)
