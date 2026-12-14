@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 Monitoring runs while the app runs, and closing the last window leaves the app in the tray, so a
-notification must reach the user with no window open. The sidecar decides what is queued for the
+notification must reach the user with no window open. The Local Server decides what is queued for the
 OS, and the host owns the OS integration. An OS notification draws text outside any window, and the
 OS keeps it in its history. The names in it, such as a workload's or a cluster's, were written by a
 cluster or by the user's kubeconfig. The inbox now keeps every notification, so the OS one is a
@@ -18,8 +18,8 @@ pointer to a row, not the only copy.
 
 ## Decision
 
-**The sidecar decides and the host shows.** The host subscribes to
-`NotificationService.SubscribeOSNotificationEventFeed` over the one host↔sidecar socket. It shows
+**The Local Server decides and the host shows.** The host subscribes to
+`NotificationService.SubscribeOSNotificationEventFeed` over the one host↔Local Server socket. It shows
 each delivery after its stored cursor, `<state>/os-notifications.json`, or, with none, each created
 since its launch. A group shows at most five, then a summary. macOS shows through
 `UNUserNotificationCenter`; Windows and Linux through `tauri-plugin-notification`, which no window
@@ -53,7 +53,7 @@ Linux name it by the `seq` it was shown under, from the newest 64 this run showe
   whichever notification this run gave the same number.
 - **Clearing every OS notification once none is unread**, from the tray's unread watch or a frame
   on the feed. The tray's watch is a separate stream, so a stale zero could drop a later
-  delivery's OS notification for good. On the feed, the sidecar cannot tell which banners the host
+  delivery's OS notification for good. On the feed, the Local Server cannot tell which banners the host
   shows: a newer unread delivery, or an older one the host was never sent, holds the clear back
   while every banner on screen is read.
 

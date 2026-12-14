@@ -1,7 +1,7 @@
 ---
 title: The llm package wires itself, in one package
 date: 2026-09-21
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [Every tool the model can call is in one box, and what it is follows from what it implements](2026-09-24-every-tool-is-in-the-box.md)

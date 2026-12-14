@@ -1,7 +1,7 @@
 ---
 title: A Connecting cache answers KubeQuery from the kinds that have listed
 date: 2026-11-03
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

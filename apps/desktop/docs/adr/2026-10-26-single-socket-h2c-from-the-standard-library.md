@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The host and sidecar share one channel: a per-instance Unix domain socket (named pipe on
+The host and Local Server share one channel: a per-instance Unix domain socket (named pipe on
 Windows), user-restricted, with no TLS to negotiate protocols over. It carries the webview's
 GraphQL traffic (queries, mutations, SSE subscriptions — HTTP/1.1), forwarded by the host, and a
 host-internal control channel (the tray's auth-state watch, login/logout, the resync poke) on
@@ -18,7 +18,7 @@ gRPC, which needs HTTP/2.
 single-socket-h2c multiplexed the two with
 `h2c.NewHandler` from `golang.org/x/net/http2/h2c`. That package is now deprecated: since Go 1.24
 `net/http` serves unencrypted HTTP/2 itself. `h2c.NewHandler` also hijacks each HTTP/2
-connection, so `http.Server.Shutdown` never saw the gRPC streams, and the sidecar carried its own
+connection, so `http.Server.Shutdown` never saw the gRPC streams, and the Local Server carried its own
 drain (`DrainWithContext`, a WaitGroup per transport) to wait them out.
 
 ## Decision
@@ -26,17 +26,17 @@ drain (`DrainWithContext`, a WaitGroup per transport) to wait them out.
 One socket carries both, served by `net/http` alone. `main.go` gives its `http.Server`
 `app.Protocols()`: HTTP/1.1 plus unencrypted HTTP/2. The handler in `internal/app` dispatches on
 `grpcserver.IsGRPCRequest`: HTTP/2 `application/grpc` goes to the gRPC server, everything else to
-the GraphQL mux. The predicate lives in `sidecar/grpc/server.go` because it *is* the definition of
+the GraphQL mux. The predicate lives in `local-server/grpc/server.go` because it *is* the definition of
 a gRPC request; the composition root owns the topology. tonic on the host dials with HTTP/2 prior
 knowledge, which is the only unencrypted HTTP/2 the standard library accepts.
 
 The cluster surface stays **GraphQL-only**; gRPC carries only what the host itself consumes.
 
-Shutdown (`sidecar/shutdown.go`) is `Shutdown` → `CloseRequests` → `WaitRequests` → `stop` →
+Shutdown (`local-server/shutdown.go`) is `Shutdown` → `CloseRequests` → `WaitRequests` → `stop` →
 `Close`. Streams end at once: `Shutdown` stops listening and then runs `CancelStreams`, which ends
 gRPC watches and SSE subscriptions with their normal terminal frames (OK trailers,
 `event: complete`). A stream never finishes on its own, so waiting for one is pointless. A unary
-request does finish on its own, and once the sidecar is shared by the CLI and the TUI, a person
+request does finish on its own, and once the Local Server is shared by the CLI and the TUI, a person
 in another terminal may be waiting on it, so `Shutdown` gives requests a 10 s grace
 (`requestGrace`). The streams' cancel is per-request, never `http.Server.BaseContext`: a
 `BaseContext` cancel would tear down the shared connection carrying gRPC mid-stream.
@@ -48,7 +48,7 @@ through a counter before `stop` stops the services under them. Past the grace, t
 drain and the close have no deadline of their own; one watchdog bounds the whole stop at 20 s
 (`shutdownBudget`, the grace plus 10 s, so a request that holds up the stop for the whole grace
 still leaves the services 10 s), logs every goroutine's stack, and exits 1. A wedge gets a stack
-trace, not a number. The host's kill (`SIDECAR_SHUTDOWN_GRACE`, 23 s) sits above the budget, as
+trace, not a number. The host's kill (`SERVER_SHUTDOWN_GRACE`, 23 s) sits above the budget, as
 a backstop.
 
 `TestAppShutdownEndsBothTransports` pins that subscriptions do not hold `Shutdown` up: with an
@@ -60,7 +60,7 @@ follows every `Shutdown`.
 ## Alternatives considered
 
 **Keep `x/net`'s `h2c.NewHandler`.** Rejected: deprecated, and its hijack is what made the
-sidecar's own drain necessary.
+Local Server's own drain necessary.
 
 **Keep `DrainWithContext` beside `Shutdown`.** Rejected: once `Shutdown` tracks the HTTP/2
 streams it waits on everything the drain waited on, against the same deadline. The handlers it
@@ -88,7 +88,7 @@ schema.
 One socket to bind, ready-signal, and tear down. A streaming handler must return when
 `CancelStreams` fires, or `Shutdown` runs to the end of the grace. A handler or a loop that
 ignores its cancellation ends the process at the budget, with exit code 1 and its stack in
-`sidecar.log`. Nothing may cancel through `BaseContext`. A client must dial HTTP/2 with
+`server.log`. Nothing may cancel through `BaseContext`. A client must dial HTTP/2 with
 prior knowledge; an `Upgrade: h2c` request is served as HTTP/1.1.
 
 ## Revisit when

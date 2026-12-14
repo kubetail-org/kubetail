@@ -21,7 +21,7 @@ own files and the network in reach, every launch.
   and no network.
 - **What the shell reads follows where its output goes.** The resolution and the refresh pass
   `sb.Never(home)`: their `PATH` reaches every sandboxed run, and on macOS the imported
-  variables reach the sidecar's own process. The snapshot passes none: its output reaches only
+  variables reach the Local Server's own process. The snapshot passes none: its output reaches only
   commands outside the sandbox, which read the home themselves.
 - **The environment** loses every variable `sandbox.Unpassable` names, `SSH_AUTH_SOCK`
   included, and `TMPDIR` is the scratch folder.
@@ -32,7 +32,7 @@ own files and the network in reach, every launch.
   `Fault` (`sandbox refused`, `no scratch`, or `timeout` for a start cut short), and the shell
   never runs unconfined on a machine whose sandbox answered the probe.
 - **The `TMPDIR` is a sandboxed run's** (`loginshell`'s `newTempDir`): a folder under `<cache>/server/tmp/` taken
-  under the sidecar's lock, so the sweep that removes a gone sidecar's runs removes it too and
+  under the Local Server's lock, so the sweep that removes a gone Local Server's runs removes it too and
   never takes a live one's.
 
 ## Why this is safe
@@ -67,7 +67,7 @@ Two residuals, each a **By decision** row in the model:
   running the user's shell as they set it up is what the chat's switch is for.
 - **What the login shell outputs shapes what runs outside the sandbox.** The snapshot's
   functions, aliases and `PATH` run in every command outside the sandbox, and on macOS the
-  imported variables (`HTTPS_PROXY` among them) and the imported `PATH` shape the sidecar's own
+  imported variables (`HTTPS_PROXY` among them) and the imported `PATH` shape the Local Server's own
   `exec` credential plugins. A startup file can use either to postpone its harm. On macOS the
   import can also carry out a secret the resolution's shell read from a file the denied-always
   list does not name (`~/.pgpass`), in `HTTPS_PROXY` or `OLLAMA_HOST`: the list's curated-list
@@ -78,4 +78,4 @@ chat's switch, or, once folder grants land, through a read-write grant of a fold
 file a startup file sources.
 
 With no sandbox on the machine, the snapshot and, on macOS, the launch resolution run
-unconfined as before, and the sidecar logs once for each that it did.
+unconfined as before, and the Local Server logs once for each that it did.

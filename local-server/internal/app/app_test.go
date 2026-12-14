@@ -415,7 +415,7 @@ func TestAppShutdownEndsBothTransports(t *testing.T) {
 // from right to left in this order. A new package goes in the folder its
 // imports allow; a cross-folder import the other way reopens the ADR rather
 // than adding the edge.
-// → docs/adr/2026-10-07-sidecar-folders-are-layers.md
+// → apps/desktop/docs/adr/2026-10-07-local-server-folders-are-layers.md
 func TestInternalFoldersAreLayers(t *testing.T) {
 	t.Parallel()
 

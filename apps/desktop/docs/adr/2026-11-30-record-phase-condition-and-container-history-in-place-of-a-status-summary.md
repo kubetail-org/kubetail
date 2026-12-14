@@ -1,7 +1,7 @@
 ---
 title: Record phase, condition and container history in place of a status summary
 date: 2026-11-30
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [Keep a deleted object and its history in a table of its own](2026-11-30-keep-a-deleted-object-and-its-history-in-a-table-of-its-own.md)
 ---

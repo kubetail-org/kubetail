@@ -1,7 +1,7 @@
 ---
 title: Run the login shell outside the sandbox
 date: 2026-12-10
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The sidecar runs the user's login shell four times: the launch read (`PATH`, the provider keys and,
+The Local Server runs the user's login shell four times: the launch read (`PATH`, the provider keys and,
 on macOS, the allowlisted variables), Refresh PATH, Import from shell, and the shell snapshot that
 commands outside the sandbox source. Since [Run the login shell in the
 sandbox](2026-10-04-the-login-shell-runs-in-the-sandbox.md), each ran in the sandbox where the
@@ -35,7 +35,7 @@ reasons for this alone.
 **Kubetail's run of the login shell has the access the user's terminal gives the same files.**
 `shellread.Read` starts every run unconfined in the home, in a session of its own, under the
 sandbox's forwarder holding a lifeline (`sandbox.Unconfined`), so the shell's process group is
-killed once the answer is read, or when the sidecar dies while the shell runs. No policy
+killed once the answer is read, or when the Local Server dies while the shell runs. No policy
 applies. The forwarder changes into the home, and the start runs in the sandbox's pool of
 bounded calls, since a stalled mount can hold either. `userenv.New` takes only the shell lookup, and `tools/bash`'s `launchDump` runs the snapshot the same way.
 
@@ -55,7 +55,7 @@ reads `PATH` on macOS, and before anything else that reads the environment.
 
 - A user who never opens a terminal first runs a harmful startup line, with full access, when
   Kubetail launches.
-- On macOS every process the sidecar starts outside the sandbox is charged to Kubetail for
+- On macOS every process the Local Server starts outside the sandbox is charged to Kubetail for
   privacy permissions (TCC). If the user let Kubetail read Documents, a startup file reads it
   without a prompt, and can now send it out.
 
@@ -68,14 +68,14 @@ outside the sandbox.
   first steps). It makes the confinement tighter, and so breaks more startup files, while the
   same files still run unconfined in every command outside the sandbox.
 - **Keep the sandbox for the launch read alone.** Its answer reaches the sandbox's `PATH` and, on
-  macOS, the sidecar's process; but the snapshot and every command outside run the same files
+  macOS, the Local Server's process; but the snapshot and every command outside run the same files
   unconfined, and the costs above all stay.
 
 ## Consequences
 
 A startup file behaves in Kubetail as in the user's terminal: it writes the home, reaches the
 network and starts the agent it would. A launch on Linux with no sandbox reads the provider keys,
-and the sidecar answers an import there; the webview offers none, since an imported variable
+and the Local Server answers an import there; the webview offers none, since an imported variable
 reaches only sandboxed commands. `shellread` applies no sandbox policy, the run folders hold no
 login shell `TMPDIR`, and the sandbox's probe no longer has to come first in `app.New`.
 
@@ -84,6 +84,6 @@ environment, since `setShellEnv` changes it on macOS.
 
 ## Revisit when
 
-The TCC risk is closed: the sidecar starts every process outside the sandbox as its own
+The TCC risk is closed: the Local Server starts every process outside the sandbox as its own
 responsible process on macOS ([ADR](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md)).
 Revisit if that ever stops holding.

@@ -58,7 +58,7 @@ The host and the Local Server talk over one Unix socket or named pipe, and each 
 ### IPC-7
 
 - **Where:** `local-server/internal/lib/ipc/authlistener.go`, `local-server/internal/lib/ipc/hostcheck_darwin.go`, `local-server/internal/lib/ipc/hostcheck.go`, `scripts/check-macos-app.sh`
-- **Records:** [macOS credentials bound to the signed Local Server](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)
+- **Records:** [macOS credentials bound to the signed Local Server](../security/2026-12-10-macos-credentials-bound-to-the-signed-local-server.md)
 - `TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck` — a peer that passes the uid and pid checks but fails the signature check is refused, and the next is served.
 - `TestRejectNamesAFailedSignature` — the refusal names the signature.
 - `TestHostRequirementPinsTheIdentifierAndTeam`, `TestASignedServerChecksTheHostAgainstItsTeam` — each peer is checked against the host's identifier and the Local Server's team under an Apple anchor.
@@ -77,13 +77,13 @@ The host and the Local Server talk over one Unix socket or named pipe, and each 
 ### IPC-9
 
 - **Where:** `local-server/internal/lib/ipc/hostcheck.go`, `local-server/internal/lib/ipc/hostcheck_other.go`
-- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md)
+- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)
 - Note: only positive evidence takes this path: `SecCodeCheckValidity` answering `errSecCSUnsigned`, or the ad hoc code directory flag with no Team ID, each agreeing with the kernel's state of the running image (`TestAnUnsignedOrAdHocServerKeepsThePIDCheckAlone`, and `TestATestBinaryKeepsThePIDCheckAlone` on macOS).
 
 ### IPC-10
 
 - **Where:** `local-server/internal/lib/ipc/challenge.go`, `local-server/internal/lib/ipc/authlistener.go`, `src-tauri/src/services/server/ipc.rs`
-- **Records:** [ADR: open every Local Server connection with a challenge the host echoes](../adr/2026-12-11-every-sidecar-connection-opens-with-a-challenge.md)
+- **Records:** [ADR: open every Local Server connection with a challenge the host echoes](../adr/2026-12-11-every-local-server-connection-opens-with-a-challenge.md)
 - `TestAChallengedConnectionRefusesBytesQueuedBeforeTheChallenge` — bytes a peer sent before the challenge close the connection unserved, and verify no host.
 - `TestAChallengedConnectionServesAPeerThatEchoesTheChallenge` — a correct echo serves what the peer sends next.
 - `TestAChallengedConnectionRefusesAWrongEcho`, `TestAChallengedConnectionRefusesAPeerThatDoesNotAnswer`, `TestAChallengedConnectionRefusesAPeerThatNeverReads` — a wrong echo, or none, closes the connection, as does a peer that never reads the challenge.
@@ -91,7 +91,7 @@ The host and the Local Server talk over one Unix socket or named pipe, and each 
 - `TestTheEchoMustComeFromThePinnedPid` — on a pinned connection the echo must come from the pid that passed.
 - `TestOnlyASignatureCheckedConnectionIsPinned` — every accepted connection opens with the challenge.
 - `connect_succeeds_against_a_listening_endpoint`, `connect_fails_when_the_challenge_is_cut_short`, `connect_gives_up_on_a_server_that_never_challenges`, `query_fails_when_the_server_closes_after_the_echo` — the host echoes the challenge as its first bytes (the fake Local Server asserts it), a dial that gets no whole challenge fails within the budget its retries started, and a Local Server that closes after the echo serves no query. Every fake Local Server in the host's tests challenges the host (`accept_host`), so each transport's tests run through the handshake.
-- Note: a probe confirmed the attack on macOS 15, 26 and 27, with `/bin/sleep` in the host's place; with the signed host it is confirmed only by the hand check ([record](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)).
+- Note: a probe confirmed the attack on macOS 15, 26 and 27, with `/bin/sleep` in the host's place; with the signed host it is confirmed only by the hand check ([record](../security/2026-12-10-macos-credentials-bound-to-the-signed-local-server.md)).
 
 ### IPC-11
 

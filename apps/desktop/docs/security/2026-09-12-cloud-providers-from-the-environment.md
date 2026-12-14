@@ -12,7 +12,7 @@ The living model is [security-model.md](../security-model.md).
   `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `TOGETHER_API_KEY`
   and `FIREWORKS_API_KEY` join the two, read by `configFromArgs` in every build and cleared by
   `takeProviderKeys` before anything can exec. A key selects an account, never an endpoint: every
-  base URL is a constant in `sidecar/internal/llm/providers.go`, redirectable only under
+  base URL is a constant in `local-server/internal/llm/providers.go`, redirectable only under
   `-tags debug`. `OLLAMA_HOST` stays the one endpoint variable. `TestConfigFromArgsReadsEveryCloudKey`
   and `TestTakeProviderKeysClearsEveryCloudKey` pin the list.
 - **Bedrock and Vertex are not rows.** Their credentials (`AWS_*`,
@@ -55,10 +55,10 @@ local model runs to the daemon's own `num_predict` default.
 
 ## Where a key can be seen
 
-- **In the sidecar's memory and on the wire to its vendor**, as a bearer — the same as before.
+- **In the Local Server's memory and on the wire to its vendor**, as a bearer — the same as before.
 - **In no test.** Every discovery and encoder test serves a synthetic body from an `httptest`
   server; nothing in the suite dials a vendor or reads a key from the environment. The one thing
-  that does is `make llm-catalogs` (`sidecar/scripts/catalogs.go`), run by hand: it reads the
+  that does is `make llm-catalogs` (`local-server/scripts/catalogs.go`), run by hand: it reads the
   same variables, sends each key to its own vendor as a bearer on `GET /models`, and prints
   model ids.
 - **On macOS a GUI launch sees none of them**, by the shell-environment allowlist's rule that a

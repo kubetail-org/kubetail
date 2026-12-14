@@ -1,7 +1,7 @@
 ---
 title: Kind records mirror the catalog on disk, and Paused is the user's field
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

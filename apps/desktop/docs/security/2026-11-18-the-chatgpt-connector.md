@@ -1,6 +1,6 @@
 # Security record — the ChatGPT connector, 18 November 2026
 
-**Subject:** the sidecar signs in with ChatGPT and keeps a refresh token that spends the user's
+**Subject:** the Local Server signs in with ChatGPT and keeps a refresh token that spends the user's
 ChatGPT plan, to run the agent on OpenAI models with no API key. The design is
 [the ChatGPT connector ADR](../adr/2026-11-18-the-chatgpt-connector-signs-in-with-chatgpts-dynamic-registration.md)
 and [a provider's credential is a key or a signer](../adr/2026-11-18-a-providers-credential-is-a-key-or-a-signer.md).
@@ -9,9 +9,9 @@ The living model is [security-model.md](../security-model.md).
 ## What changes
 
 - A new credential: a refresh token for `https://api.openai.com/v1`, with the plan permission
-  `chatgpt.tokens.use.direct`, held by the sidecar (`services/connectors/oauthconn`, under `services/connectors/chatgptauth`'s provider). Its access token
+  `chatgpt.tokens.use.direct`, held by the Local Server (`services/connectors/oauthconn`, under `services/connectors/chatgptauth`'s provider). Its access token
   lasts an hour and lives in memory alone.
-- New egress: the sidecar reaches `auth.openai.com` (discovery, the JWKS, the token and revocation
+- New egress: the Local Server reaches `auth.openai.com` (discovery, the JWKS, the token and revocation
   endpoints) and `api.openai.com` (`/v1/responses`, `/v1/models`) under the plan's bearer.
 - A new provider row, `chatgpt`, offered `ours`: the same tools every keyed provider is offered.
 - New GraphQL: `chatGPTConnection`, `chatGPTConnectionWatch`, `chatGPTConnect`,
@@ -55,7 +55,7 @@ The living model is [security-model.md](../security-model.md).
 - **A late result belongs to no session.** An exchange or a refresh that finishes after a Cancel,
   a Disconnect or a new Connect is revoked and never saved
   (`TestAnExchangeThatFinishesLateIsRevoked`, `TestDisconnectDuringARefresh`).
-- **The webview holds no token and opens no URL.** The sidecar opens the browser on the authorize
+- **The webview holds no token and opens no URL.** The Local Server opens the browser on the authorize
   URL it built and on `https://chatgpt.com/settings/usage`, a constant; no mutation carries an
   address (`TestChatGPTMutations`).
 - **The email is OpenAI's text**, drawn through `VisibleText`, and at rest in `app.db`

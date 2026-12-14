@@ -1,7 +1,7 @@
 ---
 title: Only a trusted shell runs outside the sandbox
 date: 2026-12-10
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

@@ -20,7 +20,7 @@ down the decisions the rungs shared.
 
 ## Decision
 
-**A rich view is a tool call's action.** The sidecar's tool reads the call's arguments into an
+**A rich view is a tool call's action.** The Local Server's tool reads the call's arguments into an
 action, the row keeps it (→ [a shown tool records its action at the
 run](2026-10-08-a-shown-tool-records-its-action-at-the-run.md)), and the webview draws the action
 as the view. The model opens a view by making a call, so deciding to show one is deciding to
@@ -34,14 +34,14 @@ fetch, and it never composes UI.
   and `pinToEnd`. The viewer hands it on without translating. The anchor is an edge or a moment;
   `pinToEnd` is the model's word, since *tail the logs* and *the latest lines* share an anchor and
   differ only in it.
-- **The action is what was shown.** The sidecar checks each source against the mirror and turns
+- **The action is what was shown.** The Local Server checks each source against the mirror and turns
   *yesterday* into an absolute time; the action carries the resolved values, never what the model
   typed.
 - **A change is a new call.** The model never edits a view. What the user changes by hand is the
   viewer's own state and leaves no row.
 - **The focused view is window state**, beside the right sidebar's open state, out of the URL.
 - **The model learns the screen at send, by pull.** The composer attaches a snapshot of the
-  focused view, and the user's selected lines, to `chatSend`; the sidecar writes them into the
+  focused view, and the user's selected lines, to `chatSend`; the Local Server writes them into the
   question's context block. Nothing streams the viewer's state.
 - **A line reaches the model through `logs.ForModel` alone**, redacted at read time. The log file
   and the viewer keep a line as the container wrote it.
@@ -54,7 +54,7 @@ fetch, and it never composes UI.
   drawing path and ask the model for a skill it lacks, where fetching is one it has.
 - **The model edits an open view.** A view would change under its own row, and the record would no
   longer say what the user saw when.
-- **Stream the viewer's state to the sidecar.** The model would see the screen without the user
+- **Stream the viewer's state to the Local Server.** The model would see the screen without the user
   asking, and the record could not say what it saw. A pull at send puts exactly that on the record.
 - **The focused view in the URL.** It is chrome, not what the window is looking at, and a reload
   should not reopen it.

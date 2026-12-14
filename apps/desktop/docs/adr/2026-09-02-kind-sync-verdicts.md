@@ -1,7 +1,7 @@
 ---
 title: A kind sync proves itself by a frame, resumes off its cookie, and is judged at read time
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [A quiet watch is reopened from its cookie, and reads Stale only when the reopen hangs](2026-09-27-a-quiet-watch-is-reopened-from-its-cookie.md)
 ---

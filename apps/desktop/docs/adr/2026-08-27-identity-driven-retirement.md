@@ -1,7 +1,7 @@
 ---
 title: A recorded identity conflict rebuilds the connection, woken by an edge
 date: 2026-08-27
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [The supervisor runs two kinds of thing — jobs and workers](2026-08-28-jobs-and-workers.md)
 ---

@@ -1,7 +1,7 @@
 # Security record — Monitoring alerts, 27 November 2026
 
 **Subject:** each new incident the monitor finds raises an OS notification, with a window open or
-none. The sidecar decides what alerts (`incidents.alerted_at`, set in the transaction that starts
+none. The Local Server decides what alerts (`incidents.alerted_at`, set in the transaction that starts
 the incident's first ordinary occurrence) and serves the alerts on a gRPC feed,
 `MonitorService.SubscribeAlertEventFeed` (`apps/desktop/proto/monitor.proto`). The host listens to
 the feed (`src-tauri/src/alerts/`) and shows each alert: through `UNUserNotificationCenter` on
@@ -34,7 +34,7 @@ to take. Windows reports a press only while the notification is on screen.
 - **The body is fixed text around the names, each stripped and bounded.** Every control, format,
   separator and default-ignorable character goes, as for a log window's title, and each name is
   cut to its bound: 120 characters for the subject, 60 each for the target and the signal
-  (`alert_body_strips_control_characters_and_bounds_each_part`). The sidecar has already bounded
+  (`alert_body_strips_control_characters_and_bounds_each_part`). The Local Server has already bounded
   the subject's label at 256 bytes (`check`).
 - **No model output reaches the OS.** Detection uses no model; the notification's text is the
   labels the integration wrote.
@@ -44,7 +44,7 @@ to take. Windows reports a press only while the notification is on screen.
   `notification_press_take` hands it only to that window's page, read off the caller's `Webview`
   (`notification_press_take_takes_the_callers_press`). The webview opens the incidents dialog on
   it, which selects nothing for an id it does not hold.
-- **The feed rides the one host↔sidecar socket**, whose peer is checked on every dial, as every
+- **The feed rides the one host↔Local Server socket**, whose peer is checked on every dial, as every
   gRPC call's is.
 
 ## Residuals

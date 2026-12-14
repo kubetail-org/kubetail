@@ -1,7 +1,7 @@
 ---
 title: A sandboxed command's PATH is one setting the user writes
 date: 2026-11-24
-scope: sidecar, webview
+scope: local-server, webview
 status: Accepted
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: Resolve a connection retry when its own probe finishes
 date: 2026-08-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -64,7 +64,7 @@ would tell the button a probe finished when none had.
 
 - **A caller-supplied request token**, correlated back on the record. It answers the same question
   and costs a schema field, a wire round trip per click, and a token to garbage-collect — for one
-  reader who is already blocked on the call. `StartedAt` is a level the sidecar already publishes.
+  reader who is already blocked on the call. `StartedAt` is a level the Local Server already publishes.
 - **Publishing the edges** — a signal hub firing per run rather than a level hub. It would make
   the client's edge detection sound, but leaves the harder half (which run satisfies the ask)
   unanswered, and every reader would then pay for a fleet's worth of per-run events.
@@ -82,7 +82,7 @@ operation error on the error bus, and `fetching` clears either way, so the butto
 
 Two obligations. **No transport timeout may sit below the ceiling** — neither `invokeFetch` nor
 the `graphql_query` command sets one today. And urql retries `networkError` up to three times, so
-a socket dropped mid-probe re-fires the mutation and the sidecar sees a second wake; that is
+a socket dropped mid-probe re-fires the mutation and the Local Server sees a second wake; that is
 acceptable (a wake buys at most one extra dial), but the retry policy must not be widened to cover
 this mutation's new duration.
 

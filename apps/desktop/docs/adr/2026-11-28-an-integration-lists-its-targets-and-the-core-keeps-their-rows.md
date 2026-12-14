@@ -1,7 +1,7 @@
 ---
 title: Let an integration list its targets, and keep their rows in the core
 date: 2026-11-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

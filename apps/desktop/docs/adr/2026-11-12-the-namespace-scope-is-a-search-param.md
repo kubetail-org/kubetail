@@ -12,7 +12,7 @@ status: Accepted
 [The cluster is the app's scope](2026-09-11-the-cluster-is-the-apps-scope.md) removed a namespace
 scope that nothing read, and said one could come back when a view did. The new dashboard's mockups
 put a namespace switcher at the head of every page, and its kind pages, Events and Overview all
-read it. The sidecar serves no namespaced watch: every kind is watched cluster-wide.
+read it. The Local Server serves no namespaced watch: every kind is watched cluster-wide.
 
 ## Decision
 
@@ -51,5 +51,5 @@ a namespace switch re-subscribes the catalog.
 
 ## Revisit when
 
-The sidecar serves namespaced watches, a scoped catalog read grows slow enough to want
+The Local Server serves namespaced watches, a scoped catalog read grows slow enough to want
 maintained per-namespace counts, or the scope needs several namespaces.

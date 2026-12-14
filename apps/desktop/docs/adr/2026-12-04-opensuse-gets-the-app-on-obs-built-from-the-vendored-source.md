@@ -43,7 +43,7 @@ COPR.
   loads at run time.
 - **BuildRequires name capabilities, not package names**: `pkgconfig(webkit2gtk-4.1)`,
   `golang(API) >= <x>.<y>`, `rust >= <x>.<y>`. The render script reads Go's and Rust's
-  `<x>.<y>` from `sidecar/go.mod` and `src-tauri/rust-toolchain.toml`, so the spec follows the pins.
+  `<x>.<y>` from `local-server/go.mod` and `src-tauri/rust-toolchain.toml`, so the spec follows the pins.
 - **OBS takes finals alone.** `publish-desktop-obs.yml` publishes on a `desktop/v<x>.<y>.<z>`
   release and rejects any other version, as `publish-desktop-aur.yml` does. The render script still
   maps a prerelease `<x>.<y>.<z>-<pre>` to Release `0.<pre>`, as the `.rpm` maps an rc, so CI

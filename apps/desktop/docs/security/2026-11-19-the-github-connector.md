@@ -1,6 +1,6 @@
 # Security record — the GitHub connector, 19 November 2026
 
-**Subject:** the sidecar signs in to GitHub with the device flow and keeps the OAuth token GitHub
+**Subject:** the Local Server signs in to GitHub with the device flow and keeps the OAuth token GitHub
 grants, which acts as the user on their repositories, organizations and workflow files. A
 sandboxed command's GitHub proxy sends it while it is connected, in place of `gh`'s. The design is
 [the GitHub connector signs in with GitHub's device flow](../adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md).
@@ -9,8 +9,8 @@ The living model is [security-model.md](../security-model.md).
 ## What changes
 
 - A new credential: a GitHub OAuth token with the scopes `repo`, `read:org` and `workflow`, which
-  does not expire, held by the sidecar (`services/connectors/github`).
-- New egress: the sidecar posts the OAuth App's client id to `github.com/login/device/code`, polls
+  does not expire, held by the Local Server (`services/connectors/github`).
+- New egress: the Local Server posts the OAuth App's client id to `github.com/login/device/code`, polls
   `github.com/login/oauth/access_token` with the device code, and reads `api.github.com/user` to
   name the account and to confirm a refused token.
 - The proxy's token is the connector's while connected; `gh auth token` runs only otherwise.
@@ -36,7 +36,7 @@ The living model is [security-model.md](../security-model.md).
   (`TestATokenAfterACancelIsDropped`, `TestATokenWithNoAccountIsNotKept`).
 - **A token is dropped only once GitHub confirms it dead.** A proxied `401` starts one `GET /user`;
   only its own `401` deletes the entry (`TestARefusedTokenIsCheckedBeforeItIsDropped`).
-- **The webview holds no token and opens no URL.** The sidecar opens the verification page GitHub
+- **The webview holds no token and opens no URL.** The Local Server opens the verification page GitHub
   named on its own origin, and the settings page, a constant (`TestGitHubMutations`).
 
 ## Not yet checked against GitHub

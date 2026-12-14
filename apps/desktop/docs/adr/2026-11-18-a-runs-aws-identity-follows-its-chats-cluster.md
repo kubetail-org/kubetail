@@ -1,7 +1,7 @@
 ---
 title: A run's AWS identity follows its chat's cluster
 date: 2026-11-18
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 [A sandboxed command reaches AWS through a re-signing proxy](2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
-signs with the SDK's default chain in the sidecar's environment: `AWS_PROFILE` if the login shell
+signs with the SDK's default chain in the Local Server's environment: `AWS_PROFILE` if the login shell
 exports it, else the `default` profile. An EKS kubeconfig usually names its profile in the
 context's `exec` block instead (`env: AWS_PROFILE=…`, or `--profile …`). A user with no
 `AWS_PROFILE` and no `[default]` profile saw `kubectl` read the cluster while every AWS call was

@@ -106,7 +106,7 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-11-19 | [Run coverage and CodeQL on a push to a wip branch](2026-11-19-run-coverage-and-codeql-on-a-push-to-a-wip-branch.md) | repo | Accepted |
 | 2026-11-20 | [Lint Tailwind classes in a run of their own](2026-11-20-lint-tailwind-classes-in-a-run-of-their-own.md) | web | Accepted |
 | 2026-11-25 | [Keep a runner set per area in runners.json](2026-11-25-keep-a-runner-set-per-area-in-runners-json.md) | repo | Accepted |
-| 2026-11-25 | [Leave the desktop sidecar outside the fsnotify pin](2026-11-25-leave-the-desktop-sidecar-outside-the-fsnotify-pin.md) | repo | Accepted |
+| 2026-11-25 | [Leave the Local Server outside the fsnotify pin](2026-11-25-leave-the-local-server-outside-the-fsnotify-pin.md) | repo | Accepted |
 | 2026-11-26 | [Run the stress tests as one workflow per area](2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md) | repo | Accepted |
 | 2026-11-26 | [Scope local test and vet runs to what a change reaches](2026-11-26-scope-local-test-and-vet-runs-to-what-a-change-reaches.md) | repo | Accepted |
 | 2026-11-27 | [Hold agents to the -changed targets with a hook](2026-11-27-hold-agents-to-the-changed-targets-with-a-hook.md) | repo | Superseded by [scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1](2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md) |

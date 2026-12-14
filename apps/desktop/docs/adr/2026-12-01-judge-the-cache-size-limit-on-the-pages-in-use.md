@@ -1,7 +1,7 @@
 ---
 title: Judge the cache size limit on the pages in use
 date: 2026-12-01
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

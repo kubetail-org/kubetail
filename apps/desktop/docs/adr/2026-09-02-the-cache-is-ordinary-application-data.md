@@ -1,7 +1,7 @@
 ---
 title: The cluster cache is ordinary application data, not credential-bearing storage
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -15,7 +15,7 @@ redaction cannot be dodged by how the object was addressed — but that table is
 ConfigMaps, inline container env values, annotations on non-Secret kinds and CRDs outside the listed
 entries are stored in the clear.
 
-The file is `0600`, sidecars included, in a `0700` directory. That protects against another account
+The file is `0600`, its `-wal`/`-shm` sidecars included, in a `0700` directory. That protects against another account
 on the same machine and nothing else; a lost disk is protected by full-disk encryption or not at
 all. The question this ADR answers is whether that is the right level — whether the cache is
 ordinary application data or credential-bearing storage that needs encryption at rest with a key in

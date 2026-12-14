@@ -17,13 +17,13 @@ The Local Server is meant to serve more than the desktop app. How the repo will 
 
 ## Decision
 
-**The Local Server moves to `local-server/`, beside `cli/` and `dashboard/`, and its module path becomes `github.com/kubetail-org/kubetail/local-server`.** The name is the one its guides and the webview use, and tells it from the repo's other servers (`cluster/api`, the Dashboard). It stays outside the root `go.work`, keeps a `go.work` of its own, and keeps taking no fsnotify pin ([Leave the desktop sidecar outside the fsnotify pin](2026-11-25-leave-the-desktop-sidecar-outside-the-fsnotify-pin.md) holds for it at its new path). It still ships only inside Kubetail Desktop and is released by the `desktop/v*` tag.
+**The Local Server moves to `local-server/`, beside `cli/` and `dashboard/`, and its module path becomes `github.com/kubetail-org/kubetail/local-server`.** The name is the one its guides and the webview use, and tells it from the repo's other servers (`cluster/api`, the Dashboard). It stays outside the root `go.work`, keeps a `go.work` of its own, and keeps taking no fsnotify pin ([Leave the Local Server outside the fsnotify pin](2026-11-25-leave-the-local-server-outside-the-fsnotify-pin.md) holds for it at its new path). It still ships only inside Kubetail Desktop and is released by the `desktop/v*` tag.
 
 No folder groups it with other parts yet. One folder has nothing to group, and the layout of parts still to be written is decided when they have code.
 
 Everything named for the sidecar takes the Local Server's name: the make targets and `*-changed.sh` areas (`desktop-server`), the CI jobs, caches and artifacts, the `KUBETAIL_SERVER_*` variables, the host's `services/server` module and `ServerService`, and the prose. The webview, the host, the protos and the packaging stay in `apps/desktop/`. The vendored source archive carries `local-server/` beside `apps/desktop/`, at the paths they have in the repo.
 
-These keep the old name. Kubernetes sidecar containers, a different concept. ADRs and dated security records, which are append-only. The `'sidecar'` value of `tool_calls.runs_on` in `app.db`, which a shipped migration's CHECK allows and which a new migration would have to rewrite on every user's machine.
+Kubernetes sidecar containers keep their name: they are a different concept. The ADRs and dated security records take the new name, since a renamed name is fixed in place in them, and so does `tool_calls.runs_on`, which stores `'local_server'`.
 
 This amends the earlier ADR: a part more than one app is meant to run has a folder of its own, outside any one app's.
 

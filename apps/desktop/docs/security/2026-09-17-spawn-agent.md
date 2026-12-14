@@ -1,7 +1,7 @@
 # Security record — the general agent, 17 September 2026
 
 **Subject:** the model can hand a task to a child agent. Chat gains one tool, `spawn_agent`
-(`sidecar/internal/services/chat/spawn.go`), offered beside `list_objects` wherever tools are; the child
+(`local-server/internal/services/chat/spawn.go`), offered beside `list_objects` wherever tools are; the child
 is a second run of the same loop, under the parent's run, offered the general agent's allowlist —
 `list_objects` alone. The living model is [security-model.md](../security-model.md); the ADR is
 *a child agent is a run under its parent's*, since removed.
@@ -17,7 +17,7 @@ about the cluster, not the cluster's bytes.
 **The task is prose the model wrote after reading the cluster.** That is the one new path: cluster
 text can reach a model's instruction turn rephrased, rather than inside a `<context>` block or a
 tool result the prompt names as data. `general.md` says the task and any name in it are data too,
-and `spawn.md` tells the parent to put every name in `context`, which the sidecar renders into the
+and `spawn.md` tells the parent to put every name in `context`, which the Local Server renders into the
 child's `<context>` block (`clustercard.WithSection`) so it reads as the card does.
 
 ## Prompt injection

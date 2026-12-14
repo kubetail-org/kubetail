@@ -32,13 +32,13 @@ provider.** Until the first release this was an edit to `0001_init.sql`; after i
 
 - The setting key is `model_providers.<id>.enabled` (`services/settings/providers.go`, and the
   bounds of `stmtSelectProviderSwitches`).
-- `tool_calls.runs_on` holds `'sidecar'` or `'model_provider'`.
+- `tool_calls.runs_on` holds `'local_server'` or `'model_provider'`.
 - **What `app.db` saves spells it in snake case**, as its columns are named: a multi-word segment
   of a setting key is snake case. The key never reaches the wire, which speaks camel case.
 - The GraphQL types are `ModelProvider`, `ModelProviderCredentialState`,
   `ModelProviderCredentialSource` and `ModelProviderKeyFailure`; the operations are
   `modelProviderKeySave`, `modelProviderKeyDelete`, `modelProviderEnabledSet` and
-  `modelProviderCredentialsStateWatch`; `ToolCallRunsOn` is `Sidecar` or `ModelProvider`; the
+  `modelProviderCredentialsStateWatch`; `ToolCallRunsOn` is `LocalServer` or `ModelProvider`; the
   error codes are `KUBETAIL_MODEL_PROVIDER_KEY_NOT_SAVED` and `…_NOT_DELETED`.
 
 **A name whose neighbours already say which provider keeps the plain word**: Go names in the
@@ -52,7 +52,7 @@ is a sign-in provider, and keeps its name.
 - **Keep plain "provider" and rename when a second kind arrives.** By then the setting key and the
   CHECK constraint are on disk, and each needs a migration, the constraint a table rebuild.
 - **`modelProviders.<id>.enabled`, in the wire's camel case.** It would spell the concept two
-  ways in one database, beside `'model_provider'`, and only the sidecar reads the key.
+  ways in one database, beside `'model_provider'`, and only the Local Server reads the key.
 - **Rename every use, Go and columns included.** `llm.ModelProvider` repeats its package, and a
   `provider` column beside `model` and `effort` is already clear. A column rename is a one-line
   migration later, if one is ever needed.

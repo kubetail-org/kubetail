@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-`apps/desktop/src/CLAUDE.md` had grown to 89 KB. Claude Code loads a `CLAUDE.md` when a file in its directory or below is read, so any session that opened a webview file loaded all of it: the chat, the dashboard, the log viewer, the omnibox and the settings dialog. A change to a table cell paid for the approval request's traps. The sidecar had already split its guide by package, one `CLAUDE.md` per larger package, but the webview had no such seams in its docs.
+`apps/desktop/src/CLAUDE.md` had grown to 89 KB. Claude Code loads a `CLAUDE.md` when a file in its directory or below is read, so any session that opened a webview file loaded all of it: the chat, the dashboard, the log viewer, the omnibox and the settings dialog. A change to a table cell paid for the approval request's traps. The Local Server had already split its guide by package, one `CLAUDE.md` per larger package, but the webview had no such seams in its docs.
 
 The webview's code splits two ways. `apps/desktop/src/components/` has one folder per area (`chat/`, `dashboard/`, `logs/`, `cluster/`, `settings/`, `shell/`, `primitives/`). `apps/desktop/src/lib/` is flat: each subsystem's hooks and providers sit side by side with every other subsystem's.
 

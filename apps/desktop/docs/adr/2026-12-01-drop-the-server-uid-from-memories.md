@@ -1,7 +1,7 @@
 ---
 title: Drop the server UID from memories
 date: 2026-12-01
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

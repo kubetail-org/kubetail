@@ -87,9 +87,8 @@ CLAUDE.local.md
 /apps/desktop/coverage
 /local-server/coverage.out
 /apps/desktop/src-tauri/target
-# The dev app's logs; two source folders share the name.
+# The dev app's logs; a source folder shares the name.
 /apps/desktop/**/logs
-!/server/internal/services/logs/
 !/apps/desktop/src/components/logs/
 # The outputs of make build-desktop-server, build-desktop-bwrap and
 # build-desktop-pasta.

@@ -1,7 +1,7 @@
 ---
 title: A quiet reopen the server refuses as expired relists in place
 date: 2026-09-29
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

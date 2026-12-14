@@ -1,7 +1,7 @@
 ---
 title: Paths are compared as files
 date: 2026-11-22
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -26,7 +26,7 @@ bwrap builds a mount tree from the paths it is given.
 ## Decision
 
 **Two paths are compared as files.** `sandbox.Under` and `sandbox.Same`
-(`sidecar/internal/run/sandbox/paths.go`) follow the links of both paths, then look for the file
+(`local-server/internal/run/sandbox/paths.go`) follow the links of both paths, then look for the file
 one names among the folders on the other (`os.SameFile`), so a folder is one folder however it is
 spelled. Names past the deepest part that exists are compared as given. They take paths as
 written, and every comparison outside one policy goes through them: Settings' grant check, the

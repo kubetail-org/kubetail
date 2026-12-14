@@ -1,7 +1,7 @@
 ---
 title: Report a dead watch as a terminal GraphQL error, not a graceful end
 date: 2026-08-14
-scope: sidecar, frontend
+scope: local-server, frontend
 status: Accepted
 amended_by:
   - [Cached-data watches ping, re-read and diff, and a cleared cache ends one cleanly](2026-08-26-cached-data-read-loop.md)
@@ -22,7 +22,7 @@ The recovery path already worked: gqlgen completes the subscription, `subscribe-
 `complete` as never-legitimate and reconnects, the host's `open` frame bumps the transport
 generation, `useWatchSubscription` resets its accumulator, and a fresh snapshot arrives. What was
 missing is the *reason*. A **permanently** broken watch therefore became an invisible reconnect
-loop: a spinner or a stale table for the user, one `Warn` per cycle in the sidecar log.
+loop: a spinner or a stale table for the user, one `Warn` per cycle in the Local Server log.
 
 Two constraints shaped the design.
 

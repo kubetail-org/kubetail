@@ -13,7 +13,7 @@ status: Superseded by [scope-the-bare-vet-test-and-cover-targets-and-run-the-ful
 
 The full desktop targets are the costly ones. In the #1637 benchmark, on GitHub-hosted runners:
 
-- Warm, with nothing changed, `test-desktop` takes 140 s on `ubuntu-24.04` and 400 s on `macos-26`. vitest reruns the whole webview suite every time (96 s and 222 s), and on macOS the sidecar's `go test` spends 179 s confirming its cached results.
+- Warm, with nothing changed, `test-desktop` takes 140 s on `ubuntu-24.04` and 400 s on `macos-26`. vitest reruns the whole webview suite every time (96 s and 222 s), and on macOS the Local Server's `go test` spends 179 s confirming its cached results.
 - After a leaf change, `test-desktop-changed` takes 4 s and 13 s.
 - Cold, `test-desktop` takes 10–16 min and 18–26 min.
 
@@ -21,9 +21,9 @@ The Go areas' full targets cost about what their `-changed` ones do once the cac
 
 ## Decision
 
-A `PreToolUse` hook on Bash in `.claude/settings.json` runs `scripts/check-make-target-hook.sh`. It refuses a command that runs `make vet-desktop`, `make test-desktop` or one of their `-sidecar`, `-host` and `-webview` parts, `make test-e2e`, or a `cover-<area>-changed` target with `FULL=1`. Its one line per target names the `-changed` target to run instead and the override: a command that sets `CHECKS=full` passes. The script parses the command as the shell would, so a target named in a `grep`, a quoted commit message, a heredoc or a `make -n` passes, and one run through `bash -c` does not.
+A `PreToolUse` hook on Bash in `.claude/settings.json` runs `scripts/check-make-target-hook.sh`. It refuses a command that runs `make vet-desktop`, `make test-desktop` or one of their `-host` and `-webview` parts, `make vet-local-server`, `make test-local-server`, `make test-e2e`, or a `cover-<area>-changed` target with `FULL=1`. Its one line per target names the `-changed` target to run instead and the override: a command that sets `CHECKS=full` passes. The script parses the command as the shell would, so a target named in a `grep`, a quoted commit message, a heredoc or a `make -n` passes, and one run through `bash -c` does not.
 
-For a human, each of those targets prints one line before it runs, naming its `-changed` counterpart (`note: CI runs test-desktop-sidecar; before a push, run make test-desktop-changed`). The line prints everywhere, CI included, since CI calls these targets and they do not branch on `CI`.
+For a human, each of those targets prints one line before it runs, naming its `-changed` counterpart (`note: CI runs test-local-server; before a push, run make test-desktop-changed`). The line prints everywhere, CI included, since CI calls these targets and they do not branch on `CI`.
 
 ## Alternatives considered
 

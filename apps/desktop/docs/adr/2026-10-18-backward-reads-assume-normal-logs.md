@@ -1,7 +1,7 @@
 ---
 title: Backward log reads assume normal logs, and stop clearly where normal ends
 date: 2026-10-18
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

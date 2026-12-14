@@ -1,22 +1,22 @@
 ---
-title: Serve the Dashboard Overview from one sidecar read, over a stored pod status
+title: Serve the Dashboard Overview from one Local Server read, over a stored pod status
 date: 2026-11-30
 scope: cross-cutting
 status: Accepted
 amended_by:
-  - 2026-12-01-judge-each-objects-status-in-the-sidecar.md
+  - 2026-12-01-judge-each-objects-status-in-the-local-server.md
   - 2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md
   - 2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md
 ---
 
-# Serve the Dashboard Overview from one sidecar read, over a stored pod status
+# Serve the Dashboard Overview from one Local Server read, over a stored pod status
 
 ## Context
 
 The Dashboard Overview shows about twenty numbers and a few rows. `useOverview` computed them in
 the webview from eight unshared watches: every pod, node, workload and event in the cluster
 crossed the IPC bridge before the first tile drew, and the cost grew with the cluster
-([#1674](https://github.com/kubetail-org/kubetail/issues/1674)). The sidecar already held the
+([#1674](https://github.com/kubetail-org/kubetail/issues/1674)). The Local Server already held the
 same data in SQLite.
 
 Two of the numbers depend on a pod's status as `kubectl get pods` prints it: whether it is
@@ -27,7 +27,7 @@ KubeQuery and the monitor both queried.
 
 ## Decision
 
-**The sidecar stores a pod's status for the dashboard alone.** `objects` carries
+**The Local Server stores a pod's status for the dashboard alone.** `objects` carries
 `status_verdict`, `status_reason` and `status_changed_at`, filled for core Pods by
 `kubestore/podstatus.go`, a port of kubectl's `printPod`, from the sanitized body. The Pods
 table, the Overview's tiles and its *Needs attention* rows read this one reading. It has one

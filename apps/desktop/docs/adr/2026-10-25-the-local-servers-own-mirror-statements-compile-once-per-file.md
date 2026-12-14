@@ -1,11 +1,11 @@
 ---
-title: The sidecar's own mirror statements compile once per file
+title: The Local Server's own mirror statements compile once per file
 date: 2026-10-25
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
-# The sidecar's own mirror statements compile once per file
+# The Local Server's own mirror statements compile once per file
 
 ## Context
 

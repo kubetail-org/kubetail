@@ -1,7 +1,7 @@
 ---
 title: One statement set prepares and routes every store's statements
 date: 2026-09-16
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

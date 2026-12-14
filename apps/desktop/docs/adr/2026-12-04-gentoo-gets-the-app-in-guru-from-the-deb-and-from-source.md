@@ -47,7 +47,7 @@ or `net-misc/passt`: the app runs its own.
   commands, with `cargo.eclass` reading the archive's crates and `go-env.eclass` setting Go's
   environment. `apps/desktop/scripts/render-guru-ebuild.sh` renders it from
   `.github/ci-config/guru/kubetail-desktop/kubetail-desktop.ebuild.tmpl`, with the Go of the
-  archive's `sidecar/go.mod` in `BDEPEND` and the Rust of its `rust-toolchain.toml` in
+  archive's `local-server/go.mod` in `BDEPEND` and the Rust of its `rust-toolchain.toml` in
   `RUST_MIN_VER`. `src_install` puts each file at the `.deb`'s path, the docs where Gentoo puts them.
 
 `publish-desktop-guru.yml` adds each package's ebuild and Manifest entries to a clone of GURU's

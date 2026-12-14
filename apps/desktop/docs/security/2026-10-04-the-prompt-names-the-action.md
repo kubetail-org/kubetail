@@ -38,7 +38,7 @@ with Approve and Deny alone.
 - **A rule is offered only where a grant can lift the verdict.** `permissions.Grantable` is an
   `Unmatched` verdict, not a dry run, with a context (`TestGrantableIsUnmatched`,
   `TestADryRunIsNotGrantable`, `TestADryRunAsksWithNoGrant`). Class 5, an `AskFor` rule and a
-  dry run offer Approve once and Deny alone, and the sidecar refuses any other answer to them, and
+  dry run offer Approve once and Deny alone, and the Local Server refuses any other answer to them, and
   to a call's own request, with the request still waiting
   (`TestAnUngrantableActionTakesOnceOrDenyAlone`, `TestACallsOwnApprovalTakesOnceOrDenyAlone`).
 - **A rule is scoped as the button says.** A chat or always rule names the context and the

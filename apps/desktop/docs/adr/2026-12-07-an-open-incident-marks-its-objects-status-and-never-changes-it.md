@@ -10,8 +10,8 @@ amended_by: [Alert at an incident's first occurrence, with no baseline](2026-12-
 
 ## Context
 
-The dashboard draws each object's status from the verdict and label the sidecar stores for it
-([Judge each object's status in the sidecar](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
+The dashboard draws each object's status from the verdict and label the Local Server stores for it
+([Judge each object's status in the Local Server](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
 The monitor opens incidents, and Pod signals roll up to the top owner, so a crash-looping Pod's
 incident sits on its Deployment. That Deployment reads `Progressing` in amber while an alert is
 open on it ([#2099](https://github.com/kubetail-org/kubetail/issues/2099)). The table said
@@ -23,7 +23,7 @@ about what the monitor found.
 ## Decision
 
 **An open incident draws a marker beside its object's status; the verdict, its label and its
-colour stay as the sidecar judged them.** `IncidentMarker` (`components/dashboard/`) is a button
+colour stay as the Local Server judged them.** `IncidentMarker` (`components/dashboard/`) is a button
 holding a warning icon, named and tooltipped by the incidents' signal labels, that opens the
 incident in the Incidents dialog. The objects table draws it in the status cell, and the open
 object's detail beside its status pill.
@@ -41,7 +41,7 @@ A baseline incident raised no alert, so its marker is grey and gives way to one 
 - **Raise the verdict to `failing` while an incident is open.** One field would carry two
   judgments again, the status tabs would count objects by the monitor's state, and the label
   would disagree with its colour.
-- **Join in the sidecar**, an incident field on each object. The objects watch would carry the
+- **Join in the Local Server**, an incident field on each object. The objects watch would carry the
   monitor's state, and an object would change on every incident, when the webview already holds
   both reads.
 

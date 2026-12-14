@@ -1,7 +1,7 @@
 ---
 title: The connection probe dials /api, builds the connection, and lets the pool retire it
 date: 2026-08-25
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

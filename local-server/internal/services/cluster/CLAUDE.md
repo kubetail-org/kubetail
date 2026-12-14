@@ -73,7 +73,7 @@ within a timeline only. → [ADR](../../../../apps/desktop/docs/adr/2026-09-02-e
   its source bound to the store as a cached-data watch is: it reads on a change, spaced, and on a
   cadence; a clear ends it cleanly (`errStateWatchSourceClosed`), and a join after one starts a new
   loop. A loop's key has no cluster, so
-  the pair is checked before a join. → [ADR](../../../../apps/desktop/docs/adr/2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md).
+  the pair is checked before a join. → [ADR](../../../../apps/desktop/docs/adr/2026-11-30-serve-the-dashboard-overview-from-one-local-server-read.md).
 - **Under `Connecting`, KubeQuery trusts a kind by its cookie**: `CachedData().ListedKinds` reads
   the catalog kinds with one, against the fold's `UnansweredKindRefs`, which is not on the wire. Discovery's `StoreFailed` and `IdentityMismatch`
   are the cache's verdict ahead of the per-kind fold. `Trusted()` and `ReadActiveCache` are
@@ -92,7 +92,7 @@ point, never an argument. Every GraphQL type binds 1:1 in `gqlgen.yml`; resolver
 - `Cluster.caches` is a set; activeness is a live join (`CacheIsActive`).
 - **`Clusters().ReadActive` is the one reading of a cluster at one identity**; `read` may run
   twice, so it must set, never append. **`CachedData().ReadActive`** reads the active cache by SQL,
-  every statement on one snapshot. → [ADR](../../../../apps/desktop/docs/adr/2026-09-27-the-cluster-service-resolves-a-cluster.md), [ADR](../../../../apps/desktop/docs/adr/2026-10-13-a-cache-reading-is-one-snapshot.md), [ADR](../../../../apps/desktop/docs/adr/2026-10-13-the-sidecars-own-mirror-reads-keep-their-connections.md).
+  every statement on one snapshot. → [ADR](../../../../apps/desktop/docs/adr/2026-09-27-the-cluster-service-resolves-a-cluster.md), [ADR](../../../../apps/desktop/docs/adr/2026-10-13-a-cache-reading-is-one-snapshot.md), [ADR](../../../../apps/desktop/docs/adr/2026-10-13-the-local-servers-own-mirror-reads-keep-their-connections.md).
 - Every cluster mutation returns through `clusterErr` (`graph/util.go`).
 - A resolver over a `*cluster.Stream` never uses `ptrSubscription`. → [ADR](../../../../apps/desktop/docs/adr/2026-08-14-watch-failure-reporting.md).
 - Every condition is built by `LiveCondition`; `Unconfirmed` is load-bearing on the wire. → [ADR](../../../../apps/desktop/docs/adr/2026-08-09-liveness-conditions.md).
@@ -179,7 +179,7 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../a
 - **The Local Server's own statements run through `Store.ReadOwn`**: one read-only transaction on the
   own-query pool, whose connections are kept. Each statement compiles once per file (`ownStmts`).
   Traps: never compile on the pool inside a reading; the row limit is
-  written into the wrap, never bound. → [ADR](../../../../apps/desktop/docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).
+  written into the wrap, never bound. → [ADR](../../../../apps/desktop/docs/adr/2026-10-25-the-local-servers-own-mirror-statements-compile-once-per-file.md).
 - **`status_first_seen_at` and `deletion_first_seen_at` are the cache's clock, `status_cluster_at`
   the cluster's**: never combine them.
 - **A bare `status` is the cache's label and verdict.** A Kubernetes one says `kube` or `condition`.

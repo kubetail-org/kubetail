@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-These testing rules apply to the Go sidecar, the Rust host and the React webview alike. They
+These testing rules apply to the Go Local Server, the Rust host and the React webview alike. They
 predate this file and were recorded, with their reasons, in the root `CLAUDE.md`. The suites run
 in parallel, under load in CI, and on macOS, Linux and Windows.
 

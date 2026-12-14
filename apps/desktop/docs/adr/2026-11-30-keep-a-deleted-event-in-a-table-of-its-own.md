@@ -1,7 +1,7 @@
 ---
 title: Keep a deleted event in a table of its own
 date: 2026-11-30
-scope: sidecar
+scope: local-server
 status: Superseded by [2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like](2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md)
 ---
 

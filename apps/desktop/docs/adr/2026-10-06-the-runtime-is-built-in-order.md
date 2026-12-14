@@ -1,7 +1,7 @@
 ---
 title: Build every service into one runtime, in order, and never hand it to a service
 date: 2026-10-06
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

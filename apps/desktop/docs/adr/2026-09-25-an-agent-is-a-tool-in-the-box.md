@@ -1,7 +1,7 @@
 ---
 title: An agent is a tool in the box, gated by its calls rather than an allowlist
 date: 2026-09-25
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [An agent runs in the background, as a task of the chat that owns its rows](2026-09-25-an-agent-runs-in-the-background.md)
 ---
@@ -12,7 +12,7 @@ amended_by: [An agent runs in the background, as a task of the chat that owns it
 
 *A child agent is a run under its parent's*
 built `spawn_agent` beside the tools: an `agentDef` registry in `services/chat`, a spawn arm `runCall`
-took by name, an allowlist of cluster tools, a `context` object the sidecar rendered into the
+took by name, an allowlist of cluster tools, a `context` object the Local Server rendered into the
 subagent's `<context>` block, and a result cut to 8 KiB. The rewrite purged it. Since then every tool
 the model can call went into one box ([every tool is in the
 box](2026-09-24-every-tool-is-in-the-box.md)), calls run one at a time ([the gate is the tool's

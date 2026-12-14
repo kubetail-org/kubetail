@@ -1,6 +1,6 @@
 # Security record — every model on Bedrock, Vertex and Foundry, 13 September 2026
 
-**Subject:** the sidecar can sign outbound model requests with the user's own cloud identity —
+**Subject:** the Local Server can sign outbound model requests with the user's own cloud identity —
 AWS, Google, Entra ID — for Bedrock, Vertex AI and Foundry, though no platform is on in any
 build yet. The directory is append-only, so this record widens the [12 September
 record](2026-09-12-cloud-providers-from-the-environment.md): what it says about the gesture,
@@ -19,7 +19,7 @@ was *a platform is a setting, and its SDK's conventions*, an ADR removed with th
   the SDKs themselves on Bedrock (`AWS_REGION`, the profile, `AWS_BEARER_TOKEN_BEDROCK`, the
   default chain), by `platforms/vertex.go` and `platforms/foundry.go` for Vertex (`CLOUD_ML_REGION`,
   `ANTHROPIC_VERTEX_PROJECT_ID`, `GOOGLE_CLOUD_PROJECT`, ADC's project) and Foundry
-  (`ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_API_KEY`). The sidecar neither reads a
+  (`ANTHROPIC_FOUNDRY_RESOURCE`, `ANTHROPIC_FOUNDRY_API_KEY`). The Local Server neither reads a
   platform key into its config nor clears one: a Bedrock or Foundry key in the environment
   is read by the SDK at the turn, as by any client of that platform, and no kubeconfig plugin
   reads either. `TestAFoundryRowIsFilledFromItsConventions` and `TestAVertexRowIsFilledFromItsConventions` pin the reading;
@@ -50,11 +50,11 @@ was *a platform is a setting, and its SDK's conventions*, an ADR removed with th
   under Anthropic's terms. The OpenAI surfaces are the account's Azure OpenAI retention.
 
 Each is the platform's published position on the day of this record, cited from its page and
-not something the sidecar verifies.
+not something the Local Server verifies.
 
 ## Open
 
 - The consent gesture: a setting, not yet specified. Until it lands the rows are unreachable.
 - The Foundry key headers and the Bedrock Responses omissions are the platforms' documented
   shapes, not yet confirmed against a live resource; the conformance suite pins what the
-  sidecar sends, and a deployment that refuses it is found by the first turn.
+  Local Server sends, and a deployment that refuses it is found by the first turn.

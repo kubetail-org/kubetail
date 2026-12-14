@@ -1,6 +1,6 @@
 # Security record — provider keys from the login shell, 7 October 2026
 
-**Subject:** the sidecar reads the model-provider keys from the launch's run of the login shell
+**Subject:** the Local Server reads the model-provider keys from the launch's run of the login shell
 as well as from its environment. The living model is [security-model.md](../security-model.md);
 the shell's run is [the login shell in the sandbox](2026-10-04-the-login-shell-in-the-sandbox.md),
 and the keys' first path is [cloud providers from the environment](2026-09-12-cloud-providers-from-the-environment.md).
@@ -31,15 +31,15 @@ credential plugins inherit it.
 
 - **No key reaches the process environment** (`TestAKeyFromTheShellIsRedactedAndNeverInherited`
   checks the variable and a child's environment), so no credential plugin, command or browser
-  opener the sidecar spawns inherits one. `takeProviderKeys` still clears the launch's.
+  opener the Local Server spawns inherits one. `takeProviderKeys` still clears the launch's.
 - **Every key from the shell is redacted** wherever `safe` renders a line
   (`TestAKeyFromTheShellIsRedactedAndNeverInherited`).
 - **The keys come back apart from the allowlist** (`TestResolveReadsTheKeysItIsAskedFor`), and
   a key the launch set wins (`TestNewTakesTheProviderKeysTheShellSets`,
   `TestWithShellKeysPrefersTheLaunch`).
 - **The shell that prints them is confined as before**: no network, nothing of Kubetail's, nothing
-  on the denied-always list. Its stdout is a pipe to the sidecar alone.
-- **A key read after startup is not in the sidecar's exec-time environment**, so a process that
+  on the denied-always list. Its stdout is a pipe to the Local Server alone.
+- **A key read after startup is not in the Local Server's exec-time environment**, so a process that
   reads another's launch arguments and environment (`KERN_PROCARGS2` on macOS before 27) does not
   see it, where a key from the launch environment is still there ([#28](https://github.com/kstackhq/kstack/issues/28)).
 

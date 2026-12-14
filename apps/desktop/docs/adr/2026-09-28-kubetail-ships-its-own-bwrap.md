@@ -10,7 +10,7 @@ amended_by: [Linux ships only the .deb and the .rpm](2026-11-07-linux-ships-only
 
 ## Context
 
-On Linux the sidecar's sandbox is bubblewrap, run unprivileged: bwrap makes a user namespace and
+On Linux the Local Server's sandbox is bubblewrap, run unprivileged: bwrap makes a user namespace and
 builds the sandbox inside it. Ubuntu 23.10 and 24.04 restrict unprivileged user namespaces through
 AppArmor (`kernel.apparmor_restrict_unprivileged_userns=1`): a process without a profile that
 allows `userns` gets a namespace in which it holds no capability, so bwrap fails at
@@ -28,7 +28,7 @@ release (`scripts/build-bwrap.sh`) at `/usr/lib/kubetail-desktop/bwrap`, never s
 AppArmor's `bwrap-userns-restrict` renamed `kubetail_desktop_bwrap`/`kubetail_desktop_unpriv_bwrap` and attached to
 that path (`src-tauri/linux/kubetail-desktop-bwrap`), loaded by its postinst. bwrap may make a user namespace
 and use its capabilities there; everything it starts runs stacked under a profile that denies every
-capability. The sidecar tries the system's bwrap first and its own only in its place: the
+capability. The Local Server tries the system's bwrap first and its own only in its place: the
 distribution patches its bwrap, while Kubetail's changes only when the user installs a new release,
 and Kubetail has no in-app updates. So its own runs where the system has no bwrap, or one that
 fails, as on 23.10 and 24.04, where AppArmor blocks the system's.
@@ -44,7 +44,7 @@ through the bundled bwrap as an ordinary user.
 - **Use the distribution's bwrap alone.** No bwrap on 24.04 can make a user namespace without a
   profile, and a profile for `/usr/bin/bwrap` from Kubetail would meet Ubuntu's own after an upgrade
   to 25.04. It also leaves the flag set to whatever the distribution ships.
-- **A profile on the sidecar that allows `userns`.** The sidecar would make the namespace itself,
+- **A profile on the Local Server that allows `userns`.** The Local Server would make the namespace itself,
   but the grant would pass to everything `sandbox-init` starts, the model's command included,
   unless the profile also stripped capabilities under it, which is what Ubuntu's bwrap profile
   already does and has had reviewed.

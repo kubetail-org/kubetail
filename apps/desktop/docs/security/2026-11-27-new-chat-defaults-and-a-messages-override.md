@@ -44,7 +44,7 @@ Until now every chat started sandboxed, and no control in the app drew its switc
   default, every cluster's on the status card (`sandbox-card.test.tsx`, `sandbox.test.tsx`) and every
   reset that lands outside included (`sandbox-new-chats.test.tsx`), open a
   dialog, and only its confirm calls the mutation or sets the toggle. Moving back in is immediate.
-  A reset names every cluster's default as the user saw it, and the sidecar refuses one that would
+  A reset names every cluster's default as the user saw it, and the Local Server refuses one that would
   land elsewhere, so a change made in another window cannot skip the confirm
   (`TestASandboxDefaultResetThatLandsElsewhereIsRefused`).
 

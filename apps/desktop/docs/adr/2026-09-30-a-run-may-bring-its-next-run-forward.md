@@ -1,7 +1,7 @@
 ---
 title: A supervisor run may bring its next run forward, never push it back
 date: 2026-09-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

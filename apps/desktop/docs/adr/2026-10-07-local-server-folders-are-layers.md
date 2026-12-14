@@ -1,16 +1,16 @@
 ---
-title: Group the sidecar's packages into layers
+title: Group the Local Server's packages into layers
 date: 2026-10-07
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
-# Group the sidecar's packages into layers
+# Group the Local Server's packages into layers
 
 ## Context
 
-[Services, lib and the rest](2026-10-06-sidecar-packages-group-into-services-lib-and-the-rest.md)
-grouped `sidecar/internal/` into `services/` and `lib/` by *kind* — a service owns state, a
+[Services, lib and the rest](2026-10-06-local-server-packages-group-into-services-lib-and-the-rest.md)
+grouped `local-server/internal/` into `services/` and `lib/` by *kind* — a service owns state, a
 building block knows nothing of the domain — and left eleven packages at the top. It said to
 revisit once they settled into groups of their own.
 

@@ -38,7 +38,7 @@ whole, every invisible character spelled, the description above it after *The mo
 (`draws the model's description above the command, labelled and quoted`).
 
 **What ran is still what is shown.** The body's command is the action's `text`, read by the
-sidecar from the arguments, never the description (`draws a settled command by its kind and
+Local Server from the arguments, never the description (`draws a settled command by its kind and
 description, the command in its body`). The row has no `title`, and an override in the command or
 the description cannot reorder the tag (`gives the summary no title`, `spells an override in the
 command, keeping the tag in place` and its twin for the description).

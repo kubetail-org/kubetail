@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The Local Server and its host place Kubetail's folders from the same roots, each its own subfolder ([ADR: the server places Kubetail's folders itself](../../../apps/desktop/docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md)). The Local Server's code is `internal/app/layout`. The Tauri host reimplements it in Rust (`src-tauri/src/paths.rs`), and both test against one fixture, `internal/app/layout/testdata/layouts.json`.
+The Local Server and its host place Kubetail's folders from the same roots, each its own subfolder ([ADR: the server places Kubetail's folders itself](../../../apps/desktop/docs/adr/2026-11-23-the-local-server-places-kubetails-folders-itself.md)). The Local Server's code is `internal/app/layout`. The Tauri host reimplements it in Rust (`src-tauri/src/paths.rs`), and both test against one fixture, `internal/app/layout/testdata/layouts.json`.
 
 Three of the desktop's developer scripts, `run-tauri-dev.go`, `clean-dev-data.go` and `uninstall-desktop.go`, also need the layout: they find a dev profile's or a release's folders to run, clear or delete them. They import `internal/app/layout`, so they live in `local-server/scripts/`, inside the server's module, though they belong to the app.
 

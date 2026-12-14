@@ -4,7 +4,7 @@ date: 2026-12-02
 scope: cross-cutting
 status: Accepted
 amends:
-  - [The sidecar places Kubetail's folders itself](2026-11-23-the-sidecar-places-kubetails-folders-itself.md)
+  - [The Local Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
 ---
 
 # Each worktree runs its dev build under its own profile
@@ -18,7 +18,7 @@ could not run beside an installed release.
 
 ## Decision
 
-`pnpm tauri:dev` runs `tauri dev` through `sidecar/scripts/run-tauri-dev.go`, which gives the
+`pnpm tauri:dev` runs `tauri dev` through `local-server/scripts/run-tauri-dev.go`, which gives the
 worktree a profile of its own, `dev-<id>`.
 
 - **The ID** is the first seven hex digits of the SHA-256 of the worktree's root, links resolved
@@ -28,7 +28,7 @@ worktree a profile of its own, `dev-<id>`.
   `KUBETAIL_DEV_PROFILE`, which names the folders' leaf (`paths.rs` `PROFILE`) and the keyring
   service (`Kubetail-dev-<id>`). A debug build made without the wrapper, such as a bare
   `cargo test` or `pnpm tauri dev`, takes the plain `dev` profile.
-- **The sidecar** takes the ID as `--dev-id`, beside `--dev`, and refuses one that is not seven
+- **The Local Server** takes the ID as `--dev-id`, beside `--dev`, and refuses one that is not seven
   lowercase hex digits. Its keyring service defaults to the profile's.
 - **Tauri** takes a `--config` overlay file: the identifier `com.kubetail.desktop.dev-<id>`, which
   names the single-instance lock, and the dev server's address in `devUrl` and `devCsp`. The dev
@@ -50,13 +50,13 @@ worktree a profile of its own, `dev-<id>`.
   short options too, since one may carry `-c`.
 - **An absolute `CARGO_TARGET_DIR` becomes the profile's own folder in it** (`<target>/dev-<id>`),
   since worktrees may share it, as the Linux sandbox's does: a build of one worktree would
-  otherwise overwrite the host and sidecar binaries another worktree's running app starts again.
+  otherwise overwrite the host and Local Server binaries another worktree's running app starts again.
   A target folder or a build folder set in a Cargo config file is left as it is, and so shared.
 - **The Unix runtime folder stays `kubetail-dev`**, shared by every dev profile. Its sockets and run
   folders are named for their pid. Under macOS's `$TMPDIR` a leaf holding the ID would leave no room
-  for a sandboxed run's socket in `sun_path`. The shell folder, which a sidecar empties at start, is
+  for a sandboxed run's socket in `sun_path`. The shell folder, which a Local Server empties at start, is
   `shell-<id>` for a worktree's, a sibling of the plain profile's `shell`.
-- **Each worktree has its own keyring entry**, so two sidecars never rotate one refresh token.
+- **Each worktree has its own keyring entry**, so two Local Servers never rotate one refresh token.
 - `make clean-desktop-data` cleans this worktree's profile, and `ALL=1` every dev profile. It finds
   and deletes folders, and links to them, never a file that only has a profile's name. It does not
   check for a running dev app.
@@ -79,7 +79,7 @@ worktree a profile of its own, `dev-<id>`.
   names no profile; telling which one runs takes a lock in each profile's own data folder, which a
   moved data folder leaves behind. A command only developers run is not worth that.
 - **Clean the profiles whose worktree is gone.** The profile's folders name only a hash, so the
-  sidecar would have to record each worktree in its profile and the cleanup trust the record.
+  Local Server would have to record each worktree in its profile and the cleanup trust the record.
   `ALL=1` cleans them, with the profiles still in use.
 
 ## Consequences

@@ -1,7 +1,7 @@
 ---
 title: Ollama is local, and OLLAMA_HOST says where
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Superseded by [keep-ollama-off-until-the-user-turns-it-on](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md)
 ---
 
@@ -9,7 +9,7 @@ status: Superseded by [keep-ollama-off-until-the-user-turns-it-on](2026-12-01-ke
 
 ## Context
 
-This decision predates the file; it was recorded in `sidecar/CLAUDE.md` (*Models*) as the design
+This decision predates the file; it was recorded in `local-server/CLAUDE.md` (*Models*) as the design
 the `llm` rebuild has to reproduce. Ollama is the one provider with no key: a daemon on the machine,
 dialed on Chat Completions. Ollama can also serve cloud-backed models, which run on Ollama's servers.
 

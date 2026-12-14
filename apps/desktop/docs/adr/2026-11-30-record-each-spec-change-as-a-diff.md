@@ -1,7 +1,7 @@
 ---
 title: Record each spec change as a diff, masked when it is written
 date: 2026-11-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

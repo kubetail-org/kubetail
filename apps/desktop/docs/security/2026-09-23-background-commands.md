@@ -1,7 +1,7 @@
 # Security record — background commands, 23 September 2026
 
 **Subject:** bash takes `run_in_background`. Such a command is approved like any other, answers
-at once, and keeps running after its turn. When it exits, the sidecar starts a turn on its own.
+at once, and keeps running after its turn. When it exits, the Local Server starts a turn on its own.
 A new `TaskStop` tool, and a *Stop* button, end one. This builds on
 [the bash tool](2026-09-18-bash-tool.md) and [saved output and Read](2026-09-23-saved-output-and-read.md).
 The living model is [security-model.md](../security-model.md).
@@ -14,7 +14,7 @@ the app quits. A Cancel stops the answer and leaves the command running
 (`TestACancelledTurnKicksNothing`).
 
 **A turn can start without the user sending anything.** When a background command exits, the
-sidecar files a message holding its notice and starts a turn on it. That turn reads the cluster
+Local Server files a message holding its notice and starts a turn on it. That turn reads the cluster
 and talks to the provider like any other, with no new gesture from the user.
 
 ## The approval
@@ -27,7 +27,7 @@ exits or you stop it.* under it. The flag is stored on the approval
 `says on the approval request that the command keeps running`). Nothing else about the gate
 changes.
 
-## The turn the sidecar starts
+## The turn the Local Server starts
 
 **Only an exit starts one, and never at startup.** A stop, the user's or the app's, and a task a
 crash lost ride the chat's next question instead (`TestANoticeRidesTheNextSend`,
@@ -96,6 +96,6 @@ claim and the command spelled, as it draws a call.
 - **A crash on Linux or macOS can leave a command running.** Its row reads `lost`, and the
   notice says it may still be running. A command that writes again usually dies of SIGPIPE,
   since its pipe lost its reader. On Windows the kill-on-close job ends the tree with the
-  sidecar.
+  Local Server.
 - **A notice turn sends the chat to the provider without a new gesture.** What it sends is what
   the next question would have sent, and each one follows an exit of an approved command.

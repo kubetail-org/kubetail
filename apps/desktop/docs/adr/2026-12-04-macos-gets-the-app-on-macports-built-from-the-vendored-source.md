@@ -14,7 +14,7 @@ amends:
 
 The CLI is in MacPorts (`devel/kubetail`, `publish-cli-macports.yml`); the desktop app is not.
 MacPorts builds each port from source, offline after its fetch. Each desktop release ships
-`kubetail-desktop-<version>-vendored.tar.gz`, which carries the sidecar's Go modules, the host's
+`kubetail-desktop-<version>-vendored.tar.gz`, which carries the Local Server's Go modules, the host's
 crates for Linux and macOS, and the prebuilt webview
 ([publish a vendored source archive for the build farms](2026-12-04-publish-a-vendored-source-archive-for-the-build-farms.md)).
 Issue #2010.
@@ -29,19 +29,19 @@ replaces them. The Tauri CLI is a Node package and a crate that the archive does
 
 **An `aqua/kubetail-desktop` port**, rendered from `.github/ci-config/macports-desktop/Portfile.tmpl`
 by `apps/desktop/scripts/render-macports-portfile.sh`. It fetches the vendored archive through the
-`golang` PortGroup and builds with `VENDORED.md`'s commands: the sidecar with the port's Go, the
+`golang` PortGroup and builds with `VENDORED.md`'s commands: the Local Server with the port's Go, the
 host with `port:rust` and `port:cargo`, from the archive's crates. It requires at least the Go of
-`sidecar/go.mod` (`go.toolchain_min`) and the Rust of `src-tauri/rust-toolchain.toml` (a
+`local-server/go.mod` (`go.toolchain_min`) and the Rust of `src-tauri/rust-toolchain.toml` (a
 `pre-build` check, since MacPorts cannot version a dependency). It needs no Node: the webview is
 prebuilt, as for the CLI's port.
 
 **The port assembles the bundle itself**, as Tauri's bundler lays it out:
-`${applications_dir}/Kubetail.app` with the host and the sidecar in `Contents/MacOS`, an
+`${applications_dir}/Kubetail.app` with the host and the Local Server in `Contents/MacOS`, an
 `Info.plist` with `tauri.conf.json`'s name, identifier and minimum macOS, and the icon. It signs the
 bundle ad hoc, inside out. It is not notarized and has no hardened runtime, which a build installed
 by MacPorts does not need.
 
-**The host architecture by default; both with `+universal`.** The port builds the sidecar with
+**The host architecture by default; both with `+universal`.** The port builds the Local Server with
 `GOARCH` and the host with `cargo --target` for each architecture, then joins each pair with
 `lipo`. A universal build needs `rust +universal`, which carries each architecture's std.
 
@@ -51,7 +51,7 @@ root-owned files behind `port`, or fail to. `port upgrade` updates the app.
 
 **Finals alone.** `publish-desktop-macports.yml` runs on a `desktop/v<x>.<y>.<z>` release, renders
 the Portfile from the release's tag, lints the port, installs it, checks that the host and the
-sidecar report the version, and opens a pull request on `macports/macports-ports` from
+Local Server report the version, and opens a pull request on `macports/macports-ports` from
 `kubetail-org/macports-ports`, as the CLI's workflow does.
 
 ## Alternatives considered

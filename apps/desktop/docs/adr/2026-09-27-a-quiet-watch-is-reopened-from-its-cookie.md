@@ -1,7 +1,7 @@
 ---
 title: A quiet watch is reopened from its cookie, and reads Stale only when the reopen hangs
 date: 2026-09-27
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A quiet reopen the server refuses as expired relists in place](2026-09-29-an-expired-quiet-reopen-relists-in-place.md)

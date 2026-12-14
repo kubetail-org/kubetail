@@ -1,7 +1,7 @@
 ---
 title: The cache store signals with a coalesced ping, not a row delta
 date: 2026-08-26
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

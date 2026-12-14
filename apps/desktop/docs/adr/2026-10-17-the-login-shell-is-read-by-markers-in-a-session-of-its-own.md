@@ -1,7 +1,7 @@
 ---
 title: Read the login shell's answer by markers, from a session of its own
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -13,7 +13,7 @@ status: Accepted
 to read `PATH`, the allowlisted environment and the provider keys. The shell runs the user's
 startup files, which Kubetail does not control: they may `cd`, spawn daemons that inherit stdout,
 `set -e`, or touch the terminal. This decision predates this file. It was recorded in
-`sidecar/CLAUDE.md` alongside the package, and moved here when that file was compacted.
+`local-server/CLAUDE.md` alongside the package, and moved here when that file was compacted.
 
 ## Decision
 

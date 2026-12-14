@@ -1,7 +1,7 @@
 ---
 title: Every non-watch request carries an idle-read bound
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

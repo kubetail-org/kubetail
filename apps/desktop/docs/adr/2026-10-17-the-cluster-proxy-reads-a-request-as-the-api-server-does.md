@@ -1,7 +1,7 @@
 ---
 title: The cluster proxy reads a request as the API server will
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -13,7 +13,7 @@ A sandboxed command reaches the chat's cluster only through `internal/run/kubepr
 decides each request — pass, redact, ask the user, refuse — and the user approves what the proxy
 shows. Every decision is worthless if the API server reads the request differently from the proxy.
 These choices were made with the proxy (September–October 2026) and were recorded in
-`sidecar/CLAUDE.md` until this file.
+`local-server/CLAUDE.md` until this file.
 
 ## Decision
 

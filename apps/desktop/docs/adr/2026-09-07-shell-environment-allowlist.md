@@ -1,7 +1,7 @@
 ---
 title: Import the login shell's environment through an allowlist, and leave a `~` verbatim
 date: 2026-09-07
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -22,7 +22,7 @@ We spawn credential plugins as children, so whatever we import becomes their env
 ## Decision
 
 **A compile-time allowlist, not the whole environment.** `imported` in
-`sidecar/internal/loginshell/loginshell.go` names every variable we carry and its kind — `plain`,
+`local-server/internal/loginshell/loginshell.go` names every variable we carry and its kind — `plain`,
 `path`, or `pathList` — and the shell command is built from that list. No name is read from a
 kubeconfig, cluster data, or the socket. Adding a row is a security change.
 
@@ -40,7 +40,7 @@ is a symlink. An empty entry is dropped. A leading `~` is answered before either
 `DYLD_INSERT_LIBRARIES` and `LD_PRELOAD` would turn whatever reached the user's login environment
 into code execution inside every plugin we run; `KUBERNETES_SERVICE_HOST` and
 `KUBERNETES_SERVICE_PORT` would send client-go down the in-cluster path on a desktop; and a startup
-file would be able to overwrite the environment the Tauri host deliberately gave the sidecar. A
+file would be able to overwrite the environment the Tauri host deliberately gave the Local Server. A
 blanket import cannot tell any of that apart from a user's setting.
 
 **Prefix wildcards (`AWS_*`, `CLOUDSDK_*`).** Cheaper to maintain and it imports names nobody has

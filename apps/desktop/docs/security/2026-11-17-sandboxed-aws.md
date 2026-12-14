@@ -14,7 +14,7 @@ with network on a command can send it anywhere. Every change asks, once, as step
 ## What holds
 
 - **A `credential_process`'s diagnostics never reach the host's log.** It runs with no stdin and
-  no stderr (`TestAHelpersStderrNeverReachesTheSidecars`, `TestARoleChainedFromAProcessIsNoLogin`).
+  no stderr (`TestAHelpersStderrNeverReachesTheServers`, `TestARoleChainedFromAProcessIsNoLogin`).
 - **Nothing hung holds the credential service.** The SDK's timeout kills a `credential_process`'s
   whole process group, a descendant outside it is waited for five seconds at most, and every
   retrieval is bounded at two minutes (`TestACancelledHelperIsKilledWithItsGroup`,
@@ -57,7 +57,7 @@ Each is a **By decision** row in the model.
 
 - Resolving the user's profile can run its `credential_process` outside the sandbox.
 - A role assumed from a source profile's `credential_process` is no login: the SDK runs that
-  process with the sidecar's stderr, which Kubetail cannot replace.
+  process with the Local Server's stderr, which Kubetail cannot replace.
 - Metadata no list names can hold a secret: a tag, a description, a CloudFront origin's custom
   header, a log event.
 - No file is uploaded to S3 from the sandbox.
@@ -66,7 +66,7 @@ Each is a **By decision** row in the model.
   bucket read.
 - The table and the class lists are hand-written: a credential-answering read AWS adds under
   `Describe`, `Get` or `List` is read unasked until a row names it.
-- The chat's AWS identity is the sidecar's default chain, which need not be the identity its
+- The chat's AWS identity is the Local Server's default chain, which need not be the identity its
   kubeconfig uses for the cluster.
 
 ## Measured

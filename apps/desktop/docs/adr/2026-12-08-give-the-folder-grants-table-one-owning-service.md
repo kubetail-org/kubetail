@@ -1,7 +1,7 @@
 ---
 title: Give the folder_grants table one owning service
 date: 2026-12-08
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

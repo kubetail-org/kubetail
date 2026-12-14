@@ -1,7 +1,7 @@
 ---
 title: Three event timelines, written unconditionally and read by id alone
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

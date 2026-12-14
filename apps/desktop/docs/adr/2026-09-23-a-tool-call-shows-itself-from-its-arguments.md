@@ -32,7 +32,7 @@ on a row it never got.
 **`approvals` holds the decision alone**: `id`, `tool_call_id`, `status`, `created_at`,
 `decided_at`.
 
-**What a call does is read from its arguments by its own tool, in the sidecar.** Each tool
+**What a call does is read from its arguments by its own tool, in the Local Server.** Each tool
 that can show a call exports `ActionOf(arguments, cwd) (tools.Action, error)`, a package-level
 function over the same `parse` its `Run` uses, so a call shows whether or not its tool is in
 this run's box. A `tools.Action` is the model's description and exactly one kind: a

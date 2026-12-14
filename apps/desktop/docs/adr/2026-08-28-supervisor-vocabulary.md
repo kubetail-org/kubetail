@@ -1,7 +1,7 @@
 ---
 title: The probe engine is a supervisor, and a probe is a reconciler
 date: 2026-08-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

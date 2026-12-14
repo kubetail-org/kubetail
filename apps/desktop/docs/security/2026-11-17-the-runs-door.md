@@ -30,7 +30,7 @@ or the wire turns one on, behind the same boundary as every settings mutation.
 
 ## What holds
 
-- A command cannot reach the sidecar's API: the door serves only its routes.
+- A command cannot reach the Local Server's API: the door serves only its routes.
 - No credential is in the sandbox. A grant's token opens one cloud platform's proxy for one run, and
   dies with it (`TestTheRunEndsEveryGrant`).
 - An approval is a click on the drawn request. No approval path or rule is added, and a cloud

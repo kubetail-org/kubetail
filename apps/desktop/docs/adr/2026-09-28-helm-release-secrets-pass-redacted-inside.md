@@ -1,7 +1,7 @@
 ---
 title: Helm's release Secrets pass, redacted inside
 date: 2026-09-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

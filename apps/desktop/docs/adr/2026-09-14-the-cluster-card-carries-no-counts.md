@@ -1,7 +1,7 @@
 ---
 title: The cluster card carries no counts
 date: 2026-09-14
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -18,14 +18,14 @@ a CI run. Either the card is resent on every turn it moved, spending the 4 KiB o
 model asked about, or the model holds a stale number in context with nothing on the card saying
 so, and answers with it.
 
-The card's shape mirrored the sidecar's subsystems — a `cache` object with the health reason and
+The card's shape mirrored the Local Server's subsystems — a `cache` object with the health reason and
 two tallies, lists beside it — where the model asks three things: which cluster is this, can I
 trust what follows, and what is in it.
 
 ## Decision
 
 The card is organized by those questions (`cluster`, `connection`, `freshness`, `inventory`;
-`sidecar/internal/clustercard/render.go`) and **carries no counts** of anything. Scale is a tool's
+`local-server/internal/clustercard/render.go`) and **carries no counts** of anything. Scale is a tool's
 answer, when tools land; the catalog already says whether `v1/nodes` is served.
 `TestRenderCarriesNoCounts` allows a number only under a cut list's `more` marker.
 

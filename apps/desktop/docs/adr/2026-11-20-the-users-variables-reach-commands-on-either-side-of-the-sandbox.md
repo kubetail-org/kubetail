@@ -1,7 +1,7 @@
 ---
 title: The user's variables reach commands on either side of the sandbox
 date: 2026-11-20
-scope: sidecar, webview
+scope: local-server, webview
 status: Accepted
 ---
 

@@ -1,16 +1,16 @@
 ---
-title: Group the sidecar's packages into services, lib and the rest
+title: Group the Local Server's packages into services, lib and the rest
 date: 2026-10-06
-scope: sidecar
+scope: local-server
 status: Accepted
-amended_by: [Group the sidecar's packages into layers](2026-10-07-sidecar-folders-are-layers.md)
+amended_by: [Group the Local Server's packages into layers](2026-10-07-local-server-folders-are-layers.md)
 ---
 
-# Group the sidecar's packages into services, lib and the rest
+# Group the Local Server's packages into services, lib and the rest
 
 ## Context
 
-`sidecar/internal/` held 37 packages side by side. Services, generic building blocks and domain
+`local-server/internal/` held 37 packages side by side. Services, generic building blocks and domain
 packages sat together, so the directory said nothing about what each one was. `internal/tools/`
 already grouped the tools under one folder, and that grouping worked: the folder says what a
 package is, and each package keeps its own name.
@@ -61,7 +61,7 @@ run on it.
 is. A new package needs a decision on where it goes; the rule above makes that decision for a
 service or a building block, and anything else goes at the top.
 
-Paths are baked into more than imports, and a missed one fails quietly. `scripts/build-sidecar.go`
+Paths are baked into more than imports, and a missed one fails quietly. `scripts/build-server.go`
 stamps the version through `-X …/internal/lib/version.Version`, and a wrong path ships `dev`
 without failing the build. gqlgen's generated code spells import paths in its function names, so
 it is regenerated from `gqlgen.yml`, never rewritten by hand.

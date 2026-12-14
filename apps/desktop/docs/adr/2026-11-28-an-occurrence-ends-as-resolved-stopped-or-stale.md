@@ -1,7 +1,7 @@
 ---
 title: End an occurrence as resolved, stopped or stale
 date: 2026-11-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

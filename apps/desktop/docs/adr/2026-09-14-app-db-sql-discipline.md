@@ -1,7 +1,7 @@
 ---
 title: app.db prepares every statement once and reads on its own pool
 date: 2026-09-14
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [One statement set prepares and routes every store's statements](2026-09-16-sqlstmt-prepares-a-services-statements.md)
 ---
@@ -69,4 +69,4 @@ already tolerated: the inserting transaction reads the ledger again.
 
 The turns-mutex rule is unchanged — never held across a database call — because the writer
 still has one connection. [Keep chats in app.db](2026-09-10-chats-live-in-app-db.md) says "the
-pool is one connection"; it stays as written, and `sidecar/CLAUDE.md` states the present.
+pool is one connection"; it stays as written, and `local-server/CLAUDE.md` states the present.

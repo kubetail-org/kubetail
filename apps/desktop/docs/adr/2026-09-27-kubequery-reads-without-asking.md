@@ -1,7 +1,7 @@
 ---
 title: KubeQuery reads without asking
 date: 2026-09-27
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

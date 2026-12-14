@@ -1,7 +1,7 @@
 ---
 title: Start every process outside the sandbox disclaimed on macOS
 date: 2026-12-10
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -11,8 +11,8 @@ status: Accepted
 
 macOS gates some of the user's data behind privacy permissions (TCC): Documents, Desktop,
 Downloads, removable and network volumes, Full Disk Access, Automation. It charges a process to
-its *responsible process*, which for anything the sidecar starts is the Kubetail app. A process
-the sidecar starts outside the sandbox therefore holds every grant Kubetail holds, and its prompts
+its *responsible process*, which for anything the Local Server starts is the Kubetail app. A process
+the Local Server starts outside the sandbox therefore holds every grant Kubetail holds, and its prompts
 carry Kubetail's name. The login shell runs outside the sandbox at every launch
 ([ADR](2026-12-10-the-login-shell-runs-outside-the-sandbox.md)), so a line in `~/.zshrc` read
 `~/Documents` with no prompt once the user had let Kubetail read it.
@@ -23,11 +23,11 @@ own responsible process, and its children are charged to it. Chromium and LLDB s
 way. Go's `os/exec` cannot set it: it forks and execs.
 
 Every start outside the sandbox but two already goes through `outside.Command`, which runs the
-program under the forwarder, `kubetail-sidecar outside-init`
+program under the forwarder, `kubetail-server outside-init`
 ([ADR](2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
 [ADR](2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)). The two are
 `open` in the browser opener and a kubeconfig's `exec` plugin, which client-go starts itself. The
-sidecar calls C on macOS since #2229 ([ADR](2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md)).
+Local Server calls C on macOS since #2229 ([ADR](2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md)).
 
 ## Decision
 
@@ -42,39 +42,39 @@ Go's fork and exec give a child. A sandboxed run's forwarder, `sandbox-init`, st
 forks and execs, so a sandboxed command stays charged to Kubetail and a folder granted in Kubetail
 is read under Kubetail's grant.
 
-**A kubeconfig's `exec` plugin runs through the sidecar's `outside-disclaim` subcommand.**
-`restConfigFrom` rewrites the resolved config's `ExecProvider` to run the sidecar with
+**A kubeconfig's `exec` plugin runs through the Local Server's `outside-disclaim` subcommand.**
+`restConfigFrom` rewrites the resolved config's `ExecProvider` to run the Local Server with
 `outside-disclaim --carried <prefix> -- <command> <args…>` (`outside.WrapExecPlugin`), after
 `fingerprint` has hashed the user's own values. The kubeconfig file is never touched, and
-`restConfigFrom` is the one place the sidecar builds a client config. The command is cleaned with
+`restConfigFrom` is the one place the Local Server builds a client config. The command is cleaned with
 `filepath.Clean`, as client-go cleans it, and looked up only when client-go runs it, as client-go
-looks it up. client-go starts the sidecar with the plugin's `env` set, and the sidecar is
+looks it up. client-go starts the Local Server with the plugin's `env` set, and the Local Server is
 still charged to Kubetail, so no variable of it may act there: a `DYLD_` variable would load code
 into a build without the hardened runtime, and a `PATH` would change the lookup. The rewrite
-prefixes each name with the sidecar's carrier prefix, `KUBETAIL_DISCLAIM_<random>_`: random, so no
-variable the sidecar inherits or a kubeconfig names is a carrier, and one per process, since
+prefixes each name with the Local Server's carrier prefix, `KUBETAIL_DISCLAIM_<random>_`: random, so no
+variable the Local Server inherits or a kubeconfig names is a carrier, and one per process, since
 client-go keys its exec authenticators, and their cached credentials, on the config. The subcommand
-looks the program up on its own `PATH`, the sidecar's, as client-go did, then decodes every
+looks the program up on its own `PATH`, the Local Server's, as client-go did, then decodes every
 carrier at once and gives the program each under its own name, as client-go would have set it,
 leaving every other variable as it is. Names are read as `os/exec` reads them, so one with `=`
 reaches the plugin as client-go would write it. client-go sets `KUBERNETES_EXEC_INFO` for each run,
 after the plugin's `env`, so the rewrite drops a kubeconfig's, and the subcommand never restores
 one. It keeps the program's `argv[0]`, then calls `posix_spawn` with the disclaim attribute and
-`POSIX_SPAWN_SETEXEC`, which replaces the sidecar with the program. The pid, descriptors and
+`POSIX_SPAWN_SETEXEC`, which replaces the Local Server with the program. The pid, descriptors and
 directory stay, so client-go waits for and reads the plugin as before. `outside.Main` dispatches
 it, before the environment scrub in `main`, and it does nothing but the spawn: no config, no
 keyring, no logging of its arguments.
 
-**The browser opener is spawned disclaimed by the sidecar itself.** On macOS `outside.OpenURL`
-starts `/usr/bin/open`, by path since the sidecar's `PATH` is the login shell's, with the same
+**The browser opener is spawned disclaimed by the Local Server itself.** On macOS `outside.OpenURL`
+starts `/usr/bin/open`, by path since the Local Server's `PATH` is the login shell's, with the same
 spawn, its standard streams on `/dev/null`, and reaps it once it exits. The connectors and the
 app's URL opener call it; on Linux and Windows it is `browser.Open`. Not through `outside.Command`:
-`open` hands the URL to LaunchServices and exits, and nothing of it needs to end with the sidecar.
+`open` hands the URL to LaunchServices and exits, and nothing of it needs to end with the Local Server.
 `OpenURL` returns the spawn's own result and never waits for the opener, so one that could not
 start is the sign-in's error, and one that stalls holds up nothing.
 
 **The functions are weak imports from libSystem**, declared in the cgo file since they have no
-header. A macOS without `responsibility_spawnattrs_setdisclaim` still loads the sidecar, and
+header. A macOS without `responsibility_spawnattrs_setdisclaim` still loads the Local Server, and
 refuses every start outside the sandbox rather than start one undisclaimed. macOS has had it
 since 10.14, and the minimum is 15; CI's macOS tests fail on one without it. A darwin build
 without cgo, which cannot make the call, refuses the same way.
@@ -116,7 +116,7 @@ shows, and the security model records it.
 - The disclaim rests on private API. A macOS that changes it fails the macOS tests before a
   release ships.
 - A new process outside the sandbox must start through `outside.Command`, or for a start the
-  sidecar does not make, through `outside.WrapExecPlugin`, or a URL through `outside.OpenURL`.
+  Local Server does not make, through `outside.WrapExecPlugin`, or a URL through `outside.OpenURL`.
 
 ## Revisit when
 

@@ -1,7 +1,7 @@
 ---
 title: A connection carries the identity confirmed over it
 date: 2026-08-25
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A recorded identity conflict rebuilds the connection, woken by an edge](2026-08-27-identity-driven-retirement.md)

@@ -1,7 +1,7 @@
 ---
 title: A kind reads Stale only when its watch stops sending bookmarks
 date: 2026-11-03
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: Key a deleted event by its uid, and search events with LIKE
 date: 2026-11-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

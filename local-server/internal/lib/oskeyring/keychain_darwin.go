@@ -123,7 +123,7 @@ import "unsafe"
 
 func newOSKeyring(service string) Keyring { return keychain{items: secItems{service: service}} }
 
-// coverage:ignore-start the login keychain prompts or is locked on a headless runner, so no test calls it; the hand check on a signed build covers it (docs/security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)
+// coverage:ignore-start the login keychain prompts or is locked on a headless runner, so no test calls it; the hand check on a signed build covers it (docs/security/2026-12-10-macos-credentials-bound-to-the-signed-local-server.md)
 
 // secItems is the default keychain's generic passwords under service.
 type secItems struct {

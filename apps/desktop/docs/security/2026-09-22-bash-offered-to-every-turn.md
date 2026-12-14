@@ -1,7 +1,7 @@
 # Security record — bash offered to every turn, 22 September 2026
 
 **Subject:** the webview draws the approval card, and `app.go` puts bash in the box every turn is
-offered (`chatTools`, in `sidecar/internal/app/app.go`). A turn on any model whose catalog entry
+offered (`chatTools`, in `local-server/internal/app/app.go`). A turn on any model whose catalog entry
 sets `Tools` can now ask for a command: every Anthropic and OpenAI model, and the flagged models of
 seven Chat Completions vendors in `llm/provider.go` — Together's take none. This widens
 [the bash tool](2026-09-18-bash-tool.md), which covered the Anthropic row alone. The living model is
@@ -12,7 +12,7 @@ seven Chat Completions vendors in `llm/provider.go` — Together's take none. Th
 
 **A command any tool-taking model asks for, under the same gate.** The offer, the gate, the rows
 and the timeout are spec 22's and unchanged; the loop asks before any gated call runs, whichever
-wire the call came in on, and the card shows the sidecar's own decode of the input. What changes
+wire the call came in on, and the card shows the Local Server's own decode of the input. What changes
 is who can ask. `TestBashIsOfferedWhenItIsFound` pins the wiring: a bash on `PATH` is offered, and
 a machine with none is offered no tool. On Windows `bash.New` trusts Git for Windows' install
 record alone, never `PATH` (the bash record's Windows addendum).

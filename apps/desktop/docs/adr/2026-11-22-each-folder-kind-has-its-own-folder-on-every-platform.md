@@ -8,7 +8,7 @@ amends:
   - [Keep host.json in the Kubetail config directory](2026-11-21-host-json-lives-under-the-kubetail-config-directory.md)
   - [Linux folders follow XDG](2026-11-21-linux-folders-follow-xdg.md)
 amended_by:
-  - [The sidecar places Kubetail's folders itself](2026-11-23-the-sidecar-places-kubetails-folders-itself.md)
+  - [The Local Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
   - [Each component keeps its files in a subfolder of the shared roots](2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 ---
 
@@ -23,7 +23,7 @@ platform's data and config roots are one folder and it has no state root. On Win
 profile sat inside it, because the cache root is `%LOCALAPPDATA%` itself and there is no state or
 runtime root.
 
-Sharing cost three things. The sidecar's fences could not tell the host's files from its own:
+Sharing cost three things. The Local Server's fences could not tell the host's files from its own:
 `--state-dir` fenced the data folder. `paths.rs` and the docs carried per-platform cases such as
 "`<data>/cache` on Windows". And on Windows the data folder held every other folder, so
 `make clean-data` and the fences had to handle nesting.
@@ -69,7 +69,7 @@ Nothing moves what the old folders hold.
   the user removes them.
 - The cache folder keeps its path on both, and its files are named by ids the empty database hands
   out again. A machine that ran an earlier dev build runs `make clean-data` once.
-- The sidecar's `--state-dir` and `--config-dir` fence folders that hold only the host's files.
+- The Local Server's `--state-dir` and `--config-dir` fence folders that hold only the host's files.
 - The app folder is fenced as well, through `--app-dir`, so nothing is written among the kinds.
   Windows passes `%APPDATA%\Kubetail` the same way, since it holds the config.
 - `make clean-data` deletes the app folder on macOS and Windows, which also removes what a build

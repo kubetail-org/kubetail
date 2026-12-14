@@ -1,7 +1,7 @@
 ---
 title: Make an incident a target, a subject and a signal, holding occurrences
 date: 2026-11-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

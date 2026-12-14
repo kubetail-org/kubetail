@@ -1,7 +1,7 @@
 ---
 title: A Pending Pod being deleted opens no pod_pending incident
 date: 2026-12-07
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

@@ -1,7 +1,7 @@
 ---
 title: The cluster card rides the user message
 date: 2026-09-13
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-A chat is filed under a cluster and the sidecar mirrors that cluster into a cache, but none of it
+A chat is filed under a cluster and the Local Server mirrors that cluster into a cache, but none of it
 reached the model: every turn went under one constant system prompt that said the model can see
 nothing, and the conversation was the user's text alone. The model could not tell a question
 about Istio from one about a cluster with no Istio.
@@ -22,7 +22,7 @@ already groups a chat's requests so that cache hits.
 
 ## Decision
 
-The sidecar renders a **cluster card** (`internal/clustercard`) from what it already holds and
+The Local Server renders a **cluster card** (`internal/clustercard`) from what it already holds and
 attaches it to the **user message** as a block of its own, `context` in `llm`'s schema, ahead of
 the text. `chat.Send` renders it before its transaction and, inside the transaction, compares
 it against the newest context block in the chat's record: an equal card is not sent again, a

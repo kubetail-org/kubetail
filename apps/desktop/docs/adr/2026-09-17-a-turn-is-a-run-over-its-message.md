@@ -11,7 +11,7 @@ amended_by: [A tool call is a committed row before it runs](2026-09-17-a-tool-ca
 ## Context
 
 The chat tables were the first draft of a wider schema (`docs/specs/appdb.sql`, since retired into
-`sidecar/internal/appdb/migrations/0001_init.sql`)
+`local-server/internal/appdb/migrations/0001_init.sql`)
 in which an agent's execution — a chat answer today, a monitor pass or a spawned child agent
 later — is its own record. Under the first draft an assistant message *was* the record of its
 turn: `chat_message` carried `status`, `provider`, `model`, `effort`, `finish_reason` and
@@ -27,7 +27,7 @@ had to be the row's own.
 ## Decision
 
 **Three tables replace `chat`, `chat_message` and `chat_send`: `conversations`, `messages` and
-`agent_runs`** (`sidecar/internal/appdb/migrations/0001_init.sql`), the final definitions from the
+`agent_runs`** (`local-server/internal/appdb/migrations/0001_init.sql`), the final definitions from the
 target schema. A message is what a client posts; a run is what the server does about it. An
 assistant message's `run_id` names the run that writes it, and the run's `trigger_message_id`
 names the user message it answers — plain references both ways, cascaded off the conversation

@@ -36,7 +36,7 @@ by `.github/ci-config/copr/kubetail-desktop.spec.tmpl`, which `apps/desktop/scri
 renders. Its `%build` runs `VENDORED.md`'s commands; its `%install` puts each file where the
 release's `.rpm` has it. It requires its libraries by the sonames rpmbuild derives, and names the
 tray's `libayatana-appindicator3.so.1`, which the app loads at run time, as the release's `.rpm`
-does. Its `BuildRequires` require the Go and Rust that `sidecar/go.mod` and
+does. Its `BuildRequires` require the Go and Rust that `local-server/go.mod` and
 `src-tauri/rust-toolchain.toml` pin, read by the render script.
 
 **It builds for the project's Fedora release chroots on `x86_64` and `aarch64`**, read from the

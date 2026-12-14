@@ -1,7 +1,7 @@
 ---
 title: Store a keyed fingerprint of each redacted value, under one key per install
 date: 2026-11-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -108,4 +108,4 @@ reintroduces the bypass.
 ## Revisit when
 
 The cache gains encryption at rest, which would put the key and the caches behind one protection, or
-a platform gives the sidecar a key store that answers at once on every OS.
+a platform gives the Local Server a key store that answers at once on every OS.

@@ -1,18 +1,18 @@
 ---
-title: The macOS sidecar calls system APIs through cgo
+title: The macOS Local Server calls system APIs through cgo
 date: 2026-12-10
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
-# The macOS sidecar calls system APIs through cgo
+# The macOS Local Server calls system APIs through cgo
 
 ## Context
 
-The sidecar was built with `CGO_ENABLED=0` on every platform. On macOS it kept credentials through
+The Local Server was built with `CGO_ENABLED=0` on every platform. On macOS it kept credentials through
 `zalando/go-keyring`, which runs `/usr/bin/security`. A Keychain item trusts the program that
 created it, so every item trusted `security`, and any process of the user could read it back with
-no prompt. Storing an item that trusts the sidecar, and checking the code signature of the process
+no prompt. Storing an item that trusts the Local Server, and checking the code signature of the process
 that connects to it, both need Security.framework, which Go reaches only through cgo.
 
 The release builds each macOS architecture on a macOS runner of its own, so the host's clang
@@ -21,7 +21,7 @@ still vets and compiles the darwin build, with cgo off.
 
 ## Decision
 
-`scripts/build-sidecar.go` builds a macOS target with `CGO_ENABLED=1` and every other with `0`.
+`scripts/build-server.go` builds a macOS target with `CGO_ENABLED=1` and every other with `0`.
 Xcode's compiler and linker otherwise stamp the runner's macOS as the binary's minimum, so the
 script passes them the bundle's `minimumSystemVersion` (`tauri.conf.json`). It appends
 `-mmacosx-version-min` to `CGO_CFLAGS` and `CGO_LDFLAGS`, the caller's or Go's default. Go's build
@@ -30,20 +30,20 @@ cache keys on those, so a changed minimum rebuilds. The files that call Security
 
 A darwin build without cgo compiles, `debug` or not. Its keyring answers `ErrUnavailable` to
 every call (`keychain_nocgo_darwin.go`), so it keeps no credential, and it never falls back to
-`security`. Its host check is the pid alone. `scripts/build-sidecar.go` sets `CGO_ENABLED=1` for
+`security`. Its host check is the pid alone. `scripts/build-server.go` sets `CGO_ENABLED=1` for
 every macOS target, so a release build without a C compiler fails rather than ship it.
 
-A `debug`-tagged macOS build with cgo (`pnpm tauri:dev`, `make build-desktop-sidecar-dev`) keeps
+A `debug`-tagged macOS build with cgo (`pnpm tauri:dev`, `make build-desktop-server-dev`) keeps
 go-keyring. A dev build is signed ad hoc, by its hash, so an item trusting it would prompt after
 every rebuild, and it already stores under its own service name. CI's darwin vet job vets and
 staticchecks it as a build of its own (`scripts/lib/go-builds.sh`), and
-`make test-desktop-sidecar-keyring` tests it there, beside both cgo-free builds.
+`make test-local-server-keyring` tests it there, beside both cgo-free builds.
 
 CI vets darwin on a macOS runner, with cgo on (`ci-desktop.yml`), and staticchecks darwin's builds
 there with the unused-code check off. Staticcheck's Linux job checks every build at once, darwin's
 through the cgo-free files, with the unused-code check on: the code the cgo files share with the
 rest is used by tests on every platform. The coverage run's macOS leg builds with cgo, as the
-release does. `scripts/check-macos-app.sh` checks that each slice of the shipped sidecar runs on
+release does. `scripts/check-macos-app.sh` checks that each slice of the shipped Local Server runs on
 the bundle's minimum macOS.
 
 The toolchain pin does not cover Xcode's clang. The runner image's Xcode builds the C side, which
@@ -77,4 +77,4 @@ is a few calls into system frameworks whose ABI Apple keeps stable.
 ## Revisit when
 
 Go gains a supported way to call system frameworks without cgo, or the CLI starts to run the
-sidecar, whose darwin build is cross-compiled from Linux today.
+Local Server, whose darwin build is cross-compiled from Linux today.

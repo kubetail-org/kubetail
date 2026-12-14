@@ -16,7 +16,7 @@ one place that keeps what it told the user, and one count of what the user has n
 
 ## Decision
 
-**A notification is a row of the inbox, kept in `app.db`.** The sidecar's
+**A notification is a row of the inbox, kept in `app.db`.** The Local Server's
 `services/notifications` owns it. A producer inserts it in the transaction that decides the event,
 keyed by an `event_key` that makes a retry write nothing. It carries a severity, text for the inbox,
 labels for the OS text, and a `destination` from a closed set. A destination names a place, never an
@@ -57,7 +57,7 @@ the ones the retention cap leaves.
 
 What the user missed in the OS waits in the inbox, read or not, until retention deletes it. A new
 producer adds an event type, its labels and their template in the host, and its destinations, and
-nothing else. The host shows an OS notification only for a row the sidecar queued, so turning the OS
+nothing else. The host shows an OS notification only for a row the Local Server queued, so turning the OS
 off stops new deliveries at once and leaves the inbox whole.
 
 ## Revisit when

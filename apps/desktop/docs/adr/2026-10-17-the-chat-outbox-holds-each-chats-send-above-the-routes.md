@@ -29,7 +29,7 @@ the pick (model and effort), the one-message network toggle, and one `Send` valu
 - A GraphQL error is a refusal: the entry returns to `idle`, the draft is kept, and the next
   submit mints a new `requestID`.
 - A `networkError` holds the send — id, content, cluster, pick, switches, toggle — behind
-  Retry/Discard. Retry resends exactly that, under the same id, and the sidecar answers a repeat
+  Retry/Discard. Retry resends exactly that, under the same id, and the Local Server answers a repeat
   by its key.
 - Ask again, on a failed answer, is a new send under a new id carrying the failed row's question
   and pick. It does not touch the draft.

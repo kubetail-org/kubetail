@@ -5,13 +5,13 @@ macOS a binary's name is its signing identifier, and every keychain item the ser
 its designated requirement, which names that identifier. The identifier is the boundary every
 macOS credential is bound to. The decision is
 [ADR: each component keeps its files in a subfolder of the shared roots](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md);
-the earlier record is [macOS credentials bound to the signed sidecar](2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md);
+the earlier record is [macOS credentials bound to the signed Local Server](2026-12-10-macos-credentials-bound-to-the-signed-local-server.md);
 the living model is [credentials.md](../security-model/credentials.md) (CRED-34).
 
 ## What changes
 
 - **The designated requirement names `identifier "kubetail-server"`** under the team in
-  `APPLE_DEVELOPER_TEAM_ID`. `scripts/build-sidecar.go` writes `kubetail-server-<triple>`, Tauri's
+  `APPLE_DEVELOPER_TEAM_ID`. `scripts/build-server.go` writes `kubetail-server-<triple>`, Tauri's
   `externalBin` bundles it as `Contents/MacOS/kubetail-server`, and `release-desktop.yml` fuses the
   two slices under that name.
 - **The release pins it.** `scripts/check-macos-app.sh` fails the release when the server in the

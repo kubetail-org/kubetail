@@ -1,7 +1,7 @@
 ---
 title: An OAuth connection is a row in app.db matched to its keyring entry
 date: 2026-11-18
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [The Kubetail sign-in is a connector on the OAuth engine](2026-11-19-the-kubetail-sign-in-is-a-connector-on-the-oauth-engine.md)

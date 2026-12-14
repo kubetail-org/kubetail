@@ -1,7 +1,7 @@
 ---
 title: The cluster service resolves a cluster
 date: 2026-09-27
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

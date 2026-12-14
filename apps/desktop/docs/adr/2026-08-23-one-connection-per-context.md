@@ -1,7 +1,7 @@
 ---
 title: One connection per kube-context, not per credential fingerprint
 date: 2026-08-23
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

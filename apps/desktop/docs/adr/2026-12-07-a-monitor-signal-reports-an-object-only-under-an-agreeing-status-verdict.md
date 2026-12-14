@@ -1,7 +1,7 @@
 ---
 title: A monitor signal reports an object only under an agreeing status verdict
 date: 2026-12-07
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md)
@@ -17,7 +17,7 @@ Kubetail Desktop judged an object's health in two places
 ([#2095](https://github.com/kubetail-org/kubetail/issues/2095)). The status reader
 (`kubestore/objectstatus.go`, `podstatus.go`) stores a verdict and a label as it writes an
 object, and the dashboard draws them
-([Judge each object's status in the sidecar](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
+([Judge each object's status in the Local Server](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
 The monitor's signals (`monitor/kubesignals/statements.go`) ran their own SQL over
 `containers`, `phase` and `ready_count`, and never read the verdict.
 

@@ -15,7 +15,7 @@ needs it, not because it might one day. It matters because the webview is fully 
 compromised page holds whatever the capability file grants and whatever the schema serves.
 
 The row covered two declarative files, and they are not alike. `src-tauri/capabilities/default.json`
-is six permissions that change once a year; `sidecar/graph/schema.graphqls` is the app's whole
+is six permissions that change once a year; `local-server/graph/schema.graphqls` is the app's whole
 feature surface and changes with nearly every feature.
 
 ## Decision

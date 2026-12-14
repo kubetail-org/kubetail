@@ -9,10 +9,10 @@ status: Accepted
 
 ## Context
 
-The sidecar's SQLite files hold full object bodies for every synced kind — the cluster mirror,
+The Local Server's SQLite files hold full object bodies for every synced kind — the cluster mirror,
 one of the app's named assets. On Unix they were landing at 0644 inside a 0755 directory: any
 other account on the machine could read them. Three changes closed that — a 0o077 process umask
-in `sidecar/umask_unix.go`, a chmod of the database and its `-wal`/`-shm` siblings in
+in `local-server/umask_unix.go`, a chmod of the database and its `-wal`/`-shm` siblings in
 `sqlitepool.OpenWriter`, and a 0700 data directory from `ensure_data_dir` in
 `src-tauri/src/paths.rs`.
 

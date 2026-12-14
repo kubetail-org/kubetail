@@ -600,7 +600,7 @@ CREATE TABLE kind_catalog (
 -- with two matching rows SQLite would answer with an arbitrary index-first one —
 -- the kind's table then reads empty forever while its sync is perfectly healthy.
 -- Within one api group-version a plural names exactly one Kind, so this is the
--- invariant: a CRD whose Kind is renamed while the sidecar is down would otherwise
+-- invariant: a CRD whose Kind is renamed while the Local Server is down would otherwise
 -- leave the old row beside the new, since the in-process cleanup that drops it
 -- needs the previous worker running to know what it was. The upsert clears the
 -- loser as it writes (stmtResolveKindRename).

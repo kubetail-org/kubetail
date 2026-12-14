@@ -40,7 +40,7 @@ the app. Two rules keep the disagreement harmless:
 
 **Finals alone.** `publish-desktop-chocolatey.yml` runs on a `desktop/v<x>.<y>.<z>` release,
 installs the packed package on amd64 and arm64, checks the installed version and that the app
-starts its sidecar, uninstalls it, then pushes.
+starts its Local Server, uninstalls it, then pushes.
 
 **Checked daily, as built.** `check-builds-desktop.yml` builds main's MSI unsigned, at version
 0.0.0, and installs the package from it. It and the publish workflow run

@@ -1,7 +1,7 @@
 ---
 title: A tool calls its service directly
 date: 2026-09-27
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

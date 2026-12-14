@@ -1,7 +1,7 @@
 ---
 title: The answer is a record, not a stream the caller owns
 date: 2026-09-10
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [A turn is a run over its message, filed in one transaction](2026-09-17-a-turn-is-a-run-over-its-message.md)
 ---
@@ -15,7 +15,7 @@ answer streamed back down the same pipe. It was removed (`478d2f3`) rather than 
 that shape cannot answer three ordinary questions.
 
 Two windows on one chat: only the one that asked sees the answer. Close the window mid-answer: the
-answer dies with it, and the sidecar cannot tell "the user left" from "the user cancelled". A
+answer dies with it, and the Local Server cannot tell "the user left" from "the user cancelled". A
 connection blip: the middle of the answer is gone for good, because a stream that has ended cannot
 be replayed.
 

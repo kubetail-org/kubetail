@@ -1,7 +1,7 @@
 ---
 title: Cache health is a read-side fold over the records, with paused kinds resolved first
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

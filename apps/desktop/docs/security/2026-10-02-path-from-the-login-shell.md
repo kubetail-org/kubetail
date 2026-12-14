@@ -7,7 +7,7 @@
 
 ## The problem
 
-A sandboxed command's `PATH` was the sidecar's own: on macOS what `loginshell.Import` read from
+A sandboxed command's `PATH` was the Local Server's own: on macOS what `loginshell.Import` read from
 `$SHELL` at launch, on Linux whatever the process started with. A line in `~/.zshrc` changed what
 every sandboxed command found at the next launch, and nobody was told. A dev run from a terminal
 and a Finder launch found different tools, and an entry no list covered found nothing.
@@ -61,7 +61,7 @@ and a Finder launch found different tools, and an entry no list covered found no
   adopts nothing new unasked, across a restart too, since the strictness is stored
   (`TestARefusedEntryHoldsTheSync`, `TestARemovalWhileHeldKeepsTheSyncStrict`,
   `TestARemovalWhileHeldStaysStrictAcrossARestart`).
-- **Nothing a run does changes the list.** Only the sidecar's socket reaches the mutations.
+- **Nothing a run does changes the list.** Only the Local Server's socket reaches the mutations.
 - **A removal is not undone by a default.** Only a list never resolved searches the platform's
   default folders, each under the same checks. Whether a sync has run is stored, never read off the
   list's length: a resolved list that is empty, or whose entries all fail, searches nothing

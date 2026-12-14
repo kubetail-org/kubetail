@@ -37,7 +37,7 @@ was:
 | questing | `rustc-1.91` |
 | resolute | `rustc-1.97` |
 
-`sidecar/go.mod`'s `go` line is the pinned patch, which an archive's and longsleep's Go reach some
+`local-server/go.mod`'s `go` line is the pinned patch, which an archive's and longsleep's Go reach some
 days after a bump. Debian's Go never downloads a newer toolchain.
 
 The `.deb` carries AppArmor profiles for bwrap and pasta, which its `postinst.sh` loads. Ubuntu

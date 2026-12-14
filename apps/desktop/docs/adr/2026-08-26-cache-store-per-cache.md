@@ -1,7 +1,7 @@
 ---
 title: One SQLite file per cache, behind a refcounted registry
 date: 2026-08-26
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 A `ClusterCache` mirrors one physical cluster — the identity a `kube-system` UID names — and the
-sidecar holds as many as the user has clusters, plus one per identity a cluster has migrated
+Local Server holds as many as the user has clusters, plus one per identity a cluster has migrated
 through. Each holds the same shape of data: objects of a hundred kinds, events, and the sync
 bookkeeping its workers resume from.
 
