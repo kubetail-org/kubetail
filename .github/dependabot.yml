@@ -76,8 +76,8 @@ updates:
         patterns:
           - "*"
 
-  # The desktop's Local Server, in PRs of its own: it is a module outside go.work,
-  # with its own fsnotify.
+  # The Local Server, in PRs of its own: it is a module outside go.work, with
+  # its own fsnotify.
   - package-ecosystem: gomod
     directory: /local-server
     schedule:
@@ -89,13 +89,13 @@ updates:
       prefix: chore
       include: scope
     groups:
-      desktop-kubernetes:
+      local-server-kubernetes:
         patterns:
           - "k8s.io/*"
           - "sigs.k8s.io/*"
-      desktop-go:
+      local-server-go:
         update-types: [minor, patch]
-      desktop-go-security:
+      local-server-go-security:
         applies-to: security-updates
         patterns:
           - "*"
