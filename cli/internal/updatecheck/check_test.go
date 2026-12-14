@@ -16,6 +16,7 @@ package updatecheck
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -345,12 +346,13 @@ func TestCheck_CachesAnEnvelopeAsJSONWithANameRepeatedWhereVerifyAllowsIt(t *tes
 func TestCheck_TriesAStalledFetchAtItsDeadline(t *testing.T) {
 	signer := newSigningPair(t)
 	h := newTestHome(t, signer.pair)
-	h.endpoint.stallRequests()
 	c := h.check("0.12.1")
 	c.requestTimeout = 50 * time.Millisecond
+	tr := stalledTransport{cancelled: make(chan error, 1)}
+	c.client = &http.Client{Transport: tr}
 	c.Start()
 	c.Finish(true)
-	<-h.endpoint.cancelled
+	assert.ErrorIs(t, <-tr.cancelled, context.DeadlineExceeded)
 	record := h.cache()
 	assert.Equal(t, h.clock.now(), record.Tried)
 	assert.True(t, record.Completed.IsZero())
@@ -573,6 +575,18 @@ func TestCheck_AResultWriteInTheWaitLandsBeforeTheNotice(t *testing.T) {
 			assert.Equal(t, notice("0.13.0", "0.12.1"), h.stderr.String())
 		})
 	}
+}
+
+// stalledTransport holds each request until its context ends, then sends
+// the context's error on cancelled.
+type stalledTransport struct {
+	cancelled chan error
+}
+
+func (tr stalledTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	<-r.Context().Done()
+	tr.cancelled <- r.Context().Err()
+	return nil, r.Context().Err()
 }
 
 // heldTransport answers each request with body at once, then holds the
