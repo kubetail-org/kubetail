@@ -272,7 +272,7 @@ var statements = []sqlstmt.Statement{
 	spawned_run_id = excluded.spawned_run_id, status = excluded.status,
 	started_at = excluded.started_at, finished_at = excluded.finished_at, shown_action_json = excluded.shown_action_json`),
 	stmtCloseStrandedToolCalls: sqlstmt.OnWriter(`UPDATE tool_calls SET status = 'failed', error_json = ?, finished_at = ?
-	WHERE finished_at IS NULL AND runs_on = 'sidecar'`),
+	WHERE finished_at IS NULL AND runs_on = 'local_server'`),
 	// An approval is written whole like its call: pending with the request, then the
 	// decision, then again at the settle.
 	stmtUpsertApproval: sqlstmt.OnWriter(`INSERT INTO approvals (` + approvalColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
