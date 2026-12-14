@@ -33,7 +33,9 @@ builder="kubetail-desktop-copr-build"
 # rpmbuild's tree, in a directory of this machine, as this user, rather than in
 # the container's own layer, which a Docker VM may keep small.
 work="$(mktemp -d)"
-trap 'docker rm -f "$builder" >/dev/null 2>&1; docker rmi -f "$builder" >/dev/null 2>&1; rm -rf "$work"' EXIT
+# Go writes its module cache read-only, and CentOS's Go fills one under
+# $work/home with its FIPS 140 snapshot, so the tree is made writable first.
+trap 'docker rm -f "$builder" >/dev/null 2>&1; docker rmi -f "$builder" >/dev/null 2>&1; chmod -R u+w "$work"; rm -rf "$work"' EXIT
 
 mkdir "$work"/{SPECS,SOURCES,home,tmp}
 bash "$scripts/render-copr-spec.sh" "$version" "$archive" >"$work/SPECS/kubetail-desktop.spec"
