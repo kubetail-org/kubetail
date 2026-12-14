@@ -1,6 +1,6 @@
 # Kubetail Desktop ADRs
 
-These ADRs record the desktop app's decisions: the webview, the Tauri host, the Local Server and the tooling and jobs only the app has. A decision that holds for the whole repo, the desktop included, goes in the repo's [`docs/adr/`](../../../../docs/adr/README.md), whose README sets the rules both sequences follow: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
+These ADRs record the desktop app's decisions: the webview, the Tauri host and the tooling and jobs only the app has. The Local Server's decisions are in [`local-server/docs/adr/`](../../../../local-server/docs/adr/README.md); the ones written before it left `apps/desktop/` stay here. A decision that holds for the whole repo, the desktop included, goes in the repo's [`docs/adr/`](../../../../docs/adr/README.md), whose README sets the rules both sequences follow: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
 
 What differs here:
 
