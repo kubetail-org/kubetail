@@ -3,7 +3,7 @@
 **Subject:** the Local Server signs in to AWS with AWS's developer-tool sign-in, the flow `aws login`
 runs, and keeps a refresh token that yields temporary credentials for the signed-in principal,
 with every permission it has. The design is
-[the AWS connector is AWS login with a DPoP-bound session](../adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md).
+[the AWS connector is AWS login with a DPoP-bound session](../../../../local-server/docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md).
 The living model is [security-model.md](../security-model.md).
 
 ## What changes

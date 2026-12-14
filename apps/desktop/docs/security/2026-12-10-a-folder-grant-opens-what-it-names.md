@@ -3,8 +3,8 @@
 **Subject:** the sandbox stops closing two kinds of folder by name: other users' homes, which
 the denied-always list named by listing the homes' folder, and `~/Documents`, `~/Desktop` and
 `~/Downloads`, the `Closed` list. Nothing replaces either. The decision is [ADR: let a folder
-grant open what it names](../adr/2026-12-10-let-a-folder-grant-open-what-it-names.md), which
-amends [the sandbox's zones are Kubetail's lists](../adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md).
+grant open what it names](../../../../local-server/docs/adr/2026-12-10-let-a-folder-grant-open-what-it-names.md), which
+amends [the sandbox's zones are Kubetail's lists](../../../../local-server/docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md).
 It narrows the denied-always list of [Bash runs in a sandbox](2026-09-28-bash-runs-in-a-sandbox.md)
 and widens what a grant of [path grants](2026-10-04-path-grants.md) opens. The living model is
 [security-model.md](../security-model.md) (SBX-3, SBX-15, SBX-49, SBX-50).

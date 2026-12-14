@@ -39,7 +39,7 @@ and a test only a Windows runner can execute.
 **Encrypt the files (EFS, or an app-level key).** Answers a different threat — a stolen disk — and
 the answer there is full-disk encryption, which is on by default on current Windows hardware.
 Whether the cache deserves credential-grade storage is
-[a separate question](2026-09-02-the-cache-is-ordinary-application-data.md), not this one.
+[a separate question](../../../../local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), not this one.
 
 ## Consequences
 

@@ -3,7 +3,7 @@
 **Subject:** on macOS a sandboxed command can no longer read the arguments or environment of a
 process outside its run through `kern.procargs2`. The living model is
 [security-model.md](../security-model.md); the decision is
-[a macOS run leads its own session](../adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md).
+[a macOS run leads its own session](../../../../local-server/docs/adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md).
 
 ## The problem
 

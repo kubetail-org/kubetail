@@ -10,8 +10,8 @@ status: Accepted
 ## Context
 
 A kind whose run fails reads `SyncFailed`, with the error's text as its message
-([kind sync verdicts](2026-09-02-kind-sync-verdicts.md)). The cache's health folds the first
-offender's reason into one verdict ([cache health fold](2026-09-02-cache-health-fold.md)). So the
+([kind sync verdicts](../../../../local-server/docs/adr/2026-09-02-kind-sync-verdicts.md)). The cache's health folds the first
+offender's reason into one verdict ([cache health fold](../../../../local-server/docs/adr/2026-09-02-cache-health-fold.md)). So the
 cluster status popup could say only that some kinds were not syncing. Whether the account was
 refused, the resource had gone or the server timed out stayed in a Go error string, though each
 has its own remedy. [Connected carries the probe's class of

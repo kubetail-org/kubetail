@@ -8,9 +8,9 @@ the record; `monitor` finds failures with no model. The loop imports `llm` and `
 ## Catalog (`internal/agent/catalog`)
 
 Only `config.go` and `app` import it.
-→ [ADR: the catalog is its own package](../../../apps/desktop/docs/adr/2026-09-24-the-catalog-is-its-own-package.md),
+→ [ADR: the catalog is its own package](../../docs/adr/2026-09-24-the-catalog-is-its-own-package.md),
 [ADR: every provider is one row, signed by one service](../../../apps/desktop/docs/adr/2026-11-20-every-provider-is-one-row-signed-by-one-service.md),
-[ADR: a signed-in provider's catalog follows its connection](../../../apps/desktop/docs/adr/2026-11-18-a-signed-in-providers-catalog-follows-its-connection.md).
+[ADR: a signed-in provider's catalog follows its connection](../../docs/adr/2026-11-18-a-signed-in-providers-catalog-follows-its-connection.md).
 
 - A provider lists its catalog only while it has a credential.
 - **`providers.go`'s `rows` is the one table of providers**: each one's key variable (`""` when
@@ -23,7 +23,7 @@ Only `config.go` and `app` import it.
 - **Ollama is the one hosted row**: it starts off, nothing signs it, and it is read only while
   on. Its base URL is the daemon's, from `OLLAMA_HOST` (`withOllamaHost`); its models are served
   under `/v1`. →
-  [ADR](../../../apps/desktop/docs/adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md).
+  [ADR](../../docs/adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md).
 - **`chatgpt`'s catalog is the account's `GET /models`** (signed, following no redirect), each
   entry taking the `openai` row's entry of the same id where it has one. Its route is a preview: a
   field it refuses goes in the row's `Omit`. `google` is Vertex AI, whose catalog is `gemini`'s
@@ -51,7 +51,7 @@ Only `config.go` and `app` import it.
   `ToolCallStarted`) returns a `tools.Approval`, then `Approver.Approve` decides. The zero value
   asks, so a tool that forgets asks. A `tools.ApprovedRunner` runs from the approval
   (`RunApproved`), so what runs is what the gate decided. One request is before the user at a time.
-  → [ADR: the gate is the tool's card](../../../apps/desktop/docs/adr/2026-09-22-the-gate-is-the-tools-card.md),
+  → [ADR: the gate is the tool's card](../../docs/adr/2026-09-22-the-gate-is-the-tools-card.md),
   [ADR: a tool call shows itself from its arguments](../../../apps/desktop/docs/adr/2026-09-23-a-tool-call-shows-itself-from-its-arguments.md).
 - **A failed recorder write stops what follows it**: later calls in the reply are `not-run` and the
   turn fails. A failed `LLMCallFinished` ends the turn only under a reply that asked for tools.
@@ -76,10 +76,10 @@ goldens.
 **Sending a message is a save, not a phone call.** `Send` writes the question, its queued run and
 the empty answer, and returns; the turn runs on a service goroutine and windows see the answer in
 `app.db`. A turn is `loop.Run` with the chat's `turn` as its recorder, its rounds in the answer's
-row. → [ADR: the answer is a record](../../../apps/desktop/docs/adr/2026-09-10-the-answer-is-a-record.md),
-[ADR: chats live in `app.db`](../../../apps/desktop/docs/adr/2026-09-10-chats-live-in-app-db.md),
+row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a-record.md),
+[ADR: chats live in `app.db`](../../docs/adr/2026-09-10-chats-live-in-app-db.md),
 [ADR: a turn is a run over its message](../../../apps/desktop/docs/adr/2026-09-17-a-turn-is-a-run-over-its-message.md),
-[ADR: tool rounds live in the answer's row](../../../apps/desktop/docs/adr/2026-09-14-tool-rounds-live-in-the-answers-row.md).
+[ADR: tool rounds live in the answer's row](../../docs/adr/2026-09-14-tool-rounds-live-in-the-answers-row.md).
 
 ### The turn
 
@@ -104,7 +104,7 @@ row. → [ADR: the answer is a record](../../../apps/desktop/docs/adr/2026-09-10
   (`sandboxDisabledThisTurn`) is never stored, and is refused with no sandbox or beside
   `networkThisTurn`.
 - **`roomFor` (`context.go`) refuses a send the chat cannot fit** (`ErrChatContextFull`). →
-  [ADR](../../../apps/desktop/docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
+  [ADR](../../docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
 - **A chat has no dialect or model; each run records its own** provider, model, effort and dialect
   when the send is accepted. → [ADR: a chat can switch to any model](../../../apps/desktop/docs/adr/2026-09-25-a-chat-can-switch-to-any-model.md).
 
@@ -137,7 +137,7 @@ The migrations are the only schema authority.
 - Runs and answers reference each other and cascade off the chat, so a chat goes with **one
   `DELETE`** (`stmtDeleteChat`).
 - **Every statement is named in `statements.go`**, declaring `OnWriter`, `OnReader` or `OnBoth`. →
-  [ADR: app.db SQL discipline](../../../apps/desktop/docs/adr/2026-09-14-app-db-sql-discipline.md).
+  [ADR: app.db SQL discipline](../../docs/adr/2026-09-14-app-db-sql-discipline.md).
 - **Usage is inclusive in public and uncached on disk** (`llmCallEntry.setUsage`):
   `input_token_count` excludes cache reads and writes, and **unknown differs from zero** (four NULLs).
 
@@ -159,7 +159,7 @@ retried** (`settleUntilLanded`) while the slot is held; a service that stops fir
 `Start` to fail as stranded.
 
 **A call is a row before it happens.** →
-[ADR](../../../apps/desktop/docs/adr/2026-09-17-a-tool-call-is-a-committed-row-before-it-runs.md). A tool row is
+[ADR](../../docs/adr/2026-09-17-a-tool-call-is-a-committed-row-before-it-runs.md). A tool row is
 **committed `running` before the tool runs**, then rewritten with its outcome; a refused call gets
 one `failed` row with no `started_at`. `position` is the call's place among the reply's
 `tool_use` blocks; ids order nothing. Every write is a full-row upsert by id. `result` is what the
@@ -174,7 +174,7 @@ action and a watch's result are decoded through the box, under the row's contrac
 refuses costs the call its action, lines or view, never the read, and logs one warning carrying the
 sentinel alone (`warnRefused`). A sandbox action whose stored request does not decode is served with
 its approval and a null action and request, and offers Deny alone. →
-[ADR](../../../apps/desktop/docs/adr/2026-10-25-a-tool-call-records-its-tools-contract.md).
+[ADR](../../docs/adr/2026-10-25-a-tool-call-records-its-tools-contract.md).
 
 **The live message lists every call, off its rows.** `ChatMessage.ToolCalls` is one JSON string, so
 the record stays comparable. **`marshalToolCalls` is the one spelling**, on the live and stored
@@ -216,7 +216,7 @@ not `Gated` (each subagent call is) and answers at once. Its run and the `Agent`
 cancels, so a parent's Cancel leaves it running. `SubagentBox` drops `Agent`, `Memory`, `LogsView`
 and `LogsWatch` (depth is one; a view is the user's window; a watch's point is the turn it starts)
 and keeps `LogsRead`. **Each run owns its own calls** (`runJournal`). **`watchTask` is the one
-writer of the end.** → [ADR](../../../apps/desktop/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md),
+writer of the end.** → [ADR](../../docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md),
 [ADR](../../../apps/desktop/docs/adr/2026-09-25-an-agent-runs-in-the-background.md),
 [the Agent tool](../../../apps/desktop/docs/security/2026-09-25-agent-tool.md),
 [background agents](../../../apps/desktop/docs/security/2026-09-25-background-agents.md).
@@ -228,7 +228,7 @@ server** (`serverUID`): `ErrServerChanged` before the insert, and `Runtime.Serve
 mid-run. It runs in
 `monitorSession()`, told the card alone (never memory), offered `MonitorBox`, which keeps `LogsRead`
 and drops `LogsView` and `LogsWatch`; nothing it asks is approved. →
-[ADR](../../../apps/desktop/docs/adr/2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md),
+[ADR](../../docs/adr/2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md),
 [the monitoring session](../../../apps/desktop/docs/security/2026-10-05-the-monitoring-session.md).
 
 **`agent/chat` holds the background tasks** (`tasks.go`): commands, agents and watches share the
@@ -287,7 +287,7 @@ duration. A `Chat` or `Always` rule is written **before the decision is delivere
   which fails the run, the file tool or the send. `agent/chat` names no `folder_grants` row.
 
 → [ADR: a prompt names the action and offers a duration](../../../apps/desktop/docs/adr/2026-10-04-a-prompt-names-the-action-and-offers-a-duration.md),
-[ADR: one owner of the folder grants](../../../apps/desktop/docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
+[ADR: one owner of the folder grants](../../docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
 [path grants](../../../apps/desktop/docs/security/2026-10-04-path-grants.md),
 [the settings move into app.db](../../../apps/desktop/docs/security/2026-11-25-settings-in-app-db.md).
 
@@ -309,9 +309,9 @@ switch is on. **A context block is always its message's first block**, where the
   lines through `logs.ForModel`, under `viewBudget`. A snapshot naming no such call of this chat is
   `ErrBadRequest`. A notice turn and a subagent's brief drop it (`withoutView`).
 
-→ [ADR: the cluster card rides the user message](../../../apps/desktop/docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md),
-[ADR: the cluster card carries no counts](../../../apps/desktop/docs/adr/2026-09-14-the-cluster-card-carries-no-counts.md),
-[ADR: the cluster service resolves a cluster](../../../apps/desktop/docs/adr/2026-09-27-the-cluster-service-resolves-a-cluster.md).
+→ [ADR: the cluster card rides the user message](../../docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md),
+[ADR: the cluster card carries no counts](../../docs/adr/2026-09-14-the-cluster-card-carries-no-counts.md),
+[ADR: the cluster service resolves a cluster](../../docs/adr/2026-09-27-the-cluster-service-resolves-a-cluster.md).
 
 ### The wire
 
@@ -328,8 +328,8 @@ reverse direction is not caught, so `TestLLMDialectBindsEveryMember` walks `llm.
 A `Registration` per integration; `monitor/kubesignals` is the one, a target per cluster, and the
 one package that reads a key as a cluster's id (`ClusterOf`, `ClusterID`). → ADRs: [no model to
 detect](../../../apps/desktop/docs/adr/2026-11-28-detect-failures-without-a-model-and-triage-on-request.md),
-[the core](../../../apps/desktop/docs/adr/2026-11-28-the-monitor-core-knows-no-integration.md),
-[incidents](../../../apps/desktop/docs/adr/2026-11-28-an-incident-is-a-target-a-subject-and-a-signal-and-holds-occurrences.md),
+[the core](../../docs/adr/2026-11-28-the-monitor-core-knows-no-integration.md),
+[incidents](../../docs/adr/2026-11-28-an-incident-is-a-target-a-subject-and-a-signal-and-holds-occurrences.md),
 [the gates](../../../apps/desktop/docs/adr/2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md).
 
 - **The core knows no integration**: it never parses a target's key, nor reads a subject's
@@ -344,7 +344,7 @@ detect](../../../apps/desktop/docs/adr/2026-11-28-detect-failures-without-a-mode
 - **`fold` is pure and measures wall time**: only an interval between two judged folds, at most
   two cadences apart, earns time. A new UID, then stale, then the reading; an occurrence ends
   `resolved`, `stopped` or `stale`, an open one never `resolved` while `Recovering` lists it. →
-  [ADR](../../../apps/desktop/docs/adr/2026-12-08-keep-a-crash-loop-incident-open-while-its-pod-reads-as-recovering.md)
+  [ADR](../../docs/adr/2026-12-08-keep-a-crash-loop-incident-open-while-its-pod-reads-as-recovering.md)
   Memory changes only after the commit.
 - **The switch stops a target in its own transaction**, moving `generation`; a fold commits only
   under the generation its reading began under, and the loop drops memory on a new one.
@@ -363,15 +363,15 @@ detect](../../../apps/desktop/docs/adr/2026-11-28-detect-failures-without-a-mode
   A first line of `DISMISS` dismisses; anything else is attention.
 - **A signal reports an object only under its `status_verdict`**: a crash-loop or image-pull Pod and a
   Node `failing`, a Pending Pod and a workload `failing` or `pending`. →
-  [ADR](../../../apps/desktop/docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
+  [ADR](../../docs/adr/2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md).
   No Pod signal takes a `Terminating` Pod. →
-  [ADR](../../../apps/desktop/docs/adr/2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md).
+  [ADR](../../docs/adr/2026-12-07-a-pending-pod-being-deleted-opens-no-pod-pending-incident.md).
   A Pod in `heldRetryPods` is the crash loop's after a back-off. →
-  [ADR](../../../apps/desktop/docs/adr/2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md).
+  [ADR](../../docs/adr/2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md).
   **`failing` and `pending` take objects of `failingKinds` and `pendingKinds` under their
   verdict**, none whose owner chain reaches another signal's report; `pending`'s wait tops
-  `recoveringFor`. → [ADR](../../../apps/desktop/docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md).
+  `recoveringFor`. → [ADR](../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md),
+  [ADR](../../docs/adr/2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md).
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
   record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a
   watch diffs with `==`. A subscription joins `wg` through `enter`; `Close` ends it too.

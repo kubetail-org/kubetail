@@ -3,7 +3,7 @@
 **GitHub's device flow under Kubetail's OAuth App, whose token the sandbox's GitHub proxy sends.**
 GitHub's exchange needs a client secret a desktop app cannot keep, so this is no `oauthconn`
 provider: it is a granted key, like `openrouter`, and shares `lib/oskeyring` with it.
-→ [ADR](../../../../../apps/desktop/docs/adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md),
+→ [ADR](../../../../docs/adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-github-connector.md).
 
 - **Its keyring entry** is account `github-token`, `{"v":1,"token","login"}`.

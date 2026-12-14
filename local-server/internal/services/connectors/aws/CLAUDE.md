@@ -5,7 +5,7 @@ loopback redirect, under AWS's fixed client; the token endpoint answers SigV4 cr
 refresh token bound to the session's DPoP key. `Service` is an `aws.CredentialsProvider`; nothing
 calls it yet. It shares `lib/oskeyring` and `lib/oauth/browser` with the engine, and imports
 neither it nor `lib/oauth`.
-→ [ADR](../../../../../apps/desktop/docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md),
+→ [ADR](../../../../docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-aws-connector.md).
 
 - **Its keyring entry** is account `aws-session`, `{"v":1,"refresh","dpopKey","arn"}`.

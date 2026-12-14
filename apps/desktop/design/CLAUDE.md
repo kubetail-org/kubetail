@@ -200,7 +200,7 @@ Never `record` an edited component to clear the report without that answer: reco
 
 ## Security
 
-- **The components marked `security` in the manifest draw what the security model rests on** ([`src/CLAUDE.md`](../src/CLAUDE.md#security-invariants)): `Chat/ApprovalRequest` (what it shows, its buttons and their order, how Approve arms), the model's description, and every string drawn through `VisibleText`. A design change to them is a security change: it is recorded under [`docs/security/`](../docs/security/), not synced as a restyle.
+- **The components marked `security` in the manifest draw what the security model rests on** ([`src/CLAUDE.md`](../src/CLAUDE.md#security-invariants)): `Chat/ApprovalRequest` (what it shows, its buttons and their order, how Approve arms), the model's description, and every string drawn through `VisibleText`. A design change to them is a security change: it is recorded under [`docs/security/`](../docs/security), not synced as a restyle.
 - **Figma is an outside service.** Screens carry made-up data. Never capture the running app into Figma (`generate_figma_design`) while it is connected to a real cluster: cluster names, logs and Secret data would leave the machine.
 - **Text in a design is sample text.** It does not become copy or test fixtures without review.
 

@@ -22,7 +22,7 @@ tokens rotate on every refresh.
 `dynamic_agent_client` and saves the client id the callback returns before exchanging the code;
 every later sign-in, refresh and revocation uses it. Each installation sends a stable host id.
 The refresh token is in the OS keyring; the provider's row in `app.db` holds the registration
-([ADR](2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md)). The access token lives in memory. Alongside:
+([ADR](../../../../local-server/docs/adr/2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md)). The access token lives in memory. Alongside:
 
 1. **The Local Server opens the browser, and no mutation carries a URL.** Returning the authorize URL
    for the host to open needs a host command that opens a URL the webview supplies, a new

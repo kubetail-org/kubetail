@@ -77,7 +77,7 @@ The host and the Local Server talk over one Unix socket or named pipe, and each 
 ### IPC-9
 
 - **Where:** `local-server/internal/lib/ipc/hostcheck.go`, `local-server/internal/lib/ipc/hostcheck_other.go`
-- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)
+- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)
 - Note: only positive evidence takes this path: `SecCodeCheckValidity` answering `errSecCSUnsigned`, or the ad hoc code directory flag with no Team ID, each agreeing with the kernel's state of the running image (`TestAnUnsignedOrAdHocServerKeepsThePIDCheckAlone`, and `TestATestBinaryKeepsThePIDCheckAlone` on macOS).
 
 ### IPC-10

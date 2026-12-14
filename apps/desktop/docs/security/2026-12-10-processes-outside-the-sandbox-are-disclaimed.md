@@ -3,7 +3,7 @@
 **Subject:** on macOS every process the Local Server starts outside the sandbox becomes its own
 responsible process for privacy permissions (TCC), rather than one charged to Kubetail. The
 decision is [ADR: start every process outside the sandbox disclaimed on
-macOS](../adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md). It closes the
+macOS](../../../../local-server/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md). It closes the
 risk the [record of the login shell outside the
 sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) accepted. The living model is
 [security-model.md](../security-model.md) (PROC-43).

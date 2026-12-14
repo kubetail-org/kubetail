@@ -6,7 +6,7 @@ sets `Tools` can now ask for a command: every Anthropic and OpenAI model, and th
 seven Chat Completions vendors in `llm/provider.go` — Together's take none. This widens
 [the bash tool](2026-09-18-bash-tool.md), which covered the Anthropic row alone. The living model is
 [security-model.md](../security-model.md); the gate's shape is
-[the gate is the tool's card](../adr/2026-09-22-the-gate-is-the-tools-card.md).
+[the gate is the tool's card](../../../../local-server/docs/adr/2026-09-22-the-gate-is-the-tools-card.md).
 
 ## What now runs
 

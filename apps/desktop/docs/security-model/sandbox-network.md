@@ -159,12 +159,12 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 ### NET-20
 
 - **Where:** `local-server/internal/run/sandbox/forward.go`, `local-server/internal/run/sandbox/sandbox_darwin.go`
-- **Records:** [a sandboxed forwarder holds a loopback port on macOS](../adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md), [the Local Server binds a macOS run's port](../adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
+- **Records:** [a sandboxed forwarder holds a loopback port on macOS](../../../../local-server/docs/adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md), [the Local Server binds a macOS run's port](../../../../local-server/docs/adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestAWrongOrDeadTokenIsUnauthorized`, `TestAnotherHostIsUnauthorized` — the proxy behind the port answers 401 without the run's token and `Host`.
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 
 ### NET-21
 
 - **Where:** `local-server/internal/tools/bash/proxy.go`
-- **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md), [record](../security/2026-11-17-the-runs-door.md)
+- **Records:** [the run's door](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md), [record](../security/2026-11-17-the-runs-door.md)
 - Note: a page cannot send a grant's token, so every route answers `401`.

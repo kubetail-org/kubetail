@@ -43,7 +43,7 @@ arm64) and `windows-2025-vs2026`; *every leg* is the nine runners in `runners.js
 
 | Suite | Ships on | A PR tests | `main` adds |
 | --- | --- | --- | --- |
-| Local Server | darwin, linux, windows × amd64, arm64; cgo on darwin alone ([ADR](2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md)) | one leg per OS, with `-race` (cgo) and as the release builds it | the other six legs; nightly stress on all nine |
+| Local Server | darwin, linux, windows × amd64, arm64; cgo on darwin alone ([ADR](../../../../local-server/docs/adr/2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md)) | one leg per OS, with `-race` (cgo) and as the release builds it | the other six legs; nightly stress on all nine |
 | CLI | the same six, cross-compiled with `CGO_ENABLED=0` | one leg per OS, with `-race` (cgo) only | the other six legs |
 | `tools/` | CI's Linux runners, maintainers' Macs | Linux, macOS; vetted for Windows | Linux arm64, four macOS legs |
 | Rust host | Linux amd64/arm64 (built on Ubuntu 22.04), macOS universal, Windows amd64/arm64; release profile | one leg per OS, dev profile | the other six legs, dev profile |

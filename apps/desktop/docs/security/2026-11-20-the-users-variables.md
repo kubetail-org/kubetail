@@ -3,7 +3,7 @@
 **Subject:** the user can give their commands environment variables, from Settings ›
 Environment: for every cluster or one, and for commands in the sandbox, outside it, or both. They
 are rows of `app.db`'s `env_vars` table, owned by `internal/services/envvars`
-([rows](../adr/2026-11-20-a-setting-with-scopes-is-rows.md),
+([rows](../../../../local-server/docs/adr/2026-11-20-a-setting-with-scopes-is-rows.md),
 [either side of the sandbox](../adr/2026-11-20-the-users-variables-reach-commands-on-either-side-of-the-sandbox.md)).
 The living model is [security-model.md](../security-model.md); the table the variables join in
 the sandbox is [the sandbox's own environment](2026-10-02-the-sandboxs-own-environment.md).

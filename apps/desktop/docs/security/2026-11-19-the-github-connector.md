@@ -3,7 +3,7 @@
 **Subject:** the Local Server signs in to GitHub with the device flow and keeps the OAuth token GitHub
 grants, which acts as the user on their repositories, organizations and workflow files. A
 sandboxed command's GitHub proxy sends it while it is connected, in place of `gh`'s. The design is
-[the GitHub connector signs in with GitHub's device flow](../adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md).
+[the GitHub connector signs in with GitHub's device flow](../../../../local-server/docs/adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md).
 The living model is [security-model.md](../security-model.md).
 
 ## What changes

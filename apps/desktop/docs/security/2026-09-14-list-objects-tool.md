@@ -6,7 +6,7 @@ the turn becomes a loop that runs the model's calls and answers them (`local-ser
 `tools.go`). This answers the [11 September record](2026-09-11-model-provider-egress.md)'s
 condition — "a tool call needs its own authorization decision and its own record" — for the one
 tool that landed. The living model is [security-model.md](../security-model.md); the ADR is
-[tool rounds live in the answer's row](../adr/2026-09-14-tool-rounds-live-in-the-answers-row.md).
+[tool rounds live in the answer's row](../../../../local-server/docs/adr/2026-09-14-tool-rounds-live-in-the-answers-row.md).
 
 ## What now leaves the machine
 
@@ -49,7 +49,7 @@ a `bad-input` result the model reads, never a failed turn; only the transport fa
 
 ## Consent
 
-Unchanged in scope. The consent switch the [card ADR](../adr/2026-09-13-the-cluster-card-rides-the-user-message.md)
+Unchanged in scope. The consent switch the [card ADR](../../../../local-server/docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md)
 wants would gate the tool and the card together; until it exists, the user's gesture is the send,
 and the transcript's record of the rounds (the row holds every `tool_use` and its result) is how
 what went can be seen, once the webview draws them.

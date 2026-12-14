@@ -15,22 +15,22 @@ forwarder lives. **Stop it by its `Cmd`** (`Stop`,
 command had exited when its forwarder took a stop. A caller replacing
 `SysProcAttr` keeps `Setpgid` or `Setsid`, `Dir` unset. Its test binary runs `outside.Main`
 in `TestMain`; each site has an `outsidetest` kill test, and a `RequireDisclaimed` one on macOS. →
-[ADR](../../../apps/desktop/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
-[ADR](../../../apps/desktop/docs/adr/2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)
+[ADR](../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
+[ADR](../../docs/adr/2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)
 **On macOS the forwarder spawns it disclaimed**: it holds no privacy grant of Kubetail's;
 one the Local Server does not start (client-go's `exec` plugin) runs through `outside.WrapExecPlugin`
 (`outside-disclaim`). →
-[ADR](../../../apps/desktop/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md)
+[ADR](../../docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md)
 
 ## The user's shell (`shellread`, `app/userenv`)
 
 `app.New` runs the user's login shell once per launch, **outside the sandbox**, with the access
 the user's terminal gives the same files (macOS and Linux, with or without a sandbox; never on
 Windows), and again on Refresh PATH, which sets the sandbox's `PATH` and needs a sandbox. Its
-`Env` is set process-wide on macOS; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Only a shell `sandbox.TrustedShell` passes runs outside the sandbox**, the bash tool's at each launch: a system binary the user cannot write. Any other gives way to the system's own → [ADR](../../../apps/desktop/docs/adr/2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md). The environment is scrubbed and `PATH` starts at
+`Env` is set process-wide on macOS; its `Keys` are never set on the process. The shell is the account record's (`accountShell`), never `$SHELL`. **Only a shell `sandbox.TrustedShell` passes runs outside the sandbox**, the bash tool's at each launch: a system binary the user cannot write. Any other gives way to the system's own → [ADR](../../docs/adr/2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md). The environment is scrubbed and `PATH` starts at
 `DefaultPath`. **`app/userenv` reads the user's environment** (`Resolve`, `Environ`) through
 **`shellread.Read`**; `tools/bash` takes its snapshot through it too. Each asks for an answer, never
-a command. Each run starts through `outside.Command`, in the home. → [ADR: the login shell runs outside the sandbox](../../../apps/desktop/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),
+a command. Each run starts through `outside.Command`, in the home. → [ADR: the login shell runs outside the sandbox](../../docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md),
 [security record](../../../apps/desktop/docs/security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md).
 **`Environ`** is the one read of the whole environment, for *Import from shell* alone: `env -0`
 between markers, never logged, never set on the process →
@@ -39,9 +39,9 @@ between markers, never logged, never set on the process →
 **The allowlist (`imported`) is the security boundary**; adding a row is a security change, since
 credential plugins inherit it. No wildcards, no secrets (`TestImportedIsExactlyTheAllowlist`).
 Nothing from a kubeconfig, cluster data or the socket may reach the shell's command. → [ADR:
-shell-environment allowlist](../../../apps/desktop/docs/adr/2026-09-07-shell-environment-allowlist.md).
+shell-environment allowlist](../../docs/adr/2026-09-07-shell-environment-allowlist.md).
 
-Traps (→ [ADR: the login shell is read by markers](../../../apps/desktop/docs/adr/2026-10-17-the-login-shell-is-read-by-markers-in-a-session-of-its-own.md)):
+Traps (→ [ADR: the login shell is read by markers](../../docs/adr/2026-10-17-the-login-shell-is-read-by-markers-in-a-session-of-its-own.md)):
 run it in a **session**, not a process group; the marker starts with a letter and the separator is
 `\000`; stop at the last marker, never EOF; keep each value byte for byte; follow `printenv` with
 `|| true`. Any failure keeps the inherited environment, logs one fixed reason and never a value,
@@ -82,7 +82,7 @@ shut the path; `Policy` (Bash) is one rule per folder, the wider access, none un
   (its `Policy.Check`, or an `Env` entry `Unpassable` matches) or one its platform cannot enforce is
   an error the model reads.
 - **Windows has none**: `Probe` answers none, `Command` errors →
-  [ADR](../../../apps/desktop/docs/adr/2026-09-28-native-windows-has-no-sandbox.md).
+  [ADR](../../docs/adr/2026-09-28-native-windows-has-no-sandbox.md).
 
 **A `Policy` is everything enforced for a run** (`policy.go`):
 
@@ -94,13 +94,13 @@ shut the path; `Policy` (Bash) is one rule per folder, the wider access, none un
   `Resolver` (Linux only). The zero value is no network.
 - **`Limits`**: `MemoryBytes` is Linux only; processes are counted over
   `Sandbox.CountedProcesses()` plus `forwarderTasks` → [ADR: process limits are set inside the
-  run](../../../apps/desktop/docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md).
+  run](../../docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md).
 
 **`Check`** refuses, among others, anything beneath a Write, a run's own path that is a link, a rule
 the kernel cannot name, a folder named two ways and a memory or process limit with no open-files
 limit. **Two paths compare as files** (`lib/realpath`); text tells only inside one compiled policy.
 Both platforms compile one merged list (`Policy.rules`), last match winning, own paths last. →
-[ADR](../../../apps/desktop/docs/adr/2026-11-22-paths-are-compared-as-files.md).
+[ADR](../../docs/adr/2026-11-22-paths-are-compared-as-files.md).
 
 **`neverEnv` (`env.go`) is the one list of variables that may never pass.** **`Run.check` passes one
 only as a placeholder** (`placeholders.go`): an exact name holding the value AWS's mount writes, so a
@@ -110,7 +110,7 @@ environment](../../../apps/desktop/docs/security/2026-10-02-the-sandboxs-own-env
 **The boundaries are Kubetail's lists** (`lists*.go`); `NoWrite` is the home, which a read grant may name
 and a read-write one may not. **Adding a location is a security change**: every run reads it. The
 boundaries open no `PATH` entry. **`Never` names no other user's home** and lists no folder: a
-grant there reads what the system lets the user read → [ADR](../../../apps/desktop/docs/adr/2026-12-10-let-a-folder-grant-open-what-it-names.md).
+grant there reads what the system lets the user read → [ADR](../../docs/adr/2026-12-10-let-a-folder-grant-open-what-it-names.md).
 `Sandbox.System` never reads a broad folder (`/`, the home, an app-data
 folder) through a link. **`System.Reads` is its Read rules in the groups
 Settings draws**, built in the same pass, never from a second list, less what compiling drops
@@ -120,7 +120,7 @@ grant may name. A stalled mount can hang building a probe's policy or a command:
 `bounded`, as `userenv`'s lookup of the shell, `shellread`'s start and `tools/bash`'s run folders are, all in one pool of slots; a direct `System` or `Never` is not. A test
 that strands one waits on `boundedCalls`.
 → [ADR: the sandbox's boundaries are Kubetail's
-lists](../../../apps/desktop/docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),
+lists](../../docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md),
 [path grants](../../../apps/desktop/docs/security/2026-10-04-path-grants.md).
 
 **`SearchFolder` (`search.go`) is the one rule for a folder a run's `PATH` may search**; the settings
@@ -138,13 +138,13 @@ pasta](../../../apps/desktop/docs/adr/2026-10-04-kubetail-ships-its-own-pasta.md
 **On macOS it is Seatbelt** (`sandbox_darwin.go`, `profile_darwin.sb`). A probe that times out keeps
 the sandbox. `Port` binds a loopback port and answers its listener, which the run hands the
 forwarder (`--listener`); the caller closes its copy once the command starts →
-[ADR](../../../apps/desktop/docs/adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md),
-[ADR](../../../apps/desktop/docs/adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md).
+[ADR](../../docs/adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md),
+[ADR](../../docs/adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md).
 **Every path is a `-D` parameter, never profile text** (a path can hold `"` or `)`), and resolved
 first. **`Command` starts the run in its own session (`Setsid`); a caller replacing `SysProcAttr`
-must keep it** → [ADR](../../../apps/desktop/docs/adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md).
+must keep it** → [ADR](../../docs/adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md).
 The profile refuses `setsid`/`setpgid` →
-[ADR](../../../apps/desktop/docs/adr/2026-09-28-a-macos-run-keeps-its-group-by-refusing-setsid.md). Fixed file
+[ADR](../../docs/adr/2026-09-28-a-macos-run-keeps-its-group-by-refusing-setsid.md). Fixed file
 rules come after the merged rules so no policy undoes them; `/dev/tty` is never readable. A run with
 `Internet` has IPv4 alone → [record](../../../apps/desktop/docs/security/2026-10-04-a-macos-run-with-the-internet-has-ipv4-only.md).
 `refusedServices` lists what no profile names.
@@ -224,7 +224,7 @@ boundary, modes and rules](../../../apps/desktop/docs/adr/2026-11-25-permissions
 ## The cluster proxy (`kubeproxy`)
 
 **It imports nothing of `tools` or `services/cluster`.** → [ADR: the proxy reads a request as the API
-server will](../../../apps/desktop/docs/adr/2026-10-17-the-cluster-proxy-reads-a-request-as-the-api-server-does.md).
+server will](../../docs/adr/2026-10-17-the-cluster-proxy-reads-a-request-as-the-api-server-does.md).
 
 - **A `Grant`** is one run's access: a 256-bit token and an `Asker` (or a refusal every write
   answers). Its `Upstream`'s `Done` cancels requests still open, watches included. `End` makes every
@@ -275,7 +275,7 @@ server will](../../../apps/desktop/docs/adr/2026-10-17-the-cluster-proxy-reads-a
   inside** (`redact_helm.go`), refused when a `manifest` or `hooks` field is spelled in another case
   or its manifests hold more than `maxManifestDocuments` documents. **A failure fails closed**: a 502 before the first piece, a cut body
   after (a watch sends its status line at once). → [ADR: helm release Secrets pass redacted
-  inside](../../../apps/desktop/docs/adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md).
+  inside](../../docs/adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md).
 
 ## The cloud platform grant (`runproxy`)
 
@@ -311,12 +311,12 @@ AKS run-command, access profiles, a credential action and an unnamed `list`/`get
 naming no subscription is refused. Forwarding adds the user's token for the subscription's tenant;
 a `401` drops it and answers the sign-in sentence. `rewrite.go` points every polling and paging link
 at the door. A `429`, which `az` retries, is answered `403`. →
-[ADR](../../../apps/desktop/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md),
+[ADR](../../docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md),
 [record](../../../apps/desktop/docs/security/2026-11-17-azure-through-the-proxy.md).
 
 ## The AWS proxy (`awsproxy`)
 
-**It re-signs** → [ADR](../../../apps/desktop/docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md).
+**It re-signs** → [ADR](../../docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md).
 The run's key id is `KUBETAIL` and its grant's token. The handler reads service and region from the
 SigV4 scope, refuses a service off `services.go`'s table, drops the sandbox's signature, and signs
 for the table's host with the user's credentials; a login resolving none answers its `Refusal`'s
@@ -334,7 +334,7 @@ forgets the bucket list. **Adding a row or a header is a security change.**
 ## GitHub's proxy (`githubproxy`)
 
 **GitHub's proxy over a `runproxy.Grant`**; the token comes through its `TokenSource`. →
-[ADR](../../../apps/desktop/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md).
+[ADR](../../docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md).
 
 - **The hosts are `gh`'s**: `GitHost` (`github.localhost`, Git's smart HTTP) and `APIHost`
   (`api.github.localhost`, REST and GraphQL). The grant's token is the `Basic` proxy password, and
@@ -360,4 +360,4 @@ an encoded `/` or `.` outside a storage object's name. A project only as an id i
 another (`X-Goog-User-Project`, `userProject`, each once) is `Once`. `redact.go` blanks secrets in
 `compute`'s and `container`'s 2xx answers and fails closed. **Every refusal is Google's 403**, a
 grant's 429 included, since `gcloud` retries a 429 and a 5xx. →
-[ADR](../../../apps/desktop/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md).
+[ADR](../../docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md).

@@ -7,8 +7,8 @@ no sandbox, and a write anywhere but the workspace still ask. This is step 8 of
 sandboxed Bash: the step the sequence exists for. The living model is
 [security-model.md](../security-model.md); the decisions are
 [the sandbox is the gate for a sandboxed command](../adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md),
-[helm's release Secrets pass, redacted inside](../adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md) and
-[a sandboxed forwarder holds a loopback port on macOS](../adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md).
+[helm's release Secrets pass, redacted inside](../../../../local-server/docs/adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md) and
+[a sandboxed forwarder holds a loopback port on macOS](../../../../local-server/docs/adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md).
 
 ## What changed
 
@@ -94,7 +94,7 @@ profile that does not apply leaves the command unstarted, never unconfined.
   opens its directory to every later sandboxed run, unasked, since the trees are read at each run.
 - On macOS, a process a sandboxed command spawns out of its group through `posix_spawn` outlives
   the run, confined, and can reach whatever later listens on the run's forwarder port
-  ([ADR](../adr/2026-09-28-a-macos-run-keeps-its-group-by-refusing-setsid.md)).
+  ([ADR](../../../../local-server/docs/adr/2026-09-28-a-macos-run-keeps-its-group-by-refusing-setsid.md)).
 - A sandbox escape, through a kernel, bubblewrap or Seatbelt bug, is outside the guarantee.
 - System files the user can read are readable, and on macOS so are app bundles and Homebrew's
   `etc`.

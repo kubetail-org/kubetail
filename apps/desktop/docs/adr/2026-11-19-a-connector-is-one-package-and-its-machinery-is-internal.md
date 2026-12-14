@@ -4,7 +4,7 @@ date: 2026-11-19
 scope: cross-cutting
 status: Accepted
 amended_by:
-  - [The Kubetail sign-in is a connector on the OAuth engine](2026-11-19-the-kubetail-sign-in-is-a-connector-on-the-oauth-engine.md)
+  - [The Kubetail sign-in is a connector on the OAuth engine](../../../../local-server/docs/adr/2026-11-19-the-kubetail-sign-in-is-a-connector-on-the-oauth-engine.md)
   - [A provider's credential follows one order](2026-11-20-a-providers-credential-follows-one-order.md)
 ---
 
@@ -37,7 +37,7 @@ refusals of `Connect` and `Disconnect`. The wire has one `ConnectorPhase` and on
 whole enum. Each connector keeps its own GraphQL type, watch and mutations.
 
 This amends [a connector is an OAuth session or a granted
-key](2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md): a connector's kind no longer
+key](../../../../local-server/docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md): a connector's kind no longer
 shows in its package's name. The two kinds, the key as a session signer, the one store and the
 confirmed `401` stand.
 

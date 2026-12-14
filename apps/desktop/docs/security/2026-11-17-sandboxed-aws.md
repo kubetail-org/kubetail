@@ -2,7 +2,7 @@
 
 **Subject:** step 2A of the cloud proxies. With `sandbox.aws` on, a sandboxed command calls the AWS
 API as the user through `run/awsproxy`, which re-signs each request with the user's credentials.
-[ADR](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md). Built in the
+[ADR](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md). Built in the
 commit that adds this record, on `wip/cloud-proxies`.
 
 ## What it widens

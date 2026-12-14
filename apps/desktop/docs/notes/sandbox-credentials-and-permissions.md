@@ -654,7 +654,7 @@ above, that is most of 1, 2 and 6.
 9. **A subagent shares its parent's workspace.** Its privilege is its parent's, so a folder of
    its own would separate nothing, and its `Write` and `Edit` are drawn open under the chat as
    the parent's are. The chat and the monitor keep separate workspaces, as the note says.
-10. **Native Windows has no sandbox** ([ADR](../adr/2026-09-28-native-windows-has-no-sandbox.md)),
+10. **Native Windows has no sandbox** ([ADR](../../../../local-server/docs/adr/2026-09-28-native-windows-has-no-sandbox.md)),
    so every command there runs outside it and asks, and none of the proxy's credential isolation
    holds. The design is for macOS and Linux, WSL2 included.
 

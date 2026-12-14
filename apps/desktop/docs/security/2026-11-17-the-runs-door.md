@@ -5,7 +5,7 @@ by `Host` to the cluster's grant and to each cloud platform's; the permissions e
 cloud platform's action; the approval request draws a cloud platform's request. No cloud platform is
 built, so a command reaches nothing new. The living model is
 [security-model.md](../security-model.md); the decision is [the
-ADR](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md).
+ADR](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md).
 
 ## What changes
 

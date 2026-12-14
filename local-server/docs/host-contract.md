@@ -24,10 +24,10 @@ Every endpoint is a flag. A release build reads no endpoint from its environment
 
 ## Connecting
 
-The host dials the socket. The Local Server accepts only the process `--host-pid` names, in a macOS release checks the host's code signature, then sends a random challenge the host must echo before anything else ([`internal/lib/ipc/`](../internal/lib/ipc/)). One connection carries both protocols:
+The host dials the socket. The Local Server accepts only the process `--host-pid` names, in a macOS release checks the host's code signature, then sends a random challenge the host must echo before anything else ([`internal/lib/ipc/`](../internal/lib/ipc)). One connection carries both protocols:
 
 - **GraphQL** over HTTP/1.1: POST, and SSE for subscriptions. The schema is [`graph/schema.graphqls`](../graph/schema.graphqls).
-- **gRPC** over HTTP/2 with prior knowledge: auth state, login and logout, the resync poke and notifications. The contract is [`proto/`](../proto/).
+- **gRPC** over HTTP/2 with prior knowledge: auth state, login and logout, the resync poke and notifications. The contract is [`proto/`](../proto).
 
 ## Folders
 

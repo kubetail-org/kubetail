@@ -53,7 +53,7 @@ This supersedes `PATH` is the login shell's, filtered and
 frozen and a stored `PATH` decision
 holds for its exact path, and
 replaces the paragraph of [two mounts of one folder are one `PATH`
-folder](2026-11-23-two-mounts-of-one-folder-are-one-path-folder.md) on stored decisions, since none
+folder](../../../../local-server/docs/adr/2026-11-23-two-mounts-of-one-folder-are-one-path-folder.md) on stored decisions, since none
 is stored. Its duplicate rule stands: a folder already searched is not searched again, compared as
 files.
 

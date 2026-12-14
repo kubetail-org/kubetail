@@ -39,7 +39,7 @@ even when the watch conflates the `0` between, so `catalogsync` reads the new ac
 keyed provider's catalog is the same under every credential, so a change of source publishes
 nothing and its models never leave the picker. This replaces the per-connector `SyncCatalog` of [a
 signed-in provider's catalog follows its
-connection](2026-11-18-a-signed-in-providers-catalog-follows-its-connection.md); its rules for
+connection](../../../../local-server/docs/adr/2026-11-18-a-signed-in-providers-catalog-follows-its-connection.md); its rules for
 when a catalog is read and emptied stand.
 
 **Vertex AI's catalog is written**: the `gemini` row's models under `google/` ids, read without a

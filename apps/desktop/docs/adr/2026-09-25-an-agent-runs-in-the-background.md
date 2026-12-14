@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-[An agent is a tool in the box](2026-09-25-an-agent-is-a-tool-in-the-box.md) ran the subagent
+[An agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md) ran the subagent
 inside the `Agent` call, on the parent's goroutine. The parent waited for it, subagents ran one
 after another, and the user could ask nothing while they ran: a question that splits four ways took
 four subagents' time. The subagent shared the parent's turn: its calls rode the parent's live list,

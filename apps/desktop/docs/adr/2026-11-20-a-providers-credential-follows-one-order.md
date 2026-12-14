@@ -14,9 +14,9 @@ A keyed provider's key reached Kubetail only through its environment variable, r
 The Providers pane drew a *Saved key* source it could not save. Two rules decided who signed a
 provider: the OpenRouter connector stood aside whenever `OPENROUTER_API_KEY` was set ([a connector
 is an OAuth session or a granted
-key](2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md)), and a `GEMINI_API_KEY` hid
+key](../../../../local-server/docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md)), and a `GEMINI_API_KEY` hid
 the `google` provider ([the Google connector signs Vertex AI in the user's
-project](2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md)). A key was
+project](../../../../local-server/docs/adr/2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md)). A key was
 `llm.Provider.Key`, its header chosen by the model's dialect, and a provider with no key was not
 listed at all.
 
@@ -38,7 +38,7 @@ restart.
 lists its routes, every base its models are sent to with the header a key goes in there
 (`catalog.Providers`); a request under none of them is refused unsigned. This amends *a key as
 one more `Signer`* in [a provider's credential is a key or a
-signer](2026-11-18-a-providers-credential-is-a-key-or-a-signer.md): the dialect still picks the
+signer](../../../../local-server/docs/adr/2026-11-18-a-providers-credential-is-a-key-or-a-signer.md): the dialect still picks the
 header, once per route, through `llm.Provider.AuthHeader`.
 
 **`signer` and `catalogsync` move to `services/internal`**, since a service that is not a connector

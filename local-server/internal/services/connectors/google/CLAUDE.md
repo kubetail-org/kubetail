@@ -2,7 +2,7 @@
 
 **Google's installed-app sign-in on the OAuth engine, whose tokens sign Vertex AI in the user's
 Google Cloud project.** The `google` model row lists the Gemini models under Vertex AI's ids.
-→ [ADR](../../../../../apps/desktop/docs/adr/2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md),
+→ [ADR](../../../../docs/adr/2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-google-connector.md).
 
 - **The provider writes Google's endpoints out** (`endpoints`): they span three origins, which

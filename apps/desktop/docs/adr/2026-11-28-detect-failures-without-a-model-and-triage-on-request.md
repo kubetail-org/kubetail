@@ -31,7 +31,7 @@ that is not baseline, capped at 6 runs per target per hour. The report opens wit
 `ATTENTION` or `DISMISS`.
 
 This replaces *Nothing schedules a run* in [ADR: a monitor run is a run of the chat
-service](2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md); the rest of it holds.
+service](../../../../local-server/docs/adr/2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md); the rest of it holds.
 
 ## Alternatives considered
 

@@ -8,7 +8,7 @@ record are what the code does, and `local-server/CLAUDE.md` states them.
 The agent reaches the cluster through `kubectl` in Bash. KubeQuery adds what kubectl cannot:
 read-only SQL over Kubetail's cache of the chat's cluster. It takes no cluster or context, so it
 reads only the chat's own. → [ADR: the cluster is kubectl in Bash, and KubeQuery over the
-mirror](../adr/2026-09-27-the-cluster-is-kubectl-in-bash-and-kubequery.md).
+mirror](../../../../local-server/docs/adr/2026-09-27-the-cluster-is-kubectl-in-bash-and-kubequery.md).
 
 ## What the cache adds
 
@@ -158,7 +158,7 @@ related_uid FROM related WHERE object_uid = …)` reaches them by `spec_changes_
 position, and a relist that finds the object unchanged leaves it. An object unchanged since the
 cache first listed it reads that list's time. Events are searched with `reason = …` and
 `message LIKE '%…%'`, which scans every event, live and deleted: tens of milliseconds at the
-caps. → [ADR](../adr/2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md)
+caps. → [ADR](../../../../local-server/docs/adr/2026-11-30-key-a-deleted-event-by-its-uid-and-search-events-with-like.md)
 
 One function: `quantity(text)`, a quantity as a number (`quantity('250m')` is 0.25,
 `quantity('1Gi')` is 1073741824). What a view reads from bodies, the store reads when it writes
@@ -360,7 +360,7 @@ temp disk until the deadline stops it. It is local, and bounded per call and per
 
 A redacted value is stored as a fingerprint, `[redacted-<12 hex digits>]`: a keyed hash of the value under
 the install's key, or `[redacted]` with no key. Equal values get equal fingerprints in every cluster's cache.
-→ [ADR](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
+→ [ADR](../../../../local-server/docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
 
 A whole body masks a fingerprint under a key named like a credential, so a query reads the fingerprints as cells,
 from a core Secret's `data`. It compares fingerprints alone, since `[redacted]` and an empty value are the same everywhere. These are the core

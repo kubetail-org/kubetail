@@ -4,7 +4,7 @@
 `run/gcpproxy` and `tools/bash/gcp.go`. With `sandbox.gcp` on, `gcloud` in a sandboxed run works
 as the user's active account on six services, through the run's door, with no Google credential
 in the sandbox. The living model is [security-model.md](../security-model.md); the decision is
-[the ADR](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md).
+[the ADR](../../../../local-server/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md).
 
 ## What changes
 

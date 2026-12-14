@@ -404,7 +404,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 ### KUBE-52
 
 - **Where:** `local-server/internal/run/kubeproxy/redact_helm.go`
-- **Records:** [helm's release Secrets pass, redacted inside](../adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md), [Secret data is a permissioned read](../adr/2026-10-05-secret-data-is-a-permissioned-read.md), [TODO](../TODO.md#security)
+- **Records:** [helm's release Secrets pass, redacted inside](../../../../local-server/docs/adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md), [Secret data is a permissioned read](../adr/2026-10-05-secret-data-is-a-permissioned-read.md), [TODO](../TODO.md#security)
 - `TestAHelmReleaseWriteFollowsWhatTheCommandRead`, `TestARedactedReleaseIsRefusedUnderTheGrant` — the writes, under [Secret data is a permissioned read](../adr/2026-10-05-secret-data-is-a-permissioned-read.md).
 - `TestAReleaseFieldSpelledInAnotherCaseFailsClosed`, `TestAReleasePastTheDocumentBudgetFailsClosed` — a release whose `manifest` or `hooks` helm would read under another spelling, or whose manifests hold more than `maxManifestDocuments` documents, fails closed.
 - Note: an audit of what else carries secrets is in [TODO](../TODO.md#security).

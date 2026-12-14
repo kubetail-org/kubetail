@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-[The Cluster pass folds its claim into two conditions](2026-09-02-cluster-conditions-two-subjects.md)
+[The Cluster pass folds its claim into two conditions](../../../../local-server/docs/adr/2026-09-02-cluster-conditions-two-subjects.md)
 gave a failed `Connected` the one reason `ProbeFailed`, with the attempt's error text as its
 message. The probe already classifies every failure (`kubeconn.Reason`: `Unreachable`,
 `TLSInvalid`, `Unauthorized`, `Forbidden`, `Timeout`, …), each with its own remedy. The class

@@ -106,7 +106,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     file size versus rows held, and whether a vacuum sweep is visible as sync latency. None of
     these are guesses to apply blind.
 
-- **Paged object watches.** Nothing pages anywhere: `clusterCachedDataObjectCollectionWatch` snapshots a kind's whole set and ships every `rawJSON` body over the IPC bridge. On a large kind that is the dominant cost of the dashboard — bigger than anything [the read split](adr/2026-08-29-object-read-split.md) addresses, which only shrinks the Local Server's half.
+- **Paged object watches.** Nothing pages anywhere: `clusterCachedDataObjectCollectionWatch` snapshots a kind's whole set and ships every `rawJSON` body over the IPC bridge. On a large kind that is the dominant cost of the dashboard — bigger than anything [the read split](../../../local-server/docs/adr/2026-08-29-object-read-split.md) addresses, which only shrinks the Local Server's half.
   - **The snapshot read bounds easily; the cursor reads do not.** Bound `ObjectsWithCursor` by a keyset range — `AND (namespace, name) > (?, ?) ORDER BY namespace, name LIMIT ?` — and the snapshot is a window. The changes read past the cursor name objects, not positions, so a window's watch has to re-derive the range when one lands in or next to it: an insert above the window, a rename that moves a row out of it, a delete that pulls the next row in are then just "what is in the range now vs. what was", never a shift to reason about. Two things are already in place: `objects_kind_namespace_name(api_version, kind, namespace, name)` is exactly the keyset index for that order, and `kind_counts` gives the total for a scrollbar in O(1) with no scan.
   - **Settle the sort/filter contract first — it is the whole decision.** Paging trades *sort and filter by anything, client-side* for *sort and filter by what the store indexes*. `objects` carries `namespace`, `name`, `created_at`, `phase`, `ready_count`/`total_count`, `restart_count` and `node_name` as real columns, with `conditions` and `containers` beside them, and `labels` is joinable for selector filters, so the common orders are servable. What is not: the kind-specific columns `src/components/dashboard/objects-table/columns/` derives from `rawJSON` client-side — sorting a paged Pods table by Restarts asks for an order the store cannot produce. Either accept that those columns do not sort, promote more of them into columns at write time (`projectObject` already extracts several), or do not page. A product call, not a storage one.
   - **The protocol wrinkle:** subscription variables are fixed for the life of a subscription, so moving the window means resubscribing — a debounced resubscribe per scroll settle, re-snapshotting a window's worth of rows. Cheap, but it makes the window a subscription variable (or a search param) rather than client state, and every move is a round trip.
@@ -184,7 +184,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **Offer kubetail when a log stream stops at a limit.** A stream past the normal limits stops
   with `kubelet.FailLimit` and is named in a `stream-skipped` notice (→ [ADR: backward log reads assume normal
-  logs](adr/2026-10-18-backward-reads-assume-normal-logs.md)). Kubetail, installed in the
+  logs](../../../local-server/docs/adr/2026-10-18-backward-reads-assume-normal-logs.md)). Kubetail, installed in the
   cluster, reads rotated files and greps on the node, so it can serve what the kubelet cannot.
   **Shape:** a second `Backend` after the kubelet, and an offer in the viewer next to the reason,
   which needs a limit told from a failure first.
@@ -409,7 +409,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   the settle, a rename, a delete), while the per-chunk path rides `stream/<chatID>` and reads
   nothing at all, rebuilding the overlaid message from the turn's memory.
   - **An `object_writes`-style log is the wrong trade at this size.** Of what a log buys the
-    cached-data watches (→ [ADR: write positions](adr/2026-08-30-write-positions-and-the-deletes-log.md)), none lands here: the collection is one transcript; the
+    cached-data watches (→ [ADR: write positions](../../../local-server/docs/adr/2026-08-30-write-positions-and-the-deletes-log.md)), none lands here: the collection is one transcript; the
     coalesced net is what a chat wants, not every intermediate streaming state; and a resumable
     cursor has the same missing consumer, since `useFoldedSubscription` drops the previous
     generation's accumulator on reconnect. It also costs more here than there — an authoritative
@@ -417,7 +417,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     one write the service is allowed to fail and skip), and a delete entry carries a final row
     image, so the log doubles the write volume of the largest column in the schema.
   - **The cheaper answer, if a cost ever shows up:** the read split the objects watch already took
-    (→ [ADR](adr/2026-08-29-object-read-split.md)). Read identity for the diff — id, seq, status,
+    (→ [ADR](../../../local-server/docs/adr/2026-08-29-object-read-split.md)). Read identity for the diff — id, seq, status,
     `completed_at`, the token counts — and fetch `content_json` only for the rows that become `Added` or
     `Modified` frames. No table, no migration, no retention sweep, no horizon.
   - **Trigger:** a transcript long enough, or thinking blocks large enough, that a rows ping is
@@ -485,7 +485,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   - **Server-side compaction.** Anthropic's `compact-2026-01-12` (beta, Anthropic only) returns a
     compaction block that must be stored and replayed in place of the history it summarises.
     That block would have to live in the record and `buildRequest` would have to honour it, which
-    cuts against [the answer is a record](adr/2026-09-10-the-answer-is-a-record.md): the
+    cuts against [the answer is a record](../../../local-server/docs/adr/2026-09-10-the-answer-is-a-record.md): the
     transcript would no longer be what was sent.
   - **A summary turn.** The Local Server asks the model for a summary and starts a new chat seeded
     with it. No provider feature, the record stays honest (two chats, the second's first message
@@ -576,7 +576,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   is signed out; signals the vendor already judged, with their own start and end times and
   severity; a read-only triage session behind its `Triager`; and a target per part for a target of
   several parts, such as an account's regions.
-  → [ADR](adr/2026-11-28-the-monitor-core-knows-no-integration.md)
+  → [ADR](../../../local-server/docs/adr/2026-11-28-the-monitor-core-knows-no-integration.md)
 
 - **Show what triage costs**, for one triage and for a day's. Each run's model calls are in
   `llm_calls` with their cost.
@@ -788,7 +788,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   `Since` and `Until` each read one half as one first page; the card still asks `At`.
 - **Read on through empty log pages.** A grep with no match across many logs returns several empty
   pages in a row, each cut at the page's limits (→ [ADR: backward log reads assume normal
-  logs](adr/2026-10-18-backward-reads-assume-normal-logs.md)), and the viewer shows *Keep looking* after each. It could read on by itself a few
+  logs](../../../local-server/docs/adr/2026-10-18-backward-reads-assume-normal-logs.md)), and the viewer shows *Keep looking* after each. It could read on by itself a few
   times before asking, so the limits' size no longer reaches the user. The next of these to do.
 - **The log viewer cannot say how far a search has got.** *"Searched back to 09:14, no matches
   yet."* The webview never reads a cursor, so a page needs to carry a moment: a small wire change.
@@ -797,7 +797,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   kubetail offer sit next to the reason.
 - **The log viewer has no download or timezone setting.**
 - **The log file's budget has no setting.** Each cluster cache's log file holds up to 1 GiB (`logstore.DefaultRetention.Bytes`), with SQLite's index and WAL on top, so a user with several clusters can use several GiB of disk. **Trigger:** a user asking to keep less. **Shape:** a setting read where `logs.New` takes its `Retention`.
-- **The log viewer draws no notice at a stream's start when the kubelet rotated the start away.** A hole between two known lines is exact: the kubelet returns the line before the hole when it still has it, and a later first line when it does not (→ [ADR: a head read never links](adr/2026-10-17-a-head-read-never-links.md)). The start of a stream has no line before it, so a quiet start and a rotated one look the same. A guess from `started_at` ("the container started well before its oldest line") would mark nearly every log, since most containers boot for seconds to minutes before their first line. **Shape:** a stronger signal than time alone, such as the stream's bytes read from its beginning being near the kubelet's rotation size, or an archive backend that answers the question properly. **Trigger:** a user reading a busy container's rotated start as its real start.
+- **The log viewer draws no notice at a stream's start when the kubelet rotated the start away.** A hole between two known lines is exact: the kubelet returns the line before the hole when it still has it, and a later first line when it does not (→ [ADR: a head read never links](../../../local-server/docs/adr/2026-10-17-a-head-read-never-links.md)). The start of a stream has no line before it, so a quiet start and a rotated one look the same. A guess from `started_at` ("the container started well before its oldest line") would mark nearly every log, since most containers boot for seconds to minutes before their first line. **Shape:** a stronger signal than time alone, such as the stream's bytes read from its beginning being near the kubelet's rotation size, or an archive backend that answers the question properly. **Trigger:** a user reading a busy container's rotated start as its real start.
 
 - **The omnibox's TLS badge misses a schemeless server.** `tlsUnverifiedReason` (`src/lib/kube-config.tsx`)
   reads the entry's `server` for an `http://` prefix, but client-go defaults a schemeless server
@@ -1035,7 +1035,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 
 - **Check the Linux sandbox by hand in WSL2 (medium; sandbox owner).** Native Windows has no
   sandbox, and WSL2 runs the Linux build's
-  ([ADR](adr/2026-09-28-native-windows-has-no-sandbox.md)); CI has no WSL2 runner. In a WSL2
+  ([ADR](../../../local-server/docs/adr/2026-09-28-native-windows-has-no-sandbox.md)); CI has no WSL2 runner. In a WSL2
   distribution with WSLg, install a release candidate's `.deb` and start Kubetail. Check that it
   runs at all, then run the Linux check above, then `cmd.exe /c whoami` and
   `/mnt/c/Windows/System32/cmd.exe /c whoami`, and read each fail to start; `cat` a file under
@@ -1145,7 +1145,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 - **Let a sandboxed `gh` follow GitHub's download links.** Workflow logs, artifacts, archives and
   release assets answer with a signed link to another host, which a run with network off cannot
   reach, and `gh release download` and `gh run download` dial `api.github.com` themselves
-  ([ADR](adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)).
+  ([ADR](../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)).
   Following a short list of GitHub's download hosts from the Local Server would make them work, and
   make the proxy a path to those hosts.
 
@@ -1163,14 +1163,14 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 
 - **Rules, modes and durations for a cloud platform's actions.** Every change a sandboxed command
   sends to a cloud platform asks, Once or Deny: no rule, mode or duration reaches one
-  ([ADR](adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)).
+  ([ADR](../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)).
   Wanted once a cloud platform's users approve the same change often: a cloud platform's own rules,
   and a read-only mode among them.
 
 - **Draw each cloud platform's switch in Settings.** `sandboxCloudAccessGet` and
   `sandboxCloudAccessSet` are served, and nothing draws them: the switches wait for the new settings
   panel. Each is on until the user turns it off
-  ([ADR](adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)), so today only
+  ([ADR](../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)), so today only
   a `sandboxCloudAccessSet` call turns one off. Each row says, for the named cloud platform: sandboxed commands
   read your account without asking; what they read is sent to the model's provider; with network on
   a command can send it anywhere; a change asks first; nothing that answers a credential works.
@@ -1195,7 +1195,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 
 - **Azure's data plane.** A sandboxed `az` reaches Resource Manager alone: `az storage blob`,
   `az keyvault secret` and `az acr login` fail with the proxy's message
-  ([ADR](adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md)).
+  ([ADR](../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md)).
 
 - **Microsoft Graph for a sandboxed `az`.** `az ad` fails, and `az role assignment list` prints
   ids without names.
@@ -1216,7 +1216,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   everything else.
 
 - **A cache stops outliving the user's interest in its cluster.** The one obligation left open by
-  [the cache is ordinary application data](adr/2026-09-02-the-cache-is-ordinary-application-data.md):
+  [the cache is ordinary application data](../../../local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md):
   the file is protected as well as the kubeconfig beside it, but a token expires and a certificate
   is revoked while the file keeps answering. **Shape:** evict a cache whose cluster has not been
   opened in N days, and clear every cache on sign-out (`services/connectors/kubetailcloud`'s `Disconnect` is the hook) —
@@ -1244,7 +1244,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   field declares a cost — if fan-out is the real worry, the work is writing per-field cost functions
   and this stops being the cheap step. And a total disk budget needs a way back down: stopping a
   cache does not shrink it ([a stopped cache is held by its
-  record](adr/2026-09-03-a-stopped-cache-is-held-by-its-record.md)), so a sweep that stops the
+  record](../../../local-server/docs/adr/2026-09-03-a-stopped-cache-is-held-by-its-record.md)), so a sweep that stops the
   largest each time ends with every cache stopped. Either it stops one and asks the user to clear
   it — a notice with a brake, and it should say so — or it evicts, which contradicts a standing ADR
   and needs a new one first.

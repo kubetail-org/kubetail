@@ -5,11 +5,11 @@ by a test rather than by remembering. Present tense, like a `CLAUDE.md`: this fi
 true now.
 
 This page is the map: the threat model, the assets, the boundaries and an index. The protections
-themselves are in one file per subject under [`security-model/`](security-model/), and
+themselves are in one file per subject under [`security-model/`](security-model), and
 [what is not protected](security-model/not-protected.md) lists every accepted risk, gap and
 residual in one place.
 
-Dated findings live in [`docs/security/`](security/) and are never rewritten. Gaps live in
+Dated findings live in [`docs/security/`](security) and are never rewritten. Gaps live in
 [`TODO.md`](TODO.md#security), each carrying the shape of the work; one settled enough to build
 straight through gets a spec ([`docs/specs/`](../../../docs/specs/README.md)). A risk we decide to accept becomes an ADR
 and a **By decision** row in its subject, so it can be told apart from one nobody has noticed.
@@ -247,7 +247,7 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 `make lint-desktop` checks every row against the code: each cited test and file exists,
 each status has what it needs (a test for *Enforced*, an ADR or record for *By decision*, its
 work in `TODO.md` for *Not built*), no cell is over 600 characters, and every record in
-[`docs/security/`](security/) is linked. `go run ./securitymodel write`, from `tools/`, rewrites
+[`docs/security/`](security) is linked. `go run ./securitymodel write`, from `tools/`, rewrites
 the index above and [what is not protected](security-model/not-protected.md).
 
 ## Two facts that shape everything
@@ -302,7 +302,7 @@ new boundary review, as assistant egress had in [web search](security/2026-09-17
 
 - **This file** — what is true now. A row moves to *Enforced* when the mechanism holding it lands,
   never because the code looks right.
-- **[`docs/security/`](security/)** — dated review records, append-only, each naming the commit it
+- **[`docs/security/`](security)** — dated review records, append-only, each naming the commit it
   reviewed. Like ADRs, they are exempt from the describe-the-present rule: a review says what was
   believed on the day. A later review is a new file, not an edit.
 - **[`TODO.md`](TODO.md#security)** — the gaps. They stay out of the subject files except as *Not

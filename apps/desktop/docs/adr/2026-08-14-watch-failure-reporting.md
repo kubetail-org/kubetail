@@ -4,8 +4,8 @@ date: 2026-08-14
 scope: local-server, frontend
 status: Accepted
 amended_by:
-  - [Cached-data watches ping, re-read and diff, and a cleared cache ends one cleanly](2026-08-26-cached-data-read-loop.md)
-  - [Cache health is a read-side fold over the records, with paused kinds resolved first](2026-09-02-cache-health-fold.md)
+  - [Cached-data watches ping, re-read and diff, and a cleared cache ends one cleanly](../../../../local-server/docs/adr/2026-08-26-cached-data-read-loop.md)
+  - [Cache health is a read-side fold over the records, with paused kinds resolved first](../../../../local-server/docs/adr/2026-09-02-cache-health-fold.md)
   - [Name every data access for its family, kind and operation](2026-11-25-name-every-data-access-for-its-family-kind-and-operation.md)
 ---
 
