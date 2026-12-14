@@ -96,7 +96,12 @@ func (f fakeCaches) SyncState(context.Context, cluster.ClusterID, cluster.Cluste
 	return f.sync, f.gone != "sync", nil
 }
 
+// ListKinds counts each kind's failing objects, which the card never shows.
 func (f fakeCachedData) ListKinds(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string) ([]cluster.ClusterCachedDataKind, error) {
+	return nil, errors.New("the card read the failing counts")
+}
+
+func (f fakeCachedData) ListKindCatalog(context.Context, cluster.ClusterID, cluster.ClusterCacheID) ([]cluster.ClusterCachedDataKind, error) {
 	if f.fail == "kinds" {
 		return nil, errRead
 	}

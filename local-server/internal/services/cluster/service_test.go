@@ -472,6 +472,7 @@ func TestEveryEntryPointReportsAStorageFault(t *testing.T) {
 		"CachedKinds.Clear":              func() error { _, err := s.CachedKinds().Clear(ctx, 1); return err },
 		"CachedKinds.SetSyncEnabled":     func() error { _, err := s.CachedKinds().SetSyncEnabled(ctx, 1, true); return err },
 		"CachedData.ListKinds":           func() error { _, err := s.CachedData().ListKinds(ctx, ClusterID("1"), 2, ""); return err },
+		"CachedData.ListKindCatalog":     func() error { _, err := s.CachedData().ListKindCatalog(ctx, ClusterID("1"), 2); return err },
 		"CachedData.WatchKindCollection": func() error { _, err := s.CachedData().WatchKindCollection(ctx, ClusterID("1"), 2, ""); return err },
 		"CachedData.WatchObjectCollection": func() error {
 			_, err := s.CachedData().WatchObjectCollection(ctx, ClusterID("1"), 2, "v1", "pods")

@@ -801,6 +801,8 @@ type ClusterCachedDataKind {
   printerColumns: [PrinterColumn!]!
   "Number of objects of this kind currently in the cache (0 for an advertised-but-empty kind)."
   count: Int!
+  "How many of the `count` objects have a failing status. 0 for a kind with no status, custom resources included."
+  failingCount: Int!
 }
 
 """
@@ -1019,7 +1021,7 @@ type ClusterCachedDataOverviewWarning {
 
 "One frame on the `clusterCachedDataKindCollectionWatch` stream: a change and the kind it affected, or the `Bookmark` closing the snapshot. Either way it carries its cache provenance."
 type ClusterCachedDataKindCollectionWatchFrame {
-  "Whether this kind was added (incl. the on-subscribe snapshot), modified (chiefly a `count` change), or deleted."
+  "Whether this kind was added (incl. the on-subscribe snapshot), modified (chiefly a change of `count` or `failingCount`), or deleted."
   type: CollectionWatchFrameType!
   "The affected kind. On `Deleted`, its last-known row; the client keys on `apiVersion` + `resource`. Null on `Bookmark`."
   kind: ClusterCachedDataKind

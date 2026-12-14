@@ -44,6 +44,9 @@ type KindCatalogRow struct {
 	// Count is how many objects of this kind the cache holds. Written by nothing — the
 	// sweep does not know it, and SyncKindCatalog ignores it; KindCatalog fills it from kind_counts.
 	Count int
+	// FailingCount is how many of those objects have the verdict VerdictFailing. KindCatalogIn
+	// alone fills it; 0 for a kind with no status reader.
+	FailingCount int
 }
 
 // SyncKindCatalog reconciles the whole catalog against one sweep's answer, in one transaction.

@@ -294,6 +294,7 @@ type ComplexityRoot struct {
 	ClusterCachedDataKind struct {
 		APIVersion     func(childComplexity int) int
 		Count          func(childComplexity int) int
+		FailingCount   func(childComplexity int) int
 		IsCRD          func(childComplexity int) int
 		Kind           func(childComplexity int) int
 		PrinterColumns func(childComplexity int) int
@@ -2475,6 +2476,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataKind.Count(childComplexity), true
+	case "ClusterCachedDataKind.failingCount":
+		if e.ComplexityRoot.ClusterCachedDataKind.FailingCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataKind.FailingCount(childComplexity), true
 	case "ClusterCachedDataKind.isCRD":
 		if e.ComplexityRoot.ClusterCachedDataKind.IsCRD == nil {
 			break
@@ -7507,6 +7514,8 @@ func (ec *executionContext) childFields_ClusterCachedDataKind(ctx context.Contex
 		return ec.fieldContext_ClusterCachedDataKind_printerColumns(ctx, field)
 	case "count":
 		return ec.fieldContext_ClusterCachedDataKind_count(ctx, field)
+	case "failingCount":
+		return ec.fieldContext_ClusterCachedDataKind_failingCount(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ClusterCachedDataKind", field.Name)
 }
@@ -14854,6 +14863,29 @@ func (ec *executionContext) _ClusterCachedDataKind_count(ctx context.Context, fi
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataKind_count(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataKind", field, false, false, "Int")
+}
+
+func (ec *executionContext) _ClusterCachedDataKind_failingCount(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataKind) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataKind_failingCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FailingCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataKind_failingCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataKind", field, false, false, "Int")
 }
 
@@ -36149,6 +36181,11 @@ func (ec *executionContext) _ClusterCachedDataKind(ctx context.Context, sel ast.
 			}
 		case "count":
 			out.Values[i] = ec._ClusterCachedDataKind_count(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "failingCount":
+			out.Values[i] = ec._ClusterCachedDataKind_failingCount(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

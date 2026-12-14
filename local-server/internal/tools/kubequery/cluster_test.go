@@ -108,6 +108,10 @@ func (f fakeCachedData) ListKinds(context.Context, cluster.ClusterID, cluster.Cl
 	return nil, errRead
 }
 
+func (f fakeCachedData) ListKindCatalog(context.Context, cluster.ClusterID, cluster.ClusterCacheID) ([]cluster.ClusterCachedDataKind, error) {
+	return nil, errRead
+}
+
 func (f fakeCachedData) ListObjects(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string, string) ([]cluster.ClusterCachedDataObject, bool, error) {
 	return nil, false, errRead
 }

@@ -16,6 +16,7 @@ package kubestore
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -105,9 +106,51 @@ func TestKindCatalogInCountsTheNamespacedKindsInOneNamespace(t *testing.T) {
 	assert.Equal(t, []KindCatalogRow{
 		{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments", Scope: ScopeNamespaced},
 		{APIVersion: "v1", Kind: "Event", Resource: "events", Scope: ScopeNamespaced, Count: 1},
-		{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster, Count: 1},
+		{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster, Count: 1, FailingCount: 1},
 		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: ScopeNamespaced, Count: 2},
 	}, got)
+}
+
+// Each kind counts its failing objects as it counts them all: in the namespace for a namespaced
+// kind, everywhere for a cluster-scoped one. A pending object is not failing, and a kind with no
+// status reader counts none.
+func TestKindCatalogInCountsFailingObjects(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	nodeRow := KindCatalogRow{APIVersion: "v1", Kind: "Node", Resource: "nodes", Scope: ScopeCluster}
+	certificateRow := KindCatalogRow{APIVersion: "cert-manager.io/v1", Kind: "Certificate", Resource: "certificates",
+		Scope: ScopeNamespaced, IsCRD: true}
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow, nodeRow, certificateRow}, true, 7))
+
+	staging := podInPhase("uid-4", "4", "Failed")
+	staging.SetNamespace("staging")
+	applyAll(t, s, podKind,
+		podInPhase("uid-1", "1", "Failed"), podInPhase("uid-2", "2", "Pending"),
+		podInPhase("uid-3", "3", "Succeeded"), staging)
+	applyAll(t, s, nodeKind, readyNode(t, "node-1", false))
+	applyAll(t, s, certificateKind, certificate("cert-1", "6", "hunter2"))
+
+	// Each kind's count and failing count.
+	for _, tc := range []struct {
+		namespace string
+		want      map[string][2]int
+	}{
+		{"", map[string][2]int{"Certificate": {1, 0}, "Node": {1, 1}, "Pod": {4, 2}}},
+		{"prod", map[string][2]int{"Certificate": {0, 0}, "Node": {1, 1}, "Pod": {3, 1}}},
+	} {
+		t.Run(tc.namespace, func(t *testing.T) {
+			got, err := s.KindCatalogIn(ctx, tc.namespace)
+			require.NoError(t, err)
+
+			counts := map[string][2]int{}
+			for _, r := range got {
+				counts[r.Kind] = [2]int{r.Count, r.FailingCount}
+			}
+			assert.Equal(t, tc.want, counts)
+		})
+	}
 }
 
 // A cache gone under the read answers ErrClosed, never an empty catalog.
@@ -537,4 +580,61 @@ func TestAnObjectRowCarriesAPodsStatus(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, changes.Written, 1)
 	assert.Equal(t, "NotReady", changes.Written[0].StatusLabel)
+}
+
+// fillVerdicts writes, straight into the tables, 100,000 Pods over 50 namespaces (10% pending, 2%
+// failing), 30,000 ReplicaSets, 5,000 Deployments in a rollout (5% pending) and 200 Nodes, and a
+// catalog of those kinds and 200 more that hold nothing. No body: the catalog reads none.
+func fillVerdicts(b *testing.B, s *Store) {
+	b.Helper()
+	f, err := s.file()
+	require.NoError(b, err)
+	exec := func(query string) {
+		_, err := f.db.ExecContext(context.Background(), query)
+		require.NoError(b, err)
+	}
+	exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 199)
+		INSERT INTO kind_catalog (api_version, kind, resource, scope, is_crd)
+		SELECT 'example.com/v1', 'Kind' || i, 'kinds' || i, iif(i % 4 = 0, 'Cluster', 'Namespaced'), 1 FROM n`)
+	exec(`INSERT INTO kind_catalog (api_version, kind, resource, scope, is_crd) VALUES
+		('v1', 'Pod', 'pods', 'Namespaced', 0), ('apps/v1', 'ReplicaSet', 'replicasets', 'Namespaced', 0),
+		('apps/v1', 'Deployment', 'deployments', 'Namespaced', 0), ('v1', 'Node', 'nodes', 'Cluster', 0)`)
+	for _, k := range []struct {
+		apiVersion, kind string
+		n                int
+		verdict          string
+	}{
+		{"v1", "Pod", 100_000, `CASE WHEN i % 50 = 7 THEN 'failing' WHEN i % 10 = 3 THEN 'pending' ELSE 'ok' END`},
+		{"apps/v1", "ReplicaSet", 30_000, `'ok'`},
+		{"apps/v1", "Deployment", 5_000, `CASE WHEN i % 20 = 1 THEN 'pending' ELSE 'ok' END`},
+		{"v1", "Node", 200, `CASE WHEN i = 3 THEN 'failing' ELSE 'ok' END`},
+	} {
+		namespace := `'ns-' || (i % 50)`
+		if k.kind == "Node" {
+			namespace = `''`
+		}
+		exec(fmt.Sprintf(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < %d)
+			INSERT INTO objects (uid, api_version, kind, namespace, name, resource_version, created_at,
+			  updated_at, write_seq, changed_at, status_verdict, status_first_seen_at, raw_json)
+			SELECT '%s-' || i, '%s', '%s', %s, 'o-' || i, '1', 0, 0, i, 0, %s, 0, x'' FROM n`,
+			k.n-1, k.kind, k.apiVersion, k.kind, namespace, k.verdict))
+	}
+	exec(`ANALYZE`)
+}
+
+// The nav's catalog read, for the whole cache, for a namespace with no failing Pods (ns-3) and for
+// the one that holds them all (ns-7), on a cache of 135,000 objects of which 2,001 are failing and
+// 10,250 pending: what each burst of writes costs a watch.
+func BenchmarkReadTheKindCatalog(b *testing.B) {
+	s := newTestStore(b)
+	fillVerdicts(b, s)
+	ctx := context.Background()
+	for _, namespace := range []string{"", "ns-3", "ns-7"} {
+		b.Run(fmt.Sprintf("namespace=%q", namespace), func(b *testing.B) {
+			for b.Loop() {
+				_, err := s.KindCatalogIn(ctx, namespace)
+				require.NoError(b, err)
+			}
+		})
+	}
 }

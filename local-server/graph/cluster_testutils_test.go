@@ -510,6 +510,12 @@ func (f fakeCachedData) ListKinds(_ context.Context, clusterID cluster.ClusterID
 	return f.s.kinds[clusterID], nil
 }
 
+func (f fakeCachedData) ListKindCatalog(_ context.Context, clusterID cluster.ClusterID, _ cluster.ClusterCacheID) ([]cluster.ClusterCachedDataKind, error) {
+	f.s.mu.Lock()
+	defer f.s.mu.Unlock()
+	return f.s.kinds[clusterID], nil
+}
+
 // WatchKindCollection echoes the namespace on each frame, as the service does.
 func (f fakeCachedData) WatchKindCollection(ctx context.Context, clusterID cluster.ClusterID, _ cluster.ClusterCacheID, namespace string) (*cluster.Stream[cluster.ClusterCachedDataKindCollectionWatchFrame], error) {
 	f.s.mu.Lock()
@@ -1064,6 +1070,10 @@ func (e errCachedKinds) WatchCollectionByCache(context.Context, cluster.ClusterC
 }
 
 func (e errCachedData) ListKinds(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string) ([]cluster.ClusterCachedDataKind, error) {
+	return nil, e.err
+}
+
+func (e errCachedData) ListKindCatalog(context.Context, cluster.ClusterID, cluster.ClusterCacheID) ([]cluster.ClusterCachedDataKind, error) {
 	return nil, e.err
 }
 

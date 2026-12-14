@@ -193,6 +193,34 @@ func TestListKindsReadsTheCatalog(t *testing.T) {
 	}, got[0])
 }
 
+// ListKindCatalog is the catalog for a reader that wants the kinds and not their health, such as
+// the cluster card: it counts no failing objects, which ListKinds does.
+func TestListKindCatalogCountsNoFailingObjects(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	failed := dataPod("uid-1", "api-0", "42")
+	failed.Object["status"] = map[string]any{"phase": "Failed"}
+	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{
+		APIVersion: "v1", Kind: "Pod", Resource: "pods",
+	}, watch.Added, failed))
+
+	catalog, err := f.data().ListKindCatalog(ctx, f.clusterID, f.cacheID)
+	require.NoError(t, err)
+	require.Len(t, catalog, 1)
+	assert.Equal(t, 1, catalog[0].Count)
+	assert.Equal(t, 0, catalog[0].FailingCount)
+
+	counted, err := f.data().ListKinds(ctx, f.clusterID, f.cacheID, "")
+	require.NoError(t, err)
+	require.Len(t, counted, 1)
+	assert.Equal(t, 1, counted[0].FailingCount)
+}
+
 // An advertised kind shows before its worker has synced anything — Count 0, not absent,
 // which is what the nav promises.
 func TestWatchKindCollectionStreamsTheCatalogWithCounts(t *testing.T) {
@@ -220,6 +248,40 @@ func TestWatchKindCollectionStreamsTheCatalogWithCounts(t *testing.T) {
 	moved := testutil.Recv(t, stream.Frames, "the count moving")
 	assert.Equal(t, CollectionWatchFrameModified, moved.Type)
 	assert.Equal(t, 1, moved.Kind.Count)
+}
+
+// A status change that leaves the object count alone still moves the kind's failing count, and
+// the watch sends the kind again.
+func TestWatchKindCollectionReportsAVerdictOnlyChange(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
+	inPhase := func(rv, phase string) *unstructured.Unstructured {
+		p := dataPod("uid-1", "api-0", rv)
+		p.Object["status"] = map[string]any{"phase": phase}
+		return p
+	}
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, inPhase("42", "Pending")))
+
+	stream, err := f.data().WatchKindCollection(ctx, f.clusterID, f.cacheID, "")
+	require.NoError(t, err)
+	first := testutil.Recv(t, stream.Frames, "the kind")
+	require.NotNil(t, first.Kind)
+	assert.Equal(t, 1, first.Kind.Count)
+	assert.Equal(t, 0, first.Kind.FailingCount)
+	require.Equal(t, CollectionWatchFrameBookmark, testutil.Recv(t, stream.Frames, "the bookmark").Type)
+
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Modified, inPhase("43", "Failed")))
+
+	moved := testutil.Recv(t, stream.Frames, "the verdict moving")
+	assert.Equal(t, CollectionWatchFrameModified, moved.Type)
+	assert.Equal(t, 1, moved.Kind.Count)
+	assert.Equal(t, 1, moved.Kind.FailingCount)
 }
 
 // Under a namespace a namespaced kind counts its objects there alone, and every frame

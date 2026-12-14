@@ -305,6 +305,9 @@ type CachedKinds interface {
 type CachedData interface {
 	// ListKinds returns one cache's discovered kind catalog, counted as WatchKindCollection counts it.
 	ListKinds(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) ([]ClusterCachedDataKind, error)
+	// ListKindCatalog returns one cache's kind catalog with each kind's whole Count and no
+	// FailingCount: O(kinds), for a reader that wants the kinds and not their health.
+	ListKindCatalog(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) ([]ClusterCachedDataKind, error)
 	// WatchKindCollection streams one cache's kind catalog as a collection watch (per-kind
 	// counts update live). A namespace counts each namespaced kind in it alone; "" counts the
 	// whole cache.
