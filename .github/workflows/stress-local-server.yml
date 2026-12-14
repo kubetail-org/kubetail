@@ -1,7 +1,8 @@
-name: stress-desktop
+name: stress-local-server
 
 # Runs the Local Server's tests as stress-cli.yml runs the CLI's: the
-# Local Server is a module outside go.work, tested on the desktop's runners.
+# Local Server is a module outside go.work, tested on the desktop's runners,
+# where it ships.
 # stress.yml calls this nightly; a dispatch runs it alone.
 # A red run means a concurrency bug was found and nothing else.
 
@@ -108,7 +109,7 @@ jobs:
     env:
       CPU: ${{ matrix.cpu }}
       RACE: ${{ matrix.race }}
-      STRESS_ID: desktop-${{ matrix.runner }}-${{ matrix.race && 'race' || 'norace' }}-cpu${{ matrix.cpu }}
+      STRESS_ID: local-server-${{ matrix.runner }}-${{ matrix.race && 'race' || 'norace' }}-cpu${{ matrix.cpu }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -117,14 +118,14 @@ jobs:
         with:
           setup-go: "true"
           setup-sandbox: "true"
-          # ci-desktop.yml's Build and Test · Go cache, restored to skip
+          # ci-local-server.yml's Build and Test cache, restored to skip
           # compiling what that job built. This job never saves one: its flags
           # differ from a PR's.
-          go-cache-key: desktop-server-test-${{ matrix.os }}-${{ matrix.arch }}
+          go-cache-key: local-server-test-${{ matrix.os }}-${{ matrix.arch }}
       # Its first line is the command that replays the job.
       - name: Run tests under stress
         shell: bash
-        run: bash scripts/stress.sh desktop-server
+        run: bash scripts/stress.sh local-server
       # On a cancel, too: timeout-minutes cancels the job, and the partial
       # stress.json is all that says where it stopped.
       - name: Upload failures
@@ -141,9 +142,9 @@ jobs:
     if: failure()
     uses: ./.github/workflows/report-stress.yml
     with:
-      stress-id-prefix: desktop-
+      stress-id-prefix: local-server-
       labels: testing,lang/go,desktop
-      outside-title: Desktop stress run failed outside a test
+      outside-title: Local Server stress run failed outside a test
     permissions:
       actions: read
       issues: write

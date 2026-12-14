@@ -91,7 +91,7 @@ written and whose code is not.
 - **Every wire replays a call under an id it hands out** (`replayIDs`, deterministic over the
   conversation): foreign calls and reused own ids are minted `call%05d`, and a minted call keeping a
   payload has the id written in (`withReplayID`). The record keeps the writer's ids.
-  `make test-desktop-liveswitch` walks one chat across the real APIs. → [ADR: a chat can switch to
+  `make test-local-server-liveswitch` walks one chat across the real APIs. → [ADR: a chat can switch to
   any model](../../../apps/desktop/docs/adr/2026-09-25-a-chat-can-switch-to-any-model.md), [security
   record](../../../apps/desktop/docs/security/2026-09-25-a-chat-switches-vendor.md).
 - **A payload never leaves the Local Server.** `agent/chat` applies `WithoutPayloads` in `Progress` and
@@ -136,7 +136,7 @@ written and whose code is not.
   Every entry states `Model.Cache`; Chat Completions marks only `CacheMarks`. A request's
   `AffinityKey` goes where `Provider.AffinityRoute` says. **Append, never edit**: a turn's rendering
   is a prefix of the next's. The cache token counts on the model call's row are the only evidence
-  caching works; `make test-desktop-livecache` confirms a row. → [ADR: the prompt
+  caching works; `make test-local-server-livecache` confirms a row. → [ADR: the prompt
   cache](../../../apps/desktop/docs/adr/2026-10-17-the-messages-wire-caches-the-prompt-for-an-hour.md),
   [`docs/notes/prompt-caching.md`](../../../apps/desktop/docs/notes/prompt-caching.md).
 - **Messages.** **A call's arguments are read off the deltas** (`messagesToolInputs`): the SDK

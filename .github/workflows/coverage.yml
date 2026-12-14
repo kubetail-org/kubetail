@@ -66,6 +66,14 @@ jobs:
       pull-requests: read
       id-token: write
 
+  local-server:
+    name: local-server
+    uses: ./.github/workflows/coverage-local-server.yml
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+
   desktop:
     name: desktop
     uses: ./.github/workflows/coverage-desktop.yml

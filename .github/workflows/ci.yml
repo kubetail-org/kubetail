@@ -82,6 +82,16 @@ jobs:
       pull-requests: read
       actions: write
 
+  local-server:
+    name: local-server
+    uses: ./.github/workflows/ci-local-server.yml
+    with:
+      cache-mode: ${{ inputs.cache-mode }}
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: write
+
   desktop:
     name: desktop
     uses: ./.github/workflows/ci-desktop.yml

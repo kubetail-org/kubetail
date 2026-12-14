@@ -197,7 +197,7 @@ ships yet.
 `sandbox.State`: `NetworkAvailable` is true wherever the sandbox is on macOS and only with a `pasta`
 that passed the probe on Linux, and a sandbox with no shell clears the network answer with it
 (`TestNoShellOffersNoNetwork`). Tests that want bash whatever the machine's login shell clear
-`SHELL`. `make generate-desktop-prompts` pins the tool's words (`bash/prompts/`). A tool with no
+`SHELL`. `make generate-local-server-prompts` pins the tool's words (`bash/prompts/`). A tool with no
 sandbox offers no `network`: `Definition` drops it, and `parse` still reads it. Bash's per-call bound
 is its own timeout plus `killGrace` plus `callMargin`, so a timed-out command answers with its own
 result. → [the bash tool](../../../apps/desktop/docs/security/2026-09-18-bash-tool.md), [bash offered to every

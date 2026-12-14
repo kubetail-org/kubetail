@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: test-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop[-Local Server|-host|-webview]|repo
+# Usage: test-changed.sh cli|libs|cluster-api|cluster-agent|web|local-server|desktop[-host|-webview]|repo
 #
 # Runs the tests of one area that the working tree's change reaches, since the
 # branch left main, with the flags make test-<area> FULL=1 uses: make
@@ -12,8 +12,8 @@
 #   cluster-agent  cargo test, when cluster/agent/ or libs/proto/ changed
 #   web            the tests vitest relates to the changed files in src/ and
 #                  lint/, or the whole suite when the toolchain changed
-#   desktop        its Local Server, host and webview parts:
-#   -Local Server       the Local Server as the Go areas
+#   local-server   the Local Server, as the Go areas
+#   desktop        its host and webview parts:
 #   -host          the host's cargo test, when its inputs changed
 #   -webview       vitest, as web
 #   repo           the bats files of the changed scripts (bats_scope), naming
@@ -31,9 +31,9 @@ case "$area" in
   cli) mods=(cli dashboard) ;;
   libs) mods=(libs/go-common) ;;
   cluster-api) mods=(cluster/api) ;;
-  cluster-agent | web | desktop | desktop-server | desktop-host | desktop-webview | repo) ;;
+  cluster-agent | web | local-server | desktop | desktop-host | desktop-webview | repo) ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop[-server|-host|-webview]|repo" >&2
+    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|local-server|desktop[-host|-webview]|repo" >&2
     exit 2
     ;;
 esac
@@ -55,11 +55,11 @@ vitest() {
   fi
 }
 
-desktop_server() {
+local_server() {
   local server=local-server pkgs
   pkgs=$(go_scope "$server" | sed "s|^\./$server|.|")
   if [ -n "$pkgs" ]; then
-    # As make test-desktop-server FULL=1 runs them.
+    # As make test-local-server FULL=1 runs them.
     # shellcheck disable=SC2086 # one argument per package
     run env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C "$server" test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' $pkgs
   else
@@ -98,12 +98,11 @@ case "$area" in
     fi
     ;;
   web) vitest apps/web ;;
+  local-server) local_server ;;
   desktop)
-    desktop_server
     desktop_webview
     desktop_host
     ;;
-  desktop-server) desktop_server ;;
   desktop-host) desktop_host ;;
   desktop-webview) desktop_webview ;;
   repo)

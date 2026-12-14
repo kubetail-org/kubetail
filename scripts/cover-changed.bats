@@ -84,8 +84,8 @@ go_code=$'\nfunc batsUncovered() int {\n\treturn 1\n}\n'
   uncovered web apps/web/src/lib/timestamp-format.ts $'\nexport function batsUncovered() {\n  return 1;\n}\n'
 }
 
-@test "desktop lists an uncovered line in local-server/" {
-  uncovered desktop local-server/internal/lib/realpath/realpath.go "$go_code"
+@test "local-server lists an uncovered line in local-server/" {
+  uncovered local-server local-server/internal/lib/realpath/realpath.go "$go_code"
 }
 
 @test "desktop lists an uncovered line in apps/desktop/src/" {

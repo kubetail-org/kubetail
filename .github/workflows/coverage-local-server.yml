@@ -1,0 +1,142 @@
+name: coverage-local-server
+
+# The Local Server's coverage.
+
+permissions:
+  contents: read
+
+# coverage.yml calls this; a dispatch runs it alone.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  # Picks the jobs to run. Each line of `jobs` is a group of jobs and the
+  # path-filters.yml keys that run it: on a pull request, when a path under one
+  # of them changed; on any other event, always. The keys are
+  # ci-local-server.yml's, so a path that runs the area's tests measures their
+  # coverage.
+  #
+  # Every other job needs this one, so its `if:` gates the whole workflow:
+  # GitHub starts push runs in forks too, and a fork runs this only for a pull
+  # request or a dispatch.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'pull_request'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      go: ${{ fromJSON(steps.plan.outputs.jobs).go }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: plan
+        uses: ./.github/actions/plan
+        with:
+          jobs: |
+            go: shared local-server
+
+  # One runner per OS: the Local Server's one split by architecture,
+  # seccomp_linux_<arch>.go, holds declarations alone, so three profiles hold
+  # every statement. macOS 27 is the release users run; nothing in the server
+  # branches on the macOS version.
+  #
+  # -coverpkg=./... counts a helper exercised only from another package's
+  # tests. Instrumenting every package, with no -short, is too slow for Go's
+  # 10-minute default per test binary on Windows.
+  #
+  # Linux runs every package and the -tags debug pass. macOS and Windows run
+  # only the packages whose Go files differ from Linux's (LEG); the rest would
+  # repeat Linux's run. Every event filters alike, so a PR and its base compare
+  # like runs.
+  #
+  # scripts/cover-changed.sh measures as this job does; change both together.
+  local-server-coverage:
+    name: Measure (${{ matrix.goos }})
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - goos: linux
+            runner: ubuntu-24.04
+          - goos: darwin
+            runner: xcode-27
+          - goos: windows
+            runner: windows-2025-vs2026
+    runs-on: ${{ matrix.runner }}
+    # Twice each pass's -timeout, so a hang fails the test binary with a
+    # goroutine dump before the runner kills the job.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Codecov's upload authenticates with an OIDC token.
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          # macOS skips its Seatbelt tests without KUBETAIL_REQUIRE_SANDBOX=1.
+          setup-sandbox: "true"
+      - name: Measure coverage
+        shell: bash
+        env:
+          LEG: ${{ matrix.goos }}
+          OUT: ${{ runner.temp }}/local-server-${{ matrix.goos }}.out
+        run: bash scripts/cover-profile.sh local-server "$OUT" "$LEG"
+      # A fork's PR cannot mint the OIDC token; the action then uploads
+      # tokenless, which Codecov accepts for a public repository.
+      - name: Upload to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: ${{ runner.temp }}/local-server-${{ matrix.goos }}.out
+          disable_search: true
+          plugins: noop
+          flags: local-server-${{ matrix.goos }}
+          fail_ci_if_error: true
+
+  # Reads the local-server component of Codecov's merged result once this run's
+  # uploads are processed, and fails on an uncovered changed line or a drop in
+  # the component's total (tools/coveragegate).
+  gate:
+    name: Gate
+    needs:
+      - plan
+      - local-server-coverage
+    if: ${{ !cancelled() && needs.plan.outputs.go == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # The gate diffs the base and the head itself, so it needs their history.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+      # ci-inline: reads Codecov's API for this run
+      - name: Gate on Codecov's merged result
+        working-directory: ./tools
+        env:
+          # The uploads to wait for. None after a failed coverage job, which
+          # reports its own failure.
+          FLAGS: ${{ needs.local-server-coverage.result == 'success' && 'local-server-linux,local-server-darwin,local-server-windows' || '' }}
+          # Codecov records a PR's uploads under its head, not the merge commit.
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Empty on a push, whose base is the commit's parent.
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: >-
+          go run ./coveragegate -component local-server -sha "$SHA" -base "$BASE" -flags "$FLAGS"
+          -run "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: vet-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop[-Local Server|-host|-webview]
+# Usage: vet-changed.sh cli|libs|cluster-api|cluster-agent|web|local-server|desktop[-host|-webview]
 #
 # Vets what the working tree's change reaches in one area, since the branch
 # left main, for this platform and the default build tags: make vet-<area>
@@ -11,8 +11,8 @@
 #   cluster-api    every package of the area whose build or tests import one
 #   cluster-agent  clippy, when cluster/agent/ or libs/proto/ changed
 #   web            tsc -b, when a TypeScript file or its config changed
-#   desktop        its Local Server, host and webview parts:
-#   -Local Server       the Local Server as the Go areas
+#   local-server   the Local Server, as the Go areas
+#   desktop        its host and webview parts:
 #   -host          the host's clippy, when its inputs changed
 #   -webview       tsc -b, as web
 #
@@ -27,9 +27,9 @@ case "$area" in
   cli) mods=(cli dashboard) ;;
   libs) mods=(libs/go-common) ;;
   cluster-api) mods=(cluster/api) ;;
-  cluster-agent | web | desktop | desktop-server | desktop-host | desktop-webview) ;;
+  cluster-agent | web | local-server | desktop | desktop-host | desktop-webview) ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop[-server|-host|-webview]" >&2
+    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|local-server|desktop[-host|-webview]" >&2
     exit 2
     ;;
 esac
@@ -64,7 +64,7 @@ tsc() {
   fi
 }
 
-desktop_server() {
+local_server() {
   local server=local-server pkgs
   pkgs=$(go_scope "$server" | sed "s|^\./$server|.|")
   if [ -n "$pkgs" ]; then
@@ -75,7 +75,7 @@ desktop_server() {
   else
     echo "Skipped the server's go vet and go fix: no change reaches a package in $server."
   fi
-  echo "Skipped the server's debug, livecache and liveswitch tags and check-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."
+  echo "Skipped the server's debug, livecache and liveswitch tags and check-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-local-server runs, and the other platforms, which CI runs."
 }
 
 desktop_host() {
@@ -111,12 +111,11 @@ case "$area" in
     fi
     ;;
   web) tsc apps/web ;;
+  local-server) local_server ;;
   desktop)
-    desktop_server
     desktop_webview
     desktop_host
     ;;
-  desktop-server) desktop_server ;;
   desktop-host) desktop_host ;;
   desktop-webview) desktop_webview ;;
 esac
