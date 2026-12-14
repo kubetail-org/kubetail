@@ -37,7 +37,7 @@ func namedOn(platform Platform, root string, roots Roots) Named {
 	l := Of(platform, "", roots)
 	runtime := l.Runtime
 	if runtime == "" {
-		runtime = filepath.Join(root, "run")
+		runtime = filepath.Join(root, "runtime")
 	}
 	return Named{Platform: platform, Layout: l, Data: l.Data, Cache: l.Cache, Runtime: runtime, Profile: root}
 }
@@ -55,11 +55,11 @@ func linuxNamed(root string) Named {
 	return namedOn(Linux, root, linuxRoots(root))
 }
 
-// macOSRoots is macOS's roots under root: one for the config and the data,
-// one for the cache.
+// macOSRoots is macOS's roots under root: `.config`, the data's and the
+// cache's.
 func macOSRoots(root string) Roots {
 	support := filepath.Join(root, "Library", "Application Support")
-	return Roots{Config: support, LocalData: support, Cache: filepath.Join(root, "Library", "Caches"), Home: root}
+	return Roots{Config: filepath.Join(root, ".config"), LocalData: support, Cache: filepath.Join(root, "Library", "Caches"), Home: root}
 }
 
 // windowsRoots is Windows' roots under root, local and roaming apart.

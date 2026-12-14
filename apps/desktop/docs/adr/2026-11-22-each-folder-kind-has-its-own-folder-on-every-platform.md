@@ -9,6 +9,7 @@ amends:
   - [Linux folders follow XDG](2026-11-21-linux-folders-follow-xdg.md)
 amended_by:
   - [The sidecar places Kubetail's folders itself](2026-11-23-the-sidecar-places-kubetails-folders-itself.md)
+  - [Each component keeps its files in a subfolder of the shared roots](2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 ---
 
 # Each folder kind has its own folder on every platform

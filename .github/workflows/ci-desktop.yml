@@ -408,7 +408,7 @@ jobs:
       - name: Install as the .deb does
         working-directory: ./apps/desktop
         run: |
-          sudo install -D -m 0755 "src-tauri/binaries/kubetail-sidecar-$KUBETAIL_HOST_TRIPLE" /usr/bin/kubetail-sidecar
+          sudo install -D -m 0755 "src-tauri/binaries/kubetail-server-$KUBETAIL_HOST_TRIPLE" /usr/bin/kubetail-server
           sudo install -D -m 0755 src-tauri/linux/bwrap /usr/lib/kubetail-desktop/bwrap
           sudo install -D -m 0755 src-tauri/linux/pasta /usr/lib/kubetail-desktop/pasta
           sudo install -D -m 0644 src-tauri/linux/kubetail-desktop-bwrap /usr/lib/kubetail-desktop/apparmor/kubetail-desktop-bwrap

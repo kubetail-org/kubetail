@@ -46,7 +46,7 @@ import (
 	"strings"
 )
 
-const basename = "kubetail-sidecar"
+const basename = "kubetail-server"
 
 func main() {
 	// Empty by default, so the release path builds untagged and its endpoints

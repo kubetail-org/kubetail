@@ -57,8 +57,8 @@ BDEPEND="
 "
 
 # The sidecar is static Go, linked without LDFLAGS and stripped by its build.
-QA_FLAGS_IGNORED="usr/bin/kubetail-sidecar"
-QA_PRESTRIPPED="usr/bin/kubetail-sidecar"
+QA_FLAGS_IGNORED="usr/bin/kubetail-server"
+QA_PRESTRIPPED="usr/bin/kubetail-server"
 
 src_prepare() {
 	default
@@ -83,7 +83,7 @@ src_compile() {
 # Gentoo restricts no unprivileged user namespaces.
 src_install() {
 	dobin "src-tauri/$(cargo_target_dir)/kubetail-desktop"
-	newbin src-tauri/binaries/kubetail-sidecar-* kubetail-sidecar
+	newbin src-tauri/binaries/kubetail-server-* kubetail-server
 
 	exeinto /usr/lib/kubetail-desktop
 	doexe src-tauri/linux/bwrap src-tauri/linux/pasta

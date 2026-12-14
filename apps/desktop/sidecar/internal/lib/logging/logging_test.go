@@ -61,7 +61,7 @@ func TestInitWritesOneJSONObjectAtConfiguredLevel(t *testing.T) {
 			t.Errorf("missing %q: %s", want, line)
 		}
 	}
-	// sidecar.log holds nothing else, so naming the process on every record is
+	// server.log holds nothing else, so naming the process on every record is
 	// bytes spent on what the filename already says.
 	if strings.Contains(line, `"target"`) {
 		t.Errorf("records should carry no target: %s", line)

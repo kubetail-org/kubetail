@@ -351,7 +351,7 @@ export function restoreUserAgent() {
 //   const { emitEvent, factory } = mockTauriEvent();
 //   vi.mock('@tauri-apps/api/event', () => factory());
 //   ...
-//   emitEvent('host-file-updated', { colorSchemePreference: 'dark' });
+//   emitEvent('desktop-settings-updated', { colorSchemePreference: 'dark' });
 export function mockTauriEvent() {
   const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
   return {

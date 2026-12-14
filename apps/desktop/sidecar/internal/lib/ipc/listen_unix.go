@@ -34,7 +34,7 @@ const Scheme = "unix"
 // DefaultSocketPath returns a temp-dir AF_UNIX socket, pid-namespaced so concurrent
 // sidecars don't collide.
 func DefaultSocketPath() string {
-	return filepath.Join(os.TempDir(), fmt.Sprintf("kubetail-sidecar-%d.sock", os.Getpid()))
+	return filepath.Join(os.TempDir(), fmt.Sprintf("kubetail-server-%d.sock", os.Getpid()))
 }
 
 // Listen binds the IPC endpoint with user-only access. Order is security-critical:

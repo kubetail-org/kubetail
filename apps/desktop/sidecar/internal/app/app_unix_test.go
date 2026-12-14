@@ -427,7 +427,7 @@ func TestAnEmptyShellPathKeepsTheLastRow(t *testing.T) {
 	requireSandbox(t)
 	t.Setenv("SHELL", "")
 	data := t.TempDir()
-	db, err := appdb.Open(filepath.Join(data, "app.db"), 0)
+	db, err := appdb.Open(filepath.Join(serverDir(t, data), "app.db"), 0)
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`INSERT INTO shell_path (id, path) VALUES (1, '/usr/bin')`)
 	require.NoError(t, err)

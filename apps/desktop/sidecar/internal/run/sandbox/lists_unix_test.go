@@ -174,7 +174,7 @@ func TestSystemReadsTheBoundaries(t *testing.T) {
 	home := filepath.Join(base, "home")
 	mkdirs(t, base, "usr")
 	d := mkdirs(t, home, "bins", ".asdf", "late")
-	self := filepath.Join(mkdirs(t, base, "app")[0], "kubetail-sidecar")
+	self := filepath.Join(mkdirs(t, base, "app")[0], "kubetail-server")
 	require.NoError(t, os.WriteFile(self, nil, 0o700))
 	require.NoError(t, os.Symlink(self, filepath.Join(base, "self-link")))
 	withLists(t, Lists{

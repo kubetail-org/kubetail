@@ -19,20 +19,22 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/realpath"
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/rootdir"
 )
 
-// makeSubfolders makes each subfolder of Kubetail's folders that p names for a
-// service, through an os.Root on the folder above it, so the check and the
-// making are one step. A link there fails the start: Kubetail follows a link to
-// its folders once, at start, and only at the layout's own.
+// makeSubfolders makes the server's own folders, then each subfolder of
+// Kubetail's folders that p names for a service, through an os.Root on the
+// folder above it, so the check and the making are one step. A link there
+// fails the start: Kubetail follows a link to its folders once, at start, and
+// only at the layout's own.
 func makeSubfolders(p paths) error {
-	for _, dir := range []string{
+	for _, dir := range slices.Concat(p.ServerDirs, []string{
 		p.ChatsDir, p.MonitorDir, p.Cluster.KubestoreDir, p.LogsDir,
 		p.Bash.KubectlDir, p.Bash.ShellDir, p.Runs.TmpDir, p.Runs.RunsDir,
-	} {
+	}) {
 		if err := makeSubfolder(dir); err != nil {
 			return err
 		}

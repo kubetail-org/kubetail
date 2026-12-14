@@ -23,9 +23,10 @@ import (
 
 // RootsFromEnv reads platform's roots from getenv as the host's path resolver
 // does: on Linux each XDG variable when it is absolute, else a folder under
-// HOME; on macOS folders under HOME; on Windows LOCALAPPDATA and APPDATA. A
-// Unix root holding `..` is refused, named by the variable it came from. On
-// Linux HOME is read only for a root that falls back to it.
+// HOME; on macOS folders under HOME, none read from XDG; on Windows
+// LOCALAPPDATA and APPDATA. A Unix root holding `..` is refused, named by the
+// variable it came from. HOME must be absolute on Linux too, whatever XDG
+// sets: the fence on a release's config is placed under it (Of).
 func RootsFromEnv(platform Platform, getenv func(string) string) (Roots, error) {
 	if platform == Windows {
 		local := getenv("LOCALAPPDATA")
@@ -39,12 +40,18 @@ func RootsFromEnv(platform Platform, getenv func(string) string) (Roots, error) 
 		return roots, nil
 	}
 	home := getenv("HOME")
+	if err := checkHome(home); err != nil {
+		return Roots{}, err
+	}
 	if platform == MacOS {
-		if err := checkHome(home); err != nil {
-			return Roots{}, err
-		}
-		support := filepath.Join(home, "Library", "Application Support")
-		return Roots{Config: support, LocalData: support, Cache: filepath.Join(home, "Library", "Caches"), Home: home}, nil
+		// The config is fixed in `~/.config`: a desktop started from the Dock
+		// and a CLI started in a terminal can see XDG_CONFIG_HOME differently.
+		return Roots{
+			Config:    filepath.Join(home, ".config"),
+			LocalData: filepath.Join(home, "Library", "Application Support"),
+			Cache:     filepath.Join(home, "Library", "Caches"),
+			Home:      home,
+		}, nil
 	}
 	roots := Roots{Home: home}
 	for _, root := range []struct {
@@ -59,9 +66,6 @@ func RootsFromEnv(platform Platform, getenv func(string) string) (Roots, error) 
 	} {
 		dir := getenv(root.variable)
 		if !isAbs(platform, dir) {
-			if err := checkHome(home); err != nil {
-				return Roots{}, err
-			}
 			*root.dst = filepath.Join(append([]string{home}, root.fallback...)...)
 			continue
 		}

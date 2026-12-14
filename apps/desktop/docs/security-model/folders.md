@@ -2,14 +2,14 @@
 
 [← Security model](../security-model.md)
 
-Kubetail's folders are the fence a sandboxed command must not read, and a symlink or a Windows junction gives a folder a second name. So a link is followed in one place, at one time, and refused everywhere else. A layout folder may be a link: each program follows it once, at start, and the fence holds the resolved paths, compared as files and never as text. A subfolder below one (`chats`, `kube`, `runs` and the rest) must be a real folder, the Unix runtime folder may not itself be a link, and no read-write grant sits on or above a link parent, the folder that holds a followed link. Kubetail assumes every folder on the path to a layout folder, and to a link's target, can be written only by the user or by root; it checks the runtime folder alone, because its default parent is shared. A process of the user's own outside the sandbox, or another account that can write a folder on the path, can still repoint a link. On Unix the folders are private by their modes (0700 directories, 0600 files); on Windows they rely on the profile's ACL, the runtime folder is `%LOCALAPPDATA%\Kubetail\run`, and a link or junction may not lead a layout folder out of the profile. The sandbox's side of the fence is in [the sandbox's files](sandbox-files.md).
+Kubetail's folders are the fence a sandboxed command must not read, and a symlink or a Windows junction gives a folder a second name. So a link is followed in one place, at one time, and refused everywhere else. A layout folder may be a link: each program follows it once, at start, and the fence holds the resolved paths, compared as files and never as text. A subfolder below one (`chats`, `kube`, `runs` and the rest) must be a real folder, the Unix runtime folder may not itself be a link, and no read-write grant sits on or above a link parent, the folder that holds a followed link. Kubetail assumes every folder on the path to a layout folder, and to a link's target, can be written only by the user or by root; it checks the runtime folder alone, because its default parent is shared. A process of the user's own outside the sandbox, or another account that can write a folder on the path, can still repoint a link. On Unix the folders are private by their modes (0700 directories, 0600 files); on Windows they rely on the profile's ACL, the runtime folder is `%LOCALAPPDATA%\Kubetail\runtime`, and a link or junction may not lead a layout folder out of the profile. Each component keeps its files in its own subfolder of the data, cache, config and state folders (`server/`, `desktop/`), and the fence stays on the folders themselves, so a sandboxed command is shut out of every component's places. The fence also holds a release's config on every build, a dev build included: `~/.config/kubetail` on Linux and macOS, on Linux `$XDG_CONFIG_HOME/kubetail` too, and `%APPDATA%\Kubetail\config` on Windows. A missing one is made, empty, at the sidecar's start. The CLI's `~/.kubetail` is not fenced. The sandbox's side of the fence is in [the sandbox's files](sandbox-files.md).
 
 ## Protections
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| FOLD-1 | A subfolder of Kubetail's directories (`chats`, `monitor`, `kube`, `logs`, `kubectl`, `tmp`, `shell` or a worktree's `shell-<id>`, `runs`) must be a folder. Each is made at start through an `os.Root` on its resolved parent, and a symlink or a Windows junction there fails the start, before any service runs. | **Enforced** | — |
-| FOLD-2 | The host refuses a linked `<state>/webview`. | **Enforced** | — |
+| FOLD-1 | A subfolder of Kubetail's directories (the server's `server/` under the data and cache, and in them `chats`, `monitor`, `kube`, `logs`, `kubectl`, `tmp`; `shell` or a worktree's `shell-<id>`, `runs`) must be a folder. Each is made at start through an `os.Root` on its resolved parent, `server/` before the lock is taken in it, and a symlink or a Windows junction there fails the start, naming it, before any service runs. | **Enforced** | — |
+| FOLD-2 | The host refuses a linked `<state>/desktop`, `<state>/desktop/webview` and `<config>/desktop`: the first two fail the launch. | **Enforced** | A linked `<config>/desktop` leaves the settings unavailable rather than stopping the launch. Each is checked at launch alone: one linked since is followed. |
 | FOLD-3 | The sidecar follows each layout folder's links once, at start, and the fence holds the resolved paths. | **Enforced** | — |
 | FOLD-4 | A link to nothing or a cycle of links at a layout folder fails the start. | **Enforced** | — |
 | FOLD-5 | Two kinds linked to one folder, or one linked inside another, fail the start. | **Enforced** | — |
@@ -25,18 +25,23 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 | FOLD-15 | The sidecar refuses to start a command while the runtime directory is not this user's alone: a directory no other user can write and not a link. | **Enforced** | It does not check a folder above the runtime folder. |
 | FOLD-16 | The sidecar refuses, at start, a runtime folder that is itself a link, and follows the path above it. | **Enforced** | It does not check a folder above the runtime folder. |
 | FOLD-17 | The data, config, cache and runtime directories are created 0700. | **Enforced** on Unix | — |
-| FOLD-18 | On macOS the app folder holding the data, config and state is made 0700 before any of them. | **Enforced** on Unix | — |
-| FOLD-19 | `host.json` and a command's saved output are written 0600. | **Enforced** on Unix | — |
+| FOLD-18 | On macOS the app folder holding the data and state is made 0700 before either. | **Enforced** on Unix | — |
+| FOLD-19 | `desktop/settings.json` and a command's saved output are written 0600. | **Enforced** on Unix | — |
 | FOLD-20 | The bash tool's shell directory is 0700 and the snapshot in it 0400. | **Enforced** on Unix | — |
 | FOLD-21 | On Windows these directories and files, the bash tool's shell directory included, rely on the inherited profile ACL. | **By decision** on Windows | — |
-| FOLD-22 | A config folder that is itself a link at launch keeps its target's mode, a dotfiles repository's being the user's, and `host.json` is written where it leads. | **Enforced** on Unix | — |
+| FOLD-22 | A config folder that is itself a link at launch keeps its target's mode, a dotfiles repository's being the user's, and `desktop/settings.json` is written where it leads. | **Enforced** on Unix | — |
 | FOLD-23 | The host's log directory is created 0700 (`~/Library/Logs/Kubetail` on macOS, a `logs` leaf on the state directory on Linux and Windows). The log file inside it is created under the umask. | **Enforced** on Unix | The file holds cluster names and server hostnames, so the directory is the gate. |
 | FOLD-24 | A host log directory that cannot be made leaves the host on stderr. | **Enforced** on Unix | — |
-| FOLD-25 | `window-state.json` sits beside the host's log directory in the state directory, inside the sidecar's fence, which the sidecar places from the layout both sides compute. | **Enforced** on Unix | — |
+| FOLD-25 | `window-state.json` sits in the state directory's `desktop/`, inside the sidecar's fence, which the sidecar places from the layout both sides compute. | **Enforced** on Unix | — |
 | FOLD-26 | The sidecar's log file is created 0600 under a 0700 directory. | **Enforced** on Unix | On Windows the file relies on the inherited profile ACL, as the cache files do. |
 | FOLD-27 | The sidecar makes its log directory owner-only, and the state or app folder above it, before it opens the file. | **Enforced** on Unix | — |
 | FOLD-28 | The sidecar logs to stderr when its log directory is missing or open to others. | **Enforced** on Unix | — |
-| FOLD-29 | A build's fence holds its own profile's folders alone: a dev build's, the installed release's, and each worktree's dev profile's are separate profiles. | **By decision** | A sandboxed command of a dev build can read another dev profile's folders and the installed release's, and one of the release can read the dev profiles'. |
+| FOLD-29 | A build's fence holds its own profile's folders, and of the others only a release's config (FOLD-30, FOLD-31): a dev build's, the installed release's, and each worktree's dev profile's are separate profiles. | **By decision** | A sandboxed command of a dev build can read another dev profile's folders and the installed release's data, cache, state and logs, and one of the release can read the dev profiles'. |
+| FOLD-30 | A release's config in `~/.config/kubetail` is fenced from the file tools and a sandboxed run on every Linux and macOS build, wherever the build's own config is and whatever `XDG_CONFIG_HOME` says. | **Enforced** | The sandbox gets it through the deny list a run is built from; no sandboxed run test reads it. |
+| FOLD-31 | A release's `<config>` is fenced on every build where it is not `~/.config/kubetail`: `%APPDATA%\Kubetail\config` on Windows, and on Linux `$XDG_CONFIG_HOME/kubetail` when the variable is set, since another Kubetail program may see it differently. | **Enforced** | As FOLD-30. |
+| FOLD-32 | The sidecar's start makes a release's config that is missing, the build's own included, empty and 0700, as it makes the build's own folders, and refuses one that is not the build's own and is, holds or is inside one of the build's folders other than its config. So a missing one is never reached under another spelling, and Linux's sandbox, which hides only a folder that is there, has one to hide. A link to nothing there fails the start. | **Enforced** | One removed while the app runs is made again by the file tools' fence, not for a sandboxed run. |
+| FOLD-33 | The host makes no release's config that is not the build's own, and `make clean-desktop-data` deletes none. | **Enforced** | — |
+| FOLD-34 | The fence holds the whole data and cache folders, not the server's `server/` in them, so a path in either outside `server/` is refused too. | **Enforced** | — |
 
 ## Evidence
 
@@ -48,13 +53,17 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 - `TestAJunctionedSubfolderFailsTheStart` — Windows.
 - `TestOpenRefusesAJunctionAndADirectorySymlink` — Windows.
 - `TestAFileWhereASubfolderGoesFailsTheStart` — a file where a subfolder goes fails the start.
+- `TestALinkedServerFolderFailsTheStartNamingIt` — a linked `server/` under the data or the cache, before the lock, Unix.
+- `TestAFreshDataRootGetsTheServerFolderThenItsLock` — on a fresh root `server/` is made, then the lock is taken in it.
 
 ### FOLD-2
 
 - **Where:** `src-tauri/src/paths.rs`
 - **Records:** [ADR](../adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md)
-- `a_linked_webview_dir_is_refused` — a linked `<state>/webview`.
+- `a_linked_webview_dir_is_refused` — a linked `<state>/desktop/webview`.
 - `a_junctioned_webview_dir_is_refused` — Windows.
+- `a_linked_desktop_state_dir_fails_the_launch` — a linked `<state>/desktop`, on every platform.
+- `a_linked_desktop_config_dir_is_refused` — a linked `<config>/desktop`, at launch.
 
 ### FOLD-3
 
@@ -117,7 +126,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 - **Where:** `src-tauri/src/paths.rs`
 - `runtime_dir_is_owner_only`, `runtime_dir_path_is_per_user_outside_xdg` — the socket's directory is private and per-user.
-- Note: on Windows it is `%LOCALAPPDATA%\Kubetail\run`, a sibling of the data directory under the profile ACL.
+- Note: on Windows it is `%LOCALAPPDATA%\Kubetail\runtime`, a sibling of the data directory under the profile ACL.
 - Note: a sandboxed run's kubeconfig and socket go in its `runs/`.
 
 ### FOLD-13
@@ -167,8 +176,8 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-19
 
-- **Where:** `src-tauri/src/host_file.rs`, `sidecar/internal/lib/atomicjson`, `sidecar/internal/services/cluster/service.go`, `sidecar/internal/lib/sqlitepool`, `sidecar/internal/appdb`, `sidecar/internal/services/cluster/internal/kubestore/manager.go`, `sidecar/internal/tools/bash/bash.go`
-- `a_write_after_the_directory_went_is_owner_only` — `host.json`.
+- **Where:** `src-tauri/src/desktop_settings.rs`, `sidecar/internal/lib/atomicjson`, `sidecar/internal/services/cluster/service.go`, `sidecar/internal/lib/sqlitepool`, `sidecar/internal/appdb`, `sidecar/internal/services/cluster/internal/kubestore/manager.go`, `sidecar/internal/tools/bash/bash.go`
+- `a_write_after_the_directory_went_is_owner_only` — `desktop/settings.json`.
 - `TestSaveIsOwnerOnly` — a file `atomicjson` saves.
 - `TestOpenWriterFilesAreOwnerOnly` — the files `sqlitepool` opens for writing.
 - `TestCacheFileIsOwnerOnly` — a cache file.
@@ -187,7 +196,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 ### FOLD-22
 
 - **Where:** `src-tauri/src/paths.rs`
-- `a_linked_config_dir_keeps_its_targets_mode` — the link's target keeps its mode, and `host.json` is written where the link leads.
+- `a_linked_config_dir_keeps_its_targets_mode` — the link's target keeps its mode, and `desktop/settings.json` is written where the link leads.
 
 ### FOLD-23
 
@@ -227,4 +236,43 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 ### FOLD-29
 
 - **Records:** [decided](../adr/2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md)
-- Note: a build's fence is its own layout's folders, fixed at start. Another profile's folders, including one made after the sidecar starts, are ordinary folders to it.
+- Note: a build's fence is its own layout's folders, fixed at start. Another profile's folders, including one made after the sidecar starts, are ordinary folders to it, but for a release's config.
+
+### FOLD-30
+
+- **Where:** `sidecar/internal/app/layout/layout.go`, `sidecar/internal/app/paths.go`, `src-tauri/src/paths.rs`
+- **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
+- `TestEveryBuildFencesTheReleasesConfig` — every build's layout, a dev build's included, names it.
+- `TestADevBuildFencesTheReleasesConfig` — it reaches the deny list of the file tools and the sandbox.
+- `the_fenced_places_take_the_release_names_whatever_the_profile` — the host's mirror of the layout.
+- `TestLinuxRefusesAHomeItCannotPlaceTheFenceUnder`, `TestResolveFoldersRefusesAnUnknownWindowsProfile` — no sidecar starts without the home folder the fence is placed under.
+
+### FOLD-31
+
+- **Where:** `sidecar/internal/app/layout/layout.go`
+- **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
+- `TestLinuxFencesTheReleasesConfigUnderXDGConfigHomeAndTheHome` — both folders, and one alone when the variable names the home's.
+- `TestAWindowsDevBuildFencesTheReleasesConfig` — Windows.
+- `TestEachPlatformsLayoutIsTheFixtures`, `each_platforms_layout_is_the_fixtures` — the fixture's Windows cases, and those with `XDG_CONFIG_HOME` set.
+
+### FOLD-32
+
+- **Where:** `sidecar/internal/app/layout/folders.go`, `sidecar/internal/app/layout/resolve.go`
+- **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
+- `TestResolveFoldersMakesAMissingReleasesConfigForADevBuild`, `TestResolveFoldersMakesAReleasesOwnConfig` — made at start, a dev build's and a release server's run alone.
+- `TestAReleasesConfigLinkedIntoTheDataDirectoryFailsADevBuildsStart`, `TestAReleasesConfigThatIsTheDataDirectoryFailsTheStart` — one inside the data directory, where a chat's workspace is open to the file tools, and one that is it.
+- `TestAReleasesConfigInsideTheOtherStarts` — two of a release's configs, the build's own among them, may hold each other.
+- `TestALinkToNothingAtAReleasesConfigFailsADevBuildsStart` — a link to nothing there, Unix.
+
+### FOLD-33
+
+- **Where:** `sidecar/scripts/internal/cleanup`, `src-tauri/src/paths.rs`
+- **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
+- `the_host_writes_only_its_own_subfolders` — the host makes none.
+- `TestTopDirsNameNoReleasesConfigForADevBuild` — `make clean-desktop-data` deletes none.
+
+### FOLD-34
+
+- **Where:** `sidecar/internal/app/paths.go`
+- **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
+- `TestTheFenceStaysOnTheRoots` — the deny list names the data and cache folders, not `server/`.

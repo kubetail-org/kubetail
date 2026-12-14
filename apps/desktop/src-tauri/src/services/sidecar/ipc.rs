@@ -79,9 +79,9 @@ impl Endpoint {
     pub fn pick(base: &Path) -> Result<Endpoint> {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        // `kubetail-sidecar-` matches the sidecar's own default name
-        // (sidecar/listen_unix.go).
-        let filename = format!("kubetail-sidecar-{pid}-{n}.sock");
+        // `server-` is the prefix the sidecar sweeps a stale socket by
+        // (sidecar/internal/lib/ipc).
+        let filename = format!("server-{pid}-{n}.sock");
         let path: PathBuf = base.join(&filename);
 
         let s = path
@@ -112,8 +112,9 @@ impl Endpoint {
     pub fn pick(_base: &Path) -> Result<Endpoint> {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        // Aligns with sidecar/listen_windows.go (`kubetail-sidecar-<pid>`).
-        Ok(Endpoint(format!(r"\\.\pipe\kubetail-sidecar-{pid}-{n}")))
+        // The pipe namespace is the machine's, so the name says Kubetail
+        // (sidecar/internal/lib/ipc's `kubetail-server-<pid>`).
+        Ok(Endpoint(format!(r"\\.\pipe\kubetail-server-{pid}-{n}")))
     }
 
     /// Makes one attempt to connect, failing at once if the address cannot
@@ -473,23 +474,32 @@ mod tests {
         assert_ne!(a.as_arg(), b.as_arg());
     }
 
-    /// The picked name should describe what the endpoint serves (the
-    /// sidecar's IPC) rather than just "kubetail-something", so anyone
-    /// inspecting `/tmp` (or `\\.\pipe\`) can identify it at a glance.
-    /// Also aligns with the sidecar's own default socket name
-    /// (`kubetail-sidecar-<pid>`) so the two halves of the contract look
-    /// related on disk.
+    /// The socket is `server-<pid>-<n>.sock` in the runtime folder, the
+    /// prefix the sidecar sweeps a stale one by; the runtime folder already
+    /// says Kubetail.
+    #[cfg(unix)]
     #[test]
-    fn pick_uses_sidecar_prefix() {
+    fn pick_names_the_socket_for_the_server() {
         let base = std::env::temp_dir();
         let path = Endpoint::pick(&base).expect("pick");
-        let arg = path.as_arg();
-        // The check is platform-agnostic: both `/tmp/kubetail-sidecar-…`
-        // and `\\.\pipe\kubetail-sidecar-…` contain the prefix verbatim.
+        let name = Path::new(path.as_arg())
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         assert!(
-            arg.contains("kubetail-sidecar-"),
-            "expected `kubetail-sidecar-` in {arg}"
+            name.starts_with("server-") && name.ends_with(".sock"),
+            "got {name}"
         );
+    }
+
+    /// The pipe namespace is the machine's, so the pipe's name says Kubetail.
+    #[cfg(windows)]
+    #[test]
+    fn pick_names_the_pipe_for_the_server() {
+        let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
+        let arg = path.as_arg();
+        assert!(arg.starts_with(r"\\.\pipe\kubetail-server-"), "got {arg}");
     }
 
     /// macOS caps `sun_path` at 104 bytes; a path that overflows must be

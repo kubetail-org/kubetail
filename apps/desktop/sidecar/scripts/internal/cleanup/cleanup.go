@@ -35,8 +35,9 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/filelock"
 )
 
-// lockFile is the data directory's lock (internal/app/paths.go's LockFile).
-const lockFile = "sidecar.lock"
+// lockFile is the server's lock in the data directory (internal/app/paths.go's
+// LockFile).
+var lockFile = filepath.Join("server", "server.lock")
 
 // Build is a release or a dev profile, whose folders, runtime directory and
 // keyring service differ.
@@ -95,23 +96,30 @@ func DevProfiles(plain layout.Layout) ([]string, error) {
 	return slices.Sorted(maps.Keys(found)), nil
 }
 
-// TopDirs is each folder Kubetail makes on a platform root: the data, cache,
-// config and state leaves on Linux, the app folder, cache and logs on macOS,
-// the app folders on the local data and config roots on Windows. Each is
-// deleted whole, so a linked one is unlinked rather than followed, and the
-// folders inside it are never visited on their own.
+// TopDirs is each folder of l's own that sits on a platform root: the data,
+// cache, config and state leaves on Linux, the app folder, cache, config and
+// logs on macOS, the app folders on the local data and config roots on
+// Windows. Each is deleted whole, a person's files in the config with it, so
+// a linked one is unlinked rather than followed, and the folders inside it
+// are never visited on their own.
 func TopDirs(l layout.Layout) []string {
+	return topDirs(l, l.Own())
+}
+
+// topDirs is each of dirs that is not inside one of l's folders that hold
+// others.
+func topDirs(l layout.Layout, dirs []string) []string {
 	holders := []string{l.App, l.AppOnConfigRoot, l.State}
-	var dirs []string
-	for _, dir := range l.Dirs() {
+	var tops []string
+	for _, dir := range dirs {
 		inside := slices.ContainsFunc(holders, func(holder string) bool {
 			return holder != "" && under(holder, dir)
 		})
 		if !inside {
-			dirs = append(dirs, dir)
+			tops = append(tops, dir)
 		}
 	}
-	return dirs
+	return tops
 }
 
 // under reports whether dir is strictly under parent, by name. A folder the
@@ -121,11 +129,13 @@ func under(parent, dir string) bool {
 	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
-// RefuseWhileRunning fails while b's sidecar runs: one holding the data
-// directory's lock, or one the host started, whose KUBETAIL_DATA_DIR may have
-// moved its lock but not its socket. It misses a standalone sidecar given its
-// own -socket and data directory, and does not guard against one starting
-// after it returns.
+// RefuseWhileRunning fails while b's server runs: one holding the server's
+// lock in the data directory, or one the host started, whose
+// KUBETAIL_DATA_DIR may have moved its lock but not its socket. Every dev
+// profile shares one runtime directory, so a dev build is refused while any
+// dev server listens. It misses a standalone sidecar given its own -socket
+// and data directory, and does not guard against one starting after it
+// returns.
 func (b Build) RefuseWhileRunning(l layout.Layout) error {
 	if runtime.GOOS == "windows" {
 		return refuseWhileHeld(l.App)
@@ -134,7 +144,10 @@ func (b Build) RefuseWhileRunning(l layout.Layout) error {
 	if err != nil {
 		return err
 	}
-	if err := refuseWhileListening(append(dirs, os.TempDir())); err != nil {
+	if err := refuseWhileListening(dirs, "server-*.sock"); err != nil {
+		return err
+	}
+	if err := refuseWhileListening([]string{os.TempDir()}, "kubetail-server-*.sock"); err != nil {
 		return err
 	}
 	return refuseWhileLocked(filepath.Join(l.Data, lockFile))
@@ -142,7 +155,7 @@ func (b Build) RefuseWhileRunning(l layout.Layout) error {
 
 // refuseWhileLocked fails while a process holds the lock at path.
 func refuseWhileLocked(path string) error {
-	// The sidecar only ever makes the lock as a file. Opening anything else
+	// The server only ever makes the lock as a file. Opening anything else
 	// could make one, outside Kubetail's folders too, so it is left to the
 	// user.
 	info, err := os.Lstat(path)
@@ -157,7 +170,7 @@ func refuseWhileLocked(path string) error {
 	}
 	lock, err := filelock.TryLock(path)
 	if errors.Is(err, filelock.ErrLocked) {
-		return fmt.Errorf("a sidecar is using %s; quit Kubetail first", filepath.Dir(path))
+		return fmt.Errorf("a server is using %s; quit Kubetail first", filepath.Dir(path))
 	}
 	if err != nil {
 		return err
@@ -165,13 +178,14 @@ func refuseWhileLocked(path string) error {
 	return lock.Close()
 }
 
-// refuseWhileListening looks for a live sidecar socket in each of dirs: the
-// runtime directories, and the temp dir, where a sidecar run by hand listens
+// refuseWhileListening looks for a live server socket matching pattern in
+// each of dirs: `server-*.sock` in the runtime directories, and
+// `kubetail-server-*.sock` in the temp dir, where a server run by hand listens
 // by default (ipc.DefaultSocketPath). A socket a crashed run left behind
 // refuses the dial, so it does not count.
-func refuseWhileListening(dirs []string) error {
+func refuseWhileListening(dirs []string, pattern string) error {
 	for _, dir := range dirs {
-		socks, err := filepath.Glob(filepath.Join(dir, "kubetail-sidecar-*.sock"))
+		socks, err := filepath.Glob(filepath.Join(dir, pattern))
 		if err != nil {
 			return err
 		}
@@ -181,7 +195,7 @@ func refuseWhileListening(dirs []string) error {
 				continue
 			}
 			conn.Close()
-			return fmt.Errorf("a sidecar is listening on %s; quit Kubetail first", sock)
+			return fmt.Errorf("a server is listening on %s; quit Kubetail first", sock)
 		}
 	}
 	return nil

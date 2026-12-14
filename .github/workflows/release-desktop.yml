@@ -131,7 +131,7 @@ jobs:
       - name: Assert the shipped sidecar is untagged
         shell: bash
         run: |
-          if go version -m apps/desktop/src-tauri/binaries/kubetail-sidecar-* | grep -q -- '-tags='; then
+          if go version -m apps/desktop/src-tauri/binaries/kubetail-server-* | grep -q -- '-tags='; then
             echo "sidecar built with tags"
             exit 1
           fi
@@ -315,11 +315,11 @@ jobs:
       - name: Fuse universal sidecar binary
         run: |
           cd apps/desktop/src-tauri/binaries
-          lipo -create -output kubetail-sidecar-universal-apple-darwin \
-            kubetail-sidecar-x86_64-apple-darwin \
-            kubetail-sidecar-aarch64-apple-darwin
-          chmod +x kubetail-sidecar-universal-apple-darwin
-          lipo -info kubetail-sidecar-universal-apple-darwin
+          lipo -create -output kubetail-server-universal-apple-darwin \
+            kubetail-server-x86_64-apple-darwin \
+            kubetail-server-aarch64-apple-darwin
+          chmod +x kubetail-server-universal-apple-darwin
+          lipo -info kubetail-server-universal-apple-darwin
 
       - name: Install dependencies
         working-directory: ./apps/desktop

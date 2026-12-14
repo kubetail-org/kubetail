@@ -110,11 +110,62 @@ func TestDirsDropsAnExactDuplicate(t *testing.T) {
 	assert.Equal(t, []string{"/d", "/c", "/s"}, l.Dirs())
 }
 
-// The leaf is the only thing a dev profile changes.
+// The leaf is the only thing a dev profile changes in the build's own folders.
 func TestADevBuildTakesTheDevLeaf(t *testing.T) {
 	for _, c := range readFixture(t) {
-		for _, dir := range slashed(Of(c.Platform, c.Profile, c.Roots)).Dirs() {
+		l := slashed(Of(c.Platform, c.Profile, c.Roots))
+		for _, dir := range l.Dirs() {
+			if slices.Contains(l.Others(), dir) {
+				continue
+			}
 			assert.Equal(t, c.Profile != "", strings.Contains(dir, "-"+c.Profile), "%s: %s", c.Name, dir)
 		}
 	}
+}
+
+// Every build, a dev build included, fences a release's config: its name does
+// not take the build's profile.
+func TestEveryBuildFencesTheReleasesConfig(t *testing.T) {
+	for _, c := range readFixture(t) {
+		release := slashed(Of(c.Platform, "", c.Roots)).Config
+		if release == "" {
+			continue
+		}
+		dirs := slashed(Of(c.Platform, c.Profile, c.Roots)).Dirs()
+		assert.Contains(t, dirs, release, c.Name)
+		if c.Platform != Windows {
+			assert.Contains(t, dirs, c.Roots.Home+"/.config/kubetail", c.Name)
+		}
+	}
+}
+
+// On Linux the variable can differ between processes, so with
+// XDG_CONFIG_HOME set both of a release's config folders are fenced.
+func TestLinuxFencesTheReleasesConfigUnderXDGConfigHomeAndTheHome(t *testing.T) {
+	roots := Roots{Config: "/x/xdg", LocalData: "/x/data", Cache: "/x/cache", State: "/x/state", Home: "/home/x"}
+	dirs := slashed(Of(Linux, "dev", roots)).Dirs()
+	assert.Contains(t, dirs, "/x/xdg/kubetail")
+	assert.Contains(t, dirs, "/home/x/.config/kubetail")
+
+	roots.Config = "/home/x/.config"
+	assert.Empty(t, Of(Linux, "dev", roots).ReleaseConfig, "unset, it names the home's folder")
+}
+
+// A Windows release keeps its config under %APPDATA%, so a dev build fences
+// that folder, and none under the home, which nothing on Windows reads.
+func TestAWindowsDevBuildFencesTheReleasesConfig(t *testing.T) {
+	roots := Roots{Config: "/r/roaming", LocalData: "/r/local", Cache: "/r/local", Home: "/r/home"}
+	release := slashed(Of(Windows, "", roots)).Config
+
+	others := slashed(Of(Windows, "dev", roots)).Others()
+
+	assert.Equal(t, "/r/roaming/Kubetail/config", release)
+	assert.Equal(t, []string{release}, others)
+}
+
+// Others is a release's config where it is not the build's own.
+func TestOthersLeaveOutTheBuildsOwnFolders(t *testing.T) {
+	roots := Roots{Config: "/home/x/.config", LocalData: "/home/x/.local/share", Cache: "/home/x/.cache", State: "/home/x/.local/state", Home: "/home/x"}
+	assert.Empty(t, slashed(Of(Linux, "", roots)).Others(), "a release's config is its own")
+	assert.Equal(t, []string{"/home/x/.config/kubetail"}, slashed(Of(Linux, "dev", roots)).Others())
 }

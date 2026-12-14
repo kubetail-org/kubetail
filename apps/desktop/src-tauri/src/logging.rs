@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! The host's subscriber: stderr always, plus two files once a path is known.
-//! `main.log` holds the host's own events and `webview.log` the records
+//! `desktop.log` holds the host's own events and `desktop-webview.log` the records
 //! `webview_log` forwards; stderr carries all three processes, tagged, so a dev
 //! run stays one stream on one clock.
 
@@ -41,14 +41,14 @@ pub type ReloadHandle = reload::Handle<FileLayer, Registry>;
 
 use crate::error::{AppError, Result};
 
-/// Where the live file rotates and how many archives (`main.log.1`…) survive.
+/// Where the live file rotates and how many archives (`desktop.log.1`…) survive.
 /// Rotation is by size, so a bad day costs the same disk as a quiet week.
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_ARCHIVES: usize = 5;
 
 /// The target every `webview_log` record carries, and the key the file layer
 /// routes on. The webview is the loudest producer here and the least trusted,
-/// so its records get their own file: sharing `main.log`'s rotation would let
+/// so its records get their own file: sharing `desktop.log`'s rotation would let
 /// one render-error storm evict the startup lines a user is asked for.
 pub const WEBVIEW_TARGET: &str = "webview";
 
@@ -281,7 +281,7 @@ fn is_host_log(meta: &Metadata<'_>) -> bool {
     match meta.target() {
         WEBVIEW_TARGET => false,
         // A debug build hands the sidecar `--log-stderr`, so its pipes carry
-        // the whole log that `sidecar.log` already holds. A release build's
+        // the whole log that `server.log` already holds. A release build's
         // pipes carry only what its logger could not write, and that belongs
         // here.
         SIDECAR_TARGET => !cfg!(debug_assertions),
@@ -289,11 +289,11 @@ fn is_host_log(meta: &Metadata<'_>) -> bool {
     }
 }
 
-/// Builds the size-rotating file layer over `dir`: host events to `main.log`,
-/// webview records to `webview.log`.
+/// Builds the size-rotating file layer over `dir`: host events to `desktop.log`,
+/// webview records to `desktop-webview.log`.
 pub fn file_layer(dir: &Path) -> Result<FileLog> {
-    let (main, main_guard) = rotating_writer(&dir.join("main.log"))?;
-    let (webview, webview_guard) = rotating_writer(&dir.join("webview.log"))?;
+    let (main, main_guard) = rotating_writer(&dir.join("desktop.log"))?;
+    let (webview, webview_guard) = rotating_writer(&dir.join("desktop-webview.log"))?;
 
     // JSON, and flattened so a record's own fields sit beside the built-in
     // ones: the sidecar's file is the same shape, so the three read as one
@@ -302,9 +302,9 @@ pub fn file_layer(dir: &Path) -> Result<FileLog> {
     // The split is made by the writers, which see the metadata too, and never
     // by a per-layer filter: a `Filtered` layer registers with the registry as
     // the subscriber is built, and this layer arrives later through `reload`.
-    // A layer each, rather than one over a combined writer, so `webview.log`
+    // A layer each, rather than one over a combined writer, so `desktop-webview.log`
     // can drop the target — it holds nothing else, and the routing key is not
-    // worth repeating on every line. `main.log` keeps it: there the target is
+    // worth repeating on every line. `desktop.log` keeps it: there the target is
     // the emitting module.
     let host = tracing_subscriber::fmt::layer()
         .json()
@@ -417,7 +417,7 @@ mod tests {
         std::fs::read_to_string(dir.join(name)).expect("log file readable")
     }
 
-    /// Emits `event` through a file layer over `dir` and returns `main.log`'s
+    /// Emits `event` through a file layer over `dir` and returns `desktop.log`'s
     /// contents. The guards are dropped before the read: the appenders write on
     /// their own threads, and dropping is what flushes — there is no sleep that
     /// would make this deterministic.
@@ -426,7 +426,7 @@ mod tests {
         let subscriber = tracing_subscriber::registry().with(layer);
         tracing::subscriber::with_default(subscriber, event);
         drop(guards);
-        read_log(dir, "main.log")
+        read_log(dir, "desktop.log")
     }
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
@@ -439,20 +439,20 @@ mod tests {
     /// The live names never change: they are the paths support asks for and
     /// the paths a log viewer follows across rotations.
     #[test]
-    fn writes_to_a_stable_main_log() {
+    fn writes_to_a_stable_desktop_log() {
         let dir = temp_dir("name");
         emit_and_read(&dir, || tracing::info!("hello from the file layer"));
-        assert!(dir.join("main.log").exists());
-        assert!(dir.join("webview.log").exists());
+        assert!(dir.join("desktop.log").exists());
+        assert!(dir.join("desktop-webview.log").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// A debug build hands the sidecar `--log-stderr`, so its pipes carry the
-    /// whole log `sidecar.log` already holds; a release build's pipes carry
+    /// whole log `server.log` already holds; a release build's pipes carry
     /// only the panics that have nowhere else to go. Getting this backwards
-    /// either stores the sidecar's log twice or loses a crash from `main.log`.
+    /// either stores the sidecar's log twice or loses a crash from `desktop.log`.
     #[test]
-    fn a_forwarded_sidecar_line_reaches_main_log_only_in_a_release_build() {
+    fn a_forwarded_sidecar_line_reaches_desktop_log_only_in_a_release_build() {
         let dir = temp_dir("sidecar");
         let main = emit_and_read(&dir, || {
             tracing::warn!(target: SIDECAR_TARGET, "panic: runtime error");
@@ -467,7 +467,7 @@ mod tests {
     }
 
     /// The split is the point: the webview is the loudest producer, and a
-    /// record of its landing in `main.log` too would spend the rotation budget
+    /// record of its landing in `desktop.log` too would spend the rotation budget
     /// a user's startup lines live in.
     #[test]
     fn a_webview_record_goes_to_its_own_file() {
@@ -480,7 +480,7 @@ mod tests {
         assert!(main.contains("a host event"), "got: {main}");
         assert!(!main.contains("a webview record"), "got: {main}");
 
-        let webview = read_log(&dir, "webview.log");
+        let webview = read_log(&dir, "desktop-webview.log");
         assert!(webview.contains("a webview record"), "got: {webview}");
         assert!(!webview.contains("a host event"), "got: {webview}");
         // The file holds nothing but webview records, so the target that routed
@@ -692,7 +692,7 @@ mod tests {
             drop(guards);
         });
 
-        let file = read_log(logs.as_ref().unwrap(), "main.log");
+        let file = read_log(logs.as_ref().unwrap(), "desktop.log");
         assert!(!file.contains("before the file"), "got: {file}");
         assert!(file.contains("after the file"), "got: {file}");
         let terminal = stderr.text();

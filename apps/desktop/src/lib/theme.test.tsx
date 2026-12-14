@@ -33,12 +33,12 @@ beforeEach(() => {
 
 // The injected global is per-window state; each test sets what it needs.
 afterEach(() => {
-  delete window.__KUBETAIL_HOST__;
+  delete window.__KUBETAIL_DESKTOP_SETTINGS__;
 });
 
 describe('readInjectedPreference', () => {
   it('reads the host-injected preference', () => {
-    window.__KUBETAIL_HOST__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
     expect(readInjectedPreference()).toBe('dark');
   });
 
@@ -47,7 +47,7 @@ describe('readInjectedPreference', () => {
   });
 
   it('defaults to system for an unknown value', () => {
-    window.__KUBETAIL_HOST__ = { schemaVersion: 1, colorSchemePreference: 'chartreuse' };
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'chartreuse' };
     expect(readInjectedPreference()).toBe('system');
   });
 });
@@ -96,7 +96,7 @@ function renderProvider() {
 describe('ThemeProvider', () => {
   it('initializes from the host-injected preference', () => {
     mockMatchMedia(false);
-    window.__KUBETAIL_HOST__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
     renderProvider();
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     expect(screen.getByTestId('preference').textContent).toBe('dark');
@@ -109,7 +109,7 @@ describe('ThemeProvider', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     expect(screen.getByTestId('preference').textContent).toBe('dark');
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('update_host_file', { patch: { colorSchemePreference: 'dark' } }),
+      expect(invokeMock).toHaveBeenCalledWith('update_desktop_settings', { patch: { colorSchemePreference: 'dark' } }),
     );
   });
 
@@ -134,20 +134,20 @@ describe('ThemeProvider', () => {
     expect(seen[1]).toBe(seen[0]);
   });
 
-  it('follows host-file-updated events (cross-window sync)', () => {
+  it('follows desktop-settings-updated events (cross-window sync)', () => {
     mockMatchMedia(false);
     renderProvider();
     expect(screen.getByTestId('preference').textContent).toBe('system');
-    emitEvent('host-file-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
     expect(document.documentElement.classList.contains('dark')).toBe(true);
     expect(screen.getByTestId('preference').textContent).toBe('dark');
   });
 
   it('ignores events with an unknown preference', () => {
     mockMatchMedia(false);
-    window.__KUBETAIL_HOST__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
     renderProvider();
-    emitEvent('host-file-updated', { schemaVersion: 1, colorSchemePreference: 'chartreuse' });
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'chartreuse' });
     expect(screen.getByTestId('preference').textContent).toBe('dark');
   });
 

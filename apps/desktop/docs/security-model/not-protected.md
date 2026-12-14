@@ -141,7 +141,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [CRED-29](credentials.md#cred-29), Held by review for authorization use. A restored account is display-only. Residual: At launch the account is read from the `oauth_connections` row, unverified, and nothing keeps it out of an authorization decision but review.
 - [CRED-31](credentials.md#cred-31), residual. The server-side revoke beside it is not a promise. A failed revoke, or a quit before it finishes, leaves the grant live while the app reports signed out.
 - [CRED-33](credentials.md#cred-33), residual. A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for.
-- [CRED-34](credentials.md#cred-34), Built, not yet checked end to end. On macOS each credential is a Keychain item that trusts the signed sidecar: another program asking for it, `security` included, is shown a prompt. Residual: Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item.
+- [CRED-34](credentials.md#cred-34), Built, not yet checked end to end. On macOS each credential is a Keychain item that trusts the signed server, identifier `kubetail-server`: another program asking for it, `security` included, is shown a prompt. Residual: Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item. An item an earlier build stored trusts `kubetail-sidecar` and is not read.
 - [CRED-35](credentials.md#cred-35), By decision. On Linux (Secret Service) and Windows (Credential Manager) every process of the user reads every keyring item. Residual: Neither offers a per-app item.
 
 ## The file and web tools
@@ -165,6 +165,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## Kubetail's folders and links
 
+- [FOLD-2](folders.md#fold-2), residual. A linked `<config>/desktop` leaves the settings unavailable rather than stopping the launch. Each is checked at launch alone: one linked since is followed.
 - [FOLD-6](folders.md#fold-6), By decision. Kubetail assumes the path to its folders is the user's alone and checks only the runtime folder. Residual: A process of the user's own outside the sandbox, or another account that can write a folder on the path, can still plant or repoint a link at one of Kubetail's folders.
 - [FOLD-9](folders.md#fold-9), residual. It rests on the assumption that only the user or root can write the folders on the path.
 - [FOLD-10](folders.md#fold-10), residual. It rests on the assumption that only the user or root can write the folders on the path.
@@ -174,7 +175,10 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [FOLD-21](folders.md#fold-21), By decision on Windows. On Windows these directories and files, the bash tool's shell directory included, rely on the inherited profile ACL.
 - [FOLD-23](folders.md#fold-23), residual. The file holds cluster names and server hostnames, so the directory is the gate.
 - [FOLD-26](folders.md#fold-26), residual. On Windows the file relies on the inherited profile ACL, as the cache files do.
-- [FOLD-29](folders.md#fold-29), By decision. A build's fence holds its own profile's folders alone: a dev build's, the installed release's, and each worktree's dev profile's are separate profiles. Residual: A sandboxed command of a dev build can read another dev profile's folders and the installed release's, and one of the release can read the dev profiles'.
+- [FOLD-29](folders.md#fold-29), By decision. A build's fence holds its own profile's folders, and of the others only a release's config (FOLD-30, FOLD-31): a dev build's, the installed release's, and each worktree's dev profile's are separate profiles. Residual: A sandboxed command of a dev build can read another dev profile's folders and the installed release's data, cache, state and logs, and one of the release can read the dev profiles'.
+- [FOLD-30](folders.md#fold-30), residual. The sandbox gets it through the deny list a run is built from; no sandboxed run test reads it.
+- [FOLD-31](folders.md#fold-31), residual. As FOLD-30.
+- [FOLD-32](folders.md#fold-32), residual. One removed while the app runs is made again by the file tools' fence, not for a sandboxed run.
 
 ## The socket and the processes
 
@@ -191,7 +195,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [LOG-17](logs.md#log-17), residual. Redaction is hygiene, never a boundary: the boundary is the user's selection.
 - [LOG-19](logs.md#log-19), residual. Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show.
 - [LOG-25](logs.md#log-25), residual. A pattern that matches at once costs one turn.
-- [LOG-34](logs.md#log-34), By decision. A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/logs/`, a secret a container wrote included, as `kubectl logs` would show it. Residual: A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote.
+- [LOG-34](logs.md#log-34), By decision. A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. Residual: A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote.
 - [LOG-35](logs.md#log-35), By decision. A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. Residual: A reservation is charged, not enforced, and a window is not stopped in its last second.
 
 ## Memory

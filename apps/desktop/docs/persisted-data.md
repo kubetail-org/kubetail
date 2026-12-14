@@ -8,9 +8,8 @@ schema changes only by a new migration](adr/2026-11-08-a-shipped-schema-changes-
 
 **A change to a persisted format updates its row here in the same commit.**
 
-No release has shipped a format yet. Each store's schema is one `0001_init.sql`. The first Kubetail
-Desktop release, `desktop/v0.1.0`, ships every format: from then on a build has to read it, and a
-schema change is the next numbered migration.
+`desktop/v0.1.0` shipped every format: a build has to read it, and a schema change is the next
+numbered migration.
 
 ## Policy
 
@@ -47,7 +46,7 @@ Each kind of change has one shape. The tests named here are what fails when it i
 - **A JSON column**: rides `app.db`'s version, so the change is an `app.db` migration using
   SQLite's JSON functions. A rewrite SQL cannot express has no path yet (below). A new key a
   row may lack, read as its zero value, needs none: no stored row changes.
-- **A preference** (`host.json`): a field's layout change bumps `schemaVersion` and upgrades
+- **A preference** (`desktop/settings.json`): a field's layout change bumps `schemaVersion` and upgrades
   in the reader. A file a build cannot parse reads as defaults and its next write replaces it, so
   a new choice for a setting is a new field, never a new value of an old one.
 - **A disposable store**: no migration. A renamed `localStorage` key needs nothing; a renamed
@@ -60,7 +59,9 @@ migrations, and a SQL migration changes tables only. So nothing can move, rename
 path under `<data>` or `<cache>`, or rewrite a JSON column in Go. Until that exists:
 
 - **The layout under `<data>` and `<cache>` only grows.** A new path needs nothing: its owner
-  creates it, and this register gains a row. An existing path keeps its name and its root.
+  creates it, and this register gains a row. An existing path keeps its name and its root. The
+  move of each component's files into its own subfolder ships with no migration, by decision
+  ([ADR](adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)).
 - **The data root never moves.** Transcripts name absolute paths no migration can rewrite.
 
 Adding the mechanism is in [`TODO.md`](TODO.md), *Sidecar (Go)*.
@@ -69,12 +70,12 @@ Adding the mechanism is in [`TODO.md`](TODO.md), *Sidecar (Go)*.
 
 | Root | Resolved by | Holds |
 | --- | --- | --- |
-| `<data>` | the sidecar's `layout.Of`, made by `layout.ResolveFolders` | what a user would lose |
-| `<cache>` | the sidecar's `layout.Of`, made by `layout.ResolveFolders` | the cluster and log caches |
-| `<config>` | `paths.rs` `Folders::make` | `host.json` |
-| `<state>` | `paths.rs` `Folders::make` | the window state, the OS notifications' cursor, and on Linux and Windows the logs, in `logs/` |
-| OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/sidecar/service.rs`, and a sidecar run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys. On macOS a release stores each value's bytes through Security.framework, as a login keychain item that trusts the signed sidecar; a save replaces the item rather than update it. A debug build with cgo, and Linux and Windows, store it through go-keyring, which on macOS wraps it as `go-keyring-base64:<base64>` |
-| Webview storage | the webview's profile: `<state>/webview` on Linux and Windows (`paths.rs` `webview_dir`), WKWebView's own under the bundle id on macOS | `localStorage` under `kubetail:*`, split by origin |
+| `<data>` | the sidecar's `layout.Of`, made by `layout.ResolveFolders` | in `server/`, what a user would lose |
+| `<cache>` | the sidecar's `layout.Of`, made by `layout.ResolveFolders` | in `server/`, the cluster and log caches |
+| `<config>` | `paths.rs` `Folders::make` | in `desktop/`, `settings.json`; its top is reserved for a person's files, which no program writes |
+| `<state>` | `paths.rs` `Folders::make` | in `desktop/`, the window state, the OS notifications' cursor and on Linux and Windows the webview profile; on Linux and Windows the logs, in `logs/` |
+| OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/sidecar/service.rs`, and a sidecar run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys. On macOS a release stores each value's bytes through Security.framework, as a login keychain item that trusts the signed server, identifier `kubetail-server`; a save replaces the item rather than update it. A debug build with cgo, and Linux and Windows, store it through go-keyring, which on macOS wraps it as `go-keyring-base64:<base64>` |
+| Webview storage | the webview's profile: `<state>/desktop/webview` on Linux and Windows (`paths.rs` `webview_dir`), WKWebView's own under the bundle id on macOS | `localStorage` under `kubetail:*`, split by origin |
 
 Each resolves through `paths.rs` `layout` and the sidecar's `layout.Of`, which `sidecar/internal/app/layout/testdata/layouts.json` holds to one answer, and which give every kind its own folder on every platform:
 none is another's, and none sits inside another's. On Linux that holds for the default XDG roots. An override can undo it: two roots set to one
@@ -83,10 +84,13 @@ puts its kind inside the other's. Each platform's folders are listed below. The
 leaf is `kubetail` (`kubetail-<profile>` in debug) on Linux and `Kubetail` (`Kubetail-<profile>`) elsewhere,
 the dev profile being `dev`, or `dev-<id>` for a worktree's `pnpm tauri:dev`. The
 caches live under `<cache>` because the OS may reclaim that root; they are still durable, since they
-hold history the cluster no longer has. `make clean-desktop-data` clears a dev profile's `<data>`, `<cache>`,
+hold history the cluster no longer has. The macOS `<config>` is `~/.config/kubetail` (`kubetail-<profile>`),
+fixed there whatever `XDG_CONFIG_HOME` says. Each component writes only its own subfolder of
+`<config>`, `<data>`, `<state>` and `<cache>`; `<logs>` and `<runtime>` are flat, their names
+carrying the component. `make clean-desktop-data` clears a dev profile's `<data>`, `<cache>`,
 `<config>` and `<state>`, with `<state>` its webview profile on Linux and Windows, on macOS and
-Windows the app folder that holds them, on Windows the `%APPDATA%\Kubetail-<profile>` folder that holds
-the config, and on macOS the logs.
+Windows the app folder that holds them, and on macOS the logs. It deletes the dev build's own
+folders alone, never a release's config. It refuses while any dev server runs, since on Unix every dev profile shares one runtime folder; on Windows, while this profile's does.
 
 A dev build and a release never read each other's keyring entries or webview storage. The keyring
 entries sit under different services. `localStorage` is per origin: a dev build loads
@@ -96,67 +100,71 @@ not. `make clean-desktop-data` leaves the macOS profile and the dev keyring entr
 
 `make uninstall-desktop` removes an installed release and every path below for a release, the
 Unix `<runtime>` and the macOS profile included, and every keyring entry under `Kubetail`. It
-leaves a dev build's folders and keyring entries alone, but on macOS the profile it deletes is the
-dev build's too. **A new persisted path is added to it too**: a path under a root's folder needs
+deletes `<config>` whole, a person's files in it included, and on Linux a release's config in
+both `$XDG_CONFIG_HOME/kubetail` and `~/.config/kubetail`. It leaves a dev build's folders and keyring entries alone, but on macOS
+the profile it deletes is the dev build's too. Each folder is deleted whole, so a linked one is unlinked and what it leads to is kept. **A new persisted path is added to it too**: a path under a root's folder needs
 nothing, and one outside is added to `UninstallPaths` in `sidecar/scripts/internal/cleanup`.
 
 ### Every folder, by platform
 
-A release build's paths; a dev build's leaf ends in `-dev`. The sidecar owns the data, cache and
-runtime folders and writes `sidecar.log`; the host owns the rest. The tree under each sidecar folder
-is the doc comment on `paths` in `sidecar/internal/app/paths.go`.
+A release build's paths; a dev build's leaf ends in `-dev`, or a worktree's in `-dev-<id>`. The server owns `server/` under the
+data and cache folders and the runtime folder, and writes `server.log`; the desktop host owns
+`desktop/` under the config and state folders, and the rest of the logs. The tree under each
+server folder is the doc comment on `paths` in `sidecar/internal/app/paths.go`. Every build
+fences a release's config from the file tools and the sandbox, and makes it, empty, when it is
+missing: a dev build can leave an empty `~/.config/kubetail` behind.
 
 **Linux.** An XDG variable that is unset or relative reads as its default, shown here.
 
 | Path | Kind | Holds |
 | --- | --- | --- |
-| `~/.local/share/kubetail/` | `<data>` | `app.db`, `beehive.db`, `fingerprint-key.json`, `chats/`, `monitor/`, `sidecar.lock` |
-| `~/.cache/kubetail/` | `<cache>` | `kube/`, `logs/` (the log cache), `kubectl/`, `tmp/` |
-| `~/.config/kubetail/` | `<config>` | `host.json` |
-| `~/.local/state/kubetail/` | `<state>` | `window-state.json`, `os-notifications.json` |
-| `~/.local/state/kubetail/logs/` | logs | `main.log`, `webview.log`, `sidecar.log` |
-| `~/.local/state/kubetail/webview/` | webview profile | `localStorage`, WebKitGTK's cache |
-| `$XDG_RUNTIME_DIR/kubetail/`, else `/tmp/kubetail-<uid>/` | `<runtime>` | the IPC socket, `shell/`, `runs/` |
+| `~/.local/share/kubetail/server/` | `<data>` | `server.lock`, `app.db`, `beehive.db`, `fingerprint-key.json`, `chats/`, `monitor/` |
+| `~/.cache/kubetail/server/` | `<cache>` | `kube/`, `logs/` (the log cache), `kubectl/`, `tmp/` |
+| `~/.config/kubetail/desktop/` | `<config>` | `settings.json` |
+| `~/.local/state/kubetail/desktop/` | `<state>` | `window-state.json`, `os-notifications.json` |
+| `~/.local/state/kubetail/logs/` | logs | `desktop.log`, `desktop-webview.log`, `server.log` |
+| `~/.local/state/kubetail/desktop/webview/` | webview profile | `localStorage`, WebKitGTK's cache |
+| `$XDG_RUNTIME_DIR/kubetail/`, else `/tmp/kubetail-<uid>/` | `<runtime>` | `server-<host pid>-<n>.sock`, `shell/`, `runs/` |
 
 **macOS.**
 
 | Path | Kind | Holds |
 | --- | --- | --- |
-| `~/Library/Application Support/Kubetail/data/` | `<data>` | `app.db`, `beehive.db`, `fingerprint-key.json`, `chats/`, `monitor/`, `sidecar.lock` |
-| `~/Library/Application Support/Kubetail/config/` | `<config>` | `host.json` |
-| `~/Library/Application Support/Kubetail/state/` | `<state>` | `window-state.json`, `os-notifications.json` |
-| `~/Library/Caches/Kubetail/` | `<cache>` | `kube/`, `logs/` (the log cache), `kubectl/`, `tmp/` |
-| `~/Library/Logs/Kubetail/` | logs | `main.log`, `webview.log`, `sidecar.log` |
-| `$TMPDIR/kubetail-<uid>/` | `<runtime>` | the IPC socket, `shell/`, `runs/` |
+| `~/Library/Application Support/Kubetail/data/server/` | `<data>` | `server.lock`, `app.db`, `beehive.db`, `fingerprint-key.json`, `chats/`, `monitor/` |
+| `~/.config/kubetail/desktop/` | `<config>` | `settings.json` |
+| `~/Library/Application Support/Kubetail/state/desktop/` | `<state>` | `window-state.json`, `os-notifications.json` |
+| `~/Library/Caches/Kubetail/server/` | `<cache>` | `kube/`, `logs/` (the log cache), `kubectl/`, `tmp/` |
+| `~/Library/Logs/Kubetail/` | logs | `desktop.log`, `desktop-webview.log`, `server.log` |
+| `$TMPDIR/kubetail-<uid>/` | `<runtime>` | `server-<host pid>-<n>.sock`, `shell/`, `runs/` |
 | WKWebView's own, under the bundle id `com.kubetail.desktop` | webview profile | `localStorage`; a dev build and a release share the folder, each origin its own storage; `make clean-desktop-data` leaves it and `make uninstall-desktop` deletes it |
 
 **Windows.**
 
 | Path | Kind | Holds |
 | --- | --- | --- |
-| `%LOCALAPPDATA%\Kubetail\data\` | `<data>` | `app.db`, `beehive.db`, `fingerprint-key.json`, `chats\`, `monitor\`, `sidecar.lock` |
-| `%LOCALAPPDATA%\Kubetail\cache\` | `<cache>` | `kube\`, `logs\` (the log cache), `kubectl\`, `tmp\` |
-| `%LOCALAPPDATA%\Kubetail\state\` | `<state>` | `window-state.json`, `os-notifications.json` |
-| `%LOCALAPPDATA%\Kubetail\state\logs\` | logs | `main.log`, `webview.log`, `sidecar.log` |
-| `%LOCALAPPDATA%\Kubetail\state\webview\` | webview profile | `localStorage`, in WebView2's `EBWebView\` |
-| `%LOCALAPPDATA%\Kubetail\run\` | `<runtime>` | `shell\`, `runs\`; the IPC endpoint is a named pipe |
-| `%APPDATA%\Kubetail\config\` | `<config>` | `host.json` |
+| `%LOCALAPPDATA%\Kubetail\data\server\` | `<data>` | `server.lock`, `app.db`, `beehive.db`, `fingerprint-key.json`, `chats\`, `monitor\` |
+| `%LOCALAPPDATA%\Kubetail\cache\server\` | `<cache>` | `kube\`, `logs\` (the log cache), `kubectl\`, `tmp\` |
+| `%LOCALAPPDATA%\Kubetail\state\desktop\` | `<state>` | `window-state.json`, `os-notifications.json` |
+| `%LOCALAPPDATA%\Kubetail\state\logs\` | logs | `desktop.log`, `desktop-webview.log`, `server.log` |
+| `%LOCALAPPDATA%\Kubetail\state\desktop\webview\` | webview profile | `localStorage`, in WebView2's `EBWebView\` |
+| `%LOCALAPPDATA%\Kubetail\runtime\` | `<runtime>` | `shell\`, `runs\`; the IPC endpoint is the named pipe `\\.\pipe\kubetail-server-<host pid>-<n>` |
+| `%APPDATA%\Kubetail\config\desktop\` | `<config>` | `settings.json` |
 
 ## Register
 
 | Format | Where | Owner | Class | Version stamp | Forward path | Newer file | Pinned by |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| App DB | `<data>/app.db`; a memory's only identity is its `cluster_id`, NULL for a memory for every cluster; `chats.revision` counts the transactions that inserted or deleted a chat's messages, and `messages.commit_revision` is the revision a message was committed at | `internal/appdb` | durable | `sqlitemigrate` | SQL migrations | refused; the sidecar does not start and the start screen names the file | `appdb` `TestAShippedMigrationIsNeverEdited`, `TestOpenRefusesANewerFile`, `TestEveryFlagIsZeroOrOne`, `TestAtMostOneClusterIsTheDefault`, `TestMemoriesHangOffTheirClusterAndOutliveTheirChat`, `TestEachForeignKeysChildrenAreFoundByIndex`, `agent/chat` `TestASendAddsOneToTheChatsRevision`, `TestTheChatListAndTheStartupSweepsAreServedByIndexes`; the message: `TestANewerAppDBFailsTheBuildNamingTheVersions`, `TestRunFailsWhenTheAppCannotBeComposed`, `wait_ready_returns_the_sidecars_reason` |
+| App DB | `<data>/server/app.db`; a memory's only identity is its `cluster_id`, NULL for a memory for every cluster; `chats.revision` counts the transactions that inserted or deleted a chat's messages, and `messages.commit_revision` is the revision a message was committed at | `internal/appdb` | durable | `sqlitemigrate` | SQL migrations | refused; the sidecar does not start and the start screen names the file | `appdb` `TestAShippedMigrationIsNeverEdited`, `TestOpenRefusesANewerFile`, `TestEveryFlagIsZeroOrOne`, `TestAtMostOneClusterIsTheDefault`, `TestMemoriesHangOffTheirClusterAndOutliveTheirChat`, `TestEachForeignKeysChildrenAreFoundByIndex`, `agent/chat` `TestASendAddsOneToTheChatsRevision`, `TestTheChatListAndTheStartupSweepsAreServedByIndexes`; the message: `TestANewerAppDBFailsTheBuildNamingTheVersions`, `TestRunFailsWhenTheAppCannotBeComposed`, `wait_ready_returns_the_sidecars_reason` |
 | App DB JSON columns | `app.db`: message content blocks, server-tool counts, tool-call input and error, `ActionRequest` (its `cloud` optional; its action's keys `principal`, `target`, `scope`, `accountName`, `service`, `operation`, `resource`, `name`, `accessLevel` by name, `confined`, `once`, `spans`, `summary` and `dryRun`), watch result | `agent/chat`, `tools` | durable | rides `app.db`'s | an `app.db` migration | with `app.db` | `TestTheSettingsTablesHoldWhatTheirChecksAllow`, `TestACloudRequestRoundTripsAsJSON`, `TestClusterWritesReadOldRowsTheSame` |
-| Control-plane store | `<data>/beehive.db` | `github.com/amorey/beehive/sqlite` | durable | beehive's own runner | beehive's migrations, taken by a module bump | refused; the sidecar does not start and the start screen names the file | beehive's `internal/sqlitemigrate` tests; the message: `TestANewerBeehiveDBFailsTheServiceSayingSo`, `TestRunFailsWhenTheAppCannotBeComposed`, `wait_ready_returns_the_sidecars_reason` |
-| Fingerprint key | `<data>/fingerprint-key.json`: `{"v":1,"key"}`, the key 32 bytes in base64, owner-only on Unix; on Windows the folder's ACL | `services/cluster/fingerprintkey.go` | disposable (a new key is made; each redacted row reads as changed at its next relist, and a value has two fingerprints until then) | `v` 1 | a renamed file deletes the old one | a newer `v`, a file past 4 KiB and a path that is not a regular file are left in place and the caches store `[redacted]`; one that does not parse is replaced; on Unix an existing one is made owner-only before its key is used | `TestAStartWithNoFingerprintKeyFileMakesAndSavesOne`, `TestTheNextStartReadsTheSameFingerprintKey`, `TestAFingerprintKeyFileThatDoesNotParseIsReplaced`, `TestAFingerprintKeyFileOfANewerVersionIsLeft`, `TestAFingerprintKeyFilePastTheLimitIsLeft`, `TestAFingerprintKeyPathThatIsNotARegularFileIsLeft`, `TestAFingerprintKeyFileOthersCanReadIsMadeOwnerOnly` |
-| Chat and monitor directories | `<data>/chats/<chat id>/`, `<data>/monitor/<cluster id>/`: `results/`, `tasks/`, `workspace/`, `toolhome/` (each tool's caches and configuration, `gcloud`'s among them) | `agent/chat`, `tools` | durable | none | none yet: the layout only grows and the root never moves (*What cannot change yet*) | a path this build does not know is left alone | — |
-| Cluster cache | `<cache>/kube/<cache id>.db` | `kubestore` | durable | `sqlitemigrate` | SQL migrations | refused; the cache reports `StoreFailed` with the message and the rest of the app runs | `kubestore` `TestAShippedMigrationIsNeverEdited`, `TestOpenRefusesANewerFile`, `TestTheEventsAreIndexedByInvolvedNamespace`, `TestTheEventsAreIndexedByInvolvedObject`, `TestAnObjectsLatestEventsMergeTheTwoKindNamespaceNameIndexes`, `TestAClearSearchesDeletedObjectsByKind`, the deletes log's key: `TestTheDeletesCursorReadsAreServedByTheKey`, `TestTheDeletesTrimPositionScansInKeyOrder` and `TestAPageCarryingAUIDTwiceLogsItsDepartureOnce`; the positions in typed tables, `cluster_seq`, `deletes_trimmed` and `kind_cookies`: `TestTheCounterIsOneRow`, `TestATrimNeverLowersAKindsTrimmedThrough` and `TestTheAllKeyTablesHaveNoRowid`; the columns that point at an object: `TestAColumnThatPointsAtAnObjectIsNamedForIt` and `TestOnlyATableOfObjectsHasAUIDColumn`; the write's resourceVersion on each history and deleted row: `TestEachHistoryRowCarriesItsWritesResourceVersion`, `TestASpecChangeCarriesItsWritesResourceVersion` and `TestADeletedObjectCarriesItsDeletesResourceVersion`; the fingerprints' `TestAnUnchangedSecretRelistedUnderItsKeyIsOnlyTouched` and `TestARelistUnderANewKeyRewritesTheFingerprintsAndMovesTheStamps`; the histories' `TestEachHistoryOrdersItsRowsByTheirWrites`, `TestADeletedObjectKeepsItsHistory`, `TestClearKindTakesEverythingOfTheKind`, `TestAnObjectThatComesBackStartsAgain`, `TestAPodAnOlderBuildWroteGainsItsRunningImageWithoutARow`, `TestAWatchDeleteConfirmsAPrune`, `TestTheAgeLimitTakesADeletedObjectWithItsHistory`, `TestTheCountLimitKeepsTheNewestDeletedObjects`, `TestTheAgeLimitKeepsTheNewestRowOfEachHistory`, `TestTheRowLimitKeepsTheNewestRowsOfEachHistory`, `TestTheLimitsKeepTheNewestRowByPositionNotTime`, and for `spec_changes` `TestTheUpsertWritesTheSpecHash`, `TestSpecChangesGoAsAHistoryDoes`, `TestTheAgeLimitTakesEveryOldSpecChange` and `TestTheRowLimitKeepsEachObjectsNewestSpecChanges`; the deleted events' `TestAWatchDeleteKeepsTheEvent`, `TestARelistPruneKeepsEachEventItRemoves`, `TestAnEventThatComesBackIsLiveAgain`, `TestClearingTheEventsKindTakesTheDeletedEvents`, and their limits' `TestTheAgeLimitTakesAnOldDeletedEvent`, `TestEachCapKeepsItsNewestDeletedEvents` and `TestACapTrimsOnePruneToItsHighestUIDs`; the dashboard's columns: `TestAStoredObjectCarriesItsKindsStatus`, `TestAWriteThatKeepsTheVerdictKeepsItsFirstSeenAt`, `TestAnObjectIsFirstSeenDeletingAtTheWriteThatShowsIt`, `TestAnOwnerRefCarriesTheOwnersGroupAndKind`, `TestAnEventKeepsItsObjectsGroup`, `TestNoViewShowsAnOwnersGroupOrKind` and `TestTheObjectsViewShowsEachObjectsStatus`; a pod's retry and its `status_expires_at`: `TestARetryWithNoProbeRecoversWithNoUpdate` and `TestTheJanitorRereadsAStatusWhenItExpiresAndAtOpen`; each container's status and its retry: `TestEachContainerRowStoresItsStatus`, `TestTwoContainersRestartingTogetherRecoverEachOnItsOwn` and, for `retry_first_seen_at`, `TestAWriteAfterADeadlineReadsAsTheRereadWould`; each container's last run's `last_started_at` and `last_finished_at`, `NULL` for a time not reported or the epoch: `TestAContainersRowCarriesItsLastRunsTimes` and `TestALastRunsTimesAreReadInMillis`; `kubesync` `TestArmReportsAStoreThatWillNotOpen` (any open failure reaches `StoreFailed`) |
+| Control-plane store | `<data>/server/beehive.db` | `github.com/amorey/beehive/sqlite` | durable | beehive's own runner | beehive's migrations, taken by a module bump | refused; the sidecar does not start and the start screen names the file | beehive's `internal/sqlitemigrate` tests; the message: `TestANewerBeehiveDBFailsTheServiceSayingSo`, `TestRunFailsWhenTheAppCannotBeComposed`, `wait_ready_returns_the_sidecars_reason` |
+| Fingerprint key | `<data>/server/fingerprint-key.json`: `{"v":1,"key"}`, the key 32 bytes in base64, owner-only on Unix; on Windows the folder's ACL | `services/cluster/fingerprintkey.go` | disposable (a new key is made; each redacted row reads as changed at its next relist, and a value has two fingerprints until then) | `v` 1 | a renamed file deletes the old one | a newer `v`, a file past 4 KiB and a path that is not a regular file are left in place and the caches store `[redacted]`; one that does not parse is replaced; on Unix an existing one is made owner-only before its key is used | `TestAStartWithNoFingerprintKeyFileMakesAndSavesOne`, `TestTheNextStartReadsTheSameFingerprintKey`, `TestAFingerprintKeyFileThatDoesNotParseIsReplaced`, `TestAFingerprintKeyFileOfANewerVersionIsLeft`, `TestAFingerprintKeyFilePastTheLimitIsLeft`, `TestAFingerprintKeyPathThatIsNotARegularFileIsLeft`, `TestAFingerprintKeyFileOthersCanReadIsMadeOwnerOnly` |
+| Chat and monitor directories | `<data>/server/chats/<chat id>/`, `<data>/server/monitor/<cluster id>/`: `results/`, `tasks/`, `workspace/`, `toolhome/` (each tool's caches and configuration, `gcloud`'s among them) | `agent/chat`, `tools` | durable | none | none yet: the layout only grows and the root never moves (*What cannot change yet*) | a path this build does not know is left alone | — |
+| Cluster cache | `<cache>/server/kube/<cache id>.db` | `kubestore` | durable | `sqlitemigrate` | SQL migrations | refused; the cache reports `StoreFailed` with the message and the rest of the app runs | `kubestore` `TestAShippedMigrationIsNeverEdited`, `TestOpenRefusesANewerFile`, `TestTheEventsAreIndexedByInvolvedNamespace`, `TestTheEventsAreIndexedByInvolvedObject`, `TestAnObjectsLatestEventsMergeTheTwoKindNamespaceNameIndexes`, `TestAClearSearchesDeletedObjectsByKind`, the deletes log's key: `TestTheDeletesCursorReadsAreServedByTheKey`, `TestTheDeletesTrimPositionScansInKeyOrder` and `TestAPageCarryingAUIDTwiceLogsItsDepartureOnce`; the positions in typed tables, `cluster_seq`, `deletes_trimmed` and `kind_cookies`: `TestTheCounterIsOneRow`, `TestATrimNeverLowersAKindsTrimmedThrough` and `TestTheAllKeyTablesHaveNoRowid`; the columns that point at an object: `TestAColumnThatPointsAtAnObjectIsNamedForIt` and `TestOnlyATableOfObjectsHasAUIDColumn`; the write's resourceVersion on each history and deleted row: `TestEachHistoryRowCarriesItsWritesResourceVersion`, `TestASpecChangeCarriesItsWritesResourceVersion` and `TestADeletedObjectCarriesItsDeletesResourceVersion`; the fingerprints' `TestAnUnchangedSecretRelistedUnderItsKeyIsOnlyTouched` and `TestARelistUnderANewKeyRewritesTheFingerprintsAndMovesTheStamps`; the histories' `TestEachHistoryOrdersItsRowsByTheirWrites`, `TestADeletedObjectKeepsItsHistory`, `TestClearKindTakesEverythingOfTheKind`, `TestAnObjectThatComesBackStartsAgain`, `TestAPodAnOlderBuildWroteGainsItsRunningImageWithoutARow`, `TestAWatchDeleteConfirmsAPrune`, `TestTheAgeLimitTakesADeletedObjectWithItsHistory`, `TestTheCountLimitKeepsTheNewestDeletedObjects`, `TestTheAgeLimitKeepsTheNewestRowOfEachHistory`, `TestTheRowLimitKeepsTheNewestRowsOfEachHistory`, `TestTheLimitsKeepTheNewestRowByPositionNotTime`, and for `spec_changes` `TestTheUpsertWritesTheSpecHash`, `TestSpecChangesGoAsAHistoryDoes`, `TestTheAgeLimitTakesEveryOldSpecChange` and `TestTheRowLimitKeepsEachObjectsNewestSpecChanges`; the deleted events' `TestAWatchDeleteKeepsTheEvent`, `TestARelistPruneKeepsEachEventItRemoves`, `TestAnEventThatComesBackIsLiveAgain`, `TestClearingTheEventsKindTakesTheDeletedEvents`, and their limits' `TestTheAgeLimitTakesAnOldDeletedEvent`, `TestEachCapKeepsItsNewestDeletedEvents` and `TestACapTrimsOnePruneToItsHighestUIDs`; the dashboard's columns: `TestAStoredObjectCarriesItsKindsStatus`, `TestAWriteThatKeepsTheVerdictKeepsItsFirstSeenAt`, `TestAnObjectIsFirstSeenDeletingAtTheWriteThatShowsIt`, `TestAnOwnerRefCarriesTheOwnersGroupAndKind`, `TestAnEventKeepsItsObjectsGroup`, `TestNoViewShowsAnOwnersGroupOrKind` and `TestTheObjectsViewShowsEachObjectsStatus`; a pod's retry and its `status_expires_at`: `TestARetryWithNoProbeRecoversWithNoUpdate` and `TestTheJanitorRereadsAStatusWhenItExpiresAndAtOpen`; each container's status and its retry: `TestEachContainerRowStoresItsStatus`, `TestTwoContainersRestartingTogetherRecoverEachOnItsOwn` and, for `retry_first_seen_at`, `TestAWriteAfterADeadlineReadsAsTheRereadWould`; each container's last run's `last_started_at` and `last_finished_at`, `NULL` for a time not reported or the epoch: `TestAContainersRowCarriesItsLastRunsTimes` and `TestALastRunsTimesAreReadInMillis`; `kubesync` `TestArmReportsAStoreThatWillNotOpen` (any open failure reaches `StoreFailed`) |
 | Cluster cache `raw_json` | `kube/*.db` `objects.raw_json` | `kubestore/rawcodec.go` | durable | first byte (zlib `0x78`, JSON `{`) | a `kube/*.db` migration | with `kube/*.db` | `rawcodec_test.go` |
-| Log cache | `<cache>/logs/<cache id>.db` | `logstore` | durable | `sqlitemigrate` | SQL migrations | refused; `OpenOrCreate` returns the error to the caller | `logstore` `TestAShippedMigrationIsNeverEdited`, `TestOpenOrCreateRefusesANewerFile`, `TestEveryFlagIsZeroOrOne`, `TestAPodsStreamsAreFoundByIndex` |
-| Host file | `<config>/host.json` | `src-tauri/src/host_file.rs` | preference | `schemaVersion` 1 | none | read; a write drops unknown fields and stamps 1 (accepted gap, ADR; [#824](https://github.com/kstackhq/kstack/issues/824)) | `update_stamps_current_version` |
-| OS notifications' cursor | `<state>/os-notifications.json`: `handledSeq`, the highest `os_notification_deliveries.seq` the host has handled, shown or not, so a launch shows what was queued while the app was closed or quitting; `make clean-desktop-data` deletes the dev build's | `src-tauri/src/os_notifications/handled.rs` | disposable (the next launch shows nothing created before it) | `schemaVersion` 1 | none yet | unknown versions and invalid files are ignored, and the next write replaces them | `the_file_is_stamped_with_its_schema_version`, `a_missing_corrupt_negative_or_unknown_file_reads_as_nothing_stored` |
-| Window state | `<state>/window-state.json`: the main window's logical frame and `maximized`, and the log windows' last `width` and `height`; `make clean-desktop-data` deletes a dev profile's | `src-tauri/src/window_state.rs` | disposable (windows open at their default sizes) | `schemaVersion` 2 | version 1 is read as is, with no log size | unknown versions and invalid files are ignored, and the next write replaces them; a write keeps the other entry of a file it can read | `the_file_is_stamped_with_its_schema_version`, `a_version_one_main_frame_survives_a_log_size_write`, `each_entry_survives_a_write_of_the_other` |
+| Log cache | `<cache>/server/logs/<cache id>.db` | `logstore` | durable | `sqlitemigrate` | SQL migrations | refused; `OpenOrCreate` returns the error to the caller | `logstore` `TestAShippedMigrationIsNeverEdited`, `TestOpenOrCreateRefusesANewerFile`, `TestEveryFlagIsZeroOrOne`, `TestAPodsStreamsAreFoundByIndex` |
+| Desktop settings | `<config>/desktop/settings.json` | `src-tauri/src/desktop_settings.rs` | preference | `schemaVersion` 1 | none | read; a write drops unknown fields and stamps 1 (accepted gap, ADR; [#824](https://github.com/kstackhq/kstack/issues/824)) | `update_stamps_current_version` |
+| OS notifications' cursor | `<state>/desktop/os-notifications.json`: `handledSeq`, the highest `os_notification_deliveries.seq` the host has handled, shown or not, so a launch shows what was queued while the app was closed or quitting; `make clean-desktop-data` deletes the dev build's | `src-tauri/src/os_notifications/handled.rs` | disposable (the next launch shows nothing created before it) | `schemaVersion` 1 | none yet | unknown versions and invalid files are ignored, and the next write replaces them | `the_file_is_stamped_with_its_schema_version`, `a_missing_corrupt_negative_or_unknown_file_reads_as_nothing_stored` |
+| Window state | `<state>/desktop/window-state.json`: the main window's logical frame and `maximized`, and the log windows' last `width` and `height`; `make clean-desktop-data` deletes a dev profile's | `src-tauri/src/window_state.rs` | disposable (windows open at their default sizes) | `schemaVersion` 2 | version 1 is read as is, with no log size | unknown versions and invalid files are ignored, and the next write replaces them; a write keeps the other entry of a file it can read | `the_file_is_stamped_with_its_schema_version`, `a_version_one_main_frame_survives_a_log_size_write`, `each_entry_survives_a_write_of_the_other` |
 | Rewound request keys | `app.db` `rewound_requests`, the request key of each question a rewind (`chatResend`) deleted, with its chat; deleted with the chat, after which a retry under the key is a fresh send | `internal/appdb`, `agent/chat` | durable | rides `app.db`'s | an `app.db` migration | with `app.db` | `TestTheCallTablesCascadeOffTheRun`, `TestARetryOfARewoundSendDoesNotRunAgain` |
 | OAuth connections | `app.db` `oauth_connections`, a row per provider signed in to with OAuth: issued client id (NULL for a fixed client), subject, email, name, the session id its keyring entry must name; `provider_data_json` is one provider's own JSON (ChatGPT: `{"hostID"}`); no token | `internal/appdb`, `services/connectors/internal/oauthconn/registration.go` | durable | rides `app.db`'s | an `app.db` migration | with `app.db` | `TestTheOAuthConnectionsHoldOneRowPerProvider`, `TestARegistrationRoundTrips`, `TestARegistrationLeavesOtherProvidersAlone` |
 | Monitor targets and incidents | `app.db` `monitor_targets`, a row per thing an integration lists (`integration`, its `key`, `label`, the switch `is_enabled` on by default, `generation`, `current_uid`, `unknown_signals_json` as a JSON object of signal to code, `last_read_at`); `incidents`, a target under one UID, a subject and a signal (`subject_attributes_json` a JSON object of strings, `alerted_at` the ms it raised its alert; its newest triage: `triage_state` none, queued, done or failed, `triage_request_id` while queued, `triage_run_id` its `agent_runs` row, set NULL when the run goes, `triage_verdict` attention or dismiss once done, `triage_error` one of the monitor's codes once failed, `triage_trigger` manual or automatic once asked for), gone with its target; `monitor_triage_starts`, a row per automatic triage whose run was inserted (`target_id`, `started_at`), trimmed past the hour, gone with its target; `incident_occurrences`, ordered by `seq` from 1, the newest 100 kept, `detail_json` a JSON object of strings. A Kubernetes target's `key` is its cluster's id: an incident reaches its cluster through `monitor_targets.integration = 'kubernetes'` and `clusters.id = key` (`kubesignals.ClusterID`). Kubernetes attribute keys: `apiGroup`, `kind`, `namespace`, `name`; detail keys: `crash_loop` `pod`, `container`, `node`, `image`, `restarts`, `lastReason`, `lastExitCode`, `pods`; `image_pull` `pod`, `container`, `node`, `image`, `reason`, `pods`; `pod_pending` `pod`, `node`, `reason`, `message`, `pods`; `node_not_ready` `status`, `reason`, `message`; `replicas_unavailable` `ready`, `desired`; `rollout_stalled` `ready`, `desired`, `updated`; `failing` and `pending` `kind`, `namespace`, `name`, `reason`, `objects` | `internal/appdb`, `agent/monitor`, `agent/monitor/kubesignals` | durable | rides `app.db`'s | an `app.db` migration; a new integration, signal or key needs none | with `app.db`; a target whose integration this build lacks is kept, never read and never deleted; a signal this build lacks still draws from its row | `TestTheMonitorTablesHoldWhatTheirChecksAllow`, `TestACommitStoresTheFoldAndNotifiesWhatMoved`, `TestAnIncidentKeepsItsNewest100Occurrences`, `TestATargetOfAnIntegrationTheBuildLacksIsLeftAlone`, `TestACrashLoopIsTheTopControllers`, `TestAnIncidentAlertsAtTheOccurrenceThatOpensIt`, `TestAStrandedTriageIsFailedAtStart`, `TestTheSeventhAutomaticTriageOfAnHourTakesNoRun` |
@@ -182,12 +190,12 @@ is the doc comment on `paths` in `sidecar/internal/app/paths.go`.
 
 Kept on disk but never read back as a format, or not kept across a restart:
 
-- **Logs**: the host's and the sidecar's text logs, in `<state>/logs` on Linux. Appended, never parsed.
-- **`<cache>/kubectl/`**: kubectl's own cache, in kubectl's format.
-- **`<cache>/tmp/`, `<runtime>/`**: a run's scratch, swept at start.
+- **Logs**: the host's and the server's text logs, in `<state>/logs` on Linux. Appended, never parsed.
+- **`<cache>/server/kubectl/`**: kubectl's own cache, in kubectl's format.
+- **`<cache>/server/tmp/`, `<runtime>/`**: a run's scratch, swept at start.
 - **`sessionStorage`** `kubetail:history-forward-ceiling`, `kubetail:chatgpt-plan-pending` (a sign-in
-  this window started awaits the plan's confirmation), `kubetail:host-file` (the host's copy of
-  `host.json` for a reload's first paint): one window session.
+  this window started awaits the plan's confirmation), `kubetail:desktop-settings` (the host's copy of
+  `desktop/settings.json` for a reload's first paint): one window session.
 - **Provider API keys from the environment**: passed in at launch (`cfg.LLMKeys`), never written.
   A key saved from the Providers pane is the *Saved provider keys* row.
 - **Provider payloads** inside the message blocks: a cache the provider may invalidate. A payload

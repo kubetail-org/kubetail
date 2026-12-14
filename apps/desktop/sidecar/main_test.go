@@ -58,9 +58,7 @@ func TestRunFailsWhenTheAppCannotBeComposed(t *testing.T) {
 	var out strings.Builder
 	// A file where the chats' folder goes: app.New rejects it.
 	cfg := runArgs(t, "--socket", socketPath(t), "--runtime-dir", t.TempDir())
-	if err := os.WriteFile(filepath.Join(cfg.App.Folders.Data, "chats"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileForChats(t, cfg.App.Folders.Data)
 	if code := run(t.Context(), cfg, stdin, &out); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
@@ -77,7 +75,11 @@ func TestRunFailsWhenTheAppCannotBeComposed(t *testing.T) {
 // directory, before it opens app.db.
 func TestRunFailsWhenTheDataDirectoryIsLocked(t *testing.T) {
 	data := t.TempDir()
-	held, err := filelock.TryLock(filepath.Join(data, "sidecar.lock"))
+	server := filepath.Join(data, "server")
+	if err := os.Mkdir(server, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	held, err := filelock.TryLock(filepath.Join(server, "server.lock"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,8 +97,21 @@ func TestRunFailsWhenTheDataDirectoryIsLocked(t *testing.T) {
 	if want := "FATAL another Kubetail is using " + data + "\n"; out.String() != want {
 		t.Errorf("stdout = %q, want %q", out.String(), want)
 	}
-	if _, err := os.Stat(filepath.Join(data, "app.db")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(server, "app.db")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("app.db: %v, want it never made", err)
+	}
+}
+
+// writeFileForChats puts a file where the server's chats folder goes under
+// data, which app.New rejects.
+func writeFileForChats(t *testing.T, data string) {
+	t.Helper()
+	server := filepath.Join(data, "server")
+	if err := os.MkdirAll(server, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(server, "chats"), nil, 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -109,9 +124,7 @@ func TestAQuitDuringAFailedComposeLogsTheError(t *testing.T) {
 	var out strings.Builder
 	// A file where the chats' folder goes: app.New rejects it.
 	cfg := runArgs(t, "--socket", socketPath(t), "--runtime-dir", t.TempDir())
-	if err := os.WriteFile(filepath.Join(cfg.App.Folders.Data, "chats"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	writeFileForChats(t, cfg.App.Folders.Data)
 	if code := run(ctx, cfg, strings.NewReader(""), &out); code != 0 {
 		t.Errorf("exit code = %d, want 0", code)
 	}
@@ -160,7 +173,10 @@ func TestRunExitsCleanlyWhenTheContextEndedBeforeStart(t *testing.T) {
 func refusingStartDataDir(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	db, err := appdb.Open(filepath.Join(dir, "app.db"), 0)
+	if err := os.Mkdir(filepath.Join(dir, "server"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := appdb.Open(filepath.Join(dir, "server", "app.db"), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +214,7 @@ func TestRunClosesTheAppWhenStartFails(t *testing.T) {
 	if code := run(t.Context(), cfg, stdin, &out); code != 1 {
 		t.Errorf("exit code = %d, want 1", code)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "app.db-wal")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(dir, "server", "app.db-wal")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("app.db-wal after a failed start: stat = %v, want absent (the database was not closed)", err)
 	}
 }

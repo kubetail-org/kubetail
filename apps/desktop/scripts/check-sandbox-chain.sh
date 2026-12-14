@@ -8,7 +8,7 @@
 # Usage: scripts/check-sandbox-chain.sh
 set -euo pipefail
 
-sidecar=/usr/bin/kubetail-sidecar
+sidecar=/usr/bin/kubetail-server
 bwrap=/usr/lib/kubetail-desktop/bwrap
 pasta=/usr/lib/kubetail-desktop/pasta
 

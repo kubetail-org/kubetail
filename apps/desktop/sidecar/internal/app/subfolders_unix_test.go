@@ -38,6 +38,9 @@ func TestALinkedSubfolderFailsTheStart(t *testing.T) {
 		t.Run(sub.name, func(t *testing.T) {
 			f := testFolders(t)
 			root := map[string]string{"data": f.Data, "cache": f.Cache, "runtime": f.Runtime}[sub.root]
+			if sub.root != "runtime" {
+				root = serverDir(t, root)
+			}
 			link := filepath.Join(root, sub.name)
 			elsewhere := t.TempDir()
 			kept := filepath.Join(elsewhere, "kept")

@@ -31,7 +31,7 @@ func TestMakeSubfoldersMakesEachSubfolder(t *testing.T) {
 
 	require.NoError(t, makeSubfolders(p))
 
-	for _, dir := range []string{p.ChatsDir, p.MonitorDir, p.Cluster.KubestoreDir, p.LogsDir, p.Bash.KubectlDir, p.Bash.ShellDir, p.Runs.TmpDir, p.Runs.RunsDir} {
+	for _, dir := range []string{p.ServerDirs[0], p.ServerDirs[1], p.ChatsDir, p.MonitorDir, p.Cluster.KubestoreDir, p.LogsDir, p.Bash.KubectlDir, p.Bash.ShellDir, p.Runs.TmpDir, p.Runs.RunsDir} {
 		assert.DirExists(t, dir)
 	}
 }
@@ -41,7 +41,7 @@ func TestAFileWhereASubfolderGoesFailsTheStart(t *testing.T) {
 	t.Parallel()
 
 	f := testFolders(t)
-	file := filepath.Join(f.Data, "chats")
+	file := filepath.Join(serverDir(t, f.Data), "chats")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 
 	err := makeSubfolders(pathsOf(Config{Folders: f}))

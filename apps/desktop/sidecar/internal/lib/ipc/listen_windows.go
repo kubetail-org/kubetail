@@ -29,7 +29,7 @@ import (
 // DefaultSocketPath returns a `\\.\pipe\...` path the host dials verbatim. Only for a
 // standalone run — the host passes its own via `--socket`.
 func DefaultSocketPath() string {
-	return fmt.Sprintf(`\\.\pipe\kubetail-sidecar-%d`, os.Getpid())
+	return fmt.Sprintf(`\\.\pipe\kubetail-server-%d`, os.Getpid())
 }
 
 // Scheme labels the transport in main.go's `READY <scheme>:<path>` line; the host

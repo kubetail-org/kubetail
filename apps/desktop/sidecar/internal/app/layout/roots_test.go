@@ -56,11 +56,22 @@ func TestARelativeXDGRootIsIgnored(t *testing.T) {
 	assert.Equal(t, filepath.FromSlash("/home/x/.local/share"), roots.LocalData)
 }
 
+// The config is `~/.config` whatever XDG_CONFIG_HOME says, which a Dock
+// launch and a terminal can see differently.
 func TestMacOSRootsAreUnderTheHome(t *testing.T) {
-	roots, err := RootsFromEnv(MacOS, env{"HOME": "/Users/x", "XDG_DATA_HOME": "/xdg/data"}.get)
-	require.NoError(t, err)
-	support := filepath.FromSlash("/Users/x/Library/Application Support")
-	assert.Equal(t, Roots{Config: support, LocalData: support, Cache: filepath.FromSlash("/Users/x/Library/Caches"), Home: "/Users/x"}, roots)
+	for _, e := range []env{
+		{"HOME": "/Users/x", "XDG_DATA_HOME": "/xdg/data"},
+		{"HOME": "/Users/x", "XDG_CONFIG_HOME": "/xdg/config"},
+	} {
+		roots, err := RootsFromEnv(MacOS, e.get)
+		require.NoError(t, err)
+		assert.Equal(t, Roots{
+			Config:    filepath.FromSlash("/Users/x/.config"),
+			LocalData: filepath.FromSlash("/Users/x/Library/Application Support"),
+			Cache:     filepath.FromSlash("/Users/x/Library/Caches"),
+			Home:      "/Users/x",
+		}, roots)
+	}
 }
 
 func TestWindowsRootsAreTheProfileFolders(t *testing.T) {
@@ -126,9 +137,9 @@ func TestAUnixRootHoldingDotDotIsRefused(t *testing.T) {
 	}
 }
 
-// As on the host, a Linux HOME matters only to a root that falls back to it:
-// with every XDG variable set, one unset or holding `..` places nothing.
-func TestLinuxReadsHomeOnlyForARootUnderIt(t *testing.T) {
+// With every XDG variable set, Linux still needs a HOME it can trust: the
+// fence on the other programs' folders is placed under it.
+func TestLinuxRefusesAHomeItCannotPlaceTheFenceUnder(t *testing.T) {
 	xdg := env{
 		"XDG_CONFIG_HOME": "/xdg/config",
 		"XDG_DATA_HOME":   "/xdg/data",
@@ -138,13 +149,8 @@ func TestLinuxReadsHomeOnlyForARootUnderIt(t *testing.T) {
 	for _, home := range []string{"", "home/x", "/home/x/link/.."} {
 		e := env{"HOME": home}
 		maps.Copy(e, xdg)
-		roots, err := RootsFromEnv(Linux, e.get)
-		require.NoError(t, err, "HOME=%q", home)
-		assert.Equal(t, "/xdg/state", roots.State)
-
-		delete(e, "XDG_CACHE_HOME")
-		_, err = RootsFromEnv(Linux, e.get)
-		assert.ErrorContains(t, err, "HOME", "HOME=%q with no XDG_CACHE_HOME", home)
+		_, err := RootsFromEnv(Linux, e.get)
+		assert.ErrorContains(t, err, "HOME", "HOME=%q", home)
 	}
 }
 

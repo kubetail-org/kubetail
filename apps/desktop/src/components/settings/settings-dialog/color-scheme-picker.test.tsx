@@ -58,7 +58,7 @@ describe('ColorSchemePicker', () => {
     expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
     expect(isDark()).toBe(true);
     await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith('update_host_file', { patch: { colorSchemePreference: 'dark' } }),
+      expect(invokeMock).toHaveBeenCalledWith('update_desktop_settings', { patch: { colorSchemePreference: 'dark' } }),
     );
   });
 

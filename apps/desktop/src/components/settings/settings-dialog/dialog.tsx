@@ -15,7 +15,7 @@
 // The app's settings dialog: a sidebar of tabs beside the selected tab's pane.
 // Rendered by `AppDialogs`, not inline in the account menu that opens it, so it
 // outlives the sidebar card unmounting on auto-collapse. Settings persist to the
-// host's host.json; see docs/adr/2026-08-09-host-json-settings.md
+// host's desktop settings; see docs/adr/2026-08-09-host-json-settings.md
 import { Tabs } from '@base-ui/react/tabs';
 import { Button } from '@kubetail/ui/elements/button';
 import {

@@ -464,7 +464,7 @@ func TestAProbeThatTimesOutKeepsTheSandbox(t *testing.T) {
 // forwarder, with sandbox-confine its child, which execs the shell.
 func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 	// profileRun changes the package's lists, so this test stays serial.
-	s := &Sandbox{self: "/bin/kubetail-sidecar", launcher: "/usr/bin/sandbox-exec"}
+	s := &Sandbox{self: "/bin/kubetail-server", launcher: "/usr/bin/sandbox-exec"}
 	r, _ := profileRun(t, s)
 	r.Args = []string{"-c", "exit 0"}
 
@@ -473,7 +473,7 @@ func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 	text, params := s.profile(r, compiledRules(t, r.Policy))
 	assert.Equal(t, "/usr/bin/sandbox-exec", cmd.Path)
 	assert.Equal(t, slices.Concat([]string{"/usr/bin/sandbox-exec", "-p", text}, params,
-		[]string{"/bin/kubetail-sidecar", initSubcommand, "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"}), cmd.Args)
+		[]string{"/bin/kubetail-server", initSubcommand, "--", "/bin/kubetail-server", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"}), cmd.Args)
 	assert.Equal(t, r.Dir, cmd.Dir)
 	assert.Equal(t, r.Env, cmd.Env)
 
@@ -489,24 +489,24 @@ func TestTheCommandIsSandboxExecOverTheProfile(t *testing.T) {
 func TestEveryRunStartsAsTheForwarder(t *testing.T) {
 	t.Parallel()
 
-	s := &Sandbox{self: "/bin/kubetail-sidecar"}
+	s := &Sandbox{self: "/bin/kubetail-server"}
 	r := Run{Shell: "/bin/sh", Args: []string{"-c", "--port 1"}}
 
 	name, args := s.argv(r)
-	require.Equal(t, "/bin/kubetail-sidecar", name)
-	assert.Equal(t, []string{initSubcommand, "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "--port 1"}, args)
+	require.Equal(t, "/bin/kubetail-server", name)
+	assert.Equal(t, []string{initSubcommand, "--", "/bin/kubetail-server", confineSubcommand, "--", "/bin/sh", "-c", "--port 1"}, args)
 
 	r.Policy.Network.Relays = []Relay{{Port: 6443, Socket: "/run/p.sock"}}
 	_, args = s.argv(r)
 	assert.Equal(t, []string{
-		initSubcommand, "--socket", "/run/p.sock", "--port", "6443", "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "--port 1",
+		initSubcommand, "--socket", "/run/p.sock", "--port", "6443", "--", "/bin/kubetail-server", confineSubcommand, "--", "/bin/sh", "-c", "--port 1",
 	}, args)
 
 	r.Policy.Network.Relays = nil
 	r.Policy.Limits = Limits{CPUSeconds: 7, OpenFiles: 64, Processes: 512}
 	_, args = s.argv(r)
 	assert.Equal(t, []string{
-		initSubcommand, "--", "/bin/kubetail-sidecar", confineSubcommand, "--cpu", "7", "--cpu-grace", "5", "--files", "64", "--processes", "513", "--", "/bin/sh", "-c", "--port 1",
+		initSubcommand, "--", "/bin/kubetail-server", confineSubcommand, "--cpu", "7", "--cpu-grace", "5", "--files", "64", "--processes", "513", "--", "/bin/sh", "-c", "--port 1",
 	}, args)
 }
 
@@ -581,7 +581,7 @@ func TestARunHandsTheForwarderItsListener(t *testing.T) {
 	listener, err := os.Open(os.DevNull)
 	require.NoError(t, err)
 	defer listener.Close()
-	s := &Sandbox{self: "/bin/kubetail-sidecar", launcher: "/usr/bin/sandbox-exec"}
+	s := &Sandbox{self: "/bin/kubetail-server", launcher: "/usr/bin/sandbox-exec"}
 	r := Run{Shell: "/bin/sh", Dir: t.TempDir()}
 	r.Policy.Network.Relays = []Relay{{Port: 6443, Socket: "/run/p.sock", Listener: listener}}
 
@@ -1327,7 +1327,7 @@ var setuidPrograms = []string{"/usr/bin/sudo", "/usr/bin/su", "/usr/bin/login", 
 func TestTheProfileRefusesSetuidPrograms(t *testing.T) {
 	t.Parallel()
 
-	text, _ := (&Sandbox{self: "/bin/kubetail-sidecar"}).profile(Run{}, nil)
+	text, _ := (&Sandbox{self: "/bin/kubetail-server"}).profile(Run{}, nil)
 	allow, deny := strings.Index(text, "(allow process-exec)\n"), strings.Index(text, "(deny process-exec\n")
 	require.NotEqual(t, -1, deny, text)
 	assert.Less(t, allow, deny)
@@ -2084,7 +2084,7 @@ func TestARunEndsWithTheLifeline(t *testing.T) {
 func TestAClosedSandboxMakesNoCommand(t *testing.T) {
 	// profileRun changes the package's lists, so this test stays serial.
 	s := lifeline(t)
-	s.self, s.launcher = "/bin/kubetail-sidecar", "/usr/bin/sandbox-exec"
+	s.self, s.launcher = "/bin/kubetail-server", "/usr/bin/sandbox-exec"
 	r, _ := profileRun(t, s)
 	require.NoError(t, s.Close())
 
@@ -2097,14 +2097,14 @@ func TestAClosedSandboxMakesNoCommand(t *testing.T) {
 func TestTheForwarderIsToldOfTheLifeline(t *testing.T) {
 	// profileRun changes the package's lists, so this test stays serial.
 	s := lifeline(t)
-	s.self, s.launcher = "/bin/kubetail-sidecar", "/usr/bin/sandbox-exec"
+	s.self, s.launcher = "/bin/kubetail-server", "/usr/bin/sandbox-exec"
 	r, _ := profileRun(t, s)
 	r.Args = []string{"-c", "exit 0"}
 
 	cmd := command(t, s, t.Context(), r)
 
 	assert.Equal(t, []*os.File{s.lifeline}, cmd.ExtraFiles)
-	assert.Equal(t, []string{"/bin/kubetail-sidecar", initSubcommand, lifelineFlag, "3", "--", "/bin/kubetail-sidecar", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"},
+	assert.Equal(t, []string{"/bin/kubetail-server", initSubcommand, lifelineFlag, "3", "--", "/bin/kubetail-server", confineSubcommand, "--", "/bin/sh", "-c", "exit 0"},
 		cmd.Args[len(cmd.Args)-11:])
 }
 

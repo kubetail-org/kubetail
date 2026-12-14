@@ -4,9 +4,9 @@
 # A flat map of path to bytes: the script reads it with awk, so keep keys unquoted.
 CLAUDE.md: 31744
 .github/CLAUDE.md: 12032
-apps/desktop/CLAUDE.md: 9472
+apps/desktop/CLAUDE.md: 9728
 apps/desktop/design/CLAUDE.md: 21504
-apps/desktop/sidecar/CLAUDE.md: 28672
+apps/desktop/sidecar/CLAUDE.md: 28928
 apps/desktop/sidecar/internal/agent/CLAUDE.md: 28416
 apps/desktop/sidecar/internal/llm/CLAUDE.md: 15360
 apps/desktop/sidecar/internal/run/CLAUDE.md: 28672

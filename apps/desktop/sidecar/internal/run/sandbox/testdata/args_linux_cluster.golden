@@ -14,8 +14,8 @@
 --tmpfs
 /tmp
 --ro-bind
-$FIXTURE/app/kubetail-sidecar
-$FIXTURE/app/kubetail-sidecar
+$FIXTURE/app/kubetail-server
+$FIXTURE/app/kubetail-server
 --ro-bind
 $FIXTURE/home/apps
 $FIXTURE/home/apps
@@ -55,14 +55,14 @@ $FIXTURE/home/apps/kubetail
 --chdir
 $FIXTURE/home/apps/kubetail/chats/c/workspace
 --
-$FIXTURE/app/kubetail-sidecar
+$FIXTURE/app/kubetail-server
 sandbox-init
 --socket
 $FIXTURE/run/kubetail/runs/1-a/proxy.sock
 --port
 6443
 --
-$FIXTURE/app/kubetail-sidecar
+$FIXTURE/app/kubetail-server
 sandbox-confine
 --cpu
 4840

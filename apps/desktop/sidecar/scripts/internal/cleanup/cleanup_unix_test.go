@@ -39,22 +39,32 @@ func shortDir(t *testing.T) string {
 
 func TestALiveSocketIsRunning(t *testing.T) {
 	dir := shortDir(t)
-	ln, err := net.Listen("unix", filepath.Join(dir, "kubetail-sidecar-1.sock"))
+	ln, err := net.Listen("unix", filepath.Join(dir, "server-1-1.sock"))
 	require.NoError(t, err)
 	defer ln.Close()
 
-	assert.ErrorContains(t, refuseWhileListening([]string{filepath.Join(dir, "missing"), dir}), "quit Kubetail first")
+	assert.ErrorContains(t, refuseWhileListening([]string{filepath.Join(dir, "missing"), dir}, "server-*.sock"), "quit Kubetail first")
+}
+
+// A server run by hand listens in the temp dir under the default name.
+func TestALiveDefaultSocketIsRunning(t *testing.T) {
+	dir := shortDir(t)
+	ln, err := net.Listen("unix", filepath.Join(dir, "kubetail-server-1.sock"))
+	require.NoError(t, err)
+	defer ln.Close()
+
+	assert.ErrorContains(t, refuseWhileListening([]string{dir}, "kubetail-server-*.sock"), "quit Kubetail first")
 }
 
 // A crashed run leaves its socket file behind, which refuses the dial.
 func TestALeftoverSocketIsNotRunning(t *testing.T) {
 	dir := shortDir(t)
-	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "kubetail-sidecar-1.sock"), Net: "unix"})
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(dir, "server-1-1.sock"), Net: "unix"})
 	require.NoError(t, err)
 	ln.SetUnlinkOnClose(false)
 	require.NoError(t, ln.Close())
 
-	assert.NoError(t, refuseWhileListening([]string{dir}))
+	assert.NoError(t, refuseWhileListening([]string{dir}, "server-*.sock"))
 }
 
 // A linked profile folder is found, and unlinked rather than followed.
@@ -90,4 +100,25 @@ func TestOwnedDirsKeepsOnlyThisUsersDirectories(t *testing.T) {
 	require.NoError(t, os.Symlink(dir, link))
 
 	assert.Equal(t, []string{dir}, OwnedDirs([]string{dir, file, link, filepath.Join(top, "missing")}))
+}
+
+// A linked config is unlinked, and what the link leads to, such as a
+// dotfiles repository, is kept.
+func TestALinkedConfigIsUnlinkedAndItsTargetKept(t *testing.T) {
+	r := testRootsIn(t.TempDir())
+	l := layout.Of(layout.Current(), "", r)
+	target := t.TempDir()
+	theirs := filepath.Join(target, "desktop", "settings.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(theirs), 0o700))
+	require.NoError(t, os.WriteFile(theirs, []byte("{}"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Dir(l.Config), 0o700))
+	require.NoError(t, os.Symlink(target, l.Config))
+
+	for _, dir := range TopDirs(l) {
+		require.NoError(t, RemoveFolder(dir))
+	}
+
+	_, err := os.Lstat(l.Config)
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	assert.FileExists(t, theirs)
 }

@@ -105,6 +105,133 @@ func TestALinkedLayoutFolderWhoseTargetIsMissingFailsTheStart(t *testing.T) {
 	assert.NoDirExists(t, target)
 }
 
+// A release's config that is a link to nothing stops a dev build's start, as
+// one of its own folders would: the fence could not hold where it leads.
+func TestALinkToNothingAtAReleasesConfigFailsADevBuildsStart(t *testing.T) {
+	t.Parallel()
+
+	root := scratch(t)
+	n := devNamed(root)
+	target := filepath.Join(root, "gone")
+	require.NoError(t, os.MkdirAll(filepath.Dir(n.Layout.HomeConfig), 0o700))
+	symlink(t, target, n.Layout.HomeConfig)
+
+	_, err := ResolveFolders(n)
+
+	require.Error(t, err)
+	assert.NoDirExists(t, target)
+}
+
+// A dev build's start makes a missing release's config, empty and
+// owner-only, so the sandbox has a folder to hide.
+func TestResolveFoldersMakesAMissingReleasesConfigForADevBuild(t *testing.T) {
+	t.Parallel()
+
+	f, err := ResolveFolders(devNamed(scratch(t)))
+
+	require.NoError(t, err)
+	require.NotEmpty(t, f.Layout.Others())
+	for _, dir := range f.Layout.Others() {
+		info, err := os.Stat(dir)
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		assert.Empty(t, entries)
+	}
+}
+
+// A release's config linked into a dev build's data directory fails the
+// start: a chat's workspace there is open to the file tools, and a write to
+// it would be a write to the config.
+func TestAReleasesConfigLinkedIntoTheDataDirectoryFailsADevBuildsStart(t *testing.T) {
+	t.Parallel()
+
+	root := scratch(t)
+	n := devNamed(root)
+	target := filepath.Join(n.Data, "server", "chats", "c1", "workspace", "config")
+	require.NoError(t, os.MkdirAll(target, 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Dir(n.Layout.HomeConfig), 0o700))
+	symlink(t, target, n.Layout.HomeConfig)
+
+	_, err := ResolveFolders(n)
+
+	require.ErrorContains(t, err, releaseConfigDirectory)
+	assert.ErrorContains(t, err, dataDirectory)
+}
+
+// A release's config that is the data directory itself, as when
+// XDG_DATA_HOME is the home's `.config`, fails the start.
+func TestAReleasesConfigThatIsTheDataDirectoryFailsTheStart(t *testing.T) {
+	t.Parallel()
+
+	root := scratch(t)
+	roots := linuxRoots(root)
+	roots.LocalData = filepath.Join(roots.Home, ".config")
+	l := Of(Linux, "", roots)
+	require.Equal(t, l.Data, l.HomeConfig)
+	n := Named{Platform: Linux, Layout: l, Data: l.Data, Cache: l.Cache, Runtime: filepath.Join(root, "runtime"), Profile: root}
+
+	_, err := ResolveFolders(n)
+
+	require.ErrorContains(t, err, releaseConfigDirectory)
+	assert.ErrorContains(t, err, dataDirectory)
+}
+
+// One of a release's configs linked inside the other starts, for a dev build
+// and for a release, whose own config is one of them: the fence holds both.
+func TestAReleasesConfigInsideTheOtherStarts(t *testing.T) {
+	t.Parallel()
+
+	for _, named := range []func(string) Named{devNamed, linuxNamed} {
+		n := named(scratch(t))
+		require.NotEmpty(t, n.Layout.ReleaseConfig)
+		target := filepath.Join(n.Layout.HomeConfig, "release")
+		require.NoError(t, os.MkdirAll(target, 0o700))
+		require.NoError(t, os.MkdirAll(filepath.Dir(n.Layout.ReleaseConfig), 0o700))
+		symlink(t, target, n.Layout.ReleaseConfig)
+
+		_, err := ResolveFolders(n)
+
+		require.NoError(t, err)
+	}
+}
+
+// A release server run alone makes its own config, which no host has made.
+func TestResolveFoldersMakesAReleasesOwnConfig(t *testing.T) {
+	t.Parallel()
+
+	n := linuxNamed(scratch(t))
+
+	_, err := ResolveFolders(n)
+
+	require.NoError(t, err)
+	info, err := os.Stat(n.Layout.Config)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+}
+
+// A release's config that cannot be made, under a file, fails the start,
+// naming it.
+func TestAReleasesConfigThatCannotBeMadeFailsTheStart(t *testing.T) {
+	t.Parallel()
+
+	n := devNamed(scratch(t))
+	parent := filepath.Dir(n.Layout.HomeConfig)
+	require.NoError(t, os.MkdirAll(filepath.Dir(parent), 0o700))
+	require.NoError(t, os.WriteFile(parent, nil, 0o600))
+
+	_, err := ResolveFolders(n)
+
+	require.ErrorContains(t, err, releaseConfigDirectory)
+}
+
+// devNamed is a Linux dev build's layout over linuxRoots.
+func devNamed(root string) Named {
+	l := Of(Linux, "dev", linuxRoots(root))
+	return Named{Platform: Linux, Layout: l, Data: l.Data, Cache: l.Cache, Runtime: filepath.Join(root, "runtime"), Profile: root}
+}
+
 // A cycle of links at a layout folder stops the start, naming the folder.
 func TestACycleOfLinksAtALayoutFolderFailsTheStart(t *testing.T) {
 	t.Parallel()

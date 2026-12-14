@@ -120,7 +120,7 @@ docker run --rm \
       emerge --quiet "=dev-util/$package-$PV"
       for program in \
         /usr/bin/kubetail-desktop \
-        /usr/bin/kubetail-sidecar \
+        /usr/bin/kubetail-server \
         /usr/lib/kubetail-desktop/bwrap \
         /usr/lib/kubetail-desktop/pasta; do
         if [ ! -x "$program" ]; then

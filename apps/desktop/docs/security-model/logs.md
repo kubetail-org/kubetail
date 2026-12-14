@@ -12,11 +12,11 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | --- | --- | --- | --- |
 | LOG-1 | The sidecar writes one record per line, control characters escaped by the JSON encoder, so cluster-controlled text cannot forge a line in its log. | **Enforced** | — |
 | LOG-2 | A line off the sidecar's pipes is sanitized onto one line before it is emitted, under `target: "sidecar"`. | **Enforced** | — |
-| LOG-3 | A debug build keeps a forwarded sidecar line out of `main.log`, which `sidecar.log` already holds. | **Enforced** | — |
+| LOG-3 | A debug build keeps a forwarded sidecar line out of `desktop.log`, which `server.log` already holds. | **Enforced** | — |
 | LOG-4 | Webview-reported log fields ride under `reported`, never as host fields. The sanitized message is the one page-controlled value at top level. | **Enforced** | — |
 | LOG-5 | Every string a webview reports is sanitized and capped. | **Enforced** | — |
 | LOG-6 | Each webview's log reports are rate limited. | **Enforced** | — |
-| LOG-7 | Webview records go to `webview.log`, so a storm cannot evict the host's own history. | **Enforced** | — |
+| LOG-7 | Webview records go to `desktop-webview.log`, so a storm cannot evict the host's own history. | **Enforced** | — |
 | LOG-8 | GraphQL error logs exclude request text, values, names, aliases and error messages. | **Enforced** | — |
 | LOG-9 | Every log record is rendered redacted and bounded at the sink, whoever wrote it. | **Enforced** | — |
 | LOG-10 | A logged value that is neither string nor error is reduced to its type name rather than encoded field by field. | **Enforced** | — |
@@ -43,7 +43,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-31 | A log window's viewport, selected log lines included, reaches its paired app window alone. | **Enforced** | — |
 | LOG-32 | A log window's viewport is bounded: 192 KiB of lines by the page, 256 KiB in all by the host. | **Enforced** | — |
 | LOG-33 | A log window's viewport is stamped with a generation only the host steps, so a reloaded page's old lines cannot ride. | **Enforced** | — |
-| LOG-34 | A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/logs/`, a secret a container wrote included, as `kubectl logs` would show it. | **By decision** | A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote. |
+| LOG-34 | A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. | **By decision** | A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote. |
 | LOG-35 | A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. | **By decision** | A reservation is charged, not enforced, and a window is not stopped in its last second. |
 
 ## Evidence
@@ -62,7 +62,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 ### LOG-3
 
 - **Where:** `src-tauri/src/services/sidecar/logs.rs`, `src-tauri/src/logging.rs`
-- `a_forwarded_sidecar_line_reaches_main_log_only_in_a_release_build` — a debug build keeps it out of `main.log`.
+- `a_forwarded_sidecar_line_reaches_desktop_log_only_in_a_release_build` — a debug build keeps it out of `desktop.log`.
 
 ### LOG-4
 
@@ -83,7 +83,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 ### LOG-7
 
 - **Where:** `src-tauri/src/webview_log.rs`, `src-tauri/src/logging.rs`
-- `a_webview_record_goes_to_its_own_file` — the records go to `webview.log`.
+- `a_webview_record_goes_to_its_own_file` — the records go to `desktop-webview.log`.
 
 ### LOG-8
 

@@ -26,7 +26,7 @@ import (
 	"time"
 )
 
-// SweepStale removes the sidecar sockets in dir that refuse a dial: what a
+// SweepStale removes the server sockets (`server-*.sock`) in dir that refuse a dial: what a
 // sidecar the host killed left, since it never ran its own removal. It leaves
 // own, anything that is not a socket, and every socket that accepts the dial
 // or fails it any other way, since a timeout means something still listens.
@@ -35,7 +35,7 @@ import (
 // warning in the live sidecar's log.
 func SweepStale(dir, own string) {
 	// Glob fails only on a malformed pattern.
-	socks, _ := filepath.Glob(filepath.Join(dir, "kubetail-sidecar-*.sock"))
+	socks, _ := filepath.Glob(filepath.Join(dir, "server-*.sock"))
 	for _, sock := range socks {
 		if sock == own {
 			continue

@@ -17,6 +17,7 @@ package cleanup
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -28,7 +29,11 @@ import (
 
 // testRoots are every root, under one fake top.
 func testRoots() layout.Roots {
-	top := filepath.FromSlash("/r")
+	return testRootsIn(filepath.FromSlash("/r"))
+}
+
+// testRootsIn are every root, under top.
+func testRootsIn(top string) layout.Roots {
 	return layout.Roots{
 		Config:    filepath.Join(top, "config"),
 		LocalData: filepath.Join(top, "data"),
@@ -38,8 +43,8 @@ func testRoots() layout.Roots {
 	}
 }
 
-// Each platform's top folders hold every other folder of its layout, and
-// none holds another.
+// Each platform's top folders hold every folder of the build's own, the
+// config among them, and none holds another.
 func TestTopDirsAreEachRootsOwnFolder(t *testing.T) {
 	r := testRoots()
 	j := filepath.Join
@@ -50,12 +55,18 @@ func TestTopDirsAreEachRootsOwnFolder(t *testing.T) {
 	}{
 		{layout.Linux, "", []string{j(r.LocalData, "kubetail"), j(r.Cache, "kubetail"), j(r.Config, "kubetail"), j(r.State, "kubetail")}},
 		{layout.Linux, "dev", []string{j(r.LocalData, "kubetail-dev"), j(r.Cache, "kubetail-dev"), j(r.Config, "kubetail-dev"), j(r.State, "kubetail-dev")}},
-		{layout.MacOS, "", []string{j(r.Cache, "Kubetail"), j(r.Home, "Library", "Logs", "Kubetail"), j(r.LocalData, "Kubetail")}},
+		{layout.MacOS, "", []string{j(r.Cache, "Kubetail"), j(r.Home, "Library", "Logs", "Kubetail"), j(r.Config, "kubetail"), j(r.LocalData, "Kubetail")}},
 		{layout.Windows, "", []string{j(r.LocalData, "Kubetail"), j(r.Config, "Kubetail")}},
 	}
 	for _, c := range cases {
 		t.Run(string(c.platform), func(t *testing.T) {
-			assert.Equal(t, c.want, TopDirs(layout.Of(c.platform, c.profile, r)))
+			l := layout.Of(c.platform, c.profile, r)
+			tops := TopDirs(l)
+			assert.Equal(t, c.want, tops)
+			for _, dir := range l.Own() {
+				held := slices.ContainsFunc(tops, func(top string) bool { return dir == top || under(top, dir) })
+				assert.True(t, held, dir)
+			}
 		})
 	}
 }
@@ -144,18 +155,27 @@ func TestARuntimeRootHoldingDotDotIsRefused(t *testing.T) {
 	assert.ErrorContains(t, err, "TMPDIR")
 }
 
+// lockIn is where the server's lock goes in the data directory data, its
+// folder made.
+func lockIn(t *testing.T, data string) string {
+	t.Helper()
+	path := filepath.Join(data, lockFile)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	return path
+}
+
 func TestNoLockIsNotRunning(t *testing.T) {
 	assert.NoError(t, refuseWhileLocked(filepath.Join(t.TempDir(), lockFile)))
 }
 
 func TestAFreeLockIsNotRunning(t *testing.T) {
-	path := filepath.Join(t.TempDir(), lockFile)
+	path := lockIn(t, t.TempDir())
 	require.NoError(t, os.WriteFile(path, nil, 0o600))
 	assert.NoError(t, refuseWhileLocked(path))
 }
 
 func TestAHeldLockIsRunning(t *testing.T) {
-	path := filepath.Join(t.TempDir(), lockFile)
+	path := lockIn(t, t.TempDir())
 	lock, err := filelock.TryLock(path)
 	require.NoError(t, err)
 	defer lock.Close()
@@ -163,9 +183,27 @@ func TestAHeldLockIsRunning(t *testing.T) {
 	assert.ErrorContains(t, refuseWhileLocked(path), "quit Kubetail first")
 }
 
+// The lock is the server's, in its own folder of the data directory.
+func TestTheLockIsTheServersInItsFolder(t *testing.T) {
+	assert.Equal(t, filepath.Join("server", "server.lock"), lockFile)
+}
+
+// A profile with nothing left but its config is still found, though its
+// config is not deleted whole.
+func TestDevProfilesFindsAProfileWithOnlyItsConfigLeft(t *testing.T) {
+	r := testRootsIn(t.TempDir())
+	l := layout.Of(layout.Current(), "dev-abc1234", r)
+	require.NoError(t, os.MkdirAll(filepath.Join(l.Config, "desktop"), 0o700))
+
+	got, err := DevProfiles(layout.Of(layout.Current(), "dev", r))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dev-abc1234"}, got)
+}
+
 // Opening it could make a file wherever it points, so it is never opened.
 func TestALockThatIsNotAFileIsRefused(t *testing.T) {
-	path := filepath.Join(t.TempDir(), lockFile)
+	path := lockIn(t, t.TempDir())
 	require.NoError(t, os.Mkdir(path, 0o700))
 	assert.ErrorContains(t, refuseWhileLocked(path), "not a file")
 }
@@ -180,4 +218,17 @@ func TestRemoveDeletesAFolderWithAReadOnlyOneInside(t *testing.T) {
 	require.NoError(t, Remove(dir))
 	assert.NoDirExists(t, dir)
 	assert.NoError(t, Remove(dir), "a missing folder is already gone")
+}
+
+// A dev build's cleanup deletes its own folders alone: a release's config is
+// not among them.
+func TestTopDirsNameNoReleasesConfigForADevBuild(t *testing.T) {
+	r := testRoots()
+	for _, platform := range []layout.Platform{layout.Linux, layout.MacOS, layout.Windows} {
+		l := layout.Of(platform, "dev", r)
+		require.NotEmpty(t, l.Others(), platform)
+		for _, other := range l.Others() {
+			assert.NotContains(t, TopDirs(l), other, platform)
+		}
+	}
 }

@@ -102,6 +102,15 @@ pub(crate) struct Layout {
     /// ([`runtime_dir`]).
     #[cfg_attr(unix, allow(dead_code))]
     pub(crate) runtime: Option<PathBuf>,
+    /// A release's config, named whatever this build's profile: Unix's
+    /// `~/.config/kubetail`, and a release's `<config>` when that is
+    /// elsewhere, as on Windows and under Linux's `$XDG_CONFIG_HOME`. The
+    /// sidecar fences them and the host makes none; they are here so the
+    /// fixture pins one answer.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) home_config: Option<PathBuf>,
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) release_config: Option<PathBuf>,
 }
 
 /// Each kind takes a folder of its own, and none holds another's, so the
@@ -109,9 +118,10 @@ pub(crate) struct Layout {
 ///
 /// - Linux gives every kind a root (XDG's), so each is a leaf on its root.
 /// - macOS has a root for the cache (`~/Library/Caches`, which backups skip)
-///   and the logs (`~/Library/Logs`, which Console.app lists). The data and
-///   config roots are one folder and there is no state root, so those three
-///   are subfolders of one app folder.
+///   and the logs (`~/Library/Logs`, which Console.app lists). There is no
+///   state root, so the data and the state are subfolders of one app folder.
+///   The config is in `~/.config`, where a person can type it, under the
+///   lowercase leaf ([`Roots::of`]).
 /// - Windows' cache root is its local data root, and it has no state or
 ///   runtime root, so those kinds are siblings in one app folder under
 ///   `%LOCALAPPDATA%`, whose ACL covers them. The logs sit in the state, as on
@@ -121,6 +131,23 @@ pub(crate) struct Layout {
 fn layout_for(platform: Platform, profile: &str, roots: &Roots) -> Layout {
     let leaf = app_dir_name(platform, profile);
     let app = roots.local_data.join(&leaf);
+    let home_config = (platform != Platform::Windows).then(|| {
+        roots
+            .home
+            .join(".config")
+            .join(app_dir_name(Platform::Linux, ""))
+    });
+    let release_config = match platform {
+        Platform::Linux | Platform::MacOs => roots
+            .config
+            .as_ref()
+            .map(|dir| dir.join(app_dir_name(Platform::Linux, ""))),
+        Platform::Windows => roots
+            .config
+            .as_ref()
+            .map(|dir| dir.join(app_dir_name(platform, "")).join("config")),
+    }
+    .filter(|dir| Some(dir) != home_config.as_ref());
     match platform {
         Platform::Linux => {
             let state = roots.state.join(&leaf);
@@ -133,19 +160,24 @@ fn layout_for(platform: Platform, profile: &str, roots: &Roots) -> Layout {
                 state,
                 cache: roots.cache.join(&leaf),
                 runtime: None,
+                home_config,
+                release_config,
             }
         }
         Platform::MacOs => Layout {
             data: app.join("data"),
-            // In the app folder whatever the config root is, which decides
-            // only whether there is a config directory.
-            config: roots.config.as_ref().map(|_| app.join("config")),
+            config: roots
+                .config
+                .as_ref()
+                .map(|dir| dir.join(leaf.to_lowercase())),
             state: app.join("state"),
             cache: roots.cache.join(&leaf),
             logs: roots.home.join("Library/Logs").join(&leaf),
             runtime: None,
             app_on_config_root: None,
             app: Some(app),
+            home_config,
+            release_config,
         },
         Platform::Windows => Layout {
             data: app.join("data"),
@@ -157,8 +189,10 @@ fn layout_for(platform: Platform, profile: &str, roots: &Roots) -> Layout {
             state: app.join("state"),
             cache: app.join("cache"),
             logs: app.join("state").join("logs"),
-            runtime: Some(app.join("run")),
+            runtime: Some(app.join("runtime")),
             app: Some(app),
+            home_config,
+            release_config,
         },
     }
 }
@@ -195,7 +229,7 @@ impl Roots {
         let home = resolved(path.home_dir(), "home_dir")?;
         let state = state_home(std::env::var_os("XDG_STATE_HOME"), &home);
         Self::new(
-            path.config_dir().ok(),
+            config_root(path.config_dir().ok(), &home),
             resolved(path.local_data_dir(), "local_data_dir")?,
             resolved(path.cache_dir(), "cache_dir")?,
             home,
@@ -233,6 +267,17 @@ impl Roots {
     }
 }
 
+/// The config root: the platform's, but on macOS `~/.config`, where a person
+/// can type it. It reads no `XDG_CONFIG_HOME` there, which a launch from the
+/// Dock and a terminal can see differently.
+fn config_root(platform: Option<PathBuf>, home: &Path) -> Option<PathBuf> {
+    if Platform::CURRENT == Platform::MacOs {
+        Some(home.join(".config"))
+    } else {
+        platform
+    }
+}
+
 /// XDG's state root: `$XDG_STATE_HOME` when it is absolute, which the spec
 /// requires, else `~/.local/state`.
 fn state_home(xdg_state_home: Option<OsString>, home: &Path) -> PathBuf {
@@ -265,20 +310,22 @@ fn plain_root(dir: PathBuf) -> Result<PathBuf> {
 /// launch ([`Folders::make`]). Nothing after it follows a link to one.
 #[derive(Debug)]
 pub struct Folders {
-    /// What one machine keeps between runs and a user would not miss: the
-    /// window frame and, on Linux and Windows, the logs and the webview's
-    /// profile.
+    /// The desktop's own subfolder of the state, `<state>/desktop`: what one
+    /// machine keeps between runs and a user would not miss, the window frame
+    /// and, on Linux and Windows, the webview's profile.
     pub state: PathBuf,
     /// `None` when the log folder cannot be made: the host logs to stderr.
     pub logs: Option<PathBuf>,
-    /// What a user sets, which Windows roams with the profile. `None` when
-    /// the platform names no config root or the folder cannot be made: the
+    /// The desktop's own subfolder of the config, `<config>/desktop`, which
+    /// holds what a user sets and Windows roams with the profile. `None` when
+    /// the platform names no config root or a folder cannot be made: the
     /// preferences are then unavailable.
     pub config: Option<PathBuf>,
-    /// Whether the config folder was itself a link at launch, such as a
-    /// dotfiles manager's: its target's mode is then the user's.
+    /// Whether `<config>` was itself a link at launch, such as a dotfiles
+    /// manager's: its target's mode is then the user's.
     pub config_linked: bool,
-    /// The webview's profile, `<state>/webview`, which the webview makes.
+    /// The webview's profile, `<state>/desktop/webview`, which the webview
+    /// makes.
     #[cfg(not(target_os = "macos"))]
     pub webview: PathBuf,
     /// As [`runtime_dir`] names it, unresolved: the sidecar resolves it.
@@ -288,9 +335,11 @@ pub struct Folders {
 impl Folders {
     /// Follows the links of every folder the layout names, checks them, and
     /// only then makes the host's own where they lead: the app folder above a
-    /// kind first, the state before the logs it holds. A link to nothing, a
-    /// linked `<state>/webview` and, on Windows, a link out of the profile
-    /// fail the launch.
+    /// kind first, the state before the logs it holds, then the desktop's
+    /// subfolders. A link to nothing, a linked `<state>/desktop` or
+    /// `<state>/desktop/webview` and, on Windows, a link out of the profile
+    /// fail the launch. A linked `<config>/desktop` leaves the settings
+    /// unavailable.
     pub fn make(roots: &Roots) -> Result<Self> {
         let named = current_layout(roots);
         let config_linked = named.config.as_deref().is_some_and(is_link);
@@ -300,9 +349,14 @@ impl Folders {
             check_in_profile(&named, &layout, &profile, through_a_link)?;
         }
 
-        if let Err(err) = make_state(&layout) {
-            // On macOS the state holds the window frame alone, which the app
-            // can do without; elsewhere it holds the logs and the webview.
+        let state = layout.state.join(SUBFOLDER);
+        // Before the tolerated failure below: the window frame and the
+        // notifications' cursor are written to `state` either way.
+        refuse_link(&state)?;
+        if let Err(err) = make_state(&layout).and_then(|()| make_subfolder(&state)) {
+            // On macOS the state holds the window frame and the notifications'
+            // cursor alone, which the app can do without; elsewhere it holds
+            // the logs and the webview.
             if Platform::CURRENT != Platform::MacOs {
                 return Err(err);
             }
@@ -316,8 +370,8 @@ impl Folders {
             .ok();
         Ok(Self {
             #[cfg(not(target_os = "macos"))]
-            webview: webview_dir(&layout.state)?,
-            state: layout.state,
+            webview: webview_dir(&state)?,
+            state,
             logs,
             config,
             config_linked,
@@ -327,8 +381,8 @@ impl Folders {
 }
 
 impl Layout {
-    /// Every folder the layout names. [`followed_layout`] lists the same
-    /// fields.
+    /// Every folder the layout names but the fenced places of other
+    /// programs. [`followed_layout`] lists the same fields.
     fn dirs(&self) -> impl Iterator<Item = &PathBuf> {
         [
             self.app.as_ref(),
@@ -357,6 +411,9 @@ fn followed_layout(layout: &Layout) -> Result<Layout> {
         cache: followed(&layout.cache)?,
         logs: followed(&layout.logs)?,
         runtime: follow(&layout.runtime)?,
+        // Fenced by the sidecar alone, which follows them itself.
+        home_config: layout.home_config.clone(),
+        release_config: layout.release_config.clone(),
     })
 }
 
@@ -483,7 +540,8 @@ fn make_logs(layout: &Layout) -> Result<PathBuf> {
     owner_only(layout.logs.clone())
 }
 
-/// The config folder, made as [`ensure_config_dir`] makes it.
+/// The desktop's subfolder of the config, `<config>/desktop`, in a config
+/// folder made as [`ensure_config_dir`] makes it.
 fn make_config(layout: &Layout, linked: bool) -> Result<PathBuf> {
     let dir = layout
         .config
@@ -491,14 +549,44 @@ fn make_config(layout: &Layout, linked: bool) -> Result<PathBuf> {
         .ok_or_else(|| AppError::Io(std::io::Error::other("resolve config_dir: none")))?;
     ensure_app_dir_above(layout, &dir)?;
     ensure_config_dir(&dir, linked)?;
-    Ok(dir)
+    let desktop = dir.join(SUBFOLDER);
+    make_subfolder(&desktop)?;
+    Ok(desktop)
+}
+
+/// The desktop's subfolder of each root it writes: every component writes only
+/// under its own.
+const SUBFOLDER: &str = "desktop";
+
+/// Makes `dir`, the desktop's subfolder of a root, owner-only, and refuses a
+/// link there. One already owner-only is left untouched, so a read-only mount
+/// still yields its files.
+fn make_subfolder(dir: &Path) -> Result<()> {
+    refuse_link(dir)?;
+    if std::fs::metadata(dir).is_ok_and(|meta| is_owner_only_dir(&meta)) {
+        return Ok(());
+    }
+    ensure_data_dir(dir)
+}
+
+/// Refuses a link at `dir`, a subfolder of a root: Kubetail follows a link to
+/// its folders once, and only at a root.
+fn refuse_link(dir: &Path) -> Result<()> {
+    if is_link(dir) {
+        return Err(AppError::Io(std::io::Error::other(format!(
+            "{} is a link; link {} instead",
+            dir.display(),
+            dir.parent().unwrap_or(dir).display()
+        ))));
+    }
+    Ok(())
 }
 
 /// Makes the config folder at the resolved `path` owner-only, and tightens
 /// an open one. One that was itself a link at launch (`linked`), or is one
 /// now, keeps its target's mode: a dotfiles repository's mode is the user's. One already
 /// owner-only is left untouched, so a read-only mount still yields its
-/// `host.json`. One removed since launch is made again.
+/// settings. One removed since launch is made again.
 pub fn ensure_config_dir(path: &Path, linked: bool) -> Result<()> {
     let linked = linked || is_link(path);
     let keep = std::fs::metadata(path)
@@ -551,8 +639,8 @@ fn owner_only(dir: PathBuf) -> Result<PathBuf> {
 }
 
 /// The webview's profile directory on Linux and Windows, under the resolved
-/// `state`: a leaf on the state directory, so a dev build keeps its own and
-/// the sidecar's fence covers it. The webview makes the directory itself,
+/// `state`, the desktop's subfolder: a dev build keeps its own and the
+/// sidecar's fence covers it. The webview makes the directory itself,
 /// inside a state directory this user has made owner-only: whoever owns a
 /// directory can replace what is in it. WebKitGTK takes the path as a string,
 /// so on Linux one that is not UTF-8 is refused: its lossy spelling would be a
@@ -845,12 +933,107 @@ mod tests {
 
         let folders = made(&roots);
 
-        assert_eq!(folders.state, layout.state);
+        assert_eq!(folders.state, layout.state.join("desktop"));
         assert_eq!(folders.logs.as_ref(), Some(&layout.logs));
-        assert_eq!(folders.config, layout.config);
+        assert_eq!(folders.config, layout.config.map(|dir| dir.join("desktop")));
         assert!(folders.state.is_dir());
         assert!(layout.logs.is_dir());
-        assert!(layout.config.unwrap().is_dir());
+        assert!(folders.config.unwrap().is_dir());
+    }
+
+    /// The host writes only under its own subfolder of the state and the
+    /// config, and makes none of the places it leaves to the sidecar's fence.
+    #[test]
+    fn the_host_writes_only_its_own_subfolders() {
+        let scratch = crate::testutil::Scratch::new();
+        let roots = crate::testutil::roots(scratch.path());
+        let layout = current_layout(&roots);
+
+        made(&roots);
+
+        let names = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<String> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            names.sort();
+            names
+        };
+        assert_eq!(names(layout.config.as_ref().unwrap()), ["desktop"]);
+        let state = names(&layout.state);
+        assert!(
+            state.iter().all(|name| name == "desktop" || name == "logs"),
+            "{state:?}"
+        );
+        for dir in [&layout.home_config, &layout.release_config] {
+            let own = *dir == layout.config;
+            assert!(own || dir.as_ref().is_none_or(|dir| !dir.exists()));
+        }
+    }
+
+    /// A link at the desktop's subfolder of the state fails the launch on
+    /// every platform, and the message names it: the host would write the
+    /// window frame through it.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_desktop_state_dir_fails_the_launch() {
+        let scratch = crate::testutil::Scratch::new();
+        let roots = crate::testutil::roots(scratch.path());
+        let target = made_dir(&scratch.path().join("elsewhere"));
+        let link = made_dir(&current_layout(&roots).state).join("desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        let err = Folders::make(&roots).unwrap_err().to_string();
+
+        assert!(
+            err.contains(&format!("{} is a link", link.display())),
+            "got: {err}"
+        );
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    }
+
+    /// A subfolder that is already owner-only is not changed, so one on a
+    /// read-only mount still yields its settings.
+    #[cfg(unix)]
+    #[test]
+    fn make_subfolder_leaves_an_owner_only_folder_untouched() {
+        use std::os::unix::fs::MetadataExt;
+
+        let scratch = crate::testutil::Scratch::new();
+        let dir = made_dir(&scratch.path().join("config")).join("desktop");
+        ensure_data_dir(&dir).unwrap();
+        // A chmod, even to the same mode, moves the change time, and is what
+        // a read-only mount refuses.
+        let changed = |dir: &Path| {
+            let meta = std::fs::metadata(dir).unwrap();
+            (meta.ctime(), meta.ctime_nsec())
+        };
+        let before = changed(&dir);
+
+        make_subfolder(&dir).unwrap();
+
+        assert_eq!(changed(&dir), before);
+    }
+
+    /// A link at the desktop's subfolder of the config is refused, leaving
+    /// the preferences unavailable, as a config folder that cannot be made
+    /// does; nothing is made where it leads.
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_desktop_config_dir_is_refused() {
+        let scratch = crate::testutil::Scratch::new();
+        let roots = crate::testutil::roots(scratch.path());
+        let target = made_dir(&scratch.path().join("elsewhere"));
+        let link = made_dir(current_layout(&roots).config.as_ref().unwrap()).join("desktop");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+
+        assert_eq!(made(&roots).config, None);
+        let err = make_subfolder(&link).unwrap_err().to_string();
+        assert!(
+            err.contains(&format!("{} is a link", link.display())),
+            "got: {err}"
+        );
+        assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
     }
 
     /// A linked state, log and config folder each launch, and the folders
@@ -873,8 +1056,8 @@ mod tests {
 
         let folders = made(&roots);
 
-        assert_eq!(folders.state, state);
-        assert_eq!(folders.config, Some(config));
+        assert_eq!(folders.state, state.join("desktop"));
+        assert_eq!(folders.config, Some(config.join("desktop")));
         // On Linux the logs are in the state, and so where its link leads.
         assert_eq!(folders.logs, Some(followed(&layout.logs).unwrap()));
     }
@@ -1019,16 +1202,16 @@ mod tests {
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
         let folders = made(&roots);
-        assert_eq!(folders.config, Some(target.clone()));
+        assert_eq!(folders.config, Some(target.join("desktop")));
         assert!(folders.config_linked);
-        let location = crate::host_file::Location {
-            path: target.join("host.json"),
+        let location = crate::desktop_settings::Location {
+            path: target.join("desktop").join("settings.json"),
             config_linked: folders.config_linked,
         };
-        crate::host_file::update(&location, Default::default()).unwrap();
+        crate::desktop_settings::update(&location, Default::default()).unwrap();
         assert!(
-            target.join("host.json").is_file(),
-            "host.json lands in the target"
+            target.join("desktop").join("settings.json").is_file(),
+            "the settings land in the target"
         );
         assert_eq!(
             std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
@@ -1407,7 +1590,7 @@ mod tests {
         assert_eq!(mode, 0o755);
     }
 
-    /// On macOS the state holds the window frame alone, so one that cannot
+    /// On macOS the app can do without what the state holds, so one that cannot
     /// be made leaves the launch going.
     #[cfg(target_os = "macos")]
     #[test]
@@ -1563,7 +1746,7 @@ mod tests {
         }
     }
 
-    /// A junction at `<state>/webview` is a link, refused as a symlink is.
+    /// A junction at `<state>/desktop/webview` is a link, refused as a symlink is.
     #[cfg(windows)]
     #[test]
     fn a_junctioned_webview_dir_is_refused() {
@@ -1571,7 +1754,11 @@ mod tests {
         let roots = crate::testutil::roots(scratch.path());
         let target = scratch.path().join("elsewhere");
         std::fs::create_dir(&target).unwrap();
-        mklink("/J", &target, &current_layout(&roots).state.join("webview"));
+        mklink(
+            "/J",
+            &target,
+            &current_layout(&roots).state.join("desktop").join("webview"),
+        );
 
         let err = Folders::make(&roots).unwrap_err();
 
@@ -1585,7 +1772,7 @@ mod tests {
         let roots = crate::testutil::roots(scratch.path());
         let target = scratch.path().join("elsewhere");
         std::fs::create_dir(&target).unwrap();
-        let state = current_layout(&roots).state;
+        let state = current_layout(&roots).state.join("desktop");
         std::fs::create_dir_all(&state).unwrap();
         std::os::unix::fs::symlink(&target, state.join("webview")).unwrap();
 
@@ -1622,7 +1809,7 @@ mod tests {
         let named = current_layout(&roots).state;
 
         assert!(!named.exists());
-        assert_eq!(made(&roots).state, named);
+        assert_eq!(made(&roots).state, named.join("desktop"));
     }
 
     /// The roots Tauri resolves on `platform`, so each platform's layout is
@@ -1645,7 +1832,7 @@ mod tests {
                 "/home/x/.local/state",
             ),
             Platform::MacOs => roots(
-                "/Users/x/Library/Application Support",
+                "/Users/x/.config",
                 "/Users/x/Library/Application Support",
                 "/Users/x/Library/Caches",
                 "/Users/x",
@@ -1721,11 +1908,11 @@ mod tests {
         assert_eq!(layout.runtime, None);
     }
 
-    /// macOS's config root is its data root, so the two kinds and the state,
-    /// which has no root of its own there, are subfolders of one app folder.
-    /// The cache and the logs keep the platform's own folders.
+    /// macOS's data and state, which has no root of its own there, are
+    /// subfolders of one app folder. The cache and the logs keep the
+    /// platform's own folders.
     #[test]
-    fn macos_keeps_data_config_and_state_in_one_app_folder() {
+    fn macos_keeps_data_and_state_in_one_app_folder() {
         let roots = platform_roots(Platform::MacOs);
         let leaf = app_dir_name(Platform::MacOs, PROFILE);
         let app = roots.local_data.join(&leaf);
@@ -1733,7 +1920,6 @@ mod tests {
         let layout = layout(Platform::MacOs, &roots);
 
         assert_eq!(layout.data, app.join("data"));
-        assert_eq!(layout.config, Some(app.join("config")));
         assert_eq!(layout.state, app.join("state"));
         assert_eq!(layout.cache, roots.cache.join(&leaf));
         assert_eq!(layout.logs, roots.home.join("Library/Logs").join(&leaf));
@@ -1741,23 +1927,62 @@ mod tests {
         assert_eq!(layout.app, Some(app));
     }
 
-    /// macOS's config directory is in the app folder even under a config root
-    /// that is not the data root, and there is none without a config root.
+    /// macOS's config is the lowercase leaf on the config root, `~/.config`,
+    /// and there is none without a config root.
     #[test]
-    fn macos_config_follows_the_app_folder() {
+    fn macos_config_is_the_lowercase_leaf_on_the_config_root() {
         let mut roots = platform_roots(Platform::MacOs);
-        let app = roots
-            .local_data
-            .join(app_dir_name(Platform::MacOs, PROFILE));
 
-        roots.config = Some(PathBuf::from("/Users/x/elsewhere"));
         assert_eq!(
             layout(Platform::MacOs, &roots).config,
-            Some(app.join("config"))
+            Some(PathBuf::from("/Users/x/.config").join(app_dir_name(Platform::Linux, PROFILE)))
         );
 
         roots.config = None;
         assert_eq!(layout(Platform::MacOs, &roots).config, None);
+    }
+
+    /// macOS's config root is `~/.config` whatever the platform names, and
+    /// elsewhere the platform's own.
+    #[test]
+    fn the_config_root_is_under_the_home_on_macos_alone() {
+        let home = Path::new("/home/x");
+        let platform = Some(PathBuf::from("/platform/config"));
+
+        let expected = if Platform::CURRENT == Platform::MacOs {
+            Some(home.join(".config"))
+        } else {
+            platform.clone()
+        };
+        assert_eq!(config_root(platform, home), expected);
+    }
+
+    /// The fenced places take the release's names whatever the build's
+    /// profile: the home's folder on Unix alone, and a release's `<config>`
+    /// when it is another folder.
+    #[test]
+    fn the_fenced_places_take_the_release_names_whatever_the_profile() {
+        for platform in [Platform::Linux, Platform::MacOs, Platform::Windows] {
+            let roots = platform_roots(platform);
+            for profile in ["", "dev", "dev-abc1234"] {
+                let layout = layout_for(platform, profile, &roots);
+                let home = (platform != Platform::Windows)
+                    .then(|| roots.home.join(".config").join("kubetail"));
+                assert_eq!(layout.home_config, home);
+                let release = layout_for(platform, "", &roots).config;
+                let expected = release.filter(|dir| Some(dir) != home.as_ref());
+                assert_eq!(layout.release_config, expected, "{platform:?} {profile}");
+            }
+        }
+
+        let roots = Roots {
+            config: Some(PathBuf::from("/home/x/xdg")),
+            ..platform_roots(Platform::Linux)
+        };
+        assert_eq!(
+            layout_for(Platform::Linux, "dev", &roots).release_config,
+            Some(PathBuf::from("/home/x/xdg/kubetail"))
+        );
     }
 
     /// A log folder that is no link and cannot be made leaves `logs`
@@ -1831,7 +2056,7 @@ mod tests {
         assert_eq!(layout.cache, app.join("cache"));
         assert_eq!(layout.state, app.join("state"));
         assert_eq!(layout.logs, app.join("state").join("logs"));
-        assert_eq!(layout.runtime, Some(app.join("run")));
+        assert_eq!(layout.runtime, Some(app.join("runtime")));
         let app_on_config_root = roots.config.unwrap().join(&leaf);
         assert_eq!(layout.config, Some(app_on_config_root.join("config")));
         assert_eq!(layout.app_on_config_root, Some(app_on_config_root));
@@ -1904,7 +2129,7 @@ mod tests {
         std::fs::create_dir_all(&app).unwrap();
         std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o775)).unwrap();
 
-        ensure_app_dir_above(&layout, &layout.config.clone().unwrap()).unwrap();
+        ensure_app_dir_above(&layout, &layout.state).unwrap();
         assert_eq!(mode(), 0o700);
 
         std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o2700)).unwrap();

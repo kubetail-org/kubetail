@@ -244,7 +244,7 @@ func startE2E(t *testing.T, with ...func(*Config)) *e2e {
 	raw := graphql(t, srv.URL, `mutation { sandboxPathSet(value: "`+bin+`:$PATH") { value } }`)
 	require.Contains(t, raw, `"value":"`+bin+`:$PATH"`, raw)
 
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, "app.db")+"?mode=ro")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(data, serverDirName, "app.db")+"?mode=ro")
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 

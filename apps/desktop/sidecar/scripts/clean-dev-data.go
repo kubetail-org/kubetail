@@ -32,9 +32,9 @@
 // on Windows too. `make uninstall-desktop` is the release's counterpart. It
 // leaves the profiles' keyring entries alone.
 //
-// It does not check for a running dev app: quit them first. A running app
-// keeps the files it has open and may write some back as it quits; on
-// Windows its open files cannot be deleted, so the run fails partway.
+// It refuses while a dev server runs, whichever profile's, and deletes
+// nothing: every dev profile shares one runtime directory, so a socket there
+// does not say whose it is.
 package main
 
 import (
@@ -95,6 +95,9 @@ func selected(all bool) ([]string, error) {
 func clean(b cleanup.Build) error {
 	l, err := b.Layout(os.Getenv)
 	if err != nil {
+		return err
+	}
+	if err := b.RefuseWhileRunning(l); err != nil {
 		return err
 	}
 	for _, dir := range cleanup.TopDirs(l) {

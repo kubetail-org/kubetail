@@ -36,7 +36,9 @@ func TestTheMacOSUninstallPathsAddTheWebKitFolders(t *testing.T) {
 	assert.Equal(t, []string{
 		filepath.Join(r.Cache, "Kubetail"),
 		filepath.Join(lib, "Logs", "Kubetail"),
+		filepath.Join(r.Config, "kubetail"),
 		filepath.Join(r.LocalData, "Kubetail"),
+		filepath.Join(r.Home, ".config", "kubetail"),
 		filepath.Join(lib, "WebKit", "com.kubetail.desktop"),
 		filepath.Join(lib, "Caches", "com.kubetail.desktop"),
 		filepath.Join(lib, "HTTPStorages", "com.kubetail.desktop"),
@@ -50,7 +52,21 @@ func TestTheUninstallPathsEndWithTheRuntimeDirs(t *testing.T) {
 	runtime := filepath.FromSlash("/run/user/501/kubetail")
 	paths := UninstallPaths(layout.Linux, layout.Of(layout.Linux, "", r), r.Home, []string{runtime})
 
-	assert.Equal(t, append(TopDirs(layout.Of(layout.Linux, "", r)), runtime), paths)
+	assert.Equal(t, runtime, paths[len(paths)-1])
+}
+
+// An uninstall deletes a release's config wherever a release may keep it:
+// under `XDG_CONFIG_HOME`, and in the home, where a release run without the
+// variable keeps it.
+func TestTheUninstallPathsNameEveryReleaseConfig(t *testing.T) {
+	r := testRoots()
+	l := layout.Of(layout.Linux, "", r)
+	require.NotEqual(t, l.Config, l.HomeConfig)
+
+	paths := UninstallPaths(layout.Linux, l, r.Home, nil)
+
+	assert.Contains(t, paths, l.Config)
+	assert.Contains(t, paths, l.HomeConfig)
 }
 
 // A dev build's folders are clean-desktop-data's: the release's paths never

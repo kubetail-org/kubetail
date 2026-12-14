@@ -56,7 +56,7 @@ func TestARuntimeClosesWhatItBuilt(t *testing.T) {
 	rt, err := build(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: dir}}))
 	require.NoError(t, err)
 
-	wal := filepath.Join(dir, "app.db-wal")
+	wal := filepath.Join(dir, serverDirName, "app.db-wal")
 	require.FileExists(t, wal)
 	require.NoError(t, rt.Close())
 	assert.NoFileExists(t, wal)

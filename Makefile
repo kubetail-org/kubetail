@@ -266,7 +266,7 @@ cover-web: ## List the changed lines in apps/web/ no test covers (FULL=1 runs ev
 # desktop
 
 # The sidecar is a module outside go.work, so its Go commands run in its
-# directory. Tauri's externalBin bundles src-tauri/binaries/kubetail-sidecar-
+# directory. Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
 # on the host builds the sidecar first.
 

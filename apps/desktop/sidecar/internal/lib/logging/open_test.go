@@ -58,7 +58,7 @@ func logDir(t *testing.T) string {
 }
 
 func TestOpenWritesToTheFileAlone(t *testing.T) {
-	path := filepath.Join(logDir(t), "sidecar.log")
+	path := filepath.Join(logDir(t), "server.log")
 	logger, errBuf, err := open(t, path, false)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -77,7 +77,7 @@ func TestOpenWritesToTheFileAlone(t *testing.T) {
 // Open is openTo on the process's stderr; with no stderr sink asked for, it writes the
 // file and leaves the test's output alone.
 func TestOpenWritesTheFileItIsGiven(t *testing.T) {
-	path := filepath.Join(logDir(t), "sidecar.log")
+	path := filepath.Join(logDir(t), "server.log")
 	logger, closeLog, err := Open(path, false, slog.LevelInfo)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -94,7 +94,7 @@ func TestOpenWritesTheFileItIsGiven(t *testing.T) {
 }
 
 func TestOpenWritesToBothSinks(t *testing.T) {
-	path := filepath.Join(logDir(t), "sidecar.log")
+	path := filepath.Join(logDir(t), "server.log")
 	logger, errBuf, err := open(t, path, true)
 	if err != nil {
 		t.Fatalf("Open: %v", err)
@@ -155,7 +155,7 @@ func TestOpenReportsAnUnusablePathAndStillLogs(t *testing.T) {
 }
 
 func TestOpenCreatesTheFileBeforeTheFirstRecord(t *testing.T) {
-	path := filepath.Join(logDir(t), "sidecar.log")
+	path := filepath.Join(logDir(t), "server.log")
 	if _, _, err := open(t, path, false); err != nil {
 		t.Fatalf("Open: %v", err)
 	}
@@ -170,7 +170,7 @@ func TestOpenCreatesTheFileBeforeTheFirstRecord(t *testing.T) {
 func TestOpenRefusesAMissingDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "logs")
 
-	if _, _, err := open(t, filepath.Join(dir, "sidecar.log"), false); err == nil {
+	if _, _, err := open(t, filepath.Join(dir, "server.log"), false); err == nil {
 		t.Fatal("Open = nil error, want one")
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {

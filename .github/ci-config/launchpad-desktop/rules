@@ -27,7 +27,7 @@ override_dh_auto_test:
 
 override_dh_auto_install:
 	install -D -m 0755 $(HOST)/target/release/kubetail-desktop -t $(DEST)/usr/bin
-	install -D -m 0755 $(HOST)/binaries/kubetail-sidecar-* $(DEST)/usr/bin/kubetail-sidecar
+	install -D -m 0755 $(HOST)/binaries/kubetail-server-* $(DEST)/usr/bin/kubetail-server
 	install -D -m 0755 $(HOST)/linux/bwrap $(HOST)/linux/pasta -t $(DEST)/usr/lib/kubetail-desktop
 	install -D -m 0644 $(HOST)/linux/kubetail-desktop-bwrap $(HOST)/linux/kubetail-desktop-pasta \
 	  -t $(DEST)/usr/lib/kubetail-desktop/apparmor

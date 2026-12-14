@@ -30,12 +30,12 @@ func TestMainRunsTheSubcommandItNames(t *testing.T) {
 	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
 
 	for _, command := range []string{initSubcommand, confineSubcommand, pastaSubcommand} {
-		code, ok := Main([]string{"kubetail-sidecar", command})
+		code, ok := Main([]string{"kubetail-server", command})
 		assert.True(t, ok, command)
 		assert.Equal(t, InitFailed, code, command)
 	}
 	for _, argv := range [][]string{
-		{"kubetail-sidecar"}, {"kubetail-sidecar", "--socket", "s"}, {"kubetail-sidecar", "--kubeconfig", initSubcommand},
+		{"kubetail-server"}, {"kubetail-server", "--socket", "s"}, {"kubetail-server", "--kubeconfig", initSubcommand},
 	} {
 		_, ok := Main(argv)
 		assert.False(t, ok, argv)

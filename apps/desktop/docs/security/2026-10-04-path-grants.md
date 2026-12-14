@@ -84,7 +84,7 @@ and so do `Read`, `Write` and `Edit` without a request.
   password store, a browser profile it misses) is readable under a grant of `~`. Settings warns of
   it beside a grant of the home.
 - A folder granted always is readable by every chat.
-- On macOS a read grant of `~` opens the host's own settings folder (`host.json`) and its WebKit
+- On macOS a read grant of `~` opens the host's own settings folder (`desktop/settings.json`) and its WebKit
   storage, neither holding a credential or cluster data.
 - A grant revoked while a command runs holds for that command until it exits, a background one
   included, since its sandbox was built when it started.
@@ -95,4 +95,4 @@ and so do `Read`, `Write` and `Edit` without a request.
 ## What closes
 
 The TODO item *Revisit how little of the home a sandboxed command reads*: this is the allow-list
-it asked for, kept in `settings.json` rather than `host.json`.
+it asked for, kept in `settings.json` rather than `desktop/settings.json`.

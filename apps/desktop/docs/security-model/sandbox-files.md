@@ -192,7 +192,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 - **Where:** `sidecar/internal/run/sandbox/policy.go`
 - `TestAUnixRootHoldingDotDotIsRefused`, `TestConfigFromArgsRefusesARootHoldingDotDot` — the sidecar refuses a root holding `..`.
-- `TestARootThatCannotBeReadIsAnError`, `TestLinuxReadsHomeOnlyForARootUnderIt` — it refuses a relative `HOME` a root falls back to.
+- `TestARootThatCannotBeReadIsAnError`, `TestLinuxRefusesAHomeItCannotPlaceTheFenceUnder` — it refuses a `HOME` that is unset, relative or holds `..`, whatever XDG sets.
 - `TestConfigFromArgsRefusesARuntimeDirHoldingDotDot`, `TestConfigFromArgsRefusesAnOverrideHoldingDotDot` — it refuses a runtime directory or a debug build's data or cache override holding `..`.
 - Note: `make clean-desktop-data` refuses a `HOME`, XDG or `TMPDIR` value holding `..` likewise.
 

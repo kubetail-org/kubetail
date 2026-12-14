@@ -77,7 +77,7 @@ keychain entry and dev server port. A bare `pnpm tauri dev` uses the plain `dev`
 every such build shares.
 
 `make clean-desktop-data`, from the repo root, wipes this worktree's dev profile, and `ALL=1` every
-dev profile. Quit the dev apps first: it does not check for one that is running.
+dev profile. Quit the dev apps first: it refuses while any of them runs.
 `make uninstall-desktop` removes an installed release and everything it keeps, keyring entries
 included, for testing a first run, an install or an upgrade. It lists what it deletes and asks
 first; `YES=1` skips the question.

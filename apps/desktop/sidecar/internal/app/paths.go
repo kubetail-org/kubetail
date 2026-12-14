@@ -29,26 +29,34 @@ import (
 // directories. A shipped path is never renamed or moved: nothing migrates the
 // layout on upgrade, so it only grows (docs/persisted-data.md).
 //
-//	<data>/                                what a user would lose
-//	  sidecar.lock                         app: held while a sidecar runs; never deleted
+// The sidecar is the Local Server, and keeps its files in its own subfolder,
+// `server/`, of the data and cache roots, which every Kubetail program
+// shares; the runtime folder is flat, its names carrying the component.
+//
+//	<data>/server/                         what a user would lose
+//	  server.lock                          app: held while a server runs; never deleted
 //	  app.db                               app
 //	  beehive.db                           cluster
 //	  fingerprint-key.json                 cluster: the key a cache fingerprints redacted values under
 //	  chats/<chat id>/                     chat: results/, tasks/, workspace/
 //	  monitor/<cluster id>/                chat: a monitor's results/, workspace/, toolhome/
-//	<cache>/                               what Kubetail rebuilds
+//	<cache>/server/                        what Kubetail rebuilds
 //	  kube/<cache id>.db                   cluster: the mirror
 //	  logs/<cache id>.db                   logs: the cache's log lines
 //	  kubectl/<cluster id>/<server>/       bash: the kubectl cache
 //	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's TMPDIR, the sidecar's lock
 //	<runtime>/                             what lives for a session
-//	  kubetail-sidecar-<host pid>-<n>.sock   the host; one a killed sidecar left is swept at start
+//	  server-<host pid>-<n>.sock           the host; one a killed sidecar left is swept at start
 //	  shell/, shell-<dev id>/              bash: the snapshot, and Windows' scripts
 //	  runs/<pid>-*/, runs/<pid>.lock       app: a run's kubeconfig and socket, the lock
 //
-// Each subfolder above that a service keeps its files in is made at start,
-// and must be a folder, not a link (makeSubfolders).
+// `server/` is made before the lock is taken, and each subfolder a service
+// keeps its files in after it; each must be a folder, not a link
+// (makeSubfolders). The fence stays on the roots, not on `server/`, so the
+// places of the other components are shut too.
 type paths struct {
+	// ServerDirs are `server/` under the data and cache roots.
+	ServerDirs []string
 	LockFile   string
 	AppDBFile  string
 	ChatsDir   string
@@ -73,17 +81,20 @@ func shellDirName(devID string) string {
 }
 
 func pathsOf(cfg Config) paths {
-	data, cache, runtime := cfg.Folders.Data, cfg.Folders.Cache, cfg.Folders.Runtime
-	kubetail := []string{data, cache, runtime}
+	runtime := cfg.Folders.Runtime
+	data, cache := filepath.Join(cfg.Folders.Data, serverDirName), filepath.Join(cfg.Folders.Cache, serverDirName)
 	// Every folder the layout names is fenced too: the host's config, state
-	// and logs, and the app folders that hold the kinds on macOS and Windows.
+	// and logs, the app folders that hold the kinds on macOS and Windows, and
+	// a release's config (layout.Layout.Others).
+	kubetail := []string{cfg.Folders.Data, cfg.Folders.Cache, runtime}
 	for _, dir := range cfg.Folders.Layout.Dirs() {
 		if !slices.Contains(kubetail, dir) {
 			kubetail = append(kubetail, dir)
 		}
 	}
 	p := paths{
-		LockFile:   filepath.Join(data, "sidecar.lock"),
+		ServerDirs: []string{data, cache},
+		LockFile:   filepath.Join(data, "server.lock"),
 		AppDBFile:  filepath.Join(data, "app.db"),
 		ChatsDir:   filepath.Join(data, "chats"),
 		MonitorDir: filepath.Join(data, "monitor"),
@@ -106,3 +117,6 @@ func pathsOf(cfg Config) paths {
 	p.Bash.Links = cfg.Folders.Links
 	return p
 }
+
+// serverDirName is the Local Server's subfolder of the data and cache roots.
+const serverDirName = "server"

@@ -226,7 +226,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   after-context is N more, with a short read past the cut for a page's last matches. Ship it on
   `Fetch` first: on a follow, after-context means holding a match until N more lines arrive.
 
-- **A chat's directory layout is named in two packages.** agent/chat owns `<data>/chats/<id>`, but
+- **A chat's directory layout is named in two packages.** agent/chat owns `<data>/server/chats/<id>`, but
   `tools` names two of its entries (`workspace/` in `WorkspacePath`, `results/` in `SaveTo`) while
   agent/chat names the third (`tasks/`), and agent/chat calls `tools.WorkspacePath` to learn its own
   workspace's path. Fix when the layout next changes: let the owner name every entry, keeping the
@@ -239,7 +239,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   could trace the run's path syscalls. A line per denied path with a grant beside it is the shape,
   whether as the default or as an option the user turns on.
 
-- **Explore a janitor for the Bash tool's caches.** Bash sweeps `<cache>/kubectl` only at start,
+- **Explore a janitor for the Bash tool's caches.** Bash sweeps `<cache>/server/kubectl` only at start,
   removing the cache of a cluster that is gone, so a deleted cluster's cache lasts until the next
   start, and a live cluster's grows unbounded: each new server identity adds a directory, and
   kubectl never trims its HTTP cache. A janitor running while Kubetail does could remove a cluster's
@@ -297,7 +297,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   shared writable `bin/`, which would let one chat's command change what every later command runs.
 
 - **Give what runs inside the sandbox a binary of its own (low; sandbox owner).** A sandboxed run with a cluster
-  re-runs the whole sidecar binary as `kubetail-sidecar sandbox-init`. Before `main` reads the
+  re-runs the whole sidecar binary as `kubetail-server sandbox-init`. Before `main` reads the
   subcommand, Go runs the `init` of every package the sidecar imports, 365 of them, inside the
   sandbox, on every call. None touches a file or the network today. One added later that does would
   break every sandboxed call, or log a Seatbelt denial on macOS, and nothing in the sidecar says so.
@@ -597,7 +597,8 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   one node that went down) are listed apart.
 
 - **Rethink how settings sync (design first).** Settings live in two places today, and neither
-  syncs: `host.json` (the host's, such as the color scheme) and `app.db`'s rows (the sidecar's).
+  syncs: `desktop/settings.json` (the host's, such as the color scheme) and `app.db`'s rows (the
+  sidecar's).
   Decide which settings follow a user to another machine; whether a security setting may ever
   sync, and if so only one that narrows, since a value from the cloud must never widen what a
   sandbox may do; and how the rows are scoped, since the `PATH` setting and the executables
@@ -628,10 +629,11 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   `env_filter` (`src-tauri/src/logging.rs`). The sidecar reads the same variable in `main.go`, and
   inherits it from the host that spawned it. Someone who starts the app by double-clicking it cannot
   set either one, so the level can only be changed by running the app from a terminal. **Fix:** store
-  the level in `host.json` (`src/lib/host-file.ts` owns the read/update/subscribe protocol) and add a
-  picker to the settings dialog next to the color-scheme one. Let the environment variable win when
-  it is set, so it stays the dev override. Pass the level to the sidecar by setting it on the child
-  process at spawn: it stays an environment variable, so the "every endpoint is an argument" rule in
+  the level in `desktop/settings.json` (`src/lib/desktop-settings.ts` owns the read/update/subscribe
+  protocol) and add a picker to the settings dialog next to the color-scheme one. Let the
+  environment variable win when it is set, so it stays the dev override. Pass the level to the
+  sidecar by setting it on the child process at spawn: it stays an environment variable, so the
+  "every endpoint is an argument" rule in
   `sidecar/CLAUDE.md` and its `config_test.go` pin are unaffected. **Decide as part of it:** whether a
   change takes effect immediately or on the next launch. Immediate needs a `slog.LevelVar` in the
   sidecar and a way to poke it; on the host it needs the `EnvFilter` wrapped in its own
@@ -642,9 +644,9 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **A record says what happened, never where in the code it came from.** The sidecar's startup
   line carries `version` now; the host's carries none, and neither process records a call site.
-  The gap is widest in `sidecar.log`: `log/slog` has no module concept, so a record there is
+  The gap is widest in `server.log`: `log/slog` has no module concept, so a record there is
   timestamp, level, message and fields — nothing says which of the sidecar's packages emitted it.
-  `main.log` at least carries `target`, the emitting module.
+  `desktop.log` at least carries `target`, the emitting module.
   - **The host's version stamp** is `CARGO_PKG_VERSION` on its startup line.
   - **The call site** is one option per language: `AddSource: true` on the sidecar's
     `slog.HandlerOptions`, and `.with_file(true).with_line_number(true)` on the host's fmt layers.
@@ -659,9 +661,10 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     `{function, file, line}`, and `logs.rs`'s `parse_record` folds fields it does not know into the
     message as `key=value` — so a dev terminal would show the whole object. `hostKeys` is where to
     flatten it to the host's `filename`/`line_number`, keeping the two files one shape.
-  - **`webview.log` opts out**, the way it already opts out of the target: every line's call site is
-    `webview_log.rs`'s `emit`, a constant. Forwarded sidecar lines in `main.log` are the same shape
-    of noise — they would point at `logs.rs`, not at the Go frame the panic text already names.
+  - **`desktop-webview.log` opts out**, the way it already opts out of the target: every line's call
+    site is `webview_log.rs`'s `emit`, a constant. Forwarded sidecar lines in `desktop.log` are the
+    same shape of noise — they would point at `logs.rs`, not at the Go frame the panic text already
+    names.
   - **Redaction is unaffected**, but only by luck: `redactHandler.Handle` copies `r.PC` into the
     record it builds, so the source is derived by the inner handler and never reaches `redactAttr`.
     Without that copy it would log as `<unrendered *slog.Source>`. Say so in the comment when
@@ -669,10 +672,10 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **An off switch for memory and KubeQuery.** Lands before a release build ships
   [memory](security/2026-09-24-memory.md) or [KubeQuery](security/2026-09-27-kubequery-reads-the-mirror.md).
-  A setting in the Settings dialog, stored in `host.json` with the others. Off, a turn is offered
-  no `Memory` tool and its `<context>` block carries no `## Memory` section, and a turn is offered
-  no `KubeQuery`. The memories stay, and the dialog still lists and edits them. The sidecar
-  never reads `host.json`, so the host passes the value over the gRPC control channel
+  A setting in the Settings dialog, stored in `desktop/settings.json` with the others. Off, a turn is
+  offered no `Memory` tool and its `<context>` block carries no `## Memory` section, and a turn is
+  offered no `KubeQuery`. The memories stay, and the dialog still lists and edits them. The sidecar
+  never reads `desktop/settings.json`, so the host passes the value over the gRPC control channel
   (`proto/`), on connect and on every change. This is the first setting the sidecar reads, so
   the message it adds is the one later settings reuse.
 
@@ -1276,8 +1279,8 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   an install a package manager owns makes no check
   ([ADR](adr/2026-12-11-an-install-a-package-manager-owns-makes-no-update-check.md)). A user who
   wants no request to the update server has no way to say so. Add a setting, on by default, said
-  plainly in the settings dialog and persisted in `host.json`, that stops the host's check on every
-  platform and so the tray's item and the notice with it.
+  plainly in the settings dialog and persisted in `desktop/settings.json`, that stops the host's check
+  on every platform and so the tray's item and the notice with it.
 
 - **H-4b — the in-app updater is unchecked (medium; release owner).** The updater is built on macOS
   and Windows ([ADR](adr/2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md),

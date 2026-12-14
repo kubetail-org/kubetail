@@ -41,7 +41,7 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 | CRED-31 | Sign-out clears the local credential, and nothing is revoked before it. | **Enforced** | The server-side revoke beside it is not a promise. A failed revoke, or a quit before it finishes, leaves the grant live while the app reports signed out. |
 | CRED-32 | A sign-out holds when one store's write fails, and errs only when the row's and the entry's both do. | **Enforced** | — |
 | CRED-33 | A provider the user disabled signs no request, one under a binding made before the disable included, and keeps its credentials. | **Enforced** | A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for. |
-| CRED-34 | On macOS each credential is a Keychain item that trusts the signed sidecar: another program asking for it, `security` included, is shown a prompt. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item. |
+| CRED-34 | On macOS each credential is a Keychain item that trusts the signed server, identifier `kubetail-server`: another program asking for it, `security` included, is shown a prompt. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item. An item an earlier build stored trusts `kubetail-sidecar` and is not read. |
 | CRED-35 | On Linux (Secret Service) and Windows (Credential Manager) every process of the user reads every keyring item. | **By decision** | Neither offers a per-app item. |
 
 ## Evidence
@@ -262,10 +262,11 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-34
 
 - **Where:** `sidecar/internal/lib/oskeyring/keychain.go`, `sidecar/internal/lib/oskeyring/keychain_darwin.go`, `scripts/build-sidecar.go`, `scripts/check-macos-app.sh`
-- **Records:** [macOS credentials bound to the signed sidecar](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)
+- **Records:** [macOS credentials bound to the signed sidecar](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md), [the server binary's signing identifier](../security/2026-12-14-the-server-binary-signing-identifier.md)
 - `TestTheKeychain` — a value's bytes are stored as they are, added or updated.
 - `TestASaveNeverUpdatesAnItemInPlace` — a save deletes whatever item holds the account and adds its own, so an item whose access list trusts another program never receives a credential.
 - `TestAMacOSBuildWithoutCgoHasNoKeyring` — a cgo-free macOS build keeps no credential, `debug` or not, and `release-desktop.yml` refuses one.
+- Note: `scripts/check-macos-app.sh` refuses a release whose server is not identifier `kubetail-server` under the team (`scripts/check-macos-app.bats`, "a server of another identifier or team fails").
 - Note: the Security.framework calls are measured by no test: the login keychain prompts or is locked on a headless runner.
 
 ### CRED-35

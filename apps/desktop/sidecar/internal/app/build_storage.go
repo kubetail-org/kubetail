@@ -27,10 +27,17 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/settings"
 )
 
-// lockDataDirectory takes the data directory's lock, then makes each service's
-// subfolder.
+// lockDataDirectory makes the server's own subfolder of the data and cache
+// roots, takes the lock in it, then makes each service's subfolder.
 func (b *builder) lockDataDirectory(context.Context) error {
-	// One sidecar per data directory: the lock is taken before anything opens
+	// The lock's folder, made and checked first: on a fresh root it does not
+	// exist yet. Making it opens no file; makeSubfolders checks it again.
+	for _, dir := range b.paths.ServerDirs {
+		if err := makeSubfolder(dir); err != nil {
+			return err
+		}
+	}
+	// One server per data directory: the lock is taken before anything opens
 	// a file there. This text reaches the user.
 	lock, err := filelock.TryLock(b.paths.LockFile)
 	if errors.Is(err, filelock.ErrLocked) {

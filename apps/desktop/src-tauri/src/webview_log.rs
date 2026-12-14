@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Webview error records, re-emitted as host `tracing` events under
-//! [`WEBVIEW_TARGET`], which is what routes them to `webview.log`.
+//! [`WEBVIEW_TARGET`], which is what routes them to `desktop-webview.log`.
 //!
 //! The webview's own structured text never becomes a host field: it arrives as
 //! one JSON value under `reported`, the record's only page-controlled key. The

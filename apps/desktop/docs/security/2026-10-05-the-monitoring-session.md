@@ -35,7 +35,7 @@ Settings switch are a later step, and until then no cluster is watched.
   reaches no listener outside the run (`TestAMonitorHasNoNetwork`).
 - **No granted folder reaches it.** A folder granted always or to a chat is read by that chat's
   command and not by the monitor's (`TestAChatsFoldersNeverReachTheMonitor`).
-- **Its folder is its own.** `<data>/monitor/<cluster id>/` is 0700 (`TestANewMonitorDirIsOwnerOnly`);
+- **Its folder is its own.** `<data>/server/monitor/<cluster id>/` is 0700 (`TestANewMonitorDirIsOwnerOnly`);
   a monitor reads no chat's workspace and no other cluster's monitor folder, and a chat reads no
   monitor's (`TestTheMonitorCannotReadAChatsFolder`, `TestAChatCannotReadTheMonitorsFolder`).
 - **It runs no background command, spawns no agent, keeps no memory, fetches no page and searches

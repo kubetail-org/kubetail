@@ -17,8 +17,8 @@ use std::time::Instant;
 use tauri::ipc::Channel;
 use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview, WebviewWindow};
 
+use crate::desktop_settings::{self, DesktopSettings, DesktopSettingsPatch};
 use crate::error::Result;
-use crate::host_file::{self, HostFile, HostFilePatch};
 use crate::log_windows::{self, Call, Frame, Subscribed, View};
 use crate::os_notifications::OsNotificationPermission;
 use crate::services::sidecar::GraphqlResponse;
@@ -44,26 +44,29 @@ pub async fn new_window<R: Runtime>(app: AppHandle<R>) -> Result<()> {
     on_blocking_pool(move || app.state::<AppState>().window_manager.new_window(&app)).await
 }
 
-/// Applies a partial update to `host.json` (see `host_file`); adding a setting
-/// extends `HostFilePatch`, not the command list. Hands the merged file to
-/// every window (`window_manager::host_file_written`), broadcasts it as
-/// `host_file::UPDATED_EVENT` and returns it. See
+/// Applies a partial update to the desktop settings (see `desktop_settings`); adding a setting
+/// extends `DesktopSettingsPatch`, not the command list. Hands the merged file to
+/// every window (`window_manager::desktop_settings_written`), broadcasts it as
+/// `desktop_settings::UPDATED_EVENT` and returns it. See
 /// docs/adr/2026-08-09-host-json-settings.md.
 #[tauri::command]
-pub fn update_host_file<R: Runtime>(app: AppHandle<R>, patch: HostFilePatch) -> Result<HostFile> {
-    let file = host_file::update(&host_file::location(&app)?, patch)?;
-    window_manager::host_file_written(&app, &file);
-    app.emit(host_file::UPDATED_EVENT, &file)?;
+pub fn update_desktop_settings<R: Runtime>(
+    app: AppHandle<R>,
+    patch: DesktopSettingsPatch,
+) -> Result<DesktopSettings> {
+    let file = desktop_settings::update(&desktop_settings::location(&app)?, patch)?;
+    window_manager::desktop_settings_written(&app, &file);
+    app.emit(desktop_settings::UPDATED_EVENT, &file)?;
     Ok(file)
 }
 
-/// Reads `host.json` for a window whose page has just loaded, and brings the
-/// window up to it (`window_manager::send_host_file`). A write that lands
+/// Reads the desktop settings for a window whose page has just loaded, and brings the
+/// window up to it (`window_manager::send_desktop_settings`). A write that lands
 /// while a window loads reaches neither its new page nor its listener.
 #[tauri::command]
-pub fn read_host_file<R: Runtime>(window: WebviewWindow<R>) -> Result<HostFile> {
-    let file = host_file::read(&host_file::location(window.app_handle())?.path);
-    window_manager::send_host_file(&window, &file);
+pub fn read_desktop_settings<R: Runtime>(window: WebviewWindow<R>) -> Result<DesktopSettings> {
+    let file = desktop_settings::read(&desktop_settings::location(window.app_handle())?.path);
+    window_manager::send_desktop_settings(&window, &file);
     Ok(file)
 }
 
@@ -284,7 +287,7 @@ mod tests {
     use serde_json::json;
     use tauri::{Listener, Manager};
 
-    use crate::host_file;
+    use crate::desktop_settings;
     use crate::services::sidecar::SidecarService;
     use crate::state::AppState;
     use crate::testutil::{invoke, mock_app, window, Scratch};
@@ -416,22 +419,25 @@ mod tests {
     }
 
     #[test]
-    fn update_host_file_writes_the_merged_file_and_broadcasts_it() {
+    fn update_desktop_settings_writes_the_merged_file_and_broadcasts_it() {
         let scratch = Scratch::new();
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         let main = window(&app, "main");
         let (tx, rx) = std::sync::mpsc::channel();
-        app.listen_any(host_file::UPDATED_EVENT, move |event| {
+        app.listen_any(desktop_settings::UPDATED_EVENT, move |event| {
             tx.send(event.payload().to_string()).unwrap();
         });
 
         let patch = json!({ "patch": { "colorSchemePreference": "dark" } });
-        let file = invoke(&main, "update_host_file", patch).unwrap();
+        let file = invoke(&main, "update_desktop_settings", patch).unwrap();
 
         assert_eq!(file["colorSchemePreference"], "dark");
-        let path = host_file::location(app.handle()).unwrap().path;
+        let path = desktop_settings::location(app.handle()).unwrap().path;
         assert!(path.starts_with(scratch.path()), "{}", path.display());
-        assert_eq!(serde_json::to_value(host_file::read(&path)).unwrap(), file);
+        assert_eq!(
+            serde_json::to_value(desktop_settings::read(&path)).unwrap(),
+            file
+        );
         // Emitted before the command returned.
         let broadcast: serde_json::Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
         assert_eq!(broadcast, file);
@@ -439,17 +445,18 @@ mod tests {
 
     /// A window that missed a write's broadcast reads the written file.
     #[test]
-    fn read_host_file_returns_a_write_the_window_never_heard() {
+    fn read_desktop_settings_returns_a_write_the_window_never_heard() {
         let scratch = Scratch::new();
         let app = mock_app(scratch.path(), SidecarService::without_process(None));
         let main = window(&app, "main");
-        let patch = host_file::HostFilePatch {
-            color_scheme_preference: Some(host_file::ColorSchemePreference::Dark),
+        let patch = desktop_settings::DesktopSettingsPatch {
+            color_scheme_preference: Some(desktop_settings::ColorSchemePreference::Dark),
         };
         let written =
-            host_file::update(&host_file::location(app.handle()).unwrap(), patch).unwrap();
+            desktop_settings::update(&desktop_settings::location(app.handle()).unwrap(), patch)
+                .unwrap();
 
-        let file = invoke(&main, "read_host_file", json!({})).unwrap();
+        let file = invoke(&main, "read_desktop_settings", json!({})).unwrap();
 
         assert_eq!(file, serde_json::to_value(written).unwrap());
     }

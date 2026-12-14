@@ -11,7 +11,7 @@ The cache held nothing derived from a credential. It now holds a keyed hash of e
 `redactions` table names: a core Secret's values, a cert-manager keystore password, a Grafana
 datasource's `secureJsonData`, a dashboard's public access token. Equal values get equal fingerprints in
 every cluster's cache, so a reader can see that two objects hold the same value, and a changed
-value changes the stored body. The key is 32 random bytes in `<data>/fingerprint-key.json`, owner-only,
+value changes the stored body. The key is 32 random bytes in `<data>/server/fingerprint-key.json`, owner-only,
 which `cluster.New` reads or makes before any cache is written; the caches are in `<cache>`. With no
 key, the cache stores `[redacted]`.
 
@@ -19,7 +19,7 @@ key, the cache stores `[redacted]`.
 
 - **No value reaches the cache file.** Every column of every table, with every body inflated,
   holds none of the values written, changed or deleted (`TestNoRedactedValueReachesTheCacheFile`).
-- **The key is in one file, `<data>/fingerprint-key.json`, and in memory.** Neither it nor its base64
+- **The key is in one file, `<data>/server/fingerprint-key.json`, and in memory.** Neither it nor its base64
   is in the cache file, its WAL or any column (`TestTheFingerprintKeyNeverReachesTheCacheFile`). No
   log line holds it: it is registered with `safe.AddSecret` when it is loaded
   (`TestTheFingerprintKeyNeverReachesALog`). The store holds only the derived keys
