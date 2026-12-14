@@ -9,7 +9,7 @@ Posture and the tests that pin it: [`docs/security-model.md`](../../../apps/desk
 
 **A process outside the sandbox starts through `outside.Command`, one inside it through
 `Sandbox.Command`**, a URL through `outside.OpenURL`. On Unix its forwarder
-(`outside-init`) starts it in a group that dies with the sidecar while the
+(`outside-init`) starts it in a group that dies with the Local Server while the
 forwarder lives. **Stop it by its `Cmd`** (`Stop`,
 `Kill`), never by pid; start and wait through `Cmd`, not exec. `ExitedFirst` says whether the
 command had exited when its forwarder took a stop. A caller replacing
@@ -18,7 +18,7 @@ in `TestMain`; each site has an `outsidetest` kill test, and a `RequireDisclaime
 [ADR](../../../apps/desktop/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
 [ADR](../../../apps/desktop/docs/adr/2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)
 **On macOS the forwarder spawns it disclaimed**: it holds no privacy grant of Kubetail's;
-one the sidecar does not start (client-go's `exec` plugin) runs through `outside.WrapExecPlugin`
+one the Local Server does not start (client-go's `exec` plugin) runs through `outside.WrapExecPlugin`
 (`outside-disclaim`). →
 [ADR](../../../apps/desktop/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md)
 
@@ -166,14 +166,14 @@ and drops `SIGTERM`/`SIGINT`/`SIGHUP` with `signal.Notify`, never `signal.Ignore
 signal stays ignored across `exec`. Its own failures, and `sandbox-confine`'s, exit 125 with one
 `sandbox-init:`/`sandbox-confine:` line; the line is what tells them from a command's 125.
 
-**Every run ends with the sidecar, however it dies.** `Probe` makes one pipe, the lifeline; the
+**Every run ends with the Local Server, however it dies.** `Probe` makes one pipe, the lifeline; the
 `Sandbox` holds its write end as a bare descriptor (no finalizer closes it, only the process's end)
 and never writes to it. Each run inherits the read end on fd 3, and `--lifeline 3` tells the
 forwarder, which marks it close-on-exec and, at EOF, kills its process group and exits
 (`watchLifeline`); on macOS a process that left the group through `posix_spawn` survives. On Linux
 a run with the internet hands it to `sandbox-pasta` instead, since pasta closes every descriptor it
 did not open; at EOF it kills its group, pasta and pasta's setup child with it. `Command` starts
-every run in a session of its own on both platforms, so that kill reaches nothing of the sidecar's.
+every run in a session of its own on both platforms, so that kill reaches nothing of the Local Server's.
 A failed or cancelled probe closes the pipe; `Close` closes a probed `Sandbox`'s, ending its runs,
 once, and `Command` refuses after it: the runtime holds it as a part, and **a test that probes
 registers it as cleanup** (`closing`, `confining`).

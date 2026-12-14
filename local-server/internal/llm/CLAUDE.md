@@ -94,7 +94,7 @@ written and whose code is not.
   `make test-desktop-liveswitch` walks one chat across the real APIs. → [ADR: a chat can switch to
   any model](../../../apps/desktop/docs/adr/2026-09-25-a-chat-can-switch-to-any-model.md), [security
   record](../../../apps/desktop/docs/security/2026-09-25-a-chat-switches-vendor.md).
-- **A payload never leaves the sidecar.** `agent/chat` applies `WithoutPayloads` in `Progress` and
+- **A payload never leaves the Local Server.** `agent/chat` applies `WithoutPayloads` in `Progress` and
   `forReader`; only `history` (via `listMessages`) keeps them.
 - **`toolInput`** keeps a call's arguments as a trimmed object. A call cut off inside them is stored
   `{}` and answered not-run; a non-object that ended normally fails the reply; **a repaired call

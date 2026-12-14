@@ -1,6 +1,6 @@
-# Naming in the sidecar's SQLite schemas
+# Naming in the Local Server's SQLite schemas
 
-These rules name every table, column, view, index and trigger in the sidecar's three databases: `app.db`
+These rules name every table, column, view, index and trigger in the Local Server's three databases: `app.db`
 (`internal/appdb`), the cluster cache (`kubestore`) and the log cache (`logstore`). A new name
 follows them. A name that breaks one is listed under *Exceptions*, with its reason. → [ADR: name
 a SQLite column by one convention in all three databases](adr/2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md)

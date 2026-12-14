@@ -26,10 +26,11 @@ Kubetail is organized as a monorepo with one folder per component:
 
 - **`/apps/desktop`** - Kubetail Desktop, a Tauri app
   - `src/` - React/TypeScript webview
-  - `src-tauri/` - Rust native host (windows, tray, sidecar lifecycle)
-  - `sidecar/` - Go sidecar (GraphQL API, Kubernetes and cloud logic, AI agents)
-  - `proto/` - gRPC contract between the host and the sidecar
+  - `src-tauri/` - Rust native host (windows, tray, Local Server lifecycle)
+  - `proto/` - gRPC contract between the host and the Local Server
   - `docs/` - the desktop's design decisions (`adr/`) and security model
+
+- **`/local-server`** - the Local Server, which Kubetail Desktop runs (Go: GraphQL API, Kubernetes and cloud logic, AI agents)
 
 - **`/cli`** - CLI tool (Go)
 
@@ -72,7 +73,7 @@ Every check is a `make <verb>-<area>` target, run from the repo root. Before you
 | `cluster-api` | `cluster/api/` | `lint-cluster-api` | `vet-cluster-api` | `test-cluster-api` | `cover-cluster-api` |
 | `cluster-agent` | `cluster/agent/` | `lint-cluster-agent` | `vet-cluster-agent` | `test-cluster-agent` | `cover-cluster-agent` |
 | `web` | `apps/web/` | `lint-web` | `vet-web` | `test-web` | `cover-web` |
-| `desktop` | `apps/desktop/` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop` |
+| `desktop` | `apps/desktop/`, `local-server/` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop` |
 | `e2e` | `e2e/` | `lint-e2e` | | `test-e2e` (`FULL=1` only) | |
 | `repo` | everything else | `lint-repo` | | `test-repo` | |
 
@@ -119,10 +120,10 @@ Signed-off-by: Your Name <you@example.com>
 The scope is `<component>[/<part>]`, from this list:
 
 - A component, as its release tag names it: `cli`, `dashboard`, `cluster-api`, `cluster-agent`, `desktop`. Or `web`, `libs`, `e2e`, or `repo` for what belongs to no component.
-- A part, only where it has a guide of its own: `desktop/webview`, `desktop/host`, `desktop/sidecar`, `libs/proto`, `libs/graphql`, `libs/go-common`. A change that spans a component's parts uses the component alone.
+- A part, only where it has a guide of its own: `desktop/webview`, `desktop/host`, `desktop/server`, `libs/proto`, `libs/graphql`, `libs/go-common`. A change that spans a component's parts uses the component alone.
 - `deps`, for dependency updates.
 
-A scope is never a package, crate or file name; put those in the title. The title doesn't repeat the scope: write `feat(desktop/sidecar): add X`, not `feat(desktop/sidecar): add X to the sidecar`.
+A scope is never a package, crate or file name; put those in the title. The title doesn't repeat the scope: write `feat(desktop/server): add X`, not `feat(desktop/server): add X to the server`.
 
 ## Pull Request Guidelines
 

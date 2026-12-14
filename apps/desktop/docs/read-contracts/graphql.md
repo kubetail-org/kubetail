@@ -1,6 +1,6 @@
 # Read contracts in GraphQL
 
-How a field of the sidecar's schema is written for its [read contract](README.md), and what
+How a field of the Local Server's schema is written for its [read contract](README.md), and what
 the transport that carries it is called. Choose the contract there first: this guide says only
 how GraphQL expresses it.
 

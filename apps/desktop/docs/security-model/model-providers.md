@@ -34,9 +34,9 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-22 | A question carries a cluster card to the provider the user picked: cluster data the user did not type. The card holds the cluster's display name and kube-context, the server version, the connection verdict and TLS posture, the freshness verdict with the timestamp the app last saw the cluster live, namespace names and the API groups served. | **Pending rebuild**, was By decision | — |
 | MODEL-23 | The cluster card leaves out the endpoint, the principal and every count. | **Pending rebuild**, was By decision | — |
 | MODEL-24 | The cluster card is bounded at 4 KiB. | **Pending rebuild**, was By decision | — |
-| MODEL-25 | The cluster card carries names and the sidecar's own reasons, never a message from the cluster. Every value is an escaped JSON string, so none can close the block or end the fence. | **Pending rebuild**, was By decision | — |
+| MODEL-25 | The cluster card carries names and the Local Server's own reasons, never a message from the cluster. Every value is an escaped JSON string, so none can close the block or end the fence. | **Pending rebuild**, was By decision | — |
 | MODEL-26 | A transcript sent to a platform leaves the machine to the user's own cloud account, under that account's logging and retention. | **Pending rebuild**, was By decision | — |
-| MODEL-27 | The sidecar can sign outbound model requests with the user's own cloud identity (AWS, Google, Entra ID) to a platform's own endpoints. It does so for no platform until a setting turns one on. | **Pending rebuild**, was By decision | The setting is not built. |
+| MODEL-27 | The Local Server can sign outbound model requests with the user's own cloud identity (AWS, Google, Entra ID) to a platform's own endpoints. It does so for no platform until a setting turns one on. | **Pending rebuild**, was By decision | The setting is not built. |
 | MODEL-28 | A provider key is read from the environment and taken out of it before anything can exec. | **Enforced** | — |
 | MODEL-29 | A provider key is taken out of the launch strings the kernel keeps, which another process of this user can read. | **Enforced** on macOS and Linux | — |
 | MODEL-30 | A `--keys-fd` flag naming anything but a readable pipe stops the start, rather than run without the keys. | **Enforced** on macOS and Linux | — |
@@ -46,7 +46,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-34 | No key the login shell answers is set on the process or inherited by a child. | **Enforced** | — |
 | MODEL-35 | Redaction knows every provider key by value, whatever its shape. | **Enforced** | — |
 | MODEL-36 | No keyed provider's catalog is discovered: each is written, and every base URL but Ollama's is a constant. | **Enforced** | — |
-| MODEL-37 | The sidecar sends Ollama nothing until the user turns it on, and a switch value it cannot use is off. Then its catalog read sends nothing but `GET /api/tags` and, per model listed without capabilities, `POST /api/show` naming it, with no key. | **Enforced** | Turning Ollama off stops new turns; a turn already running sends its later rounds to the daemon until it ends. |
+| MODEL-37 | The Local Server sends Ollama nothing until the user turns it on, and a switch value it cannot use is off. Then its catalog read sends nothing but `GET /api/tags` and, per model listed without capabilities, `POST /api/show` naming it, with no key. | **Enforced** | Turning Ollama off stops new turns; a turn already running sends its later rounds to the daemon until it ends. |
 | MODEL-38 | A cloud-backed Ollama model is never listed. A model with a `remote_host` runs on Ollama's servers, and a transcript sent to it would leave the machine through an account the user never keyed. | **Enforced** | — |
 | MODEL-39 | `OLLAMA_HOST` is honoured wherever it points. | **By decision** | A remote host receives the transcript over plain HTTP unless `OLLAMA_HOST` names `https`. |
 | MODEL-40 | `OLLAMA_HOST` is on the macOS shell-environment allowlist. | **Enforced** | — |
@@ -266,7 +266,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - **Records:** [provider keys leave the launch strings](../security/2026-10-28-provider-keys-leave-the-launch-strings.md)
 - `TestTheReexecKeepsTheKeyOutOfTheLaunchStrings` — reads the re-exec'd process's launch strings through each reader and finds neither the name nor the value, with the key still held as the provider's environment key.
 - `TestAKeyInTheEnvironmentIsMovedToThePipe` — argv carries the pipe's number and never a key.
-- Note: on macOS and Linux a sidecar started with a key variable set writes the keys to a pipe and execs itself once, first thing in `main`.
+- Note: on macOS and Linux a Local Server started with a key variable set writes the keys to a pipe and execs itself once, first thing in `main`.
 - Note: the re-exec leaves the key variables out and passes `--keys-fd` naming the pipe, so `kern.procargs2` and `/proc/<pid>/environ` answer without them.
 - Note: Windows has no exec and no reader of another process's launch environment.
 
@@ -274,7 +274,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 - **Where:** `local-server/scrubexec_unix.go`, `local-server/main.go`
 - **Records:** [provider keys leave the launch strings](../security/2026-10-28-provider-keys-leave-the-launch-strings.md)
-- `TestABadKeysFDStopsTheSidecar`, `TestAKeysFDThatIsNotAPipeIsAnError` — a flag naming anything but a readable pipe stops the start.
+- `TestABadKeysFDStopsTheServer`, `TestAKeysFDThatIsNotAPipeIsAnError` — a flag naming anything but a readable pipe stops the start.
 
 ### MODEL-31
 

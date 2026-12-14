@@ -2,7 +2,7 @@
 # A new guide starts at its size plus about 5%, rounded up to a multiple of 512.
 # Explain an increase in the commit body.
 # A flat map of path to bytes: the script reads it with awk, so keep keys unquoted.
-CLAUDE.md: 31744
+CLAUDE.md: 32256
 .github/CLAUDE.md: 12032
 apps/desktop/CLAUDE.md: 9728
 apps/desktop/design/CLAUDE.md: 21504
@@ -25,8 +25,8 @@ apps/desktop/src-tauri/CLAUDE.md: 25600
 apps/desktop/src-tauri/linux/CLAUDE.md: 7936
 apps/desktop/src-tauri/src/updater/CLAUDE.md: 3968
 apps/desktop/src/CLAUDE.md: 25088
-apps/desktop/src/components/chat/CLAUDE.md: 19456
-apps/desktop/src/components/cluster/CLAUDE.md: 5120
+apps/desktop/src/components/chat/CLAUDE.md: 19968
+apps/desktop/src/components/cluster/CLAUDE.md: 5632
 apps/desktop/src/components/dashboard/CLAUDE.md: 12032
 apps/desktop/src/components/logs/CLAUDE.md: 8192
 apps/desktop/src/components/monitoring/CLAUDE.md: 3584

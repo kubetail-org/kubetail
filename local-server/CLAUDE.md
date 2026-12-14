@@ -1,4 +1,4 @@
-# sidecar — Go backend
+# Local Server — Go backend
 
 A Go binary the Tauri host starts. It serves GraphQL and a gRPC control channel and owns all
 Kubernetes logic. **No TCP**: it listens on a Unix socket (named pipe on Windows), prints
@@ -35,9 +35,9 @@ since bwrap hides only what is there. →
 [ADR: each file in the platform's directory for its
 kind](../apps/desktop/docs/adr/2026-09-27-kubetails-files-follow-the-platforms-directory-kinds.md).
 
-**One sidecar per data directory.** `build` makes `<data>/server`, then locks
+**One Local Server per data directory.** `build` makes `<data>/server`, then locks
 `<data>/server/server.lock` (`internal/lib/filelock`) before anything opens a file there; the lock is the runtime's first part, so it closes last. A
-second sidecar fails `app.New` (*another Kubetail is using `<data>`*), printed as `FATAL`. The
+second Local Server fails `app.New` (*another Kubetail is using `<data>`*), printed as `FATAL`. The
 kernel drops the lock when the process ends, a crash included. `build` runs after the `--keys-fd`
 re-exec, which a lock would not survive, and the `sandbox-*` subcommands never take it. **Never
 delete `server.lock`**: a second process would lock a new file under the same name while the first
@@ -62,13 +62,13 @@ order (`rt.add`); stop and close reverse it. An edge back to a later service is 
 (`build_test.go`). → [ADR: the runtime is built in order](../apps/desktop/docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
 
 **`main` runs `sandbox.Main` and `outside.Main` first**, then `scrubExecEnvironment`
-(`scrubexec_unix.go`): started with a provider key variable set, the sidecar execs itself once with
+(`scrubexec_unix.go`): started with a provider key variable set, the Local Server execs itself once with
 the keys on a pipe named by `--keys-fd` and the variables left out, so the launch strings the
 kernel keeps hold no key. The flag is the re-exec's alone; one naming anything but a readable pipe
 stops the start. Then it tightens the umask (the original becomes `Config.UserUmask`), parses
 flags and installs the logger. `run(ctx, cfg, …)` is the tested seam; only `main` sets
-`RunLoginShell`, so tests never spawn a shell. `main` is tested in the test binary started as a
-sidecar (`runMain`, `TestMain`'s `childEnv`); such a test fails before `app.New`, which would run
+`RunLoginShell`, so tests never spawn a shell. `main` is tested in the test binary started as
+the Local Server (`runMain`, `TestMain`'s `childEnv`); such a test fails before `app.New`, which would run
 the real shell. `New` runs the login shell **before anything reads the environment**. **`READY`
 promises a socket, not a finished startup**: it prints after the bind, before `Start`.
 
@@ -111,7 +111,7 @@ SSE and gRPC streams end at once; requests get `requestGrace`, 10s) → `CancelS
 still running is cancelled, its connection cut if the grace ran out) → `WaitRequests` (every HTTP
 handler, then gRPC `Stop`) → `stop` → `Close`. One watchdog bounds the whole stop at
 `shutdownBudget` (20s): it removes the socket file, logs every goroutine's stack and exits 1. The
-host's kill (`SIDECAR_SHUTDOWN_GRACE`) sits above the budget. Traps:
+host's kill (`SERVER_SHUTDOWN_GRACE`) sits above the budget. Traps:
 
 - Cancel per request, never via `http.Server.BaseContext`, which kills the shared connection.
 - Handlers are joined before `stop`, and loops before `Close`, after every `Shutdown`: `Shutdown`
@@ -124,7 +124,7 @@ host's kill (`SIDECAR_SHUTDOWN_GRACE`) sits above the budget. Traps:
 Full picture: [`docs/security-model.md`](../apps/desktop/docs/security-model.md).
 
 - **Every endpoint is an argument** (`configFromArgs`). The environment reaches the config only
-  through `applyEnvOverrides`, a no-op without `-tags debug` (`make build-desktop-sidecar-dev`),
+  through `applyEnvOverrides`, a no-op without `-tags debug` (`make build-desktop-server-dev`),
   via the `getenv` it is handed; `KUBETAIL_FAULTS` is among what it reads. A release build reads
   only `KUBETAIL_LOG_LEVEL` (a log level redirects nothing) and the folder roots
   (`layout.RootsFromEnv`, which the host reads too) directly, and, through `Config.Getenv`
@@ -136,7 +136,7 @@ Full picture: [`docs/security-model.md`](../apps/desktop/docs/security-model.md)
   shell](../apps/desktop/docs/security/2026-10-07-provider-keys-from-the-login-shell.md), [cloud providers from the
   environment](../apps/desktop/docs/security/2026-09-12-cloud-providers-from-the-environment.md).
 - **Only the host process may connect.** `ipc.Authenticated` checks the peer's pid against
-  `--host-pid`. A signed macOS sidecar also checks the peer's signature and pins its pid. A client
+  `--host-pid`. A signed macOS Local Server also checks the peer's signature and pins its pid. A client
   answers a challenge first (`ipc.AnswerChallenge`). Socket and pipe are owner-only. Never widen it
   or add a TCP listener. The GET transport beside POST and SSE (`server.go`) is harmless only
   because the transport is local.
@@ -158,7 +158,7 @@ Full picture: [`docs/security-model.md`](../apps/desktop/docs/security-model.md)
 - **A restored account is display-only.** The engine verifies the ID token and its nonce at
   sign-in; at launch the account is read back from its `oauth_connections` row. Keep it out of
   authorization.
-- **The sidecar runs the user's `az`, `gh` and `gcloud`** off `PATH`, with fixed arguments (`az`'s
+- **The Local Server runs the user's `az`, `gh` and `gcloud`** off `PATH`, with fixed arguments (`az`'s
   but for a tenant the account holds), and never logs or keeps their output; a token one gives is
   held in memory under `safe.AddSecret`.
 
@@ -282,7 +282,7 @@ Each holds what a run's proxy under `internal/run` signs with.
   text. **Each retrieval and each `Drop` takes one turn**, so what `safe` blanks is what the cache
   last answered; a retrieval holds the turn until the SDK's refresh ends, even once its caller has
   given up, or until `retrieveTimeout`, after which its chain is unloaded. **A `credential_process`
-  runs quiet** (`process_unix.go`): no stdin, no stderr (the host logs the sidecar's stderr as is),
+  runs quiet** (`process_unix.go`): no stdin, no stderr (the host logs the Local Server's stderr as is),
   in a session of its own so it has no terminal to prompt on. Its one-minute timeout kills its process
   group; a descendant that left the group is waited for no longer than `helperWaitDelay`. A role assumed from a source profile's
   process is no login. The package is Unix-only: Windows has no sandbox to reach AWS from. →
@@ -324,13 +324,13 @@ and its resolver reports a failed stream, as
 - **Production code reaches the API server through `kubeconn.Connection`'s `Dynamic` client or raw
   requests on its `HTTPClient`.** Never import `k8s.io/api/...`, `client-go/discovery` or the typed
   clientset: `kubernetes/scheme` links every API group, about 16 MB. Tests may.
-  `scripts/check-sidecar-deps.sh` fails on them, for the platform it runs under
-  (`make vet-desktop-sidecar FULL=1`).
+  `scripts/check-server-deps.sh` fails on them, for the platform it runs under
+  (`make vet-desktop-server FULL=1`).
 
 ## Persisted formats
 
 [`docs/persisted-data.md`](../apps/desktop/docs/persisted-data.md)'s *How a change ships* is the procedure for
-each kind of change. The sidecar's side:
+each kind of change. The Local Server's side:
 
 - **A SQLite schema** (`appdb`, `kubestore`, `logstore`): the next numbered `*.sql` plus its
   SHA-256 line in the package's `shippedMigrations`; `TestAShippedMigrationIsNeverEdited` fails on
@@ -363,12 +363,12 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - **CI vets every build `scripts/lib/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
   the packages whose files it changes (derived with `go list`) on Linux and, with cgo, on macOS,
   and `livecache,liveswitch` together over `internal/agent/catalog`. Each platform is a leg running
-  `make vet-desktop-sidecar FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
-  `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-desktop-sidecar` runs staticcheck
+  `make vet-desktop-server FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
+  `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-desktop-server` runs staticcheck
   over every build at once. CI vets darwin on a macOS runner, with cgo, and runs staticcheck there
   over darwin's builds alone. A new split or tag joins that list and `ci-desktop.yml`'s vet matrix.
 - **CI's race step runs `go test -race -short ./...`** with `GORACE=atexit_sleep_ms=0`, as
-  `make test-desktop-sidecar` and `test-desktop` do: `checkptr` off for `modernc.org/...`,
+  `make test-desktop-server` and `test-desktop` do: `checkptr` off for `modernc.org/...`,
   and `-race=false` for `modernc.org/sqlite/lib` alone. Never widen that to `modernc.org/...`:
   without `libc` instrumented, the detector reports false races. A sweep too slow for the race
   detector shrinks under `testing.Short()`; a test never skips under it.

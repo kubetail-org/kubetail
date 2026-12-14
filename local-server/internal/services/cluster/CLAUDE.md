@@ -176,7 +176,7 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../../a
   contract. Traps: `body()` caps inflation at 16 MiB; the `refs` view's lookup stays a `CROSS
   JOIN` (`TestTheRefsViewFindsATargetByItsIndex`); the `LIMIT` wrap is prepared first, then the
   statement alone; caller values bind, never paste. → [ADR](../../../../apps/desktop/docs/adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md).
-- **The sidecar's own statements run through `Store.ReadOwn`**: one read-only transaction on the
+- **The Local Server's own statements run through `Store.ReadOwn`**: one read-only transaction on the
   own-query pool, whose connections are kept. Each statement compiles once per file (`ownStmts`).
   Traps: never compile on the pool inside a reading; the row limit is
   written into the wrap, never bound. → [ADR](../../../../apps/desktop/docs/adr/2026-10-25-the-sidecars-own-mirror-statements-compile-once-per-file.md).

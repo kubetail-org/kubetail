@@ -1,7 +1,7 @@
 ---
 title: <Imperative phrase — "Multiplex GraphQL and gRPC over one socket">
 date: <YYYY-MM-DD — the day this file was written>
-scope: <cross-cutting | frontend | host | sidecar | proto | repo>
+scope: <cross-cutting | frontend | host | server | proto | repo>
 status: Accepted
 ---
 

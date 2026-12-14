@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Network is the user's switch: the chat's switch behind a confirm, a toggle for one message, or a request that shows the one command. With network, a command reaches the internet and the local network but not the host's loopback, and it can send what it read to any server; it holds no credential. With or without network, a command cannot reach the sidecar's API. The forwarder's one relay leads to the run's door, which serves the cluster proxy and each cloud platform the user turned on, each behind its own token.
+A sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Network is the user's switch: the chat's switch behind a confirm, a toggle for one message, or a request that shows the one command. With network, a command reaches the internet and the local network but not the host's loopback, and it can send what it read to any server; it holds no credential. With or without network, a command cannot reach the Local Server's API. The forwarder's one relay leads to the run's door, which serves the cluster proxy and each cloud platform the user turned on, each behind its own token.
 
 ## Protections
 
@@ -24,9 +24,9 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 | NET-14 | A sandboxed command with network can send what it read to any server: cluster data short of Secret values the user has not allowed showing, and its workspace. | **By decision** | — |
 | NET-15 | With network, a sandboxed command reaches the local network: on macOS any other machine's IPv4 address; on Linux any host address but loopback and the one `pasta` copies, a Docker bridge's among them. | **By decision** | — |
 | NET-16 | On macOS, with network, a command can have the trust daemon send a GET, to a host and path it chooses, the loopback and the local network included. | **By decision** | — |
-| NET-17 | A sandboxed command cannot reach the sidecar's API, its GraphQL and gRPC surface, `approvalDecide` included, by the host's socket, a loopback port or any other socket. | **Enforced** | A standalone sidecar keeps this only while its API stays out of every path and port a run can reach, and while nothing a run talks to outside the sandbox passes requests through to it. |
+| NET-17 | A sandboxed command cannot reach the Local Server's API, its GraphQL and gRPC surface, `approvalDecide` included, by the host's socket, a loopback port or any other socket. | **Enforced** | A standalone Local Server keeps this only while its API stays out of every path and port a run can reach, and while nothing a run talks to outside the sandbox passes requests through to it. |
 | NET-18 | The forwarder's one relay leads to the run's door, which serves the cluster proxy and each cloud platform the user turned on, each behind its own token. The door routes by `Host` and answers anything else `401`. | **Enforced** | — |
-| NET-19 | A sidecar started inside the sandbox is confined like the command that started it. A child keeps its run's confinement. | **Enforced** | — |
+| NET-19 | A Local Server started inside the sandbox is confined like the command that started it. A child keeps its run's confinement. | **Enforced** | — |
 | NET-20 | On macOS a sandboxed run with a cluster or a cloud platform holds a loopback port for the run's life, which any local process can dial. | **By decision** | — |
 | NET-21 | A browser page can send a run's loopback authority as `Host`. | **By decision** | — |
 
@@ -159,7 +159,7 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 ### NET-20
 
 - **Where:** `local-server/internal/run/sandbox/forward.go`, `local-server/internal/run/sandbox/sandbox_darwin.go`
-- **Records:** [a sandboxed forwarder holds a loopback port on macOS](../adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md), [the sidecar binds a macOS run's port](../adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
+- **Records:** [a sandboxed forwarder holds a loopback port on macOS](../adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md), [the Local Server binds a macOS run's port](../adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestAWrongOrDeadTokenIsUnauthorized`, `TestAnotherHostIsUnauthorized` — the proxy behind the port answers 401 without the run's token and `Host`.
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 

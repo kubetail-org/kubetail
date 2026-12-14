@@ -14,7 +14,7 @@ assertion.
 - **`Runner`** adds `Run`, which never returns a Go error's text. `Custom` is offered by its
   `Definition()`; `PerTarget` adds `For(target)`.
 - **A vendor's tool** is any tool that is not `Custom`: `Name()` is ours, `ContractName()` the
-  vendor's shape id. The provider runs it when it is `Budgeted`, the sidecar when it is a `Runner`.
+  vendor's shape id. The provider runs it when it is `Budgeted`, the Local Server when it is a `Runner`.
   A server tool's package is named for its vendor, whose SDK it imports.
 - **`Gated`** adds `Approval`, which only reads `rt`; an error it returns may be a `*Refusal`,
   carrying the result the model reads in place of `bad-input`. **`Shown`** adds `RunShown`, whose
@@ -131,7 +131,7 @@ tool](../../../apps/desktop/docs/security/2026-09-24-web-fetch-tool.md).
 ## Web search (`tools/anthropicwebsearch`)
 
 The Messages API's web search, a `Budgeted` tool the provider runs. `Prompt()` reads the month at
-each call: the sidecar outlives a month.
+each call: the Local Server outlives a month.
 
 ## KubeQuery (`tools/kubequery`)
 
@@ -222,7 +222,7 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
 - Its directory (`<runtime>/runs/<pid>-*`) holds `kubeconfig` and `px`, the forwarder's socket,
   outside the workspace; a socket path must fit (`checkSocketPath`). `TMPDIR` is
   `<cache>/server/tmp/<pid>-*`, on macOS seeded with xcrun's cache →
-  [record](../../../apps/desktop/docs/security/2026-09-30-a-run-starts-with-xcruns-cache.md). A gone sidecar's
+  [record](../../../apps/desktop/docs/security/2026-09-30-a-run-starts-with-xcruns-cache.md). A gone Local Server's
   entries are swept by its lock, by the app at start (`run/rundir`) → [ADR](../../../apps/desktop/docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-sidecars-lock.md).
 - **`PATH` is read once at start** (`readPath`): one `RunPath` gives its search and grant check,
   each folder checked by origin (`settings.RunCheck`); a failed read starts no run. With no folder it
@@ -267,7 +267,7 @@ beside their switches (`app/cloudplatforms_unix.go`), and none on a machine with
 a chat or a subagent mounts each cloud platform whose switch is on at its start (none if
 unreadable); a monitor's and the probe's mount none. Two routes on one host, two values for one
 variable, or a failed mount fail the run and end what was made; a proxy variable brings
-`NO_PROXY=127.0.0.1`. **A mount's rules**: every value comes from the mount, never the sidecar's
+`NO_PROXY=127.0.0.1`. **A mount's rules**: every value comes from the mount, never the Local Server's
 environment; its grant takes `cloudLimits`; a file it writes goes through `writeNew` (0600,
 `O_EXCL`) under the run's directory, the tool home or `TMPDIR`, and holds a token or a placeholder,
 never a credential; a credential lives in a service under `services/`, resolved no earlier than a
@@ -318,7 +318,7 @@ command is always an error result**. Outside the sandbox a stop is dropped when
 `outside.Cmd.ExitedFirst` says bash had exited when its forwarder took the stop. A cancel kills at once. →
 [ADR](../../../apps/desktop/docs/adr/2026-10-17-a-bash-stop-is-the-runners-record.md).
 
-**An error result's first line is the sidecar's** (`Exit code N`, `Command timed out …`) and the
+**An error result's first line is the Local Server's** (`Exit code N`, `Command timed out …`) and the
 output starts on the next, so nothing a command prints can pass for a header. The output is redacted
 by `safe.Redact`: **hygiene, never the boundary**; the approval request is the bound. A confined run
 that failed ends with `sandboxLine`, so the model knows the sandbox may be why.

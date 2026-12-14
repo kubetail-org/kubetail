@@ -25,10 +25,10 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 | SBX-16 | No rule opens Kubetail's directories, and inside them only a run's own paths open. Kubetail's log, config and state directories are among its directories, and on macOS and Windows so is the app folder that holds several of them. | **Enforced** | On Linux a Deny needs a path that exists. Kubetail's config directory is made at launch: removed mid-session, a settings save during a run makes it again uncovered. |
 | SBX-17 | Each of Kubetail's directories is fenced at its resolved path. A `logs` linked out of the state is fenced at its target. | **Enforced** | — |
 | SBX-18 | The file tools and the grant boundaries compare folders as files, so each folder keeps its own entry, and a second name of a nested folder, such as a bind mount's source, is still fenced. The sandbox denies by path, so it compiles one folder inside another with the one around it. | **Enforced** | — |
-| SBX-19 | The host refuses a root holding `..`, by its name alone, since a link before one would lead the host's files away from the folder the sidecar fences. | **Enforced** | The host reads each root once, at launch: a link in a root's path that is retargeted while the app runs leaves the host's open log files in the folder it led to before. |
-| SBX-20 | The sidecar logs only in the layout's log folder, and takes the host's profile. | **Enforced** | — |
-| SBX-21 | The sidecar places and fences every folder from the same roots, the log, config and state directories and the app folders included. A shared fixture holds its layout to the host's. | **Enforced** | — |
-| SBX-22 | The sidecar refuses a root holding `..`, a relative `HOME` a root falls back to, and a runtime directory or a debug build's data or cache override holding `..`. | **Enforced** | — |
+| SBX-19 | The host refuses a root holding `..`, by its name alone, since a link before one would lead the host's files away from the folder the Local Server fences. | **Enforced** | The host reads each root once, at launch: a link in a root's path that is retargeted while the app runs leaves the host's open log files in the folder it led to before. |
+| SBX-20 | The Local Server logs only in the layout's log folder, and takes the host's profile. | **Enforced** | — |
+| SBX-21 | The Local Server places and fences every folder from the same roots, the log, config and state directories and the app folders included. A shared fixture holds its layout to the host's. | **Enforced** | — |
+| SBX-22 | The Local Server refuses a root holding `..`, a relative `HOME` a root falls back to, and a runtime directory or a debug build's data or cache override holding `..`. | **Enforced** | — |
 | SBX-23 | A policy's check refuses a rule inside an Always path or beneath a Write rule. | **Enforced** | — |
 | SBX-24 | Rules compare and compile in the disk's spelling. On a case-insensitive volume a link that spells a denied path or a Kubetail root in another case is still denied under a Read granted in the disk's spelling. | **Enforced** on macOS | — |
 | SBX-25 | A folder that is the home or an app-data folder in another case is as broad as it. | **Enforced** on macOS | — |
@@ -179,19 +179,19 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-20
 
 - **Where:** `local-server/internal/run/sandbox/policy.go`
-- `TestResolveFoldersLogsInTheLayoutsLogFolder` — the sidecar logs only in the layout's log folder.
-- `TestMainTakesTheFoldersOfTheProfileItIsPassed` — the sidecar takes the host's profile.
+- `TestResolveFoldersLogsInTheLayoutsLogFolder` — the Local Server logs only in the layout's log folder.
+- `TestMainTakesTheFoldersOfTheProfileItIsPassed` — the Local Server takes the host's profile.
 
 ### SBX-21
 
 - **Where:** `local-server/internal/run/sandbox/policy.go`
-- `TestConfigFromArgsPlacesTheFoldersFromTheEnvironment`, `the_sidecar_is_handed_no_folder_but_the_runtime_directory` — the sidecar places and fences every folder from the same roots.
-- `each_platforms_layout_is_the_fixtures`, `TestEachPlatformsLayoutIsTheFixtures` — a shared fixture holds the sidecar's layout to the host's.
+- `TestConfigFromArgsPlacesTheFoldersFromTheEnvironment`, `the_server_is_handed_no_folder_but_the_runtime_directory` — the Local Server places and fences every folder from the same roots.
+- `each_platforms_layout_is_the_fixtures`, `TestEachPlatformsLayoutIsTheFixtures` — a shared fixture holds the Local Server's layout to the host's.
 
 ### SBX-22
 
 - **Where:** `local-server/internal/run/sandbox/policy.go`
-- `TestAUnixRootHoldingDotDotIsRefused`, `TestConfigFromArgsRefusesARootHoldingDotDot` — the sidecar refuses a root holding `..`.
+- `TestAUnixRootHoldingDotDotIsRefused`, `TestConfigFromArgsRefusesARootHoldingDotDot` — the Local Server refuses a root holding `..`.
 - `TestARootThatCannotBeReadIsAnError`, `TestLinuxRefusesAHomeItCannotPlaceTheFenceUnder` — it refuses a `HOME` that is unset, relative or holds `..`, whatever XDG sets.
 - `TestConfigFromArgsRefusesARuntimeDirHoldingDotDot`, `TestConfigFromArgsRefusesAnOverrideHoldingDotDot` — it refuses a runtime directory or a debug build's data or cache override holding `..`.
 - Note: `make clean-desktop-data` refuses a `HOME`, XDG or `TMPDIR` value holding `..` likewise.

@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A notification is a row of the inbox in `app.db`, and the host shows what the sidecar queues for the OS. No page can send an OS notification. The host builds the text from a fixed template per event type, around labels a cluster wrote, so each label is stripped and bounded. A press hands a page a notification's id and nothing else. The OS keeps what it showed, and Windows withdraws nothing.
+A notification is a row of the inbox in `app.db`, and the host shows what the Local Server queues for the OS. No page can send an OS notification. The host builds the text from a fixed template per event type, around labels a cluster wrote, so each label is stripped and bounded. A press hands a page a notification's id and nothing else. The OS keeps what it showed, and Windows withdraws nothing.
 
 ## Protections
 
