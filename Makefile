@@ -368,12 +368,12 @@ vet-desktop: vet-desktop-server vet-desktop-host vet-desktop-webview ## Vet what
 # make runs under, untagged and under each tag scripts/lib/go-builds.sh lists: the
 # live checks sit behind tags no other target builds, and vetting them keeps
 # them compiling. CI vets each platform in a leg of its own.
-# check-server-deps.sh keeps the typed Kubernetes clients out of the binary.
+# local-server/scripts/check-deps.sh keeps the typed Kubernetes clients out of the binary.
 vet-desktop-server: ## Vet what the change reaches in the Local Server (FULL=1: all of it, for each tag, with its deps check)
 ifeq ($(FULL),1)
 	$(call full-note,vet-desktop-server)
 	GO_BUILDS=host sh scripts/vet-go.sh local-server
-	sh $(DESKTOP_DIR)/scripts/check-server-deps.sh
+	sh local-server/scripts/check-deps.sh
 	GO_BUILDS=host sh scripts/check-go-fix.sh local-server
 else
 	bash scripts/vet-changed.sh desktop-server
