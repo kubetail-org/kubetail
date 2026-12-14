@@ -112,6 +112,10 @@ fn go_name(rust: &str) -> &str {
 pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
     // reqwest is built with no TLS provider of its own, as the plugin's is;
     // this installs the same one the plugin does, unless one is installed.
+    #[expect(
+        deprecated,
+        reason = "rustls deprecates ring for lacking post-quantum key exchange; the plugin installs ring"
+    )]
     let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent(user_agent(version))
