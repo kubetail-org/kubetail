@@ -16,9 +16,10 @@ Every endpoint is a flag. A release build reads no endpoint from its environment
 
 ## Ready, failed, stopped
 
-- **Ready.** The Local Server prints `READY unix:<path>` on stdout once it has bound the socket, before its services have started ([`main.go`](../main.go)). stdout carries nothing else.
+- **Ready.** The Local Server prints `READY unix:<path>` on stdout once it has bound the socket, before its services have started ([`main.go`](../main.go)). stdout carries nothing but this line or a `FATAL` one.
 - **Failed.** A start that fails prints `FATAL <reason>` on stdout and exits non-zero. The host shows the reason to the user.
 - **Stopped.** The Local Server shuts down on `SIGINT`, `SIGTERM` or EOF on its stdin. A host keeps stdin open for as long as it runs, so the Local Server exits when the host does, a crash included.
+- **Stopping takes time.** A stop lets requests in flight finish, then stops the services, within `shutdownBudget` ([`shutdown.go`](../shutdown.go)); a wedged stop dumps its goroutines and exits. A host waits longer than that before it kills the process, so the Local Server's own watchdog ends a wedged stop.
 - **One per data directory.** A second Local Server on the same data directory fails with `FATAL`.
 
 ## Connecting
