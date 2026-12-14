@@ -163,7 +163,7 @@ retried** (`settleUntilLanded`) while the slot is held; a service that stops fir
 **committed `running` before the tool runs**, then rewritten with its outcome; a refused call gets
 one `failed` row with no `started_at`. `position` is the call's place among the reply's
 `tool_use` blocks; ids order nothing. Every write is a full-row upsert by id. `result` is what the
-model read; `error_json` is always an object. A server call is a row with `runs_on = 'provider'` and no status,
+model read; `error_json` is always an object. A server call is a row with `runs_on = 'model_provider'` and no status,
 span or result (CHECKed), which the settle and stranded sweep leave alone. **No external operation
 follows a failed write**: running rows land before any call runs, and a failed write under one call
 cancels the reply's context (`spawn`).

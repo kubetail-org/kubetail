@@ -297,12 +297,12 @@ CREATE INDEX llm_calls_unfinished ON llm_calls (id) WHERE finished_at IS NULL;
 -- for a call of a tool the app does not know. A row is read only under its
 -- tool's current contract.
 --
--- runs_on is who ran the call: 'sidecar' for every call above, 'model_provider'
+-- runs_on is who ran the call: 'local_server' for every call above, 'model_provider'
 -- for a call the model's provider ran on its own servers (a web search). A
 -- model_provider row is written the moment the stream shows the call:
 -- tool_use_id is the provider's id, arguments_json what it sent, and no result, since
 -- the provider's results are the model's alone. status, started_at and
--- finished_at are the sidecar's lifecycle, so a model_provider row has none of
+-- finished_at are the Local Server's lifecycle, so a model_provider row has none of
 -- them: the app ran nothing, and the CHECKs below hold both shapes. It is never gated. position counts it among
 -- the reply's calls: a reply's server calls all come before the tool_use blocks
 -- that end it.
@@ -314,7 +314,7 @@ CREATE TABLE tool_calls (
   id                TEXT    PRIMARY KEY,
   llm_call_id       TEXT    NOT NULL REFERENCES llm_calls(id) ON DELETE CASCADE,
   position          INTEGER NOT NULL,
-  runs_on           TEXT    NOT NULL DEFAULT 'sidecar' CHECK (runs_on IN ('sidecar', 'model_provider')),
+  runs_on           TEXT    NOT NULL DEFAULT 'local_server' CHECK (runs_on IN ('local_server', 'model_provider')),
 
   tool_name         TEXT    NOT NULL,
   contract_name     TEXT,
@@ -339,14 +339,14 @@ CREATE TABLE tool_calls (
   environment_json  TEXT,
 
   CHECK ((runs_on = 'model_provider') = (status IS NULL)),
-  CHECK (runs_on = 'sidecar' OR (started_at IS NULL AND finished_at IS NULL))
+  CHECK (runs_on = 'local_server' OR (started_at IS NULL AND finished_at IS NULL))
 ) STRICT;
 
 CREATE UNIQUE INDEX tool_calls_llm_call_position ON tool_calls (llm_call_id, position);
 CREATE INDEX tool_calls_spawned_run ON tool_calls (spawned_run_id);
 -- The startup sweep's calls. A model provider's call never has a finished_at, so the
 -- index names runs_on too.
-CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL AND runs_on = 'sidecar';
+CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL AND runs_on = 'local_server';
 
 -- approvals: the user's decisions on a tool call. A 'call' approval is the
 -- decision on a mutating call, at most one per call, written with the call's

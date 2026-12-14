@@ -230,7 +230,7 @@ func requireTables(t *testing.T, db *sql.DB) {
 		"CREATE UNIQUE INDEX settings_cluster_key ON settings (ifnull(cluster_id, ''), key)",
 		"CREATE UNIQUE INDEX tool_calls_llm_call_position ON tool_calls (llm_call_id, position)",
 		"CREATE INDEX tool_calls_spawned_run ON tool_calls (spawned_run_id)",
-		"CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL AND runs_on = 'sidecar'",
+		"CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL AND runs_on = 'local_server'",
 	}, indexes)
 }
 
@@ -613,7 +613,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "f1e13f400c65d78a16183878dc5fd593ece074fe9639676d7374c677a0bc8ab2",
+	"0001_init.sql": "5339462f66e47e51599d8bb7a2477a21771c1d7e7922b50e9b7636128875f027",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

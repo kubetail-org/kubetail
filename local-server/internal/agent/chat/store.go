@@ -72,10 +72,9 @@ const (
 	approvalAction = "action"
 )
 
-// Who ran a tool call, as tool_calls.runs_on stores it. The Local Server's
-// value is the one the shipped schema's CHECK allows.
+// Who ran a tool call, as tool_calls.runs_on stores it.
 const (
-	runsOnLocalServer   = "sidecar"
+	runsOnLocalServer   = "local_server"
 	runsOnModelProvider = "model_provider"
 )
 
