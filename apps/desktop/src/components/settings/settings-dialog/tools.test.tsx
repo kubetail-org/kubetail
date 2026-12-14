@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 describe('ToolsSettings', () => {
-  it('draws nothing but the lede before the sidecar answers', () => {
+  it('draws nothing but the lede before the server answers', () => {
     hook.current = { ...hook.current, tools: undefined };
     render(<ToolsSettings />);
     expect(screen.queryByRole('group')).toBeNull();

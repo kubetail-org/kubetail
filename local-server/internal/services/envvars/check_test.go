@@ -25,7 +25,7 @@ func TestCheckPassesAVariableItsTargetCanHold(t *testing.T) {
 	for _, target := range []Target{Sandbox, Outside, Both} {
 		assert.NoError(t, Check("KUBECTL_EXTERNAL_DIFF", "colordiff -u", target))
 		assert.NoError(t, Check("_x1", "", target))
-		assert.NoError(t, Check("LANG", "de_DE.UTF-8", target), "LANG is the sidecar's, which the user may replace")
+		assert.NoError(t, Check("LANG", "de_DE.UTF-8", target), "LANG is the server's, which the user may replace")
 		assert.NoError(t, Check("NOTE", "two\nlines", target))
 		assert.NoError(t, Check("BIG", strings.Repeat("a", maxValue), target))
 	}
@@ -51,7 +51,7 @@ func TestCheckRefusesForEveryCommand(t *testing.T) {
 		"a shell option":           {"SHELLOPTS", "xtrace", "SHELLOPTS can make the shell run code"},
 		"the search path":          {"PATH", "/tmp", "Kubetail sets PATH itself."},
 		"Kubetail's marker":        {"KUBETAIL", "1", "Kubetail sets KUBETAIL itself."},
-		"the sidecar's pid":        {"KUBETAIL_SIDECAR_PID", "1", "Kubetail sets KUBETAIL_SIDECAR_PID itself."},
+		"the server's pid":         {"KUBETAIL_SERVER_PID", "1", "Kubetail sets KUBETAIL_SERVER_PID itself."},
 		"the desktop's pid":        {"KUBETAIL_DESKTOP_PID", "1", "Kubetail sets KUBETAIL_DESKTOP_PID itself."},
 		"a value with a NUL":       {"X", "a\x00b", "no NUL"},
 		"a value past the bound":   {"X", strings.Repeat("a", maxValue+1), "at most 4096 bytes"},

@@ -81,7 +81,7 @@ func TestACommandRunsInItsDirectoryAndEnvironment(t *testing.T) {
 	require.NoError(t, err)
 	wd, err := os.Getwd()
 	require.NoError(t, err)
-	assert.Equal(t, wd, strings.TrimSpace(string(out)), "no directory is the sidecar's")
+	assert.Equal(t, wd, strings.TrimSpace(string(out)), "no directory is the server's")
 }
 
 // One writer for stdout and stderr gets both through one pipe, in order, and
@@ -161,7 +161,7 @@ func TestACancelledCommandEndsItsGroup(t *testing.T) {
 	assert.Error(t, cmd.Wait())
 }
 
-// A command outlives no sidecar: its starter killed, nothing of its group
+// A command outlives no Local Server: its starter killed, nothing of its group
 // runs on.
 func TestACommandEndsWithItsStarter(t *testing.T) {
 	t.Parallel()

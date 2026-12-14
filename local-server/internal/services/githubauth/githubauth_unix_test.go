@@ -33,7 +33,7 @@ import (
 )
 
 // TestMain answers the forwarder gh starts under, and the starter
-// TestAGhEndsWithTheSidecar kills.
+// TestAGhEndsWithTheServer kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -86,8 +86,8 @@ func TestAGhPastItsBoundIsKilled(t *testing.T) { // serial: see fakeGhAt
 	assert.Equal(t, "timed out", failureOf(err))
 }
 
-// A gh outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// A gh outlives no Local Server: killed mid-run, the Local Server leaves nothing of
 // its group running.
-func TestAGhEndsWithTheSidecar(t *testing.T) {
+func TestAGhEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "gh")
 }

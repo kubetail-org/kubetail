@@ -30,25 +30,25 @@ use super::grpc::{
     AuthStateStream, GrpcClient, OsNotificationEventFeed, UnreadNotificationsStateStream,
 };
 use super::ipc::{Endpoint, Target};
-use super::logs::forward_sidecar_line;
+use super::logs::forward_server_line;
 
-/// First-token marker the sidecar prints on stdout once its listener is up
+/// First-token marker the Local Server prints on stdout once its listener is up
 /// (`local-server/main.go`); the drain task matches it to flip the readiness watch.
 const READY_MARKER: &[u8] = b"READY ";
 
-/// First-token marker the sidecar prints on stdout, followed by the reason,
+/// First-token marker the Local Server prints on stdout, followed by the reason,
 /// when it cannot compose the app; it exits 1 right after.
 const FATAL_MARKER: &[u8] = b"FATAL ";
 
-/// How long [`SidecarService::ready`] waits for [`READY_MARKER`]. Startup is not
-/// a dial but a sum: on macOS and Linux the sidecar first runs the user's login
+/// How long [`ServerService::ready`] waits for [`READY_MARKER`]. Startup is not
+/// a dial but a sum: on macOS and Linux the Local Server first runs the user's login
 /// shell (`local-server/internal/app/userenv`, ten seconds at worst), then
 /// migrates and binds. The model catalogs are discovered after `READY`, so they
 /// are not in it. The frontend's `ReadyGate` does not retry on its own — one
 /// timeout is an error screen — so this clears that sum with room to spare.
 const READY_BUDGET: Duration = Duration::from_secs(30);
 
-/// Sidecar child lifecycle state. `graceful_shutdown` takes `child` (dropping
+/// Local Server child lifecycle state. `graceful_shutdown` takes `child` (dropping
 /// it closes stdin) but keeps `pid` so `kill` can still force-terminate;
 /// `exited` makes `kill` skip the pid fallback — the number may be reused.
 struct State {
@@ -60,7 +60,7 @@ struct State {
     exited: bool,
 }
 
-/// Where the sidecar's startup stands, as its stdout reports it.
+/// Where the Local Server's startup stands, as its stdout reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Startup {
     Pending,
@@ -69,11 +69,11 @@ enum Startup {
     Failed(String),
 }
 
-/// Owns the bundled sidecar child process and its IPC bridges (query client,
+/// Owns the bundled Local Server child process and its IPC bridges (query client,
 /// SSE reader, gRPC channel), all on the [`Endpoint`] picked at spawn time.
-/// Construct via [`SidecarService::spawn`]. Shutdown can be driven from any
+/// Construct via [`ServerService::spawn`]. Shutdown can be driven from any
 /// thread (state behind `Arc<Mutex>`).
-pub struct SidecarService {
+pub struct ServerService {
     state: Arc<Mutex<State>>,
     exit_rx: Mutex<Receiver<()>>,
     /// Leaves `Pending` on [`READY_MARKER`] or [`FATAL_MARKER`]; on process
@@ -87,25 +87,25 @@ pub struct SidecarService {
     grpc_client: GrpcClient,
 }
 
-impl SidecarService {
-    /// Spawns the sidecar; a background task drains its event stream (log
-    /// forwarding + termination reporting). `sidecar` makes the command from
+impl ServerService {
+    /// Spawns the Local Server; a background task drains its event stream (log
+    /// forwarding + termination reporting). `server` makes the command from
     /// its arguments: `app.rs` resolves the bundled binary, a test a stand-in.
     pub fn spawn(
         folders: &Folders,
-        sidecar: impl FnOnce(Vec<OsString>) -> Result<Command>,
+        server: impl FnOnce(Vec<OsString>) -> Result<Command>,
     ) -> Result<Self> {
-        // The one folder the host places for the sidecar: a squatted name can
-        // move it. The sidecar places the rest itself.
+        // The one folder the host places for the Local Server: a squatted name can
+        // move it. The Local Server places the rest itself.
         let runtime = &folders.runtime;
         let endpoint = Endpoint::pick(runtime)?;
 
-        let (mut rx, child) = sidecar(cmd_args(&endpoint, runtime))?.spawn()?;
+        let (mut rx, child) = server(cmd_args(&endpoint, runtime))?.spawn()?;
         let pid = child.pid();
-        // The sidecar's own account of its startup is in its `server.log`,
+        // The Local Server's own account of its startup is in its `server.log`,
         // in the layout's log folder, so desktop.log records that it was spawned
         // and says where to look.
-        tracing::info!(pid, log_dir = ?folders.logs, "sidecar spawned");
+        tracing::info!(pid, log_dir = ?folders.logs, "server spawned");
 
         let state = Arc::new(Mutex::new(State {
             child: Some(child),
@@ -204,7 +204,7 @@ impl SidecarService {
         }
     }
 
-    /// Waits for the sidecar's [`READY_MARKER`]; errors with the sidecar's
+    /// Waits for the Local Server's [`READY_MARKER`]; errors with the Local Server's
     /// own reason after [`FATAL_MARKER`], if it exits first (`Io`), or if
     /// [`READY_BUDGET`] elapses (`TimedOut`). The frontend's startup gate —
     /// without it the first GraphQL call silently absorbs the bind-wait
@@ -220,8 +220,8 @@ impl SidecarService {
 
     /// Registers a GraphQL subscription on its own SSE connection, forwarding
     /// envelopes to `channel`. Returns the op id for
-    /// [`SidecarService::unsubscribe`]. `webview` is the label of the webview
-    /// that owns the channel, so [`SidecarService::cancel_webview`] can reach
+    /// [`ServerService::unsubscribe`]. `webview` is the label of the webview
+    /// that owns the channel, so [`ServerService::cancel_webview`] can reach
     /// it.
     pub async fn subscribe(
         &self,
@@ -254,7 +254,7 @@ impl SidecarService {
         self.subscription_client.cancel_webview(webview);
     }
 
-    /// Runs the sidecar's synchronous login setup (loopback bind + browser
+    /// Runs the Local Server's synchronous login setup (loopback bind + browser
     /// open); the resulting session change arrives via
     /// [`Self::watch_auth_state`].
     pub async fn start_login(&self) -> Result<()> {
@@ -296,10 +296,10 @@ impl SidecarService {
     }
 
     /// Graceful shutdown: dropping the [`CommandChild`] closes stdin, and the
-    /// sidecar treats stdin EOF as "parent gone" (cross-platform, unlike POSIX
+    /// Local Server treats stdin EOF as "parent gone" (cross-platform, unlike POSIX
     /// signals). Blocks until the process exits or `timeout` lapses — safe from
     /// the `RunEvent` handler. Returns `false` on timeout (follow up with
-    /// [`SidecarService::kill`]; the pid is retained for that). No-op → `true`
+    /// [`ServerService::kill`]; the pid is retained for that). No-op → `true`
     /// if already shut down.
     pub fn graceful_shutdown(&self, timeout: Duration) -> bool {
         {
@@ -325,11 +325,11 @@ impl SidecarService {
         exit_rx.recv_timeout(timeout).is_ok()
     }
 
-    /// Force-terminates the sidecar. Kills through the live child handle if
+    /// Force-terminates the Local Server. Kills through the live child handle if
     /// held, else by retained pid — but only if the process hasn't been
     /// observed to exit (a reused pid must not be killed). Best-effort and
     /// idempotent; for a clean exit call
-    /// [`SidecarService::graceful_shutdown`] first. Returns whether it sent a
+    /// [`ServerService::graceful_shutdown`] first. Returns whether it sent a
     /// kill, so a quit can say the graceful path did not finish.
     pub fn kill(&self) -> bool {
         let mut state = self
@@ -361,7 +361,7 @@ impl SidecarService {
     }
 }
 
-/// What the drain task updates as the sidecar's events arrive.
+/// What the drain task updates as the Local Server's events arrive.
 struct Drain {
     state: Arc<Mutex<State>>,
     startup_tx: watch::Sender<Startup>,
@@ -373,15 +373,15 @@ impl Drain {
     fn on_event(&self, event: CommandEvent) {
         match event {
             CommandEvent::Stdout(line) => stdout_line(&line, &self.startup_tx),
-            CommandEvent::Stderr(line) => forward_sidecar_line(&line),
+            CommandEvent::Stderr(line) => forward_server_line(&line),
             CommandEvent::Terminated(payload) => {
                 if exited_cleanly(payload.code, payload.signal) {
-                    tracing::info!(?payload, "sidecar exited");
+                    tracing::info!(?payload, "server exited");
                 } else {
-                    tracing::warn!(?payload, "sidecar exited uncleanly");
+                    tracing::warn!(?payload, "server exited uncleanly");
                 }
 
-                // No sidecar, so no peer is legitimate any more.
+                // No Local Server, so no peer is legitimate any more.
                 let _ = self.expect_tx.send(None);
 
                 // `kill` must skip the pid fallback after this (pid may be
@@ -395,29 +395,29 @@ impl Drain {
                 let _ = self.exit_tx.try_send(());
             }
             // `Error`: a pipe could not be read.
-            other => tracing::warn!(event = ?other, "unexpected sidecar event"),
+            other => tracing::warn!(event = ?other, "unexpected server event"),
         }
     }
 }
 
-/// Whether the sidecar's exit was a completed stop: code 0 and no signal. Its
+/// Whether the Local Server's exit was a completed stop: code 0 and no signal. Its
 /// watchdog exits 1 on a wedged stop, and the host's kill is a signal.
 fn exited_cleanly(code: Option<i32>, signal: Option<i32>) -> bool {
     code == Some(0) && signal.is_none()
 }
 
 /// The endpoints the app signs in against. Constants, never read from this
-/// process's environment: the sidecar inherits that environment, so reading
+/// process's environment: the Local Server inherits that environment, so reading
 /// them here would move the redirection risk rather than close it. A dev run
-/// overrides them inside the sidecar's own debug build.
+/// overrides them inside the Local Server's own debug build.
 const OAUTH_ISSUER: &str = "https://oauth.kubetail.com";
 const OAUTH_CLIENT_ID: &str = "kubetail-desktop";
 
-/// The OS-keychain service the sidecar stores sign-in under: the product name,
+/// The OS-keychain service the Local Server stores sign-in under: the product name,
 /// as the entry is user-visible in Keychain Access and Credential Manager.
 /// Renaming it orphans every stored sign-in, so it is its own constant even
 /// though it matches the data directory's leaf today. Each dev profile has its
-/// own, so two worktrees' sidecars never rotate one refresh token.
+/// own, so two worktrees' Local Servers never rotate one refresh token.
 const KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
     concat!("Kubetail-", env!("KUBETAIL_DEV_PROFILE"))
 } else {
@@ -425,26 +425,26 @@ const KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
 };
 
 /// A worktree's dev ID (`build.rs`), empty for a release or a debug build made
-/// without one, which the sidecar takes as none.
+/// without one, which the Local Server takes as none.
 const DEV_ID: &str = if cfg!(debug_assertions) {
     env!("KUBETAIL_DEV_ID")
 } else {
     ""
 };
 
-/// CLI flags for the sidecar; a free function so the contract is unit-testable
+/// CLI flags for the Local Server; a free function so the contract is unit-testable
 /// without the Tauri runtime.
 ///
-/// `--host-pid` is the only process the sidecar's endpoint will serve. We are
+/// `--host-pid` is the only process the Local Server's endpoint will serve. We are
 /// its sole client — the webview reaches it through us — so this closes the
 /// endpoint to every other process running as the user.
 ///
-/// `--dev` and `--dev-id` are this build's profile, so the sidecar's folders
-/// take the host's leaf whatever the sidecar was built with.
+/// `--dev` and `--dev-id` are this build's profile, so the Local Server's folders
+/// take the host's leaf whatever the Local Server was built with.
 ///
-/// `runtime` is the one folder the host places for the sidecar; it places the
+/// `runtime` is the one folder the host places for the Local Server; it places the
 /// rest itself, its log file included. Paths go as the OS spells them: a lossy
-/// conversion would hand the sidecar a different directory than the host uses.
+/// conversion would hand the Local Server a different directory than the host uses.
 fn cmd_args(socket: &Endpoint, runtime: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         ("--socket", socket.as_arg().into()),
@@ -469,7 +469,7 @@ fn cmd_args(socket: &Endpoint, runtime: &Path) -> Vec<OsString> {
     args
 }
 
-/// Best-effort kill by pid — the fallback once [`SidecarService::graceful_shutdown`]
+/// Best-effort kill by pid — the fallback once [`ServerService::graceful_shutdown`]
 /// dropped the child handle. Stale pids are ignored.
 #[cfg(unix)]
 fn force_kill_by_pid(pid: u32) {
@@ -506,23 +506,23 @@ impl FrameSink for TauriChannelSink {
     }
 }
 
-/// Handles one line of the sidecar's stdout. stdout carries the readiness
+/// Handles one line of the Local Server's stdout. stdout carries the readiness
 /// protocol and nothing else; any other line there is as unexpected as a
 /// stderr line and forwarded the same way.
 fn stdout_line(line: &[u8], startup: &watch::Sender<Startup>) {
     if line.starts_with(READY_MARKER) {
-        tracing::info!("sidecar ready");
+        tracing::info!("server ready");
         let _ = startup.send(Startup::Ready);
     } else if let Some(reason) = line.strip_prefix(FATAL_MARKER) {
         // The line reader keeps the line's end.
         let reason = String::from_utf8_lossy(reason).trim_end().to_owned();
         let _ = startup.send(Startup::Failed(reason));
     } else {
-        forward_sidecar_line(line);
+        forward_server_line(line);
     }
 }
 
-/// [`SidecarService::ready`] over the startup watch. A `Failed` stored before
+/// [`ServerService::ready`] over the startup watch. A `Failed` stored before
 /// the sender dropped wins: `wait_for` checks the current value before it
 /// reports a closed channel.
 async fn wait_ready(mut rx: watch::Receiver<Startup>) -> Result<()> {
@@ -538,11 +538,11 @@ async fn wait_ready(mut rx: watch::Receiver<Startup>) -> Result<()> {
         Ok(Ok(Startup::Failed(reason))) => Err(AppError::Io(std::io::Error::other(reason))),
         Ok(Ok(_)) => Ok(()),
         Ok(Err(_)) => Err(AppError::Io(std::io::Error::other(
-            "sidecar exited before announcing readiness",
+            "server exited before announcing readiness",
         ))),
         Err(_) => Err(AppError::Io(std::io::Error::new(
             std::io::ErrorKind::TimedOut,
-            "sidecar did not announce readiness within budget",
+            "server did not announce readiness within budget",
         ))),
     }
 }
@@ -554,7 +554,7 @@ mod tests {
     use crate::testutil::{folders, mock_app, roots, Scratch};
 
     #[test]
-    fn a_ready_line_marks_the_sidecar_ready() {
+    fn a_ready_line_marks_the_server_ready() {
         let (tx, rx) = watch::channel(Startup::Pending);
         stdout_line(b"READY unix:/run/kubetail/s.sock\n", &tx);
         assert_eq!(*rx.borrow(), Startup::Ready);
@@ -579,17 +579,17 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn wait_ready_returns_once_the_sidecar_is_ready() {
+    async fn wait_ready_returns_once_the_server_is_ready() {
         let (tx, rx) = watch::channel(Startup::Pending);
         tx.send(Startup::Ready).expect("a receiver is open");
 
         wait_ready(rx).await.expect("ready");
     }
 
-    /// The sidecar exits right after its `FATAL` line, so the reason must win
+    /// The Local Server exits right after its `FATAL` line, so the reason must win
     /// over the closed channel.
     #[tokio::test(start_paused = true)]
-    async fn wait_ready_returns_the_sidecars_reason() {
+    async fn wait_ready_returns_the_servers_reason() {
         let (tx, rx) = watch::channel(Startup::Pending);
         tx.send(Startup::Failed(
             "app.db was written by a newer Kubetail".to_owned(),
@@ -602,19 +602,16 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn wait_ready_fails_when_the_sidecar_exits_unannounced() {
+    async fn wait_ready_fails_when_the_server_exits_unannounced() {
         let (tx, rx) = watch::channel(Startup::Pending);
         drop(tx);
 
         let err = wait_ready(rx).await.expect_err("an exit");
-        assert_eq!(
-            err.to_string(),
-            "sidecar exited before announcing readiness"
-        );
+        assert_eq!(err.to_string(), "server exited before announcing readiness");
     }
 
     #[tokio::test(start_paused = true)]
-    async fn wait_ready_times_out_on_a_silent_sidecar() {
+    async fn wait_ready_times_out_on_a_silent_server() {
         let (_tx, rx) = watch::channel(Startup::Pending);
 
         let err = wait_ready(rx).await.expect_err("a timeout");
@@ -624,10 +621,10 @@ mod tests {
         );
     }
 
-    /// Pins the host↔sidecar CLI contract (`--socket`, the runtime directory,
+    /// Pins the host↔Local Server CLI contract (`--socket`, the runtime directory,
     /// `--host-pid`, and the endpoints); changing it without updating the
-    /// sidecar silently misroutes the socket, drops the peer check, or leaves
-    /// sign-in on an inherited environment variable. The sidecar places every
+    /// Local Server silently misroutes the socket, drops the peer check, or leaves
+    /// sign-in on an inherited environment variable. The Local Server places every
     /// other folder itself; `local-server/internal/app/layout/testdata/layouts.json` pins where.
     #[test]
     fn cmd_args_passes_the_runtime_directory_host_pid_and_endpoints() {
@@ -650,7 +647,7 @@ mod tests {
             format!("--dev={}", cfg!(debug_assertions)),
             format!("--dev-id={DEV_ID}"),
         ];
-        // Debug builds put the sidecar's records on the terminal beside the
+        // Debug builds put the Local Server's records on the terminal beside the
         // host's; a release build's stderr stays quiet.
         if cfg!(debug_assertions) {
             want.push("--log-stderr".to_owned());
@@ -659,7 +656,7 @@ mod tests {
         assert_eq!(cmd_args(&path, &runtime), want);
     }
 
-    /// Linux paths are bytes, not UTF-8. The sidecar must fence the directory
+    /// Linux paths are bytes, not UTF-8. The Local Server must fence the directory
     /// the host writes, not a lossy spelling of it.
     #[cfg(unix)]
     #[test]
@@ -683,18 +680,18 @@ mod tests {
         assert!(!exited_cleanly(None, None));
     }
 
-    /// Spawns `sh -c script` as the sidecar, returning the service and the
+    /// Spawns `sh -c script` as the Local Server, returning the service and the
     /// arguments it was handed.
     #[cfg(unix)]
     fn spawn_script(
         app: &tauri::App<tauri::test::MockRuntime>,
         folders: &Folders,
         script: &str,
-    ) -> (SidecarService, Vec<OsString>) {
+    ) -> (ServerService, Vec<OsString>) {
         use tauri_plugin_shell::ShellExt;
 
         let mut handed = Vec::new();
-        let service = SidecarService::spawn(folders, |args| {
+        let service = ServerService::spawn(folders, |args| {
             handed = args;
             Ok(app.shell().command("sh").args(["-c", script]))
         })
@@ -706,9 +703,9 @@ mod tests {
     /// stdin is the stop, and the exit it brings is seen.
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_spawned_sidecar_announces_ready_and_stops_on_eof() {
+    async fn a_spawned_server_announces_ready_and_stops_on_eof() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (service, _) = spawn_script(
             &app,
             &folders(scratch.path()),
@@ -718,14 +715,14 @@ mod tests {
         service.ready().await.unwrap();
         assert!(service.graceful_shutdown(Duration::from_secs(10)));
         assert!(service.graceful_shutdown(Duration::ZERO), "already stopped");
-        assert!(!service.kill(), "an exited sidecar is not killed");
+        assert!(!service.kill(), "an exited server is not killed");
     }
 
     #[cfg(unix)]
     #[tokio::test]
-    async fn a_sidecar_that_exits_before_ready_fails_startup() {
+    async fn a_server_that_exits_before_ready_fails_startup() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (service, _) = spawn_script(&app, &folders(scratch.path()), "exit 3");
 
         let err = service.ready().await.unwrap_err();
@@ -734,23 +731,23 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn kill_ends_a_running_sidecar_through_its_handle() {
+    fn kill_ends_a_running_server_through_its_handle() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (service, _) = spawn_script(&app, &folders(scratch.path()), "read _");
 
         assert!(service.kill());
         assert!(!service.kill(), "idempotent");
     }
 
-    /// The sidecar places and fences every folder itself, and the host
-    /// makes none of the sidecar's: it is handed the runtime directory alone,
+    /// The Local Server places and fences every folder itself, and the host
+    /// makes none of the Local Server's: it is handed the runtime directory alone,
     /// which a squatted name can move, and no log file.
     #[cfg(unix)]
     #[test]
-    fn the_sidecar_is_handed_no_folder_but_the_runtime_directory() {
+    fn the_server_is_handed_no_folder_but_the_runtime_directory() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let roots = roots(scratch.path());
         let folders = Folders::make(&roots).unwrap();
 
@@ -776,7 +773,7 @@ mod tests {
         service.kill();
     }
 
-    /// A pipe read error is logged; it neither readies nor ends the sidecar.
+    /// A pipe read error is logged; it neither readies nor ends the Local Server.
     #[test]
     fn a_stream_error_changes_nothing() {
         let state = Arc::new(Mutex::new(State {

@@ -254,7 +254,7 @@ const findShellTimeout = 10 * time.Second
 // crash left behind in paths.ShellDir is swept here. On a goroutine of its
 // own, New sweeps the kubectl cache of every cluster clusterSvc no longer
 // holds. runs is where each sandboxed run makes its directory and its TMPDIR,
-// which the app sweeps. hostPID is the host's process, 0 when the sidecar was
+// which the app sweeps. hostPID is the host's process, 0 when the Local Server was
 // not told it. boxer is the machine's sandbox, nil for none. trusted is which
 // shells may run outside the sandbox, as this one does for its snapshot:
 // sandbox.TrustedShell where runs are sandboxed, nil for every shell. clusterSvc is the cluster
@@ -295,7 +295,7 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 	}
 	scripts := paths.ShellDir
 	_ = os.RemoveAll(scripts)
-	// New runs before the sidecar is ready, so the sweep runs beside it. A
+	// New runs before the Local Server is ready, so the sweep runs beside it. A
 	// tool built with no cluster service, as in a test, has no clusters to
 	// sweep against.
 	if clusterSvc != nil {
@@ -358,7 +358,7 @@ func (t *Tool) SetCallDeadline(after func(d time.Duration) <-chan time.Time) {
 // kubetailEnv is what Kubetail adds to a command's environment: that it runs under
 // Kubetail, and the processes the kill shims refuse to stop.
 func kubetailEnv(hostPID int) []string {
-	env := []string{"KUBETAIL=1", "KUBETAIL_SIDECAR_PID=" + strconv.Itoa(os.Getpid())}
+	env := []string{"KUBETAIL=1", "KUBETAIL_SERVER_PID=" + strconv.Itoa(os.Getpid())}
 	if hostPID > 0 {
 		env = append(env, "KUBETAIL_DESKTOP_PID="+strconv.Itoa(hostPID))
 	}
@@ -513,7 +513,7 @@ func (t *Tool) CallTimeout(raw json.RawMessage) time.Duration {
 	return in.Timeout + killGrace + callMargin + t.snapTimeout
 }
 
-// Definition is the offer: a function named Bash, run by the sidecar. Without a
+// Definition is the offer: a function named Bash, run by the Local Server. Without a
 // sandbox it offers no network, which only a sandboxed run can be given; parse
 // still accepts the key, so a stored call reads as before.
 func (t *Tool) Definition() llm.ToolDefinition {
@@ -1285,7 +1285,7 @@ func (r result) failed() bool {
 }
 
 // resultText is what the model reads. An error result's first line is the
-// sidecar's, saying what happened; the output follows on the next, redacted
+// Local Server's, saying what happened; the output follows on the next, redacted
 // whole. Output that fits the inline limit with the header comes back as it is;
 // past it, it is saved, or cut when the save fails. A bash that never started is
 // the reason alone, so the model can tell a command that never began from one
@@ -1340,7 +1340,7 @@ func sandboxLine(internet bool) string {
 	return "\n(Ran in the sandbox: " + network + ", no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"
 }
 
-// headerOf is the sidecar's first line on a result, newline included, or "" for
+// headerOf is the Local Server's first line on a result, newline included, or "" for
 // a command that exited 0 unstopped. A stopped run with the internet has no code
 // where stopHidesNetworkExitCode says its exit code is not the command's.
 func headerOf(r result, timeout time.Duration, internet bool) string {

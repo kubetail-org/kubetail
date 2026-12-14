@@ -40,7 +40,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/anthropicwebsearch"
 )
 
-// The boxes the ceiling is computed over: none, a tool the sidecar runs, the
+// The boxes the ceiling is computed over: none, a tool the Local Server runs, the
 // provider's search alone, and both.
 var (
 	emptyBox      = tools.Box{}
@@ -59,7 +59,7 @@ func TestContextCeilingLeavesRoomForTheAnswerAndTheTurn(t *testing.T) {
 	results := MaxToolCalls * typicalResultBytes / bytesPerToken
 
 	assert.Equal(t, base, turnInputAllowance(emptyBox, MaxToolCalls))
-	assert.Equal(t, base+results, turnInputAllowance(runnerBox, MaxToolCalls), "a tool the sidecar runs adds the call budget's results")
+	assert.Equal(t, base+results, turnInputAllowance(runnerBox, MaxToolCalls), "a tool the server runs adds the call budget's results")
 	assert.Equal(t, 32_928, turnInputAllowance(runnerBox, MaxToolCalls))
 	assert.Equal(t, 42_928, turnInputAllowance(runnerAndBoth, MaxToolCalls))
 

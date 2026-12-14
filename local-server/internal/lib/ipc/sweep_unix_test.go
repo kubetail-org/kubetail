@@ -27,7 +27,7 @@ import (
 )
 
 // staleSocket leaves a socket at path that refuses a dial, as a killed
-// sidecar does: bound, then closed without the unlink Close does by default.
+// Local Server does: bound, then closed without the unlink Close does by default.
 func staleSocket(t *testing.T, path string) {
 	t.Helper()
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
@@ -68,7 +68,7 @@ func TestSweepStaleLeavesItsOwnSocket(t *testing.T) {
 	assert.FileExists(t, own)
 }
 
-func TestSweepStaleLeavesWhatIsNotASidecarSocket(t *testing.T) {
+func TestSweepStaleLeavesWhatIsNotAServerSocket(t *testing.T) {
 	dir := filepath.Dir(testEndpoint(t))
 	file := filepath.Join(dir, "server-1-0.sock")
 	require.NoError(t, os.WriteFile(file, nil, 0o600))

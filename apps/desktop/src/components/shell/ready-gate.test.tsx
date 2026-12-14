@@ -58,14 +58,14 @@ describe('ReadyGate', () => {
   it('reports a failed start to the bus as a network error', async () => {
     const seen = vi.fn();
     const off = onError(seen);
-    invokeMock.mockRejectedValue(new Error('sidecar never bound'));
+    invokeMock.mockRejectedValue(new Error('server never bound'));
 
     render(
       <ReadyGate>
         <p>the app</p>
       </ReadyGate>,
     );
-    expect(await screen.findByText('Failed to start: sidecar never bound')).toBeInTheDocument();
+    expect(await screen.findByText('Failed to start: server never bound')).toBeInTheDocument();
     expect(screen.getByTestId('app-mark')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
     const strip = screen.getByTestId('drag-strip');
@@ -74,11 +74,11 @@ describe('ReadyGate', () => {
     off();
 
     expect(seen).toHaveBeenCalledTimes(1);
-    expect(seen.mock.calls[0][0]).toMatchObject({ source: 'network', message: 'sidecar never bound' });
+    expect(seen.mock.calls[0][0]).toMatchObject({ source: 'network', message: 'server never bound' });
   });
 
   it('asks the host again on Retry, and renders its children once it answers', async () => {
-    invokeMock.mockRejectedValueOnce(new Error('sidecar never bound'));
+    invokeMock.mockRejectedValueOnce(new Error('server never bound'));
     render(
       <ReadyGate>
         <p>the app</p>

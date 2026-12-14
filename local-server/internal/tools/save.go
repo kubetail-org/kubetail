@@ -36,7 +36,7 @@ type Saver func(text string) (path string, ok bool)
 const resultsName = "results"
 
 // SaveTo is the Saver that writes a new file into the chat's results, named by
-// the sidecar alone, so no provider's id is ever a filename. With no directory
+// the Local Server alone, so no provider's id is ever a filename. With no directory
 // it always fails.
 func SaveTo(dir ChatDir) Saver {
 	return func(text string) (string, bool) {

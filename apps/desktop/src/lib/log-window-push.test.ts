@@ -33,7 +33,7 @@ const line = (i: number, message = `line ${i}`): LogLine => ({
 
 const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
-// The sidecar's MaxLine: 16 KiB and the ellipsis that ends a cut message.
+// The Local Server's MaxLine: 16 KiB and the ellipsis that ends a cut message.
 const MAX_LINE_MESSAGE = `${'\x1b[m'.repeat(Math.floor((16 * 1024) / 3))}…`;
 
 describe('cutSelection', () => {
@@ -54,7 +54,7 @@ describe('cutSelection', () => {
     expect(bytes(cut)).toBeLessThanOrEqual(PUSH_LINES_BYTES);
   });
 
-  it('fits the longest message the sidecar hands out, dense with SGR sequences', () => {
+  it('fits the longest message the server hands out, dense with SGR sequences', () => {
     const cut = cutSelection([line(0, MAX_LINE_MESSAGE), line(1, MAX_LINE_MESSAGE)]);
     expect(cut.map((l) => l.message)).toEqual([MAX_LINE_MESSAGE, MAX_LINE_MESSAGE]);
     expect(bytes(cut)).toBeLessThanOrEqual(PUSH_LINES_BYTES);

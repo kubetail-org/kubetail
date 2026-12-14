@@ -202,7 +202,7 @@ func (p podReading) baseStatus(inits, regulars []objectStatus) objectStatus {
 
 // worstContainer is the worst-ranked status among the regular containers and the native
 // sidecars not started, of inits and regulars as statusWith takes them, the first in that
-// order among equals, and whether any has one. A sidecar that has not started in an
+// order among equals, and whether any has one. A Local Server that has not started in an
 // initialized pod is restarting, and no init step reads it.
 func (p podReading) worstContainer(inits, regulars []objectStatus) (objectStatus, bool) {
 	candidates := slices.Clone(regulars)

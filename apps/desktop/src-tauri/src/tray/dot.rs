@@ -16,7 +16,7 @@
 //! that counts them. Windows and Linux draw the dot into a colour icon
 //! (`icon.rs`); macOS as a layer over its template icon (`macos.rs`).
 
-use crate::services::sidecar::UnreadNotificationsState;
+use crate::services::server::UnreadNotificationsState;
 
 /// The dot on the tray icon, in the colour of the loudest unread severity:
 /// red, amber or blue.

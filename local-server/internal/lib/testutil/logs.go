@@ -24,7 +24,7 @@ import (
 )
 
 // LogCapture holds everything the default logger emitted for the length of one test — the
-// encoded bytes, since that is what the sink writes to the sidecar's log file.
+// encoded bytes, since that is what the sink writes to the Local Server's log file.
 type LogCapture struct {
 	mu  sync.Mutex
 	buf bytes.Buffer

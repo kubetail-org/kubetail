@@ -106,7 +106,7 @@ const (
 	// so a crash keeps what the reader saw.
 	checkpointEvery = 3 * time.Second
 	// strandedReason fails a run a previous process left unfinished.
-	strandedReason = "the sidecar stopped before this answer finished"
+	strandedReason = "the Local Server stopped before this answer finished"
 	// maxTitleLen caps a title, in characters: the one a send derives is cut to
 	// it, and a rename past it is refused.
 	maxTitleLen = 80
@@ -1019,7 +1019,7 @@ func (s *service) Delete(ctx context.Context, chatID ChatID) error {
 		t.goneOnce.Do(func() { close(t.gone) })
 	}
 	// The run has ended, and a settle's retry writes rows alone, so nothing of the
-	// sidecar's writes to the directory after.
+	// Local Server's writes to the directory after.
 	s.chatDir(chatID).remove()
 	s.dropStamps(chatID)
 	s.notify(chatsKey)

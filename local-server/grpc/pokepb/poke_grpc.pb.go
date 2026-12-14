@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Shared proto contract for host(Rust) <-> sidecar(Go) gRPC resync control channel.
+// Shared proto contract for host(Rust) <-> Local Server(Go) gRPC resync control channel.
 //
 // This file is the single source of truth for the PokeService wire format,
-// consumed by both the Go sidecar (via protoc, see local-server/grpc/pokepb) and
+// consumed by both the Local Server (via protoc, see local-server/grpc/pokepb) and
 // the Rust host (via tonic-build, see src-tauri/build.rs). It deliberately
 // sits at the repo root alongside auth.proto.
 
@@ -49,13 +49,13 @@ const (
 //
 // PokeService is the host-internal resync channel. The native host calls Poke
 // when the OS resumes from sleep or the network becomes reachable again; the
-// sidecar broadcasts a SourceHost resync signal to every in-process subscriber
+// Local Server broadcasts a SourceHost resync signal to every in-process subscriber
 // (the kubeconfig watch and the per-cluster Kubernetes sync), waking long-lived
 // network connections that may have gone stale. It rides the same
 // socket as GraphQL and the other gRPC services (h2c multiplexing) and is
 // consumed only by the native host, never the webview.
 //
-// The sidecar also has a built-in wall-clock gap detector that fires the same
+// The Local Server also has a built-in wall-clock gap detector that fires the same
 // resync internally, so Poke is an accelerator for an explicit host wake event,
 // not the only path.
 type PokeServiceClient interface {
@@ -88,13 +88,13 @@ func (c *pokeServiceClient) Poke(ctx context.Context, in *PokeRequest, opts ...g
 //
 // PokeService is the host-internal resync channel. The native host calls Poke
 // when the OS resumes from sleep or the network becomes reachable again; the
-// sidecar broadcasts a SourceHost resync signal to every in-process subscriber
+// Local Server broadcasts a SourceHost resync signal to every in-process subscriber
 // (the kubeconfig watch and the per-cluster Kubernetes sync), waking long-lived
 // network connections that may have gone stale. It rides the same
 // socket as GraphQL and the other gRPC services (h2c multiplexing) and is
 // consumed only by the native host, never the webview.
 //
-// The sidecar also has a built-in wall-clock gap detector that fires the same
+// The Local Server also has a built-in wall-clock gap detector that fires the same
 // resync internally, so Poke is an accelerator for an explicit host wake event,
 // not the only path.
 type PokeServiceServer interface {

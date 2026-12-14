@@ -37,7 +37,7 @@ const (
 )
 
 // sandboxDirs is one sandboxed run's own directories, each 0700 and named for
-// the sidecar's pid. path, under the runs directory, holds its kubeconfig and
+// the Local Server's pid. path, under the runs directory, holds its kubeconfig and
 // its forwarder's socket and is its ZDOTDIR: outside the workspace, so a
 // sandbox that confines can keep a command from rewriting them, and under the
 // runtime directory, since a socket's path must fit sun_path and a data
@@ -53,8 +53,8 @@ type sandboxDirs struct {
 // tmpDir, making both owner-only first. A runs directory under which a run's
 // socket would not fit is refused before anything is made, and so is one in a
 // directory that is not this user's alone (checkPrivate). It holds the
-// sidecar's lock in both before it makes anything in them (rundir.HoldLock),
-// so a sweep never takes the run of a sidecar still running.
+// Local Server's lock in both before it makes anything in them (rundir.HoldLock),
+// so a sweep never takes the run of a Local Server still running.
 // Its TMPDIR starts with what sandbox.SeedTmpDir copies. The folders are made
 // under rundir.MakeOwned, so a stalled cache holds the run no longer than ctx.
 func newSandboxDirs(ctx context.Context, runsDir, tmpDir string, pid int) (*sandboxDirs, error) {

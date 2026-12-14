@@ -63,7 +63,7 @@ describe('useFolderBoundariesStateWatch', () => {
     expect(result.current?.wide).toEqual(['/home/ren', '/home']);
   });
 
-  // The sidecar sends the lists null when it could not read the sandbox's
+  // The Local Server sends the lists null when it could not read the sandbox's
   // folders in time: unknown, not empty.
   it('keeps a list unknown as null', () => {
     watch.frames = [{ folderBoundariesStateWatch: { never: null, closed: null, wide: null } }];

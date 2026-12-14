@@ -34,7 +34,7 @@ import (
 )
 
 // TestMain answers the forwarder gcloud starts under, and the starter
-// TestAGcloudEndsWithTheSidecar kills.
+// TestAGcloudEndsWithTheServer kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -77,8 +77,8 @@ func TestTheRunnerReadsGcloudsOutput(t *testing.T) {
 	assert.True(t, isExit, "%v", err)
 }
 
-// A gcloud outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// A gcloud outlives no Local Server: killed mid-run, the Local Server leaves nothing of
 // its group running.
-func TestAGcloudEndsWithTheSidecar(t *testing.T) {
+func TestAGcloudEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "gcloud")
 }

@@ -316,7 +316,7 @@ func TestWatchKindCollectionDecodesPrinterColumns(t *testing.T) {
 }
 
 // A projection has no error path, so a blob that will not parse yields no columns rather than
-// dropping the kind out of the nav. The sidecar is the only writer, so it should never happen —
+// dropping the kind out of the nav. The Local Server is the only writer, so it should never happen —
 // the branch is there so "never happens" has an answer.
 func TestAMalformedPrinterColumnBlobYieldsNoColumns(t *testing.T) {
 	t.Parallel()

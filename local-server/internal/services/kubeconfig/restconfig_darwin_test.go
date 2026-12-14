@@ -37,7 +37,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/run/outside/outsidetest"
 )
 
-// TestMain makes the test binary the sidecar an exec plugin runs through.
+// TestMain makes the test binary the Local Server an exec plugin runs through.
 func TestMain(m *testing.M) {
 	if code, ok := outside.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -116,7 +116,7 @@ contexts:
 }
 
 // A kubeconfig's exec plugin holds none of Kubetail's privacy permissions:
-// client-go starts it through the sidecar, which macOS charges it to itself.
+// client-go starts it through the Local Server, which macOS charges it to itself.
 func TestAnExecPluginIsDisclaimed(t *testing.T) {
 	dir := t.TempDir()
 	pidFile, release := filepath.Join(dir, "pid"), filepath.Join(dir, "release")
@@ -148,10 +148,10 @@ func TestAnExecPluginIsDisclaimed(t *testing.T) {
 	assert.Equal(t, "t", testutil.Recv(t, tokens, "the plugin's token"))
 }
 
-// A bare plugin name is looked up on the sidecar's PATH, as client-go looks it
+// A bare plugin name is looked up on the Local Server's PATH, as client-go looks it
 // up, and the plugin runs with the variables its exec env sets, PATH among
 // them, but for KUBERNETES_EXEC_INFO, which client-go sets for each run.
-func TestAnExecPluginIsLookedUpOnTheSidecarsPath(t *testing.T) {
+func TestAnExecPluginIsLookedUpOnTheServersPath(t *testing.T) {
 	// It sets PATH, process state, so it is not parallel.
 	ours, theirs := t.TempDir(), t.TempDir()
 	answer := `case "$KUBERNETES_EXEC_INFO" in stale) info=stale ;; *ExecCredential*) info=fresh ;; *) info=none ;; esac` + "\n" + credential(`ours-$info-$PLUGIN_VAR-$PATH`)

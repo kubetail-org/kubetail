@@ -25,12 +25,12 @@ import (
 )
 
 // requestGrace is how long a request in flight may hold up the stop: a person in
-// another terminal may be waiting on it once the sidecar is shared.
+// another terminal may be waiting on it once the Local Server is shared.
 const requestGrace = 10 * time.Second
 
 // shutdownBudget bounds the whole stop. After a request has held up the stop for
 // the whole grace, stopping the services and closing still get 10s. The host's
-// SIDECAR_SHUTDOWN_GRACE (src-tauri/src/lib.rs) exceeds it by the time a goroutine
+// SERVER_SHUTDOWN_GRACE (src-tauri/src/lib.rs) exceeds it by the time a goroutine
 // dump and an exit take.
 const shutdownBudget = requestGrace + 10*time.Second
 

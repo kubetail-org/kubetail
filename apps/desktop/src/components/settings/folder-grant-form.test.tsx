@@ -225,7 +225,7 @@ describe('FolderGrantForm', () => {
     expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/code', 'Read', false);
   });
 
-  it('calls onGranted once the sidecar takes the grant, and not on a refusal', async () => {
+  it('calls onGranted once the server takes the grant, and not on a refusal', async () => {
     const onGranted = vi.fn();
     withFolders({ grant: vi.fn(async () => false) });
     const { unmount } = render(<FolderGrantForm durations={['Always']} submitLabel="Grant" onGranted={onGranted} />);

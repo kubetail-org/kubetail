@@ -384,12 +384,12 @@ func TestACommandsEnvironmentIsTheProcessOwn(t *testing.T) {
 }
 
 // Kubetail adds three variables of its own: that a command runs under it, and the
-// two processes the kill shims protect. The host's is left out when the sidecar
+// two processes the kill shims protect. The host's is left out when the server
 // was not told it.
 func TestACommandSeesKubetailsOwnVariables(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
-	line := `echo "$KUBETAIL/$KUBETAIL_SIDECAR_PID/${KUBETAIL_DESKTOP_PID-unset}"`
+	line := `echo "$KUBETAIL/$KUBETAIL_SERVER_PID/${KUBETAIL_DESKTOP_PID-unset}"`
 	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 4242, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	r := run(t.Context(), tl.spec(line, 1024))
@@ -946,7 +946,7 @@ func TestASandboxedCallRunsThroughTheSandbox(t *testing.T) {
 }
 
 // A sandboxed run leads a session of its own, so it has no controlling
-// terminal to push input into; a run outside keeps the sidecar's session.
+// terminal to push input into; a run outside keeps the Local Server's session.
 func TestASandboxedRunLeadsItsOwnSession(t *testing.T) {
 	t.Parallel()
 
@@ -1848,15 +1848,15 @@ func outsideSpec(program string) spec {
 	}
 }
 
-// A command outside the sandbox outlives no sidecar: killed mid-run, the
-// sidecar leaves nothing of the command's group running.
-func TestACommandOutsideTheSandboxEndsWithTheSidecar(t *testing.T) {
+// A command outside the sandbox outlives no Local Server: killed mid-run, the
+// Local Server leaves nothing of the command's group running.
+func TestACommandOutsideTheSandboxEndsWithTheServer(t *testing.T) {
 	t.Parallel()
 	outsidetest.RequireEndsWithItsStarter(t, "command")
 }
 
-// The bash --version read outlives no sidecar either.
-func TestTheVersionReadEndsWithTheSidecar(t *testing.T) {
+// The bash --version read outlives no Local Server either.
+func TestTheVersionReadEndsWithTheServer(t *testing.T) {
 	t.Parallel()
 	outsidetest.RequireEndsWithItsStarter(t, "version")
 }

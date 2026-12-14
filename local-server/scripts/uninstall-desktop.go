@@ -17,9 +17,9 @@
 // Uninstalls Kubetail Desktop and deletes everything a release keeps: the
 // app, its data, cache, config, state, logs, webview profile and runtime
 // directories, and its keyring entries. It prints what it will delete and
-// asks first, unless YES=1 is set. Run from the sidecar module:
+// asks first, unless YES=1 is set. Run from the Local Server module:
 //
-//	go -C sidecar run ./scripts/uninstall-desktop.go   # `make uninstall-desktop`
+//	go -C local-server run ./scripts/uninstall-desktop.go   # `make uninstall-desktop`
 //
 // It refuses while a release runs. A dev build's folders and keyring entries
 // are left alone; `make clean-desktop-data` clears its folders. On macOS

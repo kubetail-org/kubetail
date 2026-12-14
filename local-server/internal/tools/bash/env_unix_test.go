@@ -27,7 +27,7 @@ import (
 )
 
 // A sandboxed run's environment is the table and nothing else: with the
-// sidecar's holding every name NeverEnv matches and every LC_*, none of them
+// Local Server's holding every name NeverEnv matches and every LC_*, none of them
 // passes, and nothing in it is a name no run may hold. The user's variables
 // follow LANG and TZ, and every name but those is one the user cannot set.
 func TestTheSandboxedEnvironmentIsFixed(t *testing.T) {
@@ -73,7 +73,7 @@ func TestTheSandboxedEnvironmentIsFixed(t *testing.T) {
 		"NVM_DIR=/home/ana/.nvm",
 		"ASDF_NODEJS_VERSION=20.1.0",
 		"KUBETAIL=1",
-		"KUBETAIL_SIDECAR_PID=10",
+		"KUBETAIL_SERVER_PID=10",
 		"KUBETAIL_DESKTOP_PID=9",
 	}, got)
 	for _, kv := range got {

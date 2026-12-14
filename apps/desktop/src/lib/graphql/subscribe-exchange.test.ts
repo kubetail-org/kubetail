@@ -171,7 +171,7 @@ describe('tauriSubscriptionExchange', () => {
     unsubscribe();
   });
 
-  // The sidecar ends a subscription whose watch died with one data-less frame
+  // The Local Server ends a subscription whose watch died with one data-less frame
   // carrying the reason (SubscriptionFailureExtension). That is a drop that can explain
   // itself, so it takes the drop path — report, mark disconnected, reconnect —
   // and must NOT reach the sink: urql merges each frame into the previous result,
@@ -246,9 +246,9 @@ describe('tauriSubscriptionExchange', () => {
     await flush();
     liveChannel().onmessage!(OPEN);
 
-    // A graceful server completion is legitimate (sidecar shutdown; chat's
+    // A graceful server completion is legitimate (Local Server shutdown; chat's
     // finite stream) — it must reconnect (a long-lived watch has to come back
-    // after a sidecar restart) but never banner.
+    // after a Local Server restart) but never banner.
     liveChannel().onmessage!(COMPLETE);
     expect(reportErrorMock).not.toHaveBeenCalled();
     expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
@@ -256,9 +256,9 @@ describe('tauriSubscriptionExchange', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(subscribeCalls()).toBe(2);
 
-    // If the sidecar really went away, the reconnect's failed dial produces
+    // If the Local Server really went away, the reconnect's failed dial produces
     // the `error` frame — and *that* reports.
-    liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'sidecar down' }));
+    liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'server down' }));
     expect(reportErrorMock).toHaveBeenCalledTimes(1);
 
     unsubscribe();
@@ -535,12 +535,12 @@ describe('tauriSubscriptionExchange', () => {
 
     // Drop, then reconnect. The host acks `graphql_subscribe` (a new channel is
     // opened) but the dial fails, so it emits an `error` frame instead of
-    // `open` — modelling a sidecar that's down. No `open` ⇒ no markConnected,
+    // `open` — modelling a Local Server that's down. No `open` ⇒ no markConnected,
     // so the hook keeps its last-known data through the outage.
     liveChannel().onmessage!(CLOSED);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(subscribeCalls()).toBe(2);
-    liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'sidecar down' }));
+    liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'server down' }));
     expect(markConnectedMock).toHaveBeenCalledTimes(1); // still just the first open
     expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
 
@@ -585,7 +585,7 @@ describe('tauriSubscriptionExchange', () => {
 
   it('reports a subscribe the host refused, and dials again after backoff', async () => {
     vi.useFakeTimers();
-    invokeMock.mockRejectedValueOnce(new Error('no sidecar'));
+    invokeMock.mockRejectedValueOnce(new Error('no server'));
     const { unsubscribe } = start();
     await flush();
 

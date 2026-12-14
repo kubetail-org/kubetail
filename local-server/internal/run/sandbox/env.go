@@ -68,7 +68,7 @@ func unpassable(rules []EnvRule, name string) bool {
 var kubetailEnv = []EnvRule{
 	{Name: "PATH"}, {Name: "HOME"}, {Name: "PWD"}, {Name: "TMPDIR"}, {Name: "ZDOTDIR"},
 	{Name: "KUBECONFIG"}, {Name: "KUBECACHEDIR"}, {Name: "TERM"},
-	{Name: "KUBETAIL"}, {Name: "KUBETAIL_SIDECAR_PID"}, {Name: "KUBETAIL_DESKTOP_PID"},
+	{Name: "KUBETAIL"}, {Name: "KUBETAIL_SERVER_PID"}, {Name: "KUBETAIL_DESKTOP_PID"},
 	{Name: "XDG_CACHE_HOME"}, {Name: "XDG_CONFIG_HOME"}, {Name: "XDG_DATA_HOME"},
 	{Name: "HELM_CACHE_HOME"}, {Name: "HELM_CONFIG_HOME"}, {Name: "HELM_DATA_HOME"}, {Name: "HELM_PLUGINS"},
 	{Name: "NPM_CONFIG_CACHE"}, {Name: "npm_config_cache"}, {Name: "PIP_CACHE_DIR"}, {Name: "GOCACHE"}, {Name: "GOMODCACHE"}, {Name: "CARGO_HOME"},

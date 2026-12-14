@@ -100,7 +100,7 @@ const call = {
   id: 'call-1',
   name: 'LogsWatch',
   status: 'Succeeded',
-  runsOn: 'Sidecar',
+  runsOn: 'LocalServer',
   actionKind: 'LogsWatch',
   action: { description: 'Panics in webapp', logsWatch: action },
   approval: null,

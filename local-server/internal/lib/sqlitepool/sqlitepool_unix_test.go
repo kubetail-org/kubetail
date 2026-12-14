@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// A cache file holds every object the sidecar mirrored out of the cluster, so it must not be
+// A cache file holds every object the Local Server mirrored out of the cluster, so it must not be
 // readable by other users on the box — whatever umask the process was started with. Windows
 // has no POSIX permission bits; the data directory's per-user ACL carries it there.
 func TestOpenWriterFilesAreOwnerOnly(t *testing.T) {

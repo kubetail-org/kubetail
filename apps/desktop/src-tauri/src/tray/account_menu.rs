@@ -16,7 +16,7 @@
 //! account-state descriptor, and the converter from a gRPC `AuthState`
 //! snapshot. Tray wiring lives in [`super`].
 
-use crate::services::sidecar::AuthState;
+use crate::services::server::AuthState;
 
 /// Tray menu item id for the "Login / Create Account" item shown while signed out.
 pub const ACCOUNT_LOGIN_ID: &str = "account_login";
@@ -107,7 +107,7 @@ pub fn account_snapshot_from(state: &AuthState) -> AccountSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::services::sidecar::{AuthState, Identity};
+    use crate::services::server::{AuthState, Identity};
 
     // --- id constants ---
 

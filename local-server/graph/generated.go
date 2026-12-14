@@ -45929,11 +45929,11 @@ func (ec *executionContext) marshalNToolCallRunsOn2githubᚗcomᚋkubetailᚑorg
 
 var (
 	unmarshalNToolCallRunsOn2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallRunsOn = map[string]chat.ToolCallRunsOn{
-		"Sidecar":       chat.ToolCallRunsOnSidecar,
+		"LocalServer":   chat.ToolCallRunsOnLocalServer,
 		"ModelProvider": chat.ToolCallRunsOnModelProvider,
 	}
 	marshalNToolCallRunsOn2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallRunsOn = map[chat.ToolCallRunsOn]string{
-		chat.ToolCallRunsOnSidecar:       "Sidecar",
+		chat.ToolCallRunsOnLocalServer:   "LocalServer",
 		chat.ToolCallRunsOnModelProvider: "ModelProvider",
 	}
 )

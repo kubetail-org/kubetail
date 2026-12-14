@@ -130,8 +130,8 @@ describe('statusColumn', () => {
   const column = one(statusColumn<Body>('Status', 96));
   const verdict = column.verdict!;
 
-  // The body would read Up: the sidecar's reading is the one.
-  it('draws the sidecar’s status with its verdict and sorts by its word', () => {
+  // The body would read Up: the Local Server's reading is the one.
+  it('draws the server’s status with its verdict and sorts by its word', () => {
     const o = objectWithStatus({ verdict: 'Paused', label: 'Suspended' }, { phase: 'Up' });
     expect(cellText(column, o)).toBe('Suspended');
     expect(pillVerdict(column, o)).toBe('paused');

@@ -31,7 +31,7 @@ import (
 // Main runs this executable as the part of a run its first argument names,
 // sandbox-pasta, sandbox-init or sandbox-confine, and answers the exit code.
 // ok is false for any other command line, which is the caller's own. Every
-// binary a run can start calls it first: the sidecar, and each test binary
+// binary a run can start calls it first: the Local Server, and each test binary
 // whose tests do.
 func Main(argv []string) (code int, ok bool) {
 	if len(argv) < 2 {

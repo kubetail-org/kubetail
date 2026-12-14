@@ -53,7 +53,7 @@ func (b *builder) findSandbox(ctx context.Context) error {
 }
 
 // readUserEnv reads the user's environment from their login shell, then
-// sweeps the run folders a gone sidecar left.
+// sweeps the run folders a gone Local Server left.
 func (b *builder) readUserEnv(ctx context.Context) error {
 	// A quit during startup runs no shell.
 	if err := ctx.Err(); err != nil {
@@ -83,7 +83,7 @@ func (b *builder) readUserEnv(ctx context.Context) error {
 	}
 
 	// Off the startup path: a crash can leave a TMPDIR holding a whole build.
-	// This sidecar's own folders are never taken, since it holds its lock
+	// This Local Server's own folders are never taken, since it holds its lock
 	// before it makes one.
 	go sweepRunFolders(b.paths.Runs)
 	return nil
@@ -226,7 +226,7 @@ func sandboxStateOf(shellFound bool, probed sandbox.State) sandbox.State {
 	return probed
 }
 
-// sweepRunFolders removes the folders a sidecar that is gone left in runs: its
+// sweepRunFolders removes the folders a Local Server that is gone left in runs: its
 // sandboxed runs' directories and TMPDIRs.
 func sweepRunFolders(runs rundir.Paths) {
 	rundir.Sweep(runs.RunsDir)

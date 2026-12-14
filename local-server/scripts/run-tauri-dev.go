@@ -18,13 +18,13 @@
 // each worktree runs beside every other one and beside an installed release.
 // `pnpm tauri:dev`, in apps/desktop/, runs it, and passes on its arguments:
 //
-//	go -C sidecar run ./scripts/run-tauri-dev.go [tauri dev arguments]
+//	go -C ../../local-server run ./scripts/run-tauri-dev.go [tauri dev arguments]
 //
 // The profile is `dev-<id>`, the ID a hash of the worktree's root
 // (internal/devprofile). It reaches three places:
 //
 //   - the host, in KUBETAIL_DEV_ID, which src-tauri/build.rs bakes in for its
-//     folders and keyring service, and the host passes to the sidecar as
+//     folders and keyring service, and the host passes to the Local Server as
 //     --dev-id;
 //   - Tauri, in a --config overlay (devprofile.Overlay): the profile's own
 //     identifier, and so its own single-instance lock, and the dev server's
@@ -95,7 +95,7 @@ func run(args []string) error {
 		"KUBETAIL_DEV_PORT="+strconv.Itoa(port),
 	)
 	// Worktrees may share an absolute CARGO_TARGET_DIR, where a build of one
-	// would replace the host and sidecar binaries another's running app
+	// would replace the host and Local Server binaries another's running app
 	// starts. A target folder set in a Cargo config file stays shared.
 	if target := os.Getenv("CARGO_TARGET_DIR"); filepath.IsAbs(target) {
 		cmd.Env = append(cmd.Env, "CARGO_TARGET_DIR="+filepath.Join(target, profile))

@@ -67,7 +67,7 @@ func assertConfig(t *testing.T, want, got config, msgAndArgs ...any) {
 type env map[string]string
 
 // get reads name from e, else from rootsEnv, so every test's environment
-// names the roots the sidecar places its folders on.
+// names the roots the Local Server places its folders on.
 func (e env) get(name string) string {
 	if v, ok := e[name]; ok {
 		return v
@@ -75,7 +75,7 @@ func (e env) get(name string) string {
 	return rootsEnv[name]
 }
 
-// layoutOver is the layout a sidecar of the dev or release profile, with no
+// layoutOver is the layout a Local Server of the dev or release profile, with no
 // dev ID, places on e's roots.
 func layoutOver(e env, dev bool) layout.Layout {
 	roots, err := layout.RootsFromEnv(layout.Current(), e.get)
@@ -103,7 +103,7 @@ func TestConfigFromArgsDefaultsToProduction(t *testing.T) {
 
 // Pins the tag boundary. `go test ./...` builds untagged, so the ordinary run
 // asserts the environment never reaches the config; `go test -tags debug`
-// asserts the override a `make build-desktop-sidecar-dev` build honours.
+// asserts the override a `make build-desktop-server-dev` build honours.
 func TestConfigFromArgsIgnoresEnvironment(t *testing.T) {
 	e := env{
 		"KUBETAIL_OAUTH_ISSUER":         "https://issuer.override",
@@ -213,7 +213,7 @@ func TestConfigFromArgsTakesTheDevIDsLeaf(t *testing.T) {
 	}
 }
 
-// The sidecar logs in the resolved layout's log folder, the one the host logs
+// The Local Server logs in the resolved layout's log folder, the one the host logs
 // in, and copies its records to stderr only when asked.
 func TestResolveFoldersLogsInTheLayoutsLogFolder(t *testing.T) {
 	cfg := runArgs(t, "--runtime-dir", t.TempDir())
@@ -221,7 +221,7 @@ func TestResolveFoldersLogsInTheLayoutsLogFolder(t *testing.T) {
 	assert.False(t, cfg.LogStderr)
 }
 
-// The sidecar places every folder itself, from the roots in its environment:
+// The Local Server places every folder itself, from the roots in its environment:
 // the host names none but the runtime directory.
 func TestConfigFromArgsPlacesTheFoldersFromTheEnvironment(t *testing.T) {
 	cfg := mustConfigFromArgs(t, nil, noEnv)

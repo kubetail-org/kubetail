@@ -136,7 +136,7 @@ describe('useSandboxConsole', () => {
     expect(result.current.running).toBe(false);
   });
 
-  it('drops the wait on a new connection, as a restarted sidecar numbers afresh', async () => {
+  it('drops the wait on a new connection, as a restarted server numbers afresh', async () => {
     mutations.SandboxConsoleRun.mockResolvedValueOnce(startedAs(6));
     const { result, rerender } = renderHook(() => useSandboxConsole(true));
     await act(async () => {

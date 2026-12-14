@@ -54,7 +54,7 @@ type ClusterCachedDataKind struct {
 }
 
 // PrinterColumn is one of a CRD's additionalPrinterColumns entries: a header and where to read
-// its value from. **The value is never read here** — the sidecar ships the descriptor and the
+// its value from. **The value is never read here** — the Local Server ships the descriptor and the
 // client evaluates JSONPath against the object's native body, which is what shipping that body
 // bought.
 type PrinterColumn struct {
@@ -444,7 +444,7 @@ func emptyStream[F any](ctx context.Context, bookmark F) *Stream[F] {
 // here — the row itself must stay comparable, since it is the kinds watch's diff value.
 //
 // **A blob that will not parse yields no columns.** This returns a value and has no error path:
-// the sidecar is the only writer, so it cannot happen, and dropping the kind out of the nav over
+// the Local Server is the only writer, so it cannot happen, and dropping the kind out of the nav over
 // it would be a worse answer than a table with universal columns.
 func toCachedDataKind(r kubestore.KindCatalogRow) ClusterCachedDataKind {
 	var columns []PrinterColumn

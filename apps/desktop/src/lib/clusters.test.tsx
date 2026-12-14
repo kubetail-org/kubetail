@@ -363,7 +363,7 @@ describe('useClusters', () => {
   });
 
   // The verdict stream is a state watch with no delete of its own, so a verdict's
-  // lifetime is its cache's — the sidecar drops a gone cache's verdict from its own
+  // lifetime is its cache's — the Local Server drops a gone cache's verdict from its own
   // snapshot the same way. Which verdicts are live is DERIVED from the cache stream, so a
   // deletion takes effect on the frame that reports it: sweeping inside the verdict reducer
   // instead meant a fleet that went quiet right after a deletion (no further verdict

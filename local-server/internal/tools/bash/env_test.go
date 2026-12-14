@@ -42,7 +42,7 @@ var processEnv = []string{
 	"TERM=xterm-256color",
 }
 
-var kubetailVars = []string{"KUBETAIL=1", "KUBETAIL_SIDECAR_PID=10", "KUBETAIL_DESKTOP_PID=9"}
+var kubetailVars = []string{"KUBETAIL=1", "KUBETAIL_SERVER_PID=10", "KUBETAIL_DESKTOP_PID=9"}
 
 // A run with no cluster has no kubeconfig and no kubectl cache to name.
 func TestWithNoClusterTheEnvironmentNamesNoKubeconfig(t *testing.T) {
@@ -60,10 +60,10 @@ func TestThePathIsTheRunsOwn(t *testing.T) {
 	t.Parallel()
 
 	sd := &sandboxDirs{path: "/run/r", tmp: "/cache/t"}
-	got := sandboxedRunEnv([]string{"PATH=/sidecar/bin", "LANG=C"}, nil, "/opt/bin:/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, nil, nil)
+	got := sandboxedRunEnv([]string{"PATH=/server/bin", "LANG=C"}, nil, "/opt/bin:/usr/bin", "/ws", "/ws", sd, nil, "/th", nil, nil, nil)
 
 	assert.Equal(t, []string{"PATH=/opt/bin:/usr/bin", "HOME=/ws", "PWD=/ws", "TMPDIR=/cache/t", "ZDOTDIR=/run/r", "LANG=C", "TERM=dumb"}, got[:7])
-	assert.NotContains(t, strings.Join(got, "\n"), "/sidecar/bin")
+	assert.NotContains(t, strings.Join(got, "\n"), "/server/bin")
 }
 
 // A run outside the sandbox keeps the process's environment whole, then what
@@ -76,7 +76,7 @@ func TestAnOutsideRunKeepsItsEnvironment(t *testing.T) {
 	assert.Equal(t, append(append(append([]string{}, processEnv...), kubetailVars...), "PWD=/data/ws"), got)
 }
 
-// The sidecar's LANG passes; with none, the platform's default: on macOS
+// The Local Server's LANG passes; with none, the platform's default: on macOS
 // en_US.UTF-8, on Linux C.UTF-8 where the system has that locale, else C.
 func TestTheLocale(t *testing.T) {
 	t.Parallel()

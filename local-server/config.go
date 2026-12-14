@@ -57,15 +57,15 @@ type config struct {
 // log folder.
 const logFileName = "server.log"
 
-// configFromArgs parses the sidecar's command line. Endpoints are arguments,
-// never environment: the sidecar inherits the host's environment, and anything
+// configFromArgs parses the Local Server's command line. Endpoints are arguments,
+// never environment: the Local Server inherits the host's environment, and anything
 // that can set a variable there could otherwise redirect sign-in. Only a build
 // tagged `debug` lets applyEnvOverrides put the environment back in play. The
 // model-provider keys are the stated exception, read here by readProviders.
 // getenv is the environment those reads see — os.Getenv from main, and a test's
 // own map, so a test never reads a key out of the shell running it.
 //
-// The sidecar places every folder of Kubetail's itself, from the roots getenv
+// The Local Server places every folder of Kubetail's itself, from the roots getenv
 // names (layout.RootsFromEnv), as the host places its own from the same
 // environment; the host passes only the runtime directory, which a squatted
 // name can move. It reads no disk: resolveFolders follows the folders' links.
@@ -94,7 +94,7 @@ func configFromArgs(args []string, getenv func(string) string) (config, error) {
 	fs.StringVar(&cfg.App.KeychainService, "keychain-service", "", "keyring service name; empty is the Kubetail default, or the dev profile's (Kubetail-dev[-<dev-id>]) with --dev")
 	fs.BoolVar(&cfg.LogStderr, "log-stderr", false, "also write every record to stderr")
 	// The host passes its own build's profile, so its folders and the
-	// sidecar's take one leaf whatever either was built with.
+	// Local Server's take one leaf whatever either was built with.
 	dev := fs.Bool("dev", debugBuild, "use a dev build's folders (the `-dev` leaf); defaults to how this binary was built")
 	// A worktree's dev build runs beside every other worktree's: its folders
 	// and keyring service take its dev ID too.
@@ -135,7 +135,7 @@ func configFromArgs(args []string, getenv func(string) string) (config, error) {
 }
 
 // resolveFolders follows the links of every folder cfg names, checks them,
-// and makes the sidecar's own (layout.ResolveFolders). The log file is then in
+// and makes the Local Server's own (layout.ResolveFolders). The log file is then in
 // the resolved log folder.
 func resolveFolders(cfg *config) error {
 	folders, err := layout.ResolveFolders(cfg.Folders)
@@ -162,7 +162,7 @@ func checkDevID(dev bool, devID string) error {
 	}
 }
 
-// refuseDotDot refuses a directory the sidecar writes in that holds `..` on
+// refuseDotDot refuses a directory the Local Server writes in that holds `..` on
 // Unix: the runtime directory, and the data and cache directories a debug
 // build's overrides can move. The fences take a `..` out by name, while the
 // filesystem reads one after a link as the link target's parent, so files
@@ -207,7 +207,7 @@ func readProviders(cfg *config, getenv func(string) string) {
 }
 
 // takeProviderKeys removes every key variable in the table from the process
-// environment, the config having read them. The sidecar spawns kubeconfig
+// environment, the config having read them. The Local Server spawns kubeconfig
 // credential plugins and a child inherits the environment; a key left in it would
 // be handed to every plugin the kubeconfig names. Only the key variables are
 // cleared: the rest of the user's environment is theirs.
@@ -218,8 +218,8 @@ func takeProviderKeys() {
 }
 
 // applyEnvOverrides lets a standalone dev run — no host to pass arguments —
-// point the sidecar somewhere else. It is a no-op unless the binary was built
-// with `-tags debug` (`make build-desktop-sidecar-dev`); the body stays compiled in every
+// point the Local Server somewhere else. It is a no-op unless the binary was built
+// with `-tags debug` (`make build-desktop-server-dev`); the body stays compiled in every
 // build so vet and the tests always see it.
 func applyEnvOverrides(cfg *config, getenv func(string) string) {
 	if !debugBuild {

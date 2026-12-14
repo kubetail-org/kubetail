@@ -35,7 +35,7 @@ import (
 )
 
 // quiet is cfg's credentials with a credential_process run by processProvider:
-// the SDK's own command hands the helper the sidecar's stderr, which the host
+// the SDK's own command hands the helper the Local Server's stderr, which the host
 // logs as is, and the helper's diagnostics can name accounts or hold a
 // credential. A process the SDK runs as an assumed role's source is built
 // inside the role's provider, out of reach, so that chain is none.
@@ -91,8 +91,8 @@ const helperWaitDelay = 5 * time.Second
 
 // processProvider runs a credential_process as the SDK's provider does,
 // through sh, and reads its answer as the SDK does, but with no stdin and no
-// stderr: the sidecar's stdin is the host's pipe, and its stderr the host's
-// log. It starts through outside.Command, so it ends with the sidecar, in a
+// stderr: the Local Server's stdin is the host's pipe, and its stderr the host's
+// log. It starts through outside.Command, so it ends with the Local Server, in a
 // session its forwarder leads: with no controlling terminal, a helper that
 // would prompt fails at once rather than stopping for input, and the timeout
 // kills its process group whole. A descendant that left the group keeps its

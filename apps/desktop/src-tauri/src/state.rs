@@ -23,23 +23,23 @@ use crate::os_notifications::OsNotificationPermissionWatch;
 #[cfg(not(target_os = "macos"))]
 use crate::os_notifications::PluginNotices;
 use crate::quit::Quit;
-use crate::services::sidecar::SidecarService;
+use crate::services::server::ServerService;
 use crate::tray::TraySnapshots;
 use crate::updater::UpdateOfferWatch;
 use crate::webview_log::{Limiter, LimiterConfig};
 use crate::window_manager::{Monitors, WindowManager};
 
 pub struct AppState {
-    pub sidecar: SidecarService,
+    pub server: ServerService,
     pub window_manager: WindowManager,
     /// Latest-state holder for the tray's account watch stream, written by
     /// `tray::watch_auth_state`.
     pub tray: Arc<Mutex<TraySnapshots>>,
     /// App-wide graceful-shutdown signal, cancelled once on Quit *before* the
-    /// sidecar is torn down. Every app-lifetime background task (tray/wake
+    /// Local Server is torn down. Every app-lifetime background task (tray/wake
     /// supervisors, signal handler) must hold a clone and select on
     /// [`CancellationToken::cancelled`] so it doesn't retry against a dying
-    /// sidecar.
+    /// Local Server.
     pub shutdown: CancellationToken,
     /// Where a quit is: `ExitRequested` starts the wait once and prevents every
     /// request during it.
@@ -67,14 +67,14 @@ impl AppState {
     /// The state `setup` manages: a fresh shutdown signal shared with the
     /// window manager, and the default log pacing.
     pub fn new(
-        sidecar: SidecarService,
+        server: ServerService,
         log_guards: Vec<WorkerGuard>,
         monitors: impl Monitors + 'static,
         window_state_path: Option<PathBuf>,
     ) -> Self {
         let shutdown = CancellationToken::new();
         Self {
-            sidecar,
+            server,
             window_manager: WindowManager::new(shutdown.clone(), monitors, window_state_path),
             tray: Arc::new(Mutex::new(TraySnapshots::default())),
             shutdown,
@@ -113,7 +113,7 @@ mod tests {
 
     use super::AppState;
     use crate::logging::{file_layer, FileLog};
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, OneMonitor, Scratch};
 
     /// The guards are the only flush there is: the process never drops them.
@@ -122,7 +122,7 @@ mod tests {
         let scratch = Scratch::new();
         let FileLog { layer, guards } = file_layer(scratch.path()).unwrap();
         let state = AppState::new(
-            SidecarService::without_process(None),
+            ServerService::without_process(None),
             guards,
             OneMonitor(None),
             None,
@@ -143,7 +143,7 @@ mod tests {
     #[test]
     fn the_window_manager_shares_the_shutdown_signal() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
 
         state.shutdown.cancel();

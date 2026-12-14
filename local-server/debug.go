@@ -16,5 +16,5 @@
 
 package main
 
-// Set by `make build-desktop-sidecar-dev`; a release build is untagged.
+// Set by `make build-desktop-server-dev`; a release build is untagged.
 const debugBuild = true

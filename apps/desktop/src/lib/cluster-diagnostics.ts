@@ -101,9 +101,9 @@ export function useClusterScheduleStateWatch(clusterId: string): NextCheckState 
   };
 }
 
-// The connection's data rate as a sample feed: the sidecar's window first, then each new sample.
+// The connection's data rate as a sample feed: the Local Server's window first, then each new sample.
 // Unshared: a view mounting into a running shared stream would never see the window. Paused
-// for a disabled cluster, which the sidecar refuses rather than reads as idle.
+// for a disabled cluster, which the Local Server refuses rather than reads as idle.
 const ClusterDataRateSampleFeedDocument = graphql(`
   subscription ClusterDataRateSampleFeed($id: ClusterID!) {
     clusterDataRateSampleFeed(id: $id) {

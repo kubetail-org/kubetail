@@ -91,7 +91,7 @@ func New(hidden func() (never, closed []string), fenced ...string) (*Tool, error
 	return t, nil
 }
 
-// Definition is the offer: a function named Edit, run by the sidecar.
+// Definition is the offer: a function named Edit, run by the Local Server.
 func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }

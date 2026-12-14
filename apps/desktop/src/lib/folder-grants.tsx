@@ -89,7 +89,7 @@ export type FolderGrant = FolderGrants['always'][number];
 // A state watch: the last frame is the whole state.
 const lastGrants = stateWatchReducer((data: FolderGrantsStateWatchSubscription) => data.folderGrantsStateWatch);
 
-/** Every cluster's grants, with `clusterID` the cluster's, and with `chatID` the chat's; undefined until the sidecar has answered. */
+/** Every cluster's grants, with `clusterID` the cluster's, and with `chatID` the chat's; undefined until the Local Server has answered. */
 export function useFolderGrantsStateWatch(chatID?: string, clusterID?: string): FolderGrants | undefined {
   // Unshared: a list mounting beside one already open would otherwise wait
   // for the next change.
@@ -100,7 +100,7 @@ export function useFolderGrantsStateWatch(chatID?: string, clusterID?: string): 
   ).data;
 }
 
-/** A refused grant: the sidecar's reason, and the folder to grant instead when it names one (a link's target, or the disk's spelling). */
+/** A refused grant: the Local Server's reason, and the folder to grant instead when it names one (a link's target, or the disk's spelling). */
 export type GrantRefusal = { message: string; target: string | null };
 
 function refusalOf(error: CombinedError): GrantRefusal {
@@ -117,7 +117,7 @@ export type FolderGrantMutations = {
   grantError: GrantRefusal | null;
   /** The last refused Remove's message, until the next one starts or the hook's scope changes. */
   revokeError: string | null;
-  /** Grants path: to the chat when `forChat`, else always, for the hook's cluster or every cluster. Resolves whether the sidecar took it. */
+  /** Grants path: to the chat when `forChat`, else always, for the hook's cluster or every cluster. Resolves whether the Local Server took it. */
   grant: (path: string, access: FolderAccess, forChat: boolean) => Promise<boolean>;
   /** Revokes the grant id: the chat's when `forChat`, else an always one of the hook's cluster or every cluster. */
   revoke: (id: string, forChat: boolean) => Promise<void>;

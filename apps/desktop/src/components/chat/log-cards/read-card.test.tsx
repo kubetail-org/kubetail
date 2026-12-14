@@ -95,7 +95,7 @@ const call = {
   contract: 'logsread/v1',
   arguments: {},
   status: 'Succeeded',
-  runsOn: 'Sidecar',
+  runsOn: 'LocalServer',
   actionKind: 'LogsRead',
   action: { description: 'Why checkout failed', logsRead: action },
   approval: null,

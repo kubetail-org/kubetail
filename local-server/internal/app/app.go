@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package app is the sidecar's composition root and lifecycle owner. It builds
+// Package app is the Local Server's composition root and lifecycle owner. It builds
 // every service into one Runtime, wires the GraphQL and gRPC servers over it,
 // and multiplexes them onto one handler served as HTTP/1.1 and h2c.
 // main() stays thin: it binds the listener and drives the shutdown surface this
@@ -30,7 +30,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/lifecycle"
 )
 
-// App owns the composed sidecar: one handler fronting the GraphQL and gRPC
+// App owns the composed Local Server: one handler fronting the GraphQL and gRPC
 // servers, over the services in its runtime. It is an http.Handler; main() mounts it on
 // the listener with an http.Server speaking Protocols.
 type App struct {

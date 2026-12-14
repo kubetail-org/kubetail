@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! gRPC client for the sidecar's host-internal control channel (auth-state
+//! gRPC client for the Local Server's host-internal control channel (auth-state
 //! watch + login/logout, resync poke, the OS notification feed, the unread
 //! notifications' state). Shares the one socket with GraphQL via h2c — tonic dials
 //! [`ipc::Stream`] with HTTP/2 prior knowledge (no TLS/ALPN; the socket is
@@ -73,8 +73,8 @@ pub type OsNotificationEventFeed = tonic::Streaming<OsNotificationEventFeedFrame
 /// each change, or a transport error ending the stream.
 pub type UnreadNotificationsStateStream = tonic::Streaming<UnreadNotificationsState>;
 
-/// Lazily-dialed, cached gRPC channel; re-dials if lost (sidecar restart).
-/// Reach the RPCs through [`SidecarService`](super::SidecarService).
+/// Lazily-dialed, cached gRPC channel; re-dials if lost (Local Server restart).
+/// Reach the RPCs through [`ServerService`](super::ServerService).
 pub struct GrpcClient {
     target: Target,
     // Guarded so concurrent callers share one channel.
@@ -106,7 +106,7 @@ impl GrpcClient {
         *self.channel.lock().await = None;
     }
 
-    /// Runs the sidecar's synchronous login setup (loopback bind + browser
+    /// Runs the Local Server's synchronous login setup (loopback bind + browser
     /// open); the async sign-in tail reports via [`Self::watch_auth_state`].
     pub async fn start_login(&self) -> Result<()> {
         let mut client = AuthServiceClient::new(self.channel().await?);
@@ -222,11 +222,11 @@ fn status_to_err(status: tonic::Status) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::super::testutil::FakeGrpc;
-    use super::super::SidecarService;
+    use super::super::ServerService;
     use super::{AuthState, Identity};
 
     #[tokio::test]
-    async fn every_call_reaches_the_sidecar_over_one_channel() {
+    async fn every_call_reaches_the_server_over_one_channel() {
         let fake = FakeGrpc {
             watch: vec![Ok(AuthState {
                 authenticated: true,
@@ -237,12 +237,12 @@ mod tests {
         };
         let calls = fake.calls.clone();
         let served = fake.serve();
-        let sidecar = SidecarService::dialing(served.endpoint.clone());
+        let server = ServerService::dialing(served.endpoint.clone());
 
-        sidecar.start_login().await.unwrap();
-        sidecar.logout().await.unwrap();
-        sidecar.poke().await.unwrap();
-        let mut stream = sidecar.watch_auth_state().await.unwrap();
+        server.start_login().await.unwrap();
+        server.logout().await.unwrap();
+        server.poke().await.unwrap();
+        let mut stream = server.watch_auth_state().await.unwrap();
 
         let state = stream.message().await.unwrap().unwrap();
         assert!(state.authenticated);
@@ -259,19 +259,19 @@ mod tests {
             ..FakeGrpc::default()
         }
         .serve();
-        let sidecar = SidecarService::dialing(served.endpoint.clone());
+        let server = ServerService::dialing(served.endpoint.clone());
 
         let errors = [
-            sidecar.start_login().await.unwrap_err(),
-            sidecar.logout().await.unwrap_err(),
-            sidecar.poke().await.unwrap_err(),
-            sidecar.watch_auth_state().await.err().unwrap(),
-            sidecar
+            server.start_login().await.unwrap_err(),
+            server.logout().await.unwrap_err(),
+            server.poke().await.unwrap_err(),
+            server.watch_auth_state().await.err().unwrap(),
+            server
                 .subscribe_os_notification_event_feed()
                 .await
                 .err()
                 .unwrap(),
-            sidecar
+            server
                 .watch_unread_notifications_state()
                 .await
                 .err()

@@ -21,8 +21,8 @@
 //! release appears. The offer is a tray item on macOS and Windows and a
 //! notice in each app window everywhere (`offer_watch`). On macOS and Windows
 //! the user's click downloads the bundle, checks its size and SHA-512 against
-//! the verified manifest, installs it, stops the sidecar as a quit does and
-//! restarts, so the old sidecar stops before the new one starts. On Linux the
+//! the verified manifest, installs it, stops the Local Server as a quit does and
+//! restarts, so the old Local Server stops before the new one starts. On Linux the
 //! notice links the release: the system's package manager owns the install.
 //! An install a package manager owns and updates makes no check: a Linux
 //! channel's package installs `PACKAGE_MANAGER_MARKER`, and MacPorts builds
@@ -86,7 +86,7 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a download may go without receiving a byte before it fails.
 pub const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
 
-/// The User-Agent of the manifest check and the download, in the sidecar's
+/// The User-Agent of the manifest check and the download, in the Local Server's
 /// shape: `kubetail-desktop/<version> (<GOOS>/<GOARCH>)`, Go's platform names.
 pub fn user_agent(version: impl Display) -> String {
     format!(
@@ -107,7 +107,7 @@ fn go_name(rust: &str) -> &str {
 }
 
 /// The HTTP client of the check and the download, before it is built: the
-/// sidecar's User-Agent, and `DOWNLOAD_STALL` as the read timeout, which ends
+/// Local Server's User-Agent, and `DOWNLOAD_STALL` as the read timeout, which ends
 /// a stalled download.
 pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
     // reqwest is built with no TLS provider of its own, as the plugin's is;
@@ -130,7 +130,7 @@ pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
 pub const PACKAGE_MANAGER_MARKER: &str = "lib/kubetail-desktop/install-channel";
 
 /// Where the marker is for the program at `exe`, in `<prefix>/bin`: the
-/// sidecar finds bwrap and pasta from its own path the same way, so a package
+/// Local Server finds bwrap and pasta from its own path the same way, so a package
 /// under another prefix needs no patch.
 #[cfg_attr(
     not(target_os = "linux"),
@@ -433,7 +433,7 @@ mod tests {
 
     use super::*;
     use crate::logging::capture_thread;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, Scratch};
 
     const INTERVAL: Duration = Duration::from_secs(12 * 60);
@@ -714,7 +714,7 @@ mod tests {
     }
 
     #[test]
-    fn the_user_agent_names_the_desktop_app_as_the_sidecar_does() {
+    fn the_user_agent_names_the_desktop_app_as_the_server_does() {
         let platform = format!(
             "{}/{}",
             go_name(std::env::consts::OS),
@@ -735,7 +735,7 @@ mod tests {
     #[test]
     fn an_offer_reaches_the_notice_and_the_tray_where_the_app_installs() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         let tray = || state.tray.lock().unwrap().update.clone();
         let page = || state.update_offer.release_page();
@@ -761,7 +761,7 @@ mod tests {
     #[test]
     fn an_answer_is_offered_only_when_the_version_changes() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         app.manage(Pending::<&'static str>::default());
         let page = || app.state::<AppState>().update_offer.release_page();
 
@@ -780,7 +780,7 @@ mod tests {
     #[test]
     fn a_take_withdraws_the_offer_until_the_install_fails() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         app.manage(Pending::<&'static str>::default());
         let page = || app.state::<AppState>().update_offer.release_page();
         checked(app.handle(), Some("1.2.3"));
@@ -801,7 +801,7 @@ mod tests {
     #[test]
     fn an_offer_is_published_under_the_pending_lock() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         app.manage(Pending::<&'static str>::default());
         let locked = Arc::new(Mutex::new(Vec::new()));
         let (seen, handle) = (locked.clone(), app.handle().clone());

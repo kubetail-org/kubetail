@@ -497,7 +497,7 @@ pub struct WindowManager {
     /// The app-wide shutdown signal, cancelled once a quit begins. Every path
     /// that opens or shows a window ends in this type's two methods, which open
     /// nothing after it and hide what they presented as it began: a window
-    /// would come back over a sidecar that is stopping and vanish when the exit
+    /// would come back over a Local Server that is stopping and vanish when the exit
     /// lands.
     shutdown: CancellationToken,
 
@@ -1161,7 +1161,7 @@ mod tests {
     };
     use crate::desktop_settings::ColorSchemePreference;
     use crate::logging::captured;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, monitor, window, OneMonitor, Scratch};
     use crate::window_state::{self, SavedFrame, Size};
     use std::collections::{BTreeMap, HashSet};
@@ -1342,7 +1342,7 @@ mod tests {
     #[test]
     fn windows_open_centered_then_cascade() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         // A 1920x1080 logical work area at scale 2.
         let wm = WindowManager::new(
             CancellationToken::new(),
@@ -1369,7 +1369,7 @@ mod tests {
     #[test]
     fn a_window_opens_with_no_monitor_readable() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = manager();
 
         assert_eq!(wm.placement(app.handle(), None, &APP_WINDOW), None);
@@ -1380,7 +1380,7 @@ mod tests {
     #[test]
     fn a_closed_main_window_is_rebuilt() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
 
         manager().show_main_window(app.handle()).unwrap();
 
@@ -1395,7 +1395,7 @@ mod tests {
         use tauri::Listener;
 
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = manager();
         window(&app, "main");
         let focused = window(&app, "window-7");
@@ -1429,7 +1429,7 @@ mod tests {
     #[test]
     fn a_press_falls_back_to_the_main_window_then_any() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "window-3");
         let wm = manager();
         wm.open_notification(app.handle(), Some("0193")).unwrap();
@@ -1452,7 +1452,7 @@ mod tests {
     #[test]
     fn a_press_with_no_window_builds_one_its_press_waiting() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "logs-1");
         let wm = manager();
 
@@ -1473,7 +1473,7 @@ mod tests {
     #[test]
     fn a_press_that_builds_no_window_leaves_none() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let shutdown = CancellationToken::new();
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
         shutdown.cancel();
@@ -1488,7 +1488,7 @@ mod tests {
     #[test]
     fn a_press_while_quitting_reaches_no_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "main");
         let shutdown = CancellationToken::new();
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
@@ -1504,7 +1504,7 @@ mod tests {
     #[test]
     fn a_destroyed_window_is_not_the_last_focused() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = manager();
         wm.window_focused(app.handle(), "window-7");
         wm.window_destroyed("window-3");
@@ -1516,7 +1516,7 @@ mod tests {
     #[test]
     fn an_open_main_window_is_surfaced_not_rebuilt() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "main");
 
         manager().show_main_window(app.handle()).unwrap();
@@ -1528,7 +1528,7 @@ mod tests {
     #[test]
     fn hiding_for_a_quit_closes_no_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let shutdown = CancellationToken::new();
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
@@ -1545,7 +1545,7 @@ mod tests {
     #[test]
     fn the_anchor_is_the_last_window_built_while_it_is_open() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = manager();
         window(&app, "window-1");
         assert!(
@@ -1586,7 +1586,7 @@ mod tests {
     #[test]
     fn a_log_window_anchors_on_its_app_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = manager();
         window(&app, "main");
         window(&app, "window-1");
@@ -1603,7 +1603,7 @@ mod tests {
     #[test]
     fn a_window_opens_the_managed_webview_profile() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         crate::webview_profile::manage(app.handle(), &crate::testutil::folders(scratch.path()));
         let profile = crate::webview_profile::dir(app.handle()).unwrap();
         assert!(!profile.exists());
@@ -1619,7 +1619,7 @@ mod tests {
     #[test]
     fn an_app_window_does_not_take_the_size_of_a_log_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = WindowManager::new(
             CancellationToken::new(),
             OneMonitor(Some(monitor((0, 0, 1920, 1080), 1.0))),
@@ -1842,7 +1842,7 @@ mod tests {
     #[test]
     fn a_log_window_that_opens_nothing_leaves_its_group() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let shutdown = CancellationToken::new();
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
         shutdown.cancel();
@@ -1855,7 +1855,7 @@ mod tests {
     #[test]
     fn a_log_window_is_built_and_surfaced() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = manager();
         window(&app, "main");
 
@@ -1869,7 +1869,7 @@ mod tests {
     #[test]
     fn no_log_window_opens_or_shows_once_a_quit_has_begun() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let shutdown = CancellationToken::new();
         let wm = WindowManager::new(shutdown.clone(), OneMonitor(None), None);
         window(&app, "logs-1");
@@ -2298,7 +2298,7 @@ mod tests {
     /// A manager on `monitors`, the first the primary and every window's,
     /// keeping its frame in `scratch`; and an app.
     fn on(monitors: Vec<Monitor>, scratch: &Scratch) -> (tauri::App<MockRuntime>, WindowManager) {
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let wm = WindowManager::new(
             CancellationToken::new(),
             These(monitors),

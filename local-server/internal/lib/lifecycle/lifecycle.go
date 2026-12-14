@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package lifecycle is the shared start/stop/close shape, and the helpers that
-// compose a level of it. Every service and leaf in the sidecar wears it, so an owner
+// compose a level of it. Every service and leaf in the Local Server wears it, so an owner
 // holds its parts in one slice instead of a hand-written stop func per owner.
 package lifecycle
 

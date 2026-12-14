@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! What the host does with the sidecar's pipes.
+//! What the host does with the Local Server's pipes.
 //!
-//! The sidecar writes its own `server.log`, so the pipes are not the log any
+//! The Local Server writes its own `server.log`, so the pipes are not the log any
 //! more. What arrives here is re-emitted as an event of the host's own, at the
 //! level the record names: the host then stamps, levels, filters and renders
 //! both processes the same way, and a terminal orders them by one clock rather
@@ -25,12 +25,12 @@
 //! `server.log` already holds, and only a release build's panics reach
 //! `desktop.log`.
 
-use crate::logging::{sanitize_text, SIDECAR_TARGET};
+use crate::logging::{sanitize_text, SERVER_TARGET};
 
-/// Escaped bytes one sidecar line may occupy.
+/// Escaped bytes one Local Server line may occupy.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
-/// One record as the sidecar's logger wrote it.
+/// One record as the Local Server's logger wrote it.
 struct Record {
     level: String,
     /// The record's message with its own fields folded in as `key=value`.
@@ -40,10 +40,10 @@ struct Record {
     message: String,
 }
 
-/// Parses one record the sidecar's logger wrote.
+/// Parses one record the Local Server's logger wrote.
 ///
 /// `None` for anything else, which is not an error: a Go panic and the
-/// sidecar's own report that it could not open its file reach the pipes
+/// Local Server's own report that it could not open its file reach the pipes
 /// precisely because its logger was not the thing that wrote them.
 fn parse_record(text: &str) -> Option<Record> {
     let serde_json::Value::Object(mut obj) = serde_json::from_str(text).ok()? else {
@@ -71,9 +71,9 @@ fn take_string(obj: &mut serde_json::Map<String, serde_json::Value>, key: &str) 
     }
 }
 
-/// Re-emits one line from the sidecar's stdout or stderr. Blank lines are
+/// Re-emits one line from the Local Server's stdout or stderr. Blank lines are
 /// dropped: they are the pipe's framing, not records.
-pub(super) fn forward_sidecar_line(raw: &[u8]) {
+pub(super) fn forward_server_line(raw: &[u8]) {
     let text = String::from_utf8_lossy(raw);
     let text = text.trim_end();
     if text.is_empty() {
@@ -88,14 +88,14 @@ pub(super) fn forward_sidecar_line(raw: &[u8]) {
     }
 }
 
-/// Emits one forwarded line at the level the sidecar named.
+/// Emits one forwarded line at the level the Local Server named.
 fn emit(level: &str, message: &str) {
     let message = sanitize_text(message, MAX_MESSAGE_BYTES);
 
     // `tracing` fixes the level at compile time, so dispatch per arm.
     macro_rules! emit {
         ($level:ident) => {
-            tracing::$level!(target: SIDECAR_TARGET, "{message}")
+            tracing::$level!(target: SERVER_TARGET, "{message}")
         };
     }
     match level {
@@ -103,7 +103,7 @@ fn emit(level: &str, message: &str) {
         "DEBUG" => emit!(debug),
         "INFO" => emit!(info),
         "ERROR" => emit!(error),
-        // WARN, and anything else the sidecar's logger comes to write.
+        // WARN, and anything else the Local Server's logger comes to write.
         _ => emit!(warn),
     }
 }
@@ -113,15 +113,15 @@ mod tests {
     use super::*;
     use crate::logging::captured;
 
-    const STARTING: &str = r#"{"timestamp":"2026-09-08T10:28:29.677488Z","level":"INFO","message":"sidecar starting","pid":95679,"socket":"/tmp/x.sock"}"#;
+    const STARTING: &str = r#"{"timestamp":"2026-09-08T10:28:29.677488Z","level":"INFO","message":"server starting","pid":95679,"socket":"/tmp/x.sock"}"#;
 
-    /// The point of parsing: a sidecar record reaches a developer's terminal as
-    /// an event of the host's own, carrying the level the sidecar chose.
+    /// The point of parsing: a Local Server record reaches a developer's terminal as
+    /// an event of the host's own, carrying the level the Local Server chose.
     #[test]
     fn a_record_becomes_an_event_at_the_level_it_names() {
         let out = captured(|| {
-            forward_sidecar_line(STARTING.as_bytes());
-            forward_sidecar_line(
+            forward_server_line(STARTING.as_bytes());
+            forward_server_line(
                 br#"{"timestamp":"2026-09-08T10:28:30.000000Z","level":"ERROR","message":"boom"}"#,
             );
         });
@@ -130,7 +130,7 @@ mod tests {
         let info = lines.next().expect("a line");
         assert!(info.contains("INFO"), "got: {info}");
         assert!(
-            info.contains(r#"sidecar starting pid=95679 socket="/tmp/x.sock""#),
+            info.contains(r#"server starting pid=95679 socket="/tmp/x.sock""#),
             "the record's fields did not reach the message: {info}"
         );
         assert!(
@@ -143,11 +143,11 @@ mod tests {
     /// one clock — and a record must not bring a second timestamp along.
     #[test]
     fn a_record_brings_no_timestamp_of_its_own() {
-        let out = captured(|| forward_sidecar_line(STARTING.as_bytes()));
+        let out = captured(|| forward_server_line(STARTING.as_bytes()));
         assert!(!out.contains("2026-09-08T10:28:29"), "got: {out}");
     }
 
-    /// A Go panic is not JSON, and it is the one sidecar line a user cannot get
+    /// A Go panic is not JSON, and it is the one Local Server line a user cannot get
     /// any other way — so anything that is not a record has to pass through
     /// rather than be dropped as unparseable.
     #[test]
@@ -168,7 +168,7 @@ mod tests {
     /// reach us is routine.
     #[test]
     fn a_line_that_is_not_a_record_is_forwarded_at_warn() {
-        let out = captured(|| forward_sidecar_line(b"panic: runtime error"));
+        let out = captured(|| forward_server_line(b"panic: runtime error"));
         assert!(out.contains("WARN"), "got: {out}");
         assert!(out.contains("panic: runtime error"), "got: {out}");
     }
@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn a_forwarded_message_stays_on_one_line() {
         let out = captured(|| {
-            forward_sidecar_line(
+            forward_server_line(
                 br#"{"timestamp":"2026-09-08T10:28:29.677488Z","level":"INFO","message":"first\nsecond\u001b[31m"}"#,
             );
         });
@@ -192,8 +192,8 @@ mod tests {
     fn blank_lines_are_dropped() {
         // An empty message would otherwise become an empty log line.
         let out = captured(|| {
-            forward_sidecar_line(b"");
-            forward_sidecar_line(b"   \n");
+            forward_server_line(b"");
+            forward_server_line(b"   \n");
         });
         assert!(out.is_empty(), "got: {out:?}");
     }
@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn invalid_utf8_does_not_panic() {
         // 0xFF is never valid UTF-8; lossy decoding must carry it through.
-        let out = captured(|| forward_sidecar_line(&[0xff, b'o', b'k']));
+        let out = captured(|| forward_server_line(&[0xff, b'o', b'k']));
         assert!(out.contains("ok"), "got: {out}");
     }
 }

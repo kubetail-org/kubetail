@@ -55,7 +55,7 @@ func TestAScratchDirectoryThatCannotBeMadeIsAnError(t *testing.T) {
 }
 
 // scratchDirsIn names the scratch directories under tmpDir: every entry but
-// the sidecar's lock.
+// the Local Server's lock.
 func scratchDirsIn(t *testing.T, tmpDir string) []string {
 	t.Helper()
 	entries, err := os.ReadDir(tmpDir)

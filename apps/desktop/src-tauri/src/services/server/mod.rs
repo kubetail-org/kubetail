@@ -30,4 +30,4 @@ pub use grpc::{
     os_notification_event_feed_frame, AuthState, OsNotificationDelivery,
     OsNotificationEventFeedFrame, UnreadNotificationsState,
 };
-pub use service::SidecarService;
+pub use service::ServerService;

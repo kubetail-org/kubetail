@@ -14,7 +14,7 @@
 
 //! Reads the process on the far end of a connected [`Stream`]. The kernel
 //! stamps that identity at connect time, so a server cannot claim another's —
-//! the same property the sidecar's own listener relies on
+//! the same property the Local Server's own listener relies on
 //! (`local-server/internal/lib/ipc/peer_*.go`), pointed the other way.
 
 #[cfg(not(target_vendor = "apple"))]
@@ -88,14 +88,14 @@ mod tests {
     async fn peer_pid_reports_the_listening_process() {
         let endpoint = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let listener = bind_listener(endpoint.as_arg());
-        let sidecar = tokio::spawn(async move { accept_host(&listener).await });
+        let server = tokio::spawn(async move { accept_host(&listener).await });
         let target = Target::expecting(endpoint.clone(), Some(std::process::id()));
         let stream = target
             .connect_with_budget(Duration::from_secs(1))
             .await
             .expect("connect");
         // Held open, so the peer is still there to ask about.
-        let _served = sidecar.await.expect("the challenge was echoed");
+        let _served = server.await.expect("the challenge was echoed");
 
         assert_eq!(
             super::peer_pid(&stream).expect("peer pid"),

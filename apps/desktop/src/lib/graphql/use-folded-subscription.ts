@@ -83,7 +83,7 @@ type Store<Data, Result> = {
 export type UseFoldedSubscriptionResponse<Result> = {
   data: Result | undefined;
   connected: boolean;
-  /** The connection the data folded under; it moves on every reconnect, a restarted sidecar's included. */
+  /** The connection the data folded under; it moves on every reconnect, a restarted Local Server's included. */
   generation: number;
   /** Closes the stream and opens one of this instance's own, whose replay folds onto nothing. */
   reopen: () => void;

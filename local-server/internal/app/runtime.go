@@ -48,7 +48,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/bash"
 )
 
-// Runtime is every service the sidecar builds, in build order: a constructor
+// Runtime is every service the Local Server builds, in build order: a constructor
 // takes only fields above its own. Services never see the Runtime; each takes
 // what it needs as arguments.
 type Runtime struct {

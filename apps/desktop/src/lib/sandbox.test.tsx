@@ -33,7 +33,7 @@ describe('useSandbox', () => {
     expect(result.current.available).toBeUndefined();
   });
 
-  it("answers the sidecar's word once it has answered", () => {
+  it("answers the server's word once it has answered", () => {
     state.current = { fetching: false, data: { sandboxStateGet: { available: true } } };
     expect(renderHook(() => useSandbox()).result.current.available).toBe(true);
     state.current = { fetching: false, data: { sandboxStateGet: { available: false } } };
@@ -53,8 +53,8 @@ describe('useSandbox', () => {
     expect(result.current.networkReason).toBe('pasta not found');
   });
 
-  // What the probe found, or why there is none, in the sidecar's words.
-  it("answers the sidecar's reason", () => {
+  // What the probe found, or why there is none, in the Local Server's words.
+  it("answers the server's reason", () => {
     expect(renderHook(() => useSandbox()).result.current.reason).toBe('');
     state.current = {
       fetching: false,
@@ -63,7 +63,7 @@ describe('useSandbox', () => {
     expect(renderHook(() => useSandbox()).result.current.reason).toBe('user namespaces are disabled');
   });
 
-  // A sidecar that could not be reached has not said there is no sandbox.
+  // A Local Server that could not be reached has not said there is no sandbox.
   it('is unknown and failed after a failure', () => {
     state.current = { fetching: false, error: new Error('unreachable') };
     const { result } = renderHook(() => useSandbox());
@@ -78,7 +78,7 @@ describe('useSandbox', () => {
   });
 
   // Nothing re-runs a query for nobody, so a failure is asked again past the cache.
-  it('asks the sidecar again on retry', () => {
+  it('asks the server again on retry', () => {
     const reexecute = vi.fn();
     useQueryMock.mockImplementation(() => [state.current, reexecute]);
     const { result } = renderHook(() => useSandbox());
@@ -86,7 +86,7 @@ describe('useSandbox', () => {
     expect(reexecute).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
-  // The answer is fixed for the sidecar's life, so the hook asks once and never
+  // The answer is fixed for the Local Server's life, so the hook asks once and never
   // polls.
   it('asks with a plain query', () => {
     renderHook(() => useSandbox());

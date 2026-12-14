@@ -100,7 +100,7 @@ type Config struct {
 	// keyring reads no entry before then; nil reads at once.
 	HostVerified <-chan struct{}
 	// HostPID is the host's process, which a command's kill is refused against;
-	// 0 when the sidecar was not told it.
+	// 0 when the Local Server was not told it.
 	HostPID int
 	// RunLoginShell runs the user's login shell: once in New, for its PATH, the
 	// provider keys LLMKeys lacks and on macOS its environment, and for the

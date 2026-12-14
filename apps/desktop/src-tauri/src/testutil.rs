@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Fixtures for tests that need a Tauri app: Tauri's mock runtime, with the
-//! app's own directories under a scratch directory and a sidecar with no
+//! app's own directories under a scratch directory and a Local Server with no
 //! process behind it.
 
 use std::path::{Path, PathBuf};
@@ -29,7 +29,7 @@ use tauri::{
 };
 
 use crate::paths::{Folders, Roots};
-use crate::services::sidecar::SidecarService;
+use crate::services::server::ServerService;
 use crate::state::AppState;
 use crate::window_manager::Monitors;
 
@@ -61,12 +61,12 @@ impl Drop for Scratch {
 }
 
 /// An app on the mock runtime serving every command, its app directories
-/// under `root`, managing an [`AppState`] over `sidecar` that keeps the main
+/// under `root`, managing an [`AppState`] over `server` that keeps the main
 /// window's frame in `root/window-state.json`.
-pub fn mock_app(root: &Path, sidecar: SidecarService) -> App<MockRuntime> {
+pub fn mock_app(root: &Path, server: ServerService) -> App<MockRuntime> {
     let app = bare_app(root);
     app.manage(AppState::new(
-        sidecar,
+        server,
         Vec::new(),
         OneMonitor(Some(monitor((0, 0, 1920, 1080), 1.0))),
         Some(root.join("window-state.json")),
@@ -123,9 +123,9 @@ pub fn monitor(work_area: (i32, i32, u32, u32), scale_factor: f64) -> Monitor {
     .into()
 }
 
-/// A sidecar that is `sh -c script`, its directories under `root`.
+/// A Local Server that is `sh -c script`, its directories under `root`.
 #[cfg(unix)]
-pub fn script_sidecar(root: &Path, script: &str) -> SidecarService {
+pub fn script_server(root: &Path, script: &str) -> ServerService {
     use tauri_plugin_shell::ShellExt;
 
     // Any app with the shell plugin makes the command; the process outlives it.
@@ -133,7 +133,7 @@ pub fn script_sidecar(root: &Path, script: &str) -> SidecarService {
         .plugin(tauri_plugin_shell::init())
         .build(mock_context(noop_assets()))
         .unwrap();
-    SidecarService::spawn(&folders(root), |_| {
+    ServerService::spawn(&folders(root), |_| {
         Ok(shell.shell().command("sh").args(["-c", script]))
     })
     .unwrap()

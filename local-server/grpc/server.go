@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package grpcserver builds the sidecar's gRPC surface: AuthService (the tray's account
+// Package grpcserver builds the Local Server's gRPC surface: AuthService (the tray's account
 // section), PokeService (the host's wake/network-return nudge) and NotificationService
 // (the unread counts and the notifications the OS shows). It rides the same
 // socket as GraphQL via h2c multiplexing keyed on IsGRPCRequest, and is consumed only by

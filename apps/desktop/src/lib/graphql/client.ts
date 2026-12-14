@@ -21,7 +21,7 @@ import { tauriSubscriptionExchange } from './subscribe-exchange';
 
 // Retries only a query's `networkError` — GraphQL errors are deterministic and
 // must NOT be retried, and a mutation whose answer was lost may have committed,
-// so sending it again could undo a newer change. Bounded so a hard-down sidecar
+// so sending it again could undo a newer change. Bounded so a hard-down server
 // fails fast; subscription reconnect owns long-term recovery. `randomDelay`
 // de-correlates the several queries a route fires at once.
 const networkRetryExchange = retryExchange({

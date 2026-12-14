@@ -40,7 +40,7 @@ var hostResolvConf = "/etc/resolv.conf"
 // probePasta decides whether a run on s can be given the internet, setting
 // s.pasta to the first of pastas that runs once with s's bwrap inside it, or
 // s.networkReason to every one's reason. It checks only what holds for the
-// sidecar's life, never a route, so a Kubetail started offline still offers
+// Local Server's life, never a route, so a Kubetail started offline still offers
 // network once the machine is online.
 func (s *Sandbox) probePasta(ctx context.Context, pastas []string, bound time.Duration) {
 	if len(pastas) == 0 {

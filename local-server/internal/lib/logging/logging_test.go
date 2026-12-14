@@ -69,7 +69,7 @@ func TestInitWritesOneJSONObjectAtConfiguredLevel(t *testing.T) {
 }
 
 // The one thing keeping a cluster-controlled string from forging a log line, now that the
-// host no longer sanitizes what the sidecar writes.
+// host no longer sanitizes what the Local Server writes.
 func TestInitWritesOneLinePerRecord(t *testing.T) {
 	var buf bytes.Buffer
 	logger := logging.Init(&buf, slog.LevelInfo)
@@ -89,7 +89,7 @@ func TestInitWritesOneLinePerRecord(t *testing.T) {
 	}
 }
 
-// Both files are read side by side, so a reader can only line them up if the sidecar
+// Both files are read side by side, so a reader can only line them up if the server
 // stamps its records the way the host stamps its own: UTC, RFC 3339, microseconds.
 func TestInitStampsTimeAsUTCMicroseconds(t *testing.T) {
 	var buf bytes.Buffer

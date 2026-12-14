@@ -333,7 +333,7 @@ var statements = []sqlstmt.Statement{
 	ORDER BY b.finished_at, b.id`),
 	stmtMarkNotified: sqlstmt.OnWriter(`UPDATE background_tasks SET notified_at = ?, notified_run_id = ?
 	WHERE chat_id = ? AND status <> 'running' AND notified_at IS NULL`),
-	// What the chat's last answer ran on, which a turn the sidecar starts runs on too.
+	// What the chat's last answer ran on, which a turn the Local Server starts runs on too.
 	stmtSelectLastAnswerRun: sqlstmt.OnBoth(`SELECT r.provider, r.model, r.effort
 	FROM messages m JOIN agent_runs r ON r.id = m.run_id
 	WHERE m.chat_id = ? ORDER BY m.seq DESC LIMIT 1`),

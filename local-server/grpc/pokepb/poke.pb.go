@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Shared proto contract for host(Rust) <-> sidecar(Go) gRPC resync control channel.
+// Shared proto contract for host(Rust) <-> Local Server(Go) gRPC resync control channel.
 //
 // This file is the single source of truth for the PokeService wire format,
-// consumed by both the Go sidecar (via protoc, see local-server/grpc/pokepb) and
+// consumed by both the Local Server (via protoc, see local-server/grpc/pokepb) and
 // the Rust host (via tonic-build, see src-tauri/build.rs). It deliberately
 // sits at the repo root alongside auth.proto.
 

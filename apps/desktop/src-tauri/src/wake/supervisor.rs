@@ -24,14 +24,14 @@ use super::core;
 use crate::state::AppState;
 
 /// Trailing-edge debounce: one poke per burst (wake + network-return collapse),
-/// well under the sidecar's ~30s wall-clock backstop.
+/// well under the Local Server's ~30s wall-clock backstop.
 pub const DEBOUNCE_WINDOW: Duration = Duration::from_secs(3);
 
 /// Source→coalescer channel depth. A saturated channel drops the excess, which
 /// the coalescer would collapse anyway.
 pub const CHANNEL_DEPTH: usize = 16;
 
-/// Pokes the sidecar once per burst of `rx`'s events, `window` after the last
+/// Pokes the Local Server once per burst of `rx`'s events, `window` after the last
 /// ([`DEBOUNCE_WINDOW`] in the app), for the app's lifetime;
 /// ends when [`AppState::shutdown`] cancels or every source drops. Poke is
 /// best-effort — failures logged and swallowed (the wall-clock detector covers
@@ -45,7 +45,7 @@ pub async fn supervise<R: Runtime>(
     core::run_coalescer(rx, window, shutdown, move || {
         let app = app.clone();
         async move {
-            if let Err(err) = app.state::<AppState>().sidecar.poke().await {
+            if let Err(err) = app.state::<AppState>().server.poke().await {
                 tracing::warn!(%err, "wake poke failed");
             }
         }
@@ -57,8 +57,8 @@ pub async fn supervise<R: Runtime>(
 mod tests {
     use super::*;
     use crate::logging::capture_thread;
-    use crate::services::sidecar::testutil::FakeGrpc;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::testutil::FakeGrpc;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, Scratch};
     use crate::wake::core::RawEvent;
 
@@ -67,7 +67,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_burst_pokes_once_after_the_window_and_a_failure_is_logged() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (capture, _guard) = capture_thread();
         let (tx, rx) = mpsc::channel(CHANNEL_DEPTH);
         let supervisor = tokio::spawn(supervise(app.handle().clone(), rx, DEBOUNCE_WINDOW));
@@ -87,23 +87,23 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_shutdown_signal_ends_the_supervisor() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (_tx, rx) = mpsc::channel(CHANNEL_DEPTH);
         app.state::<AppState>().shutdown.cancel();
 
         supervise(app.handle().clone(), rx, DEBOUNCE_WINDOW).await;
     }
 
-    /// A poke the sidecar answers is not logged.
+    /// A poke the Local Server answers is not logged.
     #[tokio::test]
-    async fn a_poke_reaches_the_sidecar() {
+    async fn a_poke_reaches_the_server() {
         let fake = FakeGrpc::default();
         let mut calls = fake.calls.subscribe();
         let served = fake.serve();
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let (capture, _guard) = capture_thread();
         let (tx, rx) = mpsc::channel(CHANNEL_DEPTH);

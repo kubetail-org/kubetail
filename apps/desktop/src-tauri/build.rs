@@ -73,8 +73,8 @@ fn main() {
     );
 
     // Repo-root proto/ is the shared source of truth (also compiled for the Go
-    // sidecar). The host is a client; the server half is for the tests' fake
-    // sidecar (`services/sidecar/testutil.rs`).
+    // Local Server). The host is a client; the server half is for the tests' fake
+    // Local Server (`services/server/testutil.rs`).
     tonic_prost_build::configure()
         .compile_protos(
             &[

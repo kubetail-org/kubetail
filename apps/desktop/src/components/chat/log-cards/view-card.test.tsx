@@ -73,7 +73,7 @@ const call = {
   contract: 'logsview/v1',
   arguments: {},
   status: 'Succeeded',
-  runsOn: 'Sidecar',
+  runsOn: 'LocalServer',
   actionKind: 'LogsView',
   action: {
     description: 'Tail the app',

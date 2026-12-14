@@ -873,7 +873,7 @@ func providerSearchRow(callID LLMCallID) toolCallEntry {
 	}
 }
 
-// A provider row carries none of the sidecar's lifecycle and a sidecar row always
+// A provider row carries none of the Local Server's lifecycle and a Local Server row always
 // has a status: the schema refuses either shape broken.
 func TestTheToolCallRowShapeIsChecked(t *testing.T) {
 	t.Parallel()
@@ -888,7 +888,7 @@ func TestTheToolCallRowShapeIsChecked(t *testing.T) {
 		"a provider row with a status": func(r *toolCallEntry) { r.Status = toolSucceeded },
 		"a provider row with a start":  func(r *toolCallEntry) { r.StartedAt = now },
 		"a provider row with a finish": func(r *toolCallEntry) { r.FinishedAt = now },
-		"a sidecar row with no status": func(r *toolCallEntry) { r.ByProvider, r.Contract = false, "" },
+		"a server row with no status":  func(r *toolCallEntry) { r.ByProvider, r.Contract = false, "" },
 	}
 	for name, breakRow := range broken {
 		row := providerSearchRow(callID)
@@ -1058,8 +1058,8 @@ func TestTheActionCarriesTheRowsFlag(t *testing.T) {
 	assert.Equal(t, "make serve", notices[0].command, "read under the row's contract")
 }
 
-// sidecarRow is a sidecar call's running row under callID.
-func sidecarRow(callID LLMCallID) toolCallEntry {
+// serverRow is a Local Server call's running row under callID.
+func serverRow(callID LLMCallID) toolCallEntry {
 	return toolCallEntry{
 		ID: newToolCallID(), LLMCallID: callID, Name: bash.Name, Contract: string(bash.ContractName), Arguments: `{"command":"kubectl delete pod x"}`,
 		Status: toolRunning, CreatedAt: time.UnixMilli(2_000).UTC(),
@@ -1080,7 +1080,7 @@ func TestACallKeepsOneOwnApproval(t *testing.T) {
 
 	db := openTestDB(t, t.TempDir())
 	st := prepareOn(t, db).Stmts()
-	row := sidecarRow(seedLLMCall(t, db, st))
+	row := serverRow(seedLLMCall(t, db, st))
 	require.NoError(t, upsertToolCall(t.Context(), st, row))
 	own := approval{ID: newApprovalID(), ToolCallID: row.ID, Status: ApprovalPending, CreatedAt: row.CreatedAt}
 
@@ -1099,7 +1099,7 @@ func TestAbandonedIsOnlyAWrites(t *testing.T) {
 
 	db := openTestDB(t, t.TempDir())
 	st := prepareOn(t, db).Stmts()
-	row := sidecarRow(seedLLMCall(t, db, st))
+	row := serverRow(seedLLMCall(t, db, st))
 	require.NoError(t, upsertToolCall(t.Context(), st, row))
 
 	w := aWrite(row.ID, 3_000)
@@ -1120,7 +1120,7 @@ func TestACallWithWritesReadsOnce(t *testing.T) {
 	st := set.Stmts()
 	ctx := t.Context()
 	callID := seedLLMCall(t, db, st)
-	row := sidecarRow(callID)
+	row := serverRow(callID)
 	row.IsMutating = true
 	row.Approval = &approval{ID: newApprovalID(), ToolCallID: row.ID, Status: ApprovalApproved, CreatedAt: row.CreatedAt}
 	for i, status := range []ApprovalStatus{ApprovalDenied, ApprovalAbandoned, ApprovalPending} {
@@ -1169,7 +1169,7 @@ func TestTheApprovalChecksHold(t *testing.T) {
 
 	db := openTestDB(t, t.TempDir())
 	st := prepareOn(t, db).Stmts()
-	row := sidecarRow(seedLLMCall(t, db, st))
+	row := serverRow(seedLLMCall(t, db, st))
 	require.NoError(t, upsertToolCall(t.Context(), st, row))
 	insert := func(kind string, request any, status string, duration any) error {
 		_, err := db.Write.Exec(`INSERT INTO approvals (id, tool_call_id, kind, request_json, status, duration, created_at) VALUES (?, ?, ?, ?, ?, ?, 1)`,
@@ -1331,7 +1331,7 @@ func readStoredWrite(t *testing.T, status ApprovalStatus, stored string) Sandbox
 	db := openTestDB(t, t.TempDir())
 	st := prepareOn(t, db).Stmts()
 	callID := seedLLMCall(t, db, st)
-	row := sidecarRow(callID)
+	row := serverRow(callID)
 	require.NoError(t, upsertToolCall(t.Context(), st, row))
 	var decided any
 	if status != ApprovalPending {
@@ -1421,7 +1421,7 @@ func TestACallsActionsKeepTheirOrder(t *testing.T) {
 	st := set.Stmts()
 	ctx := t.Context()
 	callID := seedLLMCall(t, db, st)
-	row := sidecarRow(callID)
+	row := serverRow(callID)
 	first, cloud, last := aWrite(row.ID, 3_000), aCloudRequest(row.ID, 3_001), aWrite(row.ID, 3_002)
 	row.SandboxActions = []*approval{&first, &cloud, &last}
 	require.NoError(t, set.InTx(ctx, func(st stmts) error {

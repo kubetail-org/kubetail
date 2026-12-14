@@ -28,7 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 )
 
-// leaveDeadRunFolders makes the folder a sidecar that is gone left in each of
+// leaveDeadRunFolders makes the folder a Local Server that is gone left in each of
 // cfg's runs and tmp directories, and returns the two.
 func leaveDeadRunFolders(t *testing.T, cfg Config) []string {
 	t.Helper()
@@ -49,11 +49,11 @@ func requireSwept(t *testing.T, left []string) {
 			}
 		}
 		return true
-	}, testutil.Timeout, time.Millisecond, "both of the dead sidecar's folders go")
+	}, testutil.Timeout, time.Millisecond, "both of the dead server's folders go")
 }
 
 // A start sweeps the runs and tmp directories, on a goroutine of its own.
-func TestBuildSweepsADeadSidecarsRunFolders(t *testing.T) {
+func TestBuildSweepsADeadServersRunFolders(t *testing.T) {
 	t.Parallel()
 
 	cfg := withDirs(t, Config{})
@@ -68,7 +68,7 @@ func TestBuildSweepsADeadSidecarsRunFolders(t *testing.T) {
 
 // The sweep is the app's, so a machine with no shell for the bash tool still
 // loses what a crashed login shell left.
-func TestBuildWithNoShellSweepsADeadSidecarsRunFolders(t *testing.T) {
+func TestBuildWithNoShellSweepsADeadServersRunFolders(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	t.Setenv("PATH", t.TempDir())

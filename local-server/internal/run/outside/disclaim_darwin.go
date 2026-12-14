@@ -25,7 +25,7 @@ package outside
 #include <sys/types.h>
 
 // Private API with no header, exported by libSystem since macOS 10.14. Weak,
-// so a macOS without it still loads the sidecar.
+// so a macOS without it still loads the Local Server.
 extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim)
 	__attribute__((weak_import));
 
@@ -118,7 +118,7 @@ func forkExecOutside(path string, argv []string, attr *syscall.ProcAttr) (int, e
 }
 
 // startDisclaimed starts path with argv, disclaimed as forkExecOutside's are,
-// with the sidecar's environment and its standard streams on /dev/null, and
+// with the Local Server's environment and its standard streams on /dev/null, and
 // reaps it once it exits. It returns once the spawn has, with the spawn's
 // error, never waiting for the program.
 func startDisclaimed(path string, argv []string) (int, error) {

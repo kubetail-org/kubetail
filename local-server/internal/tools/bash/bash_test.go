@@ -539,7 +539,7 @@ func TestAnUnreadExitIsNotCouldNotStart(t *testing.T) {
 	assert.True(t, r.failed())
 }
 
-// A failed command's first line is the sidecar's, naming the exit code, and the
+// A failed command's first line is the Local Server's, naming the exit code, and the
 // output follows it.
 func TestAFailedCommandLeadsWithItsExitCode(t *testing.T) {
 	t.Parallel()
@@ -1167,7 +1167,7 @@ func TestTheToolIsGatedAndBounded(t *testing.T) {
 	assert.True(t, bounded)
 }
 
-// Output past the inline limit is saved whole, under a name of the sidecar's
+// Output past the inline limit is saved whole, under a name of the Local Server's
 // own, and the result is the header, then the block naming the file with the
 // first 2 KB.
 func TestLargeOutputIsSavedWithAPreview(t *testing.T) {
@@ -1236,7 +1236,7 @@ func TestOutputPastTheFileLimitSaysWhatWasNotKept(t *testing.T) {
 }
 
 // A save that failed falls back to the cut, with a note in words of the
-// sidecar's own and never a Go error.
+// Local Server's own and never a Go error.
 func TestAFailedSaveFallsBackToACut(t *testing.T) {
 	t.Parallel()
 

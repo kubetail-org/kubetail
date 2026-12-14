@@ -223,9 +223,9 @@ describe('ObjectsTable', () => {
     expect(screen.getByText('Showing 2 of 2 pods')).toBeInTheDocument();
   });
 
-  // The sidecar reads a pod's Status as kubectl does, from its containers' states: a
+  // The Local Server reads a pod's Status as kubectl does, from its containers' states: a
   // crash-looping pod is phase=Running, so trusting the phase would report a broken pod running.
-  it('draws the status the sidecar read over the coarse phase', () => {
+  it('draws the status the server read over the coarse phase', () => {
     const pod = obj({
       status: { verdict: 'Failing', label: 'CrashLoopBackOff' },
       rawJSON: { spec: { containers: [{}] }, status: { phase: 'Running' } },

@@ -21,17 +21,17 @@ use crate::desktop_settings::{self, DesktopSettings, DesktopSettingsPatch};
 use crate::error::Result;
 use crate::log_windows::{self, Call, Frame, Subscribed, View};
 use crate::os_notifications::OsNotificationPermission;
-use crate::services::sidecar::GraphqlResponse;
+use crate::services::server::GraphqlResponse;
 use crate::state::AppState;
 use crate::updater::{Installer, UpdateOffer};
 use crate::webview_log::{self, WebviewRecord};
 use crate::window_manager::{self, on_blocking_pool, Press};
 
-/// Probes the sidecar's IPC listener; the frontend's startup gate. `Err`
+/// Probes the Local Server's IPC listener; the frontend's startup gate. `Err`
 /// (frontend `networkError`) once the connect budget elapses.
 #[tauri::command]
 pub async fn ready(state: State<'_, AppState>) -> Result<()> {
-    state.sidecar.ready().await
+    state.server.ready().await
 }
 
 /// Opens a new application window (webview `AppMenu` "New Window" / `Ctrl+N`
@@ -90,15 +90,15 @@ pub async fn webview_record_error<R: Runtime>(
     Ok(())
 }
 
-/// Forwards a GraphQL query/mutation to the sidecar over UDS HTTP. Returns
+/// Forwards a GraphQL query/mutation to the Local Server over UDS HTTP. Returns
 /// body + real HTTP status; only a transport failure is `Err` (frontend
 /// `networkError`/retry). Shape matches `src/lib/graphql/invoke-fetch.ts`.
 #[tauri::command]
 pub async fn graphql_query(state: State<'_, AppState>, body: String) -> Result<GraphqlResponse> {
-    state.sidecar.query(body).await
+    state.server.query(body).await
 }
 
-/// Registers a GraphQL subscription (one SSE connection to the sidecar).
+/// Registers a GraphQL subscription (one SSE connection to the Local Server).
 /// Returns the op id for [`graphql_unsubscribe`]. Shape matches
 /// `src/lib/graphql/subscribe-exchange.ts`.
 ///
@@ -114,7 +114,7 @@ pub async fn graphql_subscribe<R: Runtime>(
     channel: Channel<String>,
 ) -> Result<u64> {
     state
-        .sidecar
+        .server
         .subscribe(query, variables, channel, webview.label().to_string())
         .await
 }
@@ -123,7 +123,7 @@ pub async fn graphql_subscribe<R: Runtime>(
 /// teardown with the subscribe resolve (subscribe-exchange.ts).
 #[tauri::command]
 pub async fn graphql_unsubscribe(state: State<'_, AppState>, id: u64) -> Result<()> {
-    state.sidecar.unsubscribe(id).await;
+    state.server.unsubscribe(id).await;
     Ok(())
 }
 
@@ -288,25 +288,25 @@ mod tests {
     use tauri::{Listener, Manager};
 
     use crate::desktop_settings;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::state::AppState;
     use crate::testutil::{invoke, mock_app, window, Scratch};
     use crate::webview_log::{Limiter, LimiterConfig};
 
     #[test]
-    fn ready_answers_once_the_sidecar_is_ready() {
+    fn ready_answers_once_the_server_is_ready() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         assert_eq!(invoke(&main, "ready", json!({})), Ok(json!(null)));
     }
 
     #[test]
-    fn ready_fails_with_the_sidecars_own_reason() {
+    fn ready_fails_with_the_servers_own_reason() {
         let scratch = Scratch::new();
-        let sidecar = SidecarService::without_process(Some("database is locked"));
-        let app = mock_app(scratch.path(), sidecar);
+        let server = ServerService::without_process(Some("database is locked"));
+        let app = mock_app(scratch.path(), server);
         let main = window(&app, "main");
 
         let err = invoke(&main, "ready", json!({})).unwrap_err();
@@ -319,14 +319,14 @@ mod tests {
     /// A transport failure is the webview's `networkError`: an `Err` carrying
     /// the reason, never a response.
     #[test]
-    fn a_query_with_no_sidecar_fails_as_a_transport_error() {
+    fn a_query_with_no_server_fails_as_a_transport_error() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         let err = invoke(&main, "graphql_query", json!({ "body": "{}" })).unwrap_err();
         assert!(
-            err.as_str().unwrap().contains("no sidecar is running"),
+            err.as_str().unwrap().contains("no server is running"),
             "got {err}"
         );
     }
@@ -334,7 +334,7 @@ mod tests {
     #[test]
     fn a_call_missing_an_argument_is_refused_by_name() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         let err = invoke(&main, "graphql_query", json!({})).unwrap_err();
@@ -345,7 +345,7 @@ mod tests {
     #[test]
     fn a_malformed_argument_is_refused_by_name() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         for (cmd, args, name) in [
@@ -384,7 +384,7 @@ mod tests {
     #[test]
     fn subscribe_returns_fresh_ids_and_unsubscribe_tolerates_any() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let subscribe = || {
             let args = json!({
@@ -410,7 +410,7 @@ mod tests {
     #[test]
     fn new_window_opens_nothing_once_a_quit_has_begun() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         app.state::<AppState>().shutdown.cancel();
 
@@ -421,7 +421,7 @@ mod tests {
     #[test]
     fn update_desktop_settings_writes_the_merged_file_and_broadcasts_it() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let (tx, rx) = std::sync::mpsc::channel();
         app.listen_any(desktop_settings::UPDATED_EVENT, move |event| {
@@ -447,7 +447,7 @@ mod tests {
     #[test]
     fn read_desktop_settings_returns_a_write_the_window_never_heard() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let patch = desktop_settings::DesktopSettingsPatch {
             color_scheme_preference: Some(desktop_settings::ColorSchemePreference::Dark),
@@ -465,7 +465,7 @@ mod tests {
     #[test]
     fn webview_record_error_paces_records_under_the_calling_webviews_label() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         *state.webview_log.lock().unwrap() = Limiter::new(LimiterConfig {
             burst: 1,
@@ -491,7 +491,7 @@ mod tests {
     #[test]
     fn os_notification_permission_state_watch_subscribes_the_caller() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         let args = json!({ "channel": "__CHANNEL__:1" });
@@ -506,7 +506,7 @@ mod tests {
     #[test]
     fn update_offer_state_watch_subscribes_the_caller() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         let args = json!({ "channel": "__CHANNEL__:1" });
@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn install_update_runs_the_platforms_installer() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
 
         assert_eq!(invoke(&main, "install_update", json!({})), Ok(json!(null)));
@@ -539,7 +539,7 @@ mod tests {
     #[test]
     fn os_notification_press_take_takes_the_callers_press() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let other = window(&app, "window-1");
         let state = app.state::<AppState>();
@@ -578,7 +578,7 @@ mod tests {
     #[test]
     fn log_window_open_builds_once_per_call() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let page = subscribing(&main);
 
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn log_window_open_while_quitting_is_cancelled() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let page = subscribing(&main);
         app.state::<AppState>().shutdown.cancel();
@@ -615,7 +615,7 @@ mod tests {
     #[test]
     fn log_window_open_returns_a_failed_build() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let page = subscribing(&main);
         // Holds the label the open mints, so its build fails.
@@ -632,7 +632,7 @@ mod tests {
     #[test]
     fn log_window_open_of_a_vanished_window_is_cancelled() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let page = subscribing(&main);
         // Live in the pair, with no window behind it.
@@ -649,7 +649,7 @@ mod tests {
     #[test]
     fn log_window_close_all_removes_the_callers_log_windows() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let page = subscribing(&main);
         let label = invoke(&main, "log_window_open", open_args(page, "a")).unwrap();
@@ -671,7 +671,7 @@ mod tests {
     #[test]
     fn a_log_window_drives_its_own_entry() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let page = subscribing(&main);
         let label = invoke(&main, "log_window_open", open_args(page, "a")).unwrap();
@@ -699,7 +699,7 @@ mod tests {
     #[test]
     fn a_log_window_command_is_refused_to_the_wrong_kind_of_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let logs = window(&app, "logs-7");
 

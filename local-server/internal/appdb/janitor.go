@@ -76,7 +76,7 @@ func sweep(ctx context.Context, db *DB) {
 	}
 }
 
-// fileSize is a file's size in bytes, a missing sidecar counting as zero.
+// fileSize is a file's size in bytes, a missing Local Server counting as zero.
 func fileSize(path string) int64 {
 	fi, err := os.Stat(path)
 	if err != nil {

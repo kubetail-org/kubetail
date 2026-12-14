@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Forwards GraphQL queries to the sidecar. One fresh HTTP/1 connection per
+//! Forwards GraphQL queries to the Local Server. One fresh HTTP/1 connection per
 //! call (`Connection: close`) — UDS/pipe connect is sub-ms, so pooling isn't
 //! worth the reconnect-on-stale logic. hyper is kept only for the parser.
 
@@ -26,7 +26,7 @@ use thiserror::Error;
 use super::super::ipc::Target;
 use crate::error::{AppError, Result};
 
-/// Failure phase of one host↔sidecar HTTP call (`Connect` = couldn't dial,
+/// Failure phase of one host↔Local Server HTTP call (`Connect` = couldn't dial,
 /// `Io` = stream broke mid-flight, `Protocol` = unparseable bytes). All
 /// collapse to `AppError::Io` at the command boundary; the phase survives in
 /// the `Display` text.
@@ -54,7 +54,7 @@ impl From<TransportError> for AppError {
     }
 }
 
-/// Defensive response-body cap so a runaway sidecar can't drag the host's
+/// Defensive response-body cap so a runaway Local Server can't drag the host's
 /// memory down.
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -90,11 +90,11 @@ impl QueryClient {
             Ok(Ok(r)) => Ok(r),
             Ok(Err(err)) => {
                 // Log the phase, which the boundary's `AppError::Io` loses.
-                tracing::warn!(target: "sidecar", %err, "query failed");
+                tracing::warn!(target: "server", %err, "query failed");
                 Err(err.into())
             }
             Err(_elapsed) => {
-                tracing::warn!(target: "sidecar", "query exceeded request budget");
+                tracing::warn!(target: "server", "query exceeded request budget");
                 Err(AppError::Io(std::io::Error::new(
                     std::io::ErrorKind::TimedOut,
                     "query exceeded request budget",
@@ -123,10 +123,10 @@ impl QueryClient {
 
         let req = Request::builder()
             .method("POST")
-            // `/graphql` is the contract (sidecar server.go).
+            // `/graphql` is the contract (`local-server/internal/app/server.go`).
             .uri("/graphql")
             // hyper requires a Host header on HTTP/1.1, even over UDS.
-            .header("host", "sidecar.local")
+            .header("host", "server.local")
             .header("content-type", "application/json")
             .header("connection", "close")
             .body(Full::new(Bytes::from(body)))
@@ -227,7 +227,7 @@ mod tests {
     /// present in `ipc`: queries go through the unbudgeted `ipc::connect`, so
     /// a signature that skipped it here would leave the whole hole open.
     #[tokio::test]
-    async fn query_refuses_a_server_that_is_not_the_sidecar() {
+    async fn query_refuses_a_server_that_is_not_the_local_server() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let arg = path.as_arg().to_owned();
         spawn_oneshot_server(arg.clone(), r#"{"data":{"ok":true}}"#).await;
@@ -237,7 +237,7 @@ mod tests {
         let err = QueryClient::new(impostor)
             .try_query("{}".to_string())
             .await
-            .expect_err("a server that is not the sidecar must be refused");
+            .expect_err("a server that is not the Local Server must be refused");
 
         assert!(
             err.to_string().contains("refusing ipc peer"),
@@ -246,15 +246,15 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
-    /// A sidecar that closes the connection after the echo, as it does on a
+    /// A Local Server that closes the connection after the echo, as it does on a
     /// wrong one, fails the query.
     #[tokio::test]
-    async fn query_fails_when_the_sidecar_closes_after_the_echo() {
+    async fn query_fails_when_the_server_closes_after_the_echo() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let arg = path.as_arg().to_owned();
         let name = arg.as_str().to_fs_name::<GenericFilePath>().unwrap();
         let listener = ListenerOptions::new().name(name).create_tokio().unwrap();
-        let sidecar = tokio::spawn(async move {
+        let server = tokio::spawn(async move {
             drop(accept_host(&listener).await);
         });
 
@@ -267,12 +267,12 @@ mod tests {
             matches!(err, TransportError::Io(_)),
             "expected Io variant, got {err:?}"
         );
-        sidecar.await.expect("the challenge was echoed first");
+        server.await.expect("the challenge was echoed first");
         let _ = std::fs::remove_file(arg);
     }
 
     /// Asserts the failure phase against `try_query` directly (it collapses to
-    /// `AppError::Io` at the boundary). Connect is the arm users hit most (sidecar
+    /// `AppError::Io` at the boundary). Connect is the arm users hit most (server
     /// not running yet), so make sure it's tagged correctly.
     #[tokio::test]
     async fn try_query_categorizes_connect_failure() {
@@ -290,7 +290,7 @@ mod tests {
     }
 
     /// A body over MAX_RESPONSE_BYTES surfaces as a transport error rather than
-    /// letting a runaway or malicious sidecar OOM the host.
+    /// letting a runaway or malicious Local Server OOM the host.
     #[tokio::test]
     async fn query_rejects_response_exceeding_max_bytes() {
         // Server that announces a Content-Length larger than the cap.
@@ -380,7 +380,7 @@ mod tests {
 
     /// Per-call connect model: each query opens its own connection, so
     /// the second call against a freshly-bound listener succeeds even
-    /// though the first server closed. Models the sidecar crashing and
+    /// though the first server closed. Models the Local Server crashing and
     /// being restarted between calls.
     ///
     /// Unix-only: this exercises rebinding a UDS path after removing the
@@ -445,11 +445,11 @@ mod tests {
         let _ = std::fs::remove_file(path.as_arg());
     }
 
-    /// Queries a sidecar that reads the request and never answers. The clock
+    /// Queries a Local Server that reads the request and never answers. The clock
     /// pauses only once the request is in: the handshake before it runs on
     /// real socket I/O, which a paused clock could outrun to the dial's
     /// deadline.
-    async fn query_a_silent_sidecar(body: &str) -> AppError {
+    async fn query_a_silent_server(body: &str) -> AppError {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let (read_tx, read_rx) = tokio::sync::oneshot::channel::<()>();
         serve_once(&path, |stream| async move {
@@ -468,10 +468,10 @@ mod tests {
         err
     }
 
-    /// A sidecar that never answers is given up on at the request budget.
+    /// A Local Server that never answers is given up on at the request budget.
     #[tokio::test]
-    async fn a_silent_sidecar_times_out() {
-        let err = query_a_silent_sidecar("{}").await;
+    async fn a_silent_server_times_out() {
+        let err = query_a_silent_server("{}").await;
         assert_eq!(err.to_string(), "query exceeded request budget");
     }
 
@@ -479,7 +479,7 @@ mod tests {
     const SECRET_BODY: &str = r#"{"query":"mutation { modelProviderKeySave(providerID: \"groq\", key: \"gsk-host-0123456789abcdef\") }"}"#;
 
     /// No log line holds a query's body, whether the query is answered, fails
-    /// to connect or gives the sidecar an error status.
+    /// to connect or gives the Local Server an error status.
     #[tokio::test]
     async fn a_query_logs_no_body() {
         let (capture, _guard) = crate::logging::capture_thread();
@@ -516,11 +516,11 @@ mod tests {
         assert!(!logged.contains("gsk-host"), "the body is not: {logged}");
     }
 
-    /// Nor does a query the sidecar never answers.
+    /// Nor does a query the Local Server never answers.
     #[tokio::test]
     async fn a_timed_out_query_logs_no_body() {
         let (capture, _guard) = crate::logging::capture_thread();
-        query_a_silent_sidecar(SECRET_BODY).await;
+        query_a_silent_server(SECRET_BODY).await;
 
         let logged = capture.text();
         assert!(logged.contains("query exceeded request budget"), "{logged}");

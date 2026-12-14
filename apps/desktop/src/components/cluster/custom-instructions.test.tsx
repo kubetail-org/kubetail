@@ -234,7 +234,7 @@ describe('CustomInstructions', () => {
   // A clear empties the stored text under a draft whose save was refused.
   it('saves a draft that matches the old stored value once a newer one lands', async () => {
     stored.text = 'Keep answers brief.';
-    saveMock.mockResolvedValueOnce('The sidecar refused.');
+    saveMock.mockResolvedValueOnce('The server refused.');
     const { rerender } = render(<CustomInstructions clusterID={null} />);
     type('draft');
     await leave();

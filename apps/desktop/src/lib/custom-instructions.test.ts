@@ -56,15 +56,15 @@ describe('useCustomInstructions', () => {
     const urql = await vi.importActual<typeof import('urql')>('urql');
     useQueryMock.mockImplementation(urql.useQuery);
     let stored = 'Keep answers brief.';
-    // The sidecar: a query answers what is stored, a mutation true.
-    const sidecar: Exchange = () => (ops$) =>
+    // The Local Server: a query answers what is stored, a mutation true.
+    const server: Exchange = () => (ops$) =>
       pipe(
         ops$,
         map((op) =>
           makeResult(op, { data: op.kind === 'query' ? { customInstructionsGet: stored } : { memoryClear: true } }),
         ),
       );
-    const client = new urql.Client({ url: 'http://sidecar', exchanges: [urql.cacheExchange, sidecar] });
+    const client = new urql.Client({ url: 'http://server', exchanges: [urql.cacheExchange, server] });
     const wrapper = ({ children }: { children: ReactNode }) =>
       createElement(urql.Provider, { value: client }, children);
     const { result } = renderHook(() => useCustomInstructions(null), { wrapper });

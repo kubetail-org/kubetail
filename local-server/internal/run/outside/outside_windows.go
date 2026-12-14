@@ -28,7 +28,7 @@ type Cmd struct {
 }
 
 // Command is exec.CommandContext's command for name with args in dir, ""
-// for the sidecar's own, or the error looking name up.
+// for the Local Server's own, or the error looking name up.
 func Command(ctx context.Context, dir, name string, args ...string) (*Cmd, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	if cmd.Err != nil {

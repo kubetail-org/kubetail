@@ -1450,7 +1450,7 @@ func TestASendThatFailsAfterReservingUnblocksADelete(t *testing.T) {
 }
 
 // A turn's context is a child of the service's and is cancelled when the turn
-// ends: a sidecar up for weeks would otherwise hold every turn it ever ran.
+// ends: a Local Server up for weeks would otherwise hold every turn it ever ran.
 func TestATurnEndsItsOwnContext(t *testing.T) {
 	t.Parallel()
 

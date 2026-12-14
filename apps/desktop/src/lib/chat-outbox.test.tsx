@@ -141,7 +141,7 @@ describe('the draft', () => {
 });
 
 // The send settles into the entry rather than through whoever started it, so each
-// answer the sidecar can give has to say what it leaves behind.
+// answer the Local Server can give has to say what it leaves behind.
 describe('a send', () => {
   it('sends the draft under a fresh request id, in the wire spelling of the mode', async () => {
     const { result } = renderOutbox(null, 'dashboard');
@@ -165,7 +165,7 @@ describe('a send', () => {
     });
   });
 
-  // The sidecar refuses a send whose switch differs from the chat's, so the send
+  // The Local Server refuses a send whose switch differs from the chat's, so the send
   // says which one the user saw.
   it('sends the switch it is handed', async () => {
     const { result } = renderOutbox();
@@ -176,7 +176,7 @@ describe('a send', () => {
     expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: true });
   });
 
-  // The sidecar refuses a send whose network switch differs from the chat's too,
+  // The Local Server refuses a send whose network switch differs from the chat's too,
   // and the toggle is the entry's: it rides the send and goes once one is accepted.
   it('sends the network switch it is handed and the toggle, and clears the toggle once accepted', async () => {
     const { result } = renderOutbox();
@@ -408,7 +408,7 @@ describe('a send', () => {
     expect(sendMock.mock.calls[2][0].requestID).not.toBe(sendMock.mock.calls[0][0].requestID);
   });
 
-  // A retry can race its own first attempt, still running in the sidecar: the
+  // A retry can race its own first attempt, still running in the Local Server: the
   // conflict says nothing about whether that attempt commits, so the send stays
   // held, and the next Retry, under the same id, finds its answer.
   it('keeps a retry refused as a conflict held', async () => {
@@ -565,7 +565,7 @@ describe('a send', () => {
   });
 
   // Nothing to seed with means the catalog has not answered, and a send with no
-  // model is one the sidecar would refuse.
+  // model is one the Local Server would refuse.
   it('sends nothing with no pick', async () => {
     const { result } = renderOutbox('c1', 'chat', '1', null);
     act(() => result.current.setDraft('hello'));

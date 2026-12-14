@@ -71,7 +71,7 @@ func checkTool(t Tool) {
 	case custom && c.Definition().Name != t.Name():
 		panic(fmt.Sprintf("tools: %s is defined as %s", t.Name(), c.Definition().Name))
 	case runner == budgeted:
-		panic(fmt.Sprintf("tools: %s is not run by exactly one of the sidecar and the provider", t.Name()))
+		panic(fmt.Sprintf("tools: %s is not run by exactly one of the server and the provider", t.Name()))
 	case budgeted && b.MaxUses() < 1:
 		panic(fmt.Sprintf("tools: %s may be called less than once a turn", t.Name()))
 	}
@@ -140,7 +140,7 @@ func (b Box) Has(name string) bool {
 func (b Box) Empty() bool { return len(b.tools) == 0 }
 
 // Offer is the definitions of the app's tools and an offer of each vendor tool,
-// in box order: the provider's at its cap, the sidecar's at none.
+// in box order: the provider's at its cap, the Local Server's at none.
 func (b Box) Offer() ([]llm.ToolDefinition, []llm.NativeOffer) {
 	var defs []llm.ToolDefinition
 	var native []llm.NativeOffer
@@ -168,7 +168,7 @@ func (b Box) Runner(name string) (Runner, bool) {
 	return nil, false
 }
 
-// HasRunner reports whether the box holds a tool the sidecar runs; readers do not
+// HasRunner reports whether the box holds a tool the Local Server runs; readers do not
 // count.
 func (b Box) HasRunner() bool {
 	for _, t := range b.tools {

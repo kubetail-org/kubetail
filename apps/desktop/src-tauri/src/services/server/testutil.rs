@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Stand-ins for the sidecar: its gRPC services, served by the test process on
-//! an endpoint of its own ([`SidecarService::dialing`] reaches it), and the
+//! Stand-ins for the Local Server: its gRPC services, served by the test process on
+//! an endpoint of its own ([`ServerService::dialing`] reaches it), and the
 //! reading half of a hand-written HTTP server.
 
 use std::pin::Pin;
@@ -61,7 +61,7 @@ pub struct FakeGrpc {
     pub watch: Vec<Result<AuthState, Status>>,
     pub os_notifications: Vec<Result<OsNotificationEventFeedFrame, Status>>,
     /// Holds each OS notification feed open after `os_notifications`, as a
-    /// live sidecar does.
+    /// live Local Server does.
     pub hold_os_notifications: bool,
     pub unread: Vec<Result<UnreadNotificationsState, Status>>,
     /// Calls answered, of every kind.

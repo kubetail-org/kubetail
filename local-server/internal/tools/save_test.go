@@ -133,7 +133,7 @@ func TestSaveToNothingFails(t *testing.T) {
 	assert.Regexp(t, `the page could not be saved\]$`, Fit(SaveTo(nil), "", strings.Repeat("x", InlineLimit+1), "", 0, "page"))
 }
 
-// A save is a new file in the results, under a name of the sidecar's own, made
+// A save is a new file in the results, under a name of the Local Server's own, made
 // along with the directory.
 func TestSaveToWritesAFileOfItsOwn(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "c1")

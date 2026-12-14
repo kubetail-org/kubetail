@@ -78,7 +78,7 @@ func TestWebFetchRefusesARebindingName(t *testing.T) {
 }
 
 // The proxy is the one destination the check lets through: with it the
-// sidecar dials the proxy, which resolves the name itself.
+// Local Server dials the proxy, which resolves the name itself.
 func TestWebFetchLetsTheProxyThrough(t *testing.T) {
 	s := newSite(t, http.HandlerFunc(ok))
 	proxy, used := connectProxy(t, s.addr.String())

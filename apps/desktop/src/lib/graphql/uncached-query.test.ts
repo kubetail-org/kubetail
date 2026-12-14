@@ -28,7 +28,7 @@ describe('uncachedQuery', () => {
     invokeMock.mockReset();
   });
 
-  it('asks the sidecar each time', async () => {
+  it('asks the server each time', async () => {
     invokeMock
       .mockResolvedValueOnce({ status: 200, body: '{"data":{"value":"vi"}}' })
       .mockResolvedValueOnce({ status: 200, body: '{"data":{"value":"nvim"}}' });

@@ -43,9 +43,9 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/providercredentials/providercredentialstest"
 )
 
-// The test binary is started as a sidecar by the tests that need one of its
+// The test binary is started as a Local Server by the tests that need one of its
 // own: "main" runs main, "scrub" runs the re-exec and reports what it yields.
-const childEnv = "KUBETAIL_SIDECAR_TEST_CHILD"
+const childEnv = "KUBETAIL_SERVER_TEST_CHILD"
 
 func TestMain(m *testing.M) {
 	switch os.Getenv(childEnv) {
@@ -98,7 +98,7 @@ func scrubChild() int {
 
 const fakeKey = "sk-ant-test-0123456789abcdef"
 
-// The re-exec'd sidecar carries no key in the strings the kernel kept from the
+// The re-exec'd Local Server carries no key in the strings the kernel kept from the
 // launch, and still holds the key as its provider's environment key.
 func TestTheReexecKeepsTheKeyOutOfTheLaunchStrings(t *testing.T) {
 	exe, err := os.Executable()
@@ -128,9 +128,9 @@ func TestTheReexecKeepsTheKeyOutOfTheLaunchStrings(t *testing.T) {
 	assert.NotContains(t, launch, "ANTHROPIC_API_KEY", "and so is the name")
 }
 
-// A --keys-fd that is not a readable pipe stops the sidecar with an error, in
+// A --keys-fd that is not a readable pipe stops the Local Server with an error, in
 // main, rather than start it without the keys.
-func TestABadKeysFDStopsTheSidecar(t *testing.T) {
+func TestABadKeysFDStopsTheServer(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	for _, fd := range []string{"--keys-fd=999", "--keys-fd=x"} {
@@ -149,13 +149,13 @@ func TestABadKeysFDStopsTheSidecar(t *testing.T) {
 func TestNoKeyMeansNoReexec(t *testing.T) {
 	t.Setenv("OLLAMA_HOST", "http://127.0.0.1:11434")
 	execd := false
-	args, getenv, err := scrubExec([]string{"sidecar", "--socket", "s"}, []string{"OLLAMA_HOST=x"}, func(string, []string, []string) error {
+	args, getenv, err := scrubExec([]string{"server", "--socket", "s"}, []string{"OLLAMA_HOST=x"}, func(string, []string, []string) error {
 		execd = true
 		return nil
 	})
 	require.NoError(t, err)
 	assert.False(t, execd)
-	assert.Equal(t, []string{"sidecar", "--socket", "s"}, args)
+	assert.Equal(t, []string{"server", "--socket", "s"}, args)
 	assert.Equal(t, "http://127.0.0.1:11434", getenv("OLLAMA_HOST"))
 }
 
@@ -170,7 +170,7 @@ func TestAKeyInTheEnvironmentIsMovedToThePipe(t *testing.T) {
 	exe, err := os.Executable()
 	require.NoError(t, err)
 	_, _, err = scrubExec(
-		[]string{"sidecar", "--socket", "s"},
+		[]string{"server", "--socket", "s"},
 		[]string{"OLLAMA_HOST=x", "ANTHROPIC_API_KEY=" + fakeKey, "OPENAI_API_KEY=sk-openai-0123456789"},
 		func(argv0 string, argv, envv []string) error {
 			assert.Equal(t, exe, argv0)
@@ -191,7 +191,7 @@ func TestAKeyInTheEnvironmentIsMovedToThePipe(t *testing.T) {
 		})
 
 	require.ErrorIs(t, err, execErr)
-	assert.Equal(t, []string{"sidecar", "--socket", "s"}, gotArgv[:3])
+	assert.Equal(t, []string{"server", "--socket", "s"}, gotArgv[:3])
 	assert.True(t, strings.HasPrefix(gotArgv[3], keysFDFlag), "%q", gotArgv)
 	assert.Equal(t, []string{"OLLAMA_HOST=x"}, gotEnv)
 	assert.Equal(t, map[string]string{"ANTHROPIC_API_KEY": fakeKey, "OPENAI_API_KEY": "sk-openai-0123456789"}, gotKeys)
@@ -202,7 +202,7 @@ func TestAKeyInTheEnvironmentIsMovedToThePipe(t *testing.T) {
 // blocks with nothing reading until the exec.
 func TestAnOversizedKeyIsAnErrorNotAHang(t *testing.T) {
 	execd := false
-	_, _, err := scrubExec([]string{"sidecar"}, []string{"ANTHROPIC_API_KEY=" + strings.Repeat("k", 1<<20)}, func(string, []string, []string) error {
+	_, _, err := scrubExec([]string{"server"}, []string{"ANTHROPIC_API_KEY=" + strings.Repeat("k", 1<<20)}, func(string, []string, []string) error {
 		execd = true
 		return nil
 	})
@@ -219,10 +219,10 @@ func TestTheKeysFDFeedsTheConfig(t *testing.T) {
 	t.Cleanup(func() { _ = r.Close() })
 	fd := dupFD(t, r)
 
-	args, getenv, err := scrubExec([]string{"sidecar", keysFDFlag + strconv.Itoa(fd), "--socket", "s"}, nil, nil)
+	args, getenv, err := scrubExec([]string{"server", keysFDFlag + strconv.Itoa(fd), "--socket", "s"}, nil, nil)
 	require.NoError(t, err)
 
-	assert.Equal(t, []string{"sidecar", "--socket", "s"}, args)
+	assert.Equal(t, []string{"server", "--socket", "s"}, args)
 	assert.Equal(t, fakeKey, getenv("ANTHROPIC_API_KEY"))
 	assert.Equal(t, "http://127.0.0.1:11434", getenv("OLLAMA_HOST"))
 	cfg := mustConfigFromArgs(t, args[1:], env{"ANTHROPIC_API_KEY": getenv("ANTHROPIC_API_KEY")})
@@ -247,7 +247,7 @@ func TestAKeysFDThatIsNotAPipeIsAnError(t *testing.T) {
 	t.Cleanup(func() { _ = writeEnd.Close() })
 
 	for _, fd := range []string{strconv.Itoa(dupFD(t, file)), "999", "x", strconv.Itoa(dupFD(t, r)), strconv.Itoa(dupFD(t, writeEnd))} {
-		_, _, err := scrubExec([]string{"sidecar", keysFDFlag + fd}, nil, nil)
+		_, _, err := scrubExec([]string{"server", keysFDFlag + fd}, nil, nil)
 		assert.Error(t, err, fd)
 	}
 }
@@ -263,16 +263,16 @@ func dupFD(t *testing.T, f *os.File) int {
 
 // The flag is read wherever it sits, and only the flag leaves.
 func TestTheFlagIsTakenFromAnywhereInTheArguments(t *testing.T) {
-	rest, fd, found, err := takeKeysFD([]string{"sidecar", "--keys-fd=7", "--socket", "s"})
+	rest, fd, found, err := takeKeysFD([]string{"server", "--keys-fd=7", "--socket", "s"})
 	require.NoError(t, err)
 	assert.True(t, found)
 	assert.Equal(t, 7, fd)
-	assert.Equal(t, []string{"sidecar", "--socket", "s"}, rest)
+	assert.Equal(t, []string{"server", "--socket", "s"}, rest)
 
-	rest, _, found, err = takeKeysFD([]string{"sidecar", "--socket", "s"})
+	rest, _, found, err = takeKeysFD([]string{"server", "--socket", "s"})
 	require.NoError(t, err)
 	assert.False(t, found)
-	assert.Equal(t, []string{"sidecar", "--socket", "s"}, rest)
+	assert.Equal(t, []string{"server", "--socket", "s"}, rest)
 }
 
 // Every set variable in the table is moved, and only those: an empty one and a
@@ -303,6 +303,6 @@ func TestAKeyBesideTheFlagIsAnError(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = r.Close() })
 
-	_, _, err = scrubExec([]string{"sidecar", keysFDFlag + strconv.Itoa(dupFD(t, r))}, []string{"OPENAI_API_KEY=sk-openai-0123456789"}, nil)
+	_, _, err = scrubExec([]string{"server", keysFDFlag + strconv.Itoa(dupFD(t, r))}, []string{"OPENAI_API_KEY=sk-openai-0123456789"}, nil)
 	require.ErrorContains(t, err, "beside")
 }

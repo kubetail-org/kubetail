@@ -43,7 +43,7 @@ import (
 )
 
 // TestMain answers the forwarder a credential_process starts under, and the
-// starter TestACredentialProcessEndsWithTheSidecar kills.
+// starter TestACredentialProcessEndsWithTheServer kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -63,10 +63,10 @@ func TestMain(m *testing.M) {
 }
 
 // A failing helper's diagnostics, which here name a cache path, never reach
-// the sidecar's stderr, which the host logs as is. The test points os.Stderr
+// the Local Server's stderr, which the host logs as is. The test points os.Stderr
 // at a pipe, the stderr the SDK's own command would hand the helper, so it
 // does not run in parallel.
-func TestAHelpersStderrNeverReachesTheSidecars(t *testing.T) {
+func TestAHelpersStderrNeverReachesTheServers(t *testing.T) {
 	r, w, err := os.Pipe()
 	require.NoError(t, err)
 	stderr := os.Stderr
@@ -86,7 +86,7 @@ func TestAHelpersStderrNeverReachesTheSidecars(t *testing.T) {
 }
 
 // A role assumed from a source profile's credential_process is no login: the
-// SDK runs that process with the sidecar's stderr, so it never runs.
+// SDK runs that process with the Local Server's stderr, so it never runs.
 func TestARoleChainedFromAProcessIsNoLogin(t *testing.T) {
 	dir := t.TempDir()
 	ran := filepath.Join(dir, "ran")
@@ -121,7 +121,7 @@ func TestRunsProcessReadsTheDeepestSource(t *testing.T) {
 	assert.False(t, runsProcess(config.SharedConfig{RoleARN: "r", Source: &config.SharedConfig{CredentialProcess: "p", Credentials: keys}}))
 }
 
-// A helper runs in a session its forwarder leads, not the sidecar's, so it
+// A helper runs in a session its forwarder leads, not the Local Server's, so it
 // has no controlling terminal to stop on.
 func TestAHelperRunsInASessionOfItsOwn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -215,9 +215,9 @@ func TestAHelpersChildHoldingItsOutputIsWaitedForNoLonger(t *testing.T) {
 	testutil.Wait(t, waited, "the helper, past the child holding its output")
 }
 
-// A credential_process outlives no sidecar: killed mid-run, the sidecar
+// A credential_process outlives no Local Server: killed mid-run, the server
 // leaves nothing of its group running.
-func TestACredentialProcessEndsWithTheSidecar(t *testing.T) {
+func TestACredentialProcessEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "credential_process")
 }
 

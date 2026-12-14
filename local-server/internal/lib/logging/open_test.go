@@ -126,7 +126,7 @@ func TestOpenWithNoPathWritesToStderr(t *testing.T) {
 
 // lumberjack opens on the first write and slog discards a handler's write error, so a bad
 // path would swallow every record forever. Open probes it instead, and still returns a
-// logger — a sidecar that cannot log is not a sidecar that should refuse to start.
+// logger — a Local Server that cannot log is not a Local Server that should refuse to start.
 func TestOpenReportsAnUnusablePathAndStillLogs(t *testing.T) {
 	dir := logDir(t)
 	if err := os.Mkdir(filepath.Join(dir, "taken"), 0o700); err != nil {

@@ -1524,7 +1524,7 @@ describe('reading a dropped edge back', () => {
     expect(w.query('before')).toBeNull();
   });
 
-  it('brings a line past a hole back with its `gap`, as the sidecar serves it', async () => {
+  it('brings a line past a hole back with its `gap`, as the server serves it', async () => {
     const gap = { after: '2026-10-15T11:00:00.000Z', before: '2026-10-15T11:30:00.000Z' };
     const fake = new FakeClient({ lines: 40, gaps: { 5: gap } });
     const w = make({ ...BOUND, pinToEnd: false, firstPageSize: 10, pageSize: 10 });

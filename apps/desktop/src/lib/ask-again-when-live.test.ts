@@ -33,7 +33,7 @@ describe('useAskAgainWhenLive', () => {
     rerender({ failed: true, live: true });
     expect(retry).toHaveBeenCalledTimes(1);
 
-    // The watch going live again is the evidence the sidecar answers again.
+    // The watch going live again is the evidence the Local Server answers again.
     rerender({ failed: true, live: false });
     rerender({ failed: true, live: true });
     expect(retry).toHaveBeenCalledTimes(2);

@@ -26,7 +26,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// owner is who the sidecar runs as, as a replace needs it.
+// owner is who the Local Server runs as, as a replace needs it.
 type owner struct {
 	uid    int
 	groups []int
@@ -35,7 +35,7 @@ type owner struct {
 	bsdGroups bool
 }
 
-// self is the sidecar's own owner.
+// self is the Local Server's own owner.
 func self() owner {
 	groups, _ := os.Getgroups()
 	return owner{uid: os.Getuid(), groups: append(groups, os.Getgid()), bsdGroups: bsdGroups}

@@ -25,14 +25,14 @@ import (
 
 // Version is the release version, set with
 // -X github.com/kubetail-org/kubetail/local-server/internal/lib/version.Version=<v>
-// by scripts/build-sidecar.go when KUBETAIL_SIDECAR_VERSION, or the VERSION
+// by scripts/build-server.go when KUBETAIL_SERVER_VERSION, or the VERSION
 // file the vendored source archive carries, names one. dev otherwise.
 var Version = "dev"
 
 // Product names the desktop app in a User-Agent.
 const Product = "kubetail-desktop"
 
-// UserAgent is the User-Agent of every request the sidecar sends, in client-go's
+// UserAgent is the User-Agent of every request the Local Server sends, in client-go's
 // shape: kubetail-desktop/<version> (<GOOS>/<GOARCH>).
 func UserAgent() string {
 	return Product + "/" + Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"

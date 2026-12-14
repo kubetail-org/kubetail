@@ -14,7 +14,7 @@
 
 // Package cleanup finds and deletes what Kubetail keeps on this machine, for
 // scripts/clean-dev-data.go and scripts/uninstall-desktop.go. The folders are
-// the sidecar's own layout (internal/app/layout), so it deletes what the app
+// the Local Server's own layout (internal/app/layout), so it deletes what the app
 // uses.
 package cleanup
 
@@ -133,7 +133,7 @@ func under(parent, dir string) bool {
 // lock in the data directory, or one the host started, whose
 // KUBETAIL_DATA_DIR may have moved its lock but not its socket. Every dev
 // profile shares one runtime directory, so a dev build is refused while any
-// dev server listens. It misses a standalone sidecar given its own -socket
+// dev server listens. It misses a standalone Local Server given its own -socket
 // and data directory, and does not guard against one starting after it
 // returns.
 func (b Build) RefuseWhileRunning(l layout.Layout) error {
@@ -230,7 +230,7 @@ func runtimeDirs(leaf, xdg, temp string, uid int) ([]string, error) {
 
 // refuseWhileHeld renames the app folder and back. Windows refuses to rename
 // a directory while a file anywhere under it is open, as the running
-// sidecar's lock is.
+// Local Server's lock is.
 func refuseWhileHeld(app string) error {
 	aside := app + ".clean"
 	if err := os.Rename(app, aside); err != nil {

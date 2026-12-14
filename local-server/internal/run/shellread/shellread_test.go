@@ -44,7 +44,7 @@ import (
 const orphanEnv = "KUBETAIL_SHELLREAD_ORPHAN"
 
 // TestMain answers the forwarder Read starts the shell under, and runs the
-// helper TestAShellEndsWithItsSidecar kills.
+// helper TestAShellEndsWithItsServer kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -265,7 +265,7 @@ func requireNoProcess(t *testing.T, pattern string) {
 }
 
 // Without an absolute home Read starts no shell, so no startup file runs in
-// the sidecar's working directory.
+// the Local Server's working directory.
 func TestRunNeedsAnAbsoluteHome(t *testing.T) {
 	for _, home := range []string{"", "relative"} {
 		t.Run(home, func(t *testing.T) {
@@ -344,9 +344,9 @@ func openDescriptors(t *testing.T) int {
 	return len(entries)
 }
 
-// A shell outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// A shell outlives no Local Server: killed mid-run, the Local Server leaves nothing of
 // the shell's group running.
-func TestAShellEndsWithItsSidecar(t *testing.T) {
+func TestAShellEndsWithItsServer(t *testing.T) {
 	t.Parallel()
 	marker := strconv.Itoa(100000 + rand.IntN(900000))
 	ready := filepath.Join(t.TempDir(), "ready")

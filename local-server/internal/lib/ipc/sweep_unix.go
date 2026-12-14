@@ -27,12 +27,12 @@ import (
 )
 
 // SweepStale removes the server sockets (`server-*.sock`) in dir that refuse a dial: what a
-// sidecar the host killed left, since it never ran its own removal. It leaves
+// Local Server the host killed left, since it never ran its own removal. It leaves
 // own, anything that is not a socket, and every socket that accepts the dial
 // or fails it any other way, since a timeout means something still listens.
-// Sidecars of hosts with different data directories share dir, so a live
+// Local Servers of hosts with different data directories share dir, so a live
 // socket is told by the dial alone; that dial draws a "rejected IPC peer"
-// warning in the live sidecar's log.
+// warning in the live Local Server's log.
 func SweepStale(dir, own string) {
 	// Glob fails only on a malformed pattern.
 	socks, _ := filepath.Glob(filepath.Join(dir, "server-*.sock"))
@@ -53,7 +53,7 @@ func SweepStale(dir, own string) {
 			continue
 		}
 		if err := os.Remove(sock); err != nil {
-			slog.Warn("could not remove a stale sidecar socket; the next start tries again", "socket", sock, "err", err)
+			slog.Warn("could not remove a stale server socket; the next start tries again", "socket", sock, "err", err)
 		}
 	}
 }

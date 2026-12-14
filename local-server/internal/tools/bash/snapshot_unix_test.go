@@ -230,7 +230,7 @@ func alive(cmd *exec.Cmd) bool {
 	return cmd.Process.Signal(syscall.Signal(0)) == nil
 }
 
-// kill and pkill refuse the sidecar and the host, whatever the profile aliased
+// kill and pkill refuse the Local Server and the host, whatever the profile aliased
 // them to, and pass everything else through.
 func TestTheKillShimsRefuseKubetail(t *testing.T) {
 	// profileTool sets $HOME and $SHELL on the process, so this test stays serial.
@@ -242,15 +242,15 @@ func TestTheKillShimsRefuseKubetail(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			tl := profileTool(t, kind, "alias kill='kill -9'\nalias pkill='pkill -9'\n")
 			snapshotOf(t, tl)
-			sidecar, host := stand(t, "31337"), stand(t, "31338")
+			server, host := stand(t, "31337"), stand(t, "31338")
 			tl.env = []string{
 				"KUBETAIL=1",
-				"KUBETAIL_SIDECAR_PID=" + strconv.Itoa(sidecar.Process.Pid),
+				"KUBETAIL_SERVER_PID=" + strconv.Itoa(server.Process.Pid),
 				"KUBETAIL_DESKTOP_PID=" + strconv.Itoa(host.Process.Pid),
 			}
 			for _, line := range []string{
-				"kill $KUBETAIL_SIDECAR_PID",
-				"kill -9 $KUBETAIL_SIDECAR_PID",
+				"kill $KUBETAIL_SERVER_PID",
+				"kill -9 $KUBETAIL_SERVER_PID",
 				"kill -s KILL $KUBETAIL_DESKTOP_PID",
 				"pkill -f 'sleep 31337'",
 				"pkill -9 -f 'sleep 31338'",
@@ -266,7 +266,7 @@ func TestTheKillShimsRefuseKubetail(t *testing.T) {
 			text, isError := tl.Run(t.Context(), rt, command("pkill -ef 'sleep 31337'"))
 			assert.True(t, isError)
 			assert.Equal(t, "Exit code 1\nrefused: pgrep could not check what that would stop\n", text)
-			assert.True(t, alive(sidecar), "the sidecar's stand-in was killed")
+			assert.True(t, alive(server), "the server's stand-in was killed")
 			assert.True(t, alive(host), "the host's stand-in was killed")
 
 			// Each Wait blocks until the command stops other, so a failed one
@@ -515,7 +515,7 @@ func TestStoppingTheSnapshotWritesNothing(t *testing.T) {
 }
 
 // Stopping the snapshot kills a login shell stuck in its rc files before it
-// returns, so no shell outlives the sidecar. The rc names its own pid before it
+// returns, so no shell outlives the Local Server. The rc names its own pid before it
 // hangs, and the test waits for that file rather than for time. The shell is
 // the forwarder's child, killed with it, so the system reaps it: the test waits
 // for that too.

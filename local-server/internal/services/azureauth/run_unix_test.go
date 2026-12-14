@@ -33,7 +33,7 @@ import (
 )
 
 // TestMain answers the forwarder the az runner starts under, and the starter
-// TestAnAzEndsWithTheSidecar kills.
+// TestAnAzEndsWithTheServer kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)
@@ -128,8 +128,8 @@ func TestNewReadsNothing(t *testing.T) {
 	assert.False(t, s.discovered)
 }
 
-// An az outlives no sidecar: killed mid-run, the sidecar leaves nothing of
+// An az outlives no Local Server: killed mid-run, the Local Server leaves nothing of
 // its group running.
-func TestAnAzEndsWithTheSidecar(t *testing.T) {
+func TestAnAzEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "az")
 }

@@ -4366,7 +4366,7 @@ func TestOpenRouterConnectionStateWatchSendsTheWholeValue(t *testing.T) {
 	assert.Contains(t, nextSSE(t, events).data, `"phase":"SigningIn"`)
 }
 
-// The mutations drive the connector, and the key settings page is the sidecar's
+// The mutations drive the connector, and the key settings page is the Local Server's
 // constant.
 func TestOpenRouterMutations(t *testing.T) {
 	f := newFakeOpenRouter(connectors.State{Phase: connectors.SignedOut})
@@ -4531,7 +4531,7 @@ func TestGitHubConnectionStateWatchSendsTheWholeValue(t *testing.T) {
 }
 
 // The mutations drive the connector, and GitHub's settings page is the
-// sidecar's constant.
+// Local Server's constant.
 func TestGitHubMutations(t *testing.T) {
 	f := newFakeOpenRouter(connectors.State{Phase: connectors.SignedOut})
 	var opened []string

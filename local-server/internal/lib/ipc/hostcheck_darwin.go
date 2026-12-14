@@ -132,7 +132,7 @@ import (
 	"unsafe"
 )
 
-// hostVerifier is verifierFor the sidecar's own signature.
+// hostVerifier is verifierFor the Local Server's own signature.
 func hostVerifier() func(net.Conn) error {
 	sig, err := ownSignature()
 	return verifierFor(sig, err, checkPeer)
@@ -175,7 +175,7 @@ func checkPeer(conn net.Conn, requirement string) error {
 	case sysErrno != 0:
 		return fmt.Errorf("LOCAL_PEERTOKEN: %w", syscall.Errno(sysErrno)) // coverage:ignore a connected Unix socket always has a peer token
 	case st == C.errSecCSReqFailed:
-		return errors.New("the peer is not the Kubetail app signed by this sidecar's team")
+		return errors.New("the peer is not the Kubetail app signed by this server's team")
 	}
 	return fmt.Errorf("checking the peer's signature: OSStatus %d", int32(st))
 }

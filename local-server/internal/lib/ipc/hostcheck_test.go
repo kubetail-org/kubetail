@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The host is pinned by its identifier and the sidecar's own team, under an
+// The host is pinned by its identifier and the Local Server's own team, under an
 // Apple anchor: an ad hoc or another team's signature fails it.
 func TestHostRequirementPinsTheIdentifierAndTeam(t *testing.T) {
 	assert.Equal(t,
@@ -31,16 +31,16 @@ func TestHostRequirementPinsTheIdentifierAndTeam(t *testing.T) {
 		hostRequirement("ABCDE12345"))
 }
 
-// A signature the sidecar cannot read refuses every peer, rather than
+// A signature the Local Server cannot read refuses every peer, rather than
 // falling back to the pid check.
 func TestTheHostCheckFailsClosedWhenTheOwnSignatureIsUnreadable(t *testing.T) {
 	t.Parallel()
 	verify := verifierFor(signature{team: "ABCDE12345"}, errors.New("boom"), nil)
 	require.NotNil(t, verify)
-	assert.ErrorContains(t, verify(nil), "the sidecar's own signature is unreadable: boom")
+	assert.ErrorContains(t, verify(nil), "the server's own signature is unreadable: boom")
 }
 
-// Without positive evidence that the sidecar is unsigned or ad hoc, a
+// Without positive evidence that the Local Server is unsigned or ad hoc, a
 // signature that names no team refuses every peer.
 func TestASignatureWithNoTeamRefusesEveryPeer(t *testing.T) {
 	t.Parallel()
@@ -49,17 +49,17 @@ func TestASignatureWithNoTeamRefusesEveryPeer(t *testing.T) {
 	assert.ErrorContains(t, verify(nil), "names no team")
 }
 
-// Only a sidecar macOS reports unsigned, or whose flags mark it ad hoc,
+// Only a Local Server macOS reports unsigned, or whose flags mark it ad hoc,
 // checks no signature.
-func TestAnUnsignedOrAdHocSidecarKeepsThePIDCheckAlone(t *testing.T) {
+func TestAnUnsignedOrAdHocServerKeepsThePIDCheckAlone(t *testing.T) {
 	t.Parallel()
 	assert.Nil(t, verifierFor(signature{unsigned: true}, nil, nil), "unsigned")
 	assert.Nil(t, verifierFor(signature{flags: codeSignatureAdhoc}, nil, nil), "ad hoc")
 }
 
-// A sidecar whose signature names a team checks each peer against the host's
+// A Local Server whose signature names a team checks each peer against the host's
 // requirement for that team, whatever else the signature reports.
-func TestASignedSidecarChecksTheHostAgainstItsTeam(t *testing.T) {
+func TestASignedServerChecksTheHostAgainstItsTeam(t *testing.T) {
 	t.Parallel()
 	for name, sig := range map[string]signature{
 		"signed":   {flags: 0x10000, team: "ABCDE12345"},

@@ -63,7 +63,7 @@ const (
 	// BlockToolUse is the model asking for one tool call: ID, the provider's id for
 	// it; Name, the offer's; Input, the arguments, a JSON object.
 	BlockToolUse BlockType = "tool_use"
-	// BlockToolResult is the sidecar answering one call: ID, the tool_use's; Text,
+	// BlockToolResult is the Local Server answering one call: ID, the tool_use's; Text,
 	// what the model reads; IsError, that the call did not produce one.
 	BlockToolResult BlockType = "tool_result"
 	// BlockTaskNotification is the app telling the model how a background task

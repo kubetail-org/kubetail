@@ -27,7 +27,7 @@ import (
 )
 
 // challengeLen is the length of the challenge. The host reads as many:
-// CHALLENGE_LEN in src-tauri/src/services/sidecar/ipc.rs.
+// CHALLENGE_LEN in src-tauri/src/services/server/ipc.rs.
 const challengeLen = 32
 
 // challengeWriteTimeout bounds the challenge's write: a named pipe holds a
@@ -108,9 +108,9 @@ func (c *challengedConn) refuse(reason string) {
 	c.err = errChallengeFailed
 }
 
-// AnswerChallenge reads the challenge the sidecar writes on a new connection
+// AnswerChallenge reads the challenge the Local Server writes on a new connection
 // and echoes it, as the host does before anything else
-// (src-tauri/src/services/sidecar/ipc.rs).
+// (src-tauri/src/services/server/ipc.rs).
 func AnswerChallenge(conn io.ReadWriter) error {
 	challenge := make([]byte, challengeLen)
 	if _, err := io.ReadFull(conn, challenge); err != nil {

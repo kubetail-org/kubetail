@@ -26,7 +26,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// shims are Unix's alone. Here KUBETAIL_SIDECAR_PID is a Windows pid, Git Bash's
+// shims are Unix's alone. Here KUBETAIL_SERVER_PID is a Windows pid, Git Bash's
 // kill takes MSYS pids, and taskkill passes around any shim, so one would guard
 // nothing.
 const shims = ""

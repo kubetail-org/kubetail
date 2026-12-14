@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // The focused view: the one log view a window draws in full, in chat mode's right
-// sidebar. It is a call of a chat, the call's id and the view the sidecar resolved:
+// sidebar. It is a call of a chat, the call's id and the view the Local Server resolved:
 // a LogsView call's action, or a LogsRead or LogsWatch call's View around this. It is held
 // beside the right sidebar's state. It is chrome, not what the window
 // is looking at, so it is out of the URL and not persisted: a new window opens with

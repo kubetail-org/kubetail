@@ -93,7 +93,7 @@ func PlaceOf(rec logline.Record, resp logs.FetchResponse) string {
 // LineText is rec as the model reads it: the hole before it on a line of its own,
 // then its timestamp, its stream, place, which is "" or a mark, and its message,
 // saying the bytes the service cut from it. A message holds no newline, so every
-// line a record writes starts with the sidecar's [ or a timestamp.
+// line a record writes starts with the Local Server's [ or a timestamp.
 func LineText(rec logline.Record, place string) string {
 	line := Stamp(rec.Timestamp) + " " + streamOf(rec.Stream) + " " + place + rec.Message
 	if rec.TruncatedBytes > 0 {

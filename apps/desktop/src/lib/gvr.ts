@@ -22,8 +22,8 @@ export function gvrKey(g: GVR): string {
   return `${g.apiVersion}/${g.resource}`;
 }
 
-// The canonical spelling the sidecar syncs Events under — exactly one of core v1 /
-// events.k8s.io/v1 is mirrored (see the sidecar's eventsKind constants).
+// The canonical spelling the Local Server syncs Events under — exactly one of core v1 /
+// events.k8s.io/v1 is mirrored (see the Local Server's eventsKind constants).
 export const EVENTS_GVR: GVR = { apiVersion: 'v1', resource: 'events' };
 
 export const PODS_GVR: GVR = { apiVersion: 'v1', resource: 'pods' };

@@ -73,7 +73,7 @@ func TestKubetailSetsNamesTheTablesVariables(t *testing.T) {
 
 	for _, name := range []string{
 		"PATH", "HOME", "PWD", "TMPDIR", "ZDOTDIR", "KUBECONFIG", "KUBECACHEDIR", "TERM",
-		"KUBETAIL", "KUBETAIL_SIDECAR_PID", "KUBETAIL_DESKTOP_PID", "ASDF_KUBECTL_VERSION", "CLOUDSDK_CORE_PROJECT",
+		"KUBETAIL", "KUBETAIL_SERVER_PID", "KUBETAIL_DESKTOP_PID", "ASDF_KUBECTL_VERSION", "CLOUDSDK_CORE_PROJECT",
 		"GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "AWS_ENDPOINT_URL", "npm_config_cache", "AZURE_CONFIG_DIR", "HTTPS_PROXY", "no_proxy",
 	} {
 		assert.True(t, KubetailSets(name), name)

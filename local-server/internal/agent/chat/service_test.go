@@ -3058,7 +3058,7 @@ func TestASendCarriesTheViewBeforeTheSandbox(t *testing.T) {
 	assert.Contains(t, context, `"message":"boom"`)
 }
 
-// A snapshot the sidecar cannot vouch for refuses the send, writing nothing.
+// A snapshot the Local Server cannot vouch for refuses the send, writing nothing.
 func TestASendRefusesASnapshotItCannotVouchFor(t *testing.T) {
 	t.Parallel()
 

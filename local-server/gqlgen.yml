@@ -682,8 +682,8 @@ models:
   ToolCallRunsOn:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallRunsOn
     enum_values:
-      Sidecar:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallRunsOnSidecar
+      LocalServer:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallRunsOnLocalServer
       ModelProvider:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallRunsOnModelProvider
 

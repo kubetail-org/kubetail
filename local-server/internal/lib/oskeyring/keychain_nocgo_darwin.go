@@ -18,10 +18,10 @@ package oskeyring
 
 import "fmt"
 
-// errNoCgo answers every call of a macOS sidecar built without cgo, which
+// errNoCgo answers every call of a macOS Local Server built without cgo, which
 // cannot reach Security.framework. Never fall back to go-keyring here: every
 // process of the user reads an entry saved through the security command. The
-// release builds every macOS target with cgo (scripts/build-sidecar.go).
+// release builds every macOS target with cgo (scripts/build-server.go).
 var errNoCgo = fmt.Errorf("%w: this macOS build has no cgo, so no keychain", ErrUnavailable)
 
 func newOSKeyring(string) Keyring { return noKeychain{} }

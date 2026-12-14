@@ -111,10 +111,10 @@ type file struct {
 	// driver, none kept idle, so nothing one statement leaves on its connection reaches
 	// the next.
 	queryDB *sqlitepool.Pool
-	// ownQueryDB is the same kind of connection for the sidecar's own statements, kept
-	// between them: a statement the sidecar wrote leaves nothing on its connection.
+	// ownQueryDB is the same kind of connection for the Local Server's own statements, kept
+	// between them: a statement the Local Server wrote leaves nothing on its connection.
 	ownQueryDB *sqlitepool.Pool
-	// own is the statements the sidecar's readings run, compiled on ownQueryDB.
+	// own is the statements the Local Server's readings run, compiled on ownQueryDB.
 	own *ownStmts
 	// onPrepare, onQuery and afterQuery are seams for a test: onPrepare runs as a
 	// statement is compiled, onQuery as a query starts its statement, afterQuery as it is

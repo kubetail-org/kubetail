@@ -123,7 +123,7 @@ func (lazyEndpoint) LogValue() slog.Value {
 }
 
 // A struct is encoded field by field past the renderer, so the sink reduces it to its type.
-// Written as a loose pair because that is how every call site in the sidecar logs: the
+// Written as a loose pair because that is how every call site in the Local Server logs: the
 // stdlib turns the pair into slog.Any before the handler sees it.
 func TestInitReducesAStructToItsType(t *testing.T) {
 	var buf bytes.Buffer

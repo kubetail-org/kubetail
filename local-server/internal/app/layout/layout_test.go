@@ -81,7 +81,7 @@ func TestEachGOOSMapsToItsPlatform(t *testing.T) {
 	}
 }
 
-// Dirs is what the sidecar fences, so the expected folders come from the
+// Dirs is what the Local Server fences, so the expected folders come from the
 // fixture's own fields, not from the list Dirs reads: a kind left out of it
 // fails here.
 func TestDirsIsEveryFolderTheLayoutNames(t *testing.T) {
@@ -101,7 +101,7 @@ func TestDirsIsEveryFolderTheLayoutNames(t *testing.T) {
 		}
 		l := slashed(Of(c.Platform, c.Profile, c.Roots))
 		assert.ElementsMatch(t, want, l.Dirs(), c.Name)
-		assert.Equal(t, []string{l.Data, l.Cache}, l.Dirs()[:2], "%s: the sidecar's own come first", c.Name)
+		assert.Equal(t, []string{l.Data, l.Cache}, l.Dirs()[:2], "%s: the server's own come first", c.Name)
 	}
 }
 

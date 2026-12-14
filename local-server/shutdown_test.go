@@ -379,7 +379,7 @@ func TestTheDumpIsOneRecordPerGoroutine(t *testing.T) {
 	}
 	named := 0
 	for _, st := range stacks {
-		if strings.Contains(st, "sidecar.wedgedLoop(") {
+		if strings.Contains(st, "server.wedgedLoop(") {
 			named++
 		}
 	}

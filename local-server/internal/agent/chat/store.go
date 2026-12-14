@@ -72,9 +72,10 @@ const (
 	approvalAction = "action"
 )
 
-// Who ran a tool call, as tool_calls.runs_on stores it.
+// Who ran a tool call, as tool_calls.runs_on stores it. The Local Server's
+// value is the one the shipped schema's CHECK allows.
 const (
-	runsOnSidecar       = "sidecar"
+	runsOnLocalServer   = "sidecar"
 	runsOnModelProvider = "model_provider"
 )
 
@@ -338,7 +339,7 @@ type toolCallEntry struct {
 	LLMCallID LLMCallID
 	Position  int
 	// ByProvider is a call the model's provider ran, stored runs_on 'model_provider';
-	// every other call is the sidecar's.
+	// every other call is the Local Server's.
 	ByProvider bool
 	// Name is the tool's name in the box. Contract is its tool's contract when
 	// the row was first written, empty for a tool the box did not hold.
@@ -622,7 +623,7 @@ func closeLLMCall(ctx context.Context, st stmts, c llmCallEntry) error {
 // there: the running row before the tool runs, the outcome after, and again at the
 // settle, which heals a write that was lost.
 func upsertToolCall(ctx context.Context, st stmts, c toolCallEntry) error {
-	runsOn := runsOnSidecar
+	runsOn := runsOnLocalServer
 	if c.ByProvider {
 		runsOn = runsOnModelProvider
 	}

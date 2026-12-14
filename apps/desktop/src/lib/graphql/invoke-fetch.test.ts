@@ -44,7 +44,7 @@ describe('invokeFetch', () => {
   });
 
   it('preserves a non-2xx status so urql treats it as a server error, not a network error', async () => {
-    // A 401 from the sidecar (e.g. auth required) must reach urql as a
+    // A 401 from the Local Server (e.g. auth required) must reach urql as a
     // Response with status=401 — that path is non-retryable in urql's
     // retryExchange. If we collapsed it to status=200 the GraphQL
     // CombinedError would have no networkError, retryExchange wouldn't

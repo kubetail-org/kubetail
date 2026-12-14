@@ -27,14 +27,14 @@ beforeEach(() => {
 });
 
 describe('useSandboxCloudAccess', () => {
-  it('is undefined until the sidecar answers', () => {
+  it('is undefined until the server answers', () => {
     expect(renderHook(() => useSandboxCloudAccess()).result.current).toEqual({
       platforms: undefined,
       readFailed: false,
     });
   });
 
-  it("answers the platforms sandboxed commands may reach, in the sidecar's order", () => {
+  it("answers the platforms sandboxed commands may reach, in the server's order", () => {
     state.current = {
       fetching: false,
       data: {

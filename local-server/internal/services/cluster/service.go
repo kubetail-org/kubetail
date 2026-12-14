@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package cluster is the sidecar's Kubernetes boundary: Service and its four
+// Package cluster is the Local Server's Kubernetes boundary: Service and its four
 // record families (Clusters, Caches, CachedKinds, CachedData).
 //
 // This file specifies the whole API — Service and the four family interfaces — and
@@ -343,7 +343,7 @@ type CachedData interface {
 	// with no file.
 	ListedKinds(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) (map[KindRef]bool, bool, error)
 	// ReadOwn runs read over one snapshot of the cache, each statement it runs one the
-	// sidecar wrote, on a connection kept between such readings: a reader joining
+	// Local Server wrote, on a connection kept between such readings: a reader joining
 	// what several statements answer never joins two states of the cache. ok is false
 	// for a cache the pair does not resolve to, or one with no file; a statement in a
 	// cache gone under the reading answers ErrNoCache. A statement a model wrote goes
@@ -503,7 +503,7 @@ type options struct {
 	faults string
 }
 
-// WithFaults is KUBETAIL_FAULTS, the request failures a debug sidecar injects into every
+// WithFaults is KUBETAIL_FAULTS, the request failures a debug Local Server injects into every
 // connection (kubeconn.ParseFaults). New refuses a spec it cannot read.
 func WithFaults(spec string) Option {
 	return func(o *options) { o.faults = spec }

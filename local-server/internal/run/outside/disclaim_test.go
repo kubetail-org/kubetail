@@ -27,7 +27,7 @@ func TestDisclaimArgsNameTheProgramAfterTheDashes(t *testing.T) {
 	assert.Equal(t, []string{disclaimSubcommand, "--", "get-token"}, disclaimArgs("get-token", nil, ""))
 }
 
-// Each sidecar carries under its own random prefix, the same for every wrap.
+// Each Local Server carries under its own random prefix, the same for every wrap.
 func TestTheCarrierPrefixIsRandomAndStable(t *testing.T) {
 	assert.Equal(t, carrierPrefix(), carrierPrefix())
 	a, b := newCarrierPrefix(), newCarrierPrefix()
@@ -69,7 +69,7 @@ func TestTheDisclaimSubcommandRefusesWhatItCannotStart(t *testing.T) {
 func TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables(t *testing.T) {
 	const p = "KUBETAIL_DISCLAIM_RUN_"
 	environ := []string{
-		"PATH=/sidecar", "A=1", execInfoEnv + "=fresh",
+		"PATH=/server", "A=1", execInfoEnv + "=fresh",
 		"KUBETAIL_DISCLAIM_ENV_FOO=host",
 		p + "PATH=/plugin",
 		p + "DYLD_INSERT_LIBRARIES=x=y",

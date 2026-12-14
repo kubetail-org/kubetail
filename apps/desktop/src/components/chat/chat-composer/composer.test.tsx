@@ -74,7 +74,7 @@ const accepted = () => ({
   data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, commitRevision: 2, status: 'Streaming' } },
 });
 const refused = (code: string) => ({ error: { graphQLErrors: [{ extensions: { code } }] } });
-const dropped = () => ({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+const dropped = () => ({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
 
 // The chat's transcript: one answer, holding the calls whose views the tests focus.
 const answer = (id: string, status: string, calls: string[] = []) => ({
@@ -359,7 +359,7 @@ describe('ChatComposer', () => {
     expect(onSwitchNetwork).toHaveBeenCalledWith(false);
   });
 
-  // The sidecar refuses a send whose network switch differs from the chat's too.
+  // The Local Server refuses a send whose network switch differs from the chat's too.
   it('sends the network switch it shows, and holds Send until the list delivers it', async () => {
     const view = renderComposer({ sandboxAvailable: true, networkAvailable: true, networkEnabled: undefined });
     type('hello');
@@ -636,7 +636,7 @@ describe('ChatComposer', () => {
     expect(box()).toHaveValue('');
   });
 
-  // The sidecar refuses a send whose switch differs from the chat's, so the send
+  // The Local Server refuses a send whose switch differs from the chat's, so the send
   // says which one the composer showed.
   it('sends the switch it shows', async () => {
     renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
@@ -651,7 +651,7 @@ describe('ChatComposer', () => {
     expect(button('Send')).toBeDisabled();
   });
 
-  // A create names the default it shows, which the sidecar checks against the
+  // A create names the default it shows, which the Local Server checks against the
   // one it copies.
   it('starts a chat with the default it shows, once it knows it', async () => {
     const view = renderComposer({ chatID: null, sandboxDisabled: undefined });
@@ -770,7 +770,7 @@ describe('ChatComposer', () => {
   });
 
   // The default says outside only on a machine with a sandbox, so it is drawn
-  // before the sidecar has said whether there is one.
+  // before the Local Server has said whether there is one.
   it('draws an outside default before the sandbox is known', () => {
     renderComposer({ chatID: null, sandboxAvailable: undefined, sandboxDisabled: true });
     expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
@@ -1311,7 +1311,7 @@ describe('the view in a window', () => {
   });
 
   // A resend can delete the call a window shows. The window says so itself, and
-  // its view no longer rides: the sidecar would refuse a send naming it.
+  // its view no longer rides: the Local Server would refuse a send naming it.
   it('leaves out a window whose call the chat no longer holds', async () => {
     windowWith(2);
     const view = renderComposer();

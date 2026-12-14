@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // A chat's title as a text box, in place of wherever it was drawn: the chat list's row or
-// the chat's title bar. Enter renames, or with a title the sidecar would refuse keeps the
+// the chat's title bar. Enter renames, or with a title the Local Server would refuse keeps the
 // box and says why; Escape or leaving the box cancels; both keys are left to an IME while
 // it composes. The title comes off `chatCollectionWatch`, so a refused rename leaves it as it was
 // with nothing local to undo.
@@ -37,7 +37,7 @@ const ChatRenameMutation = graphql(`
   }
 `);
 
-// Why the sidecar would refuse the title, or null.
+// Why the Local Server would refuse the title, or null.
 function problemOf(title: string): string | null {
   if (chatTitleTooLong(title)) return `A chat title can be at most ${MAX_CHAT_TITLE_LENGTH} characters.`;
   if (chatTitleHasLineBreak(title)) return 'A chat title must be one line.';
@@ -57,7 +57,7 @@ export function ChatRenameBox({ chat, onDone, className }: ChatRenameBoxProps) {
   // The title as editing began.
   const [original] = useState(chat.title);
   const [title, setTitle] = useState(original);
-  // Set by an Enter on a title the sidecar would refuse. From then on the box is marked,
+  // Set by an Enter on a title the Local Server would refuse. From then on the box is marked,
   // and says why, whenever the draft would be refused.
   const [problemShown, setProblemShown] = useState(false);
   const problem = problemShown ? problemOf(title) : null;

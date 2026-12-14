@@ -72,7 +72,7 @@ func TestTheLauncherNeedsACommand(t *testing.T) {
 
 // What pasta writes before the run starts stays out of the run's output, while
 // the command's own stderr reaches it and its stdin is the null device. The
-// pasta here writes a notice and runs bwrap in the sidecar's own network.
+// pasta here writes a notice and runs bwrap in the Local Server's own network.
 func TestPastasNoticesStayOutOfTheRun(t *testing.T) {
 	t.Parallel()
 

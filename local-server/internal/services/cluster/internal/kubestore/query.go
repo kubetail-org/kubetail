@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The store's query side: statements the model wrote, and the sidecar's own readings,
+// The store's query side: statements the model wrote, and the Local Server's own readings,
 // over views of the cache on read-only connections of their own.
 package kubestore
 
@@ -140,7 +140,7 @@ func (s *Store) Query(ctx context.Context, text string, maxRows, maxBytes int, a
 	return res, nil
 }
 
-// Reading is statements the sidecar wrote, run by ReadOwn on one snapshot of the cache.
+// Reading is statements the Local Server wrote, run by ReadOwn on one snapshot of the cache.
 type Reading struct {
 	ctx context.Context
 	f   *file
@@ -172,7 +172,7 @@ func (r Reading) Query(text string, maxRows, maxBytes int, args ...any) (QueryRe
 	return r.f.run(r.ctx, r.tx, stmt, maxRows, maxBytes, args)
 }
 
-// ReadOwn runs read's statements, which the sidecar wrote, inside one read transaction
+// ReadOwn runs read's statements, which the Local Server wrote, inside one read transaction
 // on the pool that keeps its connections between readings, so every statement sees the
 // cache as the first one did: a reader that joins what several statements answer never
 // joins two states of the cache.
@@ -230,7 +230,7 @@ type ownKey struct {
 	maxRows int
 }
 
-// ownStmts is the statements the sidecar's readings run, each compiled once on the
+// ownStmts is the statements the Local Server's readings run, each compiled once on the
 // own-query pool. database/sql compiles a pool statement again on the first connection
 // it runs on, and keeps that copy with the connection.
 type ownStmts struct {

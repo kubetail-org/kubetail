@@ -203,7 +203,7 @@ async fn run_subscription(
     lock(&subs).remove(&id);
 }
 
-/// Dials the sidecar and issues the SSE `POST /graphql`, returning the live
+/// Dials the Local Server and issues the SSE `POST /graphql`, returning the live
 /// streaming response.
 async fn open_stream(
     target: &Target,
@@ -223,7 +223,7 @@ async fn open_stream(
         .method("POST")
         .uri("/graphql")
         // hyper requires a Host header on HTTP/1.1 even over UDS.
-        .header("host", "sidecar.local")
+        .header("host", "server.local")
         .header("content-type", "application/json")
         // Selects gqlgen's SSE transport over POST.
         .header("accept", "text/event-stream")
@@ -236,7 +236,7 @@ async fn open_stream(
         .map_err(|e| AppError::Io(std::io::Error::other(e)))?;
     if resp.status() != hyper::StatusCode::OK {
         return Err(AppError::Io(std::io::Error::other(format!(
-            "sidecar returned {} for subscription",
+            "server returned {} for subscription",
             resp.status()
         ))));
     }
@@ -256,7 +256,7 @@ async fn stream_to_sink(
     loop {
         tokio::select! {
             biased;
-            // Consumer torn down: drop the stream (cancels the sidecar
+            // Consumer torn down: drop the stream (cancels the server
             // resolver), emit nothing.
             _ = &mut cancel_rx => return,
             next = events.next() => {
@@ -422,7 +422,7 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
-    /// A connection that dies mid-stream (sidecar crash, sleep, network loss —
+    /// A connection that dies mid-stream (Local Server crash, sleep, network loss —
     /// modelled as a chunked body truncated without its terminator) yields
     /// `closed` — distinct from the graceful `complete` — so the frontend
     /// reconnects *and* reports it.
@@ -636,7 +636,7 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
-    /// A sidecar that answers anything but 200 opens nothing: the first frame
+    /// A Local Server that answers anything but 200 opens nothing: the first frame
     /// is the error.
     #[tokio::test]
     async fn a_non_200_answer_is_an_error_frame() {

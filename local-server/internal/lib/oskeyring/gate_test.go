@@ -217,7 +217,7 @@ func TestOpenedIsTheOpeningsOutcome(t *testing.T) {
 }
 
 // A gate held until ready asks the keyring nothing, and every reader waits,
-// until ready closes: a sidecar no verified host connects to reads no entry.
+// until ready closes: a Local Server no verified host connects to reads no entry.
 func TestTheKeyringStaysShutUntilAVerifiedHostConnects(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		k := oskeyringtest.New()

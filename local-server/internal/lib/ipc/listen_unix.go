@@ -14,7 +14,7 @@
 
 //go:build !windows
 
-// Package ipc binds the host↔sidecar IPC endpoint with user-only access.
+// Package ipc binds the host↔Local Server IPC endpoint with user-only access.
 // The transport is platform-native: an AF_UNIX socket on Unix, a named
 // pipe on Windows. main.go consumes Listen, DefaultSocketPath, and Scheme.
 package ipc
@@ -32,7 +32,7 @@ import (
 const Scheme = "unix"
 
 // DefaultSocketPath returns a temp-dir AF_UNIX socket, pid-namespaced so concurrent
-// sidecars don't collide.
+// Local Servers don't collide.
 func DefaultSocketPath() string {
 	return filepath.Join(os.TempDir(), fmt.Sprintf("kubetail-server-%d.sock", os.Getpid()))
 }

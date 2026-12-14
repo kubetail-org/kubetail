@@ -190,7 +190,7 @@ type LogsViewSelectedLineInput struct {
 	Message       string    `json:"message"`
 }
 
-// What the user's open log view shows as they send. The sidecar reads the view itself from the call.
+// What the user's open log view shows as they send. The Local Server reads the view itself from the call.
 type LogsViewSnapshotInput struct {
 	// The `LogsView`, `LogsRead` or `LogsWatch` call whose view is open. It must be a call of the chat the send is to; a `LogsRead` one must have a `viewAround`, and a `LogsWatch` one a finished task with one.
 	CallID chat.ToolCallID `json:"callID"`
@@ -222,7 +222,7 @@ type MemorySaveInput struct {
 	Body      string             `json:"body"`
 }
 
-// A model the sidecar can answer with.
+// A model the Local Server can answer with.
 type Model struct {
 	Provider *ModelProvider `json:"provider"`
 	ID       string         `json:"id"`
@@ -233,13 +233,13 @@ type Model struct {
 	DefaultEffort string `json:"defaultEffort"`
 }
 
-// A provider the sidecar can send a turn to.
+// A provider the Local Server can send a turn to.
 type ModelProvider struct {
 	// Stable for the life of the app: what `chatSend` and a stored message name.
 	ID string `json:"id"`
 	// What a picker shows as the group heading.
 	Label string `json:"label"`
-	// The provider's default dialect, which a model of its catalog may override. Null on a provider the sidecar no longer holds — a stored message's, labelled by its id — since nothing but the id is known of it.
+	// The provider's default dialect, which a model of its catalog may override. Null on a provider the Local Server no longer holds — a stored message's, labelled by its id — since nothing but the id is known of it.
 	LlmDialect *llm.Dialect `json:"llmDialect,omitempty"`
 }
 
@@ -338,7 +338,7 @@ type SandboxConsole struct {
 
 // The Sandbox console's last command, as it runs and once it ends.
 type SandboxConsoleRun struct {
-	// Counts the console's commands since the sidecar started. A state watch keeps its latest value alone, so a watcher tells one command from the next by this.
+	// Counts the console's commands since the Local Server started. A state watch keeps its latest value alone, so a watcher tells one command from the next by this.
 	Number int `json:"number"`
 	// The command as the user typed it. User text: draw it through VisibleText.
 	Command string `json:"command"`
@@ -354,7 +354,7 @@ type SandboxConsoleRun struct {
 	Discarded int `json:"discarded"`
 	// How the command exited; null while it runs, when it never started, or when its code could not be read.
 	ExitCode *int `json:"exitCode,omitempty"`
-	// The sidecar's line on a command that did not simply exit: `Command timed out after 120s`, `Command cancelled`, an exit code that could not be read, or `could not start: …`. Null otherwise.
+	// The Local Server's line on a command that did not simply exit: `Command timed out after 120s`, `Command cancelled`, an exit code that could not be read, or `could not start: …`. Null otherwise.
 	Notice *string `json:"notice,omitempty"`
 	// How long the command ran, in milliseconds; 0 while it runs.
 	DurationMs int `json:"durationMs"`
@@ -398,7 +398,7 @@ type SandboxExecutable struct {
 type SandboxExecutablesReport struct {
 	// A probe is running; its reports land in `executables` when it ends.
 	Probing bool `json:"probing"`
-	// How many probes have started since the sidecar did. A state watch keeps its latest value alone, so a probe's start and end can arrive as one frame; a watcher that asked for a probe knows it started once this moved.
+	// How many probes have started since the Local Server did. A state watch keeps its latest value alone, so a probe's start and end can arrive as one frame; a watcher that asked for a probe knows it started once this moved.
 	Probes int `json:"probes"`
 	// Every executable the probe checks, the curated ones then the user's, as the last probe found each. Empty on a machine with no sandbox.
 	Executables []*SandboxExecutable `json:"executables"`
@@ -432,7 +432,7 @@ type SandboxPathFolder struct {
 
 // What every sandboxed run reads, in the groups Settings draws, as the run's policy has it: each folder there, less what a Deny on the same folder shuts and Kubetail's directories.
 type SandboxReads struct {
-	// The system folders every sandboxed run reads, with the sidecar's own binary. Draw each through VisibleText.
+	// The system folders every sandboxed run reads, with the Local Server's own binary. Draw each through VisibleText.
 	System []string `json:"system"`
 	// Each toolchain location the sandbox looks in, found or not; every sandboxed run reads the folders in its `read`.
 	Toolchains []*SandboxToolchain `json:"toolchains"`

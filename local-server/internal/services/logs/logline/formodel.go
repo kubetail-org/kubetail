@@ -16,7 +16,7 @@ package logline
 
 import "github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
 
-// MaxLine is the longest message the sidecar hands out, in bytes: maxMessage and
+// MaxLine is the longest message the Local Server hands out, in bytes: maxMessage and
 // the ellipsis that ends a cut one.
 const MaxLine = MaxMessage + len("…")
 

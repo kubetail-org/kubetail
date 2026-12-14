@@ -23,7 +23,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// maxMessage is the most of a line the sidecar sends, in bytes, before the ellipsis.
+// maxMessage is the most of a line the Local Server sends, in bytes, before the ellipsis.
 const MaxMessage = 16 << 10
 
 // StripControl is a log line as plain text: CSI and OSC sequences, led by ESC or by

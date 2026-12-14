@@ -19,7 +19,7 @@ package logline
 
 import "time"
 
-// Record is one log line as the sidecar read it: when the container runtime
+// Record is one log line as the Local Server read it: when the container runtime
 // stamped it, the message cleaned by KeepColor, the log it came from and where
 // that log's pod runs, the runtime id of the instance it came from, and its
 // Ordinal, its index among that instance's lines at that moment. A cursor carries

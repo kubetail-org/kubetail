@@ -40,7 +40,7 @@ var SystemBundles = []string{
 }
 
 // Certificate is one run's TLS identity: a self-signed certificate whose one
-// name is 127.0.0.1, and its key, which never leaves the sidecar's memory.
+// name is 127.0.0.1, and its key, which never leaves the Local Server's memory.
 type Certificate struct {
 	TLS tls.Certificate
 	PEM []byte // the certificate alone
@@ -48,7 +48,7 @@ type Certificate struct {
 
 // NewCertificate is a fresh run's certificate, valid from an hour before now
 // for 365 days. The key dies with the run, so expiry protects nothing; the
-// hour absorbs a clock behind the sidecar's.
+// hour absorbs a clock behind the Local Server's.
 func NewCertificate(now time.Time) (*Certificate, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil { // coverage:ignore crypto/rand does not fail

@@ -105,7 +105,7 @@ pub(crate) struct Layout {
     /// A release's config, named whatever this build's profile: Unix's
     /// `~/.config/kubetail`, and a release's `<config>` when that is
     /// elsewhere, as on Windows and under Linux's `$XDG_CONFIG_HOME`. The
-    /// sidecar fences them and the host makes none; they are here so the
+    /// Local Server fences them and the host makes none; they are here so the
     /// fixture pins one answer.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) home_config: Option<PathBuf>,
@@ -114,7 +114,7 @@ pub(crate) struct Layout {
 }
 
 /// Each kind takes a folder of its own, and none holds another's, so the
-/// sidecar fences each and `make clean-desktop-data` deletes each by its path.
+/// Local Server fences each and `make clean-desktop-data` deletes each by its path.
 ///
 /// - Linux gives every kind a root (XDG's), so each is a leaf on its root.
 /// - macOS has a root for the cache (`~/Library/Caches`, which backups skip)
@@ -209,7 +209,7 @@ pub(crate) fn current_layout(roots: &Roots) -> Layout {
 
 /// The platform directories Kubetail's own hang off, resolved once from the
 /// app. A test builds one over a scratch directory: Tauri's directory override
-/// does not reach these. The sidecar reads the same roots from the
+/// does not reach these. The Local Server reads the same roots from the
 /// environment (`local-server/internal/app/layout`).
 #[cfg_attr(test, derive(serde::Deserialize), serde(deny_unknown_fields))]
 pub struct Roots {
@@ -238,7 +238,7 @@ impl Roots {
     }
 
     /// The roots, each refused when it holds `..` ([`plain_root`]), which
-    /// fails the launch: the sidecar fences the config, state and log
+    /// fails the launch: the Local Server fences the config, state and log
     /// directories by name, so the host's files could sit outside the fence.
     /// A root is checked where a directory hangs off it: the state root on
     /// Linux, the home on macOS, whose logs it holds.
@@ -292,7 +292,7 @@ fn resolved(dir: tauri::Result<PathBuf>, name: &str) -> Result<PathBuf> {
 }
 
 /// `dir`, refused when it holds `..`. On Unix a `..` after a link names the
-/// link target's parent, while the sidecar and `make clean-desktop-data` take it out
+/// link target's parent, while the Local Server and `make clean-desktop-data` take it out
 /// by name, so the host's files and their fences could be different folders.
 /// The check reads the path alone, so it answers the same at every call.
 /// Windows reads `..` by name itself.
@@ -328,7 +328,7 @@ pub struct Folders {
     /// makes.
     #[cfg(not(target_os = "macos"))]
     pub webview: PathBuf,
-    /// As [`runtime_dir`] names it, unresolved: the sidecar resolves it.
+    /// As [`runtime_dir`] names it, unresolved: the Local Server resolves it.
     pub runtime: PathBuf,
 }
 
@@ -411,7 +411,7 @@ fn followed_layout(layout: &Layout) -> Result<Layout> {
         cache: followed(&layout.cache)?,
         logs: followed(&layout.logs)?,
         runtime: follow(&layout.runtime)?,
-        // Fenced by the sidecar alone, which follows them itself.
+        // Fenced by the Local Server alone, which follows them itself.
         home_config: layout.home_config.clone(),
         release_config: layout.release_config.clone(),
     })
@@ -640,7 +640,7 @@ fn owner_only(dir: PathBuf) -> Result<PathBuf> {
 
 /// The webview's profile directory on Linux and Windows, under the resolved
 /// `state`, the desktop's subfolder: a dev build keeps its own and the
-/// sidecar's fence covers it. The webview makes the directory itself,
+/// Local Server's fence covers it. The webview makes the directory itself,
 /// inside a state directory this user has made owner-only: whoever owns a
 /// directory can replace what is in it. WebKitGTK takes the path as a string,
 /// so on Linux one that is not UTF-8 is refused: its lossy spelling would be a
@@ -693,7 +693,7 @@ fn runtime_dir(_roots: &Roots) -> Result<PathBuf> {
 /// directory beside it: the one an earlier launch made, else a fresh one. The
 /// name under the temp dir is predictable, so another user can claim it first;
 /// a random suffix cannot be claimed ahead. Launches keep to one directory
-/// because the sidecar sweeps what a crashed run left in the one it is given:
+/// because the Local Server sweeps what a crashed run left in the one it is given:
 /// a fresh one per launch would never be swept.
 #[cfg(unix)]
 fn private_dir_or_fresh(dir: &Path, uid: u32) -> Result<PathBuf> {
@@ -829,7 +829,7 @@ fn runtime_dir_path(xdg: Option<&Path>, uid: u32) -> Result<PathBuf> {
 /// run and an installed release never share a socket directory. Every dev
 /// profile shares it: the sockets and run folders in it are named for their
 /// pid, and under macOS's `$TMPDIR` a leaf holding the dev ID would leave no
-/// room for a sandboxed run's socket (`checkSocketPath` in the sidecar's
+/// room for a sandboxed run's socket (`checkSocketPath` in the Local Server's
 /// `tools/bash`).
 #[cfg(unix)]
 const RUNTIME_DIR_NAME: &str = if cfg!(debug_assertions) {
@@ -942,7 +942,7 @@ mod tests {
     }
 
     /// The host writes only under its own subfolder of the state and the
-    /// config, and makes none of the places it leaves to the sidecar's fence.
+    /// config, and makes none of the places it leaves to the Local Server's fence.
     #[test]
     fn the_host_writes_only_its_own_subfolders() {
         let scratch = crate::testutil::Scratch::new();
@@ -1120,7 +1120,7 @@ mod tests {
         );
     }
 
-    /// The data directory is the outer wall around the sidecar's caches, and the
+    /// The data directory is the outer wall around the Local Server's caches, and the
     /// only one Windows has. Unix only — Windows has no POSIX mode bits.
     #[cfg(unix)]
     #[test]
@@ -1373,7 +1373,7 @@ mod tests {
     }
 
     /// A later launch under a squatted name keeps to the directory an earlier
-    /// one made beside it, so the sidecar's sweep reaches what a crashed run
+    /// one made beside it, so the Local Server's sweep reaches what a crashed run
     /// left there and launches do not pile directories up in the temp dir.
     #[cfg(unix)]
     #[test]
@@ -1428,7 +1428,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 
-    /// A fallback name this user owns is kept, since the sidecar sweeps what a
+    /// A fallback name this user owns is kept, since the Local Server sweeps what a
     /// crashed run left in it.
     #[cfg(unix)]
     #[test]
@@ -1462,7 +1462,7 @@ mod tests {
         let scratch = crate::testutil::Scratch::new();
         let app = crate::testutil::mock_app(
             scratch.path(),
-            crate::services::sidecar::SidecarService::without_process(None),
+            crate::services::server::ServerService::without_process(None),
         );
         let roots = Roots::of(app.handle()).unwrap();
         assert!(roots.config.unwrap().is_absolute());
@@ -1473,7 +1473,7 @@ mod tests {
     }
 
     /// A `..` is refused whatever is on disk: a link before it would make the
-    /// folder the filesystem opens differ from the one the sidecar fences.
+    /// folder the filesystem opens differ from the one the Local Server fences.
     #[cfg(unix)]
     #[test]
     fn a_root_holding_dotdot_is_refused() {
@@ -1482,7 +1482,7 @@ mod tests {
         assert!(plain_root(PathBuf::from("../conf")).is_err());
     }
 
-    /// Windows takes `..` out by name, as the sidecar does.
+    /// Windows takes `..` out by name, as the Local Server does.
     #[cfg(windows)]
     #[test]
     fn a_root_holding_dotdot_stands_on_windows() {
@@ -1490,7 +1490,7 @@ mod tests {
         assert_eq!(plain_root(root.clone()).unwrap(), root);
     }
 
-    /// A root with no `..` stands as given, link or missing: the sidecar
+    /// A root with no `..` stands as given, link or missing: the server
     /// resolves its links itself.
     #[test]
     fn a_root_without_dotdot_stands_as_given() {
@@ -1501,7 +1501,7 @@ mod tests {
     }
 
     /// A refused root fails the launch, the config root included, since the
-    /// sidecar fences the config directory by name. Only macOS hangs a
+    /// Local Server fences the config directory by name. Only macOS hangs a
     /// directory off the home.
     #[cfg(unix)]
     #[test]
@@ -1544,7 +1544,7 @@ mod tests {
             .is_none());
     }
 
-    /// `$XDG_RUNTIME_DIR` is a root the host hands the sidecar too.
+    /// `$XDG_RUNTIME_DIR` is a root the host hands the Local Server too.
     #[cfg(unix)]
     #[test]
     fn a_runtime_root_holding_dotdot_is_refused() {
@@ -1660,7 +1660,7 @@ mod tests {
         );
     }
 
-    /// The sidecar fences the state directory by name, so on Linux a refused
+    /// The Local Server fences the state directory by name, so on Linux a refused
     /// state root fails the launch. Elsewhere it is not read.
     #[cfg(unix)]
     #[test]
@@ -1680,7 +1680,7 @@ mod tests {
     }
 
     /// A junction and a directory symlink are each a link to `is_link`, as
-    /// they are to the sidecar's `realpath.IsLink`.
+    /// they are to the Local Server's `realpath.IsLink`.
     #[cfg(windows)]
     #[test]
     fn a_junction_and_a_directory_symlink_are_links() {
@@ -1799,7 +1799,7 @@ mod tests {
         assert!(err.to_string().contains("not UTF-8"), "got: {err}");
     }
 
-    /// The sidecar fences the state directory by the path the host keeps its
+    /// The Local Server fences the state directory by the path the host keeps its
     /// files under.
     #[test]
     fn the_state_dir_is_named_before_it_is_made() {
@@ -1848,7 +1848,7 @@ mod tests {
         }
     }
 
-    /// One case of `local-server/internal/app/layout/testdata/layouts.json`, which the sidecar's
+    /// One case of `local-server/internal/app/layout/testdata/layouts.json`, which the Local Server's
     /// `layout` package reads too, so the two layouts cannot drift.
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]

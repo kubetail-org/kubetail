@@ -151,7 +151,7 @@ function ConnectionSection({ cluster }: { cluster: Cluster }) {
   const status = connectionStatus(cluster, 'active');
   const connected = findCondition(cluster.conditions, 'Connected');
   // Up or down, the condition's transition is when that began. `unconfirmed` is a previous
-  // sidecar's write: when it began is not known yet.
+  // Local Server's write: when it began is not known yet.
   const down = connected?.status === 'False';
   const sinceMs =
     connected && connected.status !== 'Unknown' && !connected.unconfirmed
@@ -388,7 +388,7 @@ function ClusterStatus({ context, cluster, onClose }: { context: string; cluster
   );
 }
 
-// `cluster` is the context's record, absent until the sidecar has reached it. Hangs from the
+// `cluster` is the context's record, absent until the Local Server has reached it. Hangs from the
 // omnibox, at least 320px wide.
 export function ClusterStatusPopover({
   anchorRef,

@@ -114,7 +114,7 @@ func renderTurn(t *testing.T, prompt string, box tools.Box, budget int) string {
 		if o.Server {
 			fmt.Fprintf(&b, "The provider's, run on its side, at most %d calls a turn.\n", o.MaxUses)
 		} else {
-			b.WriteString("The provider's, run by the sidecar.\n")
+			b.WriteString("The provider's, run by the server.\n")
 		}
 	}
 	return b.String()

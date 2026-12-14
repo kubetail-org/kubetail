@@ -29,7 +29,7 @@ var (
 	ErrSyncing = errors.New("cluster: the cache is syncing")
 )
 
-// CacheReading runs the sidecar's own statements over one snapshot of one cache inside
+// CacheReading runs the Local Server's own statements over one snapshot of one cache inside
 // one reading of its cluster, each answer cut at the reading's row and byte bounds.
 type CacheReading struct {
 	query    OwnQuery

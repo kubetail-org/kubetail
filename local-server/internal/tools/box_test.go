@@ -89,7 +89,7 @@ func (s server) ContractName() ContractName { return "acme_" + ContractName(s.na
 func (s server) MaxUses() int               { return s.maxUses }
 func (s server) Allowance() int             { return s.maxUses * 1_000 }
 
-// client is a vendor's tool the sidecar runs.
+// client is a vendor's tool the Local Server runs.
 type client struct{ reader }
 
 func (c client) Prompt() string             { return "## " + c.name }
@@ -166,7 +166,7 @@ type renamed struct{ custom }
 func (renamed) Definition() llm.ToolDefinition { return llm.ToolDefinition{Name: "other"} }
 
 // The offer is each app tool's definition and an offer of each vendor tool, in
-// box order: the provider's at its cap, the sidecar's at none.
+// box order: the provider's at its cap, the Local Server's at none.
 func TestTheOfferIsInBoxOrder(t *testing.T) {
 	count := custom{reader{"count", ActionRead}}
 	box := NewBox([]Tool{echo, search, count, shell})
@@ -177,9 +177,9 @@ func TestTheOfferIsInBoxOrder(t *testing.T) {
 	assert.Equal(t, []llm.NativeOffer{{Tool: search, Server: true, MaxUses: 5}, {Tool: shell}}, native)
 }
 
-// A call is answered by the tool of its name the sidecar runs; the provider's
+// A call is answered by the tool of its name the Local Server runs; the provider's
 // tools answer none.
-func TestTheRunnerOfACallIsTheSidecarsTool(t *testing.T) {
+func TestTheRunnerOfACallIsTheLocalServersTool(t *testing.T) {
 	box := NewBox([]Tool{echo, search, shell})
 
 	r, ok := box.Runner("echo")
@@ -194,9 +194,9 @@ func TestTheRunnerOfACallIsTheSidecarsTool(t *testing.T) {
 	assert.False(t, ok)
 }
 
-// A box has a runner when it holds a tool the sidecar runs, an app tool or a
+// A box has a runner when it holds a tool the Local Server runs, an app tool or a
 // vendor's; the provider's tools and a box of readers alone have none.
-func TestHasRunnerCountsWhatTheSidecarRuns(t *testing.T) {
+func TestHasRunnerCountsWhatTheServerRuns(t *testing.T) {
 	assert.True(t, NewBox([]Tool{echo}).HasRunner())
 	assert.True(t, NewBox([]Tool{search, shell}).HasRunner())
 	assert.False(t, NewBox([]Tool{search}).HasRunner())

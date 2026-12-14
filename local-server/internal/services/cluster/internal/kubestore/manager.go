@@ -494,8 +494,8 @@ func (m *Manager) Stats(ctx context.Context, cacheID int64) (Stats, error) {
 	return out, nil
 }
 
-// diskUsage is the size of the three files a cache is: the database and its -wal/-shm
-// sidecars. It is what the cache costs on disk; the size limit is judged on liveBytes.
+// diskUsage is the size of the three files a cache is: the database and its WAL and
+// shared-memory files. It is what the cache costs on disk; the size limit is judged on liveBytes.
 type diskUsage struct{ db, wal, shm int64 }
 
 func (u diskUsage) total() int64 { return u.db + u.wal + u.shm }

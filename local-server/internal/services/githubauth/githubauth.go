@@ -68,7 +68,7 @@ type Source struct {
 	ran   time.Time // when gh last ran
 }
 
-// New is the user's token as gh, found on the sidecar's PATH, prints it.
+// New is the user's token as gh, found on the Local Server's PATH, prints it.
 func New() *Source { return newSource(ghToken("gh", readBound)) }
 
 func newSource(read func(context.Context) ([]byte, error)) *Source {

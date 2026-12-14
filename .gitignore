@@ -91,7 +91,7 @@ CLAUDE.local.md
 /apps/desktop/**/logs
 !/server/internal/services/logs/
 !/apps/desktop/src/components/logs/
-# The outputs of make build-desktop-sidecar, build-desktop-bwrap and
+# The outputs of make build-desktop-server, build-desktop-bwrap and
 # build-desktop-pasta.
 /apps/desktop/src-tauri/binaries/
 /apps/desktop/src-tauri/linux/bwrap

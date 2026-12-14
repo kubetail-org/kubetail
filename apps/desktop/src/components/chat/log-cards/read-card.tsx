@@ -79,7 +79,7 @@ function rangeLine({ since, until, before, after, pageFrom }: LogsReadAction): s
 }
 
 // Where the range ends, null with none: `until`, else, with padding after an open end, the
-// nanosecond before `resolvedAt`, where the sidecar ended it.
+// nanosecond before `resolvedAt`, where the Local Server ended it.
 function rangeEnd({ until, after, resolvedAt }: LogsReadAction): string | null {
   if (until !== null) return until;
   return padded(after) ? previousNanosecond(resolvedAt) : null;

@@ -129,7 +129,7 @@ func TestKeychainErrors(t *testing.T) {
 }
 
 // A save never updates an item in place, so an item whose access list trusts
-// another program never receives a credential: it is deleted, and the sidecar
+// another program never receives a credential: it is deleted, and the server
 // adds its own.
 func TestASaveNeverUpdatesAnItemInPlace(t *testing.T) {
 	t.Parallel()

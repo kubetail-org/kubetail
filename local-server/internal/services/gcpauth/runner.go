@@ -30,7 +30,7 @@ const maxOutput = 64 << 10
 // errTooLong is output past maxOutput.
 var errTooLong = errors.New("gcloud's answer is too long")
 
-// runner runs program's config-helper with the sidecar's environment, so the
+// runner runs program's config-helper with the Local Server's environment, so the
 // account and configuration are those a GKE connection uses. Its stderr is
 // discarded, and its arguments are constants. It never runs on native
 // Windows, whose gcloud is a .cmd wrapper: that build has no sandbox and so

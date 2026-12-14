@@ -253,9 +253,9 @@ func TestAGoneClusterCouldNotStartATask(t *testing.T) {
 	assert.Empty(t, tasks.started)
 }
 
-// A background task outside the sandbox outlives no sidecar: killed, the
-// sidecar leaves nothing of the task's group running.
-func TestATaskOutsideTheSandboxEndsWithTheSidecar(t *testing.T) {
+// A background task outside the sandbox outlives no Local Server: killed, the
+// Local Server leaves nothing of the task's group running.
+func TestATaskOutsideTheSandboxEndsWithTheServer(t *testing.T) {
 	t.Parallel()
 	outsidetest.RequireEndsWithItsStarter(t, "task")
 }

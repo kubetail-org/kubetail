@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package settings is the sidecar's user settings, rows in app.db, and the
+// Package settings is the Local Server's user settings, rows in app.db, and the
 // sandbox state derived from them.
 package settings
 

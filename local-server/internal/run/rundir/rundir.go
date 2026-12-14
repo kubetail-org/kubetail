@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package rundir makes and removes the folders a sidecar's runs own, each
-// named for the sidecar's pid, and holds the lock that tells a sweep which
-// sidecar still runs.
+// Package rundir makes and removes the folders a Local Server's runs own, each
+// named for the Local Server's pid, and holds the lock that tells a sweep which
+// Local Server still runs.
 package rundir
 
 import (
@@ -24,7 +24,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rootdir"
 )
 
-// Paths is the two folders a sidecar's runs make their own in: RunsDir holds
+// Paths is the two folders a Local Server's runs make their own in: RunsDir holds
 // each sandboxed run's directory, and TmpDir each one's TMPDIR and the login
 // shell's.
 type Paths struct {

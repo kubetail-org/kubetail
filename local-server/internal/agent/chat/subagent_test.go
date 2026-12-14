@@ -1320,7 +1320,7 @@ func TestAFailedAgentStartsATurn(t *testing.T) {
 	assert.Equal(t, llm.TaskFailed, agentNoticeOf(t, s, answer).Status)
 }
 
-// An agent that a turn the sidecar started launched starts no turn when it ends:
+// An agent that a turn the Local Server started launched starts no turn when it ends:
 // its notice waits for the next question, so no chain of turns runs on past the
 // user's send with no one approving anything.
 func TestAnAgentFromANoticeTurnStartsNoTurn(t *testing.T) {

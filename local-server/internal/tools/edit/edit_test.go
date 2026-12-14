@@ -385,11 +385,11 @@ func TestEditFoldsNothingElse(t *testing.T) {
 // one occurrence answers as a single edit does.
 func TestEditReplacesAll(t *testing.T) {
 	tl, rt, st, _ := chat(t)
-	path := file(t, st, "image: app:1\nsidecar: app:1\n")
+	path := file(t, st, "image: app:1\nserver: app:1\n")
 	text, isError := tl.Run(t.Context(), rt, callAll(path, "app:1", "app:2"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "The file "+path+" has been updated. All 2 occurrences were successfully replaced. (file state is current in your context — no need to Read it back)", text)
-	assert.Equal(t, "image: app:2\nsidecar: app:2\n", content(t, path))
+	assert.Equal(t, "image: app:2\nserver: app:2\n", content(t, path))
 
 	one := file(t, st, "image: app:1\n")
 	text, isError = tl.Run(t.Context(), rt, callAll(one, "app:1", "app:2"))

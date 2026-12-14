@@ -52,13 +52,13 @@ const MAX_ARCHIVES: usize = 5;
 /// one render-error storm evict the startup lines a user is asked for.
 pub const WEBVIEW_TARGET: &str = "webview";
 
-/// The target every line off the sidecar's pipes carries (`services::sidecar::logs`).
-pub const SIDECAR_TARGET: &str = "sidecar";
+/// The target every line off the Local Server's pipes carries (`services::server::logs`).
+pub const SERVER_TARGET: &str = "server";
 
 /// The tag naming which part of the app wrote a line, padded to one width so
 /// the terminal's columns line up.
 const TAG_MAIN: &str = "[main]    ";
-const TAG_SIDECAR: &str = "[sidecar] ";
+const TAG_SERVER: &str = "[server]  ";
 const TAG_WEBVIEW: &str = "[webview] ";
 
 /// What a message cut by [`sanitize_text`] ends with.
@@ -106,14 +106,14 @@ pub struct FileLog {
 /// Whether the event was forwarded from another part of the app rather than
 /// emitted by the host itself.
 fn is_forwarded(meta: &Metadata<'_>) -> bool {
-    matches!(meta.target(), WEBVIEW_TARGET | SIDECAR_TARGET)
+    matches!(meta.target(), WEBVIEW_TARGET | SERVER_TARGET)
 }
 
 /// The tag a line is written under.
 fn source_tag(meta: &Metadata<'_>) -> &'static str {
     match meta.target() {
         WEBVIEW_TARGET => TAG_WEBVIEW,
-        SIDECAR_TARGET => TAG_SIDECAR,
+        SERVER_TARGET => TAG_SERVER,
         _ => TAG_MAIN,
     }
 }
@@ -253,7 +253,7 @@ where
 ///
 /// Never fails the caller: a desktop app that will not start because it cannot
 /// log is worse than one that logs to stderr alone. Call before anything worth
-/// logging — the sidecar's startup above all.
+/// logging — the Local Server's startup above all.
 pub fn install_file_layer(handle: &ReloadHandle, dir: Option<&Path>) -> Vec<WorkerGuard> {
     let Some(dir) = dir else {
         return Vec::new();
@@ -280,11 +280,11 @@ fn is_webview(meta: &Metadata<'_>) -> bool {
 fn is_host_log(meta: &Metadata<'_>) -> bool {
     match meta.target() {
         WEBVIEW_TARGET => false,
-        // A debug build hands the sidecar `--log-stderr`, so its pipes carry
+        // A debug build hands the Local Server `--log-stderr`, so its pipes carry
         // the whole log that `server.log` already holds. A release build's
         // pipes carry only what its logger could not write, and that belongs
         // here.
-        SIDECAR_TARGET => !cfg!(debug_assertions),
+        SERVER_TARGET => !cfg!(debug_assertions),
         _ => true,
     }
 }
@@ -296,7 +296,7 @@ pub fn file_layer(dir: &Path) -> Result<FileLog> {
     let (webview, webview_guard) = rotating_writer(&dir.join("desktop-webview.log"))?;
 
     // JSON, and flattened so a record's own fields sit beside the built-in
-    // ones: the sidecar's file is the same shape, so the three read as one
+    // ones: the Local Server's file is the same shape, so the three read as one
     // stream. `logs.rs` renders it back to text for the dev terminal.
     //
     // The split is made by the writers, which see the metadata too, and never
@@ -447,15 +447,15 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A debug build hands the sidecar `--log-stderr`, so its pipes carry the
+    /// A debug build hands the Local Server `--log-stderr`, so its pipes carry the
     /// whole log `server.log` already holds; a release build's pipes carry
     /// only the panics that have nowhere else to go. Getting this backwards
-    /// either stores the sidecar's log twice or loses a crash from `desktop.log`.
+    /// either stores the Local Server's log twice or loses a crash from `desktop.log`.
     #[test]
-    fn a_forwarded_sidecar_line_reaches_desktop_log_only_in_a_release_build() {
-        let dir = temp_dir("sidecar");
+    fn a_forwarded_server_line_reaches_desktop_log_only_in_a_release_build() {
+        let dir = temp_dir("server");
         let main = emit_and_read(&dir, || {
-            tracing::warn!(target: SIDECAR_TARGET, "panic: runtime error");
+            tracing::warn!(target: SERVER_TARGET, "panic: runtime error");
         });
 
         assert_eq!(
@@ -529,20 +529,20 @@ mod tests {
     /// scanned.
     #[test]
     fn a_line_is_tagged_with_the_part_of_the_app_that_wrote_it() {
-        let sidecar = plain(&on_stderr(
-            || tracing::info!(target: SIDECAR_TARGET, "hello"),
+        let server = plain(&on_stderr(
+            || tracing::info!(target: SERVER_TARGET, "hello"),
         ));
         let webview = plain(&on_stderr(
             || tracing::info!(target: WEBVIEW_TARGET, "hello"),
         ));
         let host = plain(&on_stderr(|| tracing::info!("hello")));
 
-        assert!(sidecar.contains(TAG_SIDECAR), "got: {sidecar:?}");
+        assert!(server.contains(TAG_SERVER), "got: {server:?}");
         assert!(webview.contains(TAG_WEBVIEW), "got: {webview:?}");
         assert!(host.contains(TAG_MAIN), "got: {host:?}");
 
         assert_eq!(
-            TAG_SIDECAR.len(),
+            TAG_SERVER.len(),
             TAG_MAIN.len(),
             "the tags must share one width"
         );
@@ -553,7 +553,7 @@ mod tests {
     /// and the tag sits in the column after the level.
     #[test]
     fn a_line_leads_with_its_timestamp_then_level_then_tag() {
-        let raw = on_stderr(|| tracing::warn!(target: SIDECAR_TARGET, "hello"));
+        let raw = on_stderr(|| tracing::warn!(target: SERVER_TARGET, "hello"));
         assert!(raw.contains('\u{1b}'), "the level lost its colour: {raw:?}");
 
         let out = plain(&raw);
@@ -563,7 +563,7 @@ mod tests {
             timestamp.starts_with("20") && timestamp.ends_with('Z'),
             "got: {out:?}"
         );
-        assert_eq!(rest, format!(" WARN {TAG_SIDECAR}hello\n"), "got: {out:?}");
+        assert_eq!(rest, format!(" WARN {TAG_SERVER}hello\n"), "got: {out:?}");
     }
 
     /// The tag says which process wrote the line, so a forwarded line that also
@@ -571,10 +571,10 @@ mod tests {
     /// target: there it names the module, which the tag does not.
     #[test]
     fn a_forwarded_line_does_not_repeat_its_tag_as_a_target() {
-        let sidecar = plain(&on_stderr(
-            || tracing::info!(target: SIDECAR_TARGET, "hello"),
+        let server = plain(&on_stderr(
+            || tracing::info!(target: SERVER_TARGET, "hello"),
         ));
-        assert!(!sidecar.contains("sidecar:"), "got: {sidecar:?}");
+        assert!(!server.contains("server:"), "got: {server:?}");
 
         let host = plain(&on_stderr(|| tracing::info!("hello")));
         assert!(host.contains("kubetail_lib::logging"), "got: {host:?}");
@@ -594,7 +594,7 @@ mod tests {
     #[test]
     fn each_event_is_written_once() {
         let out = on_stderr(|| {
-            tracing::info!(target: SIDECAR_TARGET, "forwarded");
+            tracing::info!(target: SERVER_TARGET, "forwarded");
             tracing::info!("host");
         });
         assert_eq!(out.lines().count(), 2, "got: {out:?}");

@@ -41,7 +41,7 @@ __kubetail_refuse() {
 	return 1
 }
 __kubetail_protected() {
-	for __kubetail_p in "$KUBETAIL_SIDECAR_PID" "$KUBETAIL_DESKTOP_PID"; do
+	for __kubetail_p in "$KUBETAIL_SERVER_PID" "$KUBETAIL_DESKTOP_PID"; do
 		\builtin test -n "$__kubetail_p" || continue
 		\builtin test "$1" = "$__kubetail_p" && return 0
 		\builtin test "$1" = "-$__kubetail_p" && return 0
@@ -76,7 +76,7 @@ pkill() {
 	\builtin test $? -gt 1 && { __kubetail_refuse 'pgrep could not check what that would stop'; return 1; }
 	__kubetail_nl='
 '
-	for __kubetail_p in "$KUBETAIL_SIDECAR_PID" "$KUBETAIL_DESKTOP_PID"; do
+	for __kubetail_p in "$KUBETAIL_SERVER_PID" "$KUBETAIL_DESKTOP_PID"; do
 		\builtin test -n "$__kubetail_p" || continue
 		case "$__kubetail_nl$__kubetail_pids$__kubetail_nl" in
 		*"$__kubetail_nl$__kubetail_p$__kubetail_nl"*) __kubetail_refuse; return 1 ;;

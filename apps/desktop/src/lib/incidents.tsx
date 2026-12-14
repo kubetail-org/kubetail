@@ -213,7 +213,7 @@ export const READ_ERROR_TEXT: Record<MonitorReadError, string> = {
 };
 
 /**
- * The most automatic triages that start on one target an hour: the sidecar's
+ * The most automatic triages that start on one target an hour: the Local Server's
  * `maxAutomaticTriagesPerHour` (`agent/monitor/triage.go`), stated again here.
  */
 export const MAX_AUTOMATIC_TRIAGES_PER_HOUR = 6;
@@ -239,7 +239,7 @@ export const END_REASON_TEXT: Record<IncidentOccurrenceEndReason, string> = {
   Stale: 'Not seen for 24h',
 };
 
-// The incident's feed keeps what the sidecar retains.
+// The incident's feed keeps what the Local Server retains.
 export const MAX_OCCURRENCES = 100;
 
 // How loud a severity's dot is, in the cluster health's tones.
@@ -293,7 +293,7 @@ const SendsContext = createContext<SendsContextValue | null>(null);
 export function IncidentsProvider({ children }: { children: React.ReactNode }) {
   const { data: targetWatch } = useFoldedSubscription({ query: MonitorTargetCollectionWatchDocument }, reduceTargets);
   const { data: incidentWatch } = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
-  // Fixed for the life of the sidecar, so it is asked once.
+  // Fixed for the life of the Local Server, so it is asked once.
   const [{ data: signalData }] = useQuery({ query: MonitorSignalListDocument });
   const { clusters } = useClusters();
 
@@ -476,7 +476,7 @@ const reduceTriageModel = stateWatchReducer(
 );
 
 /**
- * The automatic triage setting as the sidecar holds it, so every window shows what
+ * The automatic triage setting as the Local Server holds it, so every window shows what
  * another wrote: undefined until the first frame, null while it is off.
  */
 export function useMonitoringTriageModel(): MonitoringTriageModel | null | undefined {

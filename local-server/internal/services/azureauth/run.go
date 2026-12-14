@@ -30,7 +30,7 @@ import (
 // azBound is the longest one az runs.
 const azBound = 30 * time.Second
 
-// New is the service over the user's az, found on the sidecar's PATH at
+// New is the service over the user's az, found on the Local Server's PATH at
 // each call. It reads nothing until a run asks.
 func New() *Service {
 	return newService(commandRunner(exec.LookPath, azBound), configStamp(configDir), time.Now)
@@ -41,7 +41,7 @@ func New() *Service {
 var ErrNotRun = errors.New("azureauth: az did not run to an answer")
 
 // commandRunner runs the az look finds, which must be an absolute path, with
-// the sidecar's environment, under bound, its standard error dropped.
+// the Local Server's environment, under bound, its standard error dropped.
 func commandRunner(look func(string) (string, error), bound time.Duration) Runner {
 	return func(ctx context.Context, args ...string) ([]byte, error) {
 		az, err := look("az")

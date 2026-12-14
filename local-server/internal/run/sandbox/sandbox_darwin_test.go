@@ -153,7 +153,7 @@ func TestTheProfileWritesNoPathIntoItsText(t *testing.T) {
 	}
 }
 
-// The System folders that exist, the toolchain folders and the sidecar's own
+// The System folders that exist, the toolchain folders and the Local Server's own
 // executable are read and not written; the workspace and the TMPDIR are read
 // and written, the run's directory read.
 func TestTheProfileNamesWhatARunReads(t *testing.T) {
@@ -978,7 +978,7 @@ func TestEtcSecretsStayHidden(t *testing.T) {
 	assert.Equal(t, "read\n", out)
 }
 
-// A folder on the sidecar's PATH opens nothing: only the lists decide what a
+// A folder on the Local Server's PATH opens nothing: only the lists decide what a
 // run reads.
 func TestAFolderOnThePathIsNotRead(t *testing.T) {
 	t.Parallel()
@@ -1547,7 +1547,7 @@ open("pid", "w").write(str(pid))' "$BIN"`}
 }
 
 // A run started with a controlling terminal still cannot open it. script(1)
-// gives its command a terminal of its own, as a sidecar started from one has.
+// gives its command a terminal of its own, as a Local Server started from one has.
 func TestATerminalIsUnreachable(t *testing.T) {
 	t.Parallel()
 
@@ -2063,9 +2063,9 @@ func TestFixedMountIsEveryRunsOwnMount(t *testing.T) {
 	}
 }
 
-// A run ends when the sidecar's lifeline closes, foreground or background:
+// A run ends when the Local Server's lifeline closes, foreground or background:
 // Seatbelt has nothing that ends a run with its parent, and the run leads a
-// session of its own, so no signal to the sidecar's group reaches it.
+// session of its own, so no signal to the Local Server's group reaches it.
 func TestARunEndsWithTheLifeline(t *testing.T) {
 	t.Parallel()
 

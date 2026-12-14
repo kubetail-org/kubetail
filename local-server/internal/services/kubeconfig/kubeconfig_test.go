@@ -208,7 +208,7 @@ func TestAtomicReplaceWakesThePoll(t *testing.T) {
 	assert.Contains(t, testutil.Recv(t, sub.Chan(), "the config after the second replace").Contexts, "dev")
 }
 
-// A machine with no kubeconfig is an ordinary starting state — the sidecar comes up
+// A machine with no kubeconfig is an ordinary starting state — the Local Server comes up
 // before the user has run `kubectl config` even once. Watching the directory is what
 // sees the file appear; a watch on a path that does not exist could not be
 // established at all.

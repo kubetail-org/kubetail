@@ -25,17 +25,17 @@ import (
 	"sync"
 )
 
-// disclaimSubcommand replaces the sidecar with a program that macOS charges to
+// disclaimSubcommand replaces the Local Server with a program that macOS charges to
 // itself rather than to Kubetail for privacy permissions (TCC), keeping the
 // pid, the descriptors and the directory: a kubeconfig's exec plugin, which
 // client-go starts, runs through it. Its whole work is the spawn: it reads no
 // config and logs nothing of its arguments.
 const disclaimSubcommand = "outside-disclaim"
 
-// carrierPrefix is what this sidecar carries a program's own variables
-// under, past disclaimSubcommand, inert: the subcommand is the sidecar, still
+// carrierPrefix is what this Local Server carries a program's own variables
+// under, past disclaimSubcommand, inert: the subcommand is the Local Server, still
 // charged to Kubetail, and a variable such as DYLD_INSERT_LIBRARIES or PATH
-// would act on it. Random, so no variable the sidecar inherits or a
+// would act on it. Random, so no variable the Local Server inherits or a
 // kubeconfig names is one, and one per process, so client-go, which keys its
 // exec authenticators on the config, keeps a plugin's cached credential.
 var carrierPrefix = sync.OnceValue(newCarrierPrefix)
@@ -50,7 +50,7 @@ const carrierPrefixStart = "KUBETAIL_DISCLAIM_"
 // after the plugin's env: never one the subcommand restores.
 const execInfoEnv = "KUBERNETES_EXEC_INFO"
 
-// disclaimArgs is the sidecar's command line, after the executable, that
+// disclaimArgs is the Local Server's command line, after the executable, that
 // runs name with args through disclaimSubcommand, with each variable held
 // under prefix, if not empty, restored under its own name. name is looked up
 // as exec would, against the PATH the subcommand is given.

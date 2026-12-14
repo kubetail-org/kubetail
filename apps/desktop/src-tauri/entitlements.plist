@@ -16,7 +16,7 @@
 
 	<!--
 	  Outbound network: the OAuth loopback flow and (transitively, via the
-	  sidecar process) the kubetail cloud connection.
+	  Local Server process) the kubetail cloud connection.
 	-->
 	<key>com.apple.security.network.client</key>
 	<true/>

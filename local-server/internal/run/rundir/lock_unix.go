@@ -30,10 +30,10 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rootdir"
 )
 
-// A sidecar holds a lock, <pid>.lock in each directory it makes its runs'
+// A Local Server holds a lock, <pid>.lock in each directory it makes its runs'
 // directories in, for as long as it lives. A lock dies with its process, while
 // a pid passes to later ones, across a reboot too, so the lock is what says
-// whether the sidecar that made a directory still runs.
+// whether the Local Server that made a directory still runs.
 
 // heldLocks is every lock this process holds, by path. Each is taken once and
 // kept, since a second flock of the file from this process would wait on the
@@ -46,7 +46,7 @@ var heldLocks = struct {
 
 func lockName(pid int) string { return strconv.Itoa(pid) + ".lock" }
 
-// HoldLock takes the lock of the sidecar pid names in dir, once, and keeps it
+// HoldLock takes the lock of the Local Server pid names in dir, once, and keeps it
 // for the life of the process. It waits out a sweep holding the lock for a
 // moment, and takes it again when that sweep removed the file, since a lock on
 // a removed file guards nothing. A caller whose ctx ends while another holds
@@ -89,7 +89,7 @@ func HoldLock(ctx context.Context, dir string, pid int) error {
 }
 
 // Sweep removes the run directories under dir, the runs or the tmp directory,
-// of every sidecar that no longer holds its lock, and the locks it can take:
+// of every Local Server that no longer holds its lock, and the locks it can take:
 // what a crash left. It matches a directory named <pid>-* and a file
 // named <pid>.lock and nothing else. A directory not made yet holds none. A
 // failure is logged, and the next start tries again.
@@ -108,13 +108,13 @@ func Sweep(dir string) {
 		slog.Warn("could not list a directory to sweep run directories", "dir", dir, "err", err)
 		return
 	}
-	// gone is each pid whose sidecar is gone, and its lock, held until its
+	// gone is each pid whose Local Server is gone, and its lock, held until its
 	// directories have gone; nil for a pid with no lock to hold.
 	gone := map[int]*os.File{}
 	defer func() {
 		for pid, lock := range gone {
 			if lock != nil {
-				// Removed while held: a sidecar of that pid starting now waits on
+				// Removed while held: a Local Server of that pid starting now waits on
 				// it, then finds the file gone and makes its own.
 				_ = root.Remove(lockName(pid))
 				lock.Close()
@@ -143,9 +143,9 @@ func Sweep(dir string) {
 	})
 }
 
-// freeLock takes the lock of the sidecar pid names in root when no one holds
-// it, and reports that sidecar gone. A lock that is not there is gone too, with
-// no file to hold: a sidecar takes its lock before it makes a directory.
+// freeLock takes the lock of the Local Server pid names in root when no one holds
+// it, and reports that Local Server gone. A lock that is not there is gone too, with
+// no file to hold: a Local Server takes its lock before it makes a directory.
 func freeLock(root *os.Root, pid int) (*os.File, bool) {
 	f, err := root.OpenFile(lockName(pid), os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {

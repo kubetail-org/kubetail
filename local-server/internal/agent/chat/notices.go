@@ -146,7 +146,7 @@ func withNotices(question []llm.Block, waiting []waitingNotice) []llm.Block {
 
 // startsTurn is whether any waiting notice starts a turn: an exit, the end of an
 // agent a user's send launched, or the end of a watch a user's send started that
-// was not stopped. Neither Agent nor LogsWatch is gated, so one a turn the sidecar
+// was not stopped. Neither Agent nor LogsWatch is gated, so one a turn the server
 // started began rides the next question instead: otherwise its end could start a
 // turn that begins another, with no one asking anything.
 func startsTurn(waiting []waitingNotice) bool {

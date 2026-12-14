@@ -97,7 +97,7 @@ export function useSandboxConsole(open: boolean): SandboxConsoleState {
 
   // The mutation's answer and the watch's frame arrive in no fixed order, so a
   // run counts as running while it is asked for, then until the watch shows its
-  // number. Numbers start over with a restarted sidecar, so a new connection
+  // number. Numbers start over with a restarted Local Server, so a new connection
   // drops the wait.
   const [asking, setAsking] = useState(false);
   const [started, setStarted] = useState<{ number: number; generation: number } | null>(null);
@@ -105,7 +105,7 @@ export function useSandboxConsole(open: boolean): SandboxConsoleState {
   if (shown) setStarted(null);
   const running = asking || (started !== null && !shown) || (last?.running ?? false);
 
-  // A stop sent while the run is asked for can reach the sidecar before the
+  // A stop sent while the run is asked for can reach the Local Server before the
   // command starts, and stop nothing; the run sends it again, by number, once
   // the command starts. own is the last command this console started.
   const pending = useRef<{ stopped: boolean } | null>(null);

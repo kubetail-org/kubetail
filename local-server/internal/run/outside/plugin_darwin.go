@@ -23,9 +23,9 @@ import (
 )
 
 // WrapExecPlugin makes a kubeconfig's exec plugin, which client-go starts,
-// run through the sidecar, which makes macOS charge the plugin to itself
+// run through the Local Server, which makes macOS charge the plugin to itself
 // rather than to Kubetail for privacy permissions, as Command's forwarder
-// does. The plugin's env reaches the sidecar inert, under carrierPrefix, and
+// does. The plugin's env reaches the Local Server inert, under carrierPrefix, and
 // the plugin under its own names.
 func WrapExecPlugin(ep *api.ExecConfig) error {
 	self, err := os.Executable()
@@ -35,7 +35,7 @@ func WrapExecPlugin(ep *api.ExecConfig) error {
 	prefix := carrierPrefix()
 	// client-go sets KUBERNETES_EXEC_INFO last, for each run, so a
 	// kubeconfig's never reaches the plugin; carried, it would still count
-	// toward the sidecar's start.
+	// toward the Local Server's start.
 	env := slices.DeleteFunc(slices.Clone(ep.Env), func(e api.ExecEnvVar) bool {
 		return envName(e.Name+"="+e.Value) == execInfoEnv
 	})

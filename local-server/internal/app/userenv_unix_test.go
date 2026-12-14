@@ -59,7 +59,7 @@ func TestResolveIsRunOnceAtLaunch(t *testing.T) {
 
 // A key the login shell set is handed back and registered with the redactor,
 // and no log line carries it. It is never set on the process, so a credential
-// plugin the sidecar spawns does not inherit it.
+// plugin the Local Server spawns does not inherit it.
 func TestAKeyFromTheShellIsRedactedAndNeverInherited(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	const key = "sk-ant-shell-0123456789"

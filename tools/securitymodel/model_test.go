@@ -48,7 +48,7 @@ func TestParseSubjectReadsTheRowsAndTheirEvidence(t *testing.T) {
 		t.Errorf("tests = %v, want %v", got, wantTests)
 	}
 	paths, ok := wherePaths(entry)
-	if !ok || !reflect.DeepEqual(paths, []string{"sidecar/app/{subfolders,layout}.go", "src-tauri/src"}) {
+	if !ok || !reflect.DeepEqual(paths, []string{"local-server/app/{subfolders,layout}.go", "src-tauri/src"}) {
 		t.Errorf("where = %v, %v", paths, ok)
 	}
 	if got := links(entry); !reflect.DeepEqual(got, []string{"../security/2026-11-24-resolved-once.md"}) {

@@ -24,7 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// Every file the sidecar creates — the SQLite caches above all — should be born 0600
+// Every file the Local Server creates — the SQLite caches above all — should be born 0600
 // rather than chmodded there afterwards, which leaves a window at 0644. The umask it
 // replaced is handed back, for the files the user asks for.
 //

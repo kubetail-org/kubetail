@@ -307,7 +307,7 @@ const (
 type ToolCallRunsOn string
 
 const (
-	ToolCallRunsOnSidecar       ToolCallRunsOn = "Sidecar"
+	ToolCallRunsOnLocalServer   ToolCallRunsOn = "LocalServer"
 	ToolCallRunsOnModelProvider ToolCallRunsOn = "ModelProvider"
 )
 
@@ -568,7 +568,7 @@ func marshalToolCalls(rows []toolCallEntry, box tools.Box) rawjson.RawJSON {
 	out := make([]ToolCall, 0, len(rows))
 	for _, r := range rows {
 		status := toolCallStatus(r)
-		runsOn := ToolCallRunsOnSidecar
+		runsOn := ToolCallRunsOnLocalServer
 		if r.ByProvider {
 			runsOn = ToolCallRunsOnModelProvider
 		}

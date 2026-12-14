@@ -36,7 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/internal/fileguard"
 )
 
-// Under the sidecar's owner-only umask, a new file is 0o666 and each directory
+// Under the Local Server's owner-only umask, a new file is 0o666 and each directory
 // made for it 0o777, less the umask the tool was given.
 //
 // syscall.Umask is process-global: no t.Parallel() here.

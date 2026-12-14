@@ -624,7 +624,7 @@ func TestAnExitStartsATurn(t *testing.T) {
 	assert.Equal(t, normalizeTime(later), after.UpdatedAt, "moved up from %v", before.UpdatedAt)
 	var requestKey sql.NullString
 	require.NoError(t, s.db.Read.QueryRow(`SELECT request_key FROM messages WHERE id = ?`, triggerMessage).Scan(&requestKey))
-	assert.False(t, requestKey.Valid, "a turn the sidecar starts has no request key")
+	assert.False(t, requestKey.Valid, "a turn the server starts has no request key")
 }
 
 // An exit while a turn runs waits for it: the turn's settle kicks the chat, and

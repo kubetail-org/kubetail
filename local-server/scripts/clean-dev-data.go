@@ -16,16 +16,16 @@
 
 // Deletes a dev profile's data, cache, config and state directories, so the
 // next `pnpm tauri:dev` starts from an empty database and default settings,
-// and resyncs its caches. `make clean-desktop-data` runs it from the sidecar
+// and resyncs its caches. `make clean-desktop-data` runs it from the server
 // module:
 //
-//	go -C sidecar run ./scripts/clean-dev-data.go
+//	go -C local-server run ./scripts/clean-dev-data.go
 //
 // By default it deletes this worktree's profile (internal/devprofile). -all
 // deletes every dev profile, the plain `dev` one of a build made without the
 // wrapper included.
 //
-// The folders are the sidecar's own layout for a dev build, read from the same
+// The folders are the Local Server's own layout for a dev build, read from the same
 // roots (internal/app/layout) by scripts/internal/cleanup, so this deletes
 // what the app uses. A dev profile's leaf always holds `-dev`, so an installed
 // release's folders are never touched. It is Go rather than shell so it runs

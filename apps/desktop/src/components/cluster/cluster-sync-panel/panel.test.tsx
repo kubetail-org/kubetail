@@ -79,12 +79,12 @@ type Row = {
   // Model a cache whose kinds are all still paused (Synced=False/Paused) — what a
   // just-resumed cluster reads as until its children reconcile.
   kindsPaused?: boolean;
-  // Model a verdict this build doesn't recognise — a reason a newer sidecar emits.
+  // Model a verdict this build doesn't recognise — a reason a newer Local Server emits.
   unknownReason?: boolean;
   // Model a sync waiting on credentials the connection hasn't produced yet
   // (Synced=False/NoConnection) — a sync's normal startup state.
   noConnection?: boolean;
-  // Model conditions left behind by a previous sidecar process: beehive downgrades a
+  // Model conditions left behind by a previous Local Server process: beehive downgrades a
   // liveness condition it didn't write to Unknown, keeping the pre-restart reason and
   // stamps, and flags it `unconfirmed`.
   unconfirmed?: boolean;
@@ -93,7 +93,7 @@ type Row = {
   disconnectedSince?: string; // Connected condition's `transitionedAt` (ISO)
 };
 
-// The cache's folded sync verdict for a row. The sidecar folds every kind's Synced into
+// The cache's folded sync verdict for a row. The Local Server folds every kind's Synced into
 // one reading, ignoring any condition a previous process wrote that this one hasn't
 // re-confirmed — so an unconfirmed row rolls up as "nothing observed yet" rather than
 // asserting its last-known verdict.
@@ -761,8 +761,8 @@ describe('ClusterSyncPanel', () => {
   });
 
   // A verdict this build doesn't know is degraded, not healthy. The schema says so and
-  // the sidecar's own fold ranks it that way; rendering it green would silently hide
-  // every reason a newer sidecar learns to emit.
+  // the Local Server's own fold ranks it that way; rendering it green would silently hide
+  // every reason a newer Local Server learns to emit.
   it('reads an unrecognised sync verdict as degraded, not healthy', async () => {
     await openWith([
       { uuid: 'u-new', name: 'prod-us', enabled: true, present: true, connected: 'True', unknownReason: true },
@@ -773,7 +773,7 @@ describe('ClusterSyncPanel', () => {
     expect(screen.getByText('Degraded', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'attention');
   });
 
-  // After a sidecar restart the conditions on disk were written by the previous
+  // After a Local Server restart the conditions on disk were written by the previous
   // process. beehive downgrades them to Unknown and flags them `unconfirmed`, but their
   // reason survives and still names the pre-restart state. Reporting that reason would
   // assert a failure this process has never observed.
@@ -953,7 +953,7 @@ describe('ClusterSyncPanel', () => {
     expect(row.querySelectorAll('svg polyline')).toHaveLength(2);
   });
 
-  // A connection idle since the sidecar started has an empty window, which is an answer.
+  // A connection idle since the Local Server started has an empty window, which is an answer.
   it('shows no rate for an empty window', async () => {
     const user = await openWith([{ uuid: 'u-prod', name: 'prod-us', enabled: true, present: true, connected: 'True' }]);
     await user.click(await screen.findByRole('button', { name: 'Active' }));
@@ -988,7 +988,7 @@ describe('ClusterSyncPanel', () => {
     expect(within(second.container).getByText('Data rate').parentElement).toHaveTextContent('↓ 4.0 KB/s · ↑ 0 B/s');
   });
 
-  // The sidecar refuses a disabled cluster's state watch, and that refusal would reach the error bus.
+  // The Local Server refuses a disabled cluster's state watch, and that refusal would reach the error bus.
   it('asks no data rate of a disabled cluster', async () => {
     const user = await openWith([
       { uuid: '', name: 'minikube', enabled: false, disabled: true, present: true, connected: 'Unknown' },
@@ -1430,7 +1430,7 @@ describe('ClusterSyncPanel', () => {
     const user = await openWith([{ uuid: 'u-kinds', name: 'prod', enabled: true, present: true }]);
 
     await user.click(await screen.findByRole('button', { name: /current/i }));
-    // The fold is the sidecar's — it knows all hundred-plus kinds and already skipped any
+    // The fold is the Local Server's — it knows all hundred-plus kinds and already skipped any
     // verdict a previous process wrote. The panel renders it, and must not re-derive it:
     // a second definition of health here could disagree with the badge above it.
     act(() =>

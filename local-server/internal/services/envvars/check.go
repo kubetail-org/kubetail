@@ -71,7 +71,7 @@ var shellEnv = []string{"BASH_ENV", "ENV", "PROMPT_COMMAND", "SHELLOPTS", "BASHO
 // variables a run adds, and outside the sandbox the profile snapshot's PATH.
 // The CLI's KUBETAIL_* variables are the user's.
 func kubetailSets(key string) bool {
-	return slices.Contains([]string{"PATH", "PWD", "KUBETAIL", "KUBETAIL_SIDECAR_PID", "KUBETAIL_DESKTOP_PID"}, key)
+	return slices.Contains([]string{"PATH", "PWD", "KUBETAIL", "KUBETAIL_SERVER_PID", "KUBETAIL_DESKTOP_PID"}, key)
 }
 
 // Check is why the variable name holding value cannot reach target's

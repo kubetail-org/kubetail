@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The filter's incidents, in the order useIncidents returns them. A row's target and
-// subject labels are text a target returned; the signal's label is the sidecar's own.
+// subject labels are text a target returned; the signal's label is the Local Server's own.
 import { cn } from '@kubetail/ui/lib/utils';
 
 import { IncidentHeadline } from '@/components/monitoring/incident-headline';

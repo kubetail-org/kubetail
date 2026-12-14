@@ -34,7 +34,7 @@ import (
 // longestRuns is the longest runs directory a run's socket fits under here.
 var longestRuns = maxSocketPath - len("/") - maxRunDirName - len("/"+socketName)
 
-// A run's directory is named for the sidecar's pid, under the runs directory,
+// A run's directory is named for the Local Server's pid, under the runs directory,
 // owner-only; the kubeconfig and the socket are named in it.
 func TestARunsDirectoryIsInTheRunsDirectory(t *testing.T) {
 	// syscall.Umask changes the process's umask, so this test stays serial.
@@ -93,8 +93,8 @@ func TestARunsTMPDIRNeedsItsDirectory(t *testing.T) {
 }
 
 // A runs or tmp directory the run cannot make its own in makes no run, and
-// leaves no run's directory in the other; the sidecar's lock stays, being the
-// sidecar's rather than the run's.
+// leaves no run's directory in the other; the Local Server's lock stays, being the
+// Local Server's rather than the run's.
 func TestAnUnwritableRunsOrTmpDirMakesNoRun(t *testing.T) {
 	t.Parallel()
 

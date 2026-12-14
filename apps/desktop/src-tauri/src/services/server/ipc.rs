@@ -12,15 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Host↔sidecar IPC endpoint. Two responsibilities:
+//! Host↔Local Server IPC endpoint. Two responsibilities:
 //!   1. **Addressing.** [`Endpoint::pick`] — a per-instance UDS path (Unix) or
 //!      `\\.\pipe\` name (Windows), picked *before* spawn and passed via
-//!      `--socket`, so the sidecar never negotiates where to listen. Pure,
+//!      `--socket`, so the Local Server never negotiates where to listen. Pure,
 //!      I/O-free value.
 //!   2. **Dialing.** [`Target::connect`] / [`Target::connect_with_budget`] —
 //!      capped-backoff retry, returning a [`Stream`] hyper consumes identically
 //!      on both platforms, and only after the peer answering it proves to be
-//!      the sidecar we spawned and its challenge is answered.
+//!      the Local Server we spawned and its challenge is answered.
 //!
 //! "ipc", not "socket" — the latter would exclude Windows named pipes.
 
@@ -47,11 +47,11 @@ const UNIX_SUN_PATH_MAX: usize = 104;
 /// (parallel test runs).
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Default connect-retry budget: covers sidecar startup with margin without
+/// Default connect-retry budget: covers Local Server startup with margin without
 /// dragging out launch when it's never coming up.
 pub const DEFAULT_CONNECT_BUDGET: Duration = Duration::from_secs(5);
 
-/// Length of the challenge the sidecar writes on every connection
+/// Length of the challenge the Local Server writes on every connection
 /// (`local-server/internal/lib/ipc/challenge.go`).
 const CHALLENGE_LEN: usize = 32;
 
@@ -63,12 +63,12 @@ const MAX_RETRY_DELAY: Duration = Duration::from_millis(500);
 /// `AsyncRead + AsyncWrite + Unpin` surface via [`interprocess`].
 pub type Stream = interprocess::local_socket::tokio::Stream;
 
-/// The address the sidecar listens on and the host dials.
+/// The address the Local Server listens on and the host dials.
 #[derive(Clone, Debug)]
 pub struct Endpoint(String);
 
 impl Endpoint {
-    /// Returns the address as the string the sidecar's `--socket` flag expects.
+    /// Returns the address as the string the Local Server's `--socket` flag expects.
     pub fn as_arg(&self) -> &str {
         &self.0
     }
@@ -79,7 +79,7 @@ impl Endpoint {
     pub fn pick(base: &Path) -> Result<Endpoint> {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        // `server-` is the prefix the sidecar sweeps a stale socket by
+        // `server-` is the prefix the Local Server sweeps a stale socket by
         // (local-server/internal/lib/ipc).
         let filename = format!("server-{pid}-{n}.sock");
         let path: PathBuf = base.join(&filename);
@@ -200,21 +200,21 @@ impl Endpoint {
         })?;
         // coverage:ignore-stop
         // A stream built from a handle is otherwise flushed on drop by a
-        // worker thread, which blocks until the sidecar has read everything
+        // worker thread, which blocks until the Local Server has read everything
         // sent. `interprocess`'s own connect starts its streams flushed.
         stream.inner().assume_flushed();
         Ok(stream.into())
     }
 }
 
-/// Where the sidecar listens, and which process has to be answering there. The
+/// Where the Local Server listens, and which process has to be answering there. The
 /// two only ever travel together: an address without an expected pid is a dial
 /// nobody checked, which is the hole this whole module closes.
 #[derive(Clone, Debug)]
 pub struct Target {
     endpoint: Endpoint,
-    /// The running sidecar's pid, published by `SidecarService::spawn` and
-    /// cleared when the child exits. Read live at each dial: the sidecar is
+    /// The running Local Server's pid, published by `ServerService::spawn` and
+    /// cleared when the child exits. Read live at each dial: the Local Server is
     /// re-dialed after every gRPC loss and every subscription drop, so a value
     /// captured once would go stale.
     pid_rx: watch::Receiver<Option<u32>>,
@@ -235,15 +235,15 @@ impl Target {
         Self::new(endpoint, rx)
     }
 
-    /// The pid the sidecar must be serving under, right now. `None` means no
-    /// sidecar is running: that refuses rather than skipping the check — there
+    /// The pid the Local Server must be serving under, right now. `None` means no
+    /// Local Server is running: that refuses rather than skipping the check — there
     /// is nothing legitimate to connect to, and a pid the OS has since handed
     /// to someone else is precisely what must not pass.
     fn expected_pid(&self) -> Result<u32> {
-        (*self.pid_rx.borrow()).ok_or_else(|| refused("no sidecar is running"))
+        (*self.pid_rx.borrow()).ok_or_else(|| refused("no server is running"))
     }
 
-    /// Dials with the default budget. The sidecar takes a few ms to bind after
+    /// Dials with the default budget. The Local Server takes a few ms to bind after
     /// spawn, so expect at least one retry (see [`Target::connect_with_budget`]).
     pub async fn connect(&self) -> Result<Stream> {
         self.connect_with_budget(DEFAULT_CONNECT_BUDGET).await
@@ -251,10 +251,10 @@ impl Target {
 
     /// Retries [`Endpoint::open`] with capped exponential backoff until the
     /// endpoint accepts or `budget` is exhausted, then refuses any peer that is
-    /// not the expected process, then answers the sidecar's challenge within
+    /// not the expected process, then answers the Local Server's challenge within
     /// the same budget.
     ///
-    /// Retryable ("not ready yet"): `NotFound` (sidecar hasn't bound) and
+    /// Retryable ("not ready yet"): `NotFound` (Local Server hasn't bound) and
     /// `WouldBlock`/`ERROR_PIPE_BUSY` (all pipe instances busy). Anything else
     /// (e.g. access denied) surfaces immediately — it won't self-correct. On
     /// budget exhaustion the most recent error is returned verbatim so logs
@@ -263,7 +263,7 @@ impl Target {
     /// A wrong peer is refused rather than retried: the address is taken, so
     /// retrying would only spend the budget waiting for a squatter to leave.
     pub async fn connect_with_budget(&self, budget: Duration) -> Result<Stream> {
-        // Checked before dialing: with no sidecar there is nothing to wait for.
+        // Checked before dialing: with no Local Server there is nothing to wait for.
         self.expected_pid()?;
 
         let deadline = Instant::now() + budget;
@@ -273,7 +273,7 @@ impl Target {
             match self.endpoint.open().await {
                 Ok(stream) => {
                     let mut stream = self.verify_peer(stream)?;
-                    // The budget covers the challenge too: a sidecar that
+                    // The budget covers the challenge too: a Local Server that
                     // accepted but never answers must not hold the dial, or
                     // the gRPC lock it is under.
                     tokio::time::timeout_at(deadline, answer_challenge(&mut stream))
@@ -281,7 +281,7 @@ impl Target {
                         .map_err(|_| {
                             std::io::Error::new(
                                 std::io::ErrorKind::TimedOut,
-                                "the sidecar's challenge timed out",
+                                "the server's challenge timed out",
                             )
                         })??;
                     return Ok(stream);
@@ -307,7 +307,7 @@ impl Target {
     }
 
     /// Refuses `stream` unless the process serving it is the expected pid,
-    /// re-read now — the sidecar may have exited during the dial.
+    /// re-read now — the Local Server may have exited during the dial.
     ///
     /// Fails closed. A peer whose identity we cannot read is not an
     /// unusual-but-fine case; it is the case an attacker would arrange.
@@ -321,8 +321,8 @@ impl Target {
     }
 }
 
-/// Reads the challenge the sidecar writes on a new connection and echoes it,
-/// before any other byte. The sidecar serves a connection only once its first
+/// Reads the challenge the Local Server writes on a new connection and echoes it,
+/// before any other byte. The Local Server serves a connection only once its first
 /// bytes echo the challenge, so requests another process queued on the socket
 /// before it exec'd the host are never served.
 async fn answer_challenge(stream: &mut Stream) -> Result<()> {
@@ -334,7 +334,7 @@ async fn answer_challenge(stream: &mut Stream) -> Result<()> {
     Ok(())
 }
 
-/// Every instance of the named pipe is taken; the sidecar makes another
+/// Every instance of the named pipe is taken; the Local Server makes another
 /// available as it accepts.
 #[cfg(windows)]
 fn is_pipe_busy(err: &std::io::Error) -> bool {
@@ -367,11 +367,11 @@ pub(crate) fn bind_listener(path: &str) -> interprocess::local_socket::tokio::Li
         .expect("bind listener")
 }
 
-/// The challenge a fake sidecar writes.
+/// The challenge a fake Local Server writes.
 #[cfg(test)]
 const TEST_CHALLENGE: [u8; CHALLENGE_LEN] = *b"a challenge of thirty-two bytes!";
 
-/// Accepts the next connection on `listener` as the sidecar does: writes the
+/// Accepts the next connection on `listener` as the Local Server does: writes the
 /// challenge and checks the echo.
 #[cfg(test)]
 pub(crate) async fn accept_host(listener: &interprocess::local_socket::tokio::Listener) -> Stream {
@@ -410,7 +410,7 @@ mod tests {
 
     /// On Unix, the picked path must live inside the directory we asked for —
     /// the host expects to be able to control runtime-directory placement
-    /// (and its perms) and the sidecar must find the file there.
+    /// (and its perms) and the Local Server must find the file there.
     #[cfg(unix)]
     #[test]
     fn pick_returns_path_under_base_dir_on_unix() {
@@ -424,7 +424,7 @@ mod tests {
         );
     }
 
-    /// A path the sidecar could not be handed, or the kernel could not bind,
+    /// A path the Local Server could not be handed, or the kernel could not bind,
     /// is refused before anything listens.
     #[cfg(unix)]
     #[test]
@@ -440,7 +440,7 @@ mod tests {
         assert!(err.to_string().contains("kernel limit"), "got: {err}");
     }
 
-    /// A socket left with nothing listening (a crashed sidecar's) is refused
+    /// A socket left with nothing listening (a crashed Local Server's) is refused
     /// at once: unlike a missing one, waiting will not change it.
     #[cfg(unix)]
     #[tokio::test]
@@ -475,7 +475,7 @@ mod tests {
     }
 
     /// The socket is `server-<pid>-<n>.sock` in the runtime folder, the
-    /// prefix the sidecar sweeps a stale one by; the runtime folder already
+    /// prefix the Local Server sweeps a stale one by; the runtime folder already
     /// says Kubetail.
     #[cfg(unix)]
     #[test]
@@ -530,7 +530,7 @@ mod tests {
         assert!(arg.starts_with(r"\\.\pipe\"), "got: {arg}");
     }
 
-    /// `as_arg` is the contract with the sidecar CLI: whatever bytes we
+    /// `as_arg` is the contract with the Local Server CLI: whatever bytes we
     /// constructed must come back out unmodified for the child process to
     /// bind on.
     #[test]
@@ -542,26 +542,26 @@ mod tests {
         assert_eq!(path.as_arg(), a);
     }
 
-    /// Happy path: if the sidecar is already listening when the host
+    /// Happy path: if the Local Server is already listening when the host
     /// dials, `connect` returns a usable stream on the first attempt, once it
     /// has echoed the challenge as its first bytes.
     #[tokio::test]
     async fn connect_succeeds_against_a_listening_endpoint() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let listener = bind_listener(path.as_arg());
-        let sidecar = tokio::spawn(async move { accept_host(&listener).await });
+        let server = tokio::spawn(async move { accept_host(&listener).await });
         ours(path.clone())
             .connect_with_budget(Duration::from_secs(1))
             .await
             .expect("connect should succeed");
-        sidecar.await.expect("the challenge was echoed");
+        server.await.expect("the challenge was echoed");
         cleanup_path(path.as_arg());
     }
 
-    /// A sidecar that accepts but never writes its challenge fails the dial
+    /// A Local Server that accepts but never writes its challenge fails the dial
     /// when the budget the retries started is spent, rather than holding it.
     #[tokio::test(start_paused = true)]
-    async fn connect_gives_up_on_a_sidecar_that_never_challenges() {
+    async fn connect_gives_up_on_a_server_that_never_challenges() {
         use interprocess::local_socket::traits::tokio::Listener as _;
 
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
@@ -581,7 +581,7 @@ mod tests {
         let err = ours(path.clone())
             .connect_with_budget(budget)
             .await
-            .expect_err("a sidecar that writes no challenge cannot be answered");
+            .expect_err("a server that writes no challenge cannot be answered");
 
         let timed_out = matches!(&err, AppError::Io(e) if e.kind() == std::io::ErrorKind::TimedOut);
         assert!(timed_out, "got: {err}");
@@ -594,7 +594,7 @@ mod tests {
         cleanup_path(path.as_arg());
     }
 
-    /// A sidecar that closes the connection before its challenge is whole, as
+    /// A Local Server that closes the connection before its challenge is whole, as
     /// one that refused the host would, fails the dial rather than handing
     /// hyper a dead stream.
     #[tokio::test]
@@ -620,7 +620,7 @@ mod tests {
 
     /// The point of the whole exercise: a listener holding the address the
     /// host expects, but belonging to some other process, must be refused
-    /// rather than handed back as the sidecar.
+    /// rather than handed back as the Local Server.
     #[tokio::test]
     async fn connect_refuses_a_peer_that_is_not_the_expected_process() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
@@ -631,24 +631,24 @@ mod tests {
         let err = impostor
             .connect_with_budget(Duration::from_millis(300))
             .await
-            .expect_err("a listener that is not the sidecar must be refused");
+            .expect_err("a listener that is not the Local Server must be refused");
 
         assert!(err.to_string().contains("refusing ipc peer"), "got: {err}");
         cleanup_path(path.as_arg());
     }
 
-    /// After the sidecar exits there is no pid worth comparing against — the
+    /// After the Local Server exits there is no pid worth comparing against — the
     /// kernel may have handed the number to someone else. The dial is refused
     /// outright, and does not sit out the budget first.
     #[tokio::test(start_paused = true)]
-    async fn connect_refuses_when_no_sidecar_is_running() {
+    async fn connect_refuses_when_no_server_is_running() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let started = Instant::now();
 
         let err = Target::expecting(path, None)
             .connect_with_budget(Duration::from_secs(5))
             .await
-            .expect_err("with no sidecar there is nothing to connect to");
+            .expect_err("with no server there is nothing to connect to");
 
         assert!(err.to_string().contains("refusing ipc peer"), "got: {err}");
         assert_eq!(
@@ -658,7 +658,7 @@ mod tests {
         );
     }
 
-    /// The sidecar may not be ready the instant `connect` is first polled
+    /// The Local Server may not be ready the instant `connect` is first polled
     /// — it spawns concurrently. `connect` must keep retrying until the
     /// listener comes up, within its budget. Driven on a paused clock: the
     /// endpoint appears at virtual 150ms while the dial retries, and tokio
@@ -778,7 +778,7 @@ mod tests {
         );
     }
 
-    /// A busy pipe is retried, not given up on: once the sidecar offers
+    /// A busy pipe is retried, not given up on: once the Local Server offers
     /// another instance, the same dial connects and answers its challenge.
     /// On a live clock, since a paused one can jump to the dial's deadline
     /// while the handshake waits on the pipe.
@@ -821,7 +821,7 @@ mod tests {
         // ownership of it.
         let mut server = unsafe { NamedPipeServer::from_raw_handle(instance.into_raw_handle()) }
             .expect("serve the new instance");
-        // The new instance answers as the sidecar does (`accept_host`).
+        // The new instance answers as the Local Server does (`accept_host`).
         let serve = async {
             server.connect().await?;
             server.write_all(&TEST_CHALLENGE).await?;
@@ -843,7 +843,7 @@ mod tests {
         assert_eq!(echo, TEST_CHALLENGE, "the host echoes the challenge");
     }
 
-    /// Whoever answers the pipe, the sidecar or a squatter, learns who the
+    /// Whoever answers the pipe, the Local Server or a squatter, learns who the
     /// host is but cannot act as the host: the dial grants identification
     /// alone, and the peer check runs only after it.
     #[cfg(windows)]

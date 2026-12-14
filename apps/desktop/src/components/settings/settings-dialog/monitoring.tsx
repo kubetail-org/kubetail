@@ -117,7 +117,7 @@ function AutomaticTriage({ setting }: { setting: MonitoringTriageModel | null })
   );
 }
 
-// A model by its catalog label, else its id as the sidecar holds it.
+// A model by its catalog label, else its id as the Local Server holds it.
 function TriageModelName({ model }: { model: MonitoringTriageModel }) {
   const { models } = useModels();
   const listed = modelOf(models, { providerID: model.providerID, id: model.modelID });

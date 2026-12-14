@@ -29,7 +29,7 @@ export function objectWith(rawJSON: unknown): ClusterCachedDataObject {
   } as ClusterCachedDataObject;
 }
 
-// An object carrying the status the sidecar read for it, with no time; null for none.
+// An object carrying the status the Local Server read for it, with no time; null for none.
 export function objectWithStatus(
   status: Pick<NonNullable<ClusterCachedDataObject['status']>, 'verdict' | 'label'> | null,
   rawJSON: unknown = {},

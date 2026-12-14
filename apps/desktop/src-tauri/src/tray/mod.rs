@@ -33,7 +33,7 @@ use tauri::async_runtime::JoinHandle;
 use tauri::menu::{IsMenuItem, Menu, MenuItem, PredefinedMenuItem, SubmenuBuilder};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::services::sidecar::{Backoff, SidecarService};
+use crate::services::server::{Backoff, ServerService};
 use crate::state::AppState;
 use account_menu::{
     account_snapshot_from, build_account_descriptor, AccountMenuDescriptor, ACCOUNT_LOGIN_ID,
@@ -120,11 +120,11 @@ pub fn run_action<R: Runtime>(app: &AppHandle<R>, action: TrayAction) -> JoinHan
     // `window_manager::on_blocking_pool`).
     match action {
         TrayAction::Login => tauri::async_runtime::spawn(async move {
-            let started = app.state::<AppState>().sidecar.start_login().await;
+            let started = app.state::<AppState>().server.start_login().await;
             log_failure(started, "failed to start login from tray");
         }),
         TrayAction::Logout => tauri::async_runtime::spawn(async move {
-            let ended = app.state::<AppState>().sidecar.logout().await;
+            let ended = app.state::<AppState>().server.logout().await;
             log_failure(ended, "failed to logout from tray");
         }),
         TrayAction::NewWindow => tauri::async_runtime::spawn_blocking(move || {
@@ -283,7 +283,7 @@ pub fn watch_auth_state<R: Runtime>(
     app: AppHandle<R>,
     rebuild: impl Fn(&AppHandle<R>) + Send + 'static,
 ) -> impl Future<Output = ()> {
-    let open = SidecarService::watch_auth_state;
+    let open = ServerService::watch_auth_state;
     follow(app, "auth-state tray", open, move |app, auth_state| {
         app.state::<AppState>()
             .tray
@@ -304,7 +304,7 @@ pub fn watch_unread_notifications<R: Runtime>(
     redraw: impl Fn(&AppHandle<R>, Option<Dot>) -> bool + Send + 'static,
     relabel: impl Fn(&AppHandle<R>, &str) + Send + 'static,
 ) -> impl Future<Output = ()> {
-    let open = SidecarService::watch_unread_notifications_state;
+    let open = ServerService::watch_unread_notifications_state;
     // The icon starts with no dot. A draw that failed is tried again on the
     // next frame, since only a drawn dot is recorded.
     let mut drawn = None;
@@ -332,7 +332,7 @@ pub fn watch_unread_notifications<R: Runtime>(
     )
 }
 
-/// Follows a server-streamed watch the sidecar serves, handing each frame to
+/// Follows a server-streamed watch the Local Server serves, handing each frame to
 /// `take`, until [`AppState::shutdown`] is cancelled. Failed opens retry with
 /// capped backoff; a stream that ends after delivering data reconnects
 /// promptly, one that ends without data backs off (no busy-loop). `name` leads
@@ -340,7 +340,7 @@ pub fn watch_unread_notifications<R: Runtime>(
 async fn follow<R: Runtime, T>(
     app: AppHandle<R>,
     name: &'static str,
-    open: impl AsyncFn(&SidecarService) -> crate::error::Result<tonic::Streaming<T>>,
+    open: impl AsyncFn(&ServerService) -> crate::error::Result<tonic::Streaming<T>>,
     mut take: impl FnMut(&AppHandle<R>, T),
 ) {
     let state = app.state::<AppState>();
@@ -349,7 +349,7 @@ async fn follow<R: Runtime, T>(
         let opened = tokio::select! {
             biased;
             _ = state.shutdown.cancelled() => return,
-            opened = open(&state.sidecar) => opened,
+            opened = open(&state.server) => opened,
         };
 
         let delay = match opened {
@@ -406,8 +406,8 @@ mod tests {
 
     use super::*;
     use crate::logging::{capture_thread, captured};
-    use crate::services::sidecar::testutil::FakeGrpc;
-    use crate::services::sidecar::{AuthState, Identity, UnreadNotificationsState};
+    use crate::services::server::testutil::FakeGrpc;
+    use crate::services::server::{AuthState, Identity, UnreadNotificationsState};
     use crate::testutil::{mock_app, window, Scratch};
     use crate::window_manager::Press;
 
@@ -431,7 +431,7 @@ mod tests {
 
     #[test]
     fn a_failed_action_is_logged_and_a_done_one_is_not() {
-        let failed = std::io::Error::other("no sidecar");
+        let failed = std::io::Error::other("no server");
         let out = captured(|| {
             log_failure(Err(failed.into()), "failed to start login from tray");
             log_failure(Ok(()), "never written");
@@ -441,16 +441,16 @@ mod tests {
             out.contains("failed to start login from tray"),
             "got: {out}"
         );
-        assert!(out.contains("no sidecar"), "got: {out}");
+        assert!(out.contains("no server"), "got: {out}");
         assert!(!out.contains("never written"), "got: {out}");
     }
 
-    /// Opening the watch fails at once with no sidecar, so each attempt waits
+    /// Opening the watch fails at once with no Local Server, so each attempt waits
     /// out the next backoff; the shutdown ends the task in the middle of one.
     #[tokio::test(start_paused = true)]
     async fn the_auth_state_watch_backs_off_until_shutdown() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let shutdown = app.state::<AppState>().shutdown.clone();
         let (capture, _guard) = capture_thread();
 
@@ -490,7 +490,7 @@ mod tests {
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let (redrawn, mut redraws) = tokio::sync::mpsc::unbounded_channel();
 
@@ -518,7 +518,7 @@ mod tests {
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let (capture, _guard) = capture_thread();
 
@@ -566,7 +566,7 @@ mod tests {
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let (redrawn, mut redraws) = tokio::sync::mpsc::unbounded_channel();
         let (relabelled, mut relabels) = tokio::sync::mpsc::unbounded_channel();
@@ -614,7 +614,7 @@ mod tests {
     #[test]
     fn open_notifications_builds_the_closed_main_window_with_a_press_for_the_inbox() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
 
         tauri::async_runtime::block_on(run_action(app.handle(), TrayAction::OpenNotifications))
             .unwrap();
@@ -636,7 +636,7 @@ mod tests {
         use tauri::Listener;
 
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let main = window(&app, "main");
         let (tx, rx) = std::sync::mpsc::channel();
         main.listen(crate::window_manager::PRESS_WAITING_EVENT, move |_| {
@@ -660,7 +660,7 @@ mod tests {
     #[test]
     fn open_notifications_opens_nothing_once_a_quit_has_begun() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         app.state::<AppState>().shutdown.cancel();
 
         tauri::async_runtime::block_on(run_action(app.handle(), TrayAction::OpenNotifications))
@@ -674,9 +674,9 @@ mod tests {
     }
 
     #[test]
-    fn a_login_or_logout_with_no_sidecar_fails_quietly() {
+    fn a_login_or_logout_with_no_server_fails_quietly() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
 
         for action in [TrayAction::Login, TrayAction::Logout] {
             tauri::async_runtime::block_on(run_action(app.handle(), action)).unwrap();
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn show_main_surfaces_the_open_main_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "main");
 
         tauri::async_runtime::block_on(run_action(app.handle(), TrayAction::ShowMain)).unwrap();
@@ -697,7 +697,7 @@ mod tests {
     #[test]
     fn new_window_opens_nothing_once_a_quit_has_begun() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         app.state::<AppState>().shutdown.cancel();
 
         tauri::async_runtime::block_on(run_action(app.handle(), TrayAction::NewWindow)).unwrap();
@@ -727,7 +727,7 @@ mod tests {
         #[test]
         fn without_the_account_section_the_menu_is_the_static_items() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
 
             let menu = current_tray_menu(app.handle()).unwrap();
 
@@ -745,7 +745,7 @@ mod tests {
         #[test]
         fn signed_out_the_section_offers_sign_in() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
 
             let signed_out = Some(AccountMenuDescriptor::SignedOut);
             let menu = build_tray_menu(app.handle(), signed_out, None, "");
@@ -765,7 +765,7 @@ mod tests {
         #[test]
         fn signed_in_the_section_is_a_submenu_titled_by_the_user() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
             let account = AccountMenuDescriptor::SignedIn {
                 title: "Ada".into(),
             };
@@ -782,7 +782,7 @@ mod tests {
         #[test]
         fn an_update_on_offer_comes_first_and_names_its_version() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
             let state = app.state::<AppState>();
             state.tray.lock().unwrap().update = Some("1.2.3".into());
 
@@ -811,7 +811,7 @@ mod tests {
         #[test]
         fn the_summary_line_is_a_disabled_item_relabelled_in_place() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
             app.manage(SummaryItem::<MockRuntime>::default());
 
             let menu = current_tray_menu(app.handle()).unwrap();
@@ -833,7 +833,7 @@ mod tests {
         #[test]
         fn a_menu_not_installed_leaves_the_shown_summary_item_relabelled() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
             app.manage(SummaryItem::<MockRuntime>::default());
             let shown = current_tray_menu(app.handle()).unwrap();
             install_summary_item(app.handle(), &shown);
@@ -853,7 +853,7 @@ mod tests {
         #[test]
         fn a_rebuilt_menu_carries_the_latest_line() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
             let state = app.state::<AppState>();
             state.tray.lock().unwrap().summary_line = Some("No unread notifications".into());
 
@@ -874,7 +874,7 @@ mod tests {
         #[test]
         fn a_relabel_with_no_summary_item_sets_nothing() {
             let scratch = Scratch::new();
-            let app = mock_app(scratch.path(), SidecarService::without_process(None));
+            let app = mock_app(scratch.path(), ServerService::without_process(None));
 
             relabel_summary_item(app.handle(), "1 unread · 1 info");
         }

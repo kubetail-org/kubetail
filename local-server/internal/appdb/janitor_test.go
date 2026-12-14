@@ -75,7 +75,7 @@ func freelist(t *testing.T, db *DB) int64 {
 	return n
 }
 
-// sizeOf is a file's size, a missing sidecar counting as zero.
+// sizeOf is a file's size, a missing Local Server counting as zero.
 func sizeOf(t *testing.T, path string) int64 {
 	t.Helper()
 	fi, err := os.Stat(path)

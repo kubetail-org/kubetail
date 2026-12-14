@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Host-side GraphQL clients to the sidecar. Both dial the sidecar over its
+//! Host-side GraphQL clients to the Local Server. Both dial the Local Server over its
 //! UDS / named pipe and speak HTTP/1:
 //!   * `query` — stateless, one connection per query/mutation call.
 //!   * `subscribe` — one SSE (`text/event-stream`) connection per

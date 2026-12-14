@@ -39,7 +39,7 @@ import (
 )
 
 // TestMain answers the forwarder shellread and the account lookup start
-// under, and the starter TestAnAccountLookupEndsWithTheSidecar kills.
+// under, and the starter TestAnAccountLookupEndsWithTheServer kills.
 func TestMain(m *testing.M) {
 	if code, ok := sandbox.Main(os.Args); ok {
 		testutil.ExitHelper(code)

@@ -14,7 +14,7 @@
 
 // The Permissions pane's activity: the grants chats hold, and what ran
 // without asking. Each list is drawn from its props; the pane passes none
-// until the sidecar serves them, and a list given none says Coming soon.
+// until the Local Server serves them, and a list given none says Coming soon.
 import { Button } from '@kubetail/ui/elements/button';
 import type { ReactNode } from 'react';
 

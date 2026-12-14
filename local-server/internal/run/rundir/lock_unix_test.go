@@ -30,10 +30,10 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 )
 
-// The run directories of a sidecar that no longer holds its lock are swept,
-// with the lock, and nothing else: a live sidecar's, a link, and an entry no
+// The run directories of a Local Server that no longer holds its lock are swept,
+// with the lock, and nothing else: a live Local Server's, a link, and an entry no
 // run is named as.
-func TestAGoneSidecarsRunsAreSwept(t *testing.T) {
+func TestAGoneServersRunsAreSwept(t *testing.T) {
 	t.Parallel()
 
 	runs := t.TempDir()
@@ -57,7 +57,7 @@ func TestAGoneSidecarsRunsAreSwept(t *testing.T) {
 	Sweep(runs)
 
 	assert.NoDirExists(t, gone)
-	assert.NoDirExists(t, lockless, "a sidecar takes its lock before it makes a run")
+	assert.NoDirExists(t, lockless, "a server takes its lock before it makes a run")
 	assert.NoFileExists(t, filepath.Join(runs, lockName(111)))
 	assert.NoFileExists(t, filepath.Join(runs, lockName(444)), "a lock with no run goes too")
 	assert.DirExists(t, filepath.Join(live, "tmp"))
@@ -69,7 +69,7 @@ func TestAGoneSidecarsRunsAreSwept(t *testing.T) {
 }
 
 // A pid a later process took, this one included, keeps nothing: the lock
-// died with the sidecar that made the run.
+// died with the Local Server that made the run.
 func TestAReusedPidsRunsAreSwept(t *testing.T) {
 	t.Parallel()
 
@@ -82,7 +82,7 @@ func TestAReusedPidsRunsAreSwept(t *testing.T) {
 	assert.NoDirExists(t, left)
 }
 
-// A sidecar taking its lock while a sweep holds it and removes the file ends
+// A Local Server taking its lock while a sweep holds it and removes the file ends
 // holding the file named at the path, whichever went first: a lock on a
 // removed file would guard nothing.
 func TestALockASweepRemovesIsTakenAgain(t *testing.T) {
@@ -133,7 +133,7 @@ func TestAGoneCallerTakesNoLock(t *testing.T) {
 	assert.ErrorIs(t, HoldLock(ctx, missing, 779), context.Canceled)
 }
 
-// A sidecar takes its lock once, so its next run finds the lock held rather
+// A Local Server takes its lock once, so its next run finds the lock held rather
 // than waiting on itself.
 func TestTheLockIsTakenOnce(t *testing.T) {
 	t.Parallel()
