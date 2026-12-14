@@ -83,7 +83,7 @@ desktop:
 desktop-sidecar:
   - apps/desktop/proto/**
   - apps/desktop/scripts/**
-  - apps/desktop/sidecar/**
+  - local-server/**
   - apps/desktop/src-tauri/linux/**
   - scripts/check-go-fix.sh
   - scripts/lib/go-builds.sh
@@ -97,7 +97,7 @@ desktop-sidecar:
 desktop-host:
   - .github/actions/stub-sidecar/**
   - apps/desktop/proto/**
-  - apps/desktop/sidecar/internal/app/layout/testdata/**
+  - local-server/internal/app/layout/testdata/**
   # The host injects it into every window.
   - apps/desktop/src/lib/csp-violation-log.ts
   - apps/desktop/src-tauri/**
@@ -114,7 +114,7 @@ desktop-webview:
   - apps/desktop/pnpm-lock.yaml
   - apps/desktop/pnpm-workspace.yaml
   - apps/desktop/public/**
-  - apps/desktop/sidecar/graph/schema.graphqls
+  - local-server/graph/schema.graphqls
   - apps/desktop/src/**
   - apps/desktop/vite/**
   # index.test.ts checks src/assets/icons/ against the masters.
@@ -132,6 +132,7 @@ desktop-design:
 # Markdown itself.
 desktop-security-model:
   - apps/desktop/**
+  - local-server/**
 e2e:
   - .github/workflows/ci-e2e.yml
   - e2e/**
@@ -254,7 +255,7 @@ release-cluster-agent:
 release-desktop:
   - apps/desktop/proto/**
   - apps/desktop/public/**
-  - apps/desktop/sidecar/**
+  - local-server/**
   - apps/desktop/src/**
   - apps/desktop/vite/**
   - apps/desktop/src-icons/**

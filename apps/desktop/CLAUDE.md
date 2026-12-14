@@ -27,7 +27,7 @@ Host and sidecar share one Unix socket / named pipe, served by the sidecar's `ne
 - **A cluster's id is the `ClusterID` scalar, a beehive object's (a cache, a per-kind record) is `ObjectID`, and each `app.db` record's is a scalar of its own (`ChatID`, `MemoryID`…); the webview never builds or parses any of them.**
 - Until the launch has read the keyring, a connection's phase or a provider's source is `Restoring`, and `authStateWatch` carries `restoring`. → [ADR](docs/adr/2026-11-20-a-launch-restores-keyring-credentials-in-the-background.md).
 
-A reachable cluster whose credentials can read `kube-system` gets a cache, which mirrors each served kind (`sidecar/internal/services/cluster/CLAUDE.md`).
+A reachable cluster whose credentials can read `kube-system` gets a cache, which mirrors each served kind (`local-server/internal/services/cluster/CLAUDE.md`).
 
 **The sidecar never filters what it streams.** A record awaiting deletion arrives as an ordinary `Modified` carrying `deletionRequestedAt`; `Deleted` means its row is gone. `clusterDelete` returns once the row is marked. **Only the `Deleted` is promised**: a fast teardown folds the mark into it, so never gate a removal on having seen the mark.
 

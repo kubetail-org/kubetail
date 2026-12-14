@@ -53,7 +53,7 @@ Generated Go and TypeScript are committed and never hand-edited: `*.pb.go`, `gra
 
 ## Go modules
 
-Four modules under the root `go.work`: `cli`, `dashboard`, `cluster/api` and `libs/go-common`. Each module's guide adds its own. The desktop's sidecar, `apps/desktop/sidecar`, is a module outside it, as `tools/` is: it imports no sibling, builds alone, runs its Go commands in its own directory and stays outside the fsnotify pin.
+Four modules under the root `go.work`: `cli`, `dashboard`, `cluster/api` and `libs/go-common`. Each module's guide adds its own. The desktop's sidecar, `server`, is a module outside it, as `tools/` is: it imports no sibling, builds alone, runs its Go commands in its own directory and stays outside the fsnotify pin.
 
 - **Imports point one way.** `libs/go-common` imports no sibling. `dashboard` and `cluster/api` import `libs/go-common` alone. `cli` imports `libs/go-common` and exactly two Dashboard packages, `dashboard/pkg/app` and `dashboard/pkg/config`. Nothing imports `cli` or `cluster/api`.
 - **Each module builds without `go.work`**, as the release builds do. Every `go.mod` carries a `replace` for each sibling it imports and a complete `go.sum`. A new import of a sibling module needs the `replace`, and a `COPY` in the component's `Dockerfile`, to the same relative place it has in the repo. → [ADR: each Go module builds without go.work](docs/adr/2026-11-09-each-go-module-builds-without-go-work.md)

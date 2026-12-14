@@ -31,7 +31,7 @@ go_builds() {
 
 all_go_builds() {
 	case "$1" in
-	apps/desktop/sidecar)
+	local-server)
 		# shellcheck disable=SC2154 # root is the caller's
 		debug=$(tagged_packages "$root/$1" linux debug) || return
 		darwin_debug=$(CGO_ENABLED=1 tagged_packages "$root/$1" darwin debug) || return

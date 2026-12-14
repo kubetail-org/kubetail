@@ -5,7 +5,7 @@
 # clientset adds about 16 MB. Test imports are not linked, so tests may use them.
 set -eu
 
-cd "$(dirname "$0")/../sidecar"
+cd "$(dirname "$0")/../../../local-server"
 
 pattern='^k8s\.io/api/|^k8s\.io/client-go/(discovery|kubernetes)(/|$)'
 # Apart from the grep, so a failed go list fails the check.

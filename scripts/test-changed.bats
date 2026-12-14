@@ -39,22 +39,22 @@ workspace() {
 # builds the sidecar.
 sidecar() {
   command -v go >/dev/null || skip "needs go"
-  mkdir -p "$repo/apps/desktop/sidecar"
-  echo 'module github.com/kubetail-org/kubetail/apps/desktop/sidecar' >"$repo/apps/desktop/sidecar/go.mod"
-  printf 'go 1.26\n\nuse .\n' >"$repo/apps/desktop/sidecar/go.work"
-  gopkg apps/desktop/sidecar apps/desktop/sidecar/internal/p
-  gopkg apps/desktop/sidecar/internal/p
-  gopkg apps/desktop/sidecar/internal/q
+  mkdir -p "$repo/local-server"
+  echo 'module github.com/kubetail-org/kubetail/local-server' >"$repo/local-server/go.mod"
+  printf 'go 1.26\n\nuse .\n' >"$repo/local-server/go.work"
+  gopkg local-server local-server/internal/p
+  gopkg local-server/internal/p
+  gopkg local-server/internal/q
   mkdir -p "$repo/apps/desktop/scripts" "$repo/apps/desktop/src-tauri"
   printf '//go:build ignore\n\npackage main\n\nfunc main() { println("built the sidecar") }\n' >"$repo/apps/desktop/scripts/build-sidecar.go"
   commit_to_main
 }
 
-# gopkg <dir> [<dir>...]: a package importing the package in each further dir,
-# with a passing test.
+# gopkg <dir> [<dir>...]: a package, named for dir less any hyphen, importing
+# the package in each further dir, with a passing test.
 gopkg() {
   local dir=$1 name
-  name=$(basename "$1")
+  name=$(basename "$1" | tr -d -)
   shift
   mkdir -p "$repo/$dir"
   {
@@ -128,7 +128,7 @@ test_changed() {
   test_changed libs libs/go-common/a/a.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
-  test_changed desktop-sidecar apps/desktop/sidecar/internal/p/p.go
+  test_changed desktop-sidecar local-server/internal/p/p.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
 }
@@ -184,9 +184,9 @@ test_changed() {
 
 @test "desktop runs a changed sidecar package and its importers, as test-desktop-sidecar FULL=1 does" {
   sidecar
-  test_changed desktop apps/desktop/sidecar/internal/p/p.go
+  test_changed desktop local-server/internal/p/p.go
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C apps/desktop/sidecar test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false . ./internal/p"$'\n'* ]]
+  [[ "$output" == *"→ env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C local-server test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false . ./internal/p"$'\n'* ]]
   [[ "$output" == *"ok  "*"/internal/p"* ]]
 }
 
@@ -196,7 +196,7 @@ test_changed() {
   [ "$status" -eq 0 ]
   [[ "$output" != *"built the sidecar"* ]]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo test"$'\n'"ran cargo test in apps/desktop/src-tauri"* ]]
-  [[ "$output" != *"go -C apps/desktop/sidecar test"* ]]
+  [[ "$output" != *"go -C local-server test"* ]]
 }
 
 @test "desktop runs vitest on the webview's change and says which suites it skipped" {
@@ -204,15 +204,15 @@ test_changed() {
   test_changed desktop apps/desktop/src/app.tsx
   [ "$status" -eq 0 ]
   [[ "$output" == *"ran pnpm -C apps/desktop exec vitest related --run --passWithNoTests src/app.tsx"* ]]
-  [[ "$output" == *"Skipped the sidecar's go test: no change reaches a package in apps/desktop/sidecar."* ]]
+  [[ "$output" == *"Skipped the sidecar's go test: no change reaches a package in local-server."* ]]
   [[ "$output" == *"Skipped the host's cargo test: no change in apps/desktop/src-tauri/, apps/desktop/proto/ or the layout fixture."* ]]
 }
 
 @test "desktop-sidecar runs the sidecar's tests alone" {
   sidecar
-  test_changed desktop-sidecar apps/desktop/sidecar/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
+  test_changed desktop-sidecar local-server/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
   [ "$status" -eq 0 ]
-  [[ "$output" == *"go -C apps/desktop/sidecar test"*" . ./internal/p"$'\n'* ]]
+  [[ "$output" == *"go -C local-server test"*" . ./internal/p"$'\n'* ]]
   [[ "$output" != *"cargo test"* ]]
   [[ "$output" != *"vitest"* ]]
 }

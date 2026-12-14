@@ -24,17 +24,17 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 
 ### IPC-1
 
-- **Where:** `sidecar/internal/lib/ipc/listen_unix.go`
+- **Where:** `local-server/internal/lib/ipc/listen_unix.go`
 - `TestListen_IsOwnerOnly` — the socket is bound owner-only.
 
 ### IPC-2
 
-- **Where:** `sidecar/internal/lib/ipc/listen_windows.go`
+- **Where:** `local-server/internal/lib/ipc/listen_windows.go`
 - `TestOwnerOnlyDACL_ParsesAndIsRestrictive` — the DACL parses and restricts the pipe to the owner.
 
 ### IPC-3
 
-- **Where:** `sidecar/internal/lib/ipc/authlistener.go`
+- **Where:** `local-server/internal/lib/ipc/authlistener.go`
 - `TestAuthenticated_RejectsForeignPeer` — a peer that is not the host PID is rejected.
 
 ### IPC-4
@@ -50,14 +50,14 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 
 ### IPC-6
 
-- **Where:** `src-tauri/src/services/sidecar/service.rs`, `sidecar/config.go`
+- **Where:** `src-tauri/src/services/sidecar/service.rs`, `local-server/config.go`
 - `cmd_args_passes_the_runtime_directory_host_pid_and_endpoints` — the host passes the runtime directory, host PID and endpoints as arguments.
 - `TestConfigFromArgsIgnoresEnvironment` — the sidecar's config ignores the environment.
 - `release-desktop.yml` — the untagged-build assertion.
 
 ### IPC-7
 
-- **Where:** `sidecar/internal/lib/ipc/authlistener.go`, `sidecar/internal/lib/ipc/hostcheck_darwin.go`, `sidecar/internal/lib/ipc/hostcheck.go`, `scripts/check-macos-app.sh`
+- **Where:** `local-server/internal/lib/ipc/authlistener.go`, `local-server/internal/lib/ipc/hostcheck_darwin.go`, `local-server/internal/lib/ipc/hostcheck.go`, `scripts/check-macos-app.sh`
 - **Records:** [macOS credentials bound to the signed sidecar](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md)
 - `TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck` — a peer that passes the uid and pid checks but fails the signature check is refused, and the next is served.
 - `TestRejectNamesAFailedSignature` — the refusal names the signature.
@@ -69,20 +69,20 @@ The host and the sidecar talk over one Unix socket or named pipe, and each end c
 
 ### IPC-8
 
-- **Where:** `sidecar/internal/lib/oskeyring/gate.go`, `sidecar/internal/lib/ipc/authlistener.go`, `sidecar/main.go`
+- **Where:** `local-server/internal/lib/oskeyring/gate.go`, `local-server/internal/lib/ipc/authlistener.go`, `local-server/main.go`
 - `TestTheKeyringStaysShutUntilAVerifiedHostConnects` — no probe and no read until the host is verified.
 - `TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck` — a refused peer verifies no host; the first peer that passes the checks and echoes its challenge does.
 - `TestAChallengedConnectionRefusesBytesQueuedBeforeTheChallenge`, `TestAChallengedConnectionRefusesAWrongEcho` — a peer that passed accept but did not echo its challenge verifies no host.
 
 ### IPC-9
 
-- **Where:** `sidecar/internal/lib/ipc/hostcheck.go`, `sidecar/internal/lib/ipc/hostcheck_other.go`
+- **Where:** `local-server/internal/lib/ipc/hostcheck.go`, `local-server/internal/lib/ipc/hostcheck_other.go`
 - **Records:** [ADR: a macOS credential is bound to the signed sidecar](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md)
 - Note: only positive evidence takes this path: `SecCodeCheckValidity` answering `errSecCSUnsigned`, or the ad hoc code directory flag with no Team ID, each agreeing with the kernel's state of the running image (`TestAnUnsignedOrAdHocSidecarKeepsThePIDCheckAlone`, and `TestATestBinaryKeepsThePIDCheckAlone` on macOS).
 
 ### IPC-10
 
-- **Where:** `sidecar/internal/lib/ipc/challenge.go`, `sidecar/internal/lib/ipc/authlistener.go`, `src-tauri/src/services/sidecar/ipc.rs`
+- **Where:** `local-server/internal/lib/ipc/challenge.go`, `local-server/internal/lib/ipc/authlistener.go`, `src-tauri/src/services/sidecar/ipc.rs`
 - **Records:** [ADR: open every sidecar connection with a challenge the host echoes](../adr/2026-12-11-every-sidecar-connection-opens-with-a-challenge.md)
 - `TestAChallengedConnectionRefusesBytesQueuedBeforeTheChallenge` — bytes a peer sent before the challenge close the connection unserved, and verify no host.
 - `TestAChallengedConnectionServesAPeerThatEchoesTheChallenge` — a correct echo serves what the peer sends next.

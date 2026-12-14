@@ -61,7 +61,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-1
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/run/sandbox`
 - **Records:** [the sandbox is the gate](../adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md), [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md)
 - `TestASandboxedCallAsksNoOne`, `TestASandboxedBackgroundCallAsksNoOne` — `Approval` skips a call whose sandbox `Confines`.
 - `TestBwrapConfinesOnAFixedPort`, `TestAProbeThatRunsIsASandbox`, `TestWindowsHasNoSandbox` — `Confines` is true for bubblewrap and Seatbelt alone.
@@ -71,14 +71,14 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-2
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [a run cannot replace its own paths](../security/2026-09-30-a-run-cannot-replace-its-own-paths.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestTheHomeIsUnreadable`, `TestACredentialPathInsideAReadableTreeIsUnreadable`, `TestKubetailsDirectoriesAreUnreadable`, `TestASiblingRunsKubeconfigIsUnreadable` — what a run cannot read, on Linux and the same on macOS.
 - `TestTheTempDirectoriesAreDenied`, `TestHomebrewsVarIsDenied`, `TestATerminalIsUnreachable` — on macOS, with the same.
 
 ### SBX-3
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestLinuxListsReadTheSystemAndHideItsSecrets` — on Linux the system's folders hold `/etc` and openSUSE's CA store, and `/etc`'s secret files are denied always.
 - `TestSystemReadsTheBoundaries`, `TestAToolchainLinkToABroadFolderIsNotRead` — the boundaries are the lists.
@@ -88,65 +88,65 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-4
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [a run cannot replace its own paths](../security/2026-09-30-a-run-cannot-replace-its-own-paths.md)
 - `TestOnlyTheWorkspaceAndTheCacheAreWritten`, `TestARunCannotReplaceItsWorkspace` — what a run writes, on Linux and the same on macOS.
 - `TestTheProfileKeepsARunsOwnRootsInPlace` — on macOS, with the same.
 
 ### SBX-5
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [a run cannot replace its own paths](../security/2026-09-30-a-run-cannot-replace-its-own-paths.md)
 - `TestARunsOwnPathThatIsALinkIsRefused` — a run whose own path is a link is refused.
 
 ### SBX-6
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - `TestAFolderOnThePathIsNotRead` — the boundaries open no `PATH` entry.
 
 ### SBX-7
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [a run cannot replace its own paths](../security/2026-09-30-a-run-cannot-replace-its-own-paths.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestSystemLeavesOutTheNeverPaths`, `TestDockerDesktopsBinStaysDenied`, `TestTheProbeKeepsTheCredentialsHidden` — a toolchain folder on a credential path is left out, `~/.docker/bin` among them.
 
 ### SBX-9
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - `TestEveryPairOfRulesAnswersAlike` — every rule of a run's policy answers alike on both platforms.
 
 ### SBX-10
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - `TestAPolicyChecks`, `TestAPolicyThatFailsCheckStartsNothing`, `TestARuleOverAFixedMountIsRefused` — a policy its `Check` refuses, or one Linux cannot enforce over its fixed mounts, starts nothing.
 
 ### SBX-11
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - `TestAMissingReadOrWritePathIsSkipped` — a missing Read or Write path opens nothing.
 
 ### SBX-12
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [a run starts with xcrun's cache](../security/2026-09-30-a-run-starts-with-xcruns-cache.md)
 - `TestARunsTMPDIRStartsWithXcrunsCache` — a run's `TMPDIR` starts with a copy of the user's xcrun lookup cache.
 
 ### SBX-13
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAGrantIsAFilesRule`, `TestNestedGrantsResolveToTheWider`, `TestAGrantThatFailsTheCheckIsLeftOut` — a grant is a Read or Write Files rule, checked again at the run's start, the wider winning where two nest.
 
 ### SBX-14
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAReadWriteGrantIsWritten` — through the real sandbox a read-write grant is written and a read one is not.
 - Note: a grant inside a closed folder opens that folder alone.
 
 ### SBX-15
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestTheDeniedAlwaysListWinsOverARead` — the denied-always list wins over a Read, on both platforms.
 - `TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome`, `TestAGrantOfTheHomeReadsDocumentsButNotItsNeverPaths` — over a real grant of a home, `~/.ssh`, `~/.kube` and Kubetail's `app.db` stay shut while `~/Documents`, `~/Desktop` and `~/Downloads` open, on both platforms.
 - Note: an example of the residual is `ssh-keygen` making a key while a background command reads `~`.
@@ -154,7 +154,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-16
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestTheLogDirectoryIsKubetails`, `TestTheConfigDirectoryIsKubetails`, `TestTheStateDirectoryIsKubetails`, `TestTheAppFolderIsKubetails` — Kubetail's log, config and state directories and the app folder are among its directories.
 - `TestADeniedAlwaysPathStaysHiddenUnderAGrantedHome` — Kubetail's `app.db` stays shut under a real grant of a home.
 - Note: the app folder holds several of Kubetail's directories on macOS and Windows.
@@ -162,35 +162,35 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-17
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestEveryResolvedFolderIsFenced` — each of Kubetail's directories is fenced at its resolved path.
 - `TestLogsLinkedOutOfTheStateAreFencedAtTheirTarget` — a `logs` linked out of the state is fenced at its target.
 
 ### SBX-18
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestAKubetailFolderInsideAnotherIsDeniedOnce`, `TestANestedKubetailPathIsAcceptedAndDenied` — a Kubetail folder inside another is compiled with the one around it, and a nested one is still fenced.
 
 ### SBX-19
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `a_root_holding_dotdot_is_refused`, `a_refused_root_fails_the_launch`, `a_refused_state_root_fails_the_launch_on_linux`, `a_runtime_root_holding_dotdot_is_refused` — the host refuses a root holding `..`, by its name alone.
 
 ### SBX-20
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestResolveFoldersLogsInTheLayoutsLogFolder` — the sidecar logs only in the layout's log folder.
 - `TestMainTakesTheFoldersOfTheProfileItIsPassed` — the sidecar takes the host's profile.
 
 ### SBX-21
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestConfigFromArgsPlacesTheFoldersFromTheEnvironment`, `the_sidecar_is_handed_no_folder_but_the_runtime_directory` — the sidecar places and fences every folder from the same roots.
 - `each_platforms_layout_is_the_fixtures`, `TestEachPlatformsLayoutIsTheFixtures` — a shared fixture holds the sidecar's layout to the host's.
 
 ### SBX-22
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestAUnixRootHoldingDotDotIsRefused`, `TestConfigFromArgsRefusesARootHoldingDotDot` — the sidecar refuses a root holding `..`.
 - `TestARootThatCannotBeReadIsAnError`, `TestLinuxRefusesAHomeItCannotPlaceTheFenceUnder` — it refuses a `HOME` that is unset, relative or holds `..`, whatever XDG sets.
 - `TestConfigFromArgsRefusesARuntimeDirHoldingDotDot`, `TestConfigFromArgsRefusesAnOverrideHoldingDotDot` — it refuses a runtime directory or a debug build's data or cache override holding `..`.
@@ -198,37 +198,37 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-23
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestAPolicyChecks` — refuses a rule inside an Always path or beneath a Write rule.
 
 ### SBX-24
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestADenyLinkedInAnotherCaseIsCompiled`, `TestAKubetailRootLinkedInAnotherCaseIsDenied`, `TestCheckRefusesAReadOnAKubetailRootLinkedInAnotherCase`, `TestOutsideDropsARuleInsideAPathLinkedInAnotherCase` — a link that spells a denied path or a Kubetail root in another case is still denied, macOS.
 
 ### SBX-25
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestAFolderLinkedInAnotherCaseIsBroad`, `TestAPathEntryLinkedInAnotherCaseIsBroad` — a folder that is the home or an app-data folder in another case is as broad as it, macOS.
 
 ### SBX-26
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestARuleTheKernelCannotNameIsRefused` — a policy naming a path the kernel cannot name is refused.
 
 ### SBX-28
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - `TestADenyHoldsForAPathMadeLater` — macOS holds a Deny whether or not its path exists.
 
 ### SBX-29
 
-- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/foldercheck/set.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
+- **Where:** `local-server/internal/lib/realpath/realpath.go`, `local-server/internal/lib/realpath/kernelpath_darwin.go`, `local-server/internal/run/sandbox/policy.go`, `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/foldercheck/set.go`, `local-server/internal/tools/internal/fileguard/grant.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
 
 ### SBX-30
 
-- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`, `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/foldercheck/set.go`, `sidecar/internal/tools/internal/fileguard/grant.go`
+- **Where:** `local-server/internal/lib/realpath/realpath.go`, `local-server/internal/lib/realpath/kernelpath_darwin.go`, `local-server/internal/run/sandbox/policy.go`, `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/foldercheck/set.go`, `local-server/internal/tools/internal/fileguard/grant.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md), [TODO](../TODO.md#security)
 - `TestUnderFollowsLinks`, `TestALinkBeforeDotDotIsFollowedFirst`, `TestUnderComparesFilesNotNames`, `TestUnderHoldsAFolderInAnotherCase` — two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case.
 - `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched`, `TestAHiddenFileUnderAnotherNameStaysHidden` — Settings and the file tools compare a grant with the boundaries however each is spelled.
@@ -236,7 +236,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-31
 
-- **Where:** `sidecar/internal/lib/realpath/realpath.go`, `sidecar/internal/lib/realpath/kernelpath_darwin.go`, `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/lib/realpath/realpath.go`, `local-server/internal/lib/realpath/kernelpath_darwin.go`, `local-server/internal/run/sandbox/policy.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
 - `TestCanonicalSpellsALinksTargetAsTheDiskDoes`, `TestCanonicalSpellsAnAccentAsStored`, `TestCanonicalSpellsWhatItMayNotRead` — the kernel names each rule path for the profile, on macOS as the volume stores it.
 - `TestARuleTheKernelCannotNameIsRefused` — a rule the kernel cannot name refuses the run.
@@ -244,13 +244,13 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-32
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
 - `TestAPolicyChecks` — refuses a rule beneath a Write rule of the same policy.
 
 ### SBX-33
 
-- **Where:** `sidecar/internal/run/sandbox/probe.go`, `sidecar/internal/run/sandbox/sandbox_linux.go`, `sidecar/internal/run/sandbox/network_linux.go`, `sidecar/internal/run/sandbox/sandbox_darwin.go`, `sidecar/internal/tools/bash/bash_unix.go`
+- **Where:** `local-server/internal/run/sandbox/probe.go`, `local-server/internal/run/sandbox/sandbox_linux.go`, `local-server/internal/run/sandbox/network_linux.go`, `local-server/internal/run/sandbox/sandbox_darwin.go`, `local-server/internal/tools/bash/bash_unix.go`
 - `TestTheProbePolicyIsBounded`, `TestThePastaProbePolicyIsBounded` — a probe's policy build is bounded.
 - `TestTheProbesCheckIsBounded`, `TestThePastaProbesCheckIsBounded`, `TestACommandWhoseCheckHangsIsRefusedWhenItsContextEnds` — the check is bounded.
 - `TestADenialLookupThatHangsIsBounded`, `TestThePastaProbesDenialLookupIsBounded` — each denial's lookup is bounded.
@@ -261,51 +261,51 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-34
 
-- **Where:** `sidecar/internal/tools/bash/bash_unix.go`, `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/tools/bash/bash_unix.go`, `local-server/internal/run/sandbox`
 - `TestARunWhoseSandboxHangsSaysWhichStopEndedIt`, `TestAStartErrorNamesTheFirstStop` — Bash says whether its deadline or a cancel ended the run.
 
 ### SBX-35
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - `TestBoundedRunsAtMostItsCapAtOnce`, `TestBoundedStartsNothingForAnEndedContext` — at most 16 workers run at once, and a run waits for one to end until its own context does.
 
 ### SBX-36
 
-- **Where:** `sidecar/internal/run/sandbox`
+- **Where:** `local-server/internal/run/sandbox`
 - `TestACheckLeftBehindReadsACopyOfTheRun`, `TestAProbesBuildLeftBehindReadsItsOwnBwrap` — a worker left behind reads its own copy of the run and of the probed bwrap.
 
 ### SBX-37
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`, `local-server/internal/services/settings/folders.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestARunTakesOnlyCheckedFolders` — a hand-edited `~` read-write and `/proc` read reach neither the sandbox nor `Read` and `Write`.
 - `TestARunTakesNoGrantThatFailsItsCheckNow` — a stored grant its check refuses now is listed with its refusal and given to no run.
 
 ### SBX-38
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`, `local-server/internal/services/settings/folders.go`
 - `TestNoGrantAppliesWithoutASandbox`, `TestNoFolderAppliesWithoutASandbox`, `TestNoFolderAppliesWithoutASandboxThroughTheFileTools`, `TestNoSnapshotRefusesEveryFolder` — no folder applies where no sandbox confines the run.
 
 ### SBX-39
 
-- **Where:** `sidecar/internal/agent/chat/grants.go`, `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`
+- **Where:** `local-server/internal/agent/chat/grants.go`, `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`
 - `TestASessionWithNoFoldersReadsNone`, `TestASessionWithNoFoldersGetsNone`, `TestAChatsFoldersNeverReachTheMonitor` — a session with no folders function reads none, as the monitor's does.
 
 ### SBX-40
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/run/foldercheck/foldercheck.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`, `local-server/internal/run/foldercheck/foldercheck.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestALinkIsRefusedWithItsTarget` — a grant names its folder by its resolved path and a link is refused with its target.
 - `TestAMovedGrantIsRefused` — a grant that moved is left out.
 
 ### SBX-41
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/run/foldercheck/foldercheck.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`, `local-server/internal/run/foldercheck/foldercheck.go`
 - `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched` — a `PATH` entry is compared as the folder the shell searches.
 
 ### SBX-42
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`, `local-server/internal/services/settings/folders.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md), [one owner of the folder grants](../security/2026-12-08-one-owner-of-the-folder-grants.md), [the folder grant mutations split by chat and always](../security/2026-12-08-the-folder-grant-mutations-split-by-chat-and-always.md), [a folder grant for one cluster's chats](../security/2026-12-09-a-folder-grant-for-one-clusters-chats.md)
 - `TestAGrantThatFailsItsCheckIsNotWritten`, `TestARunTakesNoGrantThatFailsItsCheckNow` — a grant is checked when it is written and whenever it is read.
 - `TestAGrantIsRevokedOnlyInItsPlace`, `TestAGrantForAChatThatIsGoneIsRefused` — a chat's grant is revoked only through its chat and an always one only as always; a grant for a chat that is gone writes nothing.
@@ -317,21 +317,21 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-43
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/run/session`, `sidecar/internal/services/settings/folders.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/run/session`, `local-server/internal/services/settings/folders.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `grants the folder as typed, read or read and write, and clears once it is taken` — the path is sent as typed.
 - `opens the form in place, empty and with both durations, and Cancel closes it` — the field starts empty.
 
 ### SBX-44
 
-- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/sandbox/lists*.go`
+- **Where:** `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/sandbox/lists*.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAFixedMountCannotBeGranted`, `TestTmpIsAFixedMountOnLinux` — no grant reaches a mount every run has its own of.
 - `TestCheckRefusesEachRule` — the folder check refuses each rule.
 
 ### SBX-45
 
-- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/services/settings/folders.go`, `sidecar/internal/run/sandbox/lists*.go`
+- **Where:** `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/services/settings/folders.go`, `local-server/internal/run/sandbox/lists*.go`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md)
 - `TestAWriteGrantOnCodeThatRunsIsRefused` — a startup file at its resolved target included.
 - `TestCheckRefusesEachRule` — the folder check refuses each rule.
@@ -346,18 +346,18 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-46
 
-- **Where:** `sidecar/internal/services/settings/folders.go`, `sidecar/internal/run/sandbox/lists*.go`
+- **Where:** `local-server/internal/services/settings/folders.go`, `local-server/internal/run/sandbox/lists*.go`
 - `TestAFolderCheckReadThatFailsIsAnError`, `TestAFailedFolderCheckReadFailsTheRun` — a check whose read of the `PATH` fails is an error, never a refusal on the grant.
 
 ### SBX-47
 
-- **Where:** `sidecar/internal/tools/bash/toolhome.go`, `sidecar/internal/tools/workspace.go`
+- **Where:** `local-server/internal/tools/bash/toolhome.go`, `local-server/internal/tools/workspace.go`
 - **Records:** [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestARunWritesOnlyItsOwnToolHome`, `TestALinkInTheToolHomeIsRefused`, `TestTheToolHomeIsPerChat` — a run writes only its own chat's tool home, and a link in the tool home is refused.
 
 ### SBX-48
 
-- **Where:** `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
+- **Where:** `local-server/internal/run/sandbox/lists_unix.go`, `local-server/internal/services/settings/folders.go`, `src/components/settings/settings-dialog/sandbox-folders.tsx`
 - `TestTheReadGroupsAddUpToWhatEveryRunReads`, `TestSystemGroupsItsReads` — the groups are the policy's Read rules, by where each comes from, and a folder no run may read is in none, nor a System folder the machine lacks.
 - `TestAToolchainLinkToAClosedFolderIsNotRead`, `TestSystemLeavesOutTheNeverPaths` — a Read on the very folder of a Deny is in no group, and one inside a closed folder is; nor is a path the denied-always list holds.
 - `TestAStoredGrantOutlivesABoundariesTimeout`, `keeps the grants when the lists are unknown` — a mount stalled since launch leaves the stored grants drawn and removable.
@@ -368,7 +368,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-49
 
-- **Where:** `sidecar/internal/services/settings/folders.go`, `src/components/settings/folder-grant-form.tsx`
+- **Where:** `local-server/internal/services/settings/folders.go`, `src/components/settings/folder-grant-form.tsx`
 - **Records:** [path grants](../security/2026-10-04-path-grants.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestWideIsTheHomeAndEachFolderOverIt`, `TestWideHoldsTheVolumesOnMacOS` — the wide folders are the home, each folder over it but `/`, and `/Volumes` on macOS.
 - `warns of a wide folder as it is typed` — the warning draws for each, and for a folder over the home names other users' files.
@@ -376,7 +376,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 
 ### SBX-50
 
-- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`, `sidecar/internal/run/sandbox/lists_unix.go`, `sidecar/internal/run/sandbox/lists.go`
+- **Where:** `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/sandbox/lists_unix.go`, `local-server/internal/run/sandbox/lists.go`
 - **Records:** [ADR: let a folder grant open what it names](../adr/2026-12-10-let-a-folder-grant-open-what-it-names.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestTheHomesFolderCanBeGrantedReadOnly` — no rule refuses the homes' folder.
 - `TestAGrantInsideAnotherHomeOpensOnlyItsSubtree` — through the real sandbox a grant inside another home opens its subtree alone, and no link inside it leads out.

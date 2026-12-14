@@ -41,7 +41,7 @@ const COMMANDS: &[&str] = &[
     "open_release_page",
 ];
 
-/// The worktree's dev ID, which `sidecar/scripts/run-tauri-dev.go` passes in
+/// The worktree's dev ID, which `local-server/scripts/run-tauri-dev.go` passes in
 /// `KUBETAIL_DEV_ID`, and the dev profile it names, `dev-<id>`. A build made
 /// without it, such as a bare `cargo test`, has no ID and takes plain `dev`.
 fn dev_profile() -> (String, String) {

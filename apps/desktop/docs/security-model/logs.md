@@ -50,7 +50,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-1
 
-- **Where:** `sidecar/internal/lib/logging/logging.go`
+- **Where:** `local-server/internal/lib/logging/logging.go`
 - `TestInitWritesOneLinePerRecord` — one record per line.
 
 ### LOG-2
@@ -87,45 +87,45 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-8
 
-- **Where:** `sidecar/graph/server.go`
+- **Where:** `local-server/graph/server.go`
 - `TestErrorLogOmitsRequestData` — the error log omits request data.
 - Note: only operation type, Go error type, the wrapped cause's type, cancel flags and `code` are logged.
 
 ### LOG-9
 
-- **Where:** `sidecar/internal/lib/logging/redact.go`, `sidecar/internal/lib/safe/safe.go`
+- **Where:** `local-server/internal/lib/logging/redact.go`, `local-server/internal/lib/safe/safe.go`
 - `safe_test.go` — pins the shapes stripped (a URL's query and userinfo, an echoed `Authorization`/`Set-Cookie`, a bearer/JWT token) and the cap.
 - `TestInitRedactsWhatACallerDidNotRender` — covers message, attr, `With` attr and group, so a dependency logging its error whole (beehive, client-go, oauth2) is redacted too.
 - `TestCachePassLogsAFailureWithoutTheCredential` — a subsystem sentinel through the same sink.
 
 ### LOG-10
 
-- **Where:** `sidecar/internal/lib/logging/redact.go`
+- **Where:** `local-server/internal/lib/logging/redact.go`
 - `TestInitReducesAStructToItsType` — a struct is reduced to its type name.
 - `TestInitReducesAStructWhicheverWayItArrives` — the three ways one arrives.
 
 ### LOG-11
 
-- **Where:** `sidecar/internal/lib/supervisor/result.go`, `sidecar/internal/services/cluster/internal/kubesync/service.go`
+- **Where:** `local-server/internal/lib/supervisor/result.go`, `local-server/internal/services/cluster/internal/kubesync/service.go`
 - `TestFailRendersTheMessageItStores`, `TestArmRendersWhatADriverErrorCanSay` — a diagnostic is rendered where it is recorded.
 - Note: a condition or discovery message outlives its log line and is served to the UI, so the sink (LOG-9) cannot cover it.
 - Note: `Result.Err` keeps the original for a caller matching on it.
 
 ### LOG-12
 
-- **Where:** `sidecar/internal/services/logs/logline/clean.go`, `sidecar/internal/services/logs/kubelet/read.go`, `sidecar/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/services/logs/logline/clean.go`, `local-server/internal/services/logs/kubelet/read.go`, `local-server/internal/services/logs/fetch.go`
 - **Records:** [log lines keep their colours](../security/2026-10-19-log-lines-keep-their-colours.md)
 - `TestStripControlRemovesSequences`, `TestStripControlCutsALongLine`, `TestKeepColorKeepsOnlySGR`, `TestKeepColorCutsBeforeASequence`, `TestALineIsCleaned` — no control sequence but the SGR ones, cut at 16 KiB.
 - `TestARefusalIsItsStatus` — the API server's refusal text.
 
 ### LOG-13
 
-- **Where:** `sidecar/internal/services/logs/logline/clean.go`
+- **Where:** `local-server/internal/services/logs/logline/clean.go`
 - `TestGrepMatchesAKeptLinesText` — grep matches a kept line's text.
 
 ### LOG-14
 
-- **Where:** `sidecar/internal/services/logs/logline/formodel.go`
+- **Where:** `local-server/internal/services/logs/logline/formodel.go`
 - `TestForModelStripsControlSequences` — the model reads no SGR.
 
 ### LOG-15
@@ -142,7 +142,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-17
 
-- **Where:** `sidecar/internal/agent/chat/view.go`, `sidecar/internal/services/logs/logline/formodel.go`
+- **Where:** `local-server/internal/agent/chat/view.go`, `local-server/internal/services/logs/logline/formodel.go`
 - **Records:** [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
 - `TestTheViewSectionEscapesAndCleansMessages` — a message is escaped and cleaned.
 - `TestTheViewSectionCutsAMessageAtOneKiBMarshalled`, `TestTheViewSectionCountsTheLinesPastItsBudget` — the caps.
@@ -150,20 +150,20 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-18
 
-- **Where:** `sidecar/internal/agent/chat/view.go`
+- **Where:** `local-server/internal/agent/chat/view.go`
 - **Records:** [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
 - `TestASendRefusesASnapshotItCannotVouchFor` — a send refuses a snapshot the sidecar cannot vouch for.
 
 ### LOG-19
 
-- **Where:** `sidecar/internal/tools/logsread`, `sidecar/internal/services/logs/fetch.go`, `sidecar/internal/services/logs/logline/formodel.go`
+- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs/fetch.go`, `local-server/internal/services/logs/logline/formodel.go`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestAMessageIsRedactedBeforeItIsCut` — the service, under `ForModel`.
 - `TestEveryPageIsForTheModel` — every page is asked for the model.
 
 ### LOG-20
 
-- **Where:** `sidecar/internal/tools/logsread`, `sidecar/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs/fetch.go`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestTheActionIsThePage` — the action is the page.
 - `TestNotesStopAtTheirBudget`, `TestNoticesStopAtTheirBudget` — the notes and the notices stop at their budgets.
@@ -172,20 +172,20 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-21
 
-- **Where:** `sidecar/internal/tools/logsread`
+- **Where:** `local-server/internal/tools/logsread`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestAHoleIsALineBeforeIt` — a hole is a line of its own before the line.
 
 ### LOG-22
 
-- **Where:** `sidecar/internal/tools/logsread`, `sidecar/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/tools/logsread`, `local-server/internal/services/logs/fetch.go`
 - **Records:** [the model reads logs](../security/2026-10-17-the-model-reads-logs.md)
 - `TestABadCursorIsRefused` — a token the service did not write is refused.
 - `TestAServiceRefusalKeepsItsCodeAndReason` — a refusal of the service keeps its code and reason.
 
 ### LOG-23
 
-- **Where:** `sidecar/internal/tools/logswatch`, `sidecar/internal/agent/chat/watches.go`
+- **Where:** `local-server/internal/tools/logswatch`, `local-server/internal/agent/chat/watches.go`
 - **Records:** [the model watches logs](../security/2026-10-18-the-model-watches-logs.md)
 - `TestTheReceiptNamesTheWatch` — the receipt names the watch.
 - `TestAFifthWatchIsRefused` — the chat's task slots.
@@ -193,7 +193,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-24
 
-- **Where:** `sidecar/internal/tools/logswatch`, `sidecar/internal/services/logs/tail.go`, `sidecar/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/tools/logswatch`, `local-server/internal/services/logs/tail.go`, `local-server/internal/agent/chat/notices.go`
 - **Records:** [the model watches logs](../security/2026-10-18-the-model-watches-logs.md)
 - `TestATailRedactsAMessageBeforeItIsCut` — the service, under `ForModel`.
 - `TestTheByteLimitEndsItOnTheLineThatReachesIt`, `TestNoSamplePassesTheInlineLimit` — the limits on a watch's lines.
@@ -203,13 +203,13 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-25
 
-- **Where:** `sidecar/internal/agent/chat/watches.go`, `sidecar/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/agent/chat/watches.go`, `local-server/internal/agent/chat/notices.go`
 - **Records:** [the model watches logs](../security/2026-10-18-the-model-watches-logs.md)
 - `TestAWatchStartsATurnOnlyUnderASend`, `TestAWatchFromANoticeTurnStartsNoTurn` — a watch's end starts a turn only under a user's send.
 
 ### LOG-26
 
-- **Where:** `sidecar/internal/agent/chat/watches.go`
+- **Where:** `local-server/internal/agent/chat/watches.go`
 - **Records:** [the model watches logs](../security/2026-10-18-the-model-watches-logs.md)
 - `TestASubagentStartsNoWatch` — a subagent.
 - `TestTheMonitorStartsNoWatch` — the monitor.
@@ -255,7 +255,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-34
 
-- **Where:** `sidecar/internal/services/logs/logstore`, `sidecar/internal/services/logs/fetch.go`
+- **Where:** `local-server/internal/services/logs/logstore`, `local-server/internal/services/logs/fetch.go`
 - **Records:** [the log cache](../adr/2026-10-17-the-log-cache.md), [backward log reads assume normal logs](../adr/2026-10-18-backward-reads-assume-normal-logs.md), [the cache is ordinary application data](../adr/2026-09-02-the-cache-is-ordinary-application-data.md), [the model reads logs](../security/2026-10-17-the-model-reads-logs.md), [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
 - `TestALogFileIsOwnerOnly` — the file is owner-only like every other SQLite file we open.
 - `TestAGrepPastMaxGrepIsRefused` — a grep is capped at `MaxGrep` on the wire as in the tool.
@@ -268,7 +268,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-35
 
-- **Where:** `sidecar/internal/services/logs/kubelet/limits.go`
+- **Where:** `local-server/internal/services/logs/kubelet/limits.go`
 - **Records:** [backward log reads assume normal logs](../adr/2026-10-18-backward-reads-assume-normal-logs.md)
 - `TestStreamsReadingAtOnceStayWithinThePage`, `TestAWindowsReservationIsChargedNotEnforced`, `TestTheTailLinesWindowIsCappedByItsAllowance`, `TestAViewOfOneTooLoudStreamAnswersThePage` — the limits below.
 - Note: a page reads at most 16 MiB and 16 GETs a stream and 64 MiB a query.

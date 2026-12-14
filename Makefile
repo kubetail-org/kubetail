@@ -307,12 +307,12 @@ generate-desktop: ## Regenerate the desktop app's committed protoc, gqlgen and c
 	bash scripts/generate.sh desktop
 
 # The goldens are the system prompt and every tool's offer, per kind of run and
-# machine (sidecar/internal/app/testdata/prompt/), a question's context block and
-# the subagent's assembled prompt (sidecar/internal/agent/chat/testdata/). Review
+# machine (local-server/internal/app/testdata/prompt/), a question's context block and
+# the subagent's assembled prompt (local-server/internal/agent/chat/testdata/). Review
 # the diff: it is the model's view of the change, byte for byte where the cache
 # depends on it.
 generate-desktop-prompts: ## Rewrite the goldens that pin what the desktop's model reads, after changing a prompt or an offer
-	cd $(DESKTOP_DIR)/sidecar && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
+	cd local-server && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
 
 # Kubetail Desktop ships no mobile app, so the Android and iOS sets are dropped.
 # icon.icns comes from app-macos.svg, which follows Apple's icon grid. tray.png
@@ -336,7 +336,7 @@ generate-desktop-icons: ## Regenerate the desktop's src-tauri/icons/, public/fav
 lint-desktop: lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared ## Lint the desktop app's sidecar, host and webview, and the checks that span them
 
 lint-desktop-sidecar: ## Check the Go formatting of the desktop sidecar and the desktop's scripts
-	test -z "$$(gofmt -l $(DESKTOP_DIR)/sidecar $(DESKTOP_DIR)/scripts)"
+	test -z "$$(gofmt -l local-server $(DESKTOP_DIR)/scripts)"
 
 lint-desktop-host: ## Check the desktop host's Rust formatting
 	cd $(DESKTOP_DIR)/src-tauri && cargo fmt --all -- --check
@@ -349,8 +349,8 @@ lint-desktop-shared: lint-desktop-headers lint-desktop-design lint-desktop-secur
 
 # CI runs it in each part's lint job, so a change to any part checks it.
 lint-desktop-headers: ## Check the desktop app's license headers and coverage markers
-	sh scripts/check-license-headers.sh apps/desktop
-	sh scripts/check-coverage-markers.sh apps/desktop
+	sh scripts/check-license-headers.sh apps/desktop local-server
+	sh scripts/check-coverage-markers.sh apps/desktop local-server
 
 lint-desktop-design: ## Check the desktop's design manifest against the code it names
 	cd tools && go run ./designsync check
@@ -372,15 +372,15 @@ vet-desktop: vet-desktop-sidecar vet-desktop-host vet-desktop-webview ## Vet wha
 vet-desktop-sidecar: ## Vet what the change reaches in the desktop sidecar (FULL=1: all of it, for each tag, with its deps check)
 ifeq ($(FULL),1)
 	$(call full-note,vet-desktop-sidecar)
-	GO_BUILDS=host sh scripts/vet-go.sh apps/desktop/sidecar
+	GO_BUILDS=host sh scripts/vet-go.sh local-server
 	sh $(DESKTOP_DIR)/scripts/check-sidecar-deps.sh
-	GO_BUILDS=host sh scripts/check-go-fix.sh apps/desktop/sidecar
+	GO_BUILDS=host sh scripts/check-go-fix.sh local-server
 else
 	bash scripts/vet-changed.sh desktop-sidecar
 endif
 
 staticcheck-desktop-sidecar: ## Run staticcheck on the desktop sidecar over every platform and tag it builds for, unused code included
-	sh scripts/staticcheck.sh apps/desktop/sidecar
+	sh scripts/staticcheck.sh local-server
 
 # One prerequisite, so make vet-desktop test-desktop builds the sidecar once,
 # and never twice at once under -j. Without FULL=1 it builds only when the
@@ -412,7 +412,7 @@ test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Run
 # echoes no command before it.
 test-desktop-sidecar: ## Run the tests in the desktop sidecar the change reaches, with the race detector (FULL=1: build, then all of them)
 ifeq ($(FULL),1)
-	@bash scripts/test-go.sh apps/desktop/sidecar
+	@bash scripts/test-go.sh local-server
 	$(call full-note,test-desktop-sidecar)
 else
 	bash scripts/test-changed.sh desktop-sidecar
@@ -423,9 +423,9 @@ endif
 # without cgo, untagged and under debug, which must keep no credential. CI
 # runs it on macOS.
 test-desktop-sidecar-keyring: ## Test the desktop sidecar's keyring under -tags debug, and built without cgo
-	cd $(DESKTOP_DIR)/sidecar && go test -tags debug ./internal/lib/oskeyring
-	cd $(DESKTOP_DIR)/sidecar && CGO_ENABLED=0 go test ./internal/lib/oskeyring
-	cd $(DESKTOP_DIR)/sidecar && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
+	cd local-server && go test -tags debug ./internal/lib/oskeyring
+	cd local-server && CGO_ENABLED=0 go test ./internal/lib/oskeyring
+	cd local-server && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
 
 test-desktop-host: ## Test the desktop host when the change reaches it (FULL=1: build, then test, always), after building the sidecar
 ifeq ($(FULL),1)
@@ -447,7 +447,7 @@ test-desktop-host-release: ## Build and test the desktop host's release profile,
 # and ask the kernel; TestConfine* set the limits through raw syscalls. CI runs
 # them on each Linux arch, as the filter and the syscalls are per arch.
 test-desktop-sandbox: ## Run the desktop sidecar's seccomp filter tests (Linux only)
-	cd $(DESKTOP_DIR)/sidecar && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
+	cd local-server && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
 
 test-desktop-webview: ## Run the tests in the desktop app's webview the change reaches (FULL=1: all of them)
 ifeq ($(FULL),1)
@@ -461,10 +461,10 @@ endif
 # automatically: run it before a catalog change, or a change to how a wire
 # replays another's rows, lands, and paste its lines into the PR.
 test-desktop-livecache: ## Check every model whose key is set reads its second turn from the cache
-	cd $(DESKTOP_DIR)/sidecar && go test -tags livecache -count=1 -v -run TestEveryModelReadsItsSecondTurnFromTheCache ./internal/agent/catalog
+	cd local-server && go test -tags livecache -count=1 -v -run TestEveryModelReadsItsSecondTurnFromTheCache ./internal/agent/catalog
 
 test-desktop-liveswitch: ## Walk one desktop chat across every dialect with the keys in the environment
-	cd $(DESKTOP_DIR)/sidecar && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
+	cd local-server && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
 
 cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every suite; the host's needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh desktop
@@ -481,12 +481,12 @@ record-desktop-design: ## Record the desktop design entries in IDS as in sync: t
 
 # Apart from clean, so clearing build outputs never deletes a developer's chats.
 clean-desktop-data: ## Delete this worktree's desktop dev profile's data, cache, config and state directories (ALL=1: every dev profile); quit the dev apps first
-	go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
+	go -C local-server run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
 
 # For testing a first run, an install or an upgrade of a release build. It
 # lists what it deletes and asks first; YES=1 skips the question.
 uninstall-desktop: ## Uninstall the desktop release and delete all its data, webview profile and keyring entries (YES=1 skips the prompt)
-	go -C $(DESKTOP_DIR)/sidecar run ./scripts/uninstall-desktop.go
+	go -C local-server run ./scripts/uninstall-desktop.go
 
 # e2e
 

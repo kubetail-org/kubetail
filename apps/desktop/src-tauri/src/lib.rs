@@ -66,7 +66,7 @@ use crate::state::AppState;
 pub use app::run;
 
 /// Quit-path wait before `RunEvent::Exit` force-kills the sidecar: the
-/// sidecar's `shutdownBudget` (20s, `sidecar/shutdown.go`) plus the time a
+/// sidecar's `shutdownBudget` (20s, `local-server/shutdown.go`) plus the time a
 /// goroutine dump and its exit take, so its watchdog, not this kill, ends a
 /// wedged stop.
 const SIDECAR_SHUTDOWN_GRACE: Duration = Duration::from_secs(23);

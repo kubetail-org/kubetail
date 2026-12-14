@@ -33,7 +33,7 @@ use super::ipc::{Endpoint, Target};
 use super::logs::forward_sidecar_line;
 
 /// First-token marker the sidecar prints on stdout once its listener is up
-/// (`sidecar/main.go`); the drain task matches it to flip the readiness watch.
+/// (`local-server/main.go`); the drain task matches it to flip the readiness watch.
 const READY_MARKER: &[u8] = b"READY ";
 
 /// First-token marker the sidecar prints on stdout, followed by the reason,
@@ -42,7 +42,7 @@ const FATAL_MARKER: &[u8] = b"FATAL ";
 
 /// How long [`SidecarService::ready`] waits for [`READY_MARKER`]. Startup is not
 /// a dial but a sum: on macOS and Linux the sidecar first runs the user's login
-/// shell (`sidecar/internal/app/userenv`, ten seconds at worst), then
+/// shell (`local-server/internal/app/userenv`, ten seconds at worst), then
 /// migrates and binds. The model catalogs are discovered after `READY`, so they
 /// are not in it. The frontend's `ReadyGate` does not retry on its own — one
 /// timeout is an error screen — so this clears that sum with room to spare.
@@ -628,7 +628,7 @@ mod tests {
     /// `--host-pid`, and the endpoints); changing it without updating the
     /// sidecar silently misroutes the socket, drops the peer check, or leaves
     /// sign-in on an inherited environment variable. The sidecar places every
-    /// other folder itself; `sidecar/internal/app/layout/testdata/layouts.json` pins where.
+    /// other folder itself; `local-server/internal/app/layout/testdata/layouts.json` pins where.
     #[test]
     fn cmd_args_passes_the_runtime_directory_host_pid_and_endpoints() {
         let base = std::env::temp_dir();

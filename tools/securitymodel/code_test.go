@@ -85,6 +85,7 @@ func TestReadTreeCitesTheReposSharedFolders(t *testing.T) {
 	writeFile(t, repo, ".github/workflows/audit.yml", "name: audit\n")
 	writeFile(t, repo, ".claude/skills/release-notes/SKILL.md", "# Release notes\n")
 	writeFile(t, repo, "cli/main.go", "package main\n")
+	writeFile(t, repo, "local-server/main.go", "package main\n")
 
 	code, err := readTree(root, repo)
 	if err != nil {
@@ -105,6 +106,7 @@ func TestReadTreeCitesTheReposSharedFolders(t *testing.T) {
 		".github/workflows/audit.yml":  true,
 		".claude/skills/release-notes": true,
 		"cli/main.go":                  false, // not a shared folder
+		"local-server/main.go":         true,
 		"sidecar/app/subfolders.go":    true,
 	} {
 		if got := code.hasPath(path); got != want {

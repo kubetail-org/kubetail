@@ -9,7 +9,7 @@ setup() {
   export repo calls
   mkdir -p "$repo/scripts" "$repo/.github/actions/setup-environment" "$repo/tools" \
     "$repo/libs/go-common" "$repo/dashboard" "$repo/cluster/api" "$repo/cli" \
-    "$repo/apps/web" "$repo/apps/desktop/sidecar" "$bin"
+    "$repo/apps/web" "$repo/apps/desktop" "$repo/local-server" "$bin"
   cp "$(dirname "$BATS_TEST_FILENAME")/generate.sh" "$repo/scripts/"
   cat >"$repo/.github/actions/setup-environment/action.yml" <<'YAML'
 inputs:
@@ -48,7 +48,7 @@ go generate ./... in cluster/api
 go generate ./... in cli
 pnpm install --frozen-lockfile in apps/web
 pnpm graphql-codegen in apps/web
-go generate ./... in apps/desktop/sidecar
+go generate ./... in local-server
 pnpm install --frozen-lockfile in apps/desktop
 pnpm codegen in apps/desktop
 OUT
@@ -60,7 +60,7 @@ OUT
   [ "$status" -eq 0 ]
   [ "$(cat "$calls")" = "$(cat <<'OUT'
 go build google.golang.org/protobuf/cmd/protoc-gen-go google.golang.org/grpc/cmd/protoc-gen-go-grpc in tools
-go generate ./... in apps/desktop/sidecar
+go generate ./... in local-server
 pnpm install --frozen-lockfile in apps/desktop
 pnpm codegen in apps/desktop
 OUT

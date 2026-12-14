@@ -1,7 +1,7 @@
 # KubeQuery
 
 A note, not a spec: what KubeQuery is. It is built: the views, the guard, the result and the
-record are what the code does, and `sidecar/CLAUDE.md` states them.
+record are what the code does, and `local-server/CLAUDE.md` states them.
 
 ## Goal
 
@@ -32,7 +32,7 @@ cannot:
 
 ## The tool
 
-Its schema is [`kubequery/prompts/schema.json`](../../sidecar/internal/tools/kubequery/prompts/schema.json).
+Its schema is [`kubequery/prompts/schema.json`](../../../../local-server/internal/tools/kubequery/prompts/schema.json).
 It takes `sql`, one SQLite query in which a `;` may only come last, and is dropped; `limit`, 200 unless given,
 at most 2000; and `description`, what the query answers, which the transcript draws. It runs
 without asking, under a 10-second bound.

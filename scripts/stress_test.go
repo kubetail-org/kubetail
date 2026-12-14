@@ -84,18 +84,18 @@ func TestReadTestFailure(t *testing.T) {
 func TestCommandRunsAnOutsideModuleInItsDirectory(t *testing.T) {
 	for _, tt := range []struct{ pkg, want string }{
 		{workspacePath + "/cli/cmd", "go test -cpu 1 -shuffle=7 -count=3 ./cli/cmd"},
-		{workspacePath + "/apps/desktop/sidecar/internal/agent/chat",
-			"go -C apps/desktop/sidecar test -cpu 1 -shuffle=7 -count=3 ./internal/agent/chat"},
-		{workspacePath + "/apps/desktop/sidecar", "go -C apps/desktop/sidecar test -cpu 1 -shuffle=7 -count=3 ./"},
-		{workspacePath + "/apps/desktop/sidecarx", "go test -cpu 1 -shuffle=7 -count=3 ./apps/desktop/sidecarx"},
+		{workspacePath + "/local-server/internal/agent/chat",
+			"go -C local-server test -cpu 1 -shuffle=7 -count=3 ./internal/agent/chat"},
+		{workspacePath + "/local-server", "go -C local-server test -cpu 1 -shuffle=7 -count=3 ./"},
+		{workspacePath + "/serverx", "go test -cpu 1 -shuffle=7 -count=3 ./serverx"},
 	} {
 		equal(t, command("", tt.pkg, 1, "7", 3, false), tt.want)
 	}
 }
 
 func TestCommandSetsTheEnvironmentTheTestsRanUnder(t *testing.T) {
-	got := command("SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1", workspacePath+"/apps/desktop/sidecar/internal/run/sandbox", 2, "7", 3, true)
-	equal(t, got, "SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1 go -C apps/desktop/sidecar test -race -cpu 2 -shuffle=7 -count=3 ./internal/run/sandbox")
+	got := command("SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1", workspacePath+"/local-server/internal/run/sandbox", 2, "7", 3, true)
+	equal(t, got, "SSH_AUTH_SOCK= KUBETAIL_REQUIRE_SANDBOX=1 go -C local-server test -race -cpu 2 -shuffle=7 -count=3 ./internal/run/sandbox")
 }
 
 func TestReadTimeoutBlamesRunningTests(t *testing.T) {

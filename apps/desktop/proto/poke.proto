@@ -15,14 +15,14 @@
 // Shared proto contract for host(Rust) <-> sidecar(Go) gRPC resync control channel.
 //
 // This file is the single source of truth for the PokeService wire format,
-// consumed by both the Go sidecar (via protoc, see sidecar/grpc/pokepb) and
+// consumed by both the Go sidecar (via protoc, see local-server/grpc/pokepb) and
 // the Rust host (via tonic-build, see src-tauri/build.rs). It deliberately
 // sits at the repo root alongside auth.proto.
 syntax = "proto3";
 
 package poke;
 
-option go_package = "github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/pokepb";
+option go_package = "github.com/kubetail-org/kubetail/local-server/grpc/pokepb";
 
 // PokeService is the host-internal resync channel. The native host calls Poke
 // when the OS resumes from sleep or the network becomes reachable again; the

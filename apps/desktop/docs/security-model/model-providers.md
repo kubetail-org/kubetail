@@ -70,14 +70,14 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-1
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - **Records:** [model provider egress](../security/2026-09-11-model-provider-egress.md), widened by [cloud providers from the environment](../security/2026-09-12-cloud-providers-from-the-environment.md) and [cloud platforms](../security/2026-09-13-cloud-platforms.md)
 - Note: the user's own send is the gesture.
 - Note: this row stays **Pending rebuild** for the tools it describes. MODEL-2 through MODEL-8 come from the same source row.
 
 ### MODEL-2
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - **Records:** [tools on the Responses API](../security/2026-09-18-tools-on-the-responses-api.md), [the shell tool](../security/2026-09-18-shell-tool.md)
 - Note: the model's cluster tool lists names from the local mirror (the row below).
 - Note: the model's bash tool runs only what the user approved, on the Anthropic and OpenAI providers alike.
@@ -85,43 +85,43 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-3
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - **Records:** [a chat switches vendor](../security/2026-09-25-a-chat-switches-vendor.md)
 - `TestAChatMovesAcrossDialects`, `TestEveryDialectReplaysEveryOtherDialectsTurn` — a chat that switches vendor sends the new one its whole transcript, and no provider's payloads reach another.
 
 ### MODEL-4
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - `TestResponsesStreamsAReplyAndRecordsIt` — OpenAI requests carry `store: false`.
 
 ### MODEL-5
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - `TestOpenRouterProviderDeniesDataCollection` — OpenRouter requests carry `provider.data_collection: deny`.
 
 ### MODEL-6
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - Note: OpenCode calls its gateway Console.
 - Note: the model's published terms are 0–30 days of retention, with training off by default.
 
 ### MODEL-7
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 - `TestChatCompletionsSendsTheAffinityKeyWhereTheRowSaysIt` — the affinity key is sent to the vendors whose row says it.
 
 ### MODEL-8
 
-- **Where:** `sidecar/internal/llm`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/llm`, `local-server/internal/agent/chat`
 
 ### MODEL-9
 
-- **Where:** `sidecar/internal/llm/helpers.go`
+- **Where:** `local-server/internal/llm/helpers.go`
 - `TestEveryDialectFollowsNoRedirect` — no request to a model provider follows a redirect.
 
 ### MODEL-10
 
-- **Where:** `sidecar/internal/tools/kubequery`, `sidecar/internal/services/cluster/internal/kubestore/query.go`
+- **Where:** `local-server/internal/tools/kubequery`, `local-server/internal/services/cluster/internal/kubestore/query.go`
 - **Records:** [KubeQuery reads without asking](../adr/2026-09-27-kubequery-reads-without-asking.md), recorded in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md), [TODO](../TODO.md#security)
 - Note: the send is the gesture.
 - Note: the transcript shows every query and what it read.
@@ -131,20 +131,20 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-11
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/query.go`, `sidecar/internal/lib/sqlitepool`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`, `local-server/internal/lib/sqlitepool`
 - `TestAQueryConnectionCannotWrite`, `TestAQueryConnectionCannotAttach`, `TestAQueryConnectionLeavesNothingForTheNext` — enforced by the connection.
 - `TestOnlyAQueryRuns`, `TestACommentCannotEscapeTheWrap`, `TestASemicolonBeforeTheEndIsRefused` — enforced by the wrap.
 - Note: the wrap prepares the statement as a subquery before anything else, so no pragma compiles.
 
 ### MODEL-12
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/query.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`
 - `TestADeadlinePastTheFirstRowInterruptsTheQuery`, `TestAClearInterruptsARunningQuery` — the deadline and the clear each interrupt a running query.
 - Note: the wrap runs the whole statement in the one step modernc interrupts.
 
 ### MODEL-13
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/query.go`, `sidecar/internal/services/cluster/internal/kubestore/quantity.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`, `local-server/internal/services/cluster/internal/kubestore/quantity.go`
 - **Records:** [ADR](../adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md)
 - `TestBodyStopsAtTheLengthLimit`, `TestQuantityOnAQueryConnection`, `TestParseQuantityRefusesWhatItCannotAfford` — the limits of `body()` and `quantity()`.
 - Note: `body()` inflates at most 16 MiB.
@@ -153,12 +153,12 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-14
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/query.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`
 - **Records:** [KubeQuery reads views on a connection of its own](../adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md), stated in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)
 
 ### MODEL-15
 
-- **Where:** `sidecar/internal/tools/kubequery`, `sidecar/internal/lib/safe/json.go`, `sidecar/internal/services/cluster/internal/kubestore/specdiff.go`
+- **Where:** `local-server/internal/tools/kubequery`, `local-server/internal/lib/safe/json.go`, `local-server/internal/services/cluster/internal/kubestore/specdiff.go`
 - **Records:** [A spec change's diff](../security/2026-11-30-a-spec-changes-diff.md)
 - `TestEveryTextCellIsRedacted` — every text cell of a result is redacted.
 - `TestRedactJSONReadsEscapedLines`, `TestRedactJSONRedactsACredentialMember`, `TestRedactJSONRedactsANamedValue` — a JSON cell is redacted by its structure.
@@ -168,13 +168,13 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-16
 
-- **Where:** `sidecar/internal/agent/chat/turn.go`, `sidecar/internal/tools/kubequery/cluster.go`
+- **Where:** `local-server/internal/agent/chat/turn.go`, `local-server/internal/tools/kubequery/cluster.go`
 - `TestATurnsRuntimeIsItsChatsCluster`, `TestASubagentsRuntimeIsItsChatsCluster` — a turn's runtime and a subagent's each carry the chat's stored cluster.
 - Note: the tool reads `Runtime.ClusterID`, which `agent/chat` sets from the chat's stored cluster (`chatOf`), for a turn and its subagents alike.
 
 ### MODEL-17
 
-- **Where:** `sidecar/internal/run/session`, `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/run/session`, `local-server/internal/agent/chat/subagent.go`
 - **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
 - `TestNarrowKeepsTheParentsIdentity`, `TestASubagentsRuntimeCarriesItsParentsSwitch` — identity is copied at spawn, and policy is read live through the parent and never widened.
 - Note: a subagent's session is `session.Narrow` of its parent turn's.
@@ -183,7 +183,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-18
 
-- **Where:** `sidecar/internal/tools/agent`, `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
 - **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md), [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), [background agents](../security/2026-09-25-background-agents.md)
 - `TestTheSubagentsMessageIsTheNewestCardThenThePrompt` — the brief.
 - `TestTheSubagentsPromptIsAssembledInOrder` — what the subagent is told.
@@ -193,50 +193,50 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-19
 
-- **Where:** `sidecar/internal/tools/agent`, `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
 - **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestTheSubagentIsOfferedEveryToolButAgentAndMemory`, `TestASubagentAskingToSpawnIsRefused` — depth is one.
 
 ### MODEL-20
 
-- **Where:** `sidecar/internal/tools/agent`, `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
 - **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestTheLinkIsOnDiskBeforeTheSubagentRuns` — the subagent's run is a committed row before it runs.
 - `TestAFailedStartAnswersCouldNotStartAndTheTurnGoesOn`, `TestACancelDuringTheStartStartsNothing`, `TestAFailedStartTakesBackTheRunAndTheLink` — a start that fails leaves nothing running and no row behind.
 
 ### MODEL-21
 
-- **Where:** `sidecar/internal/tools/agent`, `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
 - **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestAWriteFailedInASubagentFailsItAlone` — a write failing in the subagent ends it alone.
 - `TestASubagentsStampsAreItsOwn` — no file stamp crosses between the two.
 
 ### MODEL-22
 
-- **Where:** `sidecar/internal/services/cluster/clustercard`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/services/cluster/clustercard`, `local-server/internal/agent/chat`
 - **Records:** [the cluster card rides the user message](../adr/2026-09-13-the-cluster-card-rides-the-user-message.md), recorded in [model provider egress](../security/2026-09-11-model-provider-egress.md)
 - Note: the card is a fenced JSON object in one `context` block, wrapped in `<context>` tags by `llm` on the wire.
 - Note: the transcript does not draw it.
 
 ### MODEL-23
 
-- **Where:** `sidecar/internal/services/cluster/clustercard`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/services/cluster/clustercard`, `local-server/internal/agent/chat`
 - **Records:** [the cluster card carries no counts](../adr/2026-09-14-the-cluster-card-carries-no-counts.md)
 
 ### MODEL-24
 
-- **Where:** `sidecar/internal/services/cluster/clustercard`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/services/cluster/clustercard`, `local-server/internal/agent/chat`
 - `TestRenderAdversarialLengthsStayUnderBudget` — the card stays under 4 KiB.
 
 ### MODEL-25
 
-- **Where:** `sidecar/internal/services/cluster/clustercard`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/services/cluster/clustercard`, `local-server/internal/agent/chat`
 - `TestRenderKeepsEveryValueInsideTheShape` — no value can close the block or end the fence.
 
 ### MODEL-26
 
 - **Records:** [cloud platforms](../security/2026-09-13-cloud-platforms.md)
-- Note: was in `sidecar/internal/llm/platforms/{bedrock,vertex,foundry}.go`.
+- Note: was in `local-server/internal/llm/platforms/{bedrock,vertex,foundry}.go`.
 - Note: the record states each platform's published position.
 - Note: Bedrock stores prompts only with model invocation logging on, and its Responses API keeps no state (the row omits `store`).
 - Note: Vertex's partner-model terms are the project's.
@@ -248,13 +248,13 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - `TestEveryRowIsWhole` — the registry's table is the vendor rows alone.
 - `TestEveryCellRoutesAndSignsAsThePlatformDoes` — the path and the credential under every auth.
 - `TestEveryCellTakesNothingFromTheEnvironment` — the vendors' variables reach no request under any auth.
-- Note: was in `sidecar/internal/llm/platforms/`.
+- Note: was in `local-server/internal/llm/platforms/`.
 - Note: the decision is *a platform is a setting, and its SDK's conventions*.
 - Note: a cluster credential and a model credential are the same identity on these platforms, so neither a chain's presence nor a platform's own variables are consent. The setting is.
 
 ### MODEL-28
 
-- **Where:** `sidecar/config.go`, `sidecar/main.go`
+- **Where:** `local-server/config.go`, `local-server/main.go`
 - `TestConfigFromArgsReadsTheProviderKeys` — the read of every key variable in `catalog.KeyVars()`.
 - `TestTakeProviderKeysClearsOnlyTheTable` — the clear of exactly the table's variables, with the config still holding the key and another variable untouched.
 - Note: `catalog.KeyVars()` names eleven variables: `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`, `XAI_API_KEY`, `OPENROUTER_API_KEY`, `TOGETHER_API_KEY`, `FIREWORKS_API_KEY`, `OPENCODE_GO_API_KEY`.
@@ -262,7 +262,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-29
 
-- **Where:** `sidecar/scrubexec_unix.go`, `sidecar/main.go`
+- **Where:** `local-server/scrubexec_unix.go`, `local-server/main.go`
 - **Records:** [provider keys leave the launch strings](../security/2026-10-28-provider-keys-leave-the-launch-strings.md)
 - `TestTheReexecKeepsTheKeyOutOfTheLaunchStrings` — reads the re-exec'd process's launch strings through each reader and finds neither the name nor the value, with the key still held as the provider's environment key.
 - `TestAKeyInTheEnvironmentIsMovedToThePipe` — argv carries the pipe's number and never a key.
@@ -272,44 +272,44 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-30
 
-- **Where:** `sidecar/scrubexec_unix.go`, `sidecar/main.go`
+- **Where:** `local-server/scrubexec_unix.go`, `local-server/main.go`
 - **Records:** [provider keys leave the launch strings](../security/2026-10-28-provider-keys-leave-the-launch-strings.md)
 - `TestABadKeysFDStopsTheSidecar`, `TestAKeysFDThatIsNotAPipeIsAnError` — a flag naming anything but a readable pipe stops the start.
 
 ### MODEL-31
 
-- **Where:** `sidecar/internal/llm`
+- **Where:** `local-server/internal/llm`
 - `TestMessagesClientTakesNothingFromTheEnvironment`, `TestResponsesClientTakesNothingFromTheEnvironment`, `TestChatCompletionsClientTakesNothingFromTheEnvironment` — every SDK client reads nothing from the environment or the on-disk profile, under every variable its credential chain consults.
 - Note: the platforms' credential chains return with their rows.
 
 ### MODEL-32
 
-- **Where:** `sidecar/internal/llm`
+- **Where:** `local-server/internal/llm`
 - `TestNoDialectReadsTheSDKsEnvironmentDefaults` — walks the dialect files for a call to `openai.NewClient` or `openai.DefaultClientOptions`, and every tool's wire file for any client or service constructor of either SDK.
 - `TestOnlyAWireFileImportsAModelSDK` — keeps every other file of the module from importing an SDK at all.
 - Note: the OpenAI SDK has no public switch that skips its defaults, so the guarantee is that its one reader of them is never built.
 
 ### MODEL-33
 
-- **Where:** `sidecar/internal/app/userenv.go`, `sidecar/internal/app/userenv_unix.go`
+- **Where:** `local-server/internal/app/userenv.go`, `local-server/internal/app/userenv_unix.go`
 - **Records:** [provider keys from the login shell](../security/2026-10-07-provider-keys-from-the-login-shell.md)
 - `TestResolveReadsTheKeysItIsAskedFor`, `TestNewTakesTheProviderKeysTheShellSets`, `TestWithShellKeysPrefersTheLaunch` — the login shell answers the keys apart from the allowlist, and one the launch set wins.
 
 ### MODEL-34
 
-- **Where:** `sidecar/internal/app/userenv.go`, `sidecar/internal/app/userenv_unix.go`
+- **Where:** `local-server/internal/app/userenv.go`, `local-server/internal/app/userenv_unix.go`
 - `TestAKeyFromTheShellIsRedactedAndNeverInherited` — no key the shell answers is set on the process or inherited by a child.
 
 ### MODEL-35
 
-- **Where:** `sidecar/internal/lib/safe`, `sidecar/config.go`, `sidecar/internal/app/userenv_unix.go`
+- **Where:** `local-server/internal/lib/safe`, `local-server/config.go`, `local-server/internal/app/userenv_unix.go`
 - `TestConfigFromArgsRegistersEveryKeyWithTheRedactor` — every key read is registered before the logger exists.
 - `TestAKeyFromTheShellIsRedactedAndNeverInherited` — every key the login shell answered is registered before `readStartupValues` logs, and no line it logs carries one.
 - `TestSafeBlanksARegisteredValueWhereverItAppears`, `TestSafeBlanksALongKeyWholeWhenAShortOneIsInsideIt`, `TestSafeRegistersNoValueUnderSixteenBytes` — the blanking in prose, a URL and JSON, the span merge, and the floor.
 
 ### MODEL-36
 
-- **Where:** `sidecar/internal/agent/catalog/providers.go`
+- **Where:** `local-server/internal/agent/catalog/providers.go`
 - `TestEveryKeyedProviderIsWhole` — every provider's dialect, base URL, key variable and catalog.
 - `TestEachKeyedProviderIsWrittenAsItsRow` — each row's values.
 - Note: both tests are in `catalog/providers_test.go`.
@@ -318,7 +318,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-37
 
-- **Where:** `sidecar/internal/agent/catalog/ollama.go`, `sidecar/internal/services/providercredentials/providercredentials.go`, `sidecar/internal/services/settings/providers.go`
+- **Where:** `local-server/internal/agent/catalog/ollama.go`, `local-server/internal/services/providercredentials/providercredentials.go`, `local-server/internal/services/settings/providers.go`
 - **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
 - `TestOllamaIsDialedOnlyOnceTurnedOn` — off, a stub daemon is asked nothing; on, its models are listed and a turn reaches it unsigned.
 - `TestAProviderWithAHostStartsOff`, `TestAProviderCanStartOff`, `TestAProviderValueKubetailCannotUseIsOff` — a provider with a host starts off, its catalog unread, and a switch value Kubetail cannot use is off.
@@ -327,12 +327,12 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-38
 
-- **Where:** `sidecar/internal/agent/catalog/ollama.go`
+- **Where:** `local-server/internal/agent/catalog/ollama.go`
 - `TestOllamaDiscoveryReadsTheCurrentTags`, `TestOllamaDiscoveryAsksShowWhenTagsLacksCapabilities` — each serves a cloud-backed model and asserts it is absent, and the second that it is never shown.
 
 ### MODEL-39
 
-- **Where:** `sidecar/internal/agent/catalog/ollama.go`, `sidecar/internal/app/build_llm.go`
+- **Where:** `local-server/internal/agent/catalog/ollama.go`, `local-server/internal/app/build_llm.go`
 - **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
 - `TestOllamaBaseURL`, `TestOllamaBaseURLRefusesAnUnusableHost` — the reading, wildcard-to-loopback included.
 - `TestWithOllamaHost` — the host moves the row, and a debug base wins.
@@ -342,20 +342,20 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-40
 
-- **Where:** `sidecar/internal/app/userenv`
+- **Where:** `local-server/internal/app/userenv`
 - `TestImportedIsExactlyTheAllowlist` — every row of the allowlist by name and kind.
 - Note: the row is `plain`, an endpoint and not a credential.
 
 ### MODEL-41
 
-- **Where:** `sidecar/internal/app/userenv`
+- **Where:** `local-server/internal/app/userenv`
 - `TestImportedIsExactlyTheAllowlist` — every row of the allowlist by name and kind.
 - `TestBaseURLRefusesWhatIsNotAProjectOrLocation` — the Google connector builds no endpoint from a value that is not well formed.
 - Note: each row is `plain`, an id and not a credential.
 
 ### MODEL-42
 
-- **Where:** `sidecar/internal/llm/error.go`
+- **Where:** `local-server/internal/llm/error.go`
 - `TestMessagesKeepsAMalformedReplyOutOfTheRecordAndTheLog`, `TestResponsesKeepsAMalformedReplyOutOfTheRecordAndTheLog`, `TestChatCompletionsKeepsAMalformedReplyOutOfTheRecordAndTheLog` — serve a body echoing a marker and assert none of it reaches the error's text or any log record.
 - `TestEveryDialectRendersAFailureWithoutTheBody` — the same over a body echoing the key, once per wire.
 - Note: `llm.Error` has no message field.
@@ -364,13 +364,13 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-43
 
-- **Where:** `sidecar/internal/agent/catalog`, `sidecar/internal/agent`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/agent/catalog`, `local-server/internal/agent`, `local-server/internal/agent/chat`
 - **Records:** [web search](../security/2026-09-17-web-search.md)
 - `TestEachRoundIsOfferedWhatIsLeftOfTheSearchBudget`, `TestAPauseIsNotResumedOnceAServerToolIsSpent` — the cap is the turn's.
 
 ### MODEL-44
 
-- **Where:** `sidecar/internal/agent/catalog`, `sidecar/internal/agent`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/agent/catalog`, `local-server/internal/agent`, `local-server/internal/agent/chat`
 - **Records:** [web search](../security/2026-09-17-web-search.md)
 - `TestABrokenReplyKeepsItsServerCalls` — the queries stay on a reply that broke off.
 - `TestASearchIsDrawnAsItsQueryAndItsSources` — the settled row.
@@ -379,7 +379,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-45
 
-- **Where:** `sidecar/internal/agent/catalog`, `sidecar/internal/agent`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/agent/catalog`, `local-server/internal/agent`, `local-server/internal/agent/chat`
 - **Records:** [web search](../security/2026-09-17-web-search.md)
 - `TestMessagesOffersTheSearch` — the search is the model's direct call, never a code-execution container's.
 - `TestEachTargetIsOfferedItsList` — the `anthropic` list names the search and every Claude model is offered it.
@@ -387,19 +387,19 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-46
 
-- **Where:** `sidecar/internal/agent/chat/subagent.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/approval.go`
 - `TestASubagentsGatedCallWaitsOnTheUser` — a subagent's gated call is a request in the parent's answer, and nothing runs before the user decides.
 - `chat-transcript/transcript.test.tsx` — the request opens with *An agent asks:*.
 - Note: the subagent's run is `waiting_approval` until the user decides and the parent's is left alone, whether or not the parent is still answering.
 
 ### MODEL-47
 
-- **Where:** `sidecar/internal/agent/chat/subagent.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [the Agent tool](../security/2026-09-25-agent-tool.md)
 
 ### MODEL-48
 
-- **Where:** `sidecar/internal/tools/agent`, `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
 - **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestTheModelEnumIsTheProvidersToolModels` — `model` is an enum of the provider's tool-taking models, built per turn.
 - `TestAnUnknownModelWritesNoRun` — another provider's model is refused.
@@ -407,20 +407,20 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-49
 
-- **Where:** `sidecar/internal/tools/agent`, `sidecar/internal/agent/chat/subagent.go`, `sidecar/internal/agent/chat/tasks.go`
+- **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/tasks.go`
 - **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md), [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestALimitIsARefusal` — the shared slots.
 
 ### MODEL-50
 
-- **Where:** `sidecar/internal/agent/chat/subagent.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestAnUnansweredRequestStopsItsAgent` — a request stands 30 minutes at most.
 - `TestTheParentsOwnRequestWaits` — the parent's request is unbounded.
 
 ### MODEL-51
 
-- **Where:** `sidecar/internal/agent/chat/approval.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-pane.tsx`, `src/components/chat/chat-nav.tsx`, `src/lib/held-still.ts`
+- **Where:** `local-server/internal/agent/chat/approval.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-pane.tsx`, `src/components/chat/chat-nav.tsx`, `src/lib/held-still.ts`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestAWaitingAgentMarksItsChat` — a request out of view is pointed to, never approved from.
 - Note: the composer's and the list's cases pin the same with it.
@@ -428,23 +428,23 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 
 ### MODEL-52
 
-- **Where:** `sidecar/internal/agent/chat/subagent.go`, `sidecar/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/notices.go`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestAResultCannotCloseItsTag` — a report is escaped in its notice.
 
 ### MODEL-53
 
-- **Where:** `sidecar/internal/agent/chat/subagent.go`, `sidecar/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/notices.go`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestAnAgentFromANoticeTurnStartsNoTurn` — no chain runs past the turn an agent's end starts, since `Agent` is ungated.
 
 ### MODEL-54
 
-- **Where:** `sidecar/internal/agent/chat/subagent.go`
+- **Where:** `local-server/internal/agent/chat/subagent.go`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 
 ### MODEL-55
 
-- **Where:** `sidecar/internal/agent/chat/tasks.go`
+- **Where:** `local-server/internal/agent/chat/tasks.go`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestASubagentStopsOnlyWhatItStarted` — a subagent's `TaskStop` reaches only its own tasks.

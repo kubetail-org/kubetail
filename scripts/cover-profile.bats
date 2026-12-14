@@ -72,7 +72,7 @@ EOF
   [ "$status" -eq 0 ]
   grep -q -- "go test -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=.*/untagged.out ./...$" "$GO_LOG"
   grep -q -- "go test -tags debug " "$GO_LOG"
-  grep -q -- "go run ./coverignore -dir ../apps/desktop/sidecar -o $out .*/untagged.out .*/debug.out$" "$GO_LOG"
+  grep -q -- "go run ./coverignore -dir ../local-server -o $out .*/untagged.out .*/debug.out$" "$GO_LOG"
 }
 
 @test "the sidecar with no leg runs every package and the debug pass on any OS" {

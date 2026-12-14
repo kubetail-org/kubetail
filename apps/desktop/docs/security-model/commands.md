@@ -106,7 +106,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-1
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [the permissions engine](../security/2026-10-02-the-permissions-engine.md), [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestASandboxedCallAsksNoOne`, `TestASandboxedBackgroundCallAsksNoOne` — a call in a chat switched outside, one through a sandbox that does not confine, and one with no sandbox ask.
 - `TestASwitchedChatAsks` — the same, end to end.
@@ -115,7 +115,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-2
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - `TestATurnsRuntimeCarriesItsChatsSwitch` — a turn's session carries the switch it reserved under.
 - `TestASubagentsRuntimeCarriesItsParentsSwitch` — a subagent's session carries its parent turn's switch.
 - `TestAMessagesOverrideRunsThatTurnAloneOutside` — a message's override runs its turn outside and leaves the chat's switch.
@@ -123,12 +123,12 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-3
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - `TestTheFlagIsBadInput`, `TestNoPromptNamesTheFlag` — `dangerouslyDisableSandbox` is bad input on every machine.
 
 ### CMD-4
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md), [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
 - `TestTheSwitchIsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, from the composer, after a dialog.
 - `message-sandbox-switch.test.tsx` — a message's toggle goes outside only through its dialog.
@@ -137,32 +137,32 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-5
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
 - `TestASendThatSawTheOtherSwitchIsRefused` — a send whose switch differs from the chat's is refused.
 - `TestACreateThatSawAnotherDefaultIsRefused` — a create whose default differs from the one it resolves is refused.
 
 ### CMD-6
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/app/build_agent.go`, `sidecar/internal/agent/catalog`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/app/build_agent.go`, `local-server/internal/agent/catalog`
 - **Records:** [bash offered to every turn](../security/2026-09-22-bash-offered-to-every-turn.md)
 - `TestEachListIsOneToolOfEachKind`, `TestBashIsOfferedWhenItIsFound` — every provider's list names bash, and it is offered where a shell is found.
 - Note: `build_agent.go`'s `chatTools` puts bash in the box wherever `bash.New` finds a shell, and every provider's list in `catalog` names it.
 
 ### CMD-7
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - `TestBashReadsItsInput`, `TestAnEmptyCommandIsBadInput`, `TestABadInputIsRefusedWithoutARequest` — an input of any other shape shows no request and runs nothing.
 
 ### CMD-8
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [ADR](../adr/2026-09-22-the-gate-is-the-tools-card.md)
 - `TestGatedCallsAreAskedOneAtATimeInReplyOrder` — one request at a time.
 
 ### CMD-9
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/box.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/box.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the request reads the arguments](../security/2026-09-23-the-request-reads-the-arguments.md)
 - `TestBashReadsItsInput` — the case variant, the duplicate and the `null` are refused.
 - `TestTheApprovalAndRunReadTheInputTheSameWay`, `TestARefusedWorkdirIsNotShown` — what is shown is what runs.
@@ -201,7 +201,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-14
 
-- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/visible-text.ts`, `sidecar/internal/tools/bash`
+- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/visible-text.ts`, `local-server/internal/tools/bash`
 - **Records:** [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md)
 - `draws the directory under the command, above the buttons` — the directory's place.
 - `draws the directory after Show the rest on a folded command` — its place on a folded command.
@@ -295,102 +295,102 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-27
 
-- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/visible-text.ts`, `sidecar/internal/tools/box.go`
+- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `src/lib/visible-text.ts`, `local-server/internal/tools/box.go`
 - **Records:** [read any approved file](../security/2026-09-23-read-any-approved-file.md)
 - `TestEveryGatedToolCanBeShown`, `draws no Approve for a request it cannot show` — the fail-closed request.
 
 ### CMD-28
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestACommandWaitsOnTheUser` — the committed row and the approval before anything runs, and the request is the command byte for byte with the description shown beside it.
 - Note: the decision is one mutation taking the approval id alone, so the gate is the user's eye on the page, not the page's code.
 
 ### CMD-29
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - `TestADeniedCommandDoesNotRun`, `TestACancelledWaitRunsNothing` — a no or a cancel runs nothing.
 
 ### CMD-30
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - `TestACancelAfterTheDecisionCommitsKeepsItAndRunsNothing` — an approval under a cancel never starts.
 
 ### CMD-31
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - `TestAFailedApprovalWriteRefusesTheCommand`, `TestAFailedStartWriteLeavesTheCommandNotRun` — a write failing before the start refuses rather than runs.
 
 ### CMD-32
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/agent/loop/run.go`, `sidecar/internal/agent/chat/approval.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [ADR](../adr/2026-09-22-the-gate-is-the-tools-card.md)
 - `TestATimeoutIsDefaultedCappedAndRounded` — `timeout` is capped.
 
 ### CMD-33
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/config.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/config.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestACommandsEnvironmentIsTheProcessOwn` — pass-through outside the sandbox.
 - Note: a sandboxed command runs under bubblewrap on Linux and Seatbelt on macOS (the sandbox's rows).
 
 ### CMD-34
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md)
 - `TestApprovalKeepsTheCwd`, `TestRunMakesTheWorkspace`, `TestACommandRunsInItsWorkdir`, `TestACdDoesNotCarry`, `TestTheApprovalShowsTheDirectoryItRunsIn` — a command starts in the directory its approval request shows.
 
 ### CMD-35
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md)
 - `TestAMissingWorkdirIsNotStarted` — a missing directory starts nothing.
 - Note: `resolveWorkdir` is string work.
 
 ### CMD-36
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md)
 - `TestAStuckDirectoryCheckHonoursTheCancel` — a dead network mount cannot hold a cancel on the turn's goroutine.
 
 ### CMD-37
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestRunKillsTheGroupOnCancel`, `TestRunKillsWhatACommandLeftBehind` — the process group is killed after every run.
 
 ### CMD-38
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestACancelSkipsTheGrace`, `TestACancelDuringTheGraceKillsAtOnce` — a cancel kills at once, with no grace.
 
 ### CMD-39
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestRunDeliversTheCommandByteForByte` — the bytes of the command as the shell receives them.
 - Note: Git Bash translates `PATH` and `HOME` (`%USERPROFILE%`) on the way in, so a command sees the Git Bash terminal's view of the same environment.
 
 ### CMD-40
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestRunKillsTheJobOnCancel`, `TestRunKillsTheJobOnTimeout`, `TestRunKillsWhatACommandLeftBehind` — the job is terminated at the same two moments, and nothing spawns outside it.
 
 ### CMD-41
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the cluster through the shell](../security/2026-09-24-the-cluster-through-the-shell.md), [TODO](../TODO.md#security)
 
 ### CMD-42
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [TODO](../TODO.md#security)
 
 ### CMD-43
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/read/read.go`, `sidecar/internal/tools/box.go`, `sidecar/internal/agent/chat/record.go`, `sidecar/internal/agent/chat/store.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/read/read.go`, `local-server/internal/tools/box.go`, `local-server/internal/agent/chat/record.go`, `local-server/internal/agent/chat/store.go`
 - **Records:** [the request reads the arguments](../security/2026-09-23-the-request-reads-the-arguments.md), [the command description](../security/2026-09-23-the-command-description.md)
 - `TestActionOfReadsTheCommand` — neither the description nor the timeout reaches the command's `text`.
 - Note: the read is by the tool's `Action`, over its `ActionOf`, through `Box.Action`, which takes an action only of its tool's kind.
@@ -399,13 +399,13 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-44
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat/record.go`, `sidecar/internal/agent/chat/store.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat/record.go`, `local-server/internal/agent/chat/store.go`
 - **Records:** [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md)
 - `TestTheToolCallRowHoldsTheCwd` — the directory is on the row, the live list and the stored read.
 
 ### CMD-45
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/read/read.go`, `sidecar/internal/tools/box.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/read/read.go`, `local-server/internal/tools/box.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the command description](../security/2026-09-23-the-command-description.md), [the command names its directory](../security/2026-09-23-the-command-names-its-directory.md), [the request reads the arguments](../security/2026-09-23-the-request-reads-the-arguments.md), [a settled call reads by its kind](../security/2026-11-15-a-settled-call-reads-by-its-kind.md)
 - `TestActionOfReadsOldRowsTheSame` — a fixed set of stored arguments against their actions.
 
@@ -426,24 +426,24 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-48
 
-- **Where:** `sidecar/internal/agent/chat/record.go`, `sidecar/internal/agent/chat/store.go`
+- **Where:** `local-server/internal/agent/chat/record.go`, `local-server/internal/agent/chat/store.go`
 - `TestToolCallsMatchTheStoredRead` — the live list and the stored read are one spelling on every status.
 
 ### CMD-49
 
-- **Where:** `sidecar/internal/agent/chat/record.go`, `sidecar/internal/agent/chat/store.go`
+- **Where:** `local-server/internal/agent/chat/record.go`, `local-server/internal/agent/chat/store.go`
 - `TestACommandSurvivesACrashBeforeItsCheckpoint` — a command whose block never reached the content is still listed.
 
 ### CMD-50
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/config.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/config.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestACommandSeesKubetailsOwnVariables` — the added variables, the host's left out when the sidecar was not told it.
 - Note: the snapshot exports `PATH` alone.
 
 ### CMD-51
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/config.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/config.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the user's variables](../security/2026-11-20-the-users-variables.md)
 - `TestApprovalOutsideCarriesTheUsersVariables` — the variables are read when the request is made.
 - `TestTheToolCallRowHoldsTheVariablesItWasShownWith` — they are kept on the call's row.
@@ -451,21 +451,21 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-52
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/config.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/config.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
-- `sidecar/config_test.go` — the test of `takeProviderKeys`, in `config_test.go`.
+- `local-server/config_test.go` — the test of `takeProviderKeys`, in `config_test.go`.
 - Note: absence of a key is `takeProviderKeys`, which runs before the shell import.
 
 ### CMD-53
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestTheSandboxedEnvironmentIsFixed` — the built environment.
 - Note: the environment is `PATH`, the locale, `TERM`, `HOME` the workspace, and a `TMPDIR`, `ZDOTDIR` and kubeconfig of the run's own.
 
 ### CMD-54
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the sidecar binds a macOS run's port](../adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 - `TestInitRelaysTheListenerItInherits` — the forwarder accepts on the listener it inherits.
@@ -474,80 +474,80 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-55
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestAWrongOrDeadTokenIsUnauthorized`, `TestAnotherHostIsUnauthorized` — 401 without the run's token and the kubeconfig's `Host`.
 
 ### CMD-56
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestEachRefusalIsAForbiddenStatus`, `TestAPathThatIsNotCanonicalIsRefused` — what passes is a read the policy allows.
 
 ### CMD-57
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [TODO](../TODO.md#security)
 - `TestASandboxedRunReadsASecretRedacted`, `TestTheWalkRedactsASecretsData`, `TestATableIsRedacted`, `TestEachWatchEventArrivesAlone`, `TestAHelmReleasesValuesAreRedacted`, `TestAHelmReleasesSecretsAreRedacted` — the rewrite as the read streams.
 - `TestAnUnreadableValueFailsClosed`, `TestAReleaseThatDoesNotDecodeFailsClosed` — it fails closed on anything the rewriter cannot read.
 
 ### CMD-58
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestAGetPassesWithTheConnectionsCredentials`, `TestASandboxedRunReachesTheClusterThroughTheProxy` — the reads go with the user's own credentials.
 
 ### CMD-59
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestTheGrantDiesWithTheRun` — the grant dies with the run.
 
 ### CMD-60
 
-- **Where:** `sidecar/internal/tools/bash`
+- **Where:** `local-server/internal/tools/bash`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 - `TestTheServerBoundsItsConnections` — the server bounds headers and idle connections.
 
 ### CMD-61
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/app/build_run.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`, `local-server/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheShellIsTheLoginShellWhenItIsZshOrBash` — the shell is `$SHELL` when it is zsh or bash, else bash on `PATH`.
 
 ### CMD-62
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestQuoteRoundTrips` — the command is quoted whole into a fixed wrapper.
 
 ### CMD-63
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheSnapshotLeavesOutStartupOptionsAndGlobalAliases`, `TestRunKillsWhatACommandLeftBehindUnderZsh` — what the snapshot leaves out.
 
 ### CMD-64
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheDumpIgnoresTheProfilesNames` — the profile's names cannot steer the dump.
 
 ### CMD-65
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheSnapshotIsReadOnly` — the file is 0400 in a 0700 directory.
 
 ### CMD-66
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/app/build_run.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`, `local-server/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestTheSnapshotIsTakenOnTheFirstRunOutside`, `TestTheStopReapsASnapshotStartedLate`, `TestNoSnapshotStartsAfterTheStop` — one is taken once, on first need, and never after the stop.
 
 ### CMD-67
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/run/outside`, `sidecar/internal/app/build_run.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`, `local-server/internal/run/outside`, `local-server/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the sidecar's stop.
 - `TestAShellEndsWithItsSidecar`, `TestACommandEndsWithItsStarter` — and with the sidecar's crash while it runs: the control pipe's end kills its group.
@@ -555,71 +555,71 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-68
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the sandbox's own environment](../security/2026-10-02-the-sandboxs-own-environment.md)
 - `TestASandboxedRunSourcesNoSnapshot`, `TestASandboxedRunDoesNotWaitForTheSnapshot` — a sandboxed run sources none and waits for none.
 
 ### CMD-69
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`, `sidecar/internal/app/build_run.go`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`, `local-server/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestTheSnapshotIsTakenOutsideTheSandbox`, `TestRunKillsTheShellsProcessGroup` — the snapshot's login shell runs outside the sandbox, and the kill ends its process group.
 
 ### CMD-70
 
-- **Where:** `sidecar/internal/tools/bash`, `sidecar/internal/run/shellread`
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
 - `TestTheKillShimsRefuseKubetail` — the `kill`/`pkill` shims refuse Kubetail's processes.
 
 ### CMD-71
 
-- **Where:** `sidecar/internal/run/shellread`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
+- **Where:** `local-server/internal/run/shellread`, `local-server/internal/tools/bash`, `local-server/internal/app/userenv_darwin.go`
 - **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the snapshot exists to carry the user's shell into commands outside the sandbox, which ask, every one.
 
 ### CMD-72
 
-- **Where:** `sidecar/internal/run/shellread`, `sidecar/internal/tools/bash`, `sidecar/internal/app/userenv_darwin.go`
+- **Where:** `local-server/internal/run/shellread`, `local-server/internal/tools/bash`, `local-server/internal/app/userenv_darwin.go`
 - **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the startup files are the user's own, and a command outside the sandbox runs them with the same access.
 
 ### CMD-73
 
-- **Where:** `sidecar/internal/tools/bash/bash_unix.go`
+- **Where:** `local-server/internal/tools/bash/bash_unix.go`
 - **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
 - Note: such a command asks, every one. Running the user's shell as they set it up is what the chat's switch is for.
 
 ### CMD-74
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/save.go`, `sidecar/internal/lib/safe`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/save.go`, `local-server/internal/lib/safe`
 - `TestACommandResultIsRedactedThenCut` — the order.
 - `TestRedactKeepsTheLength` — the redaction runs over the whole capture.
 
 ### CMD-75
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/save.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/save.go`
 - `TestOutputUpToTheInlineLimitIsWhole` — the inline limit, with the header inside it.
 
 ### CMD-76
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/save.go`, `sidecar/internal/lib/safe`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/save.go`, `local-server/internal/lib/safe`
 - **Records:** [saved output and Read](../security/2026-09-23-saved-output-and-read.md)
 - `TestTheSavedFileIsRedactedWhole` — the saved file and the preview are redacted alike.
 - Note: a saved file keeps up to 8 MiB until its chat is deleted, where 16 KiB was kept before.
 
 ### CMD-77
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/tools/save.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/tools/save.go`
 - `TestAFailedSaveFallsBackToACut` — a failed save cuts, with no Go error.
 
 ### CMD-78
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`
+- **Where:** `local-server/internal/tools/bash/bash.go`
 - `TestAnApprovedCommandIsShownRunningThenDone` — the row's `result` is what the model read.
 
 ### CMD-79
 
-- **Where:** `sidecar/internal/lib/safe`
+- **Where:** `local-server/internal/lib/safe`
 - `TestSafeStripsCredentialShapesAndKeepsTheDiagnostic` — each rule, from both sides.
 - `TestRedactComposesTheRules` — the whole pipeline over one mixed text.
 - Note: the shapes are `safe`'s. They are the provider keys the config read, an `authorization`/`cookie`/`api-key` header line, a URL's userinfo and query, a bearer token, a JWT, an `sk-` key, and what a cluster command prints.
@@ -633,60 +633,60 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-80
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/lib/safe`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/lib/safe`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md)
 
 ### CMD-81
 
-- **Where:** `sidecar/internal/tools/bash/task*.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `local-server/internal/tools/bash/task*.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestABackgroundApprovalSaysSo`, `says on the approval request that the command keeps running` — the request.
 
 ### CMD-82
 
-- **Where:** `sidecar/internal/tools/bash/task*.go`, `sidecar/internal/tools/taskstop`, `sidecar/internal/agent/chat/tasks.go`
+- **Where:** `local-server/internal/tools/bash/task*.go`, `local-server/internal/tools/taskstop`, `local-server/internal/agent/chat/tasks.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestDeletingAChatStopsAndJoinsItsTasks`, `TestShutdownStopsEveryTask`, `TestATaskStartingDuringShutdownIsStopped`, `TestAStartBehindTheStopIsRefused` — the lifetime.
 
 ### CMD-83
 
-- **Where:** `sidecar/internal/tools/taskstop`, `sidecar/internal/agent/chat/tasks.go`
+- **Where:** `local-server/internal/tools/taskstop`, `local-server/internal/agent/chat/tasks.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestTheModelStopsTheChatsOwnTask`, `TestTaskStopStopsTheChatsOwnTask` — the model reaches its own chat's commands alone.
 
 ### CMD-84
 
-- **Where:** `sidecar/internal/agent/chat/tasks.go`, `sidecar/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/agent/chat/tasks.go`, `local-server/internal/agent/chat/notices.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestAnExitStartsATurn`, `TestACancelledTurnKicksNothing`, `TestAKickTheSendRefusesStartsNothing`, `TestTheStartSweepMarksRunningTasksLost` — only an exit starts a turn, as a send would.
 
 ### CMD-85
 
-- **Where:** `sidecar/internal/agent/chat/notices.go`
+- **Where:** `local-server/internal/agent/chat/notices.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestANoticeHoldsOneLine`, `TestANoticeEscapesEveryField` — a notice is one escaped line.
 
 ### CMD-86
 
-- **Where:** `sidecar/internal/tools/bash/task*.go`, `sidecar/internal/agent/chat/tasks.go`
+- **Where:** `local-server/internal/tools/bash/task*.go`, `local-server/internal/agent/chat/tasks.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestAFifthTaskIsRefused`, `TestASeventeenthTaskIsRefused`, `TestASlotFreesWhenTheRowIsWritten` — the limits.
 
 ### CMD-87
 
-- **Where:** `sidecar/internal/tools/bash/task*.go`
+- **Where:** `local-server/internal/tools/bash/task*.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 
 ### CMD-88
 
-- **Where:** `sidecar/internal/tools/bash/task*.go`
+- **Where:** `local-server/internal/tools/bash/task*.go`
 - **Records:** [background commands](../security/2026-09-23-background-commands.md)
 - `TestARunEndsWithTheLifeline` — a run ends with the lifeline, on macOS and Linux.
 - `TestARunWithTheInternetEndsWithTheLifeline` — the same for a run with the internet.
 
 ### CMD-89
 
-- **Where:** `sidecar/internal/services/settings/sandboxdefault.go`, `sidecar/internal/agent/chat/service.go`
+- **Where:** `local-server/internal/services/settings/sandboxdefault.go`, `local-server/internal/agent/chat/service.go`
 - **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
 - `TestANewChatStartsWithItsDefault` — a new chat takes its cluster's default, else every cluster's, else the sandbox.
 - `TestADefaultChangeLeavesExistingChatsAlone` — a changed default leaves every chat that exists as it was.
@@ -695,13 +695,13 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-90
 
-- **Where:** `sidecar/internal/agent/chat/service.go`
+- **Where:** `local-server/internal/agent/chat/service.go`
 - **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
 - `TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork` — the override is refused with no sandbox and beside this turn's network.
 
 ### CMD-91
 
-- **Where:** `sidecar/internal/services/envvars/importable.go`, `sidecar/internal/services/envvars/service.go`, `src/components/primitives/masked-value.tsx`
+- **Where:** `local-server/internal/services/envvars/importable.go`, `local-server/internal/services/envvars/service.go`, `src/components/primitives/masked-value.tsx`
 - **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md)
 - `TestImportableOffersWhatCheckPasses` — nothing `Check` refuses for a sandboxed command, and no value that is not UTF-8, is offered.
 - `TestImportWritesNothingCheckRefuses` — nor written, and a refused import writes nothing.
@@ -710,7 +710,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-92
 
-- **Where:** `sidecar/internal/app/userenv/environ.go`, `sidecar/internal/app/userenv_unix.go`, `sidecar/internal/run/shellread`, `sidecar/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
+- **Where:** `local-server/internal/app/userenv/environ.go`, `local-server/internal/app/userenv_unix.go`, `local-server/internal/run/shellread`, `local-server/internal/services/envvars/service.go`, `src/lib/env-vars.tsx`, `src/lib/graphql/uncached-query.ts`
 - **Records:** [variables imported from the login shell](../security/2026-12-01-variables-imported-from-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestEnvironAnswersWhatTheShellExports`, `TestNewReadsTheLoginShellWithNoSandbox` — the read answers what the shell exports, with or without a sandbox.
 - `TestAStalledShellLookupHoldsItsSlot` — a stalled lookup of the shell keeps its slot until it returns, and no lookup starts past the bound.
@@ -722,7 +722,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 ### CMD-93
 
-- **Where:** `sidecar/internal/run/outside`, `sidecar/internal/tools/bash/bash_unix.go`, `sidecar/internal/services/azureauth/run.go`, `sidecar/internal/services/githubauth/githubauth.go`, `sidecar/internal/services/gcpauth/runner.go`, `sidecar/internal/services/awsauth/process_unix.go`, `sidecar/internal/app/userenv/account.go`
+- **Where:** `local-server/internal/run/outside`, `local-server/internal/tools/bash/bash_unix.go`, `local-server/internal/services/azureauth/run.go`, `local-server/internal/services/githubauth/githubauth.go`, `local-server/internal/services/gcpauth/runner.go`, `local-server/internal/services/awsauth/process_unix.go`, `local-server/internal/app/userenv/account.go`
 - **Records:** [start every process outside the sandbox through one function](../adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md)
 - `TestACommandEndsWithItsStarter`, `TestACancelledCommandEndsItsGroup` — a command and what it left in its group end with the process that started it, killed by `SIGKILL`, whether the command still runs or has exited, and with its context.
 - `TestTheForwarderEndsTheGroupItsCommandLeft` — what the command left in its group dies once the command exits, and its exit code stands.

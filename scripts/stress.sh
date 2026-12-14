@@ -20,7 +20,7 @@ case "${1:-}" in
   libs) dir=. pkgs=(./libs/go-common/...) ;;
   cluster-api) dir=. pkgs=(./cluster/api/...) ;;
   desktop-sidecar)
-    dir=apps/desktop/sidecar pkgs=(./...)
+    dir=local-server pkgs=(./...)
     # The login shell's tests read SSH_AUTH_SOCK, as in scripts/test-go.sh.
     export SSH_AUTH_SOCK=""
     test_env="SSH_AUTH_SOCK= "

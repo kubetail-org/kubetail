@@ -130,9 +130,9 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-13
 
-- **Where:** `sidecar/go.mod`, `tools/go.mod`, `.github/actions/setup-environment`, `src-tauri/rust-toolchain.toml`, `package.json`
+- **Where:** `local-server/go.mod`, `tools/go.mod`, `.github/actions/setup-environment`, `src-tauri/rust-toolchain.toml`, `package.json`
 - **Records:** [the same ADR](../../../../docs/adr/2026-11-09-dependabot-moves-dependencies-and-a-person-merges-every-update.md)
-- Note: the versions are `sidecar/go.mod` and `tools/go.mod` (`go`), `.github/actions/setup-environment` (`go-version`, `node-version`, `kubectl-version`), `src-tauri/rust-toolchain.toml`, and `package.json` (`packageManager`, and `@types/node`'s major, which tracks Node's).
+- Note: the versions are `local-server/go.mod` and `tools/go.mod` (`go`), `.github/actions/setup-environment` (`go-version`, `node-version`, `kubectl-version`), `src-tauri/rust-toolchain.toml`, and `package.json` (`packageManager`, and `@types/node`'s major, which tracks Node's).
 - Note: Dependabot moves none of these.
 - Note: Dependabot moves the audit tools. `govulncheck` is a `tool` in `tools/go.mod`, and `cargo-audit` comes from the pinned `taiki-e/install-action`, whose release fixes its version and checksums.
 

@@ -40,7 +40,7 @@ const workspacePath = "github.com/kubetail-org/kubetail"
 
 // The modules outside go.work, by their directory from the repo root. A
 // command for one of their packages runs in the module's directory.
-var outsideModules = []string{"apps/desktop/sidecar"}
+var outsideModules = []string{"local-server"}
 
 // The bounds on a package's output excerpt. The issue body that holds it is
 // limited to 65536 characters.

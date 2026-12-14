@@ -97,7 +97,7 @@ The webview has **no network access**. urql routes everything through Tauri IPC 
 
 ## Codegen
 
-`pnpm codegen` reads the **sidecar's** schema (`sidecar/graph/schema.graphqls`) and emits `src/gql/`. Write operations with the **`graphql()` tagged template from `@/gql`**. After changing a query or the sidecar schema, run `pnpm codegen`.
+`pnpm codegen` reads the **sidecar's** schema (`local-server/graph/schema.graphqls`) and emits `src/gql/`. Write operations with the **`graphql()` tagged template from `@/gql`**. After changing a query or the sidecar schema, run `pnpm codegen`.
 
 ## Tests
 

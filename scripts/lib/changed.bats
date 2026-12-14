@@ -89,15 +89,15 @@ changed() {
 }
 
 @test "go_dirs lists a module's changed packages from its directory" {
-  changed 'go_dirs apps/desktop/sidecar' apps/desktop/sidecar/internal/a/a.go apps/desktop/sidecar/internal/a/a_test.go \
-    apps/desktop/sidecar/main.go cli/cmd/logs.go apps/desktop/sidecar/go.mod
+  changed 'go_dirs local-server' local-server/internal/a/a.go local-server/internal/a/a_test.go \
+    local-server/main.go cli/cmd/logs.go local-server/go.mod
   [ "$output" = "$(printf '.\n./internal/a')" ]
 }
 
 @test "go_dirs leaves out a go:build ignore script" {
-  mkdir -p "$repo/apps/desktop/sidecar/scripts"
-  printf '// Copyright 2024 The Kubetail Authors\n\n//go:build ignore\n\npackage main\n' >"$repo/apps/desktop/sidecar/scripts/clean.go"
-  changed 'go_dirs apps/desktop/sidecar'
+  mkdir -p "$repo/local-server/scripts"
+  printf '// Copyright 2024 The Kubetail Authors\n\n//go:build ignore\n\npackage main\n' >"$repo/local-server/scripts/clean.go"
+  changed 'go_dirs local-server'
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
 }
@@ -278,27 +278,27 @@ scope() {
 
 @test "go_scope names the packages of a module outside go.work" {
   workspace
-  gomod apps/desktop/sidecar
-  printf 'go 1.26\n\nuse .\n' >"$repo/apps/desktop/sidecar/go.work"
-  gofile apps/desktop/sidecar/main.go main apps/desktop/sidecar/internal/p
-  gofile apps/desktop/sidecar/internal/p/p.go p
-  gofile apps/desktop/sidecar/internal/q/q.go q
+  gomod local-server
+  printf 'go 1.26\n\nuse .\n' >"$repo/local-server/go.work"
+  gofile local-server/main.go main local-server/internal/p
+  gofile local-server/internal/p/p.go p
+  gofile local-server/internal/q/q.go q
   commit_to_main
-  scope apps/desktop/sidecar -- apps/desktop/sidecar/internal/p/p.go libs/go-common/a/a.go
-  [ "$output" = $'./apps/desktop/sidecar\n./apps/desktop/sidecar/internal/p' ]
+  scope local-server -- local-server/internal/p/p.go libs/go-common/a/a.go
+  [ "$output" = $'./local-server\n./local-server/internal/p' ]
 }
 
 @test "go_scope names a module outside go.work whole on its own go.work change, not the root's" {
   workspace
-  gomod apps/desktop/sidecar
-  printf 'go 1.26\n\nuse .\n' >"$repo/apps/desktop/sidecar/go.work"
-  gofile apps/desktop/sidecar/internal/p/p.go p
+  gomod local-server
+  printf 'go 1.26\n\nuse .\n' >"$repo/local-server/go.work"
+  gofile local-server/internal/p/p.go p
   commit_to_main
-  scope apps/desktop/sidecar -- go.work libs/go-common/go.mod
+  scope local-server -- go.work libs/go-common/go.mod
   [ "$status" -eq 0 ]
   [ "$output" = "" ]
-  scope apps/desktop/sidecar -- apps/desktop/sidecar/go.work
-  [ "$output" = "./apps/desktop/sidecar/..." ]
+  scope local-server -- local-server/go.work
+  [ "$output" = "./local-server/..." ]
 }
 
 # scripts <file>...: commits each file under scripts/ to main, with the line

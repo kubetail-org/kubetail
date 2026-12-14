@@ -65,7 +65,7 @@ tsc() {
 }
 
 desktop_sidecar() {
-  local sidecar=apps/desktop/sidecar pkgs
+  local sidecar=server pkgs
   pkgs=$(go_scope "$sidecar" | sed "s|^\./$sidecar|.|")
   if [ -n "$pkgs" ]; then
     # shellcheck disable=SC2086 # one argument per package

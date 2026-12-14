@@ -78,7 +78,7 @@ vitest_profile() {
   [ "$app/coverage/lcov.info" -ef "$out" ] || cp "$app/coverage/lcov.info" "$out"
 }
 
-sidecar=apps/desktop/sidecar
+sidecar=server
 
 # sidecar_test <go test arguments>...: the login shell's tests read
 # SSH_AUTH_SOCK.

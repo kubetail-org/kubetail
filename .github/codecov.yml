@@ -76,6 +76,7 @@ component_management:
       name: Desktop
       paths:
         - apps/desktop/**
+        - local-server/**
 
 # No comment on the PR: each area's Gate reports.
 comment: false
@@ -93,11 +94,11 @@ ignore:
   - libs/go-common/clusteragentpb/**
   - libs/go-common/testpb/**
   - apps/web/src/lib/graphql/*/__generated__/**
-  - apps/desktop/sidecar/graph/generated.go
-  - apps/desktop/sidecar/graph/model/models_gen.go
-  - apps/desktop/sidecar/grpc/authpb/**
-  - apps/desktop/sidecar/grpc/pokepb/**
-  - apps/desktop/sidecar/grpc/notificationpb/**
+  - local-server/graph/generated.go
+  - local-server/graph/model/models_gen.go
+  - local-server/grpc/authpb/**
+  - local-server/grpc/pokepb/**
+  - local-server/grpc/notificationpb/**
   - apps/desktop/src/gql/**
   - apps/desktop/src/routeTree.ts
   # Test helpers.
@@ -108,7 +109,7 @@ ignore:
   - apps/web/src/test-utils.tsx
   - apps/desktop/src/test-utils.tsx
   # The desktop's build and CI scripts, run by hand or by go run.
-  - apps/desktop/sidecar/scripts/**
+  - local-server/scripts/**
   # The webview's entry point.
   - apps/desktop/src/main.tsx
   # Rust files with no line a test can reach; a file with one marks the rest

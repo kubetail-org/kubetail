@@ -27,8 +27,8 @@ on:
       - apps/web/package.json
       - apps/web/pnpm-lock.yaml
       - apps/web/pnpm-workspace.yaml
-      - apps/desktop/sidecar/go.mod
-      - apps/desktop/sidecar/go.sum
+      - local-server/go.mod
+      - local-server/go.sum
       - apps/desktop/src-tauri/Cargo.toml
       - apps/desktop/src-tauri/Cargo.lock
       - apps/desktop/package.json
@@ -87,7 +87,7 @@ jobs:
         env:
           GOWORK: "off"
         run: |
-          for module in cli cluster/api dashboard libs/go-common apps/desktop/sidecar; do
+          for module in cli cluster/api dashboard libs/go-common local-server; do
             go tool govulncheck -C "../$module" ./...
           done
 

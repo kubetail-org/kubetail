@@ -34,88 +34,88 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 
 ### NET-1
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestNoListenerOutsideIsReachable`, `TestWithoutTheInternetNothingIsReached`, `TestAPublicNameDoesNotResolve`, `TestAUnixOrVsockSocketCannotBeOpened`, `TestNoDatagramReachesAHostSocket`, `TestAUserNamespaceCannotBeMade` — without network, a network namespace of its own and a seccomp filter admitting only IP sockets.
 
 ### NET-2
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestOnlyTheRunsPortAndSocketAreReached`, `TestARunWithoutAClusterHasNoNetwork`, `TestWithoutTheInternetNothingIsReached`, `TestAPublicNameDoesNotResolve`, `TestTheKeychainIsDenied`, `TestNoServiceReadsForTheRun` — without network, the profile's one TCP endpoint and socket.
 
 ### NET-3
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestTheNetworkSwitchIsTheChats`, `TestLeavingTheSandboxTurnsNetworkOff`, `TestASendWithAStaleNetworkSwitchIsRefused` — the switch is the chat's row, on only while the chat is in the sandbox, and a send that saw it the other way is refused.
 - Note: the scopes are the user's.
 
 ### NET-4
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestTheTurnsToggleReachesItsCommandsAndItsSubagents` — the toggle is the turn's.
 
 ### NET-5
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestTheApprovalNamesTheNetwork` — a call that asks alone waits on the user.
 
 ### NET-6
 
-- **Where:** `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestAMonitorNeverHasNetwork`, `TestAMonitorHasNoNetwork` — a monitor never has network.
 
 ### NET-7
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestTheRunTakesTheGatesApproval`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the network its gate decided.
 - `TestTheRecordSaysTheNetworkOnceTheCallRuns` — the run's row says why.
 
 ### NET-8
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/bash.go`, `sidecar/internal/agent/chat`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestNothingTurnsNetworkOnWhereItIsUnavailable`, `TestNoPastaNoNetwork` — where network is unavailable nothing turns it on.
 
 ### NET-9
 
-- **Where:** `sidecar/internal/run/sandbox/network_linux.go`, `sidecar/internal/run/sandbox/seccomp_linux.go`, `sidecar/internal/run/sandbox/sandbox_darwin.go`
+- **Where:** `local-server/internal/run/sandbox/network_linux.go`, `local-server/internal/run/sandbox/seccomp_linux.go`, `local-server/internal/run/sandbox/sandbox_darwin.go`
 - `TestTheInternetReachesOut`, `TestTheInternetReachesNoHostLoopback`, `TestTheInternetResolves` — both platforms.
 
 ### NET-10
 
-- **Where:** `sidecar/internal/run/sandbox/sandbox_darwin.go`
+- **Where:** `local-server/internal/run/sandbox/sandbox_darwin.go`
 - **Records:** [a macOS run with the internet has IPv4 only](../security/2026-10-04-a-macos-run-with-the-internet-has-ipv4-only.md)
 - `TestTheInternetReachesNoHostAddress`, `TestTheInternetIsIPv4Only` — on macOS, none of the host's addresses and IPv4 alone.
 - Note: Seatbelt cannot name the IPv4-mapped forms, so IPv6 is denied whole.
 
 ### NET-11
 
-- **Where:** `sidecar/internal/run/sandbox/network_linux.go`, `sidecar/internal/run/sandbox/seccomp_linux.go`
+- **Where:** `local-server/internal/run/sandbox/network_linux.go`, `local-server/internal/run/sandbox/seccomp_linux.go`
 - `TestANetworkRunHoldsNoCapability`, `TestANetworkCallRunsUnderPasta`, `TestAPastaFailureFailsTheRun` — a network run holds no capability and runs under `pasta`.
 - `TestTheLimitsHoldWithTheInternet`, `TestANetworkRunKeepsTheExitCode`, `TestStopEndsANetworkRun`, `TestATimeoutEndsANetworkRun`, `TestKillingTheLauncherEndsTheRun` — a network run on Linux.
 - `TestTheProbeNeedsNoRoute`, `TestTheProbeIsBounded` — the probe reads no route.
 
 ### NET-12
 
-- **Where:** `sidecar/internal/run/sandbox/network_linux.go`, `sidecar/internal/run/sandbox/seccomp_linux.go`
+- **Where:** `local-server/internal/run/sandbox/network_linux.go`, `local-server/internal/run/sandbox/seccomp_linux.go`
 - `TestANetworkRunCannotUnmountANeverPath`, `TestTheFilterRefusesMounts`, `TestTheMountSyscallsAreRefused` — on Linux, no run mounts or unmounts anything.
 
 ### NET-13
 
-- **Where:** `sidecar/internal/run/sandbox/profile_darwin.sb`, `sidecar/internal/run/sandbox/sandbox_darwin.go`
+- **Where:** `local-server/internal/run/sandbox/profile_darwin.sb`, `local-server/internal/run/sandbox/sandbox_darwin.go`
 - **Records:** [network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
 - `TestTheProfileNamesNoRefusedService` — its one exception is a run with the internet.
 - `TestTrustFetchesNothingWithoutTheInternet` — without the internet the trust daemon fetches no issuer or OCSP URL for the run.
 
 ### NET-14
 
-- **Where:** `sidecar/internal/run/sandbox`, `src/components/chat/chat-composer/network-switch.tsx`
+- **Where:** `local-server/internal/run/sandbox`, `src/components/chat/chat-composer/network-switch.tsx`
 - **Records:** [network is the user's switch](../adr/2026-10-04-network-is-the-users-switch.md)
 - `network-switch.test.tsx` — the dialog that turns the chat's switch on says the command holds no credential.
 - Note: the command holds no credential.
@@ -124,14 +124,14 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 
 ### NET-15
 
-- **Where:** `sidecar/internal/run/sandbox/sandbox_darwin.go`, `sidecar/internal/run/sandbox/network_linux.go`
+- **Where:** `local-server/internal/run/sandbox/sandbox_darwin.go`, `local-server/internal/run/sandbox/network_linux.go`
 - **Records:** [network is the user's switch](../adr/2026-10-04-network-is-the-users-switch.md)
 - Note: Seatbelt names `localhost` or `*` and no other host.
 - Note: a port Docker publishes listens on every address of the host, so it is reachable on Linux and shut on macOS.
 
 ### NET-16
 
-- **Where:** `sidecar/internal/run/sandbox/sandbox_darwin.go`
+- **Where:** `local-server/internal/run/sandbox/sandbox_darwin.go`
 - **Records:** [network is the user's switch](../adr/2026-10-04-network-is-the-users-switch.md)
 - `TestTrustFetchesNothingWithoutTheInternet` — without network the daemon is refused.
 - Note: the daemon fetches a certificate's issuer, OCSP and CRL URLs from outside the sandbox.
@@ -140,31 +140,31 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 
 ### NET-17
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/proxy.go`, `sidecar/internal/run/runproxy`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/proxy.go`, `local-server/internal/run/runproxy`
 - `TestKubetailsDirectoriesAreUnreadable` — the host's socket lies in Kubetail's runtime directory, which no run reads, on both platforms.
 - `TestNoListenerOutsideIsReachable`, `TestAUnixOrVsockSocketCannotBeOpened` — on Linux no listener outside the run's namespace answers and no Unix socket opens.
 - `TestOnlyTheRunsPortAndSocketAreReached` — on macOS only the run's own port and socket are reached, never another loopback listener or socket.
 
 ### NET-18
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/proxy.go`, `sidecar/internal/run/runproxy`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/proxy.go`, `local-server/internal/run/runproxy`
 - `TestTheDoorRoutesByHost` — the door routes by `Host` and answers anything else `401`.
 - `TestAWrongRouteIsUnauthorized` — each grant checks its own token, so a request on the wrong route is refused.
 
 ### NET-19
 
-- **Where:** `sidecar/internal/run/sandbox`, `sidecar/internal/tools/bash/proxy.go`, `sidecar/internal/run/runproxy`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/proxy.go`, `local-server/internal/run/runproxy`
 - `TestAProcessThatLeavesTheGroupStaysConfined`, `TestAUserNamespaceCannotBeMade` — a child keeps its run's confinement.
 
 ### NET-20
 
-- **Where:** `sidecar/internal/run/sandbox/forward.go`, `sidecar/internal/run/sandbox/sandbox_darwin.go`
+- **Where:** `local-server/internal/run/sandbox/forward.go`, `local-server/internal/run/sandbox/sandbox_darwin.go`
 - **Records:** [a sandboxed forwarder holds a loopback port on macOS](../adr/2026-09-28-a-sandboxed-forwarder-holds-a-loopback-port-on-macos.md), [the sidecar binds a macOS run's port](../adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestAWrongOrDeadTokenIsUnauthorized`, `TestAnotherHostIsUnauthorized` — the proxy behind the port answers 401 without the run's token and `Host`.
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 
 ### NET-21
 
-- **Where:** `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/tools/bash/proxy.go`
 - **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md), [record](../security/2026-11-17-the-runs-door.md)
 - Note: a page cannot send a grant's token, so every route answers `401`.

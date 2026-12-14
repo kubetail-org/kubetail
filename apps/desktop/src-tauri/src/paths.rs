@@ -210,7 +210,7 @@ pub(crate) fn current_layout(roots: &Roots) -> Layout {
 /// The platform directories Kubetail's own hang off, resolved once from the
 /// app. A test builds one over a scratch directory: Tauri's directory override
 /// does not reach these. The sidecar reads the same roots from the
-/// environment (`sidecar/internal/app/layout`).
+/// environment (`local-server/internal/app/layout`).
 #[cfg_attr(test, derive(serde::Deserialize), serde(deny_unknown_fields))]
 pub struct Roots {
     /// `None` when the platform cannot name one: the preferences are then
@@ -1848,7 +1848,7 @@ mod tests {
         }
     }
 
-    /// One case of `sidecar/internal/app/layout/testdata/layouts.json`, which the sidecar's
+    /// One case of `local-server/internal/app/layout/testdata/layouts.json`, which the sidecar's
     /// `layout` package reads too, so the two layouts cannot drift.
     #[derive(serde::Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -1863,7 +1863,7 @@ mod tests {
     #[test]
     fn each_platforms_layout_is_the_fixtures() {
         let cases: Vec<LayoutCase> = serde_json::from_str(include_str!(
-            "../../sidecar/internal/app/layout/testdata/layouts.json"
+            "../../../../local-server/internal/app/layout/testdata/layouts.json"
         ))
         .unwrap();
         for case in &cases {

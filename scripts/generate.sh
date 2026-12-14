@@ -57,5 +57,5 @@ if [ -z "$only" ]; then
   codegen apps/web graphql-codegen
 fi
 # The webview's codegen reads the schema the sidecar's gqlgen reads.
-(cd apps/desktop/sidecar && go generate ./...)
+(cd local-server && go generate ./...)
 codegen apps/desktop codegen

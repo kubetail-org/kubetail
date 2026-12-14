@@ -72,7 +72,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-1
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`, `sidecar/internal/tools/bash/upstream.go`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`, `local-server/internal/tools/bash/upstream.go`, `local-server/internal/tools/bash/proxy.go`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestThePolicy`, `TestThePathParse` — the proxy's policy and its parse of a request's path.
 - `TestAPathThatIsNotCanonicalIsRefused` — a path that is not canonical is refused.
@@ -80,14 +80,14 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-2
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`, `sidecar/internal/tools/bash/upstream.go`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`, `local-server/internal/tools/bash/upstream.go`, `local-server/internal/tools/bash/proxy.go`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestEachRefusalIsAForbiddenStatus` — each refusal is a `Forbidden`, the token among them.
 - `TestEachRefusalIsReach`, `TestReachIsNeverAllowed` — each refusal is the `reach` level, which nothing allows.
 
 ### KUBE-3
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestEveryRequestIsClassified`, `TestAScaleIsWriteOnlyInAPlainForm`, `TestRBACAndAdmissionAreAccessControl` — every write is classified.
 - `TestBuiltinNamesEveryServedKind`, `TestAnUnnamedOperationAsksOnceAndIsNotGranted` — a write no table names asks each time.
@@ -96,113 +96,113 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-4
 
-- **Where:** `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestTheVerdictMatchesTheOrderedTable`, `TestAVerdictIsOrderIndependent` — the verdict matches the ordered table over every principal, level, mode, limit and rule that can exist, and holds under any order of the rules.
 - `TestEveryModeHasEveryLevel`, `TestEveryPrincipalHasEveryLevel` — the tables are total.
 
 ### KUBE-5
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestAnAllowedWriteForwardsUnasked` — an allowed write is recorded before it is forwarded, and one whose record fails forwards nothing.
 
 ### KUBE-6
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestADeniedWriteIsAForbiddenStatus`, `TestAReadOnlyContextRefusesEveryWrite` — a refused write is a `Forbidden` naming the boundary, the mode or the rule.
 
 ### KUBE-7
 
-- **Where:** `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestAWriteRuleCoversDestructiveAndAccessControl`, `TestAnAllowRuleMatchesItsOwnLevelAlone` — a destructive change is never allowed unasked.
 - `TestAnAccessControlWriteIsGrantedInsideAScopeAlone`, `TestOnlyAConfinedAccessControlActionIsGrantable` — an access control change is allowed only inside a namespace.
 
 ### KUBE-8
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`, `sidecar/internal/tools/bash/upstream.go`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`, `local-server/internal/tools/bash/upstream.go`, `local-server/internal/tools/bash/proxy.go`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestAPolicyThatCannotBeReadRefuses`, `TestAModeKubetailCannotUseIsReadOnly`, `TestAGrantsReadThatFailsRefuses`, `TestUnreadRulesRefuseWritesAndDataReads` — a mode or rules Kubetail cannot read refuse.
 
 ### KUBE-9
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestAWriteWaitsOnTheAsker`, `TestADeniedWriteIsForbidden` — a write that asks reaches the server only once `Asker` approves, as the bytes shown.
 
 ### KUBE-10
 
-- **Where:** `sidecar/internal/run/kubeproxy`
+- **Where:** `local-server/internal/run/kubeproxy`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestWritesAskOneAtATime`, `TestQueuedWritesAreBounded` — writes ask one at a time.
 
 ### KUBE-11
 
-- **Where:** `sidecar/internal/run/kubeproxy`
+- **Where:** `local-server/internal/run/kubeproxy`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestAWriteWhoseWaitEndsForwardsNothing` — a write whose wait ends forwards nothing.
 
 ### KUBE-12
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`, `sidecar/internal/tools/bash/upstream.go`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`, `local-server/internal/tools/bash/upstream.go`, `local-server/internal/tools/bash/proxy.go`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestABackgroundGrantRefusesWrites`, `TestABackgroundWriteIsRefused`, `TestAForegroundGrantAsksThroughTheRuntime`, `TestAGrantWithNoAskerRefusesWrites` — a background task and a run with no asker refuse every write unasked, whatever the mode or rules.
 
 ### KUBE-13
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`, `sidecar/internal/tools/bash/upstream.go`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`, `local-server/internal/tools/bash/upstream.go`, `local-server/internal/tools/bash/proxy.go`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestASandboxedDeleteAsksAndRuns`, `TestASandboxedDeleteDeniedIsForbidden` — end to end, a delete waits on one request and reaches the server once approved, and a denial comes back `Forbidden`.
 
 ### KUBE-14
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestADryRunIsNotGrantable`, `TestADryRunAsksWithNoGrant`, `TestAnUngrantableActionTakesOnceOrDenyAlone`, `TestACallsOwnApprovalTakesOnceOrDenyAlone` — the allow answers write a rule only where the verdict is a grantable ask, and Kubetail refuses them on any other request, a call's own included.
 
 ### KUBE-16
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestAGrantRuleNamesTheActionsScope`, `TestARuleNamesAClusterSettingsListsAndGoesWithIt` — what a chat or always rule names, and that a Kubernetes rule goes with its cluster.
 
 ### KUBE-17
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestChatWritesAGrantBeforeTheDecisionLands`, `TestAlwaysWritesTheRuleIntoTheSettings`, `TestARuleAlreadyHeldIsWrittenOnce`, `TestAChatsRulesAreListedAndRemoved`, `chat-grants.test.tsx` — a chat's rule is listed and removed, an always rule is in Settings, and each is written before the decision lands and once.
 
 ### KUBE-18
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/run/permissions`
 - **Records:** [The permissions engine](../security/2026-10-02-the-permissions-engine.md), [The prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md)
 - `TestACommandRuleNamesTheChange`, `TestACommandAnswerAllowsTheRestOfTheCommand`, `TestACommandRuleEndsWithTheGrant` — a command's rule names the service, operation and resource too, and ends with the command's grant.
 
 ### KUBE-19
 
-- **Where:** `sidecar/internal/run/kubeproxy/write.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `local-server/internal/run/kubeproxy/write.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestARequestCarriesTheAction`, `TestAWriteNamesItsSubresource` — the request carries the classified action.
 - Note: [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md) supersedes the request paragraph of [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md).
 
 ### KUBE-20
 
-- **Where:** `sidecar/internal/run/kubeproxy/write.go`, `sidecar/internal/run/kubeproxy/diff.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-transcript/diff-block.tsx`
+- **Where:** `local-server/internal/run/kubeproxy/write.go`, `local-server/internal/run/kubeproxy/diff.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-transcript/diff-block.tsx`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestADiffForAPutShowsTheChange`, `TestADiffForAPatch`, `TestOnlyAPromptedWriteIsPreviewed`, `TestAnAPIThatMayIgnoreADryRunIsNotPreviewed`, `TestAPostOrADeleteHasNoDiff`, `TestADiffDropsWhatTheServerAssigns`, `TestADiffShowsAStatusWrite`, `TestTheDiffsRequestsAreBounded`, `TestADiffUsesTheEndpoint` — the diff.
 - Note: `managedFields` dropped from the diff is a residual of the prompt names the action.
 
 ### KUBE-21
 
-- **Where:** `sidecar/internal/run/kubeproxy/diff.go`
+- **Where:** `local-server/internal/run/kubeproxy/diff.go`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestADiffOfASecretMarksTheChangedKeys`, `TestADiffHidesTheLastApplied` — the diff redacts Secret values and the last-applied annotation.
 
 ### KUBE-22
 
-- **Where:** `sidecar/internal/run/kubeproxy/write.go`, `sidecar/internal/run/kubeproxy/diff.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-transcript/diff-block.tsx`
+- **Where:** `local-server/internal/run/kubeproxy/write.go`, `local-server/internal/run/kubeproxy/diff.go`, `src/components/chat/chat-transcript/transcript.tsx`, `src/components/chat/chat-transcript/diff-block.tsx`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestADiffIsCutAtTwoThousandLines` — the diff is cut at 2,000 lines.
 - `cluster writes`, `chat-transcript/transcript.test.tsx`, `chat-transcript/diff-block.test.tsx` — the heading, the diff, the folds and *Sent by*.
@@ -210,13 +210,13 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-23
 
-- **Where:** `sidecar/internal/run/kubeproxy/write.go`
+- **Where:** `local-server/internal/run/kubeproxy/write.go`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestAWriteThatCannotBeShownIsRefused`, `TestAWriteThatDoesNotDecodeIsRefused`, `TestABodyWithTrailingDataIsRefused`, `TestAWriteWithAQueryThatDoesNotParseIsRefused` — a write that cannot be shown, decoded or parsed is refused.
 
 ### KUBE-24
 
-- **Where:** `sidecar/internal/run/kubeproxy/write.go`
+- **Where:** `local-server/internal/run/kubeproxy/write.go`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestAWriteCarryingRedactedIsRefused`, `TestAWriteCarryingRedactedIsStillRefused` — a write carrying `[redacted]` is refused.
 - `TestAWriteCarryingACacheFingerprintIsRefused` — so is one carrying a whole cache fingerprint, `[redacted-<12 hex digits>]`, as text or in what a base64 value decodes to, line breaks and all.
@@ -225,65 +225,65 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-25
 
-- **Where:** `sidecar/internal/run/kubeproxy/write.go`, `src/components/chat/chat-transcript/transcript.tsx`
+- **Where:** `local-server/internal/run/kubeproxy/write.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the prompt names the action](../security/2026-10-04-the-prompt-names-the-action.md), [cluster writes ask](../security/2026-09-29-cluster-writes-ask.md)
 - `TestADryRunIsARead` — a dry run runs unasked as a read.
 - Note: a dry run reaching webhooks is a residual of the prompt names the action.
 
 ### KUBE-26
 
-- **Where:** `sidecar/internal/run/kubeproxy/secretread.go`, `sidecar/internal/run/kubeproxy/redact*.go`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy/secretread.go`, `local-server/internal/run/kubeproxy/redact*.go`, `local-server/internal/run/permissions`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md)
 - `TestSecretDataIsRedactedWithoutTheGrant`, `TestAPromptedSecretReadWaitsForTheDecision`, `TestAnAllowedSecretReadPassesUnredacted`, `TestAWatchAndAWholeTableAreDataReads`, `TestASecretReadWaitsItsTurnBehindAWrite`, `TestACommandAnswerCoversTheReadsThatFollow`, `TestAClusterWideListAsksForTheContext`, `TestAGrantRuleNamesTheActionsScope` — Secret data is redacted unless `Authorize` permits the read.
 - `TestASandboxedRunReadsASecretRedacted` — end to end.
 
 ### KUBE-27
 
-- **Where:** `sidecar/internal/run/kubeproxy/redact*.go`
+- **Where:** `local-server/internal/run/kubeproxy/redact*.go`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md)
 - `TestTheWalkRedactsASecretsData`, `TestATableIsRedacted`, `TestEachWatchEventArrivesAlone`, `TestAHelmReleasesValuesAreRedacted`, `TestAHelmReleasesSecretsAreRedacted`, `TestAnUnreadableValueFailsClosed`, `TestAReleaseThatDoesNotDecodeFailsClosed` — the rewriter.
 
 ### KUBE-28
 
-- **Where:** `sidecar/internal/run/kubeproxy/secretread.go`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy/secretread.go`, `local-server/internal/run/permissions`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md)
 - `TestADeniedSecretReadIsRedactedAndTwoHundred`, `TestASecretReadWithNoAskerIsRedacted` — a denial and a read with no one to ask pass redacted with a 200.
 
 ### KUBE-29
 
-- **Where:** `sidecar/internal/run/kubeproxy/secretread.go`
+- **Where:** `local-server/internal/run/kubeproxy/secretread.go`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md)
 - `TestAMetadataOnlyReadDoesNotAsk` — a metadata-only read asks no one.
 
 ### KUBE-30
 
-- **Where:** `sidecar/internal/run/kubeproxy/secretread.go`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/kubeproxy/secretread.go`, `local-server/internal/run/permissions`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md)
 - `TestAPolicyThatCannotBeReadRefuses`, `TestUnreadRulesRefuseWritesAndDataReads` — rules Kubetail cannot read keep it redacted.
 
 ### KUBE-31
 
-- **Where:** `sidecar/internal/run/permissions`, `sidecar/internal/run/session`, `sidecar/internal/tools/bash/console.go`
+- **Where:** `local-server/internal/run/permissions`, `local-server/internal/run/session`, `local-server/internal/tools/bash/console.go`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md), [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestTheMonitorNeverWritesOrReadsData`, `TestTheConsoleNeverAsks`, `TestEveryPrincipalHasEveryLevel` — the boundary by principal and level.
 - `TestSecretDataIsRedactedWithoutTheGrant`, `TestAMonitorWriteIsRefusedAndRecorded` — at the proxy.
 
 ### KUBE-32
 
-- **Where:** `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/permissions`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestTheConsoleNeverAsks`, `TestTheMonitorNeverWritesOrReadsData` — a principal that does not ask is refused what would ask.
 
 ### KUBE-33
 
-- **Where:** `sidecar/internal/run/session`, `sidecar/internal/agent/chat/grants.go`
+- **Where:** `local-server/internal/run/session`, `local-server/internal/agent/chat/grants.go`
 - **Records:** [Secret data is a permissioned read](../security/2026-10-05-secret-data-is-a-permissioned-read.md), [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestNarrowOfAMonitorStaysAMonitor`, `TestNarrowKeepsTheParentsIdentity` — a narrowed session keeps its principal.
 - `TestTheMonitorSessionIsReadOnlyAndAsksNobody` — the monitor's session.
 
 ### KUBE-34
 
-- **Where:** `sidecar/internal/appdb/migrations/0001_init.sql`, `sidecar/internal/services/settings/permissions.go`, `sidecar/internal/services/settings/store.go`
+- **Where:** `local-server/internal/appdb/migrations/0001_init.sql`, `local-server/internal/services/settings/permissions.go`, `local-server/internal/services/settings/store.go`
 - **Records:** [Record](../security/2026-11-25-settings-in-app-db.md), [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestTheSettingsTablesHoldWhatTheirChecksAllow` — the tables.
 - `TestTheGoCheckRefusesWhatNoRuleMayHold` — the Go check.
@@ -291,19 +291,19 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-35
 
-- **Where:** `sidecar/internal/services/settings/permissions.go`, `sidecar/internal/agent/chat/grants.go`
+- **Where:** `local-server/internal/services/settings/permissions.go`, `local-server/internal/agent/chat/grants.go`
 - **Records:** [Record](../security/2026-11-25-settings-in-app-db.md)
 - `TestAPolicyThatCannotBeReadRefuses`, `TestAGrantsReadThatFailsRefuses`, `TestAModeKubetailCannotUseIsReadOnly` — a failed read of the rules or of a mode refuses.
 
 ### KUBE-36
 
-- **Where:** `sidecar/internal/services/foldergrants/foldergrants.go`, `sidecar/internal/agent/chat/grants.go`
+- **Where:** `local-server/internal/services/foldergrants/foldergrants.go`, `local-server/internal/agent/chat/grants.go`
 - **Records:** [Record](../security/2026-11-25-settings-in-app-db.md), [one owner of the folder grants](../security/2026-12-08-one-owner-of-the-folder-grants.md)
 - `TestAFoldersReadThatFailsIsAnError` — a failed read of the folder grants is an error.
 
 ### KUBE-37
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`, `sidecar/internal/agent/chat/grants.go`
+- **Where:** `local-server/internal/agent/chat/monitor.go`, `local-server/internal/agent/chat/grants.go`
 - **Records:** [the monitoring session](../security/2026-10-05-the-monitoring-session.md)
 - `TestTheMonitorSessionIsReadOnlyAndAsksNobody` — the session is read-only, reads no Secret data and asks nobody.
 - `TestAMonitorHasNoNetwork`, `TestAChatsFoldersNeverReachTheMonitor` — no network and no folder grant, through the real sandbox and proxy.
@@ -311,90 +311,90 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-38
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`, `sidecar/internal/agent/chat/grants.go`
+- **Where:** `local-server/internal/agent/chat/monitor.go`, `local-server/internal/agent/chat/grants.go`
 - **Records:** [the monitoring session](../security/2026-10-05-the-monitoring-session.md)
 - `TestAMonitorWriteIsRefusedAndRecorded`, `TestAMonitorReadsASecretRedactedAndRecorded` — a write and a Secret read are refused and recorded, through the real sandbox and proxy.
 - `TestTheMonitorsAskerRecordsAndNeverAsks` — the monitor's asker records and never asks.
 
 ### KUBE-39
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`, `sidecar/internal/agent/chat/grants.go`
+- **Where:** `local-server/internal/agent/chat/monitor.go`, `local-server/internal/agent/chat/grants.go`
 - **Records:** [the monitoring session](../security/2026-10-05-the-monitoring-session.md)
 - `TestAMonitorCallThatAsksIsDenied` — a file call that would ask is denied.
 - `TestAMonitorBackgroundCommandIsRefused` — a background command is refused.
 
 ### KUBE-40
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`
+- **Where:** `local-server/internal/agent/chat/monitor.go`
 - **Records:** [the monitoring session](../security/2026-10-05-the-monitoring-session.md)
 - `TestRunMonitorRecordsARun` — the offer.
 - Note: its `LogsRead` reads run on the cluster connection, outside the proxy, and read only `pods/log`.
 
 ### KUBE-41
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`
+- **Where:** `local-server/internal/agent/chat/monitor.go`
 - **Records:** [the monitoring session](../security/2026-10-05-the-monitoring-session.md), [monitoring on by default](../security/2026-11-27-monitoring-on-by-default.md)
 - `TestRunMonitorRefuses` — what a monitor run refuses.
 - `TestRunMonitorAdmitsInsideTheInsert` — the caller's switch is checked inside the run's insert.
 
 ### KUBE-42
 
-- **Where:** `sidecar/internal/agent/chat/chatdir.go`, `sidecar/internal/agent/chat/sweep.go`
+- **Where:** `local-server/internal/agent/chat/chatdir.go`, `local-server/internal/agent/chat/sweep.go`
 - `TestANewMonitorDirIsOwnerOnly` — the folder is 0700.
 - `TestTheMonitorCannotReadAChatsFolder`, `TestAChatCannotReadTheMonitorsFolder` — neither reads the other's folder.
 
 ### KUBE-43
 
-- **Where:** `sidecar/internal/agent/chat/chatdir.go`, `sidecar/internal/agent/chat/sweep.go`
+- **Where:** `local-server/internal/agent/chat/chatdir.go`, `local-server/internal/agent/chat/sweep.go`
 - `TestAMonitorRunEndsWithItsCluster`, `TestAMonitorEndsWhenItsRowIsGone` — the run is cancelled once its cluster is not a live row.
 - `TestTheMonitorsFolderIsSwept` — the folder goes.
 
 ### KUBE-44
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`, `sidecar/internal/appdb/migrations/0001_init.sql`
+- **Where:** `local-server/internal/agent/chat/monitor.go`, `local-server/internal/appdb/migrations/0001_init.sql`
 - `TestAMonitorRunIsFiledUnderItsClusterWithNoChat`, `TestRunMonitorRecordsARun` — the run's row and what is recorded beneath it.
 
 ### KUBE-45
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`, `sidecar/internal/appdb/migrations/0001_init.sql`
+- **Where:** `local-server/internal/agent/chat/monitor.go`, `local-server/internal/appdb/migrations/0001_init.sql`
 - `TestAClustersDeleteTakesItsMonitorRuns` — the record is cascaded with its cluster.
 - `TestAMonitorRunEndsWithTheService`, `TestAStrandedMonitorRunIsFailed` — a run a crash left is failed at the next start.
 
 ### KUBE-46
 
-- **Where:** `sidecar/internal/services/toolsettings`, `sidecar/internal/tools/box.go`, `sidecar/internal/agent/chat/turn.go`
+- **Where:** `local-server/internal/services/toolsettings`, `local-server/internal/tools/box.go`, `local-server/internal/agent/chat/turn.go`
 - **Records:** [the user turns tools off](../security/2026-11-20-the-user-turns-tools-off.md)
 - `TestATurnIsNotOfferedAToolTheUserTurnedOff`, `TestASubagentFollowsTheToolSettings`, `TestAMonitorRunFollowsTheToolSettings` — the offer.
 - Note: the code is `WithoutNames` in `box.go` and `boxFor` in `turn.go`.
 
 ### KUBE-47
 
-- **Where:** `sidecar/internal/tools/box.go`, `sidecar/internal/agent/chat/turn.go`
+- **Where:** `local-server/internal/tools/box.go`, `local-server/internal/agent/chat/turn.go`
 - **Records:** [the user turns tools off](../security/2026-11-20-the-user-turns-tools-off.md)
 - `TestWithoutNamesDropsTheNamedTools`, `TestACallOfAToolTurnedOffIsRefusedAndStillDraws` — the refused call.
 - Note: the code is `WithoutNames` in `box.go` and `boxFor` in `turn.go`.
 
 ### KUBE-48
 
-- **Where:** `sidecar/internal/services/toolsettings`
+- **Where:** `local-server/internal/services/toolsettings`
 - **Records:** [the user turns tools off](../security/2026-11-20-the-user-turns-tools-off.md)
 - `TestToolSettingSetRefusesANameNotListed` — the wire writes only listed names.
 
 ### KUBE-49
 
-- **Where:** `sidecar/internal/services/toolsettings`, `sidecar/internal/agent/chat/turn.go`
+- **Where:** `local-server/internal/services/toolsettings`, `local-server/internal/agent/chat/turn.go`
 - **Records:** [the user turns tools off](../security/2026-11-20-the-user-turns-tools-off.md)
 - `TestToolSettingSetRefusesToTurnOffAnAlwaysOnTool`, `TestATurnIsAlwaysOfferedTaskStop` — the wire refuses TaskStop off, and a stored row turning it off is ignored.
 
 ### KUBE-50
 
-- **Where:** `sidecar/internal/services/toolsettings`, `sidecar/internal/agent/chat/turn.go`
+- **Where:** `local-server/internal/services/toolsettings`, `local-server/internal/agent/chat/turn.go`
 - **Records:** [the user turns tools off](../security/2026-11-20-the-user-turns-tools-off.md)
 - `TestARowKubetailCannotUseTurnsItsToolOff`, `TestATurnIsNotOfferedAToolWhoseSettingCannotBeUsed` — a stored setting Kubetail cannot use turns its tool off.
 
 ### KUBE-51
 
-- **Where:** `sidecar/internal/run/kubeproxy`, `sidecar/internal/tools/logsread`
+- **Where:** `local-server/internal/run/kubeproxy`, `local-server/internal/tools/logsread`
 - **Records:** [the sandbox is the gate](../adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md), [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md), [the model reads logs](../security/2026-10-17-the-model-reads-logs.md), [a sandboxed command asks for each cluster write](../adr/2026-09-29-a-sandboxed-command-asks-for-each-cluster-write.md), [Secret data is a permissioned read](../adr/2026-10-05-secret-data-is-a-permissioned-read.md)
 - Note: ConfigMap data, env values and logs go as they are ([Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md)).
 - Note: logs go through `LogsRead` as through `kubectl logs` ([the model reads logs](../security/2026-10-17-the-model-reads-logs.md)).
@@ -403,7 +403,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-52
 
-- **Where:** `sidecar/internal/run/kubeproxy/redact_helm.go`
+- **Where:** `local-server/internal/run/kubeproxy/redact_helm.go`
 - **Records:** [helm's release Secrets pass, redacted inside](../adr/2026-09-28-helm-release-secrets-pass-redacted-inside.md), [Secret data is a permissioned read](../adr/2026-10-05-secret-data-is-a-permissioned-read.md), [TODO](../TODO.md#security)
 - `TestAHelmReleaseWriteFollowsWhatTheCommandRead`, `TestARedactedReleaseIsRefusedUnderTheGrant` — the writes, under [Secret data is a permissioned read](../adr/2026-10-05-secret-data-is-a-permissioned-read.md).
 - `TestAReleaseFieldSpelledInAnotherCaseFailsClosed`, `TestAReleasePastTheDocumentBudgetFailsClosed` — a release whose `manifest` or `hooks` helm would read under another spelling, or whose manifests hold more than `maxManifestDocuments` documents, fails closed.
@@ -411,26 +411,26 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-54
 
-- **Where:** `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/permissions`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestASubagentIsNeverWiderThanItsParent` — a subagent's verdict is never wider than its chat's.
 
 ### KUBE-55
 
-- **Where:** `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/permissions`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestAnActionWithNoAccountAsksOnce` — an action with no account asks each time.
 
 ### KUBE-56
 
-- **Where:** `sidecar/internal/run/permissions`, `sidecar/internal/run/kubeproxy/classify.go`
+- **Where:** `local-server/internal/run/permissions`, `local-server/internal/run/kubeproxy/classify.go`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestARuleForAScopeBelowDecidesASpanningAction`, `TestAPatternBelowAPath`, `TestAPatternAtAndBelowAPath` — a deny or ask below a spanning action decides it, an allow of the cluster alone does not allow it, and an answer to it grants every namespace.
 - `TestADenyForOneNamespaceRedactsAClusterWideList` — end to end, under `auto`.
 
 ### KUBE-57
 
-- **Where:** `sidecar/internal/agent/chat/monitor.go`, `sidecar/internal/services/cluster/clustercard/card.go`, `sidecar/internal/tools/kubequery/cluster.go`, `sidecar/internal/tools/internal/logsinput/resolve.go`, `sidecar/internal/services/logs/fetch.go`, `sidecar/internal/tools/bash/upstream.go`
+- **Where:** `local-server/internal/agent/chat/monitor.go`, `local-server/internal/services/cluster/clustercard/card.go`, `local-server/internal/tools/kubequery/cluster.go`, `local-server/internal/tools/internal/logsinput/resolve.go`, `local-server/internal/services/logs/fetch.go`, `local-server/internal/tools/bash/upstream.go`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestRunMonitorRefuses` — a card of another server refuses the run before its insert.
 - `TestAReadRefusedForItsServerEndsTheRun` — a tool's refusal ends the run failed, with no further model call.
@@ -441,7 +441,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-58
 
-- **Where:** `sidecar/internal/agent/monitor/triage.go`, `sidecar/internal/agent/monitor/store.go`, `sidecar/internal/agent/monitor/statements.go`, `sidecar/internal/agent/chat/monitor.go`
+- **Where:** `local-server/internal/agent/monitor/triage.go`, `local-server/internal/agent/monitor/store.go`, `local-server/internal/agent/monitor/statements.go`, `local-server/internal/agent/chat/monitor.go`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestNoTriageStartsUnaskedWhileAutomaticTriageIsOff` — with automatic triage off, an incident that opens starts no triage.
 - `TestATriageIsAdmittedInsideTheInsert`, `TestATriageQueuedBeforeASwitchIsNotRevived` — a switch off, or off and on, while queued takes no run.
@@ -450,7 +450,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 
 ### KUBE-59
 
-- **Where:** `sidecar/internal/agent/monitor/alert.go`, `sidecar/internal/agent/monitor/setting.go`, `sidecar/internal/agent/monitor/statements.go`, `sidecar/internal/agent/monitor/store.go`, `sidecar/internal/services/settings/monitoring.go`
+- **Where:** `local-server/internal/agent/monitor/alert.go`, `local-server/internal/agent/monitor/setting.go`, `local-server/internal/agent/monitor/statements.go`, `local-server/internal/agent/monitor/store.go`, `local-server/internal/services/settings/monitoring.go`
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestAnAutomaticTriageRunsOnlyUnderItsSetting`, `TestASettingWriteCancelsTheQueuedAutomaticTriages` — a write of the setting fails each queued automatic triage not yet started, and alerts its incident.
 - `TestACancelledTriageStartsNoRun` — a worker whose request was cancelled starts no run.

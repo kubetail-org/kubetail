@@ -12,7 +12,7 @@
 # - Each slice of the sidecar runs on the bundle's minimum macOS
 #   (LSMinimumSystemVersion): cgo's link otherwise stamps the build machine's.
 # - The host meets the requirement the sidecar checks every connection
-#   against (hostRequirement in sidecar/internal/lib/ipc/hostcheck.go), or
+#   against (hostRequirement in local-server/internal/lib/ipc/hostcheck.go), or
 #   the sidecar would refuse it.
 #
 # release-desktop.yml runs it on the signed bundle.

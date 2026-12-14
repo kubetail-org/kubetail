@@ -40,11 +40,11 @@ workspace() {
 # it ran, which no case expects: make builds the sidecar.
 sidecar() {
   command -v go >/dev/null || skip "needs go"
-  local dir="$repo/apps/desktop/sidecar"
+  local dir="$repo/local-server"
   mkdir -p "$dir/internal/p" "$repo/apps/desktop/scripts" "$repo/apps/desktop/src-tauri"
-  printf 'module github.com/kubetail-org/kubetail/apps/desktop/sidecar\n\ngo 1.26\n' >"$dir/go.mod"
+  printf 'module github.com/kubetail-org/kubetail/local-server\n\ngo 1.26\n' >"$dir/go.mod"
   printf 'go 1.26\n\nuse .\n' >"$dir/go.work"
-  printf 'package sidecar\n\nimport _ "github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/p"\n' >"$dir/sidecar.go"
+  printf 'package sidecar\n\nimport _ "github.com/kubetail-org/kubetail/local-server/internal/p"\n' >"$dir/sidecar.go"
   echo 'package p' >"$dir/internal/p/p.go"
   printf '//go:build ignore\n\npackage main\n\nfunc main() { println("built the sidecar") }\n' >"$repo/apps/desktop/scripts/build-sidecar.go"
   commit_to_main
@@ -142,23 +142,23 @@ vet_changed() {
   [ "$status" -eq 0 ]
   [[ "$output" != *"built the sidecar"* ]]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all --all-targets -- -D warnings"$'\n'"ran cargo clippy --all --all-targets -- -D warnings in apps/desktop/src-tauri"* ]]
-  [[ "$output" != *"→ go -C apps/desktop/sidecar vet"* ]]
+  [[ "$output" != *"→ go -C local-server vet"* ]]
 }
 
 @test "desktop vets a changed sidecar package and its importers once" {
   sidecar
-  vet_changed desktop apps/desktop/sidecar/internal/p/p.go
+  vet_changed desktop local-server/internal/p/p.go
   [ "$status" -eq 0 ]
-  [[ "$output" == *"→ go -C apps/desktop/sidecar vet . ./internal/p"$'\n'* ]]
-  [[ "$output" == *"→ go -C apps/desktop/sidecar fix -plusbuild=false -stringsbuilder=false -diff . ./internal/p"$'\n'* ]]
+  [[ "$output" == *"→ go -C local-server vet . ./internal/p"$'\n'* ]]
+  [[ "$output" == *"→ go -C local-server fix -plusbuild=false -stringsbuilder=false -diff . ./internal/p"$'\n'* ]]
 }
 
 @test "desktop-host runs the host's clippy alone" {
   sidecar
-  vet_changed desktop-host apps/desktop/src-tauri/src/lib.rs apps/desktop/sidecar/internal/p/p.go
+  vet_changed desktop-host apps/desktop/src-tauri/src/lib.rs local-server/internal/p/p.go
   [ "$status" -eq 0 ]
   [[ "$output" == *"→ cd apps/desktop/src-tauri && cargo clippy --all --all-targets -- -D warnings"* ]]
-  [[ "$output" != *"go -C apps/desktop/sidecar vet"* ]]
+  [[ "$output" != *"go -C local-server vet"* ]]
   [[ "$output" != *"tsc"* ]]
 }
 
@@ -170,7 +170,7 @@ vet_changed() {
   vet_changed libs libs/go-common/a/a.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
-  vet_changed desktop-sidecar apps/desktop/sidecar/internal/p/p.go
+  vet_changed desktop-sidecar local-server/internal/p/p.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
 }
@@ -196,6 +196,6 @@ vet_changed() {
 
 @test "desktop names the passes it leaves to CI" {
   sidecar
-  vet_changed desktop apps/desktop/sidecar/internal/p/p.go
+  vet_changed desktop local-server/internal/p/p.go
   [[ "$output" == *"Skipped the sidecar's debug, livecache and liveswitch tags and check-sidecar-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-sidecar runs, and the other platforms, which CI runs."* ]]
 }

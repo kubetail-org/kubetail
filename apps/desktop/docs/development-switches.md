@@ -28,14 +28,14 @@ Read by Vite, which bakes them into the bundle at build time. Set them in the sh
 
 ## Debug sidecar only
 
-These work only in a sidecar built with `-tags debug`, which `tauri dev` and `make build-desktop-sidecar-dev` build. A release build ignores them (`applyEnvOverrides` in `sidecar/config.go`).
+These work only in a sidecar built with `-tags debug`, which `tauri dev` and `make build-desktop-sidecar-dev` build. A release build ignores them (`applyEnvOverrides` in `local-server/config.go`).
 
 | Variable | Effect |
 | --- | --- |
 | `KUBETAIL_OAUTH_ISSUER`, `KUBETAIL_OAUTH_CLIENT_ID` | Point sign-in at another OAuth server. |
 | `KUBETAIL_DATA_DIR`, `KUBETAIL_CACHE_DIR`, `KUBETAIL_RUNTIME_DIR` | Move the sidecar's data and cache directories off its layout, and replace the runtime directory the host passes. The layout's own folders stay fenced. |
 | `KUBETAIL_KEYCHAIN_SERVICE` | Use another keychain entry. |
-| `KUBETAIL_<PROVIDER>_BASE_URL` | Move a model provider's base URL, the provider id upper-cased with `-` as `_` (`baseURLVar` in `sidecar/internal/agent/catalog/providers.go`). `KUBETAIL_CHATGPT_BASE_URL` also moves the resource the ChatGPT connector signs for, and `KUBETAIL_OPENROUTER_BASE_URL` what the OpenRouter connector's key signs and its key check. A keyed provider's value with no host stops the sidecar at launch (`FATAL`). |
+| `KUBETAIL_<PROVIDER>_BASE_URL` | Move a model provider's base URL, the provider id upper-cased with `-` as `_` (`baseURLVar` in `local-server/internal/agent/catalog/providers.go`). `KUBETAIL_CHATGPT_BASE_URL` also moves the resource the ChatGPT connector signs for, and `KUBETAIL_OPENROUTER_BASE_URL` what the OpenRouter connector's key signs and its key check. A keyed provider's value with no host stops the sidecar at launch (`FATAL`). |
 | `KUBETAIL_GOOGLE_CLIENT_ID`, `KUBETAIL_GOOGLE_CLIENT_SECRET` | Sign the Google connector in under another OAuth client. `KUBETAIL_GOOGLE_BASE_URL` moves the resource it signs for and the `google` row. |
 | `KUBETAIL_CHATGPT_ISSUER_URL` | Point Sign in with ChatGPT at another OAuth issuer; its discovery document must name that URL as its issuer. |
 | `KUBETAIL_OPENROUTER_AUTH_URL` | Move the OpenRouter connector's auth origin: its sign-in page is `<origin>/auth` and its exchange `<origin>/api/v1/auth/keys`. |

@@ -61,7 +61,7 @@ func main() {
 }
 
 func build(tags string) error {
-	if _, err := os.Stat(filepath.Join("sidecar", "go.mod")); err != nil {
+	if _, err := os.Stat(filepath.Join("..", "..", "local-server", "go.mod")); err != nil {
 		return fmt.Errorf("run from apps/desktop/: %w", err)
 	}
 
@@ -89,7 +89,7 @@ func build(tags string) error {
 	}
 	ldflags := "-s -w"
 	if version != "" {
-		ldflags += " -X github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/version.Version=" + version
+		ldflags += " -X github.com/kubetail-org/kubetail/local-server/internal/lib/version.Version=" + version
 	}
 
 	// go build writes to built, which stays between runs, so it skips the
@@ -100,7 +100,7 @@ func build(tags string) error {
 	built := filepath.Join(outDir, "."+basename+"-"+triple+ext+".build")
 	fmt.Println("→ building", out)
 	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", built, ".")
-	cmd.Dir = "sidecar"
+	cmd.Dir = filepath.Join("..", "..", "local-server")
 	env := []string{"CGO_ENABLED=0"}
 	if isMacOS(triple) {
 		// The cgo link runs Xcode's linker, which otherwise stamps the

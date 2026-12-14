@@ -34,9 +34,9 @@ EOF
 }
 
 @test "the sidecar with another module fails" {
-  run bash "$script" cli apps/desktop/sidecar
+  run bash "$script" cli local-server
   [ "$status" -eq 2 ]
-  run bash "$script" apps/desktop/sidecar cli
+  run bash "$script" local-server cli
   [ "$status" -eq 2 ]
 }
 
@@ -74,32 +74,32 @@ EOF
 }
 
 @test "the sidecar builds, then runs the race pass in its module" {
-  run bash "$script" apps/desktop/sidecar
+  run bash "$script" local-server
   [ "$status" -eq 0 ]
   diff "$GO_LOG" - <<'EOF'
-go build ./... (in /apps/desktop/sidecar, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
-go test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false ./... (in /apps/desktop/sidecar, GORACE=atexit_sleep_ms=0, SSH_AUTH_SOCK=)
+go build ./... (in /local-server, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+go test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false ./... (in /local-server, GORACE=atexit_sleep_ms=0, SSH_AUTH_SOCK=)
 EOF
 }
 
 @test "the sidecar runs the plain pass where the platform has no race detector" {
-  FAKE_GOOS=windows FAKE_GOARCH=arm64 run bash "$script" apps/desktop/sidecar
+  FAKE_GOOS=windows FAKE_GOARCH=arm64 run bash "$script" local-server
   [ "$status" -eq 0 ]
   [[ "$output" == *"Skipped go test -race: windows/arm64 has no race detector."* ]]
   diff "$GO_LOG" - <<'EOF'
-go build ./... (in /apps/desktop/sidecar, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
-go test ./... (in /apps/desktop/sidecar, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+go build ./... (in /local-server, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+go test ./... (in /local-server, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
 EOF
 }
 
 @test "the sidecar's first line replays the run" {
-  run bash "$script" apps/desktop/sidecar
-  [ "${lines[0]}" = "bash scripts/test-go.sh apps/desktop/sidecar" ]
+  run bash "$script" local-server
+  [ "${lines[0]}" = "bash scripts/test-go.sh local-server" ]
 }
 
 @test "the sidecar's replay carries each variable that is set, quoted" {
-  KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ='/opt/az $(id)' run bash "$script" apps/desktop/sidecar
-  [ "${lines[0]}" = 'KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ=/opt/az\ \$\(id\) bash scripts/test-go.sh apps/desktop/sidecar' ]
-  KUBETAIL_TEST_AZ=/opt/az run bash "$script" apps/desktop/sidecar
-  [ "${lines[0]}" = "KUBETAIL_TEST_AZ=/opt/az bash scripts/test-go.sh apps/desktop/sidecar" ]
+  KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ='/opt/az $(id)' run bash "$script" local-server
+  [ "${lines[0]}" = 'KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ=/opt/az\ \$\(id\) bash scripts/test-go.sh local-server' ]
+  KUBETAIL_TEST_AZ=/opt/az run bash "$script" local-server
+  [ "${lines[0]}" = "KUBETAIL_TEST_AZ=/opt/az bash scripts/test-go.sh local-server" ]
 }

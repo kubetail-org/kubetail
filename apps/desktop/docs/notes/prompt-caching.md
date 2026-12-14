@@ -177,7 +177,7 @@ cache. They reach the model call's row (`llm_calls.cache_read_token_count`,
 
 These counts are the only evidence caching works. A regression is no error, just a higher bill.
 After a change to prompt assembly, check them by hand. The goldens under
-`sidecar/internal/app/testdata/prompt/` and `sidecar/internal/agent/chat/testdata/context.md`
+`local-server/internal/app/testdata/prompt/` and `local-server/internal/agent/chat/testdata/context.md`
 show the prefix byte for byte, so `make generate-desktop-prompts` and the diff say what moved before any call is
 made.
 

@@ -39,7 +39,7 @@ case "$area" in
   cluster-api) paths=(cluster/api) ;;
   cluster-agent) paths=(cluster/agent libs/proto) ;;
   web) paths=(apps/web) ;;
-  desktop) paths=(apps/desktop) ;;
+  desktop) paths=(apps/desktop local-server) ;;
   *)
     echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop" >&2
     exit 2
@@ -72,12 +72,12 @@ ignored=(
   'libs/go-common/testutils/**'
   'apps/web/src/mocks/**'
   'apps/web/src/test-utils.tsx'
-  'apps/desktop/sidecar/graph/generated.go'
-  'apps/desktop/sidecar/graph/model/models_gen.go'
-  'apps/desktop/sidecar/grpc/authpb/**'
-  'apps/desktop/sidecar/grpc/pokepb/**'
-  'apps/desktop/sidecar/grpc/notificationpb/**'
-  'apps/desktop/sidecar/scripts/**'
+  'local-server/graph/generated.go'
+  'local-server/graph/model/models_gen.go'
+  'local-server/grpc/authpb/**'
+  'local-server/grpc/pokepb/**'
+  'local-server/grpc/notificationpb/**'
+  'local-server/scripts/**'
   'apps/desktop/src/gql/**'
   'apps/desktop/src/routeTree.ts'
   'apps/desktop/src/main.tsx'
@@ -156,7 +156,7 @@ case "$area" in
     fi
     ;;
   desktop)
-    sidecar=apps/desktop/sidecar
+    sidecar=server
     if [ "$full" = 1 ]; then
       profile desktop-sidecar "$out/sidecar.out"
       reports+=(-go "$sidecar=$out/sidecar.out")

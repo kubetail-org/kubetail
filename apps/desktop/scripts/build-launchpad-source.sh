@@ -48,7 +48,7 @@ cp "$linux/postinst.sh" "$debian/kubetail-desktop.postinst"
 cp "$linux/prerm.sh" "$debian/kubetail-desktop.prerm"
 
 # The archive's go line, which Launchpad waits for the PPA's Go to reach.
-go_version="$(sed -n 's/^go //p' "$tree/apps/desktop/sidecar/go.mod")"
+go_version="$(sed -n 's/^go //p' "$tree/local-server/go.mod")"
 # shellcheck disable=SC2016 # envsubst's list of variables to expand
 GO_VERSION="$go_version" envsubst '${GO_VERSION}' <"$template_dir/control.tmpl" >"$debian/control"
 

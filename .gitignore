@@ -85,11 +85,11 @@ CLAUDE.local.md
 /apps/desktop/dist-ssr
 /apps/desktop/*.local
 /apps/desktop/coverage
-/apps/desktop/sidecar/coverage.out
+/local-server/coverage.out
 /apps/desktop/src-tauri/target
 # The dev app's logs; two source folders share the name.
 /apps/desktop/**/logs
-!/apps/desktop/sidecar/internal/services/logs/
+!/server/internal/services/logs/
 !/apps/desktop/src/components/logs/
 # The outputs of make build-desktop-sidecar, build-desktop-bwrap and
 # build-desktop-pasta.

@@ -14,13 +14,13 @@
 
 // Shared proto contract for host(Rust) <-> sidecar(Go) gRPC notifications.
 // This file is the single source of truth for the NotificationService wire
-// format, consumed by the Go sidecar (via protoc, see sidecar/grpc/notificationpb)
+// format, consumed by the Go sidecar (via protoc, see local-server/grpc/notificationpb)
 // and the Rust host (via tonic-build, see src-tauri/build.rs).
 syntax = "proto3";
 
 package notification;
 
-option go_package = "github.com/kubetail-org/kubetail/apps/desktop/sidecar/grpc/notificationpb";
+option go_package = "github.com/kubetail-org/kubetail/local-server/grpc/notificationpb";
 
 // NotificationService carries what the native host reads of the notifications:
 // the unread counts its tray shows, and the ones it shows through the OS, with

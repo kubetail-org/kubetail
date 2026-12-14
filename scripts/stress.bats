@@ -57,7 +57,7 @@ EOF
 @test "the sidecar runs in its module with SSH_AUTH_SOCK empty" {
   run bash "$tree/scripts/stress.sh" desktop-sidecar
   [ "$status" -eq 0 ]
-  grep -q -- "go -C apps/desktop/sidecar test -race .* ./... (in , SSH_AUTH_SOCK=)" "$GO_LOG"
+  grep -q -- "go -C local-server test -race .* ./... (in , SSH_AUTH_SOCK=)" "$GO_LOG"
 }
 
 @test "a failing test fails the run after the report is written" {

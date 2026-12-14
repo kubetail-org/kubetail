@@ -56,10 +56,10 @@ Kubetail is organized as a monorepo with one folder per component:
 | Agent | `cluster/agent/cluster_agent/` |
 | Desktop pages, components and hooks | `apps/desktop/src/` |
 | Desktop windows, tray, menus | `apps/desktop/src-tauri/src/` |
-| Desktop GraphQL API | `apps/desktop/sidecar/graph/` |
-| Desktop clusters, logs, settings | `apps/desktop/sidecar/internal/services/` |
-| Desktop AI agent, providers and tools | `apps/desktop/sidecar/internal/agent/`, `llm/`, `tools/` |
-| Desktop command sandbox | `apps/desktop/sidecar/internal/run/` |
+| Desktop GraphQL API | `local-server/graph/` |
+| Desktop clusters, logs, settings | `local-server/internal/services/` |
+| Desktop AI agent, providers and tools | `local-server/internal/agent/`, `llm/`, `tools/` |
+| Desktop command sandbox | `local-server/internal/run/` |
 
 ## How to Run Tests and Other Checks
 

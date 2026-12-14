@@ -32,7 +32,7 @@ type SubMessage =
   | { type: 'closed' };
 
 // The sidecar's marker for "this watch died, here is why" — set by its
-// SubscriptionFailureExtension; keep in step with sidecar/graph/subscription_failure.go.
+// SubscriptionFailureExtension; keep in step with local-server/graph/subscription_failure.go.
 const SUBSCRIPTION_FAILED = 'subscriptionFailed';
 
 // The message from a terminal-failure frame — the sidecar's reason a watch died —

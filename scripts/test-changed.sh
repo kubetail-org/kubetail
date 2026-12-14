@@ -56,7 +56,7 @@ vitest() {
 }
 
 desktop_sidecar() {
-  local sidecar=apps/desktop/sidecar pkgs
+  local sidecar=server pkgs
   pkgs=$(go_scope "$sidecar" | sed "s|^\./$sidecar|.|")
   if [ -n "$pkgs" ]; then
     # As make test-desktop-sidecar FULL=1 runs them.

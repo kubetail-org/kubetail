@@ -6,7 +6,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 ## Sidecar — cluster service
 
-- **The cluster controller re-derives its source edge every pass.** `clusterController.Reconcile` (`sidecar/internal/services/cluster/clusters.go`) declares the dependency onto the kubeconfig anchor by looking the anchor up by name and calling `AddDependency` on every reconcile: a `GetByName` row read plus an `Edges().Add` transaction (a `SELECT` join and an `INSERT ... ON CONFLICT DO NOTHING`), whether or not the edge already exists. **Not a performance problem** — both are indexed round-trips, the expensive half (the requeue signal) is already gated on `ReconcileOwedStamped` so it fires once per edge ever created, and passes are paced by `clusterProbeInterval` (5m) plus events. Listed for the **simplification**, and because the cost is worth knowing before anyone puts this pass on a hot path.
+- **The cluster controller re-derives its source edge every pass.** `clusterController.Reconcile` (`local-server/internal/services/cluster/clusters.go`) declares the dependency onto the kubeconfig anchor by looking the anchor up by name and calling `AddDependency` on every reconcile: a `GetByName` row read plus an `Edges().Add` transaction (a `SELECT` join and an `INSERT ... ON CONFLICT DO NOTHING`), whether or not the edge already exists. **Not a performance problem** — both are indexed round-trips, the expensive half (the requeue signal) is already gated on `ReconcileOwedStamped` so it fires once per edge ever created, and passes are paced by `clusterProbeInterval` (5m) plus events. Listed for the **simplification**, and because the cost is worth knowing before anyone puts this pass on a hot path.
   - **Fix:** own the edge instead of re-deriving it. The mirror (`mirror.go`) creates the runtime object, so it would create it with `beehive.WithOwner(...)` onto the source's anchor and let the pass read `client.GetOwner(ctx)`, exactly as `cacheController` already does. That deletes the `sourceClient` read, the `ErrNotFound` startup-requeue branch, and the `kubeconfigContextOf` special case, and a future non-kubeconfig source inherits the wake instead of needing its own branch. Store round-trips stay at two (`GetOwner` is also a read), so this buys clarity, not speed.
   - **Check before doing it:** every installed `beehive.db` holds Clusters created without the owner edge, so `GetOwner` reports no owner for them and they would never get the dependency. The change has to give those objects the owner (the mirror, on its first pass after the upgrade) or keep the name lookup for an object with none; that is why it is not purely mechanical. Also confirm `WithOwner` does not change Cluster lifecycle: owner edges cascade on delete, and nothing deletes an anchor today, so the risk is latent rather than live.
   - **Fix the stale comment either way:** the block's comment claims "every later pass is free", which is only true of the *wake*. The edge upsert still costs a transaction per pass.
@@ -16,7 +16,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **Nothing exposes the four non-connection probes, so "Connected but not Identified" has no detail.**
   `kubeconn.State` carries a full `Observation` per probe — value, `LastSeen`, `LastAttempt`
   (verdict/reason/message), `Failures`/`FailingSince`, `NextAttempt` — and `foldState`
-  (`sidecar/internal/services/cluster/clusters.go`) deliberately copies only the **values** into
+  (`local-server/internal/services/cluster/clusters.go`) deliberately copies only the **values** into
   `ClusterStatus`, since a status that moved every pass would re-emit the record to every watcher on
   every cycle. So a cluster whose credentials cannot read `kube-system` surfaces as one condition
   reason (`ReasonUIDUnreadable`) and nothing else: no failure count, no "next attempt in 4m", no
@@ -24,7 +24,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   **Shape to build:** a per-probe row — name, `lastAttempt {reason, message, at}`, failures /
   failing-since, next attempt, in flight — on its own subscription (a state watch, like the schedule: it
   moves after the record settles, so it must not be a field on `Cluster`; see the state watch bullet in
-  `sidecar/CLAUDE.md`). **Note what it subsumes:** `Schedule.probing` becomes a field on the
+  `local-server/CLAUDE.md`). **Note what it subsumes:** `Schedule.probing` becomes a field on the
   connection's row, read off the same snapshot. **Weigh:** five bare `nextAttemptAt`s would be no
   more useful than the one `clusterScheduleStateWatch` already serves — the reason/failure detail is
   the whole point, so build the row or build nothing.
@@ -35,10 +35,10 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   status code alone discards what the typed half already knows (`state.go` states the rule).
   `kubesync` already uses `Dynamic`, but no probe does, so nothing has reached it yet.
 
-- **`supervisor.Supervisor`'s `Wake`/`WakeAll` pair reads as one axis and is two.** `Wake(subjectName string, names ...string)` takes named probes on **one** subject; `WakeAll(names ...string)` takes named probes across **every** subject. The variadic means the same thing in both, and `All` varies the argument that is not there — so `WakeAll` reads as "wake every probe" when it means "wake these probes everywhere". Both call sites are correct today: `watchKubeconfig` wants `WakeAll(nameConnection)` (one probe, whole fleet) and `RetryAndWait` wants `Wake(contextName, probeNames[:]...)` (one context, every probe) — they are exact transposes, which is what makes the pair easy to reach for backwards. **Fix:** rename `WakeAll` to name its axis (`WakeEverySubject`, or `WakeSubjects`), two call sites plus `engine_test.go` and the `sidecar/CLAUDE.md` wiring line. **Weigh:** the engine is a general leaf and `WakeAll` is the shorter, more conventional spelling; the case for renaming rests on the pair being read together, which is exactly when the ambiguity bites.
+- **`supervisor.Supervisor`'s `Wake`/`WakeAll` pair reads as one axis and is two.** `Wake(subjectName string, names ...string)` takes named probes on **one** subject; `WakeAll(names ...string)` takes named probes across **every** subject. The variadic means the same thing in both, and `All` varies the argument that is not there — so `WakeAll` reads as "wake every probe" when it means "wake these probes everywhere". Both call sites are correct today: `watchKubeconfig` wants `WakeAll(nameConnection)` (one probe, whole fleet) and `RetryAndWait` wants `Wake(contextName, probeNames[:]...)` (one context, every probe) — they are exact transposes, which is what makes the pair easy to reach for backwards. **Fix:** rename `WakeAll` to name its axis (`WakeEverySubject`, or `WakeSubjects`), two call sites plus `engine_test.go` and the `local-server/CLAUDE.md` wiring line. **Weigh:** the engine is a general leaf and `WakeAll` is the shorter, more conventional spelling; the case for renaming rests on the pair being read together, which is exactly when the ambiguity bites.
 
 - **`supervisor.Supervisor`'s run queue has no debounce.** `runQ` and `passQ` are `internal/lib/workqueue`
-  queues (`sidecar/internal/lib/supervisor/supervisor.go`). **Deduping is not debouncing** — a key waits once,
+  queues (`local-server/internal/lib/supervisor/supervisor.go`). **Deduping is not debouncing** — a key waits once,
   but only while it is waiting, and one added while a worker holds it is queued afresh on `Done`,
   so asks spread across a run are a run apiece. For the connection probe each one re-reads the
   kubeconfig and the CA files behind it, then dials `/api`.
@@ -69,7 +69,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     burst without a second timing mechanism in the queue.
 
 - **The cold-list burst sets the heap's high-water mark.** `defaultPacing`
-  (`sidecar/internal/services/cluster/internal/kubesync/kinds.go`) is `pageSize: 500` against
+  (`local-server/internal/services/cluster/internal/kubesync/kinds.go`) is `pageSize: 500` against
   `kindStartConcurrency: 16`, so up to 8000 objects can be decoded at once — and each is live three
   times over at write time: client-go buffers the whole page body, decodes it into a
   `map[string]interface{}` several times its JSON size, and `projectObject` deep-copies that again
@@ -128,12 +128,12 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **A proactive refresh for the Kubetail Cloud connector.** The engine refreshes an access token only when `Sign` needs one (`services/connectors/internal/oauthconn/sign.go`), and nothing signs with the Kubetail session, so it is never refreshed: the app can show an account whose refresh token the issuer has already expired. What remains: a refresh before expiry, or a check at launch.
 - **Run the ChatGPT connector's probe on a real account.** The connector is built on answers nobody has checked; each needs a ChatGPT plan and OpenAI's [devkit](https://github.com/openai/sign-in-with-chatgpt-devkit) for a token. (1) A whole tool round works with plain function tools in top-level `tools`, on a model the `openai` row lacks and on one it has; if not, the row wraps them in a namespace. (2) `reasoning.summary: auto` and `include: reasoning.encrypted_content` are taken; a refused one moves from the row's `Extra` to its `Omit`. (3) What `GET /v1/models` returns beyond `slug`, `display_name` and `visibility`, saved as the decoder's fixture. (4) Which listed ids the `openai` row also has. (5) The refresh token, in its `{"v","token","session"}` entry, fits Windows Credential Manager's 2,560 bytes. (6) A refresh straight after sign-in is allowed. (7) What a `client_id` the user deleted in ChatGPT's settings answers, at the token endpoint and on the authorize page.
-- **Run the Kubetail Cloud connector's live checks against `oauth.kubetail.com`.** The connector is built on these assumptions: the discovery document's `issuer` is `https://oauth.kubetail.com` to the byte (no trailing slash), it names a `revocation_endpoint`, and every endpoint is on the issuer's origin; the ID token echoes the authorize request's `nonce`; and the token endpoint answers a revoked or expired refresh token `invalid_grant`. A wrong issuer, a missing endpoint or an unechoed nonce fails every sign-in: the issuer's default is in `sidecar/config.go` and the host's `OAUTH_ISSUER` (`src-tauri/src/services/sidecar/service.rs`), the session-ending code is the provider's `SessionEnders` (`services/connectors/kubetailcloud`). Then, by hand once: sign in from the avatar and from the tray, quit, relaunch offline, and the account shows with its name.
+- **Run the Kubetail Cloud connector's live checks against `oauth.kubetail.com`.** The connector is built on these assumptions: the discovery document's `issuer` is `https://oauth.kubetail.com` to the byte (no trailing slash), it names a `revocation_endpoint`, and every endpoint is on the issuer's origin; the ID token echoes the authorize request's `nonce`; and the token endpoint answers a revoked or expired refresh token `invalid_grant`. A wrong issuer, a missing endpoint or an unechoed nonce fails every sign-in: the issuer's default is in `local-server/config.go` and the host's `OAUTH_ISSUER` (`src-tauri/src/services/sidecar/service.rs`), the session-ending code is the provider's `SessionEnders` (`services/connectors/kubetailcloud`). Then, by hand once: sign in from the avatar and from the tray, quit, relaunch offline, and the account shows with its name.
 - **Run the AWS connector's live checks on a real account.** The connector follows the AWS CLI's `aws login` and the SDK's model of `signin`'s `CreateOAuth2Token`; these are assumed: AWS accepts the authorize request Kubetail builds (`scope=openid`, `code_challenge_method=SHA-256`, a loopback `redirect_uri` on `/oauth/callback` at a random port), a decline redirects with `access_denied`, the ID token's `sub` is the principal's ARN for an IAM user, a role session and root, and an expired or reused refresh token answers `AccessDeniedException` or `InvalidGrantException`. An answer that differs changes `services/connectors/aws`. Then, by hand once: Connect, quit, relaunch, refresh past fifteen minutes, and Disconnect. Once they pass, the AWS connector's row in `security-model.md` is **Enforced**.
 - **Use the AWS connector's credentials.** `services/connectors/aws` is an `aws.CredentialsProvider` that nothing calls. Its consumers are Bedrock's row and the sandbox's AWS proxy (`services/awsauth`), each deciding whether the connector or a profile wins, with a security record of its own.
 - **Run the OpenRouter connector's live checks on a real account.** The connector is built on these assumptions: a `callback_url` at a random `127.0.0.1` port is accepted, OpenRouter keeps the callback's query when it appends `code` (where `state` rides), a callback `error` is no decline the row can name, `key_label` labels the key, a user key cannot delete itself, and `GET /api/v1/key` answers a live key `200` and a deleted one `401`. An answer that differs changes `services/connectors/openrouter` and, for a decline, the webview's row. Then, by hand once with no `OPENROUTER_API_KEY`: Connect, run an agent turn on an OpenRouter model without restarting, and Disconnect. Once both pass, the connector-key row in `security-model.md` is **Enforced**.
-- **Register Kubetail's GitHub OAuth App and run the GitHub connector's live checks.** The connector needs an OAuth App with the device flow on; its client id becomes `--github-client-id`'s default in `sidecar/config.go` (or the host passes it), and until then `gitHubConnect` is refused. It is built on GitHub's documented device flow: JSON answers under `Accept: application/json`, `200` with `error` while pending, `slow_down` naming its `interval`, and `/user` answering a revoked token `401`. Then, by hand once: Connect, enter the code, run a sandboxed `gh repo view` and `git clone` of a private repository with no `gh` login, revoke Kubetail on GitHub and see the next request drop the token (`KeyRejected`). Once both pass, the GitHub connector's row in `security-model.md` is **Enforced**.
-- **Register Kubetail's Google OAuth client and run the Google connector's live checks.** The connector needs an OAuth client for installed apps with `cloud-platform`, a sensitive scope Google verifies the app for; its id and secret become `--google-client-id` and `--google-client-secret`'s defaults in `sidecar/config.go` (or the host passes them), and until then `googleConnect` is refused. Unchecked against Google: (1) the token endpoint takes `client_secret` in the form, and the authorize and token endpoints accept a request with no `resource`; (2) `nonce`, `access_type=offline` and `prompt=consent` on the authorize request return a refresh token and an ID token carrying the nonce; (3) the token response's `scope` names `https://www.googleapis.com/auth/cloud-platform`, and one with that box unticked does not; (4) a revoked grant refreshes `invalid_grant`; (5) Vertex AI's OpenAI-compatible endpoint, global and regional, serves each `google/<model>` id the row lists, with its efforts, under the bearer; (6) the refresh token fits Windows Credential Manager. Once all pass, the Google connector's row in `security-model.md` is **Enforced**.
+- **Register Kubetail's GitHub OAuth App and run the GitHub connector's live checks.** The connector needs an OAuth App with the device flow on; its client id becomes `--github-client-id`'s default in `local-server/config.go` (or the host passes it), and until then `gitHubConnect` is refused. It is built on GitHub's documented device flow: JSON answers under `Accept: application/json`, `200` with `error` while pending, `slow_down` naming its `interval`, and `/user` answering a revoked token `401`. Then, by hand once: Connect, enter the code, run a sandboxed `gh repo view` and `git clone` of a private repository with no `gh` login, revoke Kubetail on GitHub and see the next request drop the token (`KeyRejected`). Once both pass, the GitHub connector's row in `security-model.md` is **Enforced**.
+- **Register Kubetail's Google OAuth client and run the Google connector's live checks.** The connector needs an OAuth client for installed apps with `cloud-platform`, a sensitive scope Google verifies the app for; its id and secret become `--google-client-id` and `--google-client-secret`'s defaults in `local-server/config.go` (or the host passes them), and until then `googleConnect` is refused. Unchecked against Google: (1) the token endpoint takes `client_secret` in the form, and the authorize and token endpoints accept a request with no `resource`; (2) `nonce`, `access_type=offline` and `prompt=consent` on the authorize request return a refresh token and an ID token carrying the nonce; (3) the token response's `scope` names `https://www.googleapis.com/auth/cloud-platform`, and one with that box unticked does not; (4) a revoked grant refreshes `invalid_grant`; (5) Vertex AI's OpenAI-compatible endpoint, global and regional, serves each `google/<model>` id the row lists, with its efforts, under the bearer; (6) the refresh token fits Windows Credential Manager. Once all pass, the Google connector's row in `security-model.md` is **Enforced**.
 - **Share the keyring entry between the OpenRouter and GitHub connectors.** Each `keyring.go` (`services/connectors/openrouter`, `services/connectors/github`) holds its own copy of the versioned entry's rules: a newer `v` is left in place, an entry that does not parse is deleted, an unreadable keyring writes nothing. Move the load, save, delete and check into one package under `services/connectors/internal`, typed by the entry's payload, in a PR of its own: it moves the tests `docs/persisted-data.md` names for both formats. `Disconnect` and the sign-in state stay per connector until a third one shares them.
 - **A Kubetail sign-in that fails after the browser opens is not retried.** The failure is logged and on the connector's state (`Failed`), but `AuthState` draws it as signed out and names no failure, so the user only sees that the sign-in did not take and must start it again.
 - **Show a provider's running requests when it is disabled, and let the user stop them.** Disabling a provider refuses each request signed after it (`providercredentials/enabled.go`), but a request already sent runs to its end: a chat or triage turn whose reply is streaming finishes and can run the tools it asks for. That is by design; Disable does not stop them on its own. What remains: the Disable confirm names the chats and triages with a request to the provider in flight, and offers to stop them, from the confirm or from the disabled row. Stopping one ends the turn as the chat's own Stop does, so no tool from that reply runs. A sign-out and a removed key leave a running request the same way, and can share the list and the stop.
@@ -304,7 +304,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   It also costs time and memory. Measured on Linux with a release build, a start takes 6.9 ms and
   holds 7.4 MB of anonymous memory. A Go binary with only the forwarder's code takes 1.0 ms and
   1.7 MB. Every call starts the binary twice, as `sandbox-init` and `sandbox-confine`.
-  **Shape:** a Go program under `sidecar/cmd/` that shares no code with the sidecar. A test of its
+  **Shape:** a Go program under `local-server/cmd/` that shares no code with the sidecar. A test of its
   imports refuses any package of the sidecar's module. `sandbox-confine` goes in it too, since it
   also runs inside the sandbox.
   **The interface is a contract, not code:**
@@ -403,7 +403,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **`agent/chat`'s watches re-read a whole transcript to diff it; a write log is not the answer, a read
   split might be.** Every `messages/<chatID>` ping re-reads the chat's rows and diffs them by id
-  (`readMessages`, `foldMessagePing` in `sidecar/internal/agent/chat/service.go`), and the rows carry
+  (`readMessages`, `foldMessagePing` in `local-server/internal/agent/chat/service.go`), and the rows carry
   `content_json` — the verbatim content blocks — so `fold` compares whole message bodies to learn that
   one row settled. **Nothing here is hot:** that pull runs a handful of times per turn (the send,
   the settle, a rename, a delete), while the per-chunk path rides `stream/<chatID>` and reads
@@ -426,7 +426,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **Investigate scoping `chatCollectionWatch` by mode and cluster server-side.** The watch is unscoped and the webview does both filters itself (`chatModeOf` and `clusterID` in `src/lib/chats.tsx`), so every window holds every chat of every cluster in both modes to draw one list. Scoping it to `(clusterID, mode)` would ship each window only its own. **What it costs.** `OpenChat` tells a deleted chat from another cluster's by looking in the list, so a scoped list leaves it nothing to look in — it would need a `chat(id)` read of its own, and the out-of-scope notice would then be driven by that read rather than by the fold. urql keys an operation on its variables, so each mode and each cluster switch opens its own connection and cold-lists, where today one watch serves the window. And the SQL needs an index the table does not have: `chat_by_recency` is `(updated_at DESC)`, and a scoped newest-first read wants `(cluster_id, mode, updated_at DESC)` — an `app.db` migration that creates it. **Trigger:** a chat count at which sending every chat to every window is visible in a profile, or a second consumer of the list that cannot filter client-side. Unmeasured today.
 
 - **Explore comparing cluster cards by hash rather than by text.** `questionContent`
-  (`sidecar/internal/agent/chat/service.go`) decides whether a send carries a card by comparing the
+  (`local-server/internal/agent/chat/service.go`) decides whether a send carries a card by comparing the
   freshly rendered card, byte for byte, against the newest context block in the chat's record
   (`newestCard`, a `json_extract` over the chat's user rows). Both sides are up to 4 KiB, and the
   read walks the rows since the last card. A hash of the card beside the message — a column on
@@ -443,7 +443,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **A failed answer is never retried.** `agent/chat` settles a turn that failed as a `failed` row
   carrying the text that arrived and the reason (`answer`/`settled` in
-  `sidecar/internal/agent/chat/service.go`); only the *write* of that row retries. The policy is
+  `local-server/internal/agent/chat/service.go`); only the *write* of that row retries. The policy is
   deliberate — a model call costs money and the user did not ask twice — but it does not
   distinguish a refusal from a 429 or a connection dropped three tokens in.
   - **The re-typing is answered**: the transcript's last row, when it is a failed answer, draws
@@ -473,8 +473,8 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   path), `writeTurnRows` fails the send, and `Progress` logs it and keeps the last content.
 
 - **A full chat could continue.** Every turn replays the whole transcript (`buildRequest` in
-  `sidecar/internal/agent/chat/service.go`), so a chat grows until the model can no longer read it.
-  `roomFor` (`sidecar/internal/agent/chat/context.go`) makes the end honest — a send past the
+  `local-server/internal/agent/chat/service.go`), so a chat grows until the model can no longer read it.
+  `roomFor` (`local-server/internal/agent/chat/context.go`) makes the end honest — a send past the
   model's window is refused with `KUBETAIL_CHAT_CONTEXT_FULL` and the draft stays —
   but a refused chat is over on that model, and a long investigation is exactly the chat a user
   wants to keep. What would let it go on, each a different trade:
@@ -497,7 +497,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   - **Trigger:** the first user who hits the refusal on a chat they wanted to continue.
 
 - **Record the system prompt each turn was sent.** A stored turn says what the model answered
-  and what it cost, but not what it was told: `systemPromptFor` (`sidecar/internal/agent/chat/service.go`)
+  and what it cost, but not what it was told: `systemPromptFor` (`local-server/internal/agent/chat/service.go`)
   picks `toolsPrompt` or `noToolsPrompt` per turn by encoder, and `prompts/system.md` is embedded
   from source, so reading a chat back later means guessing which prompt, from which build, ran it.
   - **Store the text, not a version number.** A version cannot say which of the two prompts a
@@ -528,7 +528,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 
 - **A call that breaks off has no usage.** `llm_calls` closes an interrupted model call with
   its error and finish time — its duration counts — but its four token columns stay NULL:
-  `Reply.Usage` is zero on a failed reply (`sidecar/internal/llm/llm.go`), and the store keeps
+  `Reply.Usage` is zero on a failed reply (`local-server/internal/llm/llm.go`), and the store keeps
   unknown apart from zero. Cancel while an answer streams is the common case: the provider read
   every input token and streamed some output, and the counts on that row are unknown.
   - **Fix:** record what the provider said before the break. Anthropic's `message_start`
@@ -634,7 +634,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   environment variable win when it is set, so it stays the dev override. Pass the level to the
   sidecar by setting it on the child process at spawn: it stays an environment variable, so the
   "every endpoint is an argument" rule in
-  `sidecar/CLAUDE.md` and its `config_test.go` pin are unaffected. **Decide as part of it:** whether a
+  `local-server/CLAUDE.md` and its `config_test.go` pin are unaffected. **Decide as part of it:** whether a
   change takes effect immediately or on the next launch. Immediate needs a `slog.LevelVar` in the
   sidecar and a way to poke it; on the host it needs the `EnvFilter` wrapped in its own
   `reload::Layer` and that handle kept in `AppState`. The host's subscriber already reloads a *layer*
@@ -653,7 +653,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     The host's is free — `tracing` bakes file and line into a static `Metadata` — while slog's runs
     `runtime.CallersFrames` per record, which does not matter at the rate we log.
   - **Trim the path, or it costs history.** With `-trimpath` slog reports
-    `github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/services/cluster/caches.go` — 64 characters
+    `github.com/kubetail-org/kubetail/local-server/internal/services/cluster/caches.go` — 64 characters
     before the key, roughly half again the size of a typical record, against a 2 MB rotation. Cut
     the module prefix in `hostKeys` and it is ~20%. (A `go test` build reports an absolute path
     instead, so nothing should assert the shape.)
@@ -967,17 +967,17 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   can write lets that account repoint a link Kubetail follows.
 
 - **Measure what a run's check costs (easy; sandbox owner).** A run's check names each rule path
-  as the kernel does (`Policy.compile`, `sidecar/internal/run/sandbox/policy.go`): Linux follows
+  as the kernel does (`Policy.compile`, `local-server/internal/run/sandbox/policy.go`): Linux follows
   its links, macOS asks the kernel for its full path, and the check for a folder named two ways
   looks up its ancestors' file identities. Benchmark it by rule count, path depth, shared
   ancestors and lookup latency before proposing a cache
   ([#1150](https://github.com/kstackhq/kstack/issues/1150)).
 - **Pin path comparison on a Linux mount that folds names (low; sandbox owner).** Paths are
   compared as files (`realpath.Under`), and a policy naming one folder two ways is refused
-  (`aliased`, `sidecar/internal/run/sandbox/policy.go`), but no test mounts a folding filesystem
+  (`aliased`, `local-server/internal/run/sandbox/policy.go`), but no test mounts a folding filesystem
   (vfat, a casefold directory): the Linux tests stand a hard link and a fake in for one. Run the
   sandbox suite on such a mount in CI, and pin there that `filterPath`
-  (`sidecar/internal/services/settings/filter.go`) drops a second spelling of a `PATH` folder.
+  (`local-server/internal/services/settings/filter.go`) drops a second spelling of a `PATH` folder.
 - **Audit what secrets a sandboxed read still passes (medium; sandbox owner).** Redaction covers
   a Secret's values, `last-applied-configuration`, and a helm release's values and manifest
   Secrets. Check what else carries a secret to the model: env values and ConfigMaps; a helm
@@ -1043,7 +1043,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   call asking, and the probe's reason in the sidecar's log.
 
 - **Capture a real helm release for the rewriter's tests (low; sandbox owner).**
-  `sidecar/internal/run/kubeproxy/testdata/helm-release.json` is written by hand in the shape Helm 3
+  `local-server/internal/run/kubeproxy/testdata/helm-release.json` is written by hand in the shape Helm 3
   stores. Replace it with one a real `helm install` wrote, a chart with a Secret and a hook, and
   name that helm's version in `TestHelmReadsARedactedRelease`.
 
@@ -1096,7 +1096,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   unused contexts and approval revocation. The highest open finding, and the one whose shape is
   still a product question. Until then use only trusted kubeconfigs. On macOS the surface is the
   wider one: the process environment is an allowlisted import of the user's login shell
-  (`sidecar/internal/app/userenv`), so the gate must approve a plugin's environment as well as the
+  (`local-server/internal/app/userenv`), so the gate must approve a plugin's environment as well as the
   path it resolves to through that PATH, not the ones a GUI launch inherits. The chat's bash
   tool is a second runner of the plugin: an approved command that reaches a cluster runs it
   through the same imported PATH ([record](security/2026-09-18-bash-tool.md)).
@@ -1230,7 +1230,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   error state; and a claim still out must not resurrect the file, `Remove`'s retirement discipline
   (decision recorded first, unlink retried after) being the reference. **When it lands:** move the
   *"A retention policy…"* row in [`security-model.md`](security-model.md) to **Enforced**, naming
-  the test, and fold the policy into `sidecar/CLAUDE.md`.
+  the test, and fold the policy into `local-server/CLAUDE.md`.
 
 - **R-05 / S-9 — nothing bounds what one request can cost (medium; sidecar/desktop owners).** The
   bounds we have all measure the same thing: bytes and time on a single HTTP request. Four things

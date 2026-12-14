@@ -44,8 +44,8 @@ EOF
 # holds only what render-copr-spec.sh reads.
 archive() {
   local tree="src/kubetail-desktop-$1/apps/desktop"
-  mkdir -p "$tree/sidecar" "$tree/src-tauri"
-  printf 'module m\n\ngo 1.26.11\n' >"$tree/sidecar/go.mod"
+  mkdir -p "src/kubetail-desktop-$1/local-server" "$tree/src-tauri"
+  printf 'module m\n\ngo 1.26.11\n' >"src/kubetail-desktop-$1/local-server/go.mod"
   printf '[toolchain]\nchannel = "1.99.1"\n' >"$tree/src-tauri/rust-toolchain.toml"
   (cd src && tar -czf "../kubetail-desktop-$1-vendored.tar.gz" "kubetail-desktop-$1")
 }

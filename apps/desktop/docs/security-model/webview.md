@@ -73,7 +73,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-7
 
-- **Where:** `src/lib/kube-config.tsx`, `sidecar/internal/services/cluster/clusters.go`
+- **Where:** `src/lib/kube-config.tsx`, `local-server/internal/services/cluster/clusters.go`
 - `src/lib/kube-config.test.tsx` — `tlsUnverifiedReason`'s tests.
 - `src/components/cluster/cluster-picker/list.test.tsx` — the cluster picker list's badge test.
 - Note: the omnibox's two badge tests pin it too.
@@ -111,7 +111,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-14
 
-- **Where:** `sidecar/graph/schema.graphqls`
+- **Where:** `local-server/graph/schema.graphqls`
 - **Records:** [the schema's breadth is held by review](../adr/2026-09-03-schema-breadth-is-held-by-review.md)
 
 ### WEB-15

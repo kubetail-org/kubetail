@@ -52,7 +52,7 @@ static COUNTER: AtomicU64 = AtomicU64::new(0);
 pub const DEFAULT_CONNECT_BUDGET: Duration = Duration::from_secs(5);
 
 /// Length of the challenge the sidecar writes on every connection
-/// (`sidecar/internal/lib/ipc/challenge.go`).
+/// (`local-server/internal/lib/ipc/challenge.go`).
 const CHALLENGE_LEN: usize = 32;
 
 /// Initial retry delay, doubling up to [`MAX_RETRY_DELAY`].
@@ -80,7 +80,7 @@ impl Endpoint {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
         // `server-` is the prefix the sidecar sweeps a stale socket by
-        // (sidecar/internal/lib/ipc).
+        // (local-server/internal/lib/ipc).
         let filename = format!("server-{pid}-{n}.sock");
         let path: PathBuf = base.join(&filename);
 
@@ -113,7 +113,7 @@ impl Endpoint {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
         // The pipe namespace is the machine's, so the name says Kubetail
-        // (sidecar/internal/lib/ipc's `kubetail-server-<pid>`).
+        // (local-server/internal/lib/ipc's `kubetail-server-<pid>`).
         Ok(Endpoint(format!(r"\\.\pipe\kubetail-server-{pid}-{n}")))
     }
 

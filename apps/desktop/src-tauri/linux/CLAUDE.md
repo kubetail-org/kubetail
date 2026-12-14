@@ -1,6 +1,6 @@
 # src-tauri/linux — what the Linux packages carry
 
-Kubetail's own bwrap and pasta, the AppArmor profiles that confine them, the `.deb`'s maintainer scripts, and the source archive the release ships. Also owns `licenses/` and the `scripts/` that build or check what the packages carry. The sandbox that runs these programs is in [`sidecar/CLAUDE.md`](../../sidecar/CLAUDE.md).
+Kubetail's own bwrap and pasta, the AppArmor profiles that confine them, the `.deb`'s maintainer scripts, and the source archive the release ships. Also owns `licenses/` and the `scripts/` that build or check what the packages carry. The sandbox that runs these programs is in [`local-server/CLAUDE.md`](../../../../local-server/CLAUDE.md).
 
 ## The programs
 

@@ -8,7 +8,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-[ "$#" -gt 0 ] || set -- cli dashboard cluster/api libs/go-common cluster/agent apps/web apps/desktop tools scripts
+[ "$#" -gt 0 ] || set -- cli dashboard cluster/api libs/go-common cluster/agent apps/web apps/desktop local-server tools scripts
 
 header='// Copyright 2024 The Kubetail Authors
 //

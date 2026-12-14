@@ -77,7 +77,7 @@ Adding the mechanism is in [`TODO.md`](TODO.md), *Sidecar (Go)*.
 | OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/sidecar/service.rs`, and a sidecar run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys. On macOS a release stores each value's bytes through Security.framework, as a login keychain item that trusts the signed server, identifier `kubetail-server`; a save replaces the item rather than update it. A debug build with cgo, and Linux and Windows, store it through go-keyring, which on macOS wraps it as `go-keyring-base64:<base64>` |
 | Webview storage | the webview's profile: `<state>/desktop/webview` on Linux and Windows (`paths.rs` `webview_dir`), WKWebView's own under the bundle id on macOS | `localStorage` under `kubetail:*`, split by origin |
 
-Each resolves through `paths.rs` `layout` and the sidecar's `layout.Of`, which `sidecar/internal/app/layout/testdata/layouts.json` holds to one answer, and which give every kind its own folder on every platform:
+Each resolves through `paths.rs` `layout` and the sidecar's `layout.Of`, which `local-server/internal/app/layout/testdata/layouts.json` holds to one answer, and which give every kind its own folder on every platform:
 none is another's, and none sits inside another's. On Linux that holds for the default XDG roots. An override can undo it: two roots set to one
 directory give their kinds one `kubetail` folder, and a root set inside another's `kubetail` folder
 puts its kind inside the other's. Each platform's folders are listed below. The
@@ -103,14 +103,14 @@ Unix `<runtime>` and the macOS profile included, and every keyring entry under `
 deletes `<config>` whole, a person's files in it included, and on Linux a release's config in
 both `$XDG_CONFIG_HOME/kubetail` and `~/.config/kubetail`. It leaves a dev build's folders and keyring entries alone, but on macOS
 the profile it deletes is the dev build's too. Each folder is deleted whole, so a linked one is unlinked and what it leads to is kept. **A new persisted path is added to it too**: a path under a root's folder needs
-nothing, and one outside is added to `UninstallPaths` in `sidecar/scripts/internal/cleanup`.
+nothing, and one outside is added to `UninstallPaths` in `local-server/scripts/internal/cleanup`.
 
 ### Every folder, by platform
 
 A release build's paths; a dev build's leaf ends in `-dev`, or a worktree's in `-dev-<id>`. The server owns `server/` under the
 data and cache folders and the runtime folder, and writes `server.log`; the desktop host owns
 `desktop/` under the config and state folders, and the rest of the logs. The tree under each
-server folder is the doc comment on `paths` in `sidecar/internal/app/paths.go`. Every build
+server folder is the doc comment on `paths` in `local-server/internal/app/paths.go`. Every build
 fences a release's config from the file tools and the sandbox, and makes it, empty, when it is
 missing: a dev build can leave an empty `~/.config/kubetail` behind.
 

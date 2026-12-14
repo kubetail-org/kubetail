@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Usage: test-go.sh <module>...
-#        test-go.sh apps/desktop/sidecar
+#        test-go.sh local-server
 #
 # Builds, then tests, Go modules given as paths from the repo root: make
 # test-<area> FULL=1 runs it. The race detector is missing on 386, 32-bit arm
@@ -9,7 +9,7 @@
 #
 #   <module>...           go build, which links each main package, then
 #                         discards it, then go test, then go test -race
-#   apps/desktop/sidecar  in the sidecar's module, outside go.work: go build,
+#   local-server          in the sidecar's module, outside go.work: go build,
 #                         then the race pass, or the plain one where the
 #                         platform has no race detector. Its first line is the
 #                         command that replays the run, with
@@ -32,7 +32,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: $0 <module>... | apps/desktop/sidecar" >&2
+  echo "usage: $0 <module>... | local-server" >&2
   exit 2
 }
 [ $# -gt 0 ] || usage
@@ -50,7 +50,7 @@ case "$platform" in
 esac
 skipped="Skipped go test -race: $platform has no race detector."
 
-sidecar=apps/desktop/sidecar
+sidecar=server
 if [ "$1" = "$sidecar" ]; then
   [ $# -eq 1 ] || usage
   # Each value is quoted, so none is read as code: a dispatch input sets some.

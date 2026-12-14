@@ -25,11 +25,12 @@ if [ "$(basename "$archive")" != "kubetail-desktop-$version-vendored.tar.gz" ]; 
 fi
 
 desktop_dir="$(cd "$(dirname "$0")/.." && pwd)"
-tree="kubetail-desktop-$version/apps/desktop"
-go_version="$(tar -xzOf "$archive" "$tree/sidecar/go.mod" | awk '$1 == "go" {print $2}')"
+root="kubetail-desktop-$version"
+tree="$root/apps/desktop"
+go_version="$(tar -xzOf "$archive" "$root/local-server/go.mod" | awk '$1 == "go" {print $2}')"
 rust_version="$(tar -xzOf "$archive" "$tree/src-tauri/rust-toolchain.toml" | sed -n 's/^channel = "\(.*\)"$/\1/p')"
 if [ -z "$go_version" ] || [ -z "$rust_version" ]; then
-  echo "no go line in the archive's sidecar/go.mod or channel in its src-tauri/rust-toolchain.toml" >&2
+  echo "no go line in the archive's local-server/go.mod or channel in its src-tauri/rust-toolchain.toml" >&2
   exit 1
 fi
 

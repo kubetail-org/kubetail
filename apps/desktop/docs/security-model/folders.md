@@ -47,7 +47,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-1
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/lib/rootdir`
+- **Where:** `local-server/internal/app/subfolders.go`, `local-server/internal/lib/rootdir`
 - **Records:** [ADR](../adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md)
 - `TestALinkedSubfolderFailsTheStart` — each subfolder, Unix.
 - `TestAJunctionedSubfolderFailsTheStart` — Windows.
@@ -67,21 +67,21 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-3
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/layout/folders.go`, `sidecar/internal/app/paths.go`
+- **Where:** `local-server/internal/app/subfolders.go`, `local-server/internal/app/layout/folders.go`, `local-server/internal/app/paths.go`
 - **Records:** [Kubetail's folders are resolved once](../security/2026-11-24-kubetails-folders-are-resolved-once.md)
 - `TestALinkedLayoutFolderIsResolved`, `TestARootUnderALinkedParentIsResolved` — each layout folder's links are followed once, at start, and the fence holds the resolved paths.
 - `TestALinkedLayoutFolderIsFencedAtItsTarget` — the resolved target, not the link, reaches the Bash deny list.
 
 ### FOLD-4
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/layout/folders.go`
+- **Where:** `local-server/internal/app/subfolders.go`, `local-server/internal/app/layout/folders.go`
 - **Records:** [Kubetail's folders are resolved once](../security/2026-11-24-kubetails-folders-are-resolved-once.md)
 - `TestALinkedLayoutFolderWhoseTargetIsMissingFailsTheStart` — a link to nothing fails the start.
 - `TestACycleOfLinksAtALayoutFolderFailsTheStart` — a cycle of links fails the start.
 
 ### FOLD-5
 
-- **Where:** `sidecar/internal/app/subfolders.go`, `sidecar/internal/app/layout/folders.go`
+- **Where:** `local-server/internal/app/subfolders.go`, `local-server/internal/app/layout/folders.go`
 - **Records:** [Kubetail's folders are resolved once](../security/2026-11-24-kubetails-folders-are-resolved-once.md)
 - `TestKindsLinkedOntoOneAnotherFailTheStart` — two kinds linked to one folder, or one linked inside another.
 
@@ -105,20 +105,20 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-9
 
-- **Where:** `sidecar/internal/run/foldercheck/foldercheck.go`
+- **Where:** `local-server/internal/run/foldercheck/foldercheck.go`
 - **Records:** [assumption](../adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md)
 - `TestAWriteGrantOnOrAboveALinkParentIsRefused` — at the grant and for a stored grant, rule `link-parent`.
 - Note: a read-only grant of a link parent is accepted.
 
 ### FOLD-10
 
-- **Where:** `sidecar/internal/run/sandbox/policy.go`
+- **Where:** `local-server/internal/run/sandbox/policy.go`
 - **Records:** [assumption](../adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md)
 - `TestAPolicyChecks` — a Write rule on or above a link parent does not compile.
 
 ### FOLD-11
 
-- **Where:** `sidecar/internal/tools/bash/grants.go`
+- **Where:** `local-server/internal/tools/bash/grants.go`
 - **Records:** [assumption](../adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md)
 - `TestAReadWriteGrantOfALinkParentIsLeftOut` — a read-write grant of a link parent is left out.
 
@@ -144,7 +144,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-15
 
-- **Where:** `sidecar/internal/tools/bash/sandboxdirs_unix.go`
+- **Where:** `local-server/internal/tools/bash/sandboxdirs_unix.go`
 - `TestACommandRefusesASnapshotAnotherCouldSwap`, `TestARunsDirectoryNotThisUsersAloneMakesNoRun` — no command starts while the directory is not this user's alone.
 - Note: every command sources the snapshot there, and a sandboxed run keeps its kubeconfig there.
 - Note: before each sandboxed run the sidecar refuses a runtime folder that is a link, that another user owns, or that group or others can write (`checkPrivate`).
@@ -152,14 +152,14 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-16
 
-- **Where:** `sidecar/internal/app/layout/folders.go`
+- **Where:** `local-server/internal/app/layout/folders.go`
 - `TestALinkedRuntimeFolderFailsTheStart` — a runtime folder that is itself a link fails the start.
 - `TestARuntimeFolderUnderALinkedParentIsResolved` — the path above it is followed.
 - Note: neither this check nor the one before each sandboxed run checks a folder above it.
 
 ### FOLD-17
 
-- **Where:** `src-tauri/src/paths.rs`, `sidecar/internal/app/layout/make.go`, `sidecar/internal/app/layout/folders.go`, `sidecar/internal/lib/rootdir`, `sidecar/internal/agent/chat/chatdir.go`, `sidecar/umask_unix.go`
+- **Where:** `src-tauri/src/paths.rs`, `local-server/internal/app/layout/make.go`, `local-server/internal/app/layout/folders.go`, `local-server/internal/lib/rootdir`, `local-server/internal/agent/chat/chatdir.go`, `local-server/umask_unix.go`
 - `ensure_data_dir_creates_and_tightens_to_0700` — the data directory.
 - `config_dir_is_created_owner_only`, `an_open_config_dir_is_tightened`, `a_config_dir_under_a_linked_root_is_made_owner_only` — the config directory.
 - `TestMakeOwnerOnlyMakesAndTightensTo0700` — a directory is made and tightened to 0700.
@@ -170,13 +170,13 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-18
 
-- **Where:** `src-tauri/src/paths.rs`, `sidecar/internal/app/layout/make.go`
+- **Where:** `src-tauri/src/paths.rs`, `local-server/internal/app/layout/make.go`
 - `the_app_folder_is_made_owner_only_before_a_kind_in_it` — the host makes the app folder owner-only before a kind in it.
 - `TestMakeOwnerOnlyTightensAnOpenAppFolderAbove` — the sidecar tightens an open app folder above.
 
 ### FOLD-19
 
-- **Where:** `src-tauri/src/desktop_settings.rs`, `sidecar/internal/lib/atomicjson`, `sidecar/internal/services/cluster/service.go`, `sidecar/internal/lib/sqlitepool`, `sidecar/internal/appdb`, `sidecar/internal/services/cluster/internal/kubestore/manager.go`, `sidecar/internal/tools/bash/bash.go`
+- **Where:** `src-tauri/src/desktop_settings.rs`, `local-server/internal/lib/atomicjson`, `local-server/internal/services/cluster/service.go`, `local-server/internal/lib/sqlitepool`, `local-server/internal/appdb`, `local-server/internal/services/cluster/internal/kubestore/manager.go`, `local-server/internal/tools/bash/bash.go`
 - `a_write_after_the_directory_went_is_owner_only` — `desktop/settings.json`.
 - `TestSaveIsOwnerOnly` — a file `atomicjson` saves.
 - `TestOpenWriterFilesAreOwnerOnly` — the files `sqlitepool` opens for writing.
@@ -185,7 +185,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-20
 
-- **Where:** `sidecar/internal/tools/bash/snapshot_unix.go`
+- **Where:** `local-server/internal/tools/bash/snapshot_unix.go`
 - `TestTheSnapshotIsReadOnly` — the shell directory 0700 on Unix with the snapshot 0400.
 
 ### FOLD-21
@@ -212,24 +212,24 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-25
 
-- **Where:** `src-tauri/src/paths.rs`, `sidecar/internal/app/layout`
+- **Where:** `src-tauri/src/paths.rs`, `local-server/internal/app/layout`
 - `each_platforms_layout_is_the_fixtures`, `TestEachPlatformsLayoutIsTheFixtures` — the layout both sides compute.
 
 ### FOLD-26
 
-- **Where:** `sidecar/internal/lib/logging/open.go`
+- **Where:** `local-server/internal/lib/logging/open.go`
 - `TestOpenCreatesAnOwnerOnlyFile` — the log file is created 0600.
 - Note: the file holds the same cluster names and hostnames the host's file does.
 
 ### FOLD-27
 
-- **Where:** `sidecar/internal/lib/logging/open.go`, `sidecar/main.go`, `sidecar/internal/app/layout/make.go`
+- **Where:** `local-server/internal/lib/logging/open.go`, `local-server/main.go`, `local-server/internal/app/layout/make.go`
 - `TestMainMakesTheLogFolderAndLogsThere` — the sidecar makes the directory owner-only before it opens the file.
 - `TestMakeOwnerOnlyTightensAnOpenStateFolderAboveTheLogs` — the state or app folder above it.
 
 ### FOLD-28
 
-- **Where:** `sidecar/internal/lib/logging/open.go`
+- **Where:** `local-server/internal/lib/logging/open.go`
 - `TestOpenRefusesAMissingDirectory` — a missing directory.
 - `TestOpenRefusesADirectoryOthersCanReach` — a directory open to others.
 
@@ -240,7 +240,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-30
 
-- **Where:** `sidecar/internal/app/layout/layout.go`, `sidecar/internal/app/paths.go`, `src-tauri/src/paths.rs`
+- **Where:** `local-server/internal/app/layout/layout.go`, `local-server/internal/app/paths.go`, `src-tauri/src/paths.rs`
 - **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 - `TestEveryBuildFencesTheReleasesConfig` — every build's layout, a dev build's included, names it.
 - `TestADevBuildFencesTheReleasesConfig` — it reaches the deny list of the file tools and the sandbox.
@@ -249,7 +249,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-31
 
-- **Where:** `sidecar/internal/app/layout/layout.go`
+- **Where:** `local-server/internal/app/layout/layout.go`
 - **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 - `TestLinuxFencesTheReleasesConfigUnderXDGConfigHomeAndTheHome` — both folders, and one alone when the variable names the home's.
 - `TestAWindowsDevBuildFencesTheReleasesConfig` — Windows.
@@ -257,7 +257,7 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-32
 
-- **Where:** `sidecar/internal/app/layout/folders.go`, `sidecar/internal/app/layout/resolve.go`
+- **Where:** `local-server/internal/app/layout/folders.go`, `local-server/internal/app/layout/resolve.go`
 - **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 - `TestResolveFoldersMakesAMissingReleasesConfigForADevBuild`, `TestResolveFoldersMakesAReleasesOwnConfig` — made at start, a dev build's and a release server's run alone.
 - `TestAReleasesConfigLinkedIntoTheDataDirectoryFailsADevBuildsStart`, `TestAReleasesConfigThatIsTheDataDirectoryFailsTheStart` — one inside the data directory, where a chat's workspace is open to the file tools, and one that is it.
@@ -266,13 +266,13 @@ Kubetail's folders are the fence a sandboxed command must not read, and a symlin
 
 ### FOLD-33
 
-- **Where:** `sidecar/scripts/internal/cleanup`, `src-tauri/src/paths.rs`
+- **Where:** `local-server/scripts/internal/cleanup`, `src-tauri/src/paths.rs`
 - **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 - `the_host_writes_only_its_own_subfolders` — the host makes none.
 - `TestTopDirsNameNoReleasesConfigForADevBuild` — `make clean-desktop-data` deletes none.
 
 ### FOLD-34
 
-- **Where:** `sidecar/internal/app/paths.go`
+- **Where:** `local-server/internal/app/paths.go`
 - **Records:** [ADR](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 - `TestTheFenceStaysOnTheRoots` — the deny list names the data and cache folders, not `server/`.

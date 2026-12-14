@@ -42,11 +42,12 @@ desktop="$(cd "$(dirname "$0")/.." && pwd)"
 template_dir="$desktop/../../.github/ci-config/obs/kubetail-desktop"
 # major.minor: a distro's Go provides golang(API) = <x>.<y>, which RPM sorts
 # before <x>.<y>.<z>.
-tree="kubetail-desktop-$version/apps/desktop"
-go_version="$(tar -xzOf "$archive" "$tree/sidecar/go.mod" | sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p')"
+root="kubetail-desktop-$version"
+tree="$root/apps/desktop"
+go_version="$(tar -xzOf "$archive" "$root/local-server/go.mod" | sed -n 's/^go \([0-9]*\.[0-9]*\).*/\1/p')"
 rust_version="$(tar -xzOf "$archive" "$tree/src-tauri/rust-toolchain.toml" | sed -n 's/^channel = "\([0-9]*\.[0-9]*\).*"/\1/p')"
 if [ -z "$go_version" ] || [ -z "$rust_version" ]; then
-  echo "found no Go version in the archive's sidecar/go.mod or Rust channel in its src-tauri/rust-toolchain.toml" >&2
+  echo "found no Go version in the archive's local-server/go.mod or Rust channel in its src-tauri/rust-toolchain.toml" >&2
   exit 1
 fi
 
