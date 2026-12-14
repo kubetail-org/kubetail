@@ -48,7 +48,7 @@ fi
 # The host spawns the sidecar in its setup, so a running sidecar means the
 # app started.
 dir="$(cygpath -u "$PROGRAMFILES")/Kubetail"
-mapfile -t apps < <(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'kubetail-sidecar.exe')
+mapfile -t apps < <(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'kubetail-server.exe')
 if [ "${#apps[@]}" -ne 1 ]; then
   echo "expected one app binary in $dir, found: ${apps[*]}" >&2
   exit 1
@@ -56,7 +56,7 @@ fi
 "${apps[0]}" &
 app=$!
 deadline=$((SECONDS + 60))
-until tasklist //FI "IMAGENAME eq kubetail-sidecar.exe" //NH | grep -qi kubetail-sidecar; do
+until tasklist //FI "IMAGENAME eq kubetail-server.exe" //NH | grep -qi kubetail-server; do
   if ! kill -0 "$app" 2>/dev/null; then
     echo "the app exited before it started its sidecar" >&2
     exit 1
@@ -71,7 +71,7 @@ echo "the app started its sidecar"
 # taskkill fails when one process in the tree cannot be ended, such as one
 # already exiting; the wait below still waits for the app.
 taskkill //F //T //IM "$(basename "${apps[0]}")" || true
-taskkill //F //IM kubetail-sidecar.exe || true
+taskkill //F //IM kubetail-server.exe || true
 wait "$app" || true
 
 choco uninstall kubetail-desktop --yes --no-progress

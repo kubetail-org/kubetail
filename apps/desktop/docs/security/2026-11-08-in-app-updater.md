@@ -76,9 +76,9 @@ withhold an update or leave a stale one.
    `https://github.com/kubetail-org/kubetail/releases/download/desktop/v<new>-rc.<n>/latest-<key id>.json`.
 2. Publish `desktop/v<new>-rc.<n>` through `release-desktop.yml`. On macOS and on Windows, confirm
    the tray offers the update, that it installs, that the app restarts on `<new>`, and that
-   `sidecar.log` shows the old sidecar's stop before the new one's start.
+   `server.log` shows the old server's stop before the new one's start.
 3. Replace that release's manifest with one whose signatures come from a different key
    (`cargo-tauri signer generate`, then `scripts/sign-updater.sh` with the
    committed public key swapped for the new one in a scratch checkout). Confirm the download is
-   refused, `main.log` says so, the app keeps running on `<old>`, and the tray offers the update
+   refused, `desktop.log` says so, the app keeps running on `<old>`, and the tray offers the update
    again.

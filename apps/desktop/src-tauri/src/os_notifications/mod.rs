@@ -19,7 +19,7 @@
 //! (`macos.rs`), Windows and Linux through `tauri-plugin-notification`, which
 //! no window is granted. Each reports a press, which [`pressed`] hands a
 //! window. The highest delivery `seq` handled is kept in
-//! `<state>/os-notifications.json` (`handled.rs`), so a launch shows what
+//! `<state>/desktop/os-notifications.json` (`handled.rs`), so a launch shows what
 //! committed while the app was closed or quitting.
 
 pub mod handled;

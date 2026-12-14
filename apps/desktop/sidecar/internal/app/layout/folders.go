@@ -107,7 +107,10 @@ func follow(n Named) (Folders, error) {
 	return f, nil
 }
 
-// makeFolders makes the sidecar's own folders. The layout's data and cache
+// makeFolders makes the sidecar's own folders, and a release's config, this
+// build's own included, since a server run alone has no host to make it:
+// Linux's sandbox hides only a folder that is there, so a
+// run granted the folder above a missing one could make it. The layout's data and cache
 // are made owner-only with the Kubetail folder above them; a debug build's
 // moved folder, like the runtime folder, only when it is missing, since it
 // may be a folder the developer shares. A moved folder is the layout's own
@@ -128,19 +131,28 @@ func makeFolders(f Folders) error {
 			return fmt.Errorf("make %s: %w", d.name, err)
 		}
 	}
+	for _, dir := range []string{f.Layout.HomeConfig, f.Layout.ReleaseConfig} {
+		if dir == "" {
+			continue
+		}
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return fmt.Errorf("make %s: %w", releaseConfigDirectory, err)
+		}
+	}
 	return nil
 }
 
 // The names of Kubetail's folders, as a refusal names them.
 const (
-	appFolder             = "the app folder"
-	appFolderOnConfigRoot = "the app folder on the config root"
-	dataDirectory         = "the data directory"
-	configDirectory       = "the config directory"
-	stateDirectory        = "the state directory"
-	cacheDirectory        = "the cache directory"
-	logDirectory          = "the log directory"
-	runtimeDirectory      = "the runtime directory"
+	appFolder              = "the app folder"
+	appFolderOnConfigRoot  = "the app folder on the config root"
+	dataDirectory          = "the data directory"
+	configDirectory        = "the config directory"
+	stateDirectory         = "the state directory"
+	cacheDirectory         = "the cache directory"
+	logDirectory           = "the log directory"
+	runtimeDirectory       = "the runtime directory"
+	releaseConfigDirectory = "a release's config directory"
 )
 
 // kind is one of Kubetail's folders: its name and its resolved path.
@@ -155,7 +167,7 @@ var allowedInside = map[Platform]map[string][]string{
 		stateDirectory: {logDirectory},
 	},
 	MacOS: {
-		appFolder: {dataDirectory, configDirectory, stateDirectory},
+		appFolder: {dataDirectory, stateDirectory},
 	},
 	Windows: {
 		appFolder:             {dataDirectory, stateDirectory, cacheDirectory, runtimeDirectory, logDirectory},
@@ -198,6 +210,28 @@ func checkLayout(platform Platform, f Folders) error {
 				continue
 			}
 			return fmt.Errorf("%s %s is inside %s %s", inner.name, inner.path, outer.name, outer.path)
+		}
+	}
+	return checkReleaseConfig(f.Layout, kinds)
+}
+
+// checkReleaseConfig refuses a release's config that is not this build's and
+// is, holds or is inside one of kinds, this build's folders: a chat's
+// workspace, which the file tools open, is in the data directory. Two of a
+// release's configs, this build's own among them, may hold each other, since
+// the fence holds both.
+func checkReleaseConfig(l Layout, kinds []kind) error {
+	for _, config := range []string{l.HomeConfig, l.ReleaseConfig} {
+		if config == "" || (l.Config != "" && realpath.Relation(config, l.Config) == realpath.SameFolder) {
+			continue
+		}
+		for _, k := range kinds {
+			if k.name == configDirectory {
+				continue
+			}
+			if realpath.Relation(config, k.path) != realpath.Apart || realpath.Relation(k.path, config) != realpath.Apart {
+				return fmt.Errorf("%s %s and %s %s overlap; give each its own folder", releaseConfigDirectory, config, k.name, k.path)
+			}
 		}
 	}
 	return nil

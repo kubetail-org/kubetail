@@ -132,7 +132,7 @@ mod tests {
 
         state.flush_log();
 
-        let log = std::fs::read_to_string(scratch.path().join("main.log")).unwrap();
+        let log = std::fs::read_to_string(scratch.path().join("desktop.log")).unwrap();
         assert!(log.contains("the last line"), "got: {log}");
         assert!(state.log_guards.lock().unwrap().is_empty());
         // Idempotent.

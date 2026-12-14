@@ -27,11 +27,12 @@ func TestAJunctionedSubfolderFailsTheStart(t *testing.T) {
 	t.Parallel()
 
 	f := testFolders(t)
-	link := filepath.Join(f.Cache, "kube")
+	cache := serverDir(t, f.Cache)
+	link := filepath.Join(cache, "kube")
 	out, err := exec.Command("cmd", "/c", "mklink", "/J", link, t.TempDir()).CombinedOutput()
 	require.NoError(t, err, string(out))
 
 	err = makeSubfolders(pathsOf(Config{Folders: f}))
 
-	require.EqualError(t, err, link+" is a link; link "+f.Cache+" instead")
+	require.EqualError(t, err, link+" is a link; link "+cache+" instead")
 }

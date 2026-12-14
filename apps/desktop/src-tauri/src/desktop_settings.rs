@@ -12,18 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `host.json`, in the config folder (`Folders::config`) — the
-//! persisted-settings source of truth; the webview keeps no copy. See
+//! The desktop's settings, `<config>/desktop/settings.json` (`Folders::config`)
+//! — the persisted-settings source of truth; the webview keeps no copy. See
 //! docs/adr/2026-08-09-host-json-settings.md and
 //! docs/adr/2026-11-21-host-json-lives-under-the-kubetail-config-directory.md.
 //!
-//! Reaches the webview as `window.__KUBETAIL_HOST__`, set before any page
+//! Reaches the webview as `window.__KUBETAIL_DESKTOP_SETTINGS__`, set before any page
 //! script by [`init_script`], and as the [`UPDATED_EVENT`] broadcast after
-//! every write. Writes come through the `update_host_file` command, which also
+//! every write. Writes come through the `update_desktop_settings` command, which also
 //! runs [`update_script`] in every window so a reload reads the latest file.
-//! A page that has just loaded asks for the file itself (`read_host_file`).
+//! A page that has just loaded asks for the file itself (`read_desktop_settings`).
 //!
-//! Versioned JSON, all-`Option` fields, partial patches ([`HostFilePatch`]) —
+//! Versioned JSON, all-`Option` fields, partial patches ([`DesktopSettingsPatch`]) —
 //! a new setting is a new `Option` field, not a new command. Defensive reads
 //! (missing/corrupt → defaults), atomic writes (temp + rename).
 
@@ -38,28 +38,28 @@ use crate::paths::{self, Folders};
 /// Schema version stamped into the file on every write, for future migrations.
 const CURRENT_SCHEMA_VERSION: u32 = 1;
 
-/// Broadcast to every window after `host.json` changes, payload = merged
-/// [`HostFile`]. The string is hand-mirrored in the webview
-/// (`src/lib/host-file.ts`).
-pub const UPDATED_EVENT: &str = "host-file-updated";
+/// Broadcast to every window after the settings change, payload = merged
+/// [`DesktopSettings`]. The string is hand-mirrored in the webview
+/// (`src/lib/desktop-settings.ts`).
+pub const UPDATED_EVENT: &str = "desktop-settings-updated";
 
-const FILE_NAME: &str = "host.json";
+const FILE_NAME: &str = "settings.json";
 
 /// The `sessionStorage` key holding the latest file a window was sent. It
 /// survives a reload, which reruns [`init_script`] with its build-time snapshot.
-const SESSION_KEY: &str = "kubetail:host-file";
+const SESSION_KEY: &str = "kubetail:desktop-settings";
 
-/// Where `host.json` is ([`manage`]).
+/// Where the settings file is ([`manage`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Location {
-    /// In the resolved config folder.
+    /// In the desktop's subfolder of the resolved config folder.
     pub path: PathBuf,
-    /// Whether the config folder was itself a link at launch
+    /// Whether `<config>` was itself a link at launch
     /// ([`Folders::config_linked`]).
     pub config_linked: bool,
 }
 
-/// Manages the [`Location`] of `host.json` in the config directory. `setup`
+/// Manages the [`Location`] of the settings file in `<config>/desktop`. `setup`
 /// calls it before the first window, which reads the file. Without a location
 /// the windows paint the defaults and a change fails.
 pub fn manage<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folders: &Folders) {
@@ -70,15 +70,19 @@ pub fn manage<R: tauri::Runtime>(app: &tauri::AppHandle<R>, folders: &Folders) {
                 config_linked: folders.config_linked,
             });
         }
-        None => tracing::warn!("host.json has no location"),
+        None => tracing::warn!("the desktop settings have no location"),
     }
 }
 
-/// Where `host.json` is, as [`manage`] resolved it.
+/// Where the settings file is, as [`manage`] resolved it.
 pub fn location<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<Location> {
     app.try_state::<Location>()
         .map(|location| location.inner().clone())
-        .ok_or_else(|| AppError::Io(std::io::Error::other("host.json has no location")))
+        .ok_or_else(|| {
+            AppError::Io(std::io::Error::other(
+                "the desktop settings have no location",
+            ))
+        })
 }
 
 /// The user's color-scheme choice; serialized lowercase to match the webview's
@@ -91,17 +95,17 @@ pub enum ColorSchemePreference {
     Dark,
 }
 
-/// Parsed `host.json`. Settings must stay `Option` so absent fields (older
+/// The parsed settings file. Settings must stay `Option` so absent fields (older
 /// files, first run) default at the point of use rather than failing the parse.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct HostFile {
+pub struct DesktopSettings {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_scheme_preference: Option<ColorSchemePreference>,
 }
 
-impl Default for HostFile {
+impl Default for DesktopSettings {
     fn default() -> Self {
         Self {
             schema_version: CURRENT_SCHEMA_VERSION,
@@ -110,17 +114,17 @@ impl Default for HostFile {
     }
 }
 
-/// Partial update to [`HostFile`]: `Some` overwrites, `None` leaves untouched.
-/// Argument shape of `update_host_file` (webview camelCase JSON).
+/// Partial update to [`DesktopSettings`]: `Some` overwrites, `None` leaves untouched.
+/// Argument shape of `update_desktop_settings` (webview camelCase JSON).
 #[derive(Deserialize, Clone, Default, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct HostFilePatch {
+pub struct DesktopSettingsPatch {
     pub color_scheme_preference: Option<ColorSchemePreference>,
 }
 
-/// Read `host.json`; missing or corrupt → defaults (a corrupt file must never
+/// Read the settings file; missing or corrupt → defaults (a corrupt file must never
 /// take the host down — the next write replaces it wholesale).
-pub fn read(path: &Path) -> HostFile {
+pub fn read(path: &Path) -> DesktopSettings {
     std::fs::read_to_string(path)
         .ok()
         .and_then(|contents| serde_json::from_str(&contents).ok())
@@ -129,9 +133,9 @@ pub fn read(path: &Path) -> HostFile {
 
 /// Merge `patch` onto the current contents, stamp [`CURRENT_SCHEMA_VERSION`],
 /// persist atomically (unique temp + rename; concurrent windows can't tear the
-/// file, last writer wins), and return the merged result. Creates the parent
-/// dir on first run.
-pub fn update(location: &Location, patch: HostFilePatch) -> Result<HostFile> {
+/// file, last writer wins), and return the merged result. Makes `<config>` and
+/// its `desktop` subfolder again when either has gone since launch.
+pub fn update(location: &Location, patch: DesktopSettingsPatch) -> Result<DesktopSettings> {
     let path = &location.path;
     let mut file = read(path);
     if let Some(preference) = patch.color_scheme_preference {
@@ -139,12 +143,16 @@ pub fn update(location: &Location, patch: HostFilePatch) -> Result<HostFile> {
     }
     file.schema_version = CURRENT_SCHEMA_VERSION;
 
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("host file path has no parent directory"))?;
-    // Owner-only again here, not just at launch: the directory may have been
+    let (Some(desktop), Some(config)) = (path.parent(), path.parent().and_then(Path::parent))
+    else {
+        return Err(
+            std::io::Error::other("the settings path has no config folder above it").into(),
+        );
+    };
+    // Owner-only again here, not just at launch: either folder may have been
     // removed since.
-    paths::ensure_config_dir(parent, location.config_linked)?;
+    paths::ensure_config_dir(config, location.config_linked)?;
+    paths::ensure_data_dir(desktop)?;
 
     let contents = serde_json::to_string_pretty(&file)?;
 
@@ -191,15 +199,15 @@ fn write_new_file(
     Err(std::io::Error::other("no free temporary name"))
 }
 
-/// Initialization script exposing the file as `window.__KUBETAIL_HOST__`.
+/// Initialization script exposing the file as `window.__KUBETAIL_DESKTOP_SETTINGS__`.
 /// `build_window` injects it into every window; Tauri runs it before any page
 /// script on every load, so the webview's first-paint code reads it
 /// synchronously. `file` is the window's build-time snapshot: a load after a
 /// write takes the file [`update_script`] stored instead, unless what is
 /// stored is not a JSON object.
-pub fn init_script(file: &HostFile) -> String {
+pub fn init_script(file: &DesktopSettings) -> String {
     format!(
-        "window.__KUBETAIL_HOST__ = (function () {{ \
+        "window.__KUBETAIL_DESKTOP_SETTINGS__ = (function () {{ \
          try {{ var latest = JSON.parse(sessionStorage.getItem(\"{SESSION_KEY}\")); \
          if (latest && typeof latest === \"object\" && !Array.isArray(latest)) return latest; \
          }} catch (e) {{}} \
@@ -208,19 +216,19 @@ pub fn init_script(file: &HostFile) -> String {
     )
 }
 
-/// Script `window_manager::send_host_file` runs in a window: sets
-/// `window.__KUBETAIL_HOST__` to `file` and stores it where [`init_script`]
+/// Script `window_manager::send_desktop_settings` runs in a window: sets
+/// `window.__KUBETAIL_DESKTOP_SETTINGS__` to `file` and stores it where [`init_script`]
 /// looks on the next load.
-pub fn update_script(file: &HostFile) -> String {
+pub fn update_script(file: &DesktopSettings) -> String {
     format!(
-        "window.__KUBETAIL_HOST__ = {}; \
+        "window.__KUBETAIL_DESKTOP_SETTINGS__ = {}; \
          try {{ sessionStorage.setItem(\"{SESSION_KEY}\", \
-         JSON.stringify(window.__KUBETAIL_HOST__)); }} catch (e) {{}}",
+         JSON.stringify(window.__KUBETAIL_DESKTOP_SETTINGS__)); }} catch (e) {{}}",
         to_json(file)
     )
 }
 
-fn to_json(file: &HostFile) -> String {
+fn to_json(file: &DesktopSettings) -> String {
     // Fallback rather than unwrap; the inline script defaults missing fields.
     serde_json::to_string(file).unwrap_or_else(|_| "{}".into())
 }
@@ -247,16 +255,17 @@ mod tests {
         let id = COUNTER.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir()
             .join(format!(
-                "kubetail-host-file-test-{}-{id}",
+                "kubetail-desktop-settings-test-{}-{id}",
                 std::process::id()
             ))
-            .join("host.json")
+            .join("desktop")
+            .join("settings.json")
     }
 
     #[test]
     fn read_missing_file_returns_defaults() {
         let file = read(&temp_path());
-        assert_eq!(file, HostFile::default());
+        assert_eq!(file, DesktopSettings::default());
         assert_eq!(file.schema_version, CURRENT_SCHEMA_VERSION);
         assert_eq!(file.color_scheme_preference, None);
     }
@@ -282,7 +291,7 @@ mod tests {
         let path = temp_path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "{not json").unwrap();
-        assert_eq!(read(&path), HostFile::default());
+        assert_eq!(read(&path), DesktopSettings::default());
     }
 
     #[test]
@@ -291,7 +300,7 @@ mod tests {
         // Parent dir deliberately absent — update must create it (first run).
         let updated = update(
             &at(&path),
-            HostFilePatch {
+            DesktopSettingsPatch {
                 color_scheme_preference: Some(ColorSchemePreference::Dark),
             },
         )
@@ -309,12 +318,12 @@ mod tests {
         let path = temp_path();
         update(
             &at(&path),
-            HostFilePatch {
+            DesktopSettingsPatch {
                 color_scheme_preference: Some(ColorSchemePreference::Light),
             },
         )
         .unwrap();
-        let updated = update(&at(&path), HostFilePatch::default()).unwrap();
+        let updated = update(&at(&path), DesktopSettingsPatch::default()).unwrap();
         assert_eq!(
             updated.color_scheme_preference,
             Some(ColorSchemePreference::Light)
@@ -330,7 +339,7 @@ mod tests {
             r#"{"schemaVersion":0,"colorSchemePreference":"light"}"#,
         )
         .unwrap();
-        let updated = update(&at(&path), HostFilePatch::default()).unwrap();
+        let updated = update(&at(&path), DesktopSettingsPatch::default()).unwrap();
         assert_eq!(updated.schema_version, CURRENT_SCHEMA_VERSION);
         assert_eq!(read(&path).schema_version, CURRENT_SCHEMA_VERSION);
     }
@@ -350,11 +359,24 @@ mod tests {
         let path = location.path.clone();
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
 
-        update(&location, HostFilePatch::default()).unwrap();
+        update(&location, DesktopSettingsPatch::default()).unwrap();
 
         let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(path.parent().unwrap()), 0o700);
         assert_eq!(mode(&path), 0o600);
+    }
+
+    /// A settings path with no config folder above it is refused, not
+    /// written beside whatever folder the process runs in.
+    #[test]
+    fn a_write_refuses_a_path_with_no_config_folder_above_it() {
+        let location = Location {
+            path: PathBuf::from(FILE_NAME),
+            config_linked: false,
+        };
+
+        assert!(update(&location, DesktopSettingsPatch::default()).is_err());
+        assert!(!location.path.exists());
     }
 
     /// A temp name already taken, even by a link, is passed over, so the
@@ -403,7 +425,7 @@ mod tests {
 
         manage(app.handle(), &folders);
 
-        let expected = folders.config.unwrap().join("host.json");
+        let expected = folders.config.unwrap().join("settings.json");
         assert_eq!(location(app.handle()).unwrap().path, expected);
     }
 
@@ -423,8 +445,9 @@ mod tests {
 
     #[test]
     fn patch_deserializes_webview_camel_case_json() {
-        let patch: HostFilePatch = serde_json::from_str(r#"{"colorSchemePreference":"system"}"#)
-            .expect("patch should parse");
+        let patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"colorSchemePreference":"system"}"#)
+                .expect("patch should parse");
         assert_eq!(
             patch.color_scheme_preference,
             Some(ColorSchemePreference::System)
@@ -433,14 +456,14 @@ mod tests {
 
     #[test]
     fn init_script_exposes_the_file_as_a_global() {
-        let file = HostFile {
+        let file = DesktopSettings {
             schema_version: 1,
             color_scheme_preference: Some(ColorSchemePreference::Dark),
         };
         assert_eq!(
             init_script(&file),
-            "window.__KUBETAIL_HOST__ = (function () { \
-             try { var latest = JSON.parse(sessionStorage.getItem(\"kubetail:host-file\")); \
+            "window.__KUBETAIL_DESKTOP_SETTINGS__ = (function () { \
+             try { var latest = JSON.parse(sessionStorage.getItem(\"kubetail:desktop-settings\")); \
              if (latest && typeof latest === \"object\" && !Array.isArray(latest)) return latest; \
              } catch (e) {} \
              return {\"schemaVersion\":1,\"colorSchemePreference\":\"dark\"}; })();"
@@ -452,14 +475,15 @@ mod tests {
         // An unset preference must be absent (webview reads `undefined`), not
         // `null` — the inline script treats both as "system", but absence keeps
         // the contract identical to the file on disk.
-        assert!(init_script(&HostFile::default()).ends_with(r#"return {"schemaVersion":1}; })();"#));
+        assert!(init_script(&DesktopSettings::default())
+            .ends_with(r#"return {"schemaVersion":1}; })();"#));
     }
 
     /// The stored copy is `kubetail:*` storage: anything but a JSON object
     /// falls through to the build-time snapshot.
     #[test]
     fn init_script_takes_only_a_stored_object() {
-        let script = init_script(&HostFile::default());
+        let script = init_script(&DesktopSettings::default());
         assert!(
             script.contains(
                 r#"if (latest && typeof latest === "object" && !Array.isArray(latest)) return latest;"#
@@ -472,16 +496,16 @@ mod tests {
     /// stores the new file under the key the init script reads first.
     #[test]
     fn a_reload_after_a_write_reads_the_written_file() {
-        let built = HostFile::default();
-        let written = HostFile {
+        let built = DesktopSettings::default();
+        let written = DesktopSettings {
             color_scheme_preference: Some(ColorSchemePreference::Dark),
-            ..HostFile::default()
+            ..DesktopSettings::default()
         };
 
         let update = update_script(&written);
         assert!(
             update.starts_with(
-                r#"window.__KUBETAIL_HOST__ = {"schemaVersion":1,"colorSchemePreference":"dark"};"#
+                r#"window.__KUBETAIL_DESKTOP_SETTINGS__ = {"schemaVersion":1,"colorSchemePreference":"dark"};"#
             ),
             "{update}"
         );

@@ -28,9 +28,9 @@ mod app;
 mod app_menu;
 mod cloud;
 mod commands;
+mod desktop_settings;
 mod dock_menu;
 mod error;
-mod host_file;
 mod log_rotate;
 mod log_windows;
 mod logging;
@@ -271,8 +271,8 @@ fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 's
         commands::graphql_subscribe,
         commands::graphql_unsubscribe,
         commands::new_window,
-        commands::update_host_file,
-        commands::read_host_file,
+        commands::update_desktop_settings,
+        commands::read_desktop_settings,
         app::quit,
         commands::webview_record_error,
         app::open_account_url,
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(config["identifier"], "com.kubetail.desktop");
         assert_eq!(
             config["bundle"]["externalBin"][0],
-            "binaries/kubetail-sidecar"
+            "binaries/kubetail-server"
         );
 
         let linux: serde_json::Value =

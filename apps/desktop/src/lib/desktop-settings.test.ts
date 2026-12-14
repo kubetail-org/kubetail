@@ -26,7 +26,8 @@ vi.mock('@tauri-apps/api/core', () => factory());
 const { listenMock } = vi.hoisted(() => ({ listenMock: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: listenMock }));
 
-const { readInjectedHostFile, subscribeHostFile, updateHostFile } = await import('./host-file');
+const { readInjectedDesktopSettings, subscribeDesktopSettings, updateDesktopSettings } =
+  await import('./desktop-settings');
 
 // Helpers -------------------------------------------------------------
 
@@ -54,39 +55,39 @@ function deferredListen() {
 
 // Tests ---------------------------------------------------------------
 
-describe('readInjectedHostFile', () => {
+describe('readInjectedDesktopSettings', () => {
   afterEach(() => {
-    delete window.__KUBETAIL_HOST__;
+    delete window.__KUBETAIL_DESKTOP_SETTINGS__;
   });
 
   it('reads the snapshot the host injected before first paint', () => {
-    window.__KUBETAIL_HOST__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
-    expect(readInjectedHostFile()).toEqual({ schemaVersion: 1, colorSchemePreference: 'dark' });
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'dark' };
+    expect(readInjectedDesktopSettings()).toEqual({ schemaVersion: 1, colorSchemePreference: 'dark' });
   });
 
   it('reads an empty file outside Tauri, where nothing was injected', () => {
-    expect(readInjectedHostFile()).toEqual({});
+    expect(readInjectedDesktopSettings()).toEqual({});
   });
 });
 
-describe('updateHostFile', () => {
+describe('updateDesktopSettings', () => {
   it('sends the patch for the host to merge', () => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue(undefined);
-    updateHostFile({ colorSchemePreference: 'light' });
-    expect(invokeMock).toHaveBeenCalledWith('update_host_file', { patch: { colorSchemePreference: 'light' } });
+    updateDesktopSettings({ colorSchemePreference: 'light' });
+    expect(invokeMock).toHaveBeenCalledWith('update_desktop_settings', { patch: { colorSchemePreference: 'light' } });
   });
 
   it('swallows a failed write, which costs durability and not the session', async () => {
     invokeMock.mockReset();
     invokeMock.mockRejectedValue(new Error('no host'));
-    expect(() => updateHostFile({ colorSchemePreference: 'light' })).not.toThrow();
+    expect(() => updateDesktopSettings({ colorSchemePreference: 'light' })).not.toThrow();
     // An unhandled rejection would fail the suite.
     await Promise.resolve();
   });
 });
 
-describe('subscribeHostFile', () => {
+describe('subscribeDesktopSettings', () => {
   beforeEach(() => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue(undefined);
@@ -96,11 +97,11 @@ describe('subscribeHostFile', () => {
     invokeMock.mockResolvedValue({ colorSchemePreference: 'dark' });
     const listen = deferredListen();
     const onUpdate = vi.fn();
-    subscribeHostFile(onUpdate);
+    subscribeDesktopSettings(onUpdate);
     expect(invokeMock).not.toHaveBeenCalled();
     await listen.settle();
 
-    expect(invokeMock).toHaveBeenCalledWith('read_host_file');
+    expect(invokeMock).toHaveBeenCalledWith('read_desktop_settings');
     await vi.waitFor(() => expect(onUpdate).toHaveBeenCalledWith({ colorSchemePreference: 'dark' }));
   });
 
@@ -113,7 +114,7 @@ describe('subscribeHostFile', () => {
     );
     const listen = deferredListen();
     const onUpdate = vi.fn();
-    subscribeHostFile(onUpdate);
+    subscribeDesktopSettings(onUpdate);
     await listen.settle();
 
     listen.emit({ colorSchemePreference: 'light' });
@@ -133,7 +134,7 @@ describe('subscribeHostFile', () => {
     );
     const listen = deferredListen();
     const onUpdate = vi.fn();
-    const unsubscribe = subscribeHostFile(onUpdate);
+    const unsubscribe = subscribeDesktopSettings(onUpdate);
     await listen.settle();
 
     unsubscribe();
@@ -147,7 +148,7 @@ describe('subscribeHostFile', () => {
     invokeMock.mockRejectedValue(new Error('no host'));
     const listen = deferredListen();
     const onUpdate = vi.fn();
-    subscribeHostFile(onUpdate);
+    subscribeDesktopSettings(onUpdate);
     await listen.settle();
 
     // An unhandled rejection would fail the suite.
@@ -159,7 +160,7 @@ describe('subscribeHostFile', () => {
   it('delivers the merged file the host broadcasts', async () => {
     const listen = deferredListen();
     const onUpdate = vi.fn();
-    subscribeHostFile(onUpdate);
+    subscribeDesktopSettings(onUpdate);
     await listen.settle();
 
     listen.emit({ colorSchemePreference: 'dark' });
@@ -169,7 +170,7 @@ describe('subscribeHostFile', () => {
   it('reads a payload-less event as an empty file', async () => {
     const listen = deferredListen();
     const onUpdate = vi.fn();
-    subscribeHostFile(onUpdate);
+    subscribeDesktopSettings(onUpdate);
     await listen.settle();
 
     listen.emit(null);
@@ -178,7 +179,7 @@ describe('subscribeHostFile', () => {
 
   it('unsubscribes once registration has landed', async () => {
     const listen = deferredListen();
-    const unsubscribe = subscribeHostFile(vi.fn());
+    const unsubscribe = subscribeDesktopSettings(vi.fn());
     await listen.settle();
 
     unsubscribe();
@@ -189,7 +190,7 @@ describe('subscribeHostFile', () => {
     // A `useEffect` cleanup never awaits `listen`, so the late resolution has to
     // undo itself or the listener outlives the component.
     const listen = deferredListen();
-    const unsubscribe = subscribeHostFile(vi.fn());
+    const unsubscribe = subscribeDesktopSettings(vi.fn());
 
     unsubscribe();
     await listen.settle();
@@ -198,7 +199,7 @@ describe('subscribeHostFile', () => {
 
   it('survives an absent bridge, where there is no broadcast to track', async () => {
     listenMock.mockRejectedValue(new Error('no bridge'));
-    const unsubscribe = subscribeHostFile(vi.fn());
+    const unsubscribe = subscribeDesktopSettings(vi.fn());
     await Promise.resolve();
     expect(() => unsubscribe()).not.toThrow();
   });

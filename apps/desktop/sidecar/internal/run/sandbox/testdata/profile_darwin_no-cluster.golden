@@ -30,8 +30,8 @@
 (deny sysctl-read (sysctl-name-prefix "kern.procargs"))
 ;; The policy's file rules (sandbox_darwin.go): its Files rules, every path
 ;; it always denies over them, then the run's own paths.
-(allow file-read* (subpath "$FIXTURE/app/kubetail-sidecar"))
-(deny file-write* (subpath "$FIXTURE/app/kubetail-sidecar"))
+(allow file-read* (subpath "$FIXTURE/app/kubetail-server"))
+(deny file-write* (subpath "$FIXTURE/app/kubetail-server"))
 (allow file-read* (subpath "$FIXTURE/home/apps"))
 (deny file-write* (subpath "$FIXTURE/home/apps"))
 (allow file-read* (subpath "$FIXTURE/sys/etc"))

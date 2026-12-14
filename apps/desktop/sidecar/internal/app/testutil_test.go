@@ -15,6 +15,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -38,7 +39,7 @@ func namedOn(platform layout.Platform, root string, roots layout.Roots) layout.N
 	l := layout.Of(platform, "", roots)
 	runtime := l.Runtime
 	if runtime == "" {
-		runtime = filepath.Join(root, "run")
+		runtime = filepath.Join(root, "runtime")
 	}
 	return layout.Named{Platform: platform, Layout: l, Data: l.Data, Cache: l.Cache, Runtime: runtime, Profile: root}
 }
@@ -56,11 +57,11 @@ func linuxNamed(root string) layout.Named {
 	return namedOn(layout.Linux, root, linuxRoots(root))
 }
 
-// macOSRoots is macOS's roots under root: one for the config and the data,
-// one for the cache.
+// macOSRoots is macOS's roots under root: `.config`, the data's and the
+// cache's.
 func macOSRoots(root string) layout.Roots {
 	support := filepath.Join(root, "Library", "Application Support")
-	return layout.Roots{Config: support, LocalData: support, Cache: filepath.Join(root, "Library", "Caches"), Home: root}
+	return layout.Roots{Config: filepath.Join(root, ".config"), LocalData: support, Cache: filepath.Join(root, "Library", "Caches"), Home: root}
 }
 
 // windowsRoots is Windows' roots under root, local and roaming apart.
@@ -84,9 +85,18 @@ func testFolders(t *testing.T) layout.Folders {
 	root := scratch(t)
 	n := namedOn(layout.Current(), root, linuxRoots(root))
 	if n.Layout.Runtime == "" {
-		n.Runtime = filepath.Join(t.TempDir(), "run")
+		n.Runtime = filepath.Join(t.TempDir(), "runtime")
 	}
 	f, err := layout.ResolveFolders(n)
 	require.NoError(t, err)
 	return f
+}
+
+// serverDir is the server's own folder under the data or cache root dir, made
+// for a test that puts a file there before the app starts.
+func serverDir(t *testing.T, dir string) string {
+	t.Helper()
+	server := filepath.Join(dir, serverDirName)
+	require.NoError(t, os.MkdirAll(server, 0o700))
+	return server
 }

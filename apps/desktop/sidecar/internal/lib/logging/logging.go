@@ -32,7 +32,7 @@ const stamp = "2006-01-02T15:04:05.000000Z"
 // internal/lib/safe on the way out (see redact.go), and the JSON encoder escapes control
 // characters, so a cluster-controlled string cannot forge a line.
 //
-// Records carry no name for the process: sidecar.log holds nothing else, and the host
+// Records carry no name for the process: server.log holds nothing else, and the host
 // labels the lines it renders from the pipes itself.
 func Init(w io.Writer, level slog.Level) *slog.Logger {
 	h := slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level, ReplaceAttr: hostKeys})

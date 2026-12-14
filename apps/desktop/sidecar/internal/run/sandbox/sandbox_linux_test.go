@@ -74,7 +74,7 @@ func TestTheCommandStartsBwrapOverTheChain(t *testing.T) {
 
 	base := realpath.Resolved(t.TempDir())
 	d := mkdirs(t, base, "opt/k", "w/sub", "c/tmp/1", "c/kubectl", "run/r1")
-	self := write(t, filepath.Join(d[0], "kubetail-sidecar"), "")
+	self := write(t, filepath.Join(d[0], "kubetail-server"), "")
 	snap := write(t, filepath.Join(base, "snap.sh"), "")
 	w := filepath.Join(base, "w")
 	socket := filepath.Join(d[4], "proxy.sock")

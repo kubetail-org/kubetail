@@ -24,10 +24,10 @@ import (
 )
 
 // Windows refuses to rename a folder while a file under it is open, as the
-// running sidecar's lock is.
+// running server's lock is.
 func TestAnAppFolderWithAnOpenFileIsRunning(t *testing.T) {
 	app := filepath.Join(t.TempDir(), "Kubetail")
-	require.NoError(t, os.MkdirAll(filepath.Join(app, "data"), 0o700))
+	require.NoError(t, os.MkdirAll(filepath.Join(app, "data", "server"), 0o700))
 	f, err := os.Create(filepath.Join(app, "data", lockFile))
 	require.NoError(t, err)
 	defer f.Close()

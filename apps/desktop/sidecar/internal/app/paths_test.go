@@ -25,30 +25,61 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/app/layout"
 )
 
-// Each path is where the tree on paths puts it.
+// Each path is where the tree on paths puts it: the server's files in its own
+// folder under the data and cache roots, its runtime files flat.
 func TestEveryPathIsUnderItsKind(t *testing.T) {
 	t.Parallel()
 
 	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
 	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime}})
+	serverData, serverCache := filepath.Join(data, "server"), filepath.Join(cache, "server")
 
 	for want, got := range map[string]string{
-		filepath.Join(data, "sidecar.lock"):         p.LockFile,
-		filepath.Join(data, "app.db"):               p.AppDBFile,
-		filepath.Join(data, "chats"):                p.ChatsDir,
-		filepath.Join(data, "monitor"):              p.MonitorDir,
-		filepath.Join(data, "beehive.db"):           p.Cluster.BeehiveDBFile,
-		filepath.Join(data, "fingerprint-key.json"): p.Cluster.FingerprintKeyFile,
-		filepath.Join(cache, "kube"):                p.Cluster.KubestoreDir,
-		filepath.Join(cache, "logs"):                p.LogsDir,
-		filepath.Join(cache, "kubectl"):             p.Bash.KubectlDir,
-		filepath.Join(runtime, "shell"):             p.Bash.ShellDir,
-		filepath.Join(runtime, "runs"):              p.Runs.RunsDir,
-		filepath.Join(cache, "tmp"):                 p.Runs.TmpDir,
+		filepath.Join(serverData, "server.lock"):          p.LockFile,
+		filepath.Join(serverData, "app.db"):               p.AppDBFile,
+		filepath.Join(serverData, "chats"):                p.ChatsDir,
+		filepath.Join(serverData, "monitor"):              p.MonitorDir,
+		filepath.Join(serverData, "beehive.db"):           p.Cluster.BeehiveDBFile,
+		filepath.Join(serverData, "fingerprint-key.json"): p.Cluster.FingerprintKeyFile,
+		filepath.Join(serverCache, "kube"):                p.Cluster.KubestoreDir,
+		filepath.Join(serverCache, "logs"):                p.LogsDir,
+		filepath.Join(serverCache, "kubectl"):             p.Bash.KubectlDir,
+		filepath.Join(serverCache, "tmp"):                 p.Runs.TmpDir,
+		filepath.Join(runtime, "shell"):                   p.Bash.ShellDir,
+		filepath.Join(runtime, "runs"):                    p.Runs.RunsDir,
 	} {
 		assert.Equal(t, want, got)
 	}
+	assert.Equal(t, []string{serverData, serverCache}, p.ServerDirs)
+}
+
+// The fence names the data and cache roots, not the server's folders in them,
+// so a path in either root outside `server/` is shut too.
+func TestTheFenceStaysOnTheRoots(t *testing.T) {
+	t.Parallel()
+
+	data, cache, runtime := filepath.FromSlash("/d"), filepath.FromSlash("/c"), filepath.FromSlash("/r")
+	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime}})
+
 	assert.Equal(t, []string{data, cache, runtime}, p.Bash.DeniedDirs, "a sandboxed run reads none of the three")
+}
+
+// A release's config folders are fenced on every build: a dev build hands
+// them to the file tools and the sandbox beside its own.
+func TestADevBuildFencesTheReleasesConfig(t *testing.T) {
+	t.Parallel()
+
+	roots := layout.Roots{
+		Config: filepath.FromSlash("/u/xdg"), LocalData: filepath.FromSlash("/u/data"),
+		Cache: filepath.FromSlash("/u/cache"), State: filepath.FromSlash("/u/state"), Home: filepath.FromSlash("/u"),
+	}
+	l := layout.Of(layout.Linux, "dev", roots)
+	p := pathsOf(Config{Folders: layout.Folders{Data: l.Data, Cache: l.Cache, Runtime: filepath.FromSlash("/r"), Layout: l}})
+
+	for _, dir := range []string{"/u/.config/kubetail", "/u/xdg/kubetail"} {
+		assert.Contains(t, p.Bash.DeniedDirs, filepath.FromSlash(dir))
+	}
+	assert.Contains(t, p.Bash.DeniedDirs, l.Config)
 }
 
 // A worktree's shell folder is its own in the runtime folder every dev
@@ -115,7 +146,7 @@ func TestTheConfigsAppFolderIsKubetails(t *testing.T) {
 	app := filepath.FromSlash("/u/AppData/Local/Kubetail")
 	appOnConfigRoot := filepath.FromSlash("/u/AppData/Roaming/Kubetail")
 	data, config := filepath.Join(app, "data"), filepath.Join(appOnConfigRoot, "config")
-	cache, runtime := filepath.Join(app, "cache"), filepath.Join(app, "run")
+	cache, runtime := filepath.Join(app, "cache"), filepath.Join(app, "runtime")
 	cfg := Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: config, App: app, AppOnConfigRoot: appOnConfigRoot}}}
 	assert.Equal(t, []string{data, cache, runtime, config, app, appOnConfigRoot}, pathsOf(cfg).Bash.DeniedDirs,
 		"the config's folder is fenced beside the config, so nothing is written next to it")
@@ -132,7 +163,7 @@ func TestTheConfigDirectoryIsKubetails(t *testing.T) {
 	config := filepath.FromSlash("/u/.config/Kubetail")
 	p := pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: config}}})
 	assert.Equal(t, []string{data, cache, runtime, config}, p.Bash.DeniedDirs,
-		"the config directory holds host.json, which the file tools are fenced out of")
+		"the config directory holds the desktop's settings, which the file tools are fenced out of")
 
 	p = pathsOf(Config{Folders: layout.Folders{Data: data, Cache: cache, Runtime: runtime, Layout: layout.Layout{Config: data}}})
 	assert.Equal(t, []string{data, cache, runtime}, p.Bash.DeniedDirs, "one that is the data directory adds nothing")

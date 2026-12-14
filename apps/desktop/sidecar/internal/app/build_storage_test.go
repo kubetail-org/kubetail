@@ -43,7 +43,7 @@ func TestAppRejectsAnUnusableDataDir(t *testing.T) {
 // requireUnlocked fails the test while anything holds the data directory's lock.
 func requireUnlocked(t *testing.T, dataDir string) {
 	t.Helper()
-	f, err := filelock.TryLock(filepath.Join(dataDir, "sidecar.lock"))
+	f, err := filelock.TryLock(filepath.Join(dataDir, serverDirName, "server.lock"))
 	require.NoError(t, err, "the data directory is still locked")
 	require.NoError(t, f.Close())
 }
@@ -73,11 +73,11 @@ func TestALockFileThatCannotBeOpenedFailsNew(t *testing.T) {
 	t.Parallel()
 
 	cfg := withDirs(t, Config{})
-	require.NoError(t, os.Mkdir(filepath.Join(cfg.Folders.Data, "sidecar.lock"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(serverDir(t, cfg.Folders.Data), "server.lock"), 0o700))
 
 	_, err := New(t.Context(), cfg)
 	require.ErrorContains(t, err, "lock the data directory")
-	assert.NoFileExists(t, filepath.Join(cfg.Folders.Data, "app.db"))
+	assert.NoFileExists(t, filepath.Join(cfg.Folders.Data, serverDirName, "app.db"))
 }
 
 // The app opens app.db once, right after the lock in parts, so the reverse close
@@ -91,7 +91,7 @@ func TestAppOwnsTheDatabase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, partIndex(t, a, "app.db"))
 
-	wal := filepath.Join(dir, "app.db-wal")
+	wal := filepath.Join(dir, serverDirName, "app.db-wal")
 	require.FileExists(t, wal)
 	require.NoError(t, a.Close())
 	assert.NoFileExists(t, wal)
@@ -103,11 +103,11 @@ func TestASubfolderThatCannotBeMadeFailsBeforeAnyService(t *testing.T) {
 	t.Parallel()
 
 	cfg := withDirs(t, Config{})
-	require.NoError(t, os.WriteFile(filepath.Join(cfg.Folders.Data, "chats"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(serverDir(t, cfg.Folders.Data), "chats"), nil, 0o600))
 
 	_, err := New(t.Context(), cfg)
 	require.ErrorContains(t, err, "chats is not a folder")
-	assert.NoFileExists(t, filepath.Join(cfg.Folders.Data, "app.db"))
+	assert.NoFileExists(t, filepath.Join(cfg.Folders.Data, serverDirName, "app.db"))
 	requireUnlocked(t, cfg.Folders.Data)
 }
 
@@ -116,7 +116,7 @@ func TestAnAppDBThatCannotOpenFailsTheBuild(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.Mkdir(filepath.Join(dir, "app.db"), 0o700))
+	require.NoError(t, os.Mkdir(filepath.Join(serverDir(t, dir), "app.db"), 0o700))
 
 	_, err := build(t.Context(), withDirs(t, Config{Folders: layout.Folders{Data: dir}}))
 
@@ -129,7 +129,7 @@ func TestANewerAppDBFailsTheBuildNamingTheVersions(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	path := filepath.Join(dir, "app.db")
+	path := filepath.Join(serverDir(t, dir), "app.db")
 	db, err := appdb.Open(path, 0)
 	require.NoError(t, err)
 	require.NoError(t, db.Close())
@@ -140,4 +140,25 @@ func TestANewerAppDBFailsTheBuildNamingTheVersions(t *testing.T) {
 	require.Error(t, err)
 	assert.Regexp(t, `^app\.db was written by a newer Kubetail \(schema 999; this build reads up to \d+\)$`, err.Error())
 	requireUnlocked(t, dir)
+}
+
+// On a root with no Kubetail folder the build makes the server's folder, then
+// takes its lock there, and writes nothing straight into the root.
+func TestAFreshDataRootGetsTheServerFolderThenItsLock(t *testing.T) {
+	t.Parallel()
+
+	data := t.TempDir()
+	cfg := withDirs(t, Config{Folders: layout.Folders{Data: data}})
+	a, err := New(t.Context(), cfg)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = a.Close() })
+
+	assert.FileExists(t, filepath.Join(data, serverDirName, "server.lock"))
+	for _, root := range []string{data, cfg.Folders.Cache} {
+		entries, err := os.ReadDir(root)
+		require.NoError(t, err)
+		require.Len(t, entries, 1, "%s holds the server's folder alone", root)
+		assert.Equal(t, serverDirName, entries[0].Name())
+		assert.True(t, entries[0].IsDir())
+	}
 }

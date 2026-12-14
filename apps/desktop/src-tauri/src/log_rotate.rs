@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! A log file that rotates by size: `main.log` is live, `main.log.1` the
+//! A log file that rotates by size: `desktop.log` is live, `desktop.log.1` the
 //! newest archive, and the archive past the cap is dropped.
 
 use std::fs::{self, File, OpenOptions};
@@ -43,7 +43,7 @@ impl RotatingFile {
         })
     }
 
-    /// `main.log.<n>`.
+    /// `desktop.log.<n>`.
     fn archive(&self, n: usize) -> PathBuf {
         let mut name = self.path.clone().into_os_string();
         name.push(format!(".{n}"));
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn rotates_by_size_and_keeps_a_bounded_history() {
         let dir = temp_dir("history");
-        let mut file = RotatingFile::open(&dir.join("main.log"), 64, 2).expect("open");
+        let mut file = RotatingFile::open(&dir.join("desktop.log"), 64, 2).expect("open");
         // Each line passes the cap on its own, so every line after the first
         // begins with a rotation.
         for n in 1..=4 {
@@ -127,11 +127,14 @@ mod tests {
         // Windows removes no open file, and the cleanup below removes this one.
         drop(file);
 
-        assert_eq!(names(&dir), ["main.log", "main.log.1", "main.log.2"]);
+        assert_eq!(
+            names(&dir),
+            ["desktop.log", "desktop.log.1", "desktop.log.2"]
+        );
         let read = |name: &str| fs::read_to_string(dir.join(name)).expect("readable");
-        assert!(read("main.log").starts_with("line4"));
-        assert!(read("main.log.1").starts_with("line3"));
-        assert!(read("main.log.2").starts_with("line2"));
+        assert!(read("desktop.log").starts_with("line4"));
+        assert!(read("desktop.log.1").starts_with("line3"));
+        assert!(read("desktop.log.2").starts_with("line2"));
 
         fs::remove_dir_all(&dir).unwrap();
     }
@@ -139,14 +142,14 @@ mod tests {
     #[test]
     fn a_reopened_file_counts_what_it_already_holds() {
         let dir = temp_dir("reopen");
-        let path = dir.join("main.log");
+        let path = dir.join("desktop.log");
         fs::write(&path, "x".repeat(65)).expect("seed");
 
         let mut file = RotatingFile::open(&path, 64, 1).expect("open");
         file.write_all(b"after restart\n").expect("write");
         drop(file);
 
-        assert_eq!(names(&dir), ["main.log", "main.log.1"]);
+        assert_eq!(names(&dir), ["desktop.log", "desktop.log.1"]);
         assert_eq!(fs::read_to_string(&path).unwrap(), "after restart\n");
 
         fs::remove_dir_all(&dir).unwrap();
@@ -155,10 +158,10 @@ mod tests {
     #[test]
     fn a_failed_rotation_keeps_the_line() {
         let dir = temp_dir("failed");
-        let path = dir.join("main.log");
+        let path = dir.join("desktop.log");
         // A non-empty directory where the archive goes fails the rename on
         // every platform.
-        fs::create_dir_all(dir.join("main.log.1").join("blocker")).unwrap();
+        fs::create_dir_all(dir.join("desktop.log.1").join("blocker")).unwrap();
 
         let mut file = RotatingFile::open(&path, 0, 1).expect("open");
         file.write_all(b"first\n").expect("write");

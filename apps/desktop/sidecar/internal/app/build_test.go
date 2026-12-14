@@ -109,7 +109,7 @@ func TestAppClosesTheDatabaseWhenAConstructorFails(t *testing.T) {
 	for table, service := range map[string]string{"clusters": "cluster", "approvals": "chat", "memories": "memory", "env_vars": "variables"} {
 		t.Run(service, func(t *testing.T) {
 			dir := t.TempDir()
-			path := filepath.Join(dir, "app.db")
+			path := filepath.Join(serverDir(t, dir), "app.db")
 			db, err := appdb.Open(path, 0)
 			require.NoError(t, err)
 			_, err = db.Write.Exec(`DROP TABLE ` + table)

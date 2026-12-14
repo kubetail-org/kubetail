@@ -48,7 +48,7 @@ The living model is [security-model.md](../security-model.md) (CRED-34, CRED-35,
   debug build's go-keyring with cgo, which CI's darwin vet job also vets and staticchecks.
 - **The signing identities are pinned at release.** `scripts/check-macos-app.sh` fails the release
   when, in the signed `.app`:
-  - the sidecar is not identifier `kubetail-sidecar` under the team in `APPLE_DEVELOPER_TEAM_ID`,
+  - the sidecar is not identifier `kubetail-server` under the team in `APPLE_DEVELOPER_TEAM_ID`,
     or a slice's designated requirement, which every item trusts, is not Developer ID's default
     for them;
   - a sidecar slice needs a newer macOS than the bundle's minimum;
@@ -87,7 +87,7 @@ then CRED-34 and IPC-7 stay **Built**.
 1. After signing in, `security find-generic-password -s Kubetail -wa kubetail-cloud-refresh-token`
    shows a prompt that names `security`, and prints nothing without approval.
 2. A sidecar started by hand with no `--host-pid`, which lets any process of the user connect,
-   `Kubetail.app/Contents/MacOS/kubetail-sidecar --socket <dir>/x.sock --runtime-dir <dir>`,
+   `Kubetail.app/Contents/MacOS/kubetail-server --socket <dir>/x.sock --runtime-dir <dir>`,
    refuses `curl --unix-socket <dir>/x.sock http://localhost/`: its log shows `rejected IPC peer`
    naming the host signature, and no keyring read.
 3. A copy in a second keychain is left alone. Make one and put it in the search list:
@@ -100,8 +100,8 @@ then CRED-34 and IPC-7 stay **Built**.
    `security delete-keychain <dir>/k2.keychain`.
 4. A normal launch restores every credential with no prompt, before and after an update to a newer
    signed build.
-5. `codesign -dv --entitlements - Kubetail.app/Contents/MacOS/kubetail-sidecar` shows identifier
-   `kubetail-sidecar`, the team, the `runtime` flag, and which entitlements Tauri gave the sidecar.
+5. `codesign -dv --entitlements - Kubetail.app/Contents/MacOS/kubetail-server` shows identifier
+   `kubetail-server`, the team, the `runtime` flag, and which entitlements Tauri gave the sidecar.
 6. Data queued before the host's exec is refused. A program starts the bundled sidecar with
    `--host-pid` naming itself and stops it with `SIGSTOP`, connects and writes a GraphQL request,
    forks a child that keeps the socket and sleeps, then execs `Kubetail.app`'s host; the child

@@ -55,7 +55,7 @@
     "active": true,
     "targets": "all",
     "externalBin": [
-      "binaries/kubetail-sidecar"
+      "binaries/kubetail-server"
     ],
     "icon": [
       "icons/32x32.png",

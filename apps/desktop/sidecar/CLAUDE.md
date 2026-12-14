@@ -8,7 +8,7 @@ from the same roots; `layout/testdata/layouts.json` pins both. The host passes o
 (required, absolute, no `..` on Unix) and `--dev` and `--dev-id`, its profile. Run tests point the roots at
 `t.TempDir()` (`scratchRoots`). → [ADR](../docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md).
 
-**`<data>/app.db` belongs to `internal/appdb`, and the app owns it.** `build`
+**`<data>/server/app.db` belongs to `internal/appdb`, and the app owns it.** `build`
 (`internal/app/build.go`) opens it before any service, under the data directory's lock, and hands
 the `*appdb.DB` to each service that uses it; a service closes only the statements it prepared.
 `appdb.Open` gives a one-connection migrated writer and a `query_only` reader. A service's
@@ -20,24 +20,27 @@ never `appdb.Open`. **The change bus**: `Notify(key)` after commit, never in it;
 
 ## Directories
 
-**`app/paths.go` names every path under the three directories** (its doc comment is the tree).
+**`app/paths.go` names every path under the three directories** (its doc comment is the tree),
+the data and cache ones in their `server/`.
 Each owner gets its own `Paths` (`cluster.Paths`, `bash.Paths`), naming no other; the run folders
 (`rundir.Paths`) are the app's, which sweeps them at start and hands them on. **Each subtree
 has one owner**, which makes it 0700, sweeps and removes it.
 
 **`layout.ResolveFolders` follows links once, before the log opens**, checks the layout, then makes
-the data and cache 0700. `Config.Folders` is resolved and fenced (`DeniedDirs`); `makeSubfolders`
-refuses a linked subfolder; nothing writes a link's parent. →
+the data and cache 0700. `Config.Folders` is resolved and fenced (`DeniedDirs`) at the roots;
+`makeSubfolders` refuses a linked subfolder; nothing writes a link's parent. The fence also
+holds `Layout.Others`, a release's config: a missing one is made at start,
+since bwrap hides only what is there. →
 [ADR](../docs/adr/2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md),
 [ADR: each file in the platform's directory for its
 kind](../docs/adr/2026-09-27-kubetails-files-follow-the-platforms-directory-kinds.md).
 
-**One sidecar per data directory.** `build` locks `<data>/sidecar.lock` (`internal/lib/filelock`)
-before anything opens a file there; the lock is the runtime's first part, so it closes last. A
+**One sidecar per data directory.** `build` makes `<data>/server`, then locks
+`<data>/server/server.lock` (`internal/lib/filelock`) before anything opens a file there; the lock is the runtime's first part, so it closes last. A
 second sidecar fails `app.New` (*another Kubetail is using `<data>`*), printed as `FATAL`. The
 kernel drops the lock when the process ends, a crash included. `build` runs after the `--keys-fd`
 re-exec, which a lock would not survive, and the `sandbox-*` subcommands never take it. **Never
-delete `sidecar.lock`**: a second process would lock a new file under the same name while the first
+delete `server.lock`**: a second process would lock a new file under the same name while the first
 still holds the old one.
 
 ## Guides
@@ -70,7 +73,7 @@ the real shell. `New` runs the login shell **before anything reads the environme
 promises a socket, not a finished startup**: it prints after the bind, before `Start`.
 
 **Logging** (`internal/lib/logging`): one JSON object per line, keyed as the host keys its own;
-**nothing here formats a human-readable line**. `sidecar.log` is rotated by size in the layout's
+**nothing here formats a human-readable line**. `server.log` is rotated by size in the layout's
 log folder, made owner-only (`openLog`); a folder or file it cannot make or open leaves it on
 stderr and never stops it. → [ADR: JSON logs rendered by the host](../docs/adr/2026-09-08-json-logs-rendered-by-the-host.md),
 [ADR: two processes, two log files](../docs/adr/2026-09-08-two-processes-two-log-files.md).

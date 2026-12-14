@@ -102,8 +102,8 @@ impl SidecarService {
 
         let (mut rx, child) = sidecar(cmd_args(&endpoint, runtime))?.spawn()?;
         let pid = child.pid();
-        // The sidecar's own account of its startup is in its `sidecar.log`,
-        // in the layout's log folder, so main.log records that it was spawned
+        // The sidecar's own account of its startup is in its `server.log`,
+        // in the layout's log folder, so desktop.log records that it was spawned
         // and says where to look.
         tracing::info!(pid, log_dir = ?folders.logs, "sidecar spawned");
 

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `<state>/os-notifications.json`: the highest delivery `seq` the host has
+//! `<state>/desktop/os-notifications.json`: the highest delivery `seq` the host has
 //! handled, so a launch shows the notifications committed while the app was
 //! closed or quitting. A notification is handled once its group is shown, or
 //! held back for a focused window: one the OS drops is still in the inbox.

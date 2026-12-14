@@ -25,7 +25,7 @@ import (
 // The log holds cluster names and server hostnames. Windows has no mode bits: there the
 // inherited profile ACL is the whole protection.
 func TestOpenCreatesAnOwnerOnlyFile(t *testing.T) {
-	path := filepath.Join(logDir(t), "sidecar.log")
+	path := filepath.Join(logDir(t), "server.log")
 
 	if _, _, err := open(t, path, false); err != nil {
 		t.Fatalf("Open: %v", err)
@@ -47,7 +47,7 @@ func TestOpenRefusesADirectoryOthersCanReach(t *testing.T) {
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dir, "sidecar.log")
+	path := filepath.Join(dir, "server.log")
 
 	if _, _, err := open(t, path, false); err == nil {
 		t.Fatal("Open = nil error, want one")

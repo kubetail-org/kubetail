@@ -217,7 +217,7 @@ func TestConfigFromArgsTakesTheDevIDsLeaf(t *testing.T) {
 // in, and copies its records to stderr only when asked.
 func TestResolveFoldersLogsInTheLayoutsLogFolder(t *testing.T) {
 	cfg := runArgs(t, "--runtime-dir", t.TempDir())
-	assert.Equal(t, filepath.Join(cfg.App.Folders.Layout.Logs, "sidecar.log"), cfg.LogFile)
+	assert.Equal(t, filepath.Join(cfg.App.Folders.Layout.Logs, "server.log"), cfg.LogFile)
 	assert.False(t, cfg.LogStderr)
 }
 

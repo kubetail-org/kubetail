@@ -50,7 +50,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 | KUBE-39 | In a monitor run, a file call that would ask is denied and a background command is refused. | **Enforced** | — |
 | KUBE-40 | A monitor run is offered no `Agent`, `Memory`, `WebFetch`, `TaskStop`, search, `LogsView` or `LogsWatch`. | **Enforced** | — |
 | KUBE-41 | A monitor run refuses a machine with no sandbox. | **Enforced** | — |
-| KUBE-42 | A monitor's folder, `<data>/monitor/<cluster id>/`, is 0700 and its run's alone. A chat's command cannot read it, and the monitor's cannot read a chat's or another cluster's. | **Enforced** | — |
+| KUBE-42 | A monitor's folder, `<data>/server/monitor/<cluster id>/`, is 0700 and its run's alone. A chat's command cannot read it, and the monitor's cannot read a chat's or another cluster's. | **Enforced** | — |
 | KUBE-43 | A monitor's folder goes, its run cancelled first, once its cluster is not a live row. | **Enforced** | — |
 | KUBE-44 | A monitor run is recorded as a chat's run is: an `agent_runs` row under its cluster and no chat, with its model calls, tool calls and every refusal the proxy recorded beneath it. | **Enforced** | — |
 | KUBE-45 | A monitor run's record is cascaded with its cluster, and failed at the next start when a crash left it. | **Enforced** | — |

@@ -24,7 +24,7 @@ import (
 	"github.com/kubetail-org/kubetail/apps/desktop/sidecar/internal/lib/atomicjson"
 )
 
-// host.json holds the user's settings, so Save writes the file 0600 and any directory
+// The desktop's settings.json holds the user's settings, so Save writes the file 0600 and any directory
 // it has to create 0700 — whatever umask the process was started with. Windows has no
 // POSIX permission bits; the per-user profile ACL carries it there.
 func TestSaveIsOwnerOnly(t *testing.T) {

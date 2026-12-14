@@ -16,7 +16,7 @@
 // cluster, one per server identity under it, shared by every chat on the
 // cluster.
 //
-//	<cache>/kubectl/<cluster id>/<server>/
+//	<cache>/server/kubectl/<cluster id>/<server>/
 package bash
 
 import (

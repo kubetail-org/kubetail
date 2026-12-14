@@ -42,8 +42,8 @@ use tauri::{
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use crate::desktop_settings::{self, ColorSchemePreference, DesktopSettings};
 use crate::error::Result;
-use crate::host_file::{self, ColorSchemePreference, HostFile};
 use crate::webview_log;
 use crate::window_state::{self, Frame, SavedFrame, Size};
 
@@ -183,7 +183,7 @@ fn background_color_for(preference: Option<ColorSchemePreference>, os_prefers_da
 
 /// The native background `file`'s color scheme calls for on this machine.
 #[cfg(not(target_os = "linux"))]
-fn native_background(file: &HostFile) -> Color {
+fn native_background(file: &DesktopSettings) -> Color {
     background_color_for(
         file.color_scheme_preference,
         crate::os_theme::prefers_dark(),
@@ -191,23 +191,23 @@ fn native_background(file: &HostFile) -> Color {
 }
 
 /// Brings every open window up to `file` after a write.
-pub fn host_file_written<R: Runtime>(app: &AppHandle<R>, file: &HostFile) {
+pub fn desktop_settings_written<R: Runtime>(app: &AppHandle<R>, file: &DesktopSettings) {
     for window in app.webview_windows().values() {
-        send_host_file(window, file);
+        send_desktop_settings(window, file);
     }
 }
 
 /// Brings `window` up to `file`, so a reload paints its scheme from the first
-/// frame: runs [`host_file::update_script`] in it and, on the opaque
+/// frame: runs [`desktop_settings::update_script`] in it and, on the opaque
 /// platforms, repaints its native background. A window that fails keeps its
 /// old copy until its page next loads.
-pub fn send_host_file<R: Runtime>(window: &WebviewWindow<R>, file: &HostFile) {
-    let result = window.eval(host_file::update_script(file));
+pub fn send_desktop_settings<R: Runtime>(window: &WebviewWindow<R>, file: &DesktopSettings) {
+    let result = window.eval(desktop_settings::update_script(file));
     #[cfg(not(target_os = "linux"))]
     let result = result.and(window.set_background_color(Some(native_background(file))));
     if let Err(err) = result {
         // coverage:ignore-start the mock runtime never fails a window call
-        warn!(%err, label = window.label(), "failed to bring a window up to host.json");
+        warn!(%err, label = window.label(), "failed to bring a window up to the desktop settings");
         // coverage:ignore-stop
     }
 }
@@ -1118,15 +1118,15 @@ impl WindowManager {
         // when the bundle never starts.
         builder = builder.initialization_script(webview_log::CSP_VIOLATION_SCRIPT);
 
-        // One `host.json` read feeds both pre-paint paths below. A file with
+        // One settings read feeds both pre-paint paths below. A file with
         // no location degrades to defaults, never a failed build.
-        let host_file = host_file::location(app)
-            .map(|location| host_file::read(&location.path))
+        let desktop_settings = desktop_settings::location(app)
+            .map(|location| desktop_settings::read(&location.path))
             .unwrap_or_default();
 
-        // 1. Expose the file as `window.__KUBETAIL_HOST__` before any page
+        // 1. Expose the file as `window.__KUBETAIL_DESKTOP_SETTINGS__` before any page
         //    script runs.
-        builder = builder.initialization_script(host_file::init_script(&host_file));
+        builder = builder.initialization_script(desktop_settings::init_script(&desktop_settings));
 
         // 2. Opaque platforms: paint the native surface with the resolved
         //    scheme. Must be set unconditionally — it also clears the webview's
@@ -1134,7 +1134,7 @@ impl WindowManager {
         //    must stay unset.
         #[cfg(not(target_os = "linux"))]
         {
-            builder = builder.background_color(native_background(&host_file));
+            builder = builder.background_color(native_background(&desktop_settings));
         }
 
         let window = builder.build()?;
@@ -1159,7 +1159,7 @@ mod tests {
         is_app_origin, next_in_group, refuse_new_window, warn_on_error, Frame, Press,
         WindowManager, APP_WINDOW,
     };
-    use crate::host_file::ColorSchemePreference;
+    use crate::desktop_settings::ColorSchemePreference;
     use crate::logging::captured;
     use crate::services::sidecar::SidecarService;
     use crate::testutil::{mock_app, monitor, window, OneMonitor, Scratch};
@@ -2001,8 +2001,8 @@ mod tests {
                 "allow-graphql-subscribe",
                 "allow-graphql-unsubscribe",
                 "allow-new-window",
-                "allow-update-host-file",
-                "allow-read-host-file",
+                "allow-update-desktop-settings",
+                "allow-read-desktop-settings",
                 "allow-quit",
                 "allow-webview-record-error",
                 "allow-open-account-url",

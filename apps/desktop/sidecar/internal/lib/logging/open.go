@@ -25,7 +25,7 @@ import (
 	lumberjack "gopkg.in/natefinch/lumberjack.v2"
 )
 
-// Where the live file rotates and how many archives survive, matching the host's main.log.
+// Where the live file rotates and how many archives survive, matching the host's desktop.log.
 // Rotation is by size, so a bad day costs the same disk as a quiet week.
 const (
 	maxFileMB  = 2

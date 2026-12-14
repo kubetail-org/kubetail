@@ -17,13 +17,13 @@
 // that toggles the `.dark` class Tailwind keys on; (2) theme (skin) — the named
 // palette within a scheme, not built yet ("theme" is reserved for it;
 // `resolveColorScheme` is the seam). The preference's source of truth is the host's
-// `host.json` (see `lib/host-file.ts`); the `index.html` inline script hand-mirrors
+// desktop settings (see `lib/desktop-settings.ts`); the `index.html` inline script hand-mirrors
 // `resolveColorScheme` for first paint.
 // See docs/adr/2026-08-09-first-paint-theming.md
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
-import { readInjectedHostFile, subscribeHostFile, updateHostFile } from '@/lib/host-file';
+import { readInjectedDesktopSettings, subscribeDesktopSettings, updateDesktopSettings } from '@/lib/desktop-settings';
 
 // The user's choice (includes "system"); resolves to a concrete `ColorScheme`.
 export type ColorSchemePreference = 'system' | 'light' | 'dark';
@@ -36,10 +36,10 @@ function isColorSchemePreference(value: unknown): value is ColorSchemePreference
   return value === 'system' || value === 'light' || value === 'dark';
 }
 
-// Preference from the injected `host.json` snapshot; defaults to "system" when
+// Preference from the injected settings snapshot; defaults to "system" when
 // absent, unset, or unrecognized.
 export function readInjectedPreference(): ColorSchemePreference {
-  const value = readInjectedHostFile().colorSchemePreference;
+  const value = readInjectedDesktopSettings().colorSchemePreference;
   return isColorSchemePreference(value) ? value : DEFAULT_PREFERENCE;
 }
 
@@ -87,7 +87,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // scheme out from under us.
   useEffect(
     () =>
-      subscribeHostFile((file) => {
+      subscribeDesktopSettings((file) => {
         const value = file.colorSchemePreference;
         if (isColorSchemePreference(value)) setPreferenceState(value);
       }),
@@ -100,7 +100,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setPreference: (next) => {
         // Optimistic: apply locally now, persist in the background.
         setPreferenceState(next);
-        updateHostFile({ colorSchemePreference: next });
+        updateDesktopSettings({ colorSchemePreference: next });
       },
     }),
     [preference],

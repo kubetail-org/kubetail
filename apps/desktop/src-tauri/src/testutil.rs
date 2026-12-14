@@ -74,7 +74,7 @@ pub fn mock_app(root: &Path, sidecar: SidecarService) -> App<MockRuntime> {
     app
 }
 
-/// [`mock_app`] before `setup` manages its state, with `host.json` under
+/// [`mock_app`] before `setup` manages its state, with the desktop settings under
 /// `root`.
 pub fn bare_app(root: &Path) -> App<MockRuntime> {
     let mut context = mock_context(noop_assets());
@@ -85,7 +85,7 @@ pub fn bare_app(root: &Path) -> App<MockRuntime> {
         .invoke_handler(crate::invoke_handler())
         .build(context)
         .unwrap();
-    crate::host_file::manage(app.handle(), &folders(root));
+    crate::desktop_settings::manage(app.handle(), &folders(root));
     app
 }
 

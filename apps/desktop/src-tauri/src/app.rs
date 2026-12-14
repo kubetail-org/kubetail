@@ -31,7 +31,7 @@ use crate::services::sidecar::SidecarService;
 use crate::state::AppState;
 use crate::window_manager::Monitors;
 use crate::{
-    cloud, exit_requested, exited, host_file, invoke_handler, logging, page_started,
+    cloud, desktop_settings, exit_requested, exited, invoke_handler, logging, page_started,
     second_instance_launched, tray, wake, window_destroyed, window_focused, window_moved,
     window_state,
 };
@@ -373,13 +373,13 @@ pub fn run() {
             // fails to start, and until this lands it reaches stderr alone.
             let folders = Folders::make(&Roots::of(app.handle())?)?;
             let log_guards = logging::install_file_layer(&log_reload, folders.logs.as_deref());
-            host_file::manage(app.handle(), &folders);
+            desktop_settings::manage(app.handle(), &folders);
             #[cfg(not(target_os = "macos"))]
             crate::webview_profile::manage(app.handle(), &folders);
 
             let state = AppState::new(
                 SidecarService::spawn(&folders, |args| {
-                    Ok(app.shell().sidecar("kubetail-sidecar")?.args(args))
+                    Ok(app.shell().sidecar("kubetail-server")?.args(args))
                 })?,
                 log_guards,
                 AppMonitors(app.handle().clone()),

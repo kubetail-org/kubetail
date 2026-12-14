@@ -110,7 +110,7 @@ row. → [ADR: the answer is a record](../../../docs/adr/2026-09-10-the-answer-i
 
 ### Files and tables
 
-**A chat's files are `<data>/chats/<chatID>`** (`chatdir.go`), each opened through `rootdir` so a
+**A chat's files are `<data>/server/chats/<chatID>`** (`chatdir.go`), each opened through `rootdir` so a
 swapped-in link reaches nothing else. File stamps are memory only, which fails closed on restart.
 **`Delete` refuses a non-UUID id** (it names the directory removed). The start sweep lists the
 directory **before** reading the chats, since a send can commit before `Start`.

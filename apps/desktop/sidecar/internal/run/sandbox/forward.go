@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The forwarder, kubetail-sidecar sandbox-init: a sandboxed run's first process.
+// The forwarder, kubetail-server sandbox-init: a sandboxed run's first process.
 // It listens on loopback where the run's kubeconfig points, relays each
 // connection to the run's socket, and runs the shell as its child. It reads
 // nothing it relays and checks nothing: every check is the proxy's. Relaying

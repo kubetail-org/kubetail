@@ -53,8 +53,9 @@ type config struct {
 	LogStderr bool
 }
 
-// logFileName is the sidecar's log, beside the host's main.log.
-const logFileName = "sidecar.log"
+// logFileName is the server's log, beside the host's desktop.log in the flat
+// log folder.
+const logFileName = "server.log"
 
 // configFromArgs parses the sidecar's command line. Endpoints are arguments,
 // never environment: the sidecar inherits the host's environment, and anything
@@ -73,7 +74,7 @@ const logFileName = "sidecar.log"
 // needs to exit.
 func configFromArgs(args []string, getenv func(string) string) (config, error) {
 	var cfg config
-	fs := flag.NewFlagSet("kubetail-sidecar", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kubetail-server", flag.ContinueOnError)
 	fs.StringVar(&cfg.Socket, "socket", ipc.DefaultSocketPath(), "path to the IPC endpoint (Unix domain socket on Unix, named pipe on Windows) to listen on")
 	fs.IntVar(&cfg.HostPID, "host-pid", 0, "pid of the host process; the only process allowed to connect (0 allows any process of this user)")
 	fs.StringVar(&cfg.App.KubeconfigPath, "kubeconfig", "", "explicit kubeconfig path; empty uses the clientcmd default-loading rules ($KUBECONFIG / ~/.kube/config)")

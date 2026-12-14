@@ -47,11 +47,12 @@ const productName = "Kubetail"
 const linuxPackage = "kubetail-desktop"
 
 // UninstallPaths is every folder and file a release keeps on platform, from
-// its layout l: each top folder, on macOS WKWebView's folders under the bundle
-// id, and the Unix runtime directories. home is the user's home, read on
-// macOS alone.
+// its layout l: each top folder, a release's config elsewhere among them (as
+// under another `XDG_CONFIG_HOME`), on macOS WKWebView's folders under the
+// bundle id, and the Unix runtime directories. home is the user's home, read
+// on macOS alone.
 func UninstallPaths(platform layout.Platform, l layout.Layout, home string, runtimeDirs []string) []string {
-	paths := TopDirs(l)
+	paths := topDirs(l, l.Dirs())
 	if platform == layout.MacOS {
 		paths = append(paths, webKitPaths(home)...)
 	}

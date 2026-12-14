@@ -2,7 +2,7 @@
 # Usage: build-desktop-sidecar.sh always|reached
 #
 # Builds the desktop sidecar where the host's tauri-build looks for it:
-# Tauri's externalBin bundles src-tauri/binaries/kubetail-sidecar-
+# Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
 # on the host builds the sidecar first. Go's build cache makes it quick when
 # the sidecar did not change.
@@ -32,7 +32,7 @@ esac
 
 desktop=apps/desktop
 triple=${KUBETAIL_HOST_TRIPLE:-$(cd "$desktop/src-tauri" && rustc -vV | sed -n 's/^host: //p')}
-bin=$desktop/src-tauri/binaries/kubetail-sidecar-$triple
+bin=$desktop/src-tauri/binaries/kubetail-server-$triple
 case "$bin" in
   *windows*) bin=$bin.exe ;;
 esac

@@ -50,15 +50,15 @@ setup() {
 }
 
 @test "the empty stub stays in place" {
-  touch "$tree/apps/desktop/src-tauri/binaries/kubetail-sidecar-$FAKE_TRIPLE"
+  touch "$tree/apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE"
   run bash "$script" always
   [ "$status" -eq 0 ]
-  [ "$output" = "Built no sidecar: apps/desktop/src-tauri/binaries/kubetail-sidecar-$FAKE_TRIPLE is the stub." ]
+  [ "$output" = "Built no sidecar: apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE is the stub." ]
   [ ! -e "$GO_LOG" ]
 }
 
 @test "a built sidecar is rebuilt" {
-  echo binary >"$tree/apps/desktop/src-tauri/binaries/kubetail-sidecar-$FAKE_TRIPLE"
+  echo binary >"$tree/apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE"
   run bash "$script" always
   [ "$status" -eq 0 ]
   grep -q "go run scripts/build-sidecar.go" "$GO_LOG"
@@ -66,14 +66,14 @@ setup() {
 
 @test "a Windows triple's stub ends in .exe" {
   FAKE_TRIPLE=x86_64-pc-windows-msvc
-  touch "$tree/apps/desktop/src-tauri/binaries/kubetail-sidecar-$FAKE_TRIPLE.exe"
+  touch "$tree/apps/desktop/src-tauri/binaries/kubetail-server-$FAKE_TRIPLE.exe"
   run bash "$script" always
   [ "$status" -eq 0 ]
   [[ "$output" == "Built no sidecar: "*"-$FAKE_TRIPLE.exe is the stub." ]]
 }
 
 @test "KUBETAIL_HOST_TRIPLE names the triple in place of rustc" {
-  touch "$tree/apps/desktop/src-tauri/binaries/kubetail-sidecar-aarch64-apple-darwin"
+  touch "$tree/apps/desktop/src-tauri/binaries/kubetail-server-aarch64-apple-darwin"
   KUBETAIL_HOST_TRIPLE=aarch64-apple-darwin run bash "$script" always
   [ "$status" -eq 0 ]
   [[ "$output" == *"-aarch64-apple-darwin is the stub." ]]

@@ -9,6 +9,8 @@ amends:
   - [Keep host.json in the Kubetail config directory](2026-11-21-host-json-lives-under-the-kubetail-config-directory.md)
   - [Linux folders follow XDG](2026-11-21-linux-folders-follow-xdg.md)
   - [Each folder kind has its own folder on every platform](2026-11-22-each-folder-kind-has-its-own-folder-on-every-platform.md)
+amended_by:
+  - [Each component keeps its files in a subfolder of the shared roots](2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 ---
 
 # The sidecar places Kubetail's folders itself

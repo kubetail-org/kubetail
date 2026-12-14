@@ -14,4 +14,4 @@ runs:
         EXT=""
         case "$TRIPLE" in *windows*) EXT=".exe" ;; esac
         mkdir -p binaries
-        touch "binaries/kubetail-sidecar-$TRIPLE$EXT"
+        touch "binaries/kubetail-server-$TRIPLE$EXT"

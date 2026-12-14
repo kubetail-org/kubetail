@@ -17,7 +17,7 @@ has its own exception there.
 
 ## The file (`logstore`)
 
-One owner-only SQLite file per cluster cache, `<cache>/logs/<cache id>.db`. → [ADR: the log
+One owner-only SQLite file per cluster cache, `<cache>/server/logs/<cache id>.db`. → [ADR: the log
 cache](../../../../docs/adr/2026-10-17-the-log-cache.md).
 
 - **`Manager` hands out refcounted `Store`s by cache id.** An open, close or delete runs outside

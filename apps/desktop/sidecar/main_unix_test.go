@@ -250,7 +250,7 @@ func TestMainPrintsItsVersion(t *testing.T) {
 }
 
 // A sidecar with no host still logs to a file: it makes the layout's log
-// folder owner-only and writes sidecar.log there.
+// folder owner-only and writes server.log there.
 func TestMainMakesTheLogFolderAndLogsThere(t *testing.T) {
 	home := t.TempDir()
 	logs := layoutOver(env{"HOME": home}, debugBuild).Logs
@@ -261,7 +261,7 @@ func TestMainMakesTheLogFolderAndLogsThere(t *testing.T) {
 	info, err := os.Stat(logs)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
-	b, err := os.ReadFile(filepath.Join(logs, "sidecar.log"))
+	b, err := os.ReadFile(filepath.Join(logs, "server.log"))
 	require.NoError(t, err)
 	assert.Contains(t, string(b), "listen", "the run's error reached the file")
 }
@@ -272,7 +272,7 @@ func TestMainTakesTheFoldersOfTheProfileItIsPassed(t *testing.T) {
 	for _, dev := range []bool{true, false} {
 		logs := layoutOver(env{"HOME": home}, dev).Logs
 		runMainAt(t, home, "--socket", unbindableEndpoint(t), "--runtime-dir", t.TempDir(), fmt.Sprintf("--dev=%t", dev))
-		assert.FileExists(t, filepath.Join(logs, "sidecar.log"), "dev=%t", dev)
+		assert.FileExists(t, filepath.Join(logs, "server.log"), "dev=%t", dev)
 	}
 }
 
@@ -322,10 +322,10 @@ func TestOwnSocketIsNamedInTheResolvedRuntimeFolder(t *testing.T) {
 	linked := filepath.Join(root[0], "var")
 	require.NoError(t, os.Symlink(target, linked))
 	runtime := filepath.Join(linked, "kubetail-501")
-	sock := filepath.Join(runtime, "kubetail-sidecar-1-1.sock")
+	sock := filepath.Join(runtime, "server-1-1.sock")
 
 	cfg := runArgs(t, "--socket", sock, "--runtime-dir", runtime)
-	assert.Equal(t, filepath.Join(target, "kubetail-501", "kubetail-sidecar-1-1.sock"), ownSocket(cfg))
+	assert.Equal(t, filepath.Join(target, "kubetail-501", "server-1-1.sock"), ownSocket(cfg))
 
 	elsewhere := filepath.Join(t.TempDir(), "s.sock")
 	cfg.Socket = elsewhere

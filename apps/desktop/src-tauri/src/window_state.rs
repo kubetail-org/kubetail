@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! `<state>/window-state.json`: the main window's last frame and the log
+//! `<state>/desktop/window-state.json`: the main window's last frame and the log
 //! windows' last size. Disposable: a missing, corrupt or unknown-version file
 //! reads as nothing saved, and the next write replaces it. A write keeps the
 //! other entry of a file it can read.
