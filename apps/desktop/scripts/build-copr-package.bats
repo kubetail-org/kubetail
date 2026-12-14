@@ -3,9 +3,9 @@
 # A copy of the scripts in a scratch repo, with the real template, run on a
 # stand-in vendored source archive. A fake docker first on PATH appends each
 # call's arguments to $CALLS, on one line, and for the rpmbuild run drops an
-# .rpm under the host directory mounted at /build. Archive paths are relative
-# to the scratch directory, since Git for Windows' tar reads a drive letter as
-# a remote host.
+# .rpm under the host directory mounted at /build, beside a read-only module
+# cache, as Go leaves one. Archive paths are relative to the scratch
+# directory, since Git for Windows' tar reads a drive letter as a remote host.
 setup() {
   command -v envsubst >/dev/null || skip "needs envsubst"
   scripts="$(dirname "$BATS_TEST_FILENAME")"
@@ -28,6 +28,9 @@ if [[ "$line" == *" rpmbuild "* ]]; then
     if [ "$previous" = -v ] && [[ "$arg" == *:/build ]]; then
       mkdir -p "${arg%:/build}/RPMS/x86_64"
       : >"${arg%:/build}/RPMS/x86_64/kubetail-desktop-1.2.3-1.x86_64.rpm"
+      mkdir -p "${arg%:/build}/home/go/pkg/mod/m@v1"
+      : >"${arg%:/build}/home/go/pkg/mod/m@v1/m.go"
+      chmod -R a-w "${arg%:/build}/home/go"
     fi
     previous="$arg"
   done
@@ -92,4 +95,12 @@ build() {
   build fedora:latest kubetail-desktop-1.2.3-vendored.tar.gz out/copr
   [ "$status" -eq 0 ]
   [ -f out/copr/kubetail-desktop-1.2.3-1.x86_64.rpm ]
+}
+
+@test "it removes its build tree, read-only module cache and all" {
+  archive 1.2.3
+  mkdir tmp
+  TMPDIR="$BATS_TEST_TMPDIR/tmp" build fedora:latest kubetail-desktop-1.2.3-vendored.tar.gz out
+  [ "$status" -eq 0 ]
+  [ -z "$(ls -A tmp)" ]
 }
