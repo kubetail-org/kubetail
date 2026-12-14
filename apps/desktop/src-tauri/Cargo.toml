@@ -140,10 +140,10 @@ tower = { version = "0.5", features = ["util"] }
 # SHA-512 (`updater/manifest.rs`, `updater/download.rs`).
 aws-lc-rs = "1.19"
 # The updater's manifest check and bundle download, on every platform so their
-# tests run everywhere. The version and TLS setup `tauri-plugin-updater`
-# resolves: rustls with ring, installed as the default provider.
+# tests run everywhere. The `reqwest` version `tauri-plugin-updater` resolves,
+# with rustls's aws-lc-rs provider for its post-quantum key exchange.
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "stream", "system-proxy"] }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
 # The update keys and signatures, base64 in `update-keys.json` and the envelope.
 base64 = "0.23"
 # The installed and offered versions (`updater/manifest.rs`), as Tauri reads them.
@@ -151,7 +151,8 @@ semver = "1"
 
 # The in-app updater's install (`updater/install.rs`, `updater/platform.rs`).
 # Linux applies no update, so it is not built there. Held to a minor: `reqwest`
-# and `rustls` above are the ones it resolves, which a minor release may change.
+# above is the one it resolves, which a minor release may change. It pulls rustls
+# with ring but makes no request: the host downloads and verifies the bundle.
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
 tauri-plugin-updater = "~2.14.1"
 

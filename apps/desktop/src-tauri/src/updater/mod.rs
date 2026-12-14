@@ -110,13 +110,9 @@ fn go_name(rust: &str) -> &str {
 /// Local Server's User-Agent, and `DOWNLOAD_STALL` as the read timeout, which ends
 /// a stalled download.
 pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
-    // reqwest is built with no TLS provider of its own, as the plugin's is;
-    // this installs the same one the plugin does, unless one is installed.
-    #[expect(
-        deprecated,
-        reason = "rustls deprecates ring for lacking post-quantum key exchange; the plugin installs ring"
-    )]
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // reqwest is built with no TLS provider of its own. aws-lc-rs offers
+    // X25519MLKEM768 first. Installing fails only when one is installed.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     reqwest::Client::builder()
         .user_agent(user_agent(version))
         .read_timeout(DOWNLOAD_STALL)
