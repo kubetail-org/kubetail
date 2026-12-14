@@ -191,6 +191,7 @@ const KIND: ServerKind = {
   scope: 'Namespaced',
   isCRD: false,
   count: 3,
+  failingCount: 0,
   printerColumns: [],
 };
 
@@ -358,6 +359,7 @@ describe('dashboard route', () => {
       scope: 'Namespaced',
       isCRD: true,
       count: 2,
+      failingCount: 0,
       printerColumns: [],
     };
     await render('/dashboard?resource=example.com/widgets', [widget]);

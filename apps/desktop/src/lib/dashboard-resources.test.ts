@@ -20,7 +20,7 @@ import {
   dashboardResourceLabel,
   DEFAULT_DASHBOARD_RESOURCE,
   filterNav,
-  groupCount,
+  groupCounts,
   navPlaceOf,
   resolveDashboardResource,
   serverKindForResource,
@@ -79,6 +79,7 @@ const served = (
   scope: 'Namespaced',
   isCRD: false,
   count,
+  failingCount: 0,
   printerColumns: [],
   ...extra,
 });
@@ -104,8 +105,17 @@ describe('buildDashboardNav once the catalog lands', () => {
       { section: 'namespace', groups: ['Workloads: pods deployments'] },
       { section: 'cluster', groups: [] },
     ]);
-    expect(kindOf(nav, 'pods')).toEqual({ id: 'pods', label: 'Pods', count: 42 });
+    expect(kindOf(nav, 'pods')).toEqual({ id: 'pods', label: 'Pods', count: 42, failingCount: 0 });
     expect(kindOf(nav, 'deployments')?.count).toBe(0);
+  });
+
+  it('carries each kind’s failing count', () => {
+    const nav = buildDashboardNav([
+      served('v1', 'Pod', 'pods', 42, { failingCount: 2 }),
+      served('example.com/v1', 'Widget', 'widgets', 5, { isCRD: true, failingCount: 1 }),
+    ]);
+    expect(kindOf(nav, 'pods')).toMatchObject({ failingCount: 2 });
+    expect(kindOf(nav, 'example.com/widgets')).toMatchObject({ failingCount: 1 });
   });
 
   it('does not let a CRD reusing a curated plural in another group take its row', () => {
@@ -277,19 +287,19 @@ describe('filterNav with a query', () => {
   });
 });
 
-describe('groupCount', () => {
-  it('sums the known counts of a group, and is undefined when none is known', () => {
+describe('groupCounts', () => {
+  it('sums each known count of a group, and leaves one undefined when no kind’s is known', () => {
     expect(
-      groupCount({
+      groupCounts({
         id: 'g',
         label: 'G',
         kinds: [
-          { id: 'a', label: 'A', count: 2 },
-          { id: 'b', label: 'B', count: 5 },
+          { id: 'a', label: 'A', count: 9, failingCount: 1 },
+          { id: 'b', label: 'B', count: 5, failingCount: 2 },
         ],
       }),
-    ).toBe(7);
-    expect(groupCount({ id: 'g', label: 'G', kinds: [{ id: 'a', label: 'A' }] })).toBeUndefined();
+    ).toEqual({ count: 14, failingCount: 3 });
+    expect(groupCounts({ id: 'g', label: 'G', kinds: [{ id: 'a', label: 'A' }] })).toEqual({});
   });
 });
 

@@ -37,21 +37,29 @@ vi.mock('@/lib/dashboard-nav', async (importOriginal) => ({
 
 const { DashboardResourceNav } = await import('./nav');
 
-const served = (apiVersion: string, kind: string, resource: string, count: number, scope = 'Namespaced') => ({
+const served = (
+  apiVersion: string,
+  kind: string,
+  resource: string,
+  count: number,
+  extra: Partial<ServerKind> = {},
+): ServerKind => ({
   apiVersion,
   kind,
   resource,
-  scope,
+  scope: 'Namespaced',
   isCRD: false,
   count,
+  failingCount: 0,
   printerColumns: [],
+  ...extra,
 });
 
 const CATALOG = [
   served('v1', 'Event', 'events', 128),
-  served('v1', 'Node', 'nodes', 3, 'Cluster'),
-  served('v1', 'Pod', 'pods', 42),
-  served('apps/v1', 'Deployment', 'deployments', 5),
+  served('v1', 'Node', 'nodes', 3, { scope: 'Cluster' }),
+  served('v1', 'Pod', 'pods', 42, { failingCount: 2 }),
+  served('apps/v1', 'Deployment', 'deployments', 5, { failingCount: 1 }),
   served('apps/v1', 'StatefulSet', 'statefulsets', 0),
   served('v1', 'ConfigMap', 'configmaps', 7),
 ];
@@ -104,7 +112,17 @@ describe('DashboardResourceNav', () => {
     expect(screen.getByRole('heading', { name: 'Namespace' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Events/ })).toHaveTextContent('Events128');
     expect(screen.getByRole('button', { name: /Workloads/ })).toHaveTextContent('Workloads47');
-    expect(screen.getByRole('link', { name: /Pods/ })).toHaveTextContent('Pods42');
+    expect(screen.getByRole('link', { name: /Pods/ })).toHaveTextContent('Pods2 failing42');
+  });
+
+  it('sums the failing counts of a closed group, and leaves an open one’s to its kinds', async () => {
+    await render();
+    const workloads = screen.getByRole('button', { name: /Workloads/ });
+    expect(workloads).toHaveTextContent(/^Workloads47$/);
+    expect(screen.getByRole('link', { name: /Deployments/ })).toHaveTextContent('Deployments1 failing5');
+
+    act(() => workloads.click());
+    expect(workloads).toHaveTextContent('Workloads3 failing47');
   });
 
   it('draws each group with the sum of its kinds, and opens it on a click without navigating', async () => {
