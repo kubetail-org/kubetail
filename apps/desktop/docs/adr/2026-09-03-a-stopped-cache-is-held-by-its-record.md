@@ -1,7 +1,7 @@
 ---
 title: A cache stopped at its size ceiling is held there by its own record
 date: 2026-09-03
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [Judge the cache size limit on the pages in use](2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md)
 ---

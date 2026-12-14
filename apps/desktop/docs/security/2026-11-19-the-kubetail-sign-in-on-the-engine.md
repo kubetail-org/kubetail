@@ -1,6 +1,6 @@
 # Security record — the Kubetail sign-in on the engine, 19 November 2026
 
-**Subject:** the sidecar's sign-in to Kubetail cloud moves from `services/auth` onto the OAuth
+**Subject:** the Local Server's sign-in to Kubetail cloud moves from `services/auth` onto the OAuth
 engine (`services/connectors/internal/oauthconn`), as the connector `services/connectors/kubetailcloud`.
 Written before the code, as the design is
 [the Kubetail sign-in is a connector on the OAuth engine](../adr/2026-11-19-the-kubetail-sign-in-is-a-connector-on-the-oauth-engine.md);

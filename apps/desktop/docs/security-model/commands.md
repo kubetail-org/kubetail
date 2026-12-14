@@ -466,7 +466,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-54
 
 - **Where:** `local-server/internal/tools/bash`
-- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the Local Server binds a macOS run's port](../adr/2026-12-05-the-sidecar-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
+- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the Local Server binds a macOS run's port](../adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 - `TestInitRelaysTheListenerItInherits` — the forwarder accepts on the listener it inherits.
 - `TestARunClosesItsListenerOnceTheCommandStarts`, `TestABackgroundRunClosesItsListenerOnceTheCommandStarts` — the Local Server keeps no copy of the listener once the command starts, while it runs.

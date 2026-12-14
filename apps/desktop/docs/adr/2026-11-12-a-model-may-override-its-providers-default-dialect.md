@@ -1,7 +1,7 @@
 ---
 title: A model may override its provider's default dialect
 date: 2026-11-12
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

@@ -1,5 +1,5 @@
 ---
-title: Judge each object's status in the sidecar, with labels and verdicts that agree across kinds
+title: Judge each object's status in the Local Server, with labels and verdicts that agree across kinds
 date: 2026-12-06
 scope: cross-cutting
 status: Accepted
@@ -9,12 +9,12 @@ amended_by:
   - [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 ---
 
-# Judge each object's status in the sidecar, with labels and verdicts that agree across kinds
+# Judge each object's status in the Local Server, with labels and verdicts that agree across kinds
 
 ## Context
 
-The [first object status ADR](2026-12-01-judge-each-objects-status-in-the-sidecar.md) had the
-sidecar read every status the dashboard draws, into a label and one of four verdicts. Each
+The [first object status ADR](2026-12-01-judge-each-objects-status-in-the-local-server.md) had the
+Local Server read every status the dashboard draws, into a label and one of four verdicts. Each
 kind's reading made sense alone. Read across kinds they did not
 ([#2091](https://github.com/kubetail-org/kubetail/issues/2091)):
 
@@ -36,7 +36,7 @@ two things there misleads them.
 
 ## Decision
 
-**The sidecar reads every status the dashboard draws, as it writes the object**
+**The Local Server reads every status the dashboard draws, as it writes the object**
 (`kubestore/objectstatus.go`, a pod's in `podstatus.go`). The webview draws `object.status` in
 every status column and reads no status off a body.
 
@@ -133,7 +133,7 @@ kubelet or a runtime adds reads as failing until it joins the pending list, if i
 there. A change to a rule bumps `writerVersion` once the app has shipped; until `desktop/v0.1.0`
 a dev cache is cleared instead. `paused` is a fourth tab on a kind's table and a grey dot on its
 pill. A kind the table draws a status for
-and the sidecar has no reader for draws a dash, so a new built-in status column needs its
+and the Local Server has no reader for draws a dash, so a new built-in status column needs its
 reader first. Custom resources have no status: their columns are what their authors declared.
 
 ## Revisit when

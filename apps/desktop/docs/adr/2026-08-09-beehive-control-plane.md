@@ -1,7 +1,7 @@
 ---
 title: Model the cluster subsystem as a beehive owner chain with opaque ObjectID identity
 date: 2026-08-09
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [Run cluster discovery as a beehive kind, not a loop beside one](2026-08-18-discovery-as-a-beehive-kind.md)
@@ -14,7 +14,7 @@ amended_by:
 
 ## Context
 
-The sidecar tracks kube-contexts, probes their clusters, and mirrors each reachable cluster
+The Local Server tracks kube-contexts, probes their clusters, and mirrors each reachable cluster
 into a local cache — long-running, failure-prone, restart-surviving work with parent/child
 lifecycle (delete a cluster, its caches and syncs must go too; a physical cluster migrating to
 a new kube-system UID must hand its cache over). This is operator-shaped work, and beehive

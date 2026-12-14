@@ -262,7 +262,7 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-34
 
 - **Where:** `local-server/internal/lib/oskeyring/keychain.go`, `local-server/internal/lib/oskeyring/keychain_darwin.go`, `scripts/build-server.go`, `scripts/check-macos-app.sh`
-- **Records:** [macOS credentials bound to the signed Local Server](../security/2026-12-10-macos-credentials-bound-to-the-signed-sidecar.md), [the server binary's signing identifier](../security/2026-12-14-the-server-binary-signing-identifier.md)
+- **Records:** [macOS credentials bound to the signed Local Server](../security/2026-12-10-macos-credentials-bound-to-the-signed-local-server.md), [the server binary's signing identifier](../security/2026-12-14-the-server-binary-signing-identifier.md)
 - `TestTheKeychain` — a value's bytes are stored as they are, added or updated.
 - `TestASaveNeverUpdatesAnItemInPlace` — a save deletes whatever item holds the account and adds its own, so an item whose access list trusts another program never receives a credential.
 - `TestAMacOSBuildWithoutCgoHasNoKeyring` — a cgo-free macOS build keeps no credential, `debug` or not, and `release-desktop.yml` refuses one.
@@ -272,4 +272,4 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-35
 
 - **Where:** `local-server/internal/lib/oskeyring/gokeyring.go`
-- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md)
+- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)

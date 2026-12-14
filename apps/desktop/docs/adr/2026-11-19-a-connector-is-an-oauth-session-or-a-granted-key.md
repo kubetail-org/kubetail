@@ -1,7 +1,7 @@
 ---
 title: A connector is an OAuth session or a granted key
 date: 2026-11-19
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A connector is one package, and its machinery is internal](2026-11-19-a-connector-is-one-package-and-its-machinery-is-internal.md)

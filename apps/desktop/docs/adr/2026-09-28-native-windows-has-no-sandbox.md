@@ -1,7 +1,7 @@
 ---
 title: Offer no sandbox on native Windows; WSL2 runs the Linux one
 date: 2026-09-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

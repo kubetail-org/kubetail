@@ -1,7 +1,7 @@
 ---
 title: A macOS run leads its own session, so no run reads another process's launch strings
 date: 2026-10-13
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -56,8 +56,8 @@ makes. The Bash tool and the login shell already started their runs in a session
 
 - A sandboxed command reads neither the arguments nor the environment of any process outside its
   run, on every supported macOS. The security model's row is **Enforced**.
-- The provider keys a sidecar was launched with are out of a run's reach, so re-execing the
-  sidecar to drop them from its exec-time environment is no longer needed for the sandbox.
+- The provider keys a Local Server was launched with are out of a run's reach, so re-execing the
+  Local Server to drop them from its exec-time environment is no longer needed for the sandbox.
 - The guarantee rests on the session: a caller that replaces `Command`'s `SysProcAttr` must keep
   `Setsid`, which `Command`'s comment says.
 

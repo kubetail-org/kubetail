@@ -1,7 +1,7 @@
 ---
 title: Cached-data watches ping, re-read and diff, and a cleared cache ends one cleanly
 date: 2026-08-26
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [The objects watch reads identity, and fetches a body only for the rows it sends](2026-08-29-object-read-split.md)

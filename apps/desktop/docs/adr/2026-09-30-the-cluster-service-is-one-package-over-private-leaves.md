@@ -1,7 +1,7 @@
 ---
 title: The cluster service is one package of record families over private leaves
 date: 2026-09-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -25,7 +25,7 @@ This ADR records the package shape that rebuild settled on, written down on 2026
 
 ## Decision
 
-**`sidecar/internal/services/cluster` is one package.** `service.go` specifies the whole API — `Service`
+**`local-server/internal/services/cluster` is one package.** `service.go` specifies the whole API — `Service`
 and the four family interfaces — and bootstraps beehive; its package doc is the map. One file per
 family holds everything about that kind: its beehive shapes, the record served to GraphQL, its
 delta-watch frame, and the controller that writes it (`clusters.go`, `caches.go`,

@@ -1,7 +1,7 @@
 ---
 title: The kubeconfig fingerprint digests the whole file
 date: 2026-09-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

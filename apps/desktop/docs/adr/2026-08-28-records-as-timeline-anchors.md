@@ -1,7 +1,7 @@
 ---
 title: A record anchors a timeline; it does not mirror a status
 date: 2026-08-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

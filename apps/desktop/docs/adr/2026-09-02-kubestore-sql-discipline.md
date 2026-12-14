@@ -1,7 +1,7 @@
 ---
 title: The cache store prepares every statement once and binds collections as JSON
 date: 2026-09-02
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [One statement set prepares and routes every store's statements](2026-09-16-sqlstmt-prepares-a-services-statements.md)
 ---

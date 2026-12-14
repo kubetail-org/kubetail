@@ -1,7 +1,7 @@
 ---
 title: Keep what every incident has in columns, and the rest in the subject's attributes
 date: 2026-11-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -44,5 +44,5 @@ the same: renaming one needs the same care as a column.
 
 ## Revisit when
 
-A query the sidecar must run, such as a filter across many incidents, needs an attribute as a
+A query the Local Server must run, such as a filter across many incidents, needs an attribute as a
 column.

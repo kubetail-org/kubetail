@@ -1,13 +1,13 @@
 # Security record — the Sandbox console, 21 November 2026
 
 **Subject:** the Sandbox console in Settings › Sandbox, which runs a command the user types
-(`sandboxConsoleRun`, `sandboxConsoleStop`, `sandboxConsoleWatch`; `sidecar/internal/tools/bash/console.go`).
+(`sandboxConsoleRun`, `sandboxConsoleStop`, `sandboxConsoleWatch`; `local-server/internal/tools/bash/console.go`).
 The living model is [security-model.md](../security-model.md).
 
 ## What it changes
 
 A command now runs with no approval and no chat: the user types it, picks a cluster or none and
-ticks Network or not, and the sidecar runs it as a chat's sandboxed command runs. Its output streams
+ticks Network or not, and the Local Server runs it as a chat's sandboxed command runs. Its output streams
 back to the console alone. This is a new way to run a command that no approval gates, so it is
 recorded here. It rests on the decision that [the sandbox is the
 gate](../adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md) for a command it
@@ -32,10 +32,10 @@ confines.
   (`TestTheConsoleRefusesWhatItCannotRun`, `TestAConsoleCommandWithNetworkHasTheInternet`).
 - **One command at a time.** A second is refused `KUBETAIL_CONFLICT` while one runs
   (`TestARunningConsoleCommandStreamsAndStops`, `TestSandboxConsoleRunRefusals`). Closing the
-  console, `sandboxConsoleStop` and the sidecar's stop end it (`TestCloseEndsARunningConsoleCommand`).
+  console, `sandboxConsoleStop` and the Local Server's stop end it (`TestCloseEndsARunningConsoleCommand`).
 - **The command is bounded text**: not blank, at most 16 KiB, valid UTF-8, no control character
   but a tab or a newline (`TestCheckCommand`).
-- **Output is attacker-controlled text.** The sidecar keeps at most 256 KiB and redacts it with
+- **Output is attacker-controlled text.** The Local Server keeps at most 256 KiB and redacts it with
   `safe.Redact` (hygiene, not a boundary). Redaction matches a secret only once its line is whole,
   so a running command's last line, and one the cap cut, are held back (`TestPublishSendsWholeLines`,
   `TestConsoleOutputIsRedactedAndCapped`); the webview

@@ -1,7 +1,7 @@
 ---
 title: A sandboxed command reaches AWS through a re-signing proxy
 date: 2026-11-17
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [A run's AWS identity follows its chat's cluster](2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md)
 ---
@@ -48,6 +48,6 @@ for `aws` and the SDKs to work in the sandbox.
 
 - `aws` and the SDKs work in the sandbox for the listed services; `aws s3 cp` to a bucket, ECR
   logins and `sts assume-role` do not.
-- The sidecar carries the SDK's `config` module, with its SSO and STS clients: about 4.6 MB.
+- The Local Server carries the SDK's `config` module, with its SSO and STS clients: about 4.6 MB.
 - The classifier and the table are hand-written, so an operation AWS adds is classified by its
   name's prefix until a row names it.

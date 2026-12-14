@@ -1,7 +1,7 @@
 ---
 title: The supervisor runs two kinds of thing — jobs and workers
 date: 2026-08-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

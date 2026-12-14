@@ -1,16 +1,16 @@
 ---
-title: Judge each object's status in the sidecar, with one set of verdicts for every kind
+title: Judge each object's status in the Local Server, with one set of verdicts for every kind
 date: 2026-12-01
 scope: cross-cutting
 status: Superseded by [2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)
 ---
 
-# Judge each object's status in the sidecar, with one set of verdicts for every kind
+# Judge each object's status in the Local Server, with one set of verdicts for every kind
 
 ## Context
 
-The [overview ADR](2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md) had the
-sidecar store a pod's status in `status_reason`, `status_verdict` and `status_changed_at`.
+The [overview ADR](2026-11-30-serve-the-dashboard-overview-from-one-local-server-read.md) had the
+Local Server store a pod's status in `status_reason`, `status_verdict` and `status_changed_at`.
 Every other kind's status column still read the body in the webview, through a function per
 kind ([#1826](https://github.com/kubetail-org/kubetail/issues/1826)). So a pod and a node were
 judged in two languages, SQL could not read a node's verdict, and a problem count for any kind
@@ -22,7 +22,7 @@ cluster's clock with the cache's.
 
 ## Decision
 
-**The sidecar reads every status the dashboard draws, as it writes the object**
+**The Local Server reads every status the dashboard draws, as it writes the object**
 (`kubestore/objectstatus.go`, a pod's in `podstatus.go`). The webview draws `object.status` in
 every status column and reads no status off a body.
 
@@ -107,7 +107,7 @@ status an older build stored, or none. A SQL migration cannot run the readers, b
 the affected kinds' cookies, and each then lists again at its next open. Until `desktop/v0.1.0`
 there is no migration past `0001`, and a dev cache is cleared instead. `paused` is a fourth tab
 on a kind's table and a grey dot on its pill. A kind the table draws a status for and the
-sidecar has no reader for draws a dash, so a new built-in status column needs its reader first.
+Local Server has no reader for draws a dash, so a new built-in status column needs its reader first.
 Custom resources have no status: their columns are what their authors declared.
 
 ## Revisit when

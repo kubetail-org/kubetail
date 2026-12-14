@@ -1,7 +1,7 @@
 ---
 title: The objects watch reads identity, and fetches a body only for the rows it sends
 date: 2026-08-29
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [Stamp every row with its write position, and log deletes](2026-08-30-write-positions-and-the-deletes-log.md)
 ---

@@ -1,7 +1,7 @@
 ---
 title: The app owns app.db and hands it to its services
 date: 2026-09-16
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -12,7 +12,7 @@ status: Accepted
 `services/chat` opened `app.db` itself: it was the one service with a table in the file, so it
 called `appdb.Open`, closed the file in its own `Close`, and held the change hub its two watches
 subscribed to (→ [chats live in app.db](2026-09-10-chats-live-in-app-db.md)). The schema plan
-(`docs/specs/appdb.sql`, since retired into `sidecar/internal/appdb/migrations/0001_init.sql`) puts cluster records in the same file, with conversations keyed onto
+(`docs/specs/appdb.sql`, since retired into `local-server/internal/appdb/migrations/0001_init.sql`) puts cluster records in the same file, with conversations keyed onto
 them: a second service over one SQLite file, whose watchers need to hear each other's commits.
 
 ## Decision
@@ -61,7 +61,7 @@ clock, so a process's ids increase in minted order without a wrapper of our own.
 `services/chat` knows no path: a test builds a service over a temporary `appdb.DB` of its own, and
 simulates a failed store by closing the DB, not the store. A
 service's `Close` releases statements alone, so closing one service never invalidates another's
-pools. The version stamp (`internal/lib/version.Version`, set with `-X` by `scripts/build-sidecar.go`
+pools. The version stamp (`internal/lib/version.Version`, set with `-X` by `scripts/build-server.go`
 under `SIDECAR_VERSION`) lands beside this because the schema plan stores the writing build on a
 run, and nothing may read it from the environment.
 

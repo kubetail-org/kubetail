@@ -1,7 +1,7 @@
 ---
 title: Extract the probe scheduler into a Kubernetes-free engine
 date: 2026-08-24
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [The probe engine is a supervisor, and a probe is a reconciler](2026-08-28-supervisor-vocabulary.md)
@@ -32,7 +32,7 @@ to watch.
 
 ## Decision
 
-The scheduler is `sidecar/internal/probe`, an engine that runs periodic observations over a set
+The scheduler is `local-server/internal/probe`, an engine that runs periodic observations over a set
 of named subjects and knows nothing about Kubernetes. `kubeconn` keeps what is asked and what
 the answers mean: `probe.go` is `registerProbes` plus the five probe structs, and `service.go`
 is leases and publishing.
@@ -107,7 +107,7 @@ option — `WithInterval`, `WithBackoff`, `WithTimeout` shrunk — which is the 
 timing-dependent units, and a clock would be a second mechanism for the same job. There are **no
 metrics**: `Attempts` already carries verdict, latency, failure count, and `FailingSince`, and
 `OnPass` publishes them on every pass, so the observability surface is the data itself. And
-there is **no injected logger** — the engine logs through `slog` like the rest of the sidecar, and
+there is **no injected logger** — the engine logs through `slog` like the rest of the Local Server, and
 only where nothing else can report: a body that panicked or handed back nothing.
 
 ## Revisit when

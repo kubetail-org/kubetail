@@ -1,7 +1,7 @@
 # Security record — the cluster through the shell, 24 September 2026
 
 **Subject:** the prompts let the model reach the cluster with `kubectl`, `helm` or `flux` in bash,
-as the last resort when no tool of the sidecar's own can do the job, and teach it to change an
+as the last resort when no tool of the Local Server's own can do the job, and teach it to change an
 object a GitOps controller owns through its repository. Until now bash's prompt told the model not
 to reach for `kubectl` at all. No code path changes: the gate, the environment, the redaction and
 the kill are bash's. This builds on [the bash tool](2026-09-18-bash-tool.md) and

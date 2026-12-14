@@ -1,7 +1,7 @@
 ---
 title: Let a folder grant open what it names
 date: 2026-12-10
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

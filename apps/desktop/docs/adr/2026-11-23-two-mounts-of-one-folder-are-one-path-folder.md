@@ -1,7 +1,7 @@
 ---
 title: Treat two mounts of one folder as one PATH folder
 date: 2026-11-23
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A sandboxed command's PATH is one setting the user writes](2026-11-24-the-sandbox-path-is-one-setting-the-user-writes.md)
@@ -42,7 +42,7 @@ keep the device and inode, so "the same folder" would mean two things.
 
 ## Consequences
 
-One meaning of "the same folder" across the sidecar, from the standard library.
+One meaning of "the same folder" across the Local Server, from the standard library.
 
 On Linux a `PATH` entry that is a second mount of a kept folder is dropped as a duplicate, and what
 is mounted only beneath it is not searched.

@@ -2,7 +2,7 @@
 
 **Subject:** step 2D of the cloud proxies. With `sandbox.azure` on, `az` in a sandboxed run reads
 Azure Resource Manager as the user, through the run's door, and asks before each change. The
-sidecar holds the user's Resource Manager tokens; the run holds the grant's token alone. The door
+Local Server holds the user's Resource Manager tokens; the run holds the grant's token alone. The door
 answers TLS. The living model is [security-model.md](../security-model.md); the decision is
 [the ADR](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
 
@@ -14,7 +14,7 @@ answers TLS. The living model is [security-model.md](../security-model.md); the 
   Resource Manager, in every subscription the login holds, unasked. Resource Manager keeps secrets
   out of a `GET`; the secret-metadata list covers the documented exceptions, which ask as class 6
   (`TestSecretMetadataAsksAsADataRead`).
-- The sidecar runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and
+- The Local Server runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and
   holds Resource Manager tokens in memory until five minutes before they expire, registered with
   `safe` while held (`TestAHeldTokenIsBlankedAndADroppedOneIsNot`).
 - The run's door answers TLS. The handshake runs before any token is checked, on a port that on
@@ -32,7 +32,7 @@ a real Azure credential by name, a new one included (`TestNeverEnvHoldsTheRules`
 - No Entra token is in the run's environment, its files or the door's answers
   (`TestNoAzureCredentialIsInTheRun`).
 - The run's token is the grant's: it dies with the run and opens Azure's route alone.
-- The certificate's key never leaves the sidecar's memory, and the certificate names `127.0.0.1`
+- The certificate's key never leaves the Local Server's memory, and the certificate names `127.0.0.1`
   alone (`TestTheCertificateNamesTheLoopbackAlone`), so trusting it lets nothing pose as a public
   host.
 - The upstream is one of three fixed hosts. Nothing `az` or the command says picks it.
@@ -68,6 +68,6 @@ Each is a **By decision** row in the model.
 - A change that runs code on a machine (a VM extension, a deployment script) is class 4 and rests
   on the user's eye.
 - A secret in metadata the list does not name is read unasked, as step 1 records.
-- `az` is found on `PATH`, so whoever controls `PATH` controls what the sidecar runs, as with a
+- `az` is found on `PATH`, so whoever controls `PATH` controls what the Local Server runs, as with a
   kubeconfig's `exec` plugin.
 - A long `az … create` asks once per request.

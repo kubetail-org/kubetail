@@ -1,7 +1,7 @@
 ---
 title: Run cluster discovery as a beehive kind, not a loop beside one
 date: 2026-08-18
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A cluster is a row in app.db, mirrored into a runtime object it is deleted through](2026-09-16-clusters-are-rows-mirrored-into-beehive.md)

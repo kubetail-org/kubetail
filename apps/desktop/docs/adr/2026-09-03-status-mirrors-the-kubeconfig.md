@@ -28,7 +28,7 @@ is drawn where it is rendered.** `ClusterStatusSourceKubeconfig` holds a half pe
 `Cluster{Name, Entry}` and `User{Name}` — so an entry name and the entry it resolves to sit
 together and go missing independently: the context always states a name, and `Entry` is nil when
 the file defines none. `ClusterStatusSourceKubeconfigClusterEntry{Server, InsecureSkipTLSVerify}`
-is populated in `observeKubeconfig` (`sidecar/internal/services/cluster/clusters.go`) and cached on
+is populated in `observeKubeconfig` (`local-server/internal/services/cluster/clusters.go`) and cached on
 absence like the rest of the block. The "is this connection verified?" question is answered once in
 the webview, by `tlsUnverifiedReason` in `src/lib/kube-config.tsx`.
 
@@ -67,8 +67,8 @@ the user side's equivalent.
 ## Consequences
 
 The security-model row *"An unverified cluster connection is visible in the UI"* is now pinned by a
-frontend test, not a sidecar one. That is the cost of moving the verdict: a webview that forgets an
-arm shows nothing, and no sidecar test would notice. The obligation this creates is that the
+frontend test, not a Local Server one. That is the cost of moving the verdict: a webview that forgets an
+arm shows nothing, and no Local Server test would notice. The obligation this creates is that the
 derivation stays in **one** exported helper with its own tests — a second inline copy in a future
 view is the way this breaks.
 
@@ -79,4 +79,4 @@ boolean could not say.
 
 Several unrelated views need different verdicts over the same kubeconfig facts, or a consumer
 outside the webview (the host, a CLI) needs the verdict — at that point the derivation has more
-than one home, and belongs back on the sidecar as a computed field beside the mirrored one.
+than one home, and belongs back on the Local Server as a computed field beside the mirrored one.

@@ -1,7 +1,7 @@
 ---
 title: A discovered model is listed only on its catalog's word
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [A signed-in provider's catalog follows its connection](2026-11-18-a-signed-in-providers-catalog-follows-its-connection.md)
 ---
@@ -10,7 +10,7 @@ amended_by: [A signed-in provider's catalog follows its connection](2026-11-18-a
 
 ## Context
 
-This decision predates the file; it was recorded in `sidecar/CLAUDE.md` (*Models*) as the design
+This decision predates the file; it was recorded in `local-server/CLAUDE.md` (*Models*) as the design
 model discovery has to reproduce when it is rebuilt. Each vendor's `GET /models` lists more than chat
 models (embeddings, image and audio models), in a shape of its own, and some say nothing about what
 a model can do.

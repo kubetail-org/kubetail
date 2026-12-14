@@ -31,7 +31,7 @@ process (`TestTheToolCallRowHoldsTheCwd`, `TestTheApprovalShowsTheDirectoryItRun
 ## The request fails closed
 
 A gated tool's action is a `Command`. A request whose call has no `action.command` — a gated
-tool the sidecar has no `ActionOf` for, or arguments it now refuses — draws one line saying it
+tool the Local Server has no `ActionOf` for, or arguments it now refuses — draws one line saying it
 can't be shown, offers no Approve, and keeps Deny (`draws no Approve for a request it cannot
 show`). `TestEveryGatedToolCanBeShown` pins that every gated tool in chat's box has an entry in
 the actions chat is given, so no user meets this today.

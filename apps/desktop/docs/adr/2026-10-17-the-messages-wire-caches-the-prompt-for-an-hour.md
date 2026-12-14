@@ -1,7 +1,7 @@
 ---
 title: Mark the prompt cache for an hour, and only where a provider needs marks
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-This decision predates the file; it was recorded in `sidecar/CLAUDE.md` (*Models*). The vendor
+This decision predates the file; it was recorded in `local-server/CLAUDE.md` (*Models*). The vendor
 facts behind it are in [`docs/notes/prompt-caching.md`](../notes/prompt-caching.md).
 
 The model APIs are stateless: every turn resends the system prompt and the transcript, and a

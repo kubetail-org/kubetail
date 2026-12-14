@@ -1,7 +1,7 @@
 ---
 title: Address every Kubernetes connection by ClusterID
 date: 2026-08-22
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [One connection per kube-context, not per credential fingerprint](2026-08-23-one-connection-per-context.md)
@@ -125,6 +125,6 @@ anyway, or get a record first.
 
 ## Revisit when
 
-The sidecar grows an in-cluster / service-account mode, or any dial whose subject is not a tracked
+The Local Server grows an in-cluster / service-account mode, or any dial whose subject is not a tracked
 cluster — a bare credential check in an add-cluster flow that we decide should not create a record
 first.

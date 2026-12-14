@@ -13,7 +13,7 @@ in the sandbox. The living model is [security-model.md](../security-model.md); t
 entries, bucket and object listings. The answers reach the model's provider. With network on, they
 can be sent anywhere.
 
-**The sidecar runs `gcloud`.** `gcloud config config-helper` runs outside the sandbox at a run's
+**The Local Server runs `gcloud`.** `gcloud config config-helper` runs outside the sandbox at a run's
 mount with the switch on, where before it ran only as a kubeconfig's plugin. Its arguments are
 constants.
 
@@ -22,10 +22,10 @@ constants.
 ## What holds
 
 - No Google credential is in the sandbox. The environment holds the grant's token, which opens
-  Google's routes alone and ends with the run; the user's token lives in the sidecar's memory and
+  Google's routes alone and ends with the run; the user's token lives in the Local Server's memory and
   is registered with `safe` while held (`TestNoGCPCredentialEntersTheSandbox`,
   `TestAHeldTokenIsARegisteredSecret`).
-- The user's token goes only to the table's host for a path on the table, over TLS the sidecar
+- The user's token goes only to the table's host for a path on the table, over TLS the Local Server
   verifies (`TestTheUpstreamIsTheTablesHost`, `TestAPathOffTheTableIsRefused`).
 - Every change asks; an object's contents and what a guest wrote ask as class 6; a request whose
   answer is a credential is refused (`TestEveryRequestIsClassified`).

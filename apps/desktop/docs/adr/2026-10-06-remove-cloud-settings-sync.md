@@ -1,7 +1,7 @@
 ---
 title: Remove cloud settings sync until settings have a design
 date: 2026-10-06
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

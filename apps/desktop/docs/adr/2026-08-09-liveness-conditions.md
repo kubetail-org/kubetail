@@ -1,7 +1,7 @@
 ---
 title: Every condition is a liveness condition, written transactionally with status
 date: 2026-08-09
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [The Cluster pass folds its claim into two conditions and never writes timing](2026-09-02-cluster-conditions-two-subjects.md)

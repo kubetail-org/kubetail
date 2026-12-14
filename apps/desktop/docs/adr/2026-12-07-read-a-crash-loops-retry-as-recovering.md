@@ -1,7 +1,7 @@
 ---
 title: Read a crash loop's retry as recovering until it proves itself
 date: 2026-12-07
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
@@ -19,7 +19,7 @@ container crashes five seconds after it starts, read `CrashLoopBackOff` (failing
 (ok) or `NotReady` (pending) while the retry ran, then `Error` (failing). The Overview's failing
 count dropped the pod for those five seconds, and `status_first_seen_at`, which follows the
 verdict, started again with each retry: a pod failing for two days read "failing for 10 seconds".
-The [first object status ADR](2026-12-01-judge-each-objects-status-in-the-sidecar.md) recorded
+The [first object status ADR](2026-12-01-judge-each-objects-status-in-the-local-server.md) recorded
 this as a known limit. One body cannot tell such a retry from a healthy run.
 
 ## Decision

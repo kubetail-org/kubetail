@@ -1,7 +1,7 @@
 ---
 title: Record a bash stop as the runner's act, and kill at once on a cancel
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,11 +9,11 @@ status: Accepted
 
 ## Context
 
-This decision predates this file and was recorded in `sidecar/CLAUDE.md`. A bash command ends
+This decision predates this file and was recorded in `local-server/CLAUDE.md`. A bash command ends
 one of three ways: it exits, its own timeout fires, or the loop's context ends (the user's Cancel,
 a deleted chat, shutdown). The loop keeps any result that is not an error, so a stopped command
-read as a success would be kept as one. The host allows the sidecar 6s to exit, the drain spends
-up to 3s before `stop` cancels the turns, and a Unix process group outlives the sidecar.
+read as a success would be kept as one. The host allows the Local Server 6s to exit, the drain spends
+up to 3s before `stop` cancels the turns, and a Unix process group outlives the Local Server.
 
 ## Decision
 
@@ -31,7 +31,7 @@ signals a reused group id. A stopped command is always an error result.
 exit of 143 by itself was not; the context can end after the command already finished.
 
 **Grant the grace on a cancel too.** 5s of grace inside the host's 6s, after up to 3s of drain,
-leaves the group running when the host kills the sidecar.
+leaves the group running when the host kills the Local Server.
 
 ## Consequences
 

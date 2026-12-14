@@ -1,7 +1,7 @@
 ---
 title: The record is the app's blocks, not one provider's wire format
 date: 2026-09-11
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A chat can switch to any model, and each run records the dialect it ran on](2026-09-25-a-chat-can-switch-to-any-model.md)

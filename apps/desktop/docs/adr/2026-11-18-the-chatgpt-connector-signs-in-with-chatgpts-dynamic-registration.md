@@ -24,10 +24,10 @@ every later sign-in, refresh and revocation uses it. Each installation sends a s
 The refresh token is in the OS keyring; the provider's row in `app.db` holds the registration
 ([ADR](2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md)). The access token lives in memory. Alongside:
 
-1. **The sidecar opens the browser, and no mutation carries a URL.** Returning the authorize URL
+1. **The Local Server opens the browser, and no mutation carries a URL.** Returning the authorize URL
    for the host to open needs a host command that opens a URL the webview supplies, a new
    capability for anything running in the webview. `services/auth` already opens the browser
-   from the sidecar on a URL it built.
+   from the Local Server on a URL it built.
 2. **No `id_token_hint`.** The ID token would ride the opener's command line, which other
    processes of the user can read. `login_hint` carries the email, so the ID token is not kept.
 3. **A sign-in without plan permission keeps no tokens.** Kubetail has no use for the sign-in alone.

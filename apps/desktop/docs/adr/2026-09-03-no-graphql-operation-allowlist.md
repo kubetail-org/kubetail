@@ -75,7 +75,7 @@ rather than reading as an oversight.
 
 ## Revisit when
 
-The webview stops being the only client — a second consumer of the sidecar's socket, or an
+The webview stops being the only client — a second consumer of the Local Server's socket, or an
 extension surface where the page's operations are no longer all ours — since the ceiling argument
 rests on the page and the schema serving one app. Also if the schema grows a class of operation the
 app will never ship, destructive or expensive enough that capping the page below the schema is worth

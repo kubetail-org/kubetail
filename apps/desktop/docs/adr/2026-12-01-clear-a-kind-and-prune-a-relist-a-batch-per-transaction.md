@@ -1,7 +1,7 @@
 ---
 title: Clear a kind and prune a relist a batch per transaction
 date: 2026-12-01
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

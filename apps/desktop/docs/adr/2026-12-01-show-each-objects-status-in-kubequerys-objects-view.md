@@ -1,7 +1,7 @@
 ---
 title: Show each object's status in KubeQuery's objects view
 date: 2026-12-01
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,9 +9,9 @@ status: Accepted
 
 ## Context
 
-The [overview ADR](2026-11-30-serve-the-dashboard-overview-from-one-sidecar-read.md) kept
+The [overview ADR](2026-11-30-serve-the-dashboard-overview-from-one-local-server-read.md) kept
 the status columns out of every KubeQuery view: a query was to read what Kubernetes defines.
-The [object status ADR](2026-12-01-judge-each-objects-status-in-the-sidecar.md) then filled
+The [object status ADR](2026-12-01-judge-each-objects-status-in-the-local-server.md) then filled
 them for every kind the dashboard draws a status for. A model that wanted a crash-looping pod had to work kubectl's
 reading out of `body` or the container history, and could reach a different answer than the
 dashboard the user was looking at ([#1831](https://github.com/kubetail-org/kubetail/issues/1831)).

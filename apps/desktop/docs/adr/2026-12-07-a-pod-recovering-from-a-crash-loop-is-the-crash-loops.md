@@ -1,7 +1,7 @@
 ---
 title: A Pod recovering from a crash loop is the crash loop's
 date: 2026-12-07
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by: [Judge a crash loop's retry in the monitor, from the last run's times the cache stores](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md)
 ---

@@ -1,7 +1,7 @@
 ---
 title: A cache's sync is armed by a record's pass, never by a reader
 date: 2026-08-28
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

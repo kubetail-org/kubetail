@@ -12,7 +12,7 @@ This builds on [the bash tool](2026-09-18-bash-tool.md),
 path to an executable, and bash on `PATH` otherwise (`TestTheShellIsTheLoginShellWhenItIsZshOrBash`).
 Windows is Git Bash, as before.
 
-**A command runs after the user's profile.** After READY the sidecar runs the login shell once,
+**A command runs after the user's profile.** After READY the Local Server runs the login shell once,
 `-l -i`, and writes what it built to `<dataDir>/shell/snapshot.sh`: its functions, its options,
 its regular aliases and its `PATH` (`TestTheSnapshotHoldsTheProfile`). Every command sources it,
 then runs through `eval` with stdin closed. So a command's meaning can follow the user's own
@@ -22,7 +22,7 @@ stdin and answers no.
 **The login shell runs after every start, on every platform**, whether or not chat is ever used.
 Until now only macOS ran it. On macOS it now runs twice: `importShellEnv` before READY, and the
 snapshot after it. The snapshot is a lifecycle part whose stop kills and reaps the shell, so a
-profile stuck in its rc files never outlives the sidecar (`TestStoppingTheSnapshotReapsTheShell`).
+profile stuck in its rc files never outlives the Local Server (`TestStoppingTheSnapshotReapsTheShell`).
 A test's app never takes one (`TestAppTakesTheSnapshotOnlyWhenAsked`).
 
 **`zsh -c` sources `.zshenv` on every call**, before the snapshot. That is zsh's own rule, and
@@ -34,7 +34,7 @@ A credential plugin a command reaches now resolves through that `PATH`, which th
 
 ## The bound is unchanged
 
-**The approved text is the command.** The wrapper is the sidecar's, the same for every call, and
+**The approved text is the command.** The wrapper is the Local Server's, the same for every call, and
 the command is quoted into it whole (`TestQuoteRoundTrips`,
 `TestTheApprovalAndRunReadTheInputTheSameWay`). The approval request shows the command alone,
 as before.
@@ -62,13 +62,13 @@ in the process until the next start. The approval request shows such a command l
 
 ## The kill shims
 
-On Unix the snapshot ends with `kill` and `pkill` functions that refuse the sidecar's and the
-host's processes (`KUBETAIL_SIDECAR_PID`, `KUBETAIL_DESKTOP_PID`), whatever the profile aliased them
+On Unix the snapshot ends with `kill` and `pkill` functions that refuse the Local Server's and the
+host's processes (`KUBETAIL_SERVER_PID`, `KUBETAIL_DESKTOP_PID`), whatever the profile aliased them
 to (`TestTheKillShimsRefuseKubetail`). **They are a courtesy, not a boundary**: `/bin/kill` passes
-them, and so does `kill -9 -1`. Windows has none: there `KUBETAIL_SIDECAR_PID` is a Windows pid,
+them, and so does `kill -9 -1`. Windows has none: there `KUBETAIL_SERVER_PID` is a Windows pid,
 Git Bash's `kill` takes MSYS pids, and `taskkill` passes around any shim.
 
 ## The environment
 
-A command's environment gains `KUBETAIL=1`, `KUBETAIL_SIDECAR_PID` and, when the host passed its
+A command's environment gains `KUBETAIL=1`, `KUBETAIL_SERVER_PID` and, when the host passed its
 pid, `KUBETAIL_DESKTOP_PID` (`TestACommandSeesKubetailsOwnVariables`).

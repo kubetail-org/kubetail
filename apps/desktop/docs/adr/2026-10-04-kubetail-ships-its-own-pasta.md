@@ -30,7 +30,7 @@ that path (`src-tauri/linux/kubetail-desktop-pasta`), loaded by its postinst. pa
 namespace and use its capabilities there, and may start the sandbox's bwrap and nothing else:
 Kubetail's under `kubetail_desktop_bwrap`, or the system's under its own profile where it has one.
 
-The sidecar tries the system's pasta first and its own in its place, as it does bwrap: the
+The Local Server tries the system's pasta first and its own in its place, as it does bwrap: the
 distribution patches its pasta, while Kubetail's changes only when the user installs a new release.
 
 The profiles are checked on a stock Ubuntu 24.04, by the release after installing the `.deb` and
@@ -43,9 +43,9 @@ bundled pasta and bwrap as an ordinary user, reaching an address outside.
   until the user installs a package is a feature most users never get, and on Ubuntu 23.10 and
   24.04 the installed pasta still cannot start Kubetail's bwrap.
 - **The internet through a proxy.** The run keeps no network, and an HTTP and SOCKS proxy behind
-  the forwarder carries what it sends. It needs nothing installed and lets the sidecar see each
+  the forwarder carries what it sends. It needs nothing installed and lets the Local Server see each
   host, but only programs that honour a proxy reach anything, and a run has no DNS.
-- **A userspace network stack in the sidecar** (gVisor's netstack, as `gvisor-tap-vsock` uses).
+- **A userspace network stack in the Local Server** (gVisor's netstack, as `gvisor-tap-vsock` uses).
   Full IP with no dependency, but Kubetail would own a TCP/IP stack and a helper inside the
   namespace that makes the tap device and hands it out.
 - **slirp4netns.** It does pasta's job, is in maintenance, and is installed no more widely.

@@ -1,7 +1,7 @@
 ---
 title: Redact credentials on the way into the cache, and never store a function of a secret
 date: 2026-08-30
-scope: sidecar
+scope: local-server
 status: Superseded by [store-a-keyed-fingerprint-of-each-redacted-value](2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md)
 ---
 

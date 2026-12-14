@@ -1,7 +1,7 @@
 ---
 title: A tool call records its tool's contract beside its stored JSON
 date: 2026-10-25
-scope: sidecar
+scope: local-server
 status: Accepted
 amends:
   - [A tool call shows itself from its arguments, and an approval is only the decision](2026-09-23-a-tool-call-shows-itself-from-its-arguments.md)

@@ -1,7 +1,7 @@
 ---
 title: A tool call is a committed row before it runs
 date: 2026-09-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

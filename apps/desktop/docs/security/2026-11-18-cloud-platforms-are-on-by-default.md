@@ -15,7 +15,7 @@ What it reads reaches the model's provider, and with network on a command can se
 ## What holds
 
 - A change, and a read of stored data, still ask, Once or Deny. No rule or mode reaches them.
-- No credential enters the sandbox. The sidecar resolves it, outside, once a run mounts its cloud
+- No credential enters the sandbox. The Local Server resolves it, outside, once a run mounts its cloud
   platform.
 - A switch set to `false` blocks new requests at once (`TestSwitchingACloudPlatformOffClosesItsRoute`).
 - A value the store cannot read is off, held until a write names the field

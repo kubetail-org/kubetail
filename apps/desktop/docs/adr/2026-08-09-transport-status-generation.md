@@ -33,7 +33,7 @@ the live generation differs from the accumulator's tag, and exposed `data` is ma
 `undefined` while the tag is stale. Reducers hold only domain logic.
 
 **The generation bumps on the host's `open` frame, not the `graphql_subscribe` ack.** The
-Rust bridge (`src-tauri/src/services/sidecar/graphql/subscribe.rs`) emits `{type:"open"}`
+Rust bridge (`src-tauri/src/services/server/graphql/subscribe.rs`) emits `{type:"open"}`
 once per connection, ahead of the snapshot, *only after the SSE dial succeeds* — the host acks
 the subscribe call **before** it dials, so an ack-driven reset would wrongly clear last-known
 data on every failed retry during an outage (a failed dial emits `error`, never `open`). This

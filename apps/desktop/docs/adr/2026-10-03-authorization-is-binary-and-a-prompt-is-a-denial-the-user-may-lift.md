@@ -1,7 +1,7 @@
 ---
 title: Authorization is binary, and a prompt is a denial the user may lift
 date: 2026-10-03
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

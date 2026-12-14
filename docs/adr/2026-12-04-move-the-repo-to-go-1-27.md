@@ -34,8 +34,8 @@ worked around the first row alone, and left the PPA building with a different Go
 
 The repo pins Go 1.27.4: the `go-version` default in `.github/actions/setup-environment/action.yml`,
 the `golang` images in the release Dockerfiles, and the `go` line of every `go.mod` and `go.work`,
-`tools/` and `apps/desktop/sidecar/` included. Each package template keeps reading its Go floor from
-the `go` line of `cli/go.mod` or `apps/desktop/sidecar/go.mod`, so the floor moves with the pin.
+`tools/` and `local-server/` included. Each package template keeps reading its Go floor from
+the `go` line of `cli/go.mod` or `local-server/go.mod`, so the floor moves with the pin.
 
 This replaces the Launchpad ADR's "the repo, CI and the other packages stay on Go 1.26". Its
 Build-Depends on `golang-1.27-go` stand, now matching CI.

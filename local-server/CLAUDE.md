@@ -5,7 +5,7 @@ and owns all Kubernetes logic, with **no TCP**. **What a host and the server
 promise each other is [`docs/host-contract.md`](docs/host-contract.md)**; change both sides
 together. **It places Kubetail's folders itself** (`internal/app/layout`), as the host does from
 the same roots; `layout/testdata/layouts.json`, not the package, is the contract. →
-[ADR](../apps/desktop/docs/adr/2026-11-23-the-sidecar-places-kubetails-folders-itself.md),
+[ADR](../apps/desktop/docs/adr/2026-11-23-the-local-server-places-kubetails-folders-itself.md),
 [ADR](docs/adr/2026-12-14-pin-the-shared-folder-layout-by-its-fixture-and-keep-the-layout-package-internal.md).
 Tests point the roots at `t.TempDir()` (`scratchRoots`). `scripts/` holds the desktop's dev and
 uninstall scripts, which import `layout`. Decisions: [`docs/adr/`](docs/adr/README.md).
@@ -64,7 +64,7 @@ order (`rt.add`); stop and close reverse it. An edge back to a later service is 
 (`build_test.go`). → [ADR: the runtime is built in order](../apps/desktop/docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
 
 **`main` runs `sandbox.Main` and `outside.Main` first**, then `scrubExecEnvironment`
-(`scrubexec_unix.go`): started with a provider key variable set, the Local Server execs itself once with
+(`scrubexec_unix.go`): started with a provider key variable set, it execs itself once with
 the keys on a pipe named by `--keys-fd` and the variables left out, so the launch strings the
 kernel keeps hold no key. The flag is the re-exec's alone; one naming anything but a readable pipe
 stops the start. Then it tightens the umask (the original becomes `Config.UserUmask`), parses
@@ -87,7 +87,7 @@ stderr and never stops it. → [ADR: JSON logs rendered by the host](../apps/des
 - `proto/` — the gRPC contract with the host, compiled to Go in `grpc/` (committed, by `make
   generate-desktop`) and to Rust by the host's `build.rs`.
 - `grpc/` — committed protoc output, from `make generate-desktop`; it owns `IsGRPCRequest`.
-- `internal/` → [ADR: services, lib and the rest](../apps/desktop/docs/adr/2026-10-06-sidecar-packages-group-into-services-lib-and-the-rest.md):
+- `internal/` → [ADR: services, lib and the rest](../apps/desktop/docs/adr/2026-10-06-local-server-packages-group-into-services-lib-and-the-rest.md):
   `services/` holds state outliving a request, reached from `graph/`/`grpc/`; `lib/` holds no
   Kubetail domain, and `lib` is never a package name. `apimeta` is the wire vocabulary no service
   owns (the delta frame, `ObjectID`, `ClusterID`, `ChatID`); `sqlstmt` is a store's statement table
@@ -104,7 +104,7 @@ lib → appdb → llm → run → services → tools → agent → app
 ```
 
 `TestInternalFoldersAreLayers` fails on a backward edge: move the package, never add the edge. →
-[ADR: folders are layers](../apps/desktop/docs/adr/2026-10-07-sidecar-folders-are-layers.md).
+[ADR: folders are layers](../apps/desktop/docs/adr/2026-10-07-local-server-folders-are-layers.md).
 
 ## Shutdown
 
@@ -140,12 +140,12 @@ Full picture: [`docs/security-model.md`](../apps/desktop/docs/security-model.md)
   shell](../apps/desktop/docs/security/2026-10-07-provider-keys-from-the-login-shell.md), [cloud providers from the
   environment](../apps/desktop/docs/security/2026-09-12-cloud-providers-from-the-environment.md).
 - **Only the host process may connect.** `ipc.Authenticated` checks the peer's pid against
-  `--host-pid`. A signed macOS Local Server also checks the peer's signature and pins its pid. A client
+  `--host-pid`. A signed macOS build also checks the peer's signature and pins its pid. A client
   answers a challenge first (`ipc.AnswerChallenge`). Socket and pipe are owner-only. Never widen it
   or add a TCP listener. The GET transport beside POST and SSE (`server.go`) is harmless only
   because the transport is local.
 - **No keyring read precedes the first verified peer.** →
-  [ADR](../apps/desktop/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-sidecar.md).
+  [ADR](../apps/desktop/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md).
 - **Redaction happens at write time, off the body's own group and kind** (`kubestore/objects.go`);
   a read path never re-derives it. It fails closed (check a `Nested*` read's `err`, not `found`). A
   cache file holds cluster data in the clear, by decision. → [ADR: the cache is ordinary application
@@ -384,7 +384,7 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - **Coverage is `coverage-local-server.yml`'s `Measure`**, one runner per OS: the suite untagged
   and, on Linux alone, with `-tags debug`, both with `-coverpkg=./...` and, as the release is
   built, cgo on macOS alone
-  ([ADR](../apps/desktop/docs/adr/2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md)). `debug` is
+  ([ADR](../apps/desktop/docs/adr/2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md)). `debug` is
   the only build with the environment overrides and `KUBETAIL_FAULTS`; a test only it can pass
   carries `//go:build debug`, and no debug-tagged file is OS-specific but `oskeyring`'s and
   `ipc`'s host check.

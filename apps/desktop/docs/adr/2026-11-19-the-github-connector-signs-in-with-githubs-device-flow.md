@@ -1,7 +1,7 @@
 ---
 title: The GitHub connector signs in with GitHub's device flow
 date: 2026-11-19
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

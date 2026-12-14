@@ -9,7 +9,7 @@ process outside its run through `kern.procargs2`. The living model is
 
 macOS has no PID namespace, and `kern.procargs2` answered a sandboxed run with any of the user's
 processes' arguments, and before macOS 27 their environment, where credentials ride: a token
-exported in a terminal, or a provider key the sidecar was launched with. A command the sandbox
+exported in a terminal, or a provider key the Local Server was launched with. A command the sandbox
 confines runs unasked, and what it prints reaches the model.
 
 ## What changed

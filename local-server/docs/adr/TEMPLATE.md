@@ -1,7 +1,7 @@
 ---
 title: <Imperative phrase — "Keep the layout package internal">
 date: <YYYY-MM-DD — the day this file was written>
-scope: <server | host-contract | repo>
+scope: <local-server | host-contract | repo>
 status: Accepted
 ---
 

@@ -1,6 +1,6 @@
 # Security record — the Google connector, 19 November 2026
 
-**Subject:** the sidecar signs in to Google with OAuth and keeps a refresh token for the
+**Subject:** the Local Server signs in to Google with OAuth and keeps a refresh token for the
 `cloud-platform` scope, which acts as the user on every Google Cloud project they can reach. Its
 access tokens sign Vertex AI's OpenAI-compatible endpoint in one project. The design is
 [the Google connector signs Vertex AI in the user's project](../adr/2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md).
@@ -9,7 +9,7 @@ The living model is [security-model.md](../security-model.md).
 ## What changes
 
 - A new credential: a Google refresh token with the scopes `openid`, `email`, `profile` and
-  `cloud-platform`, and its access tokens, held by the sidecar under the OAuth engine.
+  `cloud-platform`, and its access tokens, held by the Local Server under the OAuth engine.
 - New egress: `accounts.google.com` (authorize, in the browser), `oauth2.googleapis.com` (token and
   revocation), `www.googleapis.com/oauth2/v3/certs` (the JWKS), and a chat's transcript to
   `[<location>-]aiplatform.googleapis.com` under the bearer, as boundary 5 says of any provider.

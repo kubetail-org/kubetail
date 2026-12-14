@@ -1,7 +1,7 @@
 ---
 title: The catalog is its own package, and lists every tool each provider is offered
 date: 2026-09-24
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -23,7 +23,7 @@ bare vendor word could not stand for a shape.
 
 ## Decision
 
-**`catalog` is its own package, above `llm` and `tools`** (`sidecar/internal/catalog`). It holds
+**`catalog` is its own package, above `llm` and `tools`** (`local-server/internal/catalog`). It holds
 the vendor rows and `KeyVars` (`providers.go`), and, **for each provider, every tool its turns are
 offered**, ours and the vendor's, by tool name (`catalog.go`). `New(apiKeys, fake)` lists the keyed
 providers in picker order, then the fake; `Providers()` goes to `llm.New`, and `ToolsFor(target)`

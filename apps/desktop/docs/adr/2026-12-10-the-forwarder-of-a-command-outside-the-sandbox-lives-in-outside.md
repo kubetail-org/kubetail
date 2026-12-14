@@ -1,7 +1,7 @@
 ---
 title: The forwarder of a command outside the sandbox lives in outside
 date: 2026-12-10
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -22,7 +22,7 @@ cannot import `outside`, which imports `sandbox`.
 
 ## Decision
 
-**The forwarder of a command outside the sandbox is `kubetail-sidecar outside-init`, in
+**The forwarder of a command outside the sandbox is `kubetail-server outside-init`, in
 `internal/run/outside`** (`forward_unix.go`, with `forward_linux.go`, `forward_darwin.go` and
 `waitexited_darwin*.go`). `outside.Main` dispatches it. `main` calls it right after `sandbox.Main`
 and before `scrubExecEnvironment`, whose re-exec would otherwise swallow it. Every test binary that

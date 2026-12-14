@@ -1,7 +1,7 @@
 ---
 title: Bound a model stream by wire silence, per dialect
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-This decision predates the file; it was recorded in `sidecar/CLAUDE.md` (*Models*) while the
+This decision predates the file; it was recorded in `local-server/CLAUDE.md` (*Models*) while the
 `llm` wires were built.
 
 Neither model SDK puts a deadline on a stream. A turn at high effort can think for minutes and

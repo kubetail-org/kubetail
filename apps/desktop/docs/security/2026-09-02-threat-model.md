@@ -52,8 +52,8 @@ Whoever can set the app's launch environment redirects sign-in to an issuer they
 `KUBETAIL_KEYCHAIN_SERVICE` already shows the right shape — set by the host, debug-only.
 
 **H-3 · macOS hardened-runtime exceptions.** `disable-library-validation` is there so the separately
-built sidecar can be exec'd; it is also what would otherwise stop a substituted binary or an injected
-dylib in a signed bundle. Signing the sidecar under the same Team ID removes the need for it.
+built Local Server can be exec'd; it is also what would otherwise stop a substituted binary or an injected
+dylib in a signed bundle. Signing the Local Server under the same Team ID removes the need for it.
 
 **H-4 · No update channel is implemented.** `src-tauri/CLAUDE.md` describes signed updates via
 `tauri-plugin-updater`, but neither `Cargo.toml` nor `tauri.conf.json` declares the plugin or a
@@ -76,13 +76,13 @@ compromise is the most likely route to both high-severity outcomes.
 
 ### Low
 
-**H-5 · Socket path in the shared temp directory.** `/tmp/kubetail-sidecar-<pid>-<n>.sock` on Linux;
-the sidecar removes whatever it finds there before binding. The bind itself is sound.
+**H-5 · Socket path in the shared temp directory.** `/tmp/kubetail-server-<pid>-<n>.sock` on Linux;
+the Local Server removes whatever it finds there before binding. The bind itself is sound.
 
 **H-6 · The `opener` capability is granted but unused.** No code in `src/` calls it; the tray's
 `open_url` is Rust-side and needs no webview permission.
 
-**H-7 · Sidecar log fields are merged into host tracing events verbatim,** so a cluster-controlled
+**H-7 · Local Server log fields are merged into host tracing events verbatim,** so a cluster-controlled
 string can shadow or forge a structured field. Nesting them under `sidecar.*` closes it.
 
 **S-7 · Insecure cluster TLS is honoured silently.** Matching `kubectl` is right; not showing it is

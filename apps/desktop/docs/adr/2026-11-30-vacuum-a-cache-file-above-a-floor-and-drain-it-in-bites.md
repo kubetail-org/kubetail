@@ -1,7 +1,7 @@
 ---
 title: Vacuum a cache file above a floor, and drain it in bites the janitor wakes itself for
 date: 2026-11-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

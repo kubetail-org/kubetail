@@ -1,7 +1,7 @@
 ---
 title: The gate is the tool's card, and gated calls run one at a time
 date: 2026-09-22
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A tool call shows itself from its arguments, and an approval is only the decision](2026-09-23-a-tool-call-shows-itself-from-its-arguments.md)

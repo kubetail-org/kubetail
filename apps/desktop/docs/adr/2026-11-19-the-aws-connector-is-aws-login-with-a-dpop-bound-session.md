@@ -1,7 +1,7 @@
 ---
 title: The AWS connector is AWS login with a DPoP-bound session
 date: 2026-11-19
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -56,7 +56,7 @@ sign-in's origin with `KUBETAIL_AWS_SIGNIN_URL`.
   but the loopback.
 - **IAM Identity Center's OIDC (`sso-oidc`).** It needs the organization's start URL and region
   from the user, then a role pick per account; `aws login` serves any console user with neither.
-- **Write `~/.aws/login/cache` and a `login_session` profile, as `aws login` does.** The sidecar
+- **Write `~/.aws/login/cache` and a `login_session` profile, as `aws login` does.** The Local Server
   would write the user's AWS configuration, and a refresh token would sit in a plain file.
 - **Our own HTTP for the token endpoint.** The SDK's client already has its serialization and
   typed errors; the proof is the one thing it lacks for a session it does not cache itself.

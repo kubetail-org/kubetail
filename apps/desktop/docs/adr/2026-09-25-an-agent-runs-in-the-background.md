@@ -65,7 +65,7 @@ waiting on the user would hold the parent's turn with it. The notice path alread
 **Start a turn on every agent's end.** `Agent` is ungated, so a notice turn could launch an agent
 whose end starts another notice turn, and so on, with no one approving anything. A command's chain
 is bounded by the approval each command needs; an agent's is not. Keying on the launching turn's
-request key stops the chain one link past the user's send: an agent a sidecar-started turn launched
+request key stops the chain one link past the user's send: an agent launched by a turn the Local Server started
 rides the next question.
 
 **Let a Cancel stop the agents the answer started.** Cancel is the stop on an answer, and a

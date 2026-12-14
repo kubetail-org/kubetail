@@ -27,7 +27,7 @@ A link is followed in one place, at one time, and refused everywhere else.
 
 - **A layout folder** (one `layout.Of` names) may be a link. Each program follows its links once,
   at start, checks the result, and only then makes its folders. Nothing after that reads an
-  unresolved path. The sidecar's `app.ResolveFolders` does this; the fence holds the resolved
+  unresolved path. The Local Server's `app.ResolveFolders` does this; the fence holds the resolved
   paths.
 - **The Unix runtime folder** must not itself be a link, since its parent can be shared between
   users. The path above it is followed.
@@ -37,7 +37,7 @@ A link is followed in one place, at one time, and refused everywhere else.
 - **No write is granted on or above a link parent**, the folder that holds a followed link: a
   folder grant is refused (`link-parent`), and a run's policy with such a Write rule does not
   compile.
-- **The sidecar checks the resolved layout.** Two kinds that are one folder, or one inside
+- **The Local Server checks the resolved layout.** Two kinds that are one folder, or one inside
   another where the platform's layout does not put it, fail the start. Folders are compared by
   identity (`realpath.Relation`), never by text.
 - **On Windows a link may not lead a layout folder out of the user profile**, whose ACL keeps
@@ -50,7 +50,7 @@ Refusing a linked subfolder is safe now:
 [each folder kind has its own folder on every platform](2026-11-22-each-folder-kind-has-its-own-folder-on-every-platform.md)
 records that `desktop/v0.0.1` reached no users, so no installed build has one to break.
 
-The sidecar goes first, since it owns the fence and also runs without a host. The host resolves
+The Local Server goes first, since it owns the fence and also runs without a host. The host resolves
 its own folders the same way; each program checks only its own writes.
 
 ## Alternatives considered

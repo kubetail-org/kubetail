@@ -1,7 +1,7 @@
 ---
 title: Tool rounds live in the answer's row
 date: 2026-09-14
-scope: sidecar
+scope: local-server
 status: Accepted
 amended_by:
   - [A tool call is a committed row before it runs](2026-09-17-a-tool-call-is-a-committed-row-before-it-runs.md)
@@ -18,8 +18,8 @@ defers scale to "a tool's answer, when tools land"). "How many pods are in `paym
 question the model could answer only with a `kubectl` command for the user to run, though the
 cache held the answer on disk.
 
-The first tool, `list_objects` (`sidecar/internal/clustertools`), lists one kind's identities from
-the mirror. Landing it needed a protocol on the wire, the sidecar running a call and answering,
+The first tool, `list_objects` (`local-server/internal/clustertools`), lists one kind's identities from
+the mirror. Landing it needed a protocol on the wire, the Local Server running a call and answering,
 a loop over the model's replies, and a record of the rounds. The question this ADR records is
 where the rounds go.
 

@@ -1,8 +1,8 @@
 # Security record — the first tool, 14 September 2026
 
 **Subject:** the model can read the cluster cache on its own request. Chat gains one tool,
-`list_objects` (`sidecar/internal/clustertools`), offered to the Anthropic encoder and the fake;
-the turn becomes a loop that runs the model's calls and answers them (`sidecar/internal/services/chat`,
+`list_objects` (`local-server/internal/clustertools`), offered to the Anthropic encoder and the fake;
+the turn becomes a loop that runs the model's calls and answers them (`local-server/internal/services/chat`,
 `tools.go`). This answers the [11 September record](2026-09-11-model-provider-egress.md)'s
 condition — "a tool call needs its own authorization decision and its own record" — for the one
 tool that landed. The living model is [security-model.md](../security-model.md); the ADR is
@@ -14,7 +14,7 @@ tool that landed. The living model is [security-model.md](../security-model.md);
 user's.** The card sends namespace names under the user's own send; the tool sends the names of
 whatever kind the model asks for, whenever it asks, up to `maxToolCalls` (8) calls per turn —
 counted per `tool_use` block, so a reply asking for several spends several — and 8 KiB per call
-(`clustertools.Budget`, `TestListObjectsCutsToTheBudget`). A result carries the sidecar's own
+(`clustertools.Budget`, `TestListObjectsCutsToTheBudget`). A result carries the Local Server's own
 verdict words, a count, and identities; never a body, never a server URL or a file path
 (`TestListObjectsRefusalsAreResults` pins that a read error's text stays out).
 

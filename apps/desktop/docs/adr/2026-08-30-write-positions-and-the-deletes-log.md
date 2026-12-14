@@ -1,7 +1,7 @@
 ---
 title: Stamp every row with its write position, and log deletes
 date: 2026-08-30
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -69,7 +69,7 @@ until a sweep ran. The log is written once per delete and read only by a resumin
 
 **Hand the cursor to the client** as a resumable or paged watch. That is a protocol change: it needs
 a file identity on the wire (a `Clear` installs a fresh file whose counter restarts), a per-burst
-`Bookmark`, and an `Expired` frame. The cursor stays inside the sidecar, where the watch that owns
+`Bookmark`, and an `Expired` frame. The cursor stays inside the Local Server, where the watch that owns
 it also owns the reconnect.
 
 ## Consequences

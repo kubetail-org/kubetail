@@ -58,7 +58,7 @@ a dismiss (×).
 
 ## Alternatives considered
 
-- **The sidecar checks and publishes the answer on the GraphQL surface**, as H-4a first proposed.
+- **The Local Server checks and publishes the answer on the GraphQL surface**, as H-4a first proposed.
   It would put a second implementation of the manifest's verification in Go, beside the host's,
   and a second path to `updates.kubetail.com` with its own User-Agent and failure handling. The
   host already runs the check on two platforms; running it on the third is one more caller.
@@ -76,7 +76,7 @@ a dismiss (×).
 ## Consequences
 
 - A direct Linux install contacts `updates.kubetail.com` at launch and every 12 hours, as macOS
-  and Windows do. The request carries the sidecar's User-Agent and nothing else.
+  and Windows do. The request carries the Local Server's User-Agent and nothing else.
 - A pre-release build is offered the final it precedes; a pre-release is never offered, since
   `manifest::verify` refuses one.
 - The tray and the notice share one state. A new place that withdraws or restores the offer goes

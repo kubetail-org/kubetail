@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The webview needs the sidecar's GraphQL API. The sidecar listens on a user-restricted Unix
+The webview needs the Local Server's GraphQL API. The Local Server listens on a user-restricted Unix
 socket (named pipe on Windows) with no TCP listener at all — a deliberate posture: nothing on
 the machine can reach the API except processes that can open that socket. A webview cannot
 speak to a Unix socket directly. This decision predates this file.
@@ -21,7 +21,7 @@ operation rides Tauri IPC: queries and mutations through `invoke('graphql_query'
 (`invoke-fetch.ts`), subscriptions through `invoke('graphql_subscribe'/'graphql_unsubscribe')`
 over a Tauri `Channel` (`subscribe-exchange.ts`, which owns its own capped-backoff reconnect).
 The Rust host forwards queries as plain HTTP/1.1 POSTs over the socket and opens one SSE
-stream per subscription (`src-tauri/src/services/sidecar/graphql/`), parsing gqlgen's SSE
+stream per subscription (`src-tauri/src/services/server/graphql/`), parsing gqlgen's SSE
 frames into the `{type,payload}` channel envelopes the renderer consumes. Connections are not
 pooled — UDS connect is sub-millisecond.
 

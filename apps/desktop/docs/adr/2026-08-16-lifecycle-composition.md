@@ -1,7 +1,7 @@
 ---
 title: Compose start/stop/close as one shape, with ctx bounding startup alone
 date: 2026-08-16
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The sidecar is a tree of things that run: the composition root owns the poke bus, the cluster
+The Local Server is a tree of things that run: the composition root owns the poke bus, the cluster
 service, and the cloud service; the cluster service owns beehive and four controllers; a
 controller owns its own machinery, such as the kubeconfig watcher and importer. Each level has to
 start what it owns, drain it on shutdown within a deadline the caller sets, and then release what

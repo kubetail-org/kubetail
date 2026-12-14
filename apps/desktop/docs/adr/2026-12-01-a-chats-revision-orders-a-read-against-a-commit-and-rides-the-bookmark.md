@@ -14,7 +14,7 @@ wait on it. Another window can rewind past that answer (`chatResend`) before thi
 The webview then had two ways to settle: the answer's id in the messages watch, or the snapshot
 of a connection opened after the send lacking it. On one connection, neither happens when the
 mutation's response arrives after the rewind's frames, when the answer's `Added` and `Deleted`
-fold into one batch, or when the answer is committed and rewound between two of the sidecar's
+fold into one batch, or when the answer is committed and rewound between two of the Local Server's
 reads, so no frame names it. The send stayed `awaiting` until the pane was reopened (#1873).
 
 ## Decision
@@ -53,5 +53,5 @@ the watch's frames.
 The collection watch contract allows a later `Bookmark`, which adds no loading boundary; the
 messages watch is the one publisher that sends one. A writer of message rows outside
 `writeTurnRows` must move the revision in its own transaction, or a send it races can settle
-before its answer is read. A transcript the sidecar cannot serve whole leaves a send `awaiting`
+before its answer is read. A transcript the Local Server cannot serve whole leaves a send `awaiting`
 after one reopen, rather than reopening in a loop.

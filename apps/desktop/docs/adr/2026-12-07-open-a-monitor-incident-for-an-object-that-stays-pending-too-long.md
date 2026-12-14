@@ -1,7 +1,7 @@
 ---
 title: Open a monitor incident for an object that stays pending too long
 date: 2026-12-07
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

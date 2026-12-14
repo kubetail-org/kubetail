@@ -1,7 +1,7 @@
 ---
 title: Give a sandboxed run a kubeconfig whose server is fixed and whose proxy holds the token
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 
@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-This decision predates this file and was recorded in `sidecar/CLAUDE.md`. A sandboxed command
+This decision predates this file and was recorded in `local-server/CLAUDE.md`. A sandboxed command
 reaches its cluster through the run's `kubeproxy` grant, which a forwarder exposes on a loopback
 port that moves every run. kubectl keys its discovery cache on the server URL, so a URL that
 named the port would start every run with a cold cache. The proxy speaks plain HTTP, and

@@ -1,7 +1,7 @@
 ---
 title: A head read never links, and a line carries the hole before it
 date: 2026-10-17
-scope: sidecar
+scope: local-server
 status: Accepted
 ---
 

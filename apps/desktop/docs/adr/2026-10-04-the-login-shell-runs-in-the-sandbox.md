@@ -1,7 +1,7 @@
 ---
 title: Run the login shell in the sandbox
 date: 2026-10-04
-scope: sidecar
+scope: local-server
 status: Superseded by [the-login-shell-runs-outside-the-sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 ---
 
@@ -11,11 +11,11 @@ status: Superseded by [the-login-shell-runs-outside-the-sandbox](2026-12-10-the-
 
 Kubetail runs the user's login shell itself three times: the `PATH` resolution at launch, Refresh
 PATH, and the shell snapshot that commands outside the sandbox source. Each run executes the
-user's startup files, and each ran with full access: Kubetail's own data, the sidecar's socket and
+user's startup files, and each ran with full access: Kubetail's own data, the Local Server's socket and
 the network were all in reach of a startup file changed to do harm. The sandbox that confines a
 model's command already existed, with a `Policy` that can close Kubetail's directories and the
 denied-always list. The three runs differ in where their output goes: the resolution's `PATH`
-reaches every sandboxed run and, on macOS, its imported variables reach the sidecar's own
+reaches every sandboxed run and, on macOS, its imported variables reach the Local Server's own
 process; the snapshot reaches only commands run outside the sandbox.
 
 ## Decision
@@ -58,7 +58,7 @@ also carry a secret read from a file the denied-always list does not name.
 
 ## Consequences
 
-A startup file cannot read Kubetail's files, reach the sidecar's socket, write outside its scratch
+A startup file cannot read Kubetail's files, reach the Local Server's socket, write outside its scratch
 or use the network while Kubetail runs it. Startup files that write the home (`~/.zcompdump`,
 history) fail quietly; fish complains and goes on, and a nushell that cannot write its state may
 exit, which the resolution reads as a `Fault`. A tool that caches under `TMPDIR` starts cold.
@@ -72,4 +72,4 @@ first, never a verdict of no sandbox, and `New` stops on it.
 ## Revisit when
 
 A command outside the sandbox stops being `<shell> -c` with the process environment, or the
-macOS import stops feeding the sidecar's own process — either moves a residual.
+macOS import stops feeding the Local Server's own process — either moves a residual.
