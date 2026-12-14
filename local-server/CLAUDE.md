@@ -326,7 +326,7 @@ and its resolver reports a failed stream, as
 - **Production code reaches the API server through `kubeconn.Connection`'s `Dynamic` client or raw
   requests on its `HTTPClient`.** Never import `k8s.io/api/...`, `client-go/discovery` or the typed
   clientset: `kubernetes/scheme` links every API group, about 16 MB. Tests may.
-  `scripts/check-server-deps.sh` fails on them, for the platform it runs under
+  `scripts/check-deps.sh` fails on them, for the platform it runs under
   (`make vet-desktop-server FULL=1`).
 
 ## Persisted formats

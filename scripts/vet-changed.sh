@@ -75,7 +75,7 @@ desktop_server() {
   else
     echo "Skipped the server's go vet and go fix: no change reaches a package in $server."
   fi
-  echo "Skipped the server's debug, livecache and liveswitch tags and check-server-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."
+  echo "Skipped the server's debug, livecache and liveswitch tags and check-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."
 }
 
 desktop_host() {

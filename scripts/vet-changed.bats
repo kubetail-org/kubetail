@@ -197,5 +197,5 @@ vet_changed() {
 @test "desktop names the passes it leaves to CI" {
   server
   vet_changed desktop local-server/internal/p/p.go
-  [[ "$output" == *"Skipped the server's debug, livecache and liveswitch tags and check-server-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."* ]]
+  [[ "$output" == *"Skipped the server's debug, livecache and liveswitch tags and check-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."* ]]
 }
