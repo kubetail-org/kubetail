@@ -3,7 +3,9 @@ title: Keep one folder per component
 date: 2026-11-17
 scope: repo
 status: Accepted
-amended_by: 2026-12-14-give-the-local-server-a-top-level-folder.md
+amended_by:
+  - 2026-12-14-give-the-local-server-a-top-level-folder.md
+  - 2026-12-14-keep-each-servers-contract-in-the-servers-folder.md
 ---
 
 # Keep one folder per component

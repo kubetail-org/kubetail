@@ -13,11 +13,11 @@
 // limitations under the License.
 
 // Package authpb holds the generated gRPC bindings for the AuthService defined
-// in apps/desktop/proto/.
+// in local-server/proto/.
 //
 // The bindings are produced by protoc; regenerate them with `make generate`
-// after editing apps/desktop/proto/auth.proto. The generated *.pb.go files
+// after editing local-server/proto/auth.proto. The generated *.pb.go files
 // are committed. Never hand-edit them.
 package authpb
 
-//go:generate protoc --proto_path=../../../apps/desktop/proto --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative ../../../apps/desktop/proto/auth.proto
+//go:generate protoc --proto_path=../../proto --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative ../../proto/auth.proto

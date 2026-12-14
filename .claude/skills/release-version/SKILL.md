@@ -25,7 +25,7 @@ The rules are [SemVer 2.0.0](https://semver.org/).
 | `dashboard`     | `dashboard/v<version>`     | `release-docker.yml`                    | `dashboard/` `libs/go-common/` `libs/graphql/dashboard/` `apps/web/`        |
 | `cluster-api`   | `cluster-api/v<version>`   | `release-docker.yml`                    | `cluster/api/` `libs/go-common/` `libs/graphql/cluster-api/` `libs/proto/`  |
 | `cluster-agent` | `cluster-agent/v<version>` | `release-docker.yml`                    | `cluster/agent/` `libs/proto/`                                              |
-| `desktop`       | `desktop/v<version>`       | `release-desktop.yml`                   | `apps/desktop/src/` `apps/desktop/src-tauri/` `local-server/` `apps/desktop/proto/` |
+| `desktop`       | `desktop/v<version>`       | `release-desktop.yml`                   | `apps/desktop/src/` `apps/desktop/src-tauri/` `local-server/` |
 
 Each component's full list, with its Dockerfile and default config, is its `release-<component>`
 filter in `.github/ci-config/path-filters.yml`. Use those globs as the paths below. The CLI

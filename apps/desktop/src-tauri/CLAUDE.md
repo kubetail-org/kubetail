@@ -81,7 +81,7 @@ The Local Server is a bundled child process on a per-instance socket picked befo
 - **The commands carry any operation and are named for the transport**, never for a read contract. → [`docs/read-contracts/graphql.md`](../docs/read-contracts/graphql.md#the-transports-names).
 - **Queries and mutations** take one fresh HTTP/1 connection per call (`graphql/query.rs`), within the 30s `REQUEST_BUDGET`.
 - **Subscriptions** take one SSE connection each (`graphql/subscribe.rs`), relayed as `{type,payload}` envelopes without knowing their kind. Graceful completion sends `{"type":"complete"}`, an abnormal drop `{"type":"closed"}`, read off body framing, since gqlgen's `event: complete` is data-less. **`{"type":"open"}` is sent only after the 200**, never on a failed dial or the ack; the webview keys its resets on it. → [ADR: transport-status generation](../docs/adr/2026-08-09-transport-status-generation.md).
-- **gRPC** (`grpc.rs`) uses one cached `Channel` over the same socket, re-dialed on drop; its bindings come from `build.rs` over `proto/`.
+- **gRPC** (`grpc.rs`) uses one cached `Channel` over the same socket, re-dialed on drop; its bindings come from `build.rs` over `local-server/proto/`.
 
 ## Graceful shutdown (`AppState::shutdown`)
 

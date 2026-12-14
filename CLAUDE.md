@@ -9,7 +9,7 @@ A real-time logging dashboard for Kubernetes, in one monorepo with one folder pe
 - **`cli/`** — the `kubetail` CLI. `kubetail serve` runs the Dashboard on the user's machine; `kubetail logs` prints logs in the terminal.
 - **`cluster/api/`** — the Cluster API: a GraphQL server inside the cluster that reads logs through the Cluster Agents.
 - **`cluster/agent/`** — a Rust workspace: the Cluster Agent (`cluster_agent`), one per node, and the log file reader it links (`rgkl`).
-- **`libs/`** — what more than one component reads: `go-common/`, the Go packages the other Go modules import; `proto/`, the gRPC contract between the Cluster API and the Cluster Agent; `graphql/<server>/`, each GraphQL server's schema.
+- **`libs/`** — what more than one component reads: `go-common/`, the Go packages the other Go modules import; `proto/` and `graphql/<server>/`, the gRPC and GraphQL contracts not yet in their servers' folders → [ADR](docs/adr/2026-12-14-keep-each-servers-contract-in-the-servers-folder.md)
 - **`go.work`** — the Go workspace of `cli`, `dashboard`, `cluster/api` and `libs/go-common`.
 - **`<component>/Dockerfile`** — each component's release image, built from the repo root. It copies only the folders its component needs, each to the same relative place it has in the repo.
 - **`config/default/`** — the documented default config file of each component. Defaults are set in each component's code; change both. → [ADR: each component owns its config](docs/adr/2026-11-09-each-component-owns-its-config.md)
@@ -161,7 +161,7 @@ A change in one place can break another area. Also run:
 | `libs/go-common/` | `make test-cli test-cluster-api` |
 | `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
 | `libs/proto/` | `make generate`, the Go and Rust checks |
-| `apps/desktop/proto/` or the Local Server's GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
+| The Local Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
 | `scripts/`, `apps/desktop/scripts/` | `make lint-repo-sh test-repo`, and `make test-tools` for a Go script |

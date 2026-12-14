@@ -13,11 +13,11 @@
 // limitations under the License.
 
 // Package notificationpb holds the generated gRPC bindings for the NotificationService
-// defined in apps/desktop/proto/.
+// defined in local-server/proto/.
 //
 // The bindings are produced by protoc; regenerate them with `make generate`
-// after editing apps/desktop/proto/notification.proto. The generated *.pb.go files
+// after editing local-server/proto/notification.proto. The generated *.pb.go files
 // are committed. Never hand-edit them.
 package notificationpb
 
-//go:generate protoc --proto_path=../../../apps/desktop/proto --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative ../../../apps/desktop/proto/notification.proto
+//go:generate protoc --proto_path=../../proto --go_out=. --go_opt=paths=source_relative --go-grpc_out=. --go-grpc_opt=paths=source_relative ../../proto/notification.proto

@@ -72,22 +72,22 @@ fn main() {
         protoc_bin_vendored::protoc_bin_path().expect("vendored protoc"),
     );
 
-    // Repo-root proto/ is the shared source of truth (also compiled for the Go
-    // Local Server). The host is a client; the server half is for the tests' fake
-    // Local Server (`services/server/testutil.rs`).
+    // The Local Server owns the gRPC contract and compiles it for Go too. The
+    // host is a client; the server half is for the tests' fake Local Server
+    // (`services/server/testutil.rs`).
     tonic_prost_build::configure()
         .compile_protos(
             &[
-                "../proto/auth.proto",
-                "../proto/poke.proto",
-                "../proto/notification.proto",
+                "../../../local-server/proto/auth.proto",
+                "../../../local-server/proto/poke.proto",
+                "../../../local-server/proto/notification.proto",
             ],
-            &["../proto"],
+            &["../../../local-server/proto"],
         )
         .expect("compile proto");
-    println!("cargo:rerun-if-changed=../proto/auth.proto");
-    println!("cargo:rerun-if-changed=../proto/poke.proto");
-    println!("cargo:rerun-if-changed=../proto/notification.proto");
+    println!("cargo:rerun-if-changed=../../../local-server/proto/auth.proto");
+    println!("cargo:rerun-if-changed=../../../local-server/proto/poke.proto");
+    println!("cargo:rerun-if-changed=../../../local-server/proto/notification.proto");
 
     let mut attributes = tauri_build::Attributes::new()
         .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS));

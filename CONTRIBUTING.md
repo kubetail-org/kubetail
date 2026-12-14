@@ -27,10 +27,10 @@ Kubetail is organized as a monorepo with one folder per component:
 - **`/apps/desktop`** - Kubetail Desktop, a Tauri app
   - `src/` - React/TypeScript webview
   - `src-tauri/` - Rust native host (windows, tray, Local Server lifecycle)
-  - `proto/` - gRPC contract between the host and the Local Server
   - `docs/` - the desktop's design decisions (`adr/`) and security model
 
 - **`/local-server`** - the Local Server, which Kubetail Desktop runs (Go: GraphQL API, Kubernetes and cloud logic, AI agents)
+  - `proto/` - gRPC contract between the host and the Local Server
 
 - **`/cli`** - CLI tool (Go)
 
