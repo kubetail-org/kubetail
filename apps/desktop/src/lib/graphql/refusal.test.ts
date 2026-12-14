@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 import { refusalOf, savedUnread } from './refusal';
 
 describe('refusalOf', () => {
-  it("reads the sidecar's words, else the transport's, else nothing", () => {
+  it("reads the server's words, else the transport's, else nothing", () => {
     expect(refusalOf(undefined)).toBeNull();
     expect(refusalOf(new CombinedError({ graphQLErrors: [{ message: 'That executable is already listed.' }] }))).toBe(
       'That executable is already listed.',

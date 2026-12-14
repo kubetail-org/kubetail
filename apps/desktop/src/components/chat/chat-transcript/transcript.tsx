@@ -105,7 +105,7 @@ type ChatTranscriptProps = {
   clusterID?: string;
   /** How long Approve holds its place before it arms; production's is APPROVE_ARM_MS. */
   approveArmMs?: number;
-  /** Whether the machine offers a sandbox. Undefined until the sidecar says. */
+  /** Whether the machine offers a sandbox. Undefined until the Local Server says. */
   sandboxAvailable?: boolean;
   /** The chat's switch, which Ask again sends as what the user saw. Undefined until the list watch delivers the chat. */
   sandboxDisabled?: boolean;
@@ -353,7 +353,7 @@ function kindOf(call: ChatToolCall): string {
 
 // The one reader of what a call acts on: the command it runs, the path it reads
 // or writes, the query it searched, the page or the memory; '' for none. The
-// sidecar reads the action off the arguments, so nothing here parses them.
+// Local Server reads the action off the arguments, so nothing here parses them.
 function targetOf(call: ChatToolCall): string {
   const write = writeOf(call.action);
   if (call.action?.command) return call.action.command.text;
@@ -775,14 +775,14 @@ function SandboxActionLines({ call }: { call: ChatToolCall }) {
   );
 }
 
-// Why a decision was refused: the sidecar's reason when it refused it, as a
+// Why a decision was refused: the Local Server's reason when it refused it, as a
 // rule an answer would write that Kubetail cannot apply, else that it never
 // arrived.
 function refusedDecision(error: CombinedError): string {
   const first = error.graphQLErrors[0];
   const code = first?.extensions?.code;
   if (code === 'KUBETAIL_VALIDATION_ERROR' || code === 'KUBETAIL_RECORD_NOT_FOUND') return first.message;
-  return 'The decision did not reach the sidecar. Try again.';
+  return 'The decision did not reach the Local Server. Try again.';
 }
 
 // One allow answer and the rule it adds under it, in the words Settings uses.
@@ -948,7 +948,7 @@ function AgentBody({
   );
 }
 
-// A value the sidecar bounds, as one line after a muted label: where a command
+// A value the Local Server bounds, as one line after a muted label: where a command
 // runs, or the host a fetch dials. Never folded or cut, and spelled like the
 // command, since the model chose it.
 // A muted label, then text in mono through VisibleText, then an optional muted
@@ -1020,7 +1020,7 @@ function commandHeading(command: CommandAction, sandboxAvailable: boolean | unde
 // asks about when it is set; the call's command is then drawn under it as what
 // sent it. A cluster change is the one request that offers a rule: an action a
 // rule may allow offers four allow answers beside Deny, each with the rule it
-// adds in the sidecar's words. A cloud platform's never may.
+// adds in the Local Server's words. A cloud platform's never may.
 function ApprovalRequest({
   approval,
   action,
@@ -1165,7 +1165,7 @@ function ApprovalRequest({
       </>
     );
   } else if (change?.action && cluster) {
-    // The action is the heading, the sidecar's summary, so nothing here parses
+    // The action is the heading, the Local Server's summary, so nothing here parses
     // a path; the diff a dry run computed is what changes. The request itself
     // is never a reading of it. A read of Secret data is drawn the same way: a
     // GET with no body and no diff.
@@ -1280,7 +1280,7 @@ function ApprovalRequest({
       </>
     );
   } else if (page) {
-    // The sidecar caps the URL at 8,192 bytes, so it is never folded. The host
+    // The Local Server caps the URL at 8,192 bytes, so it is never folded. The host
     // is the one it dials, on a line of its own, since a long URL can hide it.
     label = 'Page fetch awaiting approval';
     body = (
@@ -1681,7 +1681,7 @@ export function ChatTranscript({
   const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
   // The question Reload or Edit is asking about, while its dialog is open. Its
   // text is taken once, so a snapshot that has yet to deliver it again leaves the
-  // edit alone. `refused` is a send the sidecar turned down: nothing changed, and
+  // edit alone. `refused` is a send the Local Server turned down: nothing changed, and
   // the dialog keeps the edit to send again.
   const [rewinding, setRewinding] = useState<{ fromID: string; edit: boolean; question: string | null } | null>(null);
   const [refused, setRefused] = useState(false);

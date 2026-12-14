@@ -292,7 +292,7 @@ recognize. Use the same list for the read-allow rules and for the `PATH` variabl
 sandbox; if the two drift, binaries are on the path but unreadable.
 
 A run reads the list once, when it starts, and keeps it for its life. Only the user's Include,
-Remove and Refresh PATH change the list, through the sidecar's socket, which no sandboxed command
+Remove and Refresh PATH change the list, through the Local Server's socket, which no sandboxed command
 reaches, so a session cannot trigger its own expansion. A change applies from the next run.
 
 At each app launch, re-resolve and diff against the stored list:
@@ -318,7 +318,7 @@ produces a long, mostly false-positive report nobody reads and still misses runt
 The curated list is the set the agent will actually call: `kubectl`, `helm`, `kustomize`,
 `git`, `jq`, `yq`. For each, the app knows a safe invocation (`kubectl version --client`, `helm
 version`, `git --version`). A kubeconfig's `exec` credential plugins (`aws`, `gke-gcloud-auth-plugin`,
-`kubelogin`) run in the sidecar, outside the sandbox, and are not probed.
+`kubelogin`) run in the Local Server, outside the sandbox, and are not probed.
 
 At onboarding and after each PATH refresh, run each probe inside the real sandbox with denial
 reporting on, collect denied paths, and present them with a one-click grant ("`kustomize` needs
@@ -535,7 +535,7 @@ No step requires typing a secret or signing in: the cluster works because the ku
 The biggest usability failure of sandboxes is a command that dies with a cryptic "permission
 denied" from three layers down. Every denied path, host and upstream write is found per command
 (on macOS from Seatbelt's reports in the system log, each deny rule tagged with the run's id so
-the sidecar can read its own from a `log stream`; on Linux, where no unprivileged process can
+the Local Server can read its own from a `log stream`; on Linux, where no unprivileged process can
 read the kernel's log, from the command's error output checked against the policy; the proxy's
 own records for hosts, writes and Secret reads). The chat shows the denial in plain terms with
 the action that resolves it: "the command tried to read `~/code/foo` and was blocked; grant
@@ -622,7 +622,7 @@ numbers (`3B`) name the sequence's steps, and the ADRs and security records cite
 **Already landed when the design was adopted**, by the sandboxed Bash work: the Seatbelt and
 bubblewrap sandboxes with a closed home, a built environment and no network; the cluster proxy
 (`kubeproxy`) with the Kubernetes read/write classifier, a per-run token carried as proxy
-credentials, a generated kubeconfig, Secret redaction and the `exec` plugin run in the sidecar;
+credentials, a generated kubeconfig, Secret redaction and the `exec` plugin run in the Local Server;
 each cluster write put to the user as the request it is; and the chat's workspace. Of the order
 above, that is most of 1, 2 and 6.
 
@@ -697,14 +697,14 @@ above, that is most of 1, 2 and 6.
     such as a project under `~/Documents`, open it.
 20. **The tool home is per chat, and only the kubectl cache is per cluster** (step 2A). A shared
     config or build cache lets one chat plant what a later chat runs.
-21. **`LANG` is the sidecar's or a platform default, and `LC_*` does not pass** (step 2A).
+21. **`LANG` is the Local Server's or a platform default, and `LC_*` does not pass** (step 2A).
 22. **A `PATH` entry no list covers finds nothing until the user includes it** (step 3A). An
     entry a list already opens is adopted unasked; any other waits in Settings.
 23. **asdf's global versions ride as `ASDF_<TOOL>_VERSION`** (step 2A), read from the user's
     `~/.tool-versions` on the host, since `HOME` is the workspace.
 24. **The environment holds more than the pass-through list** (step 2A): `PWD`, `ZDOTDIR`,
     `KUBECACHEDIR`, the `KUBETAIL` variables, the tool home's variables, each toolchain location's
-    and `ASDF_<TOOL>_VERSION`, each built by Kubetail and none copied from the sidecar's.
+    and `ASDF_<TOOL>_VERSION`, each built by Kubetail and none copied from the Local Server's.
 25. **No production default, and a pattern's `*` crosses `/`** (step 3B). A guess from the
     context's name (`*prod*`) catches `nonprod` and `dev-products` and misses a production
     cluster named otherwise, so every context starts at the default mode and the user sets a

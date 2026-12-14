@@ -1,6 +1,6 @@
 name: coverage-desktop
 
-# Kubetail Desktop's coverage: the sidecar's, the host's and the webview's.
+# Kubetail Desktop's coverage: the Local Server's, the host's and the webview's.
 
 permissions:
   contents: read
@@ -46,13 +46,13 @@ jobs:
         uses: ./.github/actions/plan
         with:
           jobs: |
-            go: shared desktop desktop-sidecar
+            go: shared desktop desktop-server
             rust: shared desktop desktop-host
             typescript: shared desktop desktop-webview
 
-  # One runner per OS: the sidecar's one split by architecture,
+  # One runner per OS: the Local Server's one split by architecture,
   # seccomp_linux_<arch>.go, holds declarations alone, so three profiles hold
-  # every statement. macOS 27 is the release users run; nothing in the sidecar
+  # every statement. macOS 27 is the release users run; nothing in the server
   # branches on the macOS version.
   #
   # -coverpkg=./... counts a helper exercised only from another package's
@@ -65,7 +65,7 @@ jobs:
   # like runs.
   #
   # scripts/cover-changed.sh measures as this job does; change both together.
-  desktop-sidecar-coverage:
+  desktop-server-coverage:
     name: Measure · Go (${{ matrix.goos }})
     needs: plan
     if: needs.plan.outputs.go == 'true'
@@ -100,21 +100,21 @@ jobs:
         shell: bash
         env:
           LEG: ${{ matrix.goos }}
-          OUT: ${{ runner.temp }}/desktop-sidecar-${{ matrix.goos }}.out
-        run: bash scripts/cover-profile.sh desktop-sidecar "$OUT" "$LEG"
+          OUT: ${{ runner.temp }}/desktop-server-${{ matrix.goos }}.out
+        run: bash scripts/cover-profile.sh desktop-server "$OUT" "$LEG"
       # A fork's PR cannot mint the OIDC token; the action then uploads
       # tokenless, which Codecov accepts for a public repository.
       - name: Upload to Codecov
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           use_oidc: true
-          files: ${{ runner.temp }}/desktop-sidecar-${{ matrix.goos }}.out
+          files: ${{ runner.temp }}/desktop-server-${{ matrix.goos }}.out
           disable_search: true
           plugins: noop
-          flags: desktop-sidecar-${{ matrix.goos }}
+          flags: desktop-server-${{ matrix.goos }}
           fail_ci_if_error: true
 
-  # One runner per OS, as the sidecar's: the host's platform splits are by OS.
+  # One runner per OS, as the Local Server's: the host's platform splits are by OS.
   # scripts/cover-changed.sh measures as this job does; change both together.
   desktop-host-coverage:
     name: Measure · Rust (${{ matrix.goos }})
@@ -144,8 +144,8 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           setup-go: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      # make builds no sidecar over the stub.
-      - uses: ./.github/actions/stub-sidecar
+      # make builds no Local Server over the stub.
+      - uses: ./.github/actions/stub-server
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2.90.12
         with:
@@ -203,7 +203,7 @@ jobs:
     name: Gate
     needs:
       - plan
-      - desktop-sidecar-coverage
+      - desktop-server-coverage
       - desktop-host-coverage
       - desktop-webview-coverage
     if: >-
@@ -225,7 +225,7 @@ jobs:
       - name: Gate on Codecov's merged result
         working-directory: ./tools
         env:
-          GO_RESULT: ${{ needs.desktop-sidecar-coverage.result }}
+          GO_RESULT: ${{ needs.desktop-server-coverage.result }}
           RUST_RESULT: ${{ needs.desktop-host-coverage.result }}
           TYPESCRIPT_RESULT: ${{ needs.desktop-webview-coverage.result }}
           # Codecov records a PR's uploads under its head, not the merge commit.
@@ -237,7 +237,7 @@ jobs:
           # that job reports its own failure.
           flags=""
           if [ "$GO_RESULT" = success ]; then
-            flags="$flags,desktop-sidecar-linux,desktop-sidecar-darwin,desktop-sidecar-windows"
+            flags="$flags,desktop-server-linux,desktop-server-darwin,desktop-server-windows"
           fi
           if [ "$RUST_RESULT" = success ]; then
             flags="$flags,desktop-host-linux,desktop-host-darwin,desktop-host-windows"

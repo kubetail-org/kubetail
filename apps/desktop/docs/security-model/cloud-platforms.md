@@ -16,7 +16,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-4 | A cloud platform's metadata is read unasked, so a secret a user put where no cloud platform's list names it reaches the model. | **By decision** | — |
 | CLOUD-5 | A cloud platform's request is approved on its method, host, path, media type and body. The summary and details are a reading of it, and an `Unshown` body is approved on the cloud platform's sentence for it. | **By decision** | — |
 | CLOUD-6 | A sandboxed command reaches GitHub holding no GitHub token. The run's environment and files hold the grant's token and a placeholder login alone. | **Enforced** | — |
-| CLOUD-7 | The sidecar adds the GitHub token outside the sandbox. | **Enforced** | — |
+| CLOUD-7 | The Local Server adds the GitHub token outside the sandbox. | **Enforced** | — |
 | CLOUD-8 | GitHub's proxy sends each request to one of its two fixed origins. | **Enforced** | — |
 | CLOUD-9 | GitHub's proxy sends each request with only its listed headers. | **Enforced** | — |
 | CLOUD-10 | A sandboxed request whose answer is a GitHub credential is refused, never asked for, by name or by id. | **Enforced** | — |
@@ -34,8 +34,8 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-22 | `HTTP_PROXY` hands GitHub's grant token to every Go and Python program in a run with GitHub on. | **By decision** | — |
 | CLOUD-23 | A sandboxed command's GitHub reads spend the user's rate limit. | **By decision** | — |
 | CLOUD-24 | A redirect on GitHub's own origin comes back through the proxy as a new request, so an approved request GitHub redirects there asks again. | **By decision** | — |
-| CLOUD-25 | `gh` on the sidecar's `PATH` runs with the user's authority to read their token, unless the GitHub connector is connected. | **By decision** | — |
-| CLOUD-26 | No Google credential enters the sandbox. With Google Cloud's switch on (`sandbox.gcp.enabled`), a run holds the grant's token, and the user's token stays in the sidecar's memory. | **Enforced** | — |
+| CLOUD-25 | `gh` on the Local Server's `PATH` runs with the user's authority to read their token, unless the GitHub connector is connected. | **By decision** | — |
+| CLOUD-26 | No Google credential enters the sandbox. With Google Cloud's switch on (`sandbox.gcp.enabled`), a run holds the grant's token, and the user's token stays in the Local Server's memory. | **Enforced** | — |
 | CLOUD-27 | A Google request whose answer is a credential is refused. | **Enforced** | — |
 | CLOUD-28 | A Google read of an object's contents or of what a guest wrote is a data read: it asks unless a mode or a rule allows it. | **Enforced** | — |
 | CLOUD-29 | Only the listed headers reach Google. | **Enforced** | — |
@@ -53,8 +53,8 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-41 | A sandboxed command is refused every Azure action that answers a credential. | **Enforced** | — |
 | CLOUD-42 | A change reaches Azure only once a mode or a rule allows it ([CLOUD-64](#cloud-64)) or the user approves it. | **Enforced** | — |
 | CLOUD-43 | The run's door answers TLS for Azure's route alone. | **Enforced** | — |
-| CLOUD-44 | The run's door's certificate names `127.0.0.1` alone, and its key stays in the sidecar's memory. | **Enforced** | — |
-| CLOUD-45 | The sidecar runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and holds the user's Resource Manager tokens in memory until five minutes before they expire. | **By decision** | Whoever controls `PATH` controls what runs, as with a kubeconfig's `exec` plugin. |
+| CLOUD-44 | The run's door's certificate names `127.0.0.1` alone, and its key stays in the Local Server's memory. | **Enforced** | — |
+| CLOUD-45 | The Local Server runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and holds the user's Resource Manager tokens in memory until five minutes before they expire. | **By decision** | Whoever controls `PATH` controls what runs, as with a kubeconfig's `exec` plugin. |
 | CLOUD-46 | A run with Azure trusts a certificate Kubetail made through `REQUESTS_CA_BUNDLE`. With network on, every tool that reads it verifies public hosts against the system's bundle in place of its own. | **By decision** | — |
 | CLOUD-47 | On macOS a run's `ca.pem` carries `/etc/ssl/cert.pem`, which holds no root added to the Keychain alone. With network on, a tool behind a TLS-inspecting proxy whose root lives only there fails to verify public hosts. | **By decision** | — |
 | CLOUD-48 | Every Azure SDK in a run with Azure believes it has a managed identity. With network on, one that calls the real Resource Manager sends it the grant's token. | **By decision** | — |
@@ -66,7 +66,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-54 | An AWS answer that is a credential is refused unasked: STS but for `GetCallerIdentity`, key pairs, access keys, ECR logins, presigned layer URLs and S3 Express sessions. | **Enforced** | — |
 | CLOUD-55 | An unasked AWS read names no other account's bucket, registry or template URL. | **Enforced** | — |
 | CLOUD-56 | No AWS upload is approved unshown. | **Enforced** | — |
-| CLOUD-57 | A chat's AWS identity is the profile its cluster's kube-context names in its `exec` block, else the sidecar's default chain. | **Enforced** | — |
+| CLOUD-57 | A chat's AWS identity is the profile its cluster's kube-context names in its `exec` block, else the Local Server's default chain. | **Enforced** | — |
 | CLOUD-58 | The AWS profile's name passes `sandbox.AWSProfile` before the run's config file declares it. | **Enforced** | — |
 | CLOUD-59 | Each AWS profile is its own login with its own bucket list. | **Enforced** | — |
 | CLOUD-60 | A role or identity the `exec` block names otherwise is not read, and such a run uses the default chain. | **By decision** | — |
@@ -87,14 +87,14 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-1
 
-- **Where:** `sidecar/internal/services/settings/cloudplatform.go`, `sidecar/internal/tools/bash/cloud.go`
+- **Where:** `local-server/internal/services/settings/cloudplatform.go`, `local-server/internal/tools/bash/cloud.go`
 - **Records:** [every cloud platform is on until the user turns it off](../adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md)
 - `TestEachCloudPlatformStartsOn`, `TestSetCloudPlatformSwitchWritesOneSwitch` — the default and the off.
 - Note: Settings draws no switch yet, so off is a `sandbox.<platform>.enabled` row with value 0, inserted into `app.db`'s `settings`.
 
 ### CLOUD-2
 
-- **Where:** `sidecar/internal/services/settings/cloudplatform.go`, `sidecar/internal/tools/bash/cloud.go`
+- **Where:** `local-server/internal/services/settings/cloudplatform.go`, `local-server/internal/tools/bash/cloud.go`
 - **Records:** [every cloud platform is on until the user turns it off](../adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md), [record](../security/2026-11-25-settings-in-app-db.md)
 - `TestACloudPlatformSwitchReadThatFailsIsAnError` — a failed read is an error.
 - `TestASwitchValueKubetailCannotUseIsOff` — a stored value Kubetail cannot use is off ([record](../security/2026-11-25-settings-in-app-db.md)).
@@ -103,7 +103,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-3
 
-- **Where:** `sidecar/internal/tools/bash/cloud.go`
+- **Where:** `local-server/internal/tools/bash/cloud.go`
 - **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 - `TestABackgroundCommandsGrantHasNoAsker` — its grant has no asker, so every change is refused.
 - `TestSwitchingACloudPlatformOffClosesItsRoute`, `TestASwitchedOffPlatformIsUnauthorized` — the switch stops its next request; the second is in each cloud platform's proxy.
@@ -112,126 +112,126 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-4
 
-- **Where:** `sidecar/internal/run/runproxy`
+- **Where:** `local-server/internal/run/runproxy`
 - **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 - Note: each cloud platform's step lists the metadata its documentation says can hold a secret and asks for it or blanks it.
 
 ### CLOUD-5
 
-- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `sidecar/internal/run/runproxy`
+- **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `local-server/internal/run/runproxy`
 - **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 - Note: a forwarded header is drawn only when it changes what the request does.
 
 ### CLOUD-6
 
-- **Where:** `sidecar/internal/tools/bash/github.go`
+- **Where:** `local-server/internal/tools/bash/github.go`
 - **Records:** [Record](../security/2026-11-17-a-sandboxed-command-reaches-github.md)
 - `TestNoGitHubTokenIsInTheRun`, `TestGitHubsMountWritesItsFilesAndVariables` — the run's environment and files hold no GitHub token.
 
 ### CLOUD-7
 
-- **Where:** `sidecar/internal/tools/bash/github.go`, `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/tools/bash/github.go`, `local-server/internal/run/githubproxy`
 - **Records:** [Record](../security/2026-11-17-a-sandboxed-command-reaches-github.md)
-- `TestTheTokenIsAddedOutside` — the sidecar adds the token outside the sandbox.
+- `TestTheTokenIsAddedOutside` — the Local Server adds the token outside the sandbox.
 
 ### CLOUD-8
 
-- **Where:** `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/githubproxy`
 - `TestTheUpstreamIsFixed` — the upstream is fixed.
 
 ### CLOUD-9
 
-- **Where:** `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/githubproxy`
 - `TestOnlyTheListedHeadersReachGitHub` — only the listed headers reach GitHub.
 
 ### CLOUD-10
 
-- **Where:** `sidecar/internal/run/githubproxy/classify.go`
+- **Where:** `local-server/internal/run/githubproxy/classify.go`
 - `TestACredentialPathIsRefused`, `TestACredentialPathIsRefusedUnasked` — a credential path is refused, unasked.
 - `TestAPathByIDIsClassifiedAsItsRoute` — a path by id is classified as its route.
 
 ### CLOUD-11
 
-- **Where:** `sidecar/internal/run/githubproxy/githubproxy.go`
+- **Where:** `local-server/internal/run/githubproxy/githubproxy.go`
 - `TestARedirectToAnotherHostNeedsAnApprovedDataRead`, `TestADataPathAsks` — a signed link needs a data read the user allowed or approved.
 
 ### CLOUD-12
 
-- **Where:** `sidecar/internal/run/githubproxy/githubproxy.go`
+- **Where:** `local-server/internal/run/githubproxy/githubproxy.go`
 - `TestARedirectOnTheSameUpstreamNamesTheRoute`, `TestALinkHeaderNamesTheRoute`, `TestAnyLinkToTheUpstreamsOriginNamesTheRoute` — a link to GitHub's own origin names the route.
 
 ### CLOUD-13
 
-- **Where:** `sidecar/internal/run/githubproxy`, `sidecar/internal/services/githubauth`
+- **Where:** `local-server/internal/run/githubproxy`, `local-server/internal/services/githubauth`
 - `TestOnlyAnApprovedChangeReachesGitHub` — only an approved change reaches GitHub.
 - `TestARuleAndAModeDecideAGitHubAction` — a mode or a rule allows one.
 
 ### CLOUD-14
 
-- **Where:** `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/githubproxy`
 - `TestAnAPIChangeShowsWhatIsSent` — an API change shows what is sent.
 
 ### CLOUD-15
 
-- **Where:** `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/githubproxy`
 - `TestAnyMutationIsAChange` — any mutation is a change.
 
 ### CLOUD-16
 
-- **Where:** `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/githubproxy`
 - `TestAPushAsksAndIsForwardedWhole`, `TestASandboxedPushAsksAndRuns` — a push asks.
 
 ### CLOUD-17
 
-- **Where:** `sidecar/internal/services/githubauth`
+- **Where:** `local-server/internal/services/githubauth`
 - `TestRepeatedRefusalsRunGhOncePerInterval`, `TestAFailedReadIsHeldForTheInterval` — `gh` runs once per interval.
 
 ### CLOUD-18
 
-- **Where:** `sidecar/internal/run/githubproxy/classify.go`
+- **Where:** `local-server/internal/run/githubproxy/classify.go`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: a user who wants a narrower reach logs `gh` in with a fine-grained token.
 
 ### CLOUD-19
 
-- **Where:** `sidecar/internal/run/githubproxy/push.go`
+- **Where:** `local-server/internal/run/githubproxy/push.go`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestAPushNamesItsRefs` — a push names its refs.
 - Note: a commit id is a hash of its whole content.
 
 ### CLOUD-20
 
-- **Where:** `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/githubproxy`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: the link is short-lived and opens one download.
 
 ### CLOUD-21
 
-- **Where:** `sidecar/internal/run/githubproxy/classify.go`, `sidecar/internal/run/githubproxy/graphql.go`
+- **Where:** `local-server/internal/run/githubproxy/classify.go`, `local-server/internal/run/githubproxy/graphql.go`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestAGraphQLBodyThatDoesNotReadIsRefused` — the strict body checks keep the parsers from disagreeing on a change.
 
 ### CLOUD-22
 
-- **Where:** `sidecar/internal/tools/bash/github.go`
+- **Where:** `local-server/internal/tools/bash/github.go`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: the token opens GitHub's grant alone.
 
 ### CLOUD-23
 
-- **Where:** `sidecar/internal/run/runproxy`
+- **Where:** `local-server/internal/run/runproxy`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: the grant bounds the rate, not the hour's total.
 
 ### CLOUD-24
 
-- **Where:** `sidecar/internal/run/githubproxy/githubproxy.go`
+- **Where:** `local-server/internal/run/githubproxy/githubproxy.go`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestARedirectOnTheSameUpstreamNamesTheRoute` — a change answered `307` or `308` is sent again only once the user approves it again.
 
 ### CLOUD-25
 
-- **Where:** `sidecar/internal/services/githubauth`, `sidecar/internal/services/connectors/github/token.go`
+- **Where:** `local-server/internal/services/githubauth`, `local-server/internal/services/connectors/github/token.go`
 - **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestTheTokenIsNeverLogged` — nothing `gh` prints is logged.
 - Note: it runs as a kubeconfig's `exec` plugin runs.
@@ -239,113 +239,113 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-26
 
-- **Where:** `sidecar/internal/services/gcpauth`, `sidecar/internal/tools/bash/gcp.go`
-- `TestNoGCPCredentialEntersTheSandbox` — searches a real sandboxed run's environment, directory, tool home and workspace for the token and the sidecar's Google variables.
+- **Where:** `local-server/internal/services/gcpauth`, `local-server/internal/tools/bash/gcp.go`
+- `TestNoGCPCredentialEntersTheSandbox` — searches a real sandboxed run's environment, directory, tool home and workspace for the token and the Local Server's Google variables.
 
 ### CLOUD-27
 
-- **Where:** `sidecar/internal/run/gcpproxy/classify.go`
+- **Where:** `local-server/internal/run/gcpproxy/classify.go`
 - `TestEveryRequestIsClassified` — every request is classified.
 
 ### CLOUD-28
 
-- **Where:** `sidecar/internal/run/gcpproxy/classify.go`
+- **Where:** `local-server/internal/run/gcpproxy/classify.go`
 - `TestEveryRequestIsClassified` — every request is classified.
 - `TestARuleAndAModeDecideAGCPAction` — a mode or a rule decides it.
 
 ### CLOUD-29
 
-- **Where:** `sidecar/internal/run/gcpproxy/handler.go`, `sidecar/internal/run/gcpproxy/request.go`
+- **Where:** `local-server/internal/run/gcpproxy/handler.go`, `local-server/internal/run/gcpproxy/request.go`
 - `TestOnlyTheListedHeadersAreForwarded` — only the listed headers are forwarded.
 
 ### CLOUD-30
 
-- **Where:** `sidecar/internal/run/gcpproxy/handler.go`, `sidecar/internal/run/gcpproxy/request.go`
+- **Where:** `local-server/internal/run/gcpproxy/handler.go`, `local-server/internal/run/gcpproxy/request.go`
 - `TestAMethodOverrideInTheQueryIsRefused` — a method override in the query is refused.
 
 ### CLOUD-31
 
-- **Where:** `sidecar/internal/run/gcpproxy/handler.go`
+- **Where:** `local-server/internal/run/gcpproxy/handler.go`
 - `TestAnApprovedChangeRunsAsTheApprovedAccount` — an approved change runs as the approved account.
 
 ### CLOUD-32
 
-- **Where:** `sidecar/internal/run/gcpproxy`
+- **Where:** `local-server/internal/run/gcpproxy`
 - `TestAPathOffTheTableIsRefused` — a path off the table is refused.
 - `TestTheUpstreamIsTheTablesHost` — the upstream is the table's host.
 
 ### CLOUD-33
 
-- **Where:** `sidecar/internal/run/gcpproxy/redact.go`
+- **Where:** `local-server/internal/run/gcpproxy/redact.go`
 - `TestInstanceMetadataIsBlanked`, `TestNodeMetadataIsBlanked`, `TestMasterAuthSecretsAreBlanked` — the values are blanked.
 
 ### CLOUD-34
 
-- **Where:** `sidecar/internal/run/gcpproxy/redact.go`
+- **Where:** `local-server/internal/run/gcpproxy/redact.go`
 - `TestAnAnswerThatCannotBeRewrittenFailsClosed` — an answer that cannot be rewritten fails closed.
 
 ### CLOUD-35
 
-- **Where:** `sidecar/internal/run/gcpproxy`
+- **Where:** `local-server/internal/run/gcpproxy`
 - **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - Note: the reads are as wide as the account.
 
 ### CLOUD-36
 
-- **Where:** `sidecar/internal/run/gcpproxy/classify.go`, `sidecar/internal/run/gcpproxy/redact.go`
+- **Where:** `local-server/internal/run/gcpproxy/classify.go`, `local-server/internal/run/gcpproxy/redact.go`
 - **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - Note: the lists grow as cases are met.
 
 ### CLOUD-37
 
-- **Where:** `sidecar/internal/run/gcpproxy/handler.go`
+- **Where:** `local-server/internal/run/gcpproxy/handler.go`
 - **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - `TestAChangeCarryingABlankedValueIsRefused` — a change carrying a blanked value is refused.
 
 ### CLOUD-38
 
-- **Where:** `sidecar/internal/services/gcpauth`
+- **Where:** `local-server/internal/services/gcpauth`
 - **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - Note: each request draws the account it uses.
 
 ### CLOUD-39
 
-- **Where:** `sidecar/internal/tools/bash/toolhome.go`
+- **Where:** `local-server/internal/tools/bash/toolhome.go`
 - **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 
 ### CLOUD-40
 
-- **Where:** `sidecar/internal/run/azureproxy`, `sidecar/internal/services/azureauth`, `sidecar/internal/tools/bash/azure.go`
+- **Where:** `local-server/internal/run/azureproxy`, `local-server/internal/services/azureauth`, `local-server/internal/tools/bash/azure.go`
 - **Records:** [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestNoAzureCredentialIsInTheRun` — no Entra token is in the run's environment or files.
 
 ### CLOUD-41
 
-- **Where:** `sidecar/internal/run/azureproxy`
+- **Where:** `local-server/internal/run/azureproxy`
 - **Records:** [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestACredentialActionIsRefusedUnasked` — a credential action is refused unasked.
 
 ### CLOUD-42
 
-- **Where:** `sidecar/internal/run/azureproxy`
+- **Where:** `local-server/internal/run/azureproxy`
 - **Records:** [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestAChangeAsksAndOnlyAnApprovalForwards` — only an approval forwards.
 - `TestARuleAndAModeDecideAnAzureAction` — a mode or a rule allows one.
 
 ### CLOUD-43
 
-- **Where:** `sidecar/internal/run/runproxy`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/runproxy`, `local-server/internal/tools/bash/proxy.go`
 - `TestTheLoopbackAuthorityRoutesByTransport` — a route is keyed by transport and `Host`.
 - `TestARunWithNoTLSRouteHasNoCertificate` — a run with no TLS route closes a handshake.
 
 ### CLOUD-44
 
-- **Where:** `sidecar/internal/run/runproxy`, `sidecar/internal/tools/bash/proxy.go`
+- **Where:** `local-server/internal/run/runproxy`, `local-server/internal/tools/bash/proxy.go`
 - `TestTheCertificateNamesTheLoopbackAlone` — the certificate names the loopback alone.
 
 ### CLOUD-45
 
-- **Where:** `sidecar/internal/services/azureauth`
+- **Where:** `local-server/internal/services/azureauth`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestOnlyTheAccountsTenantsReachAz` — only the account's tenants reach `az`.
 - `TestAHeldTokenIsBlankedAndADroppedOneIsNot` — a held token is blanked in every log.
@@ -353,116 +353,116 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-46
 
-- **Where:** `sidecar/internal/tools/bash/azure.go`, `sidecar/internal/run/runproxy/cert.go`
+- **Where:** `local-server/internal/tools/bash/azure.go`, `local-server/internal/run/runproxy/cert.go`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
 - `TestTheBundleKeepsTheSystemsRoots`, `TestTheSystemBundlesNameEachSystems` — `ca.pem` carries the first system bundle found: macOS's, Debian's, Red Hat's or openSUSE's.
 - Note: the certificate names `127.0.0.1` alone, so it vouches for no public host.
 
 ### CLOUD-47
 
-- **Where:** `sidecar/internal/run/runproxy/cert.go`
+- **Where:** `local-server/internal/run/runproxy/cert.go`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: `az` fails the same way with its own bundle.
 
 ### CLOUD-48
 
-- **Where:** `sidecar/internal/tools/bash/azure.go`
+- **Where:** `local-server/internal/tools/bash/azure.go`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: the grant's token opens the run's door alone.
 
 ### CLOUD-49
 
-- **Where:** `sidecar/internal/run/azureproxy/classify.go`
+- **Where:** `local-server/internal/run/azureproxy/classify.go`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestEveryRequestIsClassified` — pins each row.
 
 ### CLOUD-50
 
-- **Where:** `sidecar/internal/run/azureproxy/classify.go`
+- **Where:** `local-server/internal/run/azureproxy/classify.go`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: a VM's run-command is destructive.
 - Note: AKS run-command is refused.
 
 ### CLOUD-51
 
-- **Where:** `sidecar/internal/run/azureproxy`
+- **Where:** `local-server/internal/run/azureproxy`
 - **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: each request is drawn whole.
 
 ### CLOUD-52
 
-- **Where:** `sidecar/internal/run/awsproxy`, `sidecar/internal/tools/bash/aws.go`
+- **Where:** `local-server/internal/run/awsproxy`, `local-server/internal/tools/bash/aws.go`
 - `TestNoRealCredentialIsInTheRun` — no real credential is in the run, through the real sandbox.
 - `TestOnlyTheRunsKeyIdOpens` — only the run's key id opens.
 - `TestASandboxedCommandReachesAWS` — a sandboxed command reaches AWS.
 
 ### CLOUD-53
 
-- **Where:** `sidecar/internal/run/awsproxy`
+- **Where:** `local-server/internal/run/awsproxy`
 - `TestAReadIsSignedAnew` — a read is signed anew.
 - `TestTheHostComesFromTheTable` — the host comes from the table.
 
 ### CLOUD-54
 
-- **Where:** `sidecar/internal/run/awsproxy/services.go`, `sidecar/internal/run/awsproxy/classify.go`
+- **Where:** `local-server/internal/run/awsproxy/services.go`, `local-server/internal/run/awsproxy/classify.go`
 - `TestEveryRowsOperationsAreClassed` — every row's operations are classed.
 - `TestARefusedOperationReachesNoUpstream`, `TestAnOperationNamedElsewhereReachesNoUpstream` — a refused operation reaches no upstream.
 
 ### CLOUD-55
 
-- **Where:** `sidecar/internal/run/awsproxy`
+- **Where:** `local-server/internal/run/awsproxy`
 - `TestAReadOfAnotherAccountsBucketAsks`, `TestAFailedBucketListAsksForEveryBucket`, `TestAnOwnedBucketExpiresWithItsList` — a read of a bucket not known to be the account's asks.
 - `TestEveryRowsOperationsAreClassed` — every row's operations are classed.
 
 ### CLOUD-56
 
-- **Where:** `sidecar/internal/run/awsproxy`
+- **Where:** `local-server/internal/run/awsproxy`
 - `TestAStreamedUploadIsRefused`, `TestAnUploadIsShownOrRefused` — an upload is shown or refused.
 
 ### CLOUD-57
 
-- **Where:** `sidecar/internal/services/kubeconfig/awsprofile.go`, `sidecar/internal/services/awsauth`, `sidecar/internal/tools/bash/aws.go`
+- **Where:** `local-server/internal/services/kubeconfig/awsprofile.go`, `local-server/internal/services/awsauth`, `local-server/internal/tools/bash/aws.go`
 - **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 - `TestAWSProfileReadsTheExecProvider` — the profile is read from the `exec` block.
 - `TestTheAWSMountFollowsTheClustersProfile`, `TestALoginReachesAWSAsItsProfile` — the run reaches AWS as its cluster's profile.
 
 ### CLOUD-58
 
-- **Where:** `sidecar/internal/tools/bash/aws.go`
+- **Where:** `local-server/internal/tools/bash/aws.go`
 - **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 - `TestAWSProfile` — the names `sandbox.AWSProfile` passes.
 
 ### CLOUD-59
 
-- **Where:** `sidecar/internal/services/awsauth`, `sidecar/internal/tools/bash/aws.go`
+- **Where:** `local-server/internal/services/awsauth`, `local-server/internal/tools/bash/aws.go`
 - **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 - `TestEachProfileHasItsOwnLoginAndBuckets` — each profile has its own login and buckets.
 
 ### CLOUD-60
 
-- **Where:** `sidecar/internal/services/kubeconfig/awsprofile.go`
+- **Where:** `local-server/internal/services/kubeconfig/awsprofile.go`
 - **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 
 ### CLOUD-61
 
-- **Where:** `sidecar/internal/services/awsauth`
+- **Where:** `local-server/internal/services/awsauth`
 - **Records:** [AWS through a re-signing proxy](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
-- `TestAHelpersStderrNeverReachesTheSidecars` — a helper's stderr never reaches the sidecar's.
+- `TestAHelpersStderrNeverReachesTheServers` — a helper's stderr never reaches the Local Server's.
 - `TestARoleChainedFromAProcessIsNoLogin` — a role chained from a process is no login.
 
 ### CLOUD-62
 
-- **Where:** `sidecar/internal/run/awsproxy`
+- **Where:** `local-server/internal/run/awsproxy`
 - **Records:** [AWS through a re-signing proxy](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
 
 ### CLOUD-63
 
-- **Where:** `sidecar/internal/run/awsproxy`
+- **Where:** `local-server/internal/run/awsproxy`
 - **Records:** [AWS through a re-signing proxy](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
 
 ### CLOUD-64
 
-- **Where:** `sidecar/internal/run/runproxy/ask.go`, `sidecar/internal/run/awsproxy`, `sidecar/internal/run/azureproxy`, `sidecar/internal/run/gcpproxy`, `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/runproxy/ask.go`, `local-server/internal/run/awsproxy`, `local-server/internal/run/azureproxy`, `local-server/internal/run/gcpproxy`, `local-server/internal/run/githubproxy`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestARuleAndAModeDecideAnAWSAction`, `TestARuleAndAModeDecideAnAzureAction`, `TestARuleAndAModeDecideAGCPAction`, `TestARuleAndAModeDecideAGitHubAction` — each proxy's request is decided by its account's mode and the rules.
 - `TestNoProxyDropsAFieldBeforeTheDecision`, `TestDecideFollowsThePolicy`, `TestDecideKeepsEveryField` — the decision sees the whole action.
@@ -472,13 +472,13 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-65
 
-- **Where:** `sidecar/internal/run/azureproxy/classify.go`
+- **Where:** `local-server/internal/run/azureproxy/classify.go`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestOnlyARoleAssignmentInAGroupIsConfined` — only a role assignment in a resource group is confined.
 
 ### CLOUD-66
 
-- **Where:** `sidecar/internal/run/runproxy/ask.go`, `sidecar/internal/run/awsproxy`, `sidecar/internal/run/azureproxy`, `sidecar/internal/run/gcpproxy`, `sidecar/internal/run/githubproxy`
+- **Where:** `local-server/internal/run/runproxy/ask.go`, `local-server/internal/run/awsproxy`, `local-server/internal/run/azureproxy`, `local-server/internal/run/gcpproxy`, `local-server/internal/run/githubproxy`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestAnAliasedOrForeignScopeIsEmpty`, `TestAScopeIsLowerCase`, `TestAGlobalAWSServiceHasOneScope` — the account a request names.
 - `TestARuleAndAModeDecideAGCPAction` — a write billed to another project asks under `auto`.
@@ -487,20 +487,20 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-67
 
-- **Where:** `sidecar/internal/run/runproxy/ask.go`
+- **Where:** `local-server/internal/run/runproxy/ask.go`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestAnAllowedDataReadGivesUpTheLock` — an allowed data read runs.
 
 ### CLOUD-68
 
-- **Where:** `sidecar/internal/run/awsproxy/classify.go`, `sidecar/internal/run/azureproxy/classify.go`
+- **Where:** `local-server/internal/run/awsproxy/classify.go`, `local-server/internal/run/azureproxy/classify.go`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestAnS3PolicyOrACLChangeIsAccessControl` — S3's access subresources and headers, a delete included; a read of one stays a read.
 - `TestEveryRequestIsClassified`, `TestARuleAndAModeDecideAnAzureAction` — an Azure role assignment's delete at a subscription is access control, which an access control deny refuses.
 
 ### CLOUD-69
 
-- **Where:** `sidecar/internal/run/awsproxy/awsproxy.go`, `sidecar/internal/run/awsproxy/buckets.go`, `sidecar/internal/run/awsproxy/forward.go`
+- **Where:** `local-server/internal/run/awsproxy/awsproxy.go`, `local-server/internal/run/awsproxy/buckets.go`, `local-server/internal/run/awsproxy/forward.go`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestABucketRequestIsSentExpectingItsOwner` — the expected owner header, and a caller's other owner asks.
 - `TestALoginWithAMalformedAccountIsItsKey` — a login is its account, else its access key.
@@ -510,7 +510,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-70
 
-- **Where:** `sidecar/internal/run/githubproxy/classify.go`, `sidecar/internal/run/githubproxy/graphql.go`, `sidecar/internal/run/gcpproxy/classify.go`
+- **Where:** `local-server/internal/run/githubproxy/classify.go`, `local-server/internal/run/githubproxy/graphql.go`, `local-server/internal/run/gcpproxy/classify.go`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestABodyThatChangesAccessIsAccessControl`, `TestARuleAndAModeDecideAGitHubAction` — a repository's visibility and a pull request's maintainer edits, by name or id; under `auto` they ask.
 - `TestAnAccessControlMutationIsAccessControl` — GraphQL's access control mutations.
@@ -519,13 +519,13 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 ### CLOUD-71
 
-- **Where:** `sidecar/internal/run/githubproxy/classify.go`, `sidecar/internal/run/githubproxy/graphql.go`
+- **Where:** `local-server/internal/run/githubproxy/classify.go`, `local-server/internal/run/githubproxy/graphql.go`
 - **Records:** [Permissions are access levels, a boundary, modes and rules](../adr/2026-11-25-permissions-are-access-levels-a-boundary-modes-and-rules-over-one-action.md)
 - `TestABodyThatChangesAccessIsAccessControl`, `TestMaintainerEditsAreReadFromTheParsedInput` — an update of the setting is access control.
 
 ### CLOUD-72
 
-- **Where:** `sidecar/internal/run/azureproxy/classify.go`, `sidecar/internal/run/githubproxy/classify.go`, `sidecar/internal/run/permissions`
+- **Where:** `local-server/internal/run/azureproxy/classify.go`, `local-server/internal/run/githubproxy/classify.go`, `local-server/internal/run/permissions`
 - **Records:** [Target-neutral permissions](../security/2026-11-25-target-neutral-permissions.md)
 - `TestASubscriptionWideDataReadSpansItsGroups`, `TestARuleAndAModeDecideAnAzureAction` — an Azure data read in no group, refused by a group's deny.
 - `TestAnOwnersAggregateDataReadSpansItsRepositories` — a GitHub owner's alerts and archives, refused by a repository's deny.

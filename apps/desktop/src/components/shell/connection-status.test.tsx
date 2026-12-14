@@ -49,8 +49,8 @@ describe('ConnectionStatus', () => {
 
   it('names the failure for an ordinary error', () => {
     render(<ConnectionStatus />);
-    report({ source: 'graphql', message: 'sidecar unreachable' });
-    expect(banner()).toHaveTextContent('Error: sidecar unreachable');
+    report({ source: 'graphql', message: 'server unreachable' });
+    expect(banner()).toHaveTextContent('Error: server unreachable');
   });
 
   it('softens the wording for a dropped subscription, which reconnects on its own', () => {

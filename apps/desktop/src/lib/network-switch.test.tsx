@@ -48,7 +48,7 @@ describe('useNetworkSwitch', () => {
   });
 
   it('stops switching when the mutation fails', async () => {
-    setMock.mockResolvedValue({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+    setMock.mockResolvedValue({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
     const { result } = renderSwitch(false);
 
     await act(async () => {

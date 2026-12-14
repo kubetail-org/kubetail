@@ -407,7 +407,7 @@ describe('chatTitleOf', () => {
   });
 });
 
-// The sidecar's `Rename` pins the same cases (`TestRenameTrimsAndCountsAsTheWebviewDoes`,
+// The Local Server's `Rename` pins the same cases (`TestRenameTrimsAndCountsAsTheWebviewDoes`,
 // `TestRenameRefusesAnEmptyOverlongOrMultilineTitle`).
 describe('normalizeChatTitle, chatTitleTooLong and chatTitleHasLineBreak', () => {
   it('trims what Go’s TrimSpace trims, and nothing else', () => {
@@ -672,9 +672,9 @@ function providerSearch(query: string): SearchFields {
   };
 }
 
-/** A search the sidecar ran, succeeded unless a case says otherwise. */
-function sidecarSearch(query: string): SearchFields {
-  return { ...providerSearch(query), runsOn: 'Sidecar', status: 'Succeeded' };
+/** A search the Local Server ran, succeeded unless a case says otherwise. */
+function serverSearch(query: string): SearchFields {
+  return { ...providerSearch(query), runsOn: 'LocalServer', status: 'Succeeded' };
 }
 
 describe('actionKindLabel', () => {
@@ -694,16 +694,16 @@ describe('actionKindLabel', () => {
 });
 
 describe('ranSearch', () => {
-  // A sidecar search is drawn as a call until it has succeeded; the provider's
+  // A Local Server search is drawn as a call until it has succeeded; the provider's
   // has no status and has always run.
-  it('passes a provider search and a succeeded sidecar search', () => {
+  it('passes a provider search and a succeeded server search', () => {
     expect(ranSearch(providerSearch('q'))).toBe(true);
-    expect(ranSearch({ ...sidecarSearch('q'), status: 'Succeeded' })).toBe(true);
+    expect(ranSearch({ ...serverSearch('q'), status: 'Succeeded' })).toBe(true);
   });
 
-  it('refuses a sidecar search of every other status', () => {
+  it('refuses a server search of every other status', () => {
     (['NotRun', 'AwaitingApproval', 'Denied', 'Running', 'Failed', 'Interrupted'] as const).forEach((status) => {
-      expect(ranSearch({ ...sidecarSearch('q'), status }), status).toBe(false);
+      expect(ranSearch({ ...serverSearch('q'), status }), status).toBe(false);
     });
   });
 
@@ -726,10 +726,10 @@ describe('searchesOf', () => {
   // counted, and a call of another kind is not, whatever its action holds.
   it('counts by kind, whoever ran it', () => {
     const calls: SearchFields[] = [
-      sidecarSearch('mine'),
+      serverSearch('mine'),
       { ...providerSearch('ignored'), action: null },
-      { ...sidecarSearch('/x'), actionKind: 'Read' },
-      { ...sidecarSearch('denied'), status: 'Denied' },
+      { ...serverSearch('/x'), actionKind: 'Read' },
+      { ...serverSearch('denied'), status: 'Denied' },
       providerSearch('theirs'),
     ];
     expect(searchesOf(calls)).toEqual({ count: 3, queries: ['mine', 'theirs'] });
@@ -744,7 +744,7 @@ describe('searchesOf', () => {
   });
 });
 
-/** A citation of a web page, as the sidecar serves it. */
+/** A citation of a web page, as the Local Server serves it. */
 function cited(url: string, title: string): ChatCitation {
   return { type: 'web_search_result_location', url, title, citedText: '' };
 }
@@ -786,7 +786,7 @@ describe('textOf across a server call', () => {
   });
 });
 
-/** A cluster write of approval id and status, as the sidecar serves it. */
+/** A cluster write of approval id and status, as the Local Server serves it. */
 function clusterWrite(id: string, status: ChatSandboxAction['approval']['status']): ChatSandboxAction {
   return {
     approval: { id, status, duration: null },
@@ -822,7 +822,7 @@ function clusterWrite(id: string, status: ChatSandboxAction['approval']['status'
   };
 }
 
-/** A cloud platform request of approval id and status, as the sidecar serves it. */
+/** A cloud platform request of approval id and status, as the Local Server serves it. */
 function cloudRequest(id: string, status: ChatSandboxAction['approval']['status']): ChatSandboxAction {
   return {
     approval: { id, status, duration: null },
@@ -868,7 +868,7 @@ function callWith(
     name: 'Bash',
     actionKind: 'Command',
     status,
-    runsOn: 'Sidecar',
+    runsOn: 'LocalServer',
     action: null,
     agentCallID: null,
     approval,

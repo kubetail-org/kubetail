@@ -69,8 +69,8 @@ jobs:
             echo "$package_versions"
           } >> "$GITHUB_OUTPUT"
 
-  build-sidecar:
-    name: Build · Sidecar (${{ matrix.os }}, ${{ matrix.arch }})
+  build-server:
+    name: Build · Local Server (${{ matrix.os }}, ${{ matrix.arch }})
     needs: [config]
     strategy:
       fail-fast: false
@@ -123,16 +123,16 @@ jobs:
         working-directory: ./apps/desktop
         env:
           KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
-          KUBETAIL_SIDECAR_VERSION: ${{ needs.config.outputs.version }}
-        run: go run scripts/build-sidecar.go
+          KUBETAIL_SERVER_VERSION: ${{ needs.config.outputs.version }}
+        run: go run scripts/build-server.go
 
-      # A `debug`-tagged sidecar lets the environment redirect sign-in, and the
+      # A `debug`-tagged Local Server lets the environment redirect sign-in, and the
       # failure would be silent. Go records the build tags in the binary.
-      - name: Assert the shipped sidecar is untagged
+      - name: Assert the shipped Local Server is untagged
         shell: bash
         run: |
           if go version -m apps/desktop/src-tauri/binaries/kubetail-server-* | grep -q -- '-tags='; then
-            echo "sidecar built with tags"
+            echo "server built with tags"
             exit 1
           fi
 
@@ -140,11 +140,11 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: apps/desktop/src-tauri/binaries/*
-          name: assets-sidecar-${{ matrix.os }}-${{ matrix.arch }}
+          name: assets-server-${{ matrix.os }}-${{ matrix.arch }}
 
   build-bundle-linux:
     name: Build · Bundle (linux, ${{ matrix.arch }})
-    needs: [config, build-sidecar]
+    needs: [config, build-server]
     strategy:
       fail-fast: false
       matrix:
@@ -185,16 +185,16 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo install --locked cargo-vendor-filterer --version 0.5.18
 
-      - name: Download sidecar artifact
+      - name: Download Local Server artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: assets-sidecar-linux-${{ matrix.arch }}
+          name: assets-server-linux-${{ matrix.arch }}
           path: apps/desktop/src-tauri/binaries
 
       # upload/download-artifact round-trips through a zip and drops the
-      # Unix exec bit; without this Tauri embeds a non-executable sidecar
+      # Unix exec bit; without this Tauri embeds a non-executable server
       # and the host panics with EACCES spawning it (os error 13).
-      - name: Restore sidecar exec bit
+      - name: Restore Local Server exec bit
         run: chmod +x apps/desktop/src-tauri/binaries/*
 
       # On this runner, so bwrap and pasta link the same glibc as the app.
@@ -281,7 +281,7 @@ jobs:
 
   build-bundle-macos:
     name: Build · Bundle (macos)
-    needs: [config, build-sidecar]
+    needs: [config, build-server]
     environment: production
     runs-on: macos-26
     steps:
@@ -302,17 +302,17 @@ jobs:
         working-directory: ./apps/desktop/src-tauri
         run: rustup target add x86_64-apple-darwin
 
-      - name: Download sidecar artifacts
+      - name: Download Local Server artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: assets-sidecar-darwin-*
+          pattern: assets-server-darwin-*
           path: apps/desktop/src-tauri/binaries
           merge-multiple: true
 
-      # The two per-arch sidecars are built separately; Tauri's
+      # The two per-arch Local Servers are built separately; Tauri's
       # externalBin for a universal target wants a single fat binary
       # named with the universal-apple-darwin triple. lipo them.
-      - name: Fuse universal sidecar binary
+      - name: Fuse universal Local Server binary
         run: |
           cd apps/desktop/src-tauri/binaries
           lipo -create -output kubetail-server-universal-apple-darwin \
@@ -334,10 +334,10 @@ jobs:
             > "$RUNNER_TEMP/asc/AuthKey.p8"
           chmod 600 "$RUNNER_TEMP/asc/AuthKey.p8"
 
-      # Sidecar is prebuilt and downloaded above; override
-      # beforeBuildCommand to build the frontend but not the sidecar.
+      # Local Server is prebuilt and downloaded above; override
+      # beforeBuildCommand to build the frontend but not the Local Server.
       #
-      # Tauri signs the .app inside-out (embedded sidecar + frameworks →
+      # Tauri signs the .app inside-out (embedded Local Server + frameworks →
       # app → .dmg), notarizes the .dmg with the ASC key, and staples it.
       # The APPLE_* env vars below are what its bundler looks for.
       - name: Build, sign & notarize bundle (darwin universal)
@@ -356,7 +356,7 @@ jobs:
         if: always()
         run: rm -rf "$RUNNER_TEMP/asc"
 
-      # The identities each Keychain item and the sidecar's host check rely on
+      # The identities each Keychain item and the Local Server's host check rely on
       # (scripts/check-macos-app.sh).
       - name: Verify the app's signing identities
         env:
@@ -397,7 +397,7 @@ jobs:
 
   build-bundle-windows:
     name: Build · Bundle (windows, ${{ matrix.arch }})
-    needs: [config, build-sidecar]
+    needs: [config, build-server]
     strategy:
       fail-fast: false
       matrix:
@@ -425,10 +425,10 @@ jobs:
           setup-node: "true"
           node-workspace: apps/desktop
 
-      - name: Download sidecar artifact
+      - name: Download Local Server artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: assets-sidecar-windows-${{ matrix.arch }}
+          name: assets-server-windows-${{ matrix.arch }}
           path: apps/desktop/src-tauri/binaries
 
       - name: Install dependencies
@@ -623,9 +623,14 @@ jobs:
           ref: refs/tags/desktop/v${{ needs.config.outputs.version }}
           persist-credentials: false
 
-      # sbom-action does not create the output file's directory.
-      - name: Create output directory
-        run: mkdir -p sbom
+      # sbom-action scans one path, and the release ships two trees: the app and
+      # the Local Server. Copy both, at their repo paths, into one folder that
+      # holds nothing else. sbom-action does not create the output file's
+      # directory.
+      - name: Gather the shipped trees
+        run: |
+          mkdir -p sbom shipped
+          git archive HEAD apps/desktop local-server | tar -x -C shipped
 
       - name: Generate SBOM
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
@@ -633,11 +638,22 @@ jobs:
           SYFT_SOURCE_NAME: kubetail-desktop
           SYFT_SOURCE_VERSION: ${{ needs.config.outputs.version }}
         with:
-          path: apps/desktop
+          path: shipped
           format: cyclonedx-json
           output-file: sbom/kubetail-desktop-${{ needs.config.outputs.version }}.cdx.json
           upload-artifact: false
           upload-release-assets: false
+
+      # The Local Server's Go modules are most of what the app links. An SBOM
+      # without them would pass every other check.
+      - name: Assert the SBOM lists the Local Server's dependencies
+        env:
+          SBOM: sbom/kubetail-desktop-${{ needs.config.outputs.version }}.cdx.json
+        run: |
+          if ! jq -e '[.components[].purl // empty] | any(startswith("pkg:golang/modernc.org/sqlite@"))' "$SBOM" >/dev/null; then
+            echo "$SBOM lists no modernc.org/sqlite, a dependency of local-server"
+            exit 1
+          fi
 
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

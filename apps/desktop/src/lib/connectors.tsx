@@ -14,7 +14,7 @@
 
 // The services Kubetail signs in to, whose credentials providers and tools use.
 // ChatGPT, OpenRouter, AWS, GitHub and Google are real: each entry folds its
-// connection's watch, and the sidecar runs the sign-in and opens the browser
+// connection's watch, and the Local Server runs the sign-in and opens the browser
 // itself. The rest are placeholders.
 import { useCallback, useMemo } from 'react';
 import { useMutation } from 'urql';
@@ -33,7 +33,7 @@ import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 /** Why a connector's last attempt, session or key ended: one enum for every connector. */
 export type { ConnectorFailure } from '@/gql/graphql';
 
-/** The ChatGPT plan's provider id, and its connector's: the sidecar's `catalog.ChatGPTID`. */
+/** The ChatGPT plan's provider id, and its connector's: the Local Server's `catalog.ChatGPTID`. */
 export const CHATGPT_ID = 'chatgpt';
 
 export type ChatGPTConnection = ChatGptConnectionStateWatchSubscription['chatGPTConnectionStateWatch'];
@@ -46,7 +46,7 @@ export type ChatGPTActions = {
   openUsage: () => void;
 };
 
-/** The OpenRouter connector's id, and its provider's: the sidecar's `openrouter` row. */
+/** The OpenRouter connector's id, and its provider's: the Local Server's `openrouter` row. */
 export const OPENROUTER_ID = 'openrouter';
 
 export type OpenRouterConnection = OpenRouterConnectionStateWatchSubscription['openRouterConnectionStateWatch'];
@@ -71,7 +71,7 @@ export type AWSActions = {
   disconnect: () => void;
 };
 
-/** The GitHub connector's id: the sidecar's `github.ID`. */
+/** The GitHub connector's id: the Local Server's `github.ID`. */
 export const GITHUB_ID = 'github';
 
 export type GitHubConnection = GitHubConnectionStateWatchSubscription['gitHubConnectionStateWatch'];
@@ -84,7 +84,7 @@ export type GitHubActions = {
   openSettings: () => void;
 };
 
-/** The Google connector's id, and its provider's: the sidecar's `google` row. */
+/** The Google connector's id, and its provider's: the Local Server's `google` row. */
 export const GOOGLE_ID = 'google';
 
 export type GoogleConnection = GoogleConnectionStateWatchSubscription['googleConnectionStateWatch'];
@@ -308,7 +308,7 @@ const GoogleDisconnectDocument = graphql(`
   }
 `);
 
-/** Opens ChatGPT's usage settings in the browser, at the sidecar's own address. */
+/** Opens ChatGPT's usage settings in the browser, at the Local Server's own address. */
 export function useOpenChatGPTUsage(): () => void {
   const [, run] = useMutation(ChatGPTUsageOpenDocument);
   return useCallback(() => void run({}), [run]);

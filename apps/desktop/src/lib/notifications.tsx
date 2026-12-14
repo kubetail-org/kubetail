@@ -185,7 +185,7 @@ export function loudestUnread(unread: UnreadNotifications): NotificationSeverity
   return SEVERITIES_LOUDEST_FIRST.find((severity) => unread[SEVERITY_KEY[severity]] > 0) ?? null;
 }
 
-// Newest first, by `createdAt` then `id`, as the sidecar orders them.
+// Newest first, by `createdAt` then `id`, as the Local Server orders them.
 function compareNewestFirst(a: Notification, b: Notification): number {
   const byTime = Date.parse(b.createdAt) - Date.parse(a.createdAt);
   if (byTime !== 0 || a.id === b.id) return byTime;
@@ -453,7 +453,7 @@ const reduceSettings = stateWatchReducer(
 );
 
 export type NotificationSettingsControl = {
-  /** The settings as the sidecar holds them; undefined until the first frame. */
+  /** The settings as the Local Server holds them; undefined until the first frame. */
   settings: NotificationSettings | undefined;
   osEnabled: Send<boolean>;
   retentionDays: Send<number>;

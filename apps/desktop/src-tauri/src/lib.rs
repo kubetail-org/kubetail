@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The Tauri host crate: windows, tray/menus, the Go sidecar's lifecycle, and
-//! the webview→sidecar GraphQL bridge over an AF_UNIX socket.
+//! The Tauri host crate: windows, tray/menus, the Local Server's lifecycle, and
+//! the webview→Local Server GraphQL bridge over an AF_UNIX socket.
 //!
 //! [`run`] (`app.rs`, the wiring) is the single entry point — `main.rs` (and the
 //! mobile entry point) call it. Module map: [`app_menu`], [`commands`],
-//! [`dock_menu`], [`error`], [`services`] (`SidecarService`), [`state`]
+//! [`dock_menu`], [`error`], [`services`] (`ServerService`), [`state`]
 //! ([`AppState`]), [`quit`], [`tray`], [`window_manager`].
 
 #![warn(clippy::unwrap_used)]
@@ -65,11 +65,11 @@ use crate::state::AppState;
 
 pub use app::run;
 
-/// Quit-path wait before `RunEvent::Exit` force-kills the sidecar: the
-/// sidecar's `shutdownBudget` (20s, `sidecar/shutdown.go`) plus the time a
+/// Quit-path wait before `RunEvent::Exit` force-kills the Local Server: the
+/// Local Server's `shutdownBudget` (20s, `local-server/shutdown.go`) plus the time a
 /// goroutine dump and its exit take, so its watchdog, not this kill, ends a
 /// wedged stop.
-const SIDECAR_SHUTDOWN_GRACE: Duration = Duration::from_secs(23);
+const SERVER_SHUTDOWN_GRACE: Duration = Duration::from_secs(23);
 
 #[cfg(all(desktop, unix))]
 type TerminationSignals = [tokio::signal::unix::Signal; 3];
@@ -123,7 +123,7 @@ fn exit_requested<R: Runtime>(
         ExitDecision::Start => {
             tracing::info!(code, "exit requested; initiating graceful shutdown");
             // Cancel app-lifetime background tasks first so they don't retry
-            // against a dying sidecar. Also stops any window from opening.
+            // against a dying Local Server. Also stops any window from opening.
             state.shutdown.cancel();
             start_quit(app, code, exit);
             true
@@ -133,22 +133,22 @@ fn exit_requested<R: Runtime>(
     }
 }
 
-/// Hides every window and waits for the sidecar on a thread of its own, then
+/// Hides every window and waits for the Local Server on a thread of its own, then
 /// calls `exit` with `code`. The wait can take the whole grace, and on the
 /// event loop it would be a frozen app with its windows open.
 fn start_quit<R: Runtime>(app: &AppHandle<R>, code: i32, exit: impl FnOnce(i32) + Send + 'static) {
     app.state::<AppState>().window_manager.hide_all(app);
     let app = app.clone();
     std::thread::spawn(move || {
-        stop_sidecar(&app.state::<AppState>());
+        stop_server(&app.state::<AppState>());
         exit(code);
     });
 }
 
-/// Waits for the sidecar to stop, then lets the next exit request through.
-fn stop_sidecar(state: &AppState) {
-    if !state.sidecar.graceful_shutdown(SIDECAR_SHUTDOWN_GRACE) {
-        tracing::warn!("sidecar did not exit within grace period");
+/// Waits for the Local Server to stop, then lets the next exit request through.
+fn stop_server(state: &AppState) {
+    if !state.server.graceful_shutdown(SERVER_SHUTDOWN_GRACE) {
+        tracing::warn!("server did not exit within grace period");
     }
     state.quit.finish();
 }
@@ -156,7 +156,7 @@ fn stop_sidecar(state: &AppState) {
 /// A quit's stop, run on the caller's thread, for the updater: before the
 /// restart it requests, whose `ExitRequested` cannot be prevented, and on
 /// Windows before the installer, which ends the process itself. Returns
-/// whether it stopped the sidecar; a quit already under way is stopping it.
+/// whether it stopped the Local Server; a quit already under way is stopping it.
 /// Linux runs no updater.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn stop_for_install<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -164,19 +164,19 @@ fn stop_for_install<R: Runtime>(app: &AppHandle<R>) -> bool {
     if state.quit.request() != ExitDecision::Start {
         return false;
     }
-    tracing::info!("installing an update; stopping the sidecar");
+    tracing::info!("installing an update; stopping the server");
     state.shutdown.cancel();
     state.window_manager.hide_all(app);
-    stop_sidecar(&state);
+    stop_server(&state);
     true
 }
 
-/// `RunEvent::Exit`: kills a sidecar the graceful path left running, then
+/// `RunEvent::Exit`: kills a Local Server the graceful path left running, then
 /// flushes the log.
 fn exited<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<AppState>();
-    if state.sidecar.kill() {
-        tracing::warn!("sidecar was still running at exit; killed it");
+    if state.server.kill() {
+        tracing::warn!("server was still running at exit; killed it");
     }
 
     state.window_manager.save_frames();
@@ -191,13 +191,13 @@ fn exited<R: Runtime>(app: &AppHandle<R>) {
 /// Drops every subscription a webview opened. A reload replaces the page's JS
 /// without running any teardown, and a closed window runs none either, so
 /// without this the host keeps streaming SSE frames at a webview that can no
-/// longer route them — leaking a sidecar connection and a cluster watch per
+/// longer route them — leaking a Local Server connection and a cluster watch per
 /// subscription, and (on reload) filling the console with the Tauri runtime's
 /// "Couldn't find callback id N" for every frame.
 fn cancel_webview_subscriptions<R: Runtime>(app: &AppHandle<R>, label: &str) {
     // `try_state`: the first page load can beat `setup`'s `manage`.
     if let Some(state) = app.try_state::<AppState>() {
-        state.sidecar.cancel_webview(label);
+        state.server.cancel_webview(label);
     }
 }
 
@@ -300,7 +300,7 @@ mod tests {
 
     use super::*;
     use crate::logging::{captured, file_layer, FileLog};
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, Scratch};
     use crate::webview_log::{Limiter, LimiterConfig, WebviewRecord};
 
@@ -386,18 +386,18 @@ mod tests {
     #[test]
     fn closing_the_last_window_keeps_the_app_running() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
 
         assert!(exit_requested(app.handle(), None, |_| panic!("no exit")));
         assert!(!app.state::<AppState>().shutdown.is_cancelled());
     }
 
-    /// The first Quit is held while the sidecar stops; the exit it makes at the
+    /// The first Quit is held while the Local Server stops; the exit it makes at the
     /// end carries its code and goes through.
     #[test]
-    fn a_quit_stops_the_sidecar_then_exits_with_its_code() {
+    fn a_quit_stops_the_server_then_exits_with_its_code() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (tx, rx) = mpsc::channel();
 
         let prevented = exit_requested(app.handle(), Some(3), move |code| tx.send(code).unwrap());
@@ -410,25 +410,25 @@ mod tests {
         )));
     }
 
-    /// A running sidecar is stopped before the exit, not killed after it.
+    /// A running Local Server is stopped before the exit, not killed after it.
     #[cfg(unix)]
     #[test]
-    fn a_quit_waits_for_a_running_sidecar_to_stop() {
+    fn a_quit_waits_for_a_running_server_to_stop() {
         let scratch = Scratch::new();
-        let sidecar = crate::testutil::script_sidecar(scratch.path(), "cat >/dev/null");
-        let app = mock_app(scratch.path(), sidecar);
+        let server = crate::testutil::script_server(scratch.path(), "cat >/dev/null");
+        let app = mock_app(scratch.path(), server);
         let (tx, rx) = mpsc::channel();
 
         start_quit(app.handle(), 0, move |code| tx.send(code).unwrap());
 
         assert_eq!(rx.recv().unwrap(), 0);
-        assert!(!app.state::<AppState>().sidecar.kill(), "it had exited");
+        assert!(!app.state::<AppState>().server.kill(), "it had exited");
     }
 
     #[test]
     fn a_quit_while_one_is_under_way_is_prevented() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         state.quit.request();
 
@@ -437,20 +437,20 @@ mod tests {
         assert!(!state.shutdown.is_cancelled());
     }
 
-    /// The install's stop waits for the sidecar on the calling thread, and the
+    /// The install's stop waits for the Local Server on the calling thread, and the
     /// exit after it goes through.
     #[cfg(unix)]
     #[test]
-    fn an_install_stops_the_sidecar_before_it_returns() {
+    fn an_install_stops_the_server_before_it_returns() {
         let scratch = Scratch::new();
-        let sidecar = crate::testutil::script_sidecar(scratch.path(), "cat >/dev/null");
-        let app = mock_app(scratch.path(), sidecar);
+        let server = crate::testutil::script_server(scratch.path(), "cat >/dev/null");
+        let app = mock_app(scratch.path(), server);
         let state = app.state::<AppState>();
 
         assert!(stop_for_install(app.handle()));
 
         assert!(state.shutdown.is_cancelled());
-        assert!(!state.sidecar.kill(), "it had exited");
+        assert!(!state.server.kill(), "it had exited");
         assert!(!exit_requested(app.handle(), Some(0), |_| panic!(
             "no exit"
         )));
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn an_install_during_a_quit_leaves_the_stop_to_the_quit() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         state.quit.request();
 
@@ -470,7 +470,7 @@ mod tests {
     #[test]
     fn the_exit_flushes_the_log() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let FileLog { guards, .. } = file_layer(scratch.path()).unwrap();
         let state = app.state::<AppState>();
         *state.log_guards.lock().unwrap() = guards;
@@ -480,12 +480,12 @@ mod tests {
         assert!(state.log_guards.lock().unwrap().is_empty());
     }
 
-    /// A sidecar the graceful path left running is killed, and the kill is
-    /// logged. The "sidecar" is a `sleep` this test starts, so the kill lands
+    /// A Local Server the graceful path left running is killed, and the kill is
+    /// logged. The "Local Server" is a `sleep` this test starts, so the kill lands
     /// on nothing else.
     #[cfg(unix)]
     #[test]
-    fn the_exit_kills_a_sidecar_still_running() {
+    fn the_exit_kills_a_server_still_running() {
         use std::os::unix::process::ExitStatusExt;
 
         let mut child = std::process::Command::new("sleep")
@@ -493,12 +493,12 @@ mod tests {
             .spawn()
             .unwrap();
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::running_as(child.id()));
+        let app = mock_app(scratch.path(), ServerService::running_as(child.id()));
 
         let out = captured(|| exited(app.handle()));
 
         assert!(
-            out.contains("sidecar was still running at exit"),
+            out.contains("server was still running at exit"),
             "got: {out}"
         );
         assert!(
@@ -512,7 +512,7 @@ mod tests {
     #[test]
     fn a_destroyed_webview_is_forgotten() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         *state.webview_log.lock().unwrap() = Limiter::new(LimiterConfig {
             burst: 1,
@@ -546,7 +546,7 @@ mod tests {
     #[test]
     fn an_app_windows_destroy_takes_its_log_windows() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         let channel = tauri::ipc::Channel::new(|_| Ok(()));
         let page = state.log_windows.subscribe("main", channel).unwrap();
@@ -565,7 +565,7 @@ mod tests {
         use crate::window_state::read_main;
 
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let path = scratch.path().join("window-state.json");
         crate::testutil::window(&app, "main");
 
@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn a_log_windows_focus_and_page_load_reach_its_app_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
         let (tx, rx) = mpsc::channel();
         let channel = tauri::ipc::Channel::new(move |body| {
@@ -631,7 +631,7 @@ mod tests {
     #[test]
     fn a_second_launch_surfaces_the_main_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
 
         second_instance_launched(app.handle()).unwrap();
 

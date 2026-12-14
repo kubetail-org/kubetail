@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! The app's wiring: what only the real app runs, on the real runtime, with a
-//! real sidecar and a real exit. Every decision it makes is a function in
+//! real Local Server and a real exit. Every decision it makes is a function in
 //! `lib.rs` or the module it belongs to, tested there; this file only connects
 //! them. Coverage counts the file; each item is marked with what it needs that
 //! no test has.
@@ -27,7 +27,7 @@ use tauri_plugin_shell::ShellExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::paths::{Folders, Roots};
-use crate::services::sidecar::SidecarService;
+use crate::services::server::ServerService;
 use crate::state::AppState;
 use crate::window_manager::Monitors;
 use crate::{
@@ -293,7 +293,7 @@ fn spawn_signal_handler(app: &AppHandle) {
 ///
 /// The event loop intercepts shutdown: closing the last window keeps the app
 /// alive in the background; only an explicit Quit (or a Unix signal — see
-/// [`spawn_signal_handler`]) exits and tears down the sidecar.
+/// [`spawn_signal_handler`]) exits and tears down the Local Server.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let context = tauri::generate_context!();
@@ -378,7 +378,7 @@ pub fn run() {
             crate::webview_profile::manage(app.handle(), &folders);
 
             let state = AppState::new(
-                SidecarService::spawn(&folders, |args| {
+                ServerService::spawn(&folders, |args| {
                     Ok(app.shell().sidecar("kubetail-server")?.args(args))
                 })?,
                 log_guards,
@@ -399,7 +399,7 @@ pub fn run() {
             crate::app_menu::macos::install(app.handle())?;
             build_tray(app.handle())?;
 
-            // Keep the tray's account section live off the sidecar's
+            // Keep the tray's account section live off the Local Server's
             // AuthStateWatch stream.
             let watch = tray::watch_auth_state(app.handle().clone(), rebuild_tray_menu);
             tauri::async_runtime::spawn(watch);
@@ -433,7 +433,7 @@ pub fn run() {
             #[cfg(target_os = "linux")]
             crate::updater::linux::spawn_update_checker(app.handle());
 
-            // Poke the sidecar on OS wake / network-return; see
+            // Poke the Local Server on OS wake / network-return; see
             // docs/adr/2026-08-09-poke-resync-fanout.md.
             spawn_wake_poke_supervisor(app.handle());
 

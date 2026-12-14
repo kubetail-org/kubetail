@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The Default mode heading's info button: what holds whatever mode and rules
-// the user picks. The two lists are the sidecar's; the fixed limits describe
+// the user picks. The two lists are the Local Server's; the fixed limits describe
 // the engine as it is.
 import { InfoPopover } from './group';
 

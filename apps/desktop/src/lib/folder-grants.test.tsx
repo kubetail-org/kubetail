@@ -198,13 +198,13 @@ describe('useFolderGrantMutations', () => {
     expect(result.current.grantError).toEqual({ message: 'Your home can be granted read-only.', target: null });
   });
 
-  it("keeps a failed send's own message when the sidecar named no reason", async () => {
-    mutations.FolderGrant.mockResolvedValue({ error: { graphQLErrors: [], message: 'The sidecar did not answer.' } });
+  it("keeps a failed send's own message when the server named no reason", async () => {
+    mutations.FolderGrant.mockResolvedValue({ error: { graphQLErrors: [], message: 'The server did not answer.' } });
     const { result } = renderHook(() => useFolderGrantMutations());
     await act(async () => {
       await result.current.grant('/Users/ren/code', 'Read', false);
     });
-    expect(result.current.grantError).toEqual({ message: 'The sidecar did not answer.', target: null });
+    expect(result.current.grantError).toEqual({ message: 'The server did not answer.', target: null });
   });
 
   it('revokes an always grant, leaving no refusal', async () => {

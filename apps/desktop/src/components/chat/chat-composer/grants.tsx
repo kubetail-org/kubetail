@@ -15,7 +15,7 @@
 // The composer's "Allowed for this chat" list: the chat's own rules, each in
 // the words Settings uses, then the folders granted for the chat, each with
 // Remove, and under a folder no run takes the reason. It draws nothing while
-// the chat holds neither. A rule's line is the sidecar's, drawn through
+// the chat holds neither. A rule's line is the Local Server's, drawn through
 // VisibleText, since its context and namespace are cluster text; so is a
 // folder's refusal, and its path, with its whitespace kept and its trailing
 // whitespace spelled, as Settings draws it.

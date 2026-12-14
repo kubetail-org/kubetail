@@ -88,12 +88,12 @@ const VERDICTS: Record<ClusterCachedDataObjectStatusVerdict, StatusVerdict> = {
   Paused: 'paused',
 };
 
-// The sidecar's verdict, as the webview names it.
+// The Local Server's verdict, as the webview names it.
 export function statusVerdict(verdict: ClusterCachedDataObjectStatusVerdict): StatusVerdict {
   return VERDICTS[verdict];
 }
 
-// The status the sidecar read for an object; undefined for a kind with none and for an object
+// The status the Local Server read for an object; undefined for a kind with none and for an object
 // with none yet.
 export function objectStatus(o: ClusterCachedDataObject): ObjectStatus | undefined {
   return o.status ? { label: o.status.label, verdict: statusVerdict(o.status.verdict) } : undefined;

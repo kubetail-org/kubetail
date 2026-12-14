@@ -24,7 +24,7 @@ import { resolveEntityDecoderToTableBuild } from './vite/resolve-entity-decoder.
 
 // https://vite.dev/config/
 const host = process.env.TAURI_DEV_HOST;
-// `pnpm tauri:dev` sets the port (sidecar/scripts/run-tauri-dev.go); a bare
+// `pnpm tauri:dev` sets the port (local-server/scripts/run-tauri-dev.go); a bare
 // `pnpm tauri dev` takes tauri.conf.json's devUrl port. HMR shares it, the
 // one port the dev CSP names.
 const port = Number(process.env.KUBETAIL_DEV_PORT ?? 1420);

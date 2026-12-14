@@ -92,7 +92,7 @@ inputs:
     required: false
     default: 'false'
   setup-sandbox:
-    description: "Whether to set up the desktop sidecar's sandbox and require its tests"
+    description: "Whether to set up the Local Server's sandbox and require its tests"
     required: false
     default: 'false'
   kubectl-version:
@@ -100,7 +100,7 @@ inputs:
     required: false
     default: 'v1.37.0'
   install-az:
-    description: "Whether to install az for the desktop sidecar's tests that run it in the sandbox, on a Linux X64 runner"
+    description: "Whether to install az for the Local Server's tests that run it in the sandbox, on a Linux X64 runner"
     required: false
     default: 'false'
   az-version:

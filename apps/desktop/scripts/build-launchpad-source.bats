@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # Each test runs the script on a stand-in vendored source archive that holds
-# only what it reads: the sidecar's go.mod and the .deb's maintainer scripts.
+# only what it reads: the server's go.mod and the .deb's maintainer scripts.
 # The paths are relative to the scratch directory, since Git for Windows' tar
 # reads a drive letter as a remote host.
 setup() {
@@ -13,9 +13,9 @@ setup() {
 # archive <version>: writes kubetail-desktop-<version>-vendored.tar.gz.
 archive() {
   local tree="src/kubetail-desktop-$1/apps/desktop"
-  mkdir -p "$tree/sidecar" "$tree/src-tauri/linux"
-  printf 'module github.com/kubetail-org/kubetail/apps/desktop/sidecar\n\ngo 1.27.2\n\ntoolchain go1.27.3\n' \
-    >"$tree/sidecar/go.mod"
+  mkdir -p "src/kubetail-desktop-$1/local-server" "$tree/src-tauri/linux"
+  printf 'module github.com/kubetail-org/kubetail/local-server\n\ngo 1.27.2\n\ntoolchain go1.27.3\n' \
+    >"src/kubetail-desktop-$1/local-server/go.mod"
   printf '#!/bin/sh\necho postinst\n' >"$tree/src-tauri/linux/postinst.sh"
   printf '#!/bin/sh\necho prerm\n' >"$tree/src-tauri/linux/prerm.sh"
   (cd src && tar -czf "../kubetail-desktop-$1-vendored.tar.gz" "kubetail-desktop-$1")
@@ -36,7 +36,7 @@ has() {
   [ "$status" -eq 0 ]
   [ "$output" = "out/kubetail-desktop-1.2.3" ]
   cmp -s kubetail-desktop-1.2.3-vendored.tar.gz out/kubetail-desktop_1.2.3.orig.tar.gz
-  [ -f out/kubetail-desktop-1.2.3/apps/desktop/sidecar/go.mod ]
+  [ -f out/kubetail-desktop-1.2.3/local-server/go.mod ]
 }
 
 @test "it renders debian/ from the templates and the .deb's maintainer scripts" {

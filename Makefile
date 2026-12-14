@@ -24,11 +24,11 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent \
 	install-web lint-web vet-web test-web cover-web \
 	install-desktop generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
-	lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared \
+	lint-desktop-server lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
-	vet-desktop-sidecar vet-desktop-host vet-desktop-webview staticcheck-desktop-sidecar \
-	test-desktop-sidecar test-desktop-sidecar-keyring test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
-	build-desktop-sidecar build-desktop-sidecar-for-host build-desktop-sidecar-dev build-desktop-webview \
+	vet-desktop-server vet-desktop-host vet-desktop-webview staticcheck-desktop-server \
+	test-desktop-server test-desktop-server-keyring test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
+	build-desktop-server build-desktop-server-for-host build-desktop-server-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta build-desktop-linux-packages \
 	build-desktop-vendored-source generate-desktop-prompts generate-desktop-icons \
 	test-desktop-livecache test-desktop-liveswitch status-desktop-design record-desktop-design \
@@ -87,7 +87,7 @@ SCOPED_CHECKS := vet-cli test-cli cover-cli vet-libs test-libs cover-libs \
 	vet-cluster-api test-cluster-api cover-cluster-api \
 	vet-cluster-agent test-cluster-agent cover-cluster-agent \
 	vet-web test-web cover-web \
-	vet-desktop-sidecar test-desktop-sidecar vet-desktop-host test-desktop-host \
+	vet-desktop-server test-desktop-server vet-desktop-host test-desktop-host \
 	vet-desktop-webview test-desktop-webview cover-desktop \
 	test-e2e test-repo
 
@@ -265,24 +265,24 @@ cover-web: ## List the changed lines in apps/web/ no test covers (FULL=1 runs ev
 
 # desktop
 
-# The sidecar is a module outside go.work, so its Go commands run in its
+# The Local Server is a module outside go.work, so its Go commands run in its
 # directory. Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
-# on the host builds the sidecar first.
+# on the host builds the Local Server first.
 
-build-desktop: build-desktop-sidecar build-desktop-webview ## Build the desktop app's sidecar, webview and host for this platform, unbundled
+build-desktop: build-desktop-server build-desktop-webview ## Build the Local Server, webview and host for this platform, unbundled
 	cd $(DESKTOP_DIR)/src-tauri && cargo build
 
 # tsc -b, then vite build.
 build-desktop-webview: ## Build the desktop app's webview into apps/desktop/dist
 	cd $(DESKTOP_DIR) && pnpm build
 
-build-desktop-sidecar: ## Build the desktop app's sidecar into src-tauri/binaries/, untagged, as every release does
-	cd $(DESKTOP_DIR) && go run scripts/build-sidecar.go
+build-desktop-server: ## Build the Local Server into src-tauri/binaries/, untagged, as every release does
+	cd $(DESKTOP_DIR) && go run scripts/build-server.go
 
 # `tauri dev` runs the same build.
-build-desktop-sidecar-dev: ## Build the desktop app's sidecar under -tags debug, which lets KUBETAIL_OAUTH_ISSUER and friends redirect it
-	cd $(DESKTOP_DIR) && go run scripts/build-sidecar.go -tags debug
+build-desktop-server-dev: ## Build the Local Server under -tags debug, which lets KUBETAIL_OAUTH_ISSUER and friends redirect it
+	cd $(DESKTOP_DIR) && go run scripts/build-server.go -tags debug
 
 build-desktop-bwrap: ## Build the pinned bwrap the desktop's Linux packages carry into src-tauri/linux/ (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-bwrap.sh
@@ -290,7 +290,7 @@ build-desktop-bwrap: ## Build the pinned bwrap the desktop's Linux packages carr
 build-desktop-pasta: ## Build the pinned pasta the desktop's Linux packages carry into src-tauri/linux/ (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-pasta.sh
 
-# Bundles the sidecar, bwrap and pasta already built, so build-desktop-sidecar,
+# Bundles the Local Server, bwrap and pasta already built, so build-desktop-server,
 # build-desktop-bwrap and build-desktop-pasta run first, on the same machine.
 build-desktop-linux-packages: ## Bundle the desktop's .deb and .rpm into bin/desktop-packages/, under VERSION, RPM_VERSION and RPM_RELEASE (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-linux-packages.sh $(CURDIR)/bin/desktop-packages
@@ -307,12 +307,12 @@ generate-desktop: ## Regenerate the desktop app's committed protoc, gqlgen and c
 	bash scripts/generate.sh desktop
 
 # The goldens are the system prompt and every tool's offer, per kind of run and
-# machine (sidecar/internal/app/testdata/prompt/), a question's context block and
-# the subagent's assembled prompt (sidecar/internal/agent/chat/testdata/). Review
+# machine (local-server/internal/app/testdata/prompt/), a question's context block and
+# the subagent's assembled prompt (local-server/internal/agent/chat/testdata/). Review
 # the diff: it is the model's view of the change, byte for byte where the cache
 # depends on it.
 generate-desktop-prompts: ## Rewrite the goldens that pin what the desktop's model reads, after changing a prompt or an offer
-	cd $(DESKTOP_DIR)/sidecar && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
+	cd local-server && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
 
 # Kubetail Desktop ships no mobile app, so the Android and iOS sets are dropped.
 # icon.icns comes from app-macos.svg, which follows Apple's icon grid. tray.png
@@ -333,10 +333,10 @@ generate-desktop-icons: ## Regenerate the desktop's src-tauri/icons/, public/fav
 # runs them in parallel. A part iterates on one component, or reproduces a CI
 # failure in it, without paying for the others.
 
-lint-desktop: lint-desktop-sidecar lint-desktop-host lint-desktop-webview lint-desktop-shared ## Lint the desktop app's sidecar, host and webview, and the checks that span them
+lint-desktop: lint-desktop-server lint-desktop-host lint-desktop-webview lint-desktop-shared ## Lint the Local Server, host and webview, and the checks that span them
 
-lint-desktop-sidecar: ## Check the Go formatting of the desktop sidecar and the desktop's scripts
-	test -z "$$(gofmt -l $(DESKTOP_DIR)/sidecar $(DESKTOP_DIR)/scripts)"
+lint-desktop-server: ## Check the Go formatting of the Local Server and the desktop's scripts
+	test -z "$$(gofmt -l local-server $(DESKTOP_DIR)/scripts)"
 
 lint-desktop-host: ## Check the desktop host's Rust formatting
 	cd $(DESKTOP_DIR)/src-tauri && cargo fmt --all -- --check
@@ -349,8 +349,8 @@ lint-desktop-shared: lint-desktop-headers lint-desktop-design lint-desktop-secur
 
 # CI runs it in each part's lint job, so a change to any part checks it.
 lint-desktop-headers: ## Check the desktop app's license headers and coverage markers
-	sh scripts/check-license-headers.sh apps/desktop
-	sh scripts/check-coverage-markers.sh apps/desktop
+	sh scripts/check-license-headers.sh apps/desktop local-server
+	sh scripts/check-coverage-markers.sh apps/desktop local-server
 
 lint-desktop-design: ## Check the desktop's design manifest against the code it names
 	cd tools && go run ./designsync check
@@ -362,35 +362,35 @@ lint-desktop-security-model: ## Check the desktop's security model against the t
 # before a push.
 full-note = @echo "note: CI runs $@ FULL=1; before a push, run make $(1)"
 
-vet-desktop: vet-desktop-sidecar vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the desktop app's sidecar, host and webview for this platform (FULL=1: all of it)
+vet-desktop: vet-desktop-server vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the Local Server, host and webview for this platform (FULL=1: all of it)
 
-# go vet and go fix check the sidecar for this platform, the GOOS and GOARCH
+# go vet and go fix check the Local Server for this platform, the GOOS and GOARCH
 # make runs under, untagged and under each tag scripts/lib/go-builds.sh lists: the
 # live checks sit behind tags no other target builds, and vetting them keeps
 # them compiling. CI vets each platform in a leg of its own.
-# check-sidecar-deps.sh keeps the typed Kubernetes clients out of the binary.
-vet-desktop-sidecar: ## Vet what the change reaches in the desktop sidecar (FULL=1: all of it, for each tag, with its deps check)
+# check-server-deps.sh keeps the typed Kubernetes clients out of the binary.
+vet-desktop-server: ## Vet what the change reaches in the Local Server (FULL=1: all of it, for each tag, with its deps check)
 ifeq ($(FULL),1)
-	$(call full-note,vet-desktop-sidecar)
-	GO_BUILDS=host sh scripts/vet-go.sh apps/desktop/sidecar
-	sh $(DESKTOP_DIR)/scripts/check-sidecar-deps.sh
-	GO_BUILDS=host sh scripts/check-go-fix.sh apps/desktop/sidecar
+	$(call full-note,vet-desktop-server)
+	GO_BUILDS=host sh scripts/vet-go.sh local-server
+	sh $(DESKTOP_DIR)/scripts/check-server-deps.sh
+	GO_BUILDS=host sh scripts/check-go-fix.sh local-server
 else
-	bash scripts/vet-changed.sh desktop-sidecar
+	bash scripts/vet-changed.sh desktop-server
 endif
 
-staticcheck-desktop-sidecar: ## Run staticcheck on the desktop sidecar over every platform and tag it builds for, unused code included
-	sh scripts/staticcheck.sh apps/desktop/sidecar
+staticcheck-desktop-server: ## Run staticcheck on the Local Server over every platform and tag it builds for, unused code included
+	sh scripts/staticcheck.sh local-server
 
-# One prerequisite, so make vet-desktop test-desktop builds the sidecar once,
+# One prerequisite, so make vet-desktop test-desktop builds the Local Server once,
 # and never twice at once under -j. Without FULL=1 it builds only when the
 # change reaches the host.
-vet-desktop-host test-desktop-host: build-desktop-sidecar-for-host
+vet-desktop-host test-desktop-host: build-desktop-server-for-host
 
-build-desktop-sidecar-for-host:
-	@bash scripts/build-desktop-sidecar.sh $(if $(filter 1,$(FULL)),always,reached)
+build-desktop-server-for-host:
+	@bash scripts/build-desktop-server.sh $(if $(filter 1,$(FULL)),always,reached)
 
-vet-desktop-host: ## Run clippy on the desktop host when the change reaches it (FULL=1: always), after building the sidecar
+vet-desktop-host: ## Run clippy on the desktop host when the change reaches it (FULL=1: always), after building the server
 ifeq ($(FULL),1)
 	$(call full-note,vet-desktop-host)
 	cd $(DESKTOP_DIR)/src-tauri && cargo clippy --all --all-targets -- -D warnings
@@ -406,28 +406,28 @@ else
 	bash scripts/vet-changed.sh desktop-webview
 endif
 
-test-desktop: test-desktop-sidecar test-desktop-host test-desktop-webview ## Run the tests the change reaches in the desktop app's sidecar, with the race detector, its host and its webview (FULL=1: all of them)
+test-desktop: test-desktop-server test-desktop-host test-desktop-webview ## Run the tests the change reaches in the Local Server, with the race detector, its host and its webview (FULL=1: all of them)
 
-# As CI tests the sidecar. The script's first line replays the run, so make
+# As CI tests the Local Server. The script's first line replays the run, so make
 # echoes no command before it.
-test-desktop-sidecar: ## Run the tests in the desktop sidecar the change reaches, with the race detector (FULL=1: build, then all of them)
+test-desktop-server: ## Run the tests in the Local Server the change reaches, with the race detector (FULL=1: build, then all of them)
 ifeq ($(FULL),1)
-	@bash scripts/test-go.sh apps/desktop/sidecar
-	$(call full-note,test-desktop-sidecar)
+	@bash scripts/test-go.sh local-server
+	$(call full-note,test-desktop-server)
 else
-	bash scripts/test-changed.sh desktop-sidecar
+	bash scripts/test-changed.sh desktop-server
 endif
 
 # On macOS it tests the keyring of each build that never ships: a
 # debug build with cgo, which uses go-keyring as tauri dev does, and a build
 # without cgo, untagged and under debug, which must keep no credential. CI
 # runs it on macOS.
-test-desktop-sidecar-keyring: ## Test the desktop sidecar's keyring under -tags debug, and built without cgo
-	cd $(DESKTOP_DIR)/sidecar && go test -tags debug ./internal/lib/oskeyring
-	cd $(DESKTOP_DIR)/sidecar && CGO_ENABLED=0 go test ./internal/lib/oskeyring
-	cd $(DESKTOP_DIR)/sidecar && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
+test-desktop-server-keyring: ## Test the Local Server's keyring under -tags debug, and built without cgo
+	cd local-server && go test -tags debug ./internal/lib/oskeyring
+	cd local-server && CGO_ENABLED=0 go test ./internal/lib/oskeyring
+	cd local-server && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
 
-test-desktop-host: ## Test the desktop host when the change reaches it (FULL=1: build, then test, always), after building the sidecar
+test-desktop-host: ## Test the desktop host when the change reaches it (FULL=1: build, then test, always), after building the server
 ifeq ($(FULL),1)
 	$(call full-note,test-desktop-host)
 	cd $(DESKTOP_DIR)/src-tauri && cargo build
@@ -437,17 +437,17 @@ else
 endif
 
 # The release profile turns cfg!(debug_assertions) off, which the shipped app
-# runs without. It has no scoped form, so it builds the sidecar always.
-test-desktop-host-release: ## Build and test the desktop host's release profile, after building the sidecar
-	@bash scripts/build-desktop-sidecar.sh always
+# runs without. It has no scoped form, so it builds the Local Server always.
+test-desktop-host-release: ## Build and test the desktop host's release profile, after building the server
+	@bash scripts/build-desktop-server.sh always
 	cd $(DESKTOP_DIR)/src-tauri && cargo build --release
 	cd $(DESKTOP_DIR)/src-tauri && cargo test --release
 
 # TestTheFilter* read the seccomp filter's verdicts; TestTheShell* install it
 # and ask the kernel; TestConfine* set the limits through raw syscalls. CI runs
 # them on each Linux arch, as the filter and the syscalls are per arch.
-test-desktop-sandbox: ## Run the desktop sidecar's seccomp filter tests (Linux only)
-	cd $(DESKTOP_DIR)/sidecar && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
+test-desktop-sandbox: ## Run the Local Server's seccomp filter tests (Linux only)
+	cd local-server && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
 
 test-desktop-webview: ## Run the tests in the desktop app's webview the change reaches (FULL=1: all of them)
 ifeq ($(FULL),1)
@@ -461,10 +461,10 @@ endif
 # automatically: run it before a catalog change, or a change to how a wire
 # replays another's rows, lands, and paste its lines into the PR.
 test-desktop-livecache: ## Check every model whose key is set reads its second turn from the cache
-	cd $(DESKTOP_DIR)/sidecar && go test -tags livecache -count=1 -v -run TestEveryModelReadsItsSecondTurnFromTheCache ./internal/agent/catalog
+	cd local-server && go test -tags livecache -count=1 -v -run TestEveryModelReadsItsSecondTurnFromTheCache ./internal/agent/catalog
 
 test-desktop-liveswitch: ## Walk one desktop chat across every dialect with the keys in the environment
-	cd $(DESKTOP_DIR)/sidecar && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
+	cd local-server && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
 
 cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every suite; the host's needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh desktop
@@ -481,12 +481,12 @@ record-desktop-design: ## Record the desktop design entries in IDS as in sync: t
 
 # Apart from clean, so clearing build outputs never deletes a developer's chats.
 clean-desktop-data: ## Delete this worktree's desktop dev profile's data, cache, config and state directories (ALL=1: every dev profile); quit the dev apps first
-	go -C $(DESKTOP_DIR)/sidecar run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
+	go -C local-server run ./scripts/clean-dev-data.go $(if $(filter 1,$(ALL)),-all)
 
 # For testing a first run, an install or an upgrade of a release build. It
 # lists what it deletes and asks first; YES=1 skips the question.
 uninstall-desktop: ## Uninstall the desktop release and delete all its data, webview profile and keyring entries (YES=1 skips the prompt)
-	go -C $(DESKTOP_DIR)/sidecar run ./scripts/uninstall-desktop.go
+	go -C local-server run ./scripts/uninstall-desktop.go
 
 # e2e
 

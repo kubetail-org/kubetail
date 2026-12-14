@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-The sidecar mirrors each cluster into a SQLite cache on disk, and this page covers what goes into those files and what bounds them. Secret values are redacted at write time, each replaced by a keyed fingerprint under the install's key, or by `[redacted]` without one; a credential field the redactor cannot parse is dropped, and server noise is stripped before storage. The caches and `app.db` are left unencrypted, protected by file mode or ACL; disk encryption is an operator responsibility. A cache has a size ceiling, and every non-watch Kubernetes request carries an idle-read bound. A retention policy, a gesture before a kubeconfig `exec` plugin runs, and budgets on the work an operation causes are not built.
+The Local Server mirrors each cluster into a SQLite cache on disk, and this page covers what goes into those files and what bounds them. Secret values are redacted at write time, each replaced by a keyed fingerprint under the install's key, or by `[redacted]` without one; a credential field the redactor cannot parse is dropped, and server noise is stripped before storage. The caches and `app.db` are left unencrypted, protected by file mode or ACL; disk encryption is an operator responsibility. A cache has a size ceiling, and every non-watch Kubernetes request carries an idle-read bound. A retention policy, a gesture before a kubeconfig `exec` plugin runs, and budgets on the work an operation causes are not built.
 
 ## Protections
 
@@ -28,7 +28,7 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 ### DATA-1
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/objects.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/objects.go`
 - `TestProjectRedactsSecretValues`, `TestProjectRedactsOnlyCoreSecrets` — Secret values are redacted at write time, keyed off the body's own group and kind.
 - `TestNoRedactedValueReachesTheCacheFile` — no column of any table holds a value, with every body inflated, after a write, a change and a delete.
 - `TestAFingerprintIsTheKeyedHashOfTheValueAlone`, `TestSanitizeFingerprintsEachSecretValueKeepingItsKey`, `TestSanitizeWithNoFingerprinterStoresTheBareMark` — a value becomes its fingerprint, or the bare mark with no key.
@@ -36,34 +36,34 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 ### DATA-2
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/objects.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/objects.go`
 - `TestProjectStripsServerNoise` — `managedFields` and the last-applied annotation are stripped.
 
 ### DATA-3
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/objects.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/objects.go`
 - `TestSanitizeDropsASecretWhoseDataIsNotAMap`, `TestSanitizeDropsAPasswordThatIsNotAString` — a credential field the redactor cannot parse is dropped.
 - `TestNestedReadsDistinguishAnAbsentPathFromAnUnreadableOne` — pins the err branch the discrimination rests on.
 
 ### DATA-4
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/objects.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/objects.go`
 - `TestSanitizeRedactsByTheBodysOwnGroupAndKind` — pins that the table is chosen from the body, not from how the object was addressed.
 
 ### DATA-5
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubeconn/idletimeout.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubeconn/idletimeout.go`
 - `TestNewConnectionBoundsItsNonWatchReads` — pins the wrapper onto every connection.
 - `TestIdleTimeoutCancelsAStalledBody`, `TestIdleTimeoutCancelsAStallBeforeHeaders`, `TestIdleTimeoutLetsASlowButStreamingBodyFinish`, `TestIdleTimeoutExemptsAWatch`, `TestIdleTimeoutLeavesACallersCancelAlone` — the behaviour either side of the wrapper.
 
 ### DATA-6
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/manager.go`, `sidecar/internal/lib/sqlitepool`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/manager.go`, `local-server/internal/lib/sqlitepool`
 - **Records:** [the cache is ordinary application data](../adr/2026-09-02-the-cache-is-ordinary-application-data.md)
 
 ### DATA-7
 
-- **Where:** `sidecar/internal/agent/chat`, `sidecar/internal/lib/sqlitepool`
+- **Where:** `local-server/internal/agent/chat`, `local-server/internal/lib/sqlitepool`
 - **Records:** [chats live in `app.db`](../adr/2026-09-10-chats-live-in-app-db.md)
 - `TestOpenWriterFilesAreOwnerOnly` — the file is owner-only like every other SQLite file we open.
 - Note: a user can paste anything from a cluster into a chat, and the fake provider is enough to make that worth doing.
@@ -72,14 +72,14 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 ### DATA-8
 
-- **Where:** `sidecar/internal/services/cluster/clusterrows.go`, `sidecar/internal/appdb/migrations/0001_init.sql`
+- **Where:** `local-server/internal/services/cluster/clusterrows.go`, `local-server/internal/appdb/migrations/0001_init.sql`
 - **Records:** [a cluster is a row in `app.db`](../adr/2026-09-16-clusters-are-rows-mirrored-into-beehive.md)
 - Note: a context name is not a credential. The kubeconfig resolves those.
 - Note: the file is owner-only like every other SQLite file we open.
 
 ### DATA-9
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/janitor.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/janitor.go`
 - **Records:** [judge the cache size limit on the pages in use](../adr/2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md)
 - `TestSweepMarksAFileOverItsLimit`, `TestSweepPublishesOnlyWhenTheVerdictChanges`, `TestStatsReportsTheJanitorsVerdict` — the janitor judges each sweep and publishes the edge.
 - `TestAReaderOnTheLogDoesNotHoldTheVerdict`, `TestTheSizeLimitCountsAPageInTheLogOnce`, `TestTheSizeLimitDoesNotCountFreePages` — the verdict is the pages in use, whatever the log and the freelist hold.
@@ -88,13 +88,13 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 ### DATA-10
 
-- **Where:** `sidecar/internal/services/cluster/caches.go`
+- **Where:** `local-server/internal/services/cluster/caches.go`
 - **Records:** [a stopped cache is held by its record](../adr/2026-09-03-a-stopped-cache-is-held-by-its-record.md)
 - `TestCachePassStopsACacheOverItsSizeLimit`, `TestCachePassKeepsACacheStoppedOnceItsFileIsClosed`, `TestCachePassDoesNotStopACacheOnBytesAlone`, `TestCachesWatchHealthKeyedStateReportsACacheStoppedByItsCeiling`, `TestClearingACacheRequeuesItsRecord`, `TestCachePassRestartsACacheBackUnderItsLimit`, `TestStatsReportsTheSameLiveBytesOnceTheFileIsClosed` — the cache pass stops the sync and says why, and holds the stop on the measure the janitor judged.
 
 ### DATA-11
 
-- **Where:** `sidecar/internal/services/cluster/internal/kubestore/janitor.go`
+- **Where:** `local-server/internal/services/cluster/internal/kubestore/janitor.go`
 - **Records:** [bound the cache by total size](../adr/2026-09-03-bound-the-cache-by-total-size.md)
 - `TestTheAgeLimitTakesAnOldDeletedEvent`, `TestEachCapKeepsItsNewestDeletedEvents`, `TestAFullOtherCapTakesNoWarningEvent`, `TestACapTrimsOnePruneToItsHighestUIDs`, `TestTrimHistoryBoundsTheDeletedEvents` — the janitor bounds the deleted events by age and two caps.
 
@@ -115,7 +115,7 @@ The sidecar mirrors each cluster into a SQLite cache on disk, and this page cove
 
 ### DATA-15
 
-- **Where:** `sidecar/internal/services/cluster/fingerprintkey.go`, `sidecar/internal/services/cluster/internal/kubestore/fingerprint.go`
+- **Where:** `local-server/internal/services/cluster/fingerprintkey.go`, `local-server/internal/services/cluster/internal/kubestore/fingerprint.go`
 - `TestTheFingerprintKeyNeverReachesTheCacheFile` — neither the key nor its base64 is in the cache file, its WAL or any column.
 - `TestTheFingerprintKeyNeverReachesALog` — a log line handed the key shows `[redacted]`.
 - `TestAFingerprinterHoldsTheDerivedKeysNotTheKey` — the store holds only the derived keys.

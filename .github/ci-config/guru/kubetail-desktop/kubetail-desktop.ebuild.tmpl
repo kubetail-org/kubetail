@@ -49,14 +49,14 @@ RDEPEND="
 	${DEPEND}
 	!dev-util/kubetail-desktop-bin
 "
-# The Go the archive's sidecar/go.mod names.
+# The Go the archive's local-server/go.mod names.
 BDEPEND="
 	>=dev-lang/go-${GO_VERSION}
 	dev-build/meson
 	virtual/pkgconfig
 "
 
-# The sidecar is static Go, linked without LDFLAGS and stripped by its build.
+# The Local Server is static Go, linked without LDFLAGS and stripped by its build.
 QA_FLAGS_IGNORED="usr/bin/kubetail-server"
 QA_PRESTRIPPED="usr/bin/kubetail-server"
 
@@ -70,7 +70,7 @@ src_prepare() {
 # VENDORED.md's commands.
 src_compile() {
 	go-env_set_compile_environment
-	GOTOOLCHAIN=local go run scripts/build-sidecar.go || die
+	GOTOOLCHAIN=local go run scripts/build-server.go || die
 	bash scripts/build-bwrap.sh || die
 	bash scripts/build-pasta.sh || die
 

@@ -181,7 +181,7 @@ describe('SandboxPathSection', () => {
     expect(screen.getByRole('button', { name: 'Import from shell' })).toBeDisabled();
   });
 
-  it('draws an empty field before the sidecar answers, and holds Save and Reset', () => {
+  it('draws an empty field before the server answers, and holds Save and Reset', () => {
     render(<SandboxPathSection path={pathOf({ value: undefined, folders: undefined })} onRefreshed={vi.fn()} />);
     expect(field()).toHaveValue('');
     expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();

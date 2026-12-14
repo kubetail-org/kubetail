@@ -27,21 +27,21 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 ### MON-1
 
-- **Where:** `sidecar/internal/agent/monitor`, `sidecar/internal/agent/monitor/kubetriage`
+- **Where:** `local-server/internal/agent/monitor`, `local-server/internal/agent/monitor/kubetriage`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md), [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestNoTriageStartsUnaskedWhileAutomaticTriageIsOff` — an incident that opens with the setting unset starts no run.
 - Note: `incidentTriage` is the one path to `Triager.Triage`, and `kubetriage` the one caller of `RunMonitor`.
 
 ### MON-2
 
-- **Where:** `sidecar/internal/services/settings`, `sidecar/internal/agent/monitor`
+- **Where:** `local-server/internal/services/settings`, `local-server/internal/agent/monitor`
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestAMonitoringTriageModelKubetailCannotUseIsUnset` — no row, a NULL, or a value Kubetail cannot use reads as unset.
 - `TestATickedTriageWritesTheSettingWithIt` — the setting is written in the triage's own transaction, and a refused triage writes nothing.
 
 ### MON-3
 
-- **Where:** `sidecar/internal/agent/chat`, `sidecar/internal/agent/monitor`
+- **Where:** `local-server/internal/agent/chat`, `local-server/internal/agent/monitor`
 - **Records:** [monitoring on by default](../security/2026-11-27-monitoring-on-by-default.md), [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestRunMonitorAdmitsInsideTheInsert`, `TestRunMonitorRefuses` — `RunMonitor` calls its admit inside the run's insert, and a refusal writes nothing.
 - `TestATriageIsAdmittedInsideTheInsert`, `TestATriageQueuedBeforeASwitchIsNotRevived` — a target switched off, or off and on again, while its triage waited takes no run.
@@ -49,21 +49,21 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 ### MON-4
 
-- **Where:** `sidecar/internal/agent/monitor`
+- **Where:** `local-server/internal/agent/monitor`
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestAnAutomaticTriageRunsOnlyUnderItsSetting`, `TestASettingWriteCancelsTheQueuedAutomaticTriages` — a changed or cleared setting fails the queued automatic triages as `setting_changed`.
 - `TestACancelledTriageStartsNoRun` — a worker that already took a cancelled request is refused at its admit.
 
 ### MON-5
 
-- **Where:** `sidecar/internal/agent/monitor`
+- **Where:** `local-server/internal/agent/monitor`
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md), [what monitoring finds at start alerts](../security/2026-12-07-what-monitoring-finds-at-start-alerts.md)
 - `TestTheSeventhAutomaticTriageOfAnHourTakesNoRun` — the seventh of an hour takes no run and no slot, and its incident alerts untriaged.
 - Note: `monitor_triage_starts` holds the count, so a restart does not reset it. The user's own press is not capped.
 
 ### MON-7
 
-- **Where:** `sidecar/internal/agent/monitor`
+- **Where:** `local-server/internal/agent/monitor`
 - **Records:** [automatic triage](../security/2026-11-28-automatic-triage.md)
 - `TestATriagesOutcomeAlertsByTheRule`, `TestAnAutomaticTriageThatCannotStartAlerts`, `TestAStrandedTriageIsFailedAtStart` — the outcome alerts in the transaction that records it.
 - `TestAnAutomaticTriageCutOffByTheStopAlertsAtTheNextStart` — one the stop cuts off alerts at the next start's sweep.
@@ -71,7 +71,7 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 ### MON-8
 
-- **Where:** `sidecar/internal/agent/chat`, `sidecar/internal/agent/monitor/kubetriage`, `sidecar/internal/tools`, `sidecar/internal/services/logs`
+- **Where:** `local-server/internal/agent/chat`, `local-server/internal/agent/monitor/kubetriage`, `local-server/internal/tools`, `local-server/internal/services/logs`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestATriageReadsNoOtherServer` — `RunMonitor` refuses before its insert once the card names another server.
 - `TestCardAtAServerIsRefusedForAnother`, `TestACacheOfAnotherServerIsRefusedAndEndsTheRun`, `TestAReadOfAnotherServerIsRefusedAndEndsTheRun`, `TestAFetchForOneServerReadsNoOther` — the card, `KubeQuery`, `LogsRead` and the log service refuse another server's cache.
@@ -80,21 +80,21 @@ The monitor reads each cluster's local cache with no model, records what it find
 
 ### MON-9
 
-- **Where:** `sidecar/internal/agent/monitor`
+- **Where:** `local-server/internal/agent/monitor`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestATriageBriefFencesTheSubject`, `TestATriageBriefFencesTheDetail` — no value closes the fence or passes as the template's text.
 - `TestATriageBriefAtTheBoundsFitsTheLimit` — each value is cut and the entries left out are counted.
 
 ### MON-10
 
-- **Where:** `sidecar/internal/agent/monitor`, `src/components/monitoring/incidents-dialog`
+- **Where:** `local-server/internal/agent/monitor`, `src/components/monitoring/incidents-dialog`
 - **Records:** [incident triage](../security/2026-11-28-incident-triage.md)
 - `TestTheVerdictIsTheReportsFirstLine` — a first line of `DISMISS` dismisses, and anything else reads as attention.
 - Note: the detail draws the report through `VisibleText`, never as Markdown (`triage.test.tsx`).
 
 ### MON-11
 
-- **Where:** `sidecar/internal/agent/monitor`, `sidecar/internal/agent/monitor/kubesignals`
+- **Where:** `local-server/internal/agent/monitor`, `local-server/internal/agent/monitor/kubesignals`
 - **Records:** [monitoring on by default](../security/2026-11-27-monitoring-on-by-default.md)
 - `TestAnObservationOutOfShapeMakesItsSignalInvalid` — the core's check drops an observation over a bound or not UTF-8.
 - `TestALongOrControlNameIsCutToFit` — the Kubernetes integration cuts what it sends to fit.

@@ -1,10 +1,10 @@
 # Kubetail Desktop ADRs
 
-These ADRs record the desktop app's decisions: the webview, the Tauri host, the Go sidecar and the tooling and jobs only the app has. A decision that holds for the whole repo, the desktop included, goes in the repo's [`docs/adr/`](../../../../docs/adr/README.md), whose README sets the rules both sequences follow: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
+These ADRs record the desktop app's decisions: the webview, the Tauri host, the Local Server and the tooling and jobs only the app has. A decision that holds for the whole repo, the desktop included, goes in the repo's [`docs/adr/`](../../../../docs/adr/README.md), whose README sets the rules both sequences follow: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
 
 What differs here:
 
-- **`scope`** is one of `cross-cutting`, `frontend`, `host`, `sidecar`, `proto` or `repo`. Here `repo` means the desktop's own tooling and jobs: its signing, packaging, release files, platform splits and the security model.
+- **`scope`** is one of `cross-cutting`, `frontend`, `host`, `server`, `proto` or `repo`. ADRs written before the Local Server's rename use `sidecar` for `server`, and keep it. Here `repo` means the desktop's own tooling and jobs: its signing, packaging, release files, platform splits and the security model.
 - **Link by a path relative to the linking file**: `docs/adr/…` from `apps/desktop/CLAUDE.md`, `../docs/adr/…` from `apps/desktop/src/CLAUDE.md`.
 - **A torn-out subsystem's ADRs are deleted, not superseded.** A teardown ahead of a rebuild has decided nothing yet, and a Superseded entry with no successor to point at is worse than none. Remove the files, their index rows and every inbound link in the same commit, and write the replacements as the new design lands.
 

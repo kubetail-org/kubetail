@@ -82,7 +82,7 @@ export type SandboxDefaultSwitching = {
   setSandboxDisabled: (disabled: boolean) => void;
   /**
    * Takes a cluster back to every cluster's default, `everyCluster` as the
-   * caller saw it. The sidecar refuses a reset that would land elsewhere, since
+   * caller saw it. The Local Server refuses a reset that would land elsewhere, since
    * that value decided whether the reset confirmed.
    */
   reset: (everyCluster: boolean) => void;

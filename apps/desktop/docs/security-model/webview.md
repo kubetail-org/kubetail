@@ -14,7 +14,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-4 | The webview renders no HTML from cluster data: no `innerHTML`, no `dangerouslySetInnerHTML`. | **Enforced** | — |
 | WEB-5 | A chat answer is rendered to React elements, never an HTML string. Raw HTML in it stays text. | **Enforced** | — |
 | WEB-6 | Printer columns are evaluated by a restricted reader, not a template engine. | **Enforced** | — |
-| WEB-7 | An unverified cluster connection is visible in the UI. | **Enforced** | The sidecar draws no verdict, so the frontend tests are the fence. |
+| WEB-7 | An unverified cluster connection is visible in the UI. | **Enforced** | The Local Server draws no verdict, so the frontend tests are the fence. |
 | WEB-8 | No permission is granted to the webview ahead of a consumer: a window calls only the commands its capability allows, and no page emits an event or calls the menu, tray, image, resources, path or app API. An app window holds sixteen commands. | **Enforced** | — |
 | WEB-9 | A log window holds the viewer's commands and cannot open a window, change a preference, quit or open the account URL. | **Enforced** | — |
 | WEB-10 | The command list in `build.rs` is held to `invoke_handler`'s. | **Enforced** | — |
@@ -73,7 +73,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-7
 
-- **Where:** `src/lib/kube-config.tsx`, `sidecar/internal/services/cluster/clusters.go`
+- **Where:** `src/lib/kube-config.tsx`, `local-server/internal/services/cluster/clusters.go`
 - `src/lib/kube-config.test.tsx` — `tlsUnverifiedReason`'s tests.
 - `src/components/cluster/cluster-picker/list.test.tsx` — the cluster picker list's badge test.
 - Note: the omnibox's two badge tests pin it too.
@@ -111,7 +111,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-14
 
-- **Where:** `sidecar/graph/schema.graphqls`
+- **Where:** `local-server/graph/schema.graphqls`
 - **Records:** [the schema's breadth is held by review](../adr/2026-09-03-schema-breadth-is-held-by-review.md)
 
 ### WEB-15

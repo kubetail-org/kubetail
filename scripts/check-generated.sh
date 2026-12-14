@@ -15,8 +15,8 @@ outputs=(
   cli/assets
   apps/web/src/lib/graphql/dashboard/__generated__
   apps/web/src/lib/graphql/cluster-api/__generated__
-  apps/desktop/sidecar/graph
-  apps/desktop/sidecar/grpc
+  local-server/graph
+  local-server/grpc
   apps/desktop/src/gql
 )
 

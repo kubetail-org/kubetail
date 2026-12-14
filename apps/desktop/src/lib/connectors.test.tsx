@@ -365,7 +365,7 @@ describe('useConnectors: Google', () => {
 });
 
 describe('useOpenChatGPTUsage', () => {
-  it("asks the sidecar to open ChatGPT's usage settings", () => {
+  it("asks the server to open ChatGPT's usage settings", () => {
     const { result } = renderHook(() => useOpenChatGPTUsage());
 
     result.current();

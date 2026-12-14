@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The one place the app makes a log `Client`: `logsFetch` and `logsTail` over the app's urql
-// client, for one view of one cluster. Cursors pass through as the sidecar wrote them. Operation
+// client, for one view of one cluster. Cursors pass through as the Local Server wrote them. Operation
 // errors reach the error bus through `errorReportExchange`; a page's also rejects its fetch, and
 // a tail's calls `onFailed`, for the window to see.
 
@@ -161,12 +161,12 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
   const scope = scopeInput(action);
 
   // A page's variables repeat — a landing read again, a `follow` polled again — and each must
-  // reach the sidecar, never the cache's last answer.
+  // reach the Local Server, never the cache's last answer.
   const read = async (request: LogsFetchInput): Promise<Page> => {
     const { data, error } = await urql
       .query(LogsFetchQuery, { id: clusterId, request }, { requestPolicy: 'network-only' })
       .toPromise();
-    if (!data) throw new Error(refusalOf(error) ?? 'the sidecar answered no page');
+    if (!data) throw new Error(refusalOf(error) ?? 'the Local Server answered no page');
     return pageOf(data.logsFetch);
   };
 
@@ -194,7 +194,7 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
 
     tail: (cursor, seen, onFrame, onFailed) => {
       // A reconnect goes on from the same cursor, past the newest line it handed on of each
-      // container. The given `seen` is opaque, so it goes too: the sidecar keeps the newer of
+      // container. The given `seen` is opaque, so it goes too: the Local Server keeps the newer of
       // two lines of one container.
       const newest = new Map<string, Cursor>();
       const request = () => ({ cursor, seen: [...seen, ...newest.values()] });
@@ -209,7 +209,7 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
           if (ended) return;
           const frame = data?.logsTail;
           if (!frame) {
-            // A tail the sidecar could not open answers errors and no frame, then completes.
+            // A tail the Local Server could not open answers errors and no frame, then completes.
             // Stop here, before the reconnect the `complete` brings: the window reopens it
             // from a page. A tail that dies once open is the exchange's to reconnect.
             if (error) {

@@ -325,7 +325,7 @@ describe('ChatPane', () => {
     expect(props('transcript')).toMatchObject({ switching: true });
   });
 
-  // The query re-runs for nobody, so a sidecar unreachable when the pane opened
+  // The query re-runs for nobody, so a Local Server unreachable when the pane opened
   // would leave the switch hidden until it remounts.
   it('asks for the sandbox again once the watch is live', () => {
     useSandboxMock.mockReturnValue({ available: undefined, failed: true, retry: sandboxRetry });

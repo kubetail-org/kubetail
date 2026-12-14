@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: test-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop[-sidecar|-host|-webview]|repo
+# Usage: test-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop[-Local Server|-host|-webview]|repo
 #
 # Runs the tests of one area that the working tree's change reaches, since the
 # branch left main, with the flags make test-<area> FULL=1 uses: make
@@ -12,8 +12,8 @@
 #   cluster-agent  cargo test, when cluster/agent/ or libs/proto/ changed
 #   web            the tests vitest relates to the changed files in src/ and
 #                  lint/, or the whole suite when the toolchain changed
-#   desktop        its sidecar, host and webview parts:
-#   -sidecar       the sidecar as the Go areas
+#   desktop        its Local Server, host and webview parts:
+#   -Local Server       the Local Server as the Go areas
 #   -host          the host's cargo test, when its inputs changed
 #   -webview       vitest, as web
 #   repo           the bats files of the changed scripts (bats_scope), naming
@@ -31,9 +31,9 @@ case "$area" in
   cli) mods=(cli dashboard) ;;
   libs) mods=(libs/go-common) ;;
   cluster-api) mods=(cluster/api) ;;
-  cluster-agent | web | desktop | desktop-sidecar | desktop-host | desktop-webview | repo) ;;
+  cluster-agent | web | desktop | desktop-server | desktop-host | desktop-webview | repo) ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop[-sidecar|-host|-webview]|repo" >&2
+    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop[-server|-host|-webview]|repo" >&2
     exit 2
     ;;
 esac
@@ -55,21 +55,21 @@ vitest() {
   fi
 }
 
-desktop_sidecar() {
-  local sidecar=apps/desktop/sidecar pkgs
-  pkgs=$(go_scope "$sidecar" | sed "s|^\./$sidecar|.|")
+desktop_server() {
+  local server=local-server pkgs
+  pkgs=$(go_scope "$server" | sed "s|^\./$server|.|")
   if [ -n "$pkgs" ]; then
-    # As make test-desktop-sidecar FULL=1 runs them.
+    # As make test-desktop-server FULL=1 runs them.
     # shellcheck disable=SC2086 # one argument per package
-    run env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C "$sidecar" test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' $pkgs
+    run env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C "$server" test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' $pkgs
   else
-    echo "Skipped the sidecar's go test: no change reaches a package in $sidecar."
+    echo "Skipped the server's go test: no change reaches a package in $server."
   fi
 }
 
 desktop_host() {
   if desktop_host_reached; then
-    # tauri-build fails without the bundled sidecar binary, which make
+    # tauri-build fails without the bundled Local Server binary, which make
     # vet-desktop-host and test-desktop-host build first.
     run_in apps/desktop/src-tauri cargo test
   else
@@ -99,11 +99,11 @@ case "$area" in
     ;;
   web) vitest apps/web ;;
   desktop)
-    desktop_sidecar
+    desktop_server
     desktop_webview
     desktop_host
     ;;
-  desktop-sidecar) desktop_sidecar ;;
+  desktop-server) desktop_server ;;
   desktop-host) desktop_host ;;
   desktop-webview) desktop_webview ;;
   repo)

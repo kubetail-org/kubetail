@@ -200,7 +200,7 @@ describe('useFoldedSubscription', () => {
     expect(state(r).data).toEqual([1, 2]); // still shown through the outage
   });
 
-  // The sidecar ends a subscription whose watch died with one errors-only frame
+  // The Local Server ends a subscription whose watch died with one errors-only frame
   // (SubscriptionFailureExtension) before the transport completes. That is a drop with a
   // reason: the rows already sent are still the last thing that was true, so they
   // must survive it exactly as they survive a transport drop, and must not be

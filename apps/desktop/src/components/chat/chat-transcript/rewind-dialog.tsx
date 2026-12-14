@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Asks before Reload or Edit asks the chat again from a question: the sidecar
+// Asks before Reload or Edit asks the chat again from a question: the server
 // deletes the question and everything after it, in every window, and stops the
 // background tasks of the deleted turns; what they ran stays done. Open while
 // `rewind` is set.

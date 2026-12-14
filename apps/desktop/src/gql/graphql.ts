@@ -48,7 +48,7 @@ export type ApprovalStatus =
  * `Failed` (it could not); a watch `Matched` (it held lines, however it ended), `Expired` (its time
  * ran out with none) or `Failed` (an error, or its pods went away, with none). `Stopped` was ended by the model,
  * the user, the app's quit, or an agent's request that went unanswered; `Lost` was running when the
- * sidecar stopped unexpectedly, and a command may still be running.
+ * server stopped unexpectedly, and a command may still be running.
  */
 export type BackgroundTaskStatus =
   | 'Completed'
@@ -76,7 +76,7 @@ export type ChatMessageStatus =
   | 'Complete'
   /** Ended badly; `error` says how. Never retried automatically. */
   | 'Failed'
-  /** Still being written. Reconciled to `Failed` if the sidecar restarts. */
+  /** Still being written. Reconciled to `Failed` if the Local Server restarts. */
   | 'Streaming'
   /** Stopped on a command the user has not decided: in flight, drawn with the approval request. */
   | 'WaitingApproval';
@@ -341,7 +341,7 @@ export type LogsViewSelectedLineInput = {
   timestamp: string;
 };
 
-/** What the user's open log view shows as they send. The sidecar reads the view itself from the call. */
+/** What the user's open log view shows as they send. The Local Server reads the view itself from the call. */
 export type LogsViewSnapshotInput = {
   /** Whether the newest line is on screen and the viewer is following. */
   atEnd: boolean;
@@ -563,10 +563,10 @@ export type ToolCallNetwork =
   | 'Chat'
   | 'Turn';
 
-/** Who ran a tool call: the sidecar, on the user's machine, or the model's provider, on its own servers. */
+/** Who ran a tool call: the Local Server, on the user's machine, or the model's provider, on its own servers. */
 export type ToolCallRunsOn =
-  | 'ModelProvider'
-  | 'Sidecar';
+  | 'LocalServer'
+  | 'ModelProvider';
 
 /**
  * Where a tool call is. `NotRun` never started; `Interrupted` started and was cut off with no

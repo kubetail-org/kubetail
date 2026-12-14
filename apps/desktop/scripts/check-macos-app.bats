@@ -48,10 +48,10 @@ check() {
   [[ "$output" == *"not kubetail-server signed by team ABCDE12345"* ]]
 }
 
-@test "a host the sidecar would refuse fails" {
+@test "a host the server would refuse fails" {
   REFUSE=com.kubetail.desktop check Kubetail.app ABCDE12345
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not com.kubetail.desktop signed by team ABCDE12345, so the sidecar would refuse it"* ]]
+  [[ "$output" == *"not com.kubetail.desktop signed by team ABCDE12345, so the server would refuse it"* ]]
 }
 
 @test "a slice whose designated requirement is not the pinned one fails" {

@@ -57,7 +57,7 @@ describe('SandboxNetwork', () => {
     expect(row('Cloud platforms')).not.toHaveTextContent('None.');
   });
 
-  it('draws nothing in the row until the sidecar answers', () => {
+  it('draws nothing in the row until the server answers', () => {
     render(<SandboxNetwork networkAvailable networkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent(/^Cloud platforms$/);
   });

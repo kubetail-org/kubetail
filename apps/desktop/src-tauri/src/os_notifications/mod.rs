@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The notifications the sidecar marks for the OS, shown as OS notifications.
-//! The sidecar decides which; the host words them, with a window open or none.
+//! The notifications the Local Server marks for the OS, shown as OS notifications.
+//! The Local Server decides which; the host words them, with a window open or none.
 //! Each body is fixed text per event type around labels a producer read,
 //! stripped and bounded here. macOS sends through its notification center
 //! (`macos.rs`), Windows and Linux through `tauri-plugin-notification`, which
@@ -40,8 +40,8 @@ use tokio_util::sync::CancellationToken;
 
 pub use permission::{OsNotificationPermission, OsNotificationPermissionWatch};
 
-use crate::services::sidecar::os_notification_event_feed_frame::Type as FrameType;
-use crate::services::sidecar::{Backoff, OsNotificationDelivery, OsNotificationEventFeedFrame};
+use crate::services::server::os_notification_event_feed_frame::Type as FrameType;
+use crate::services::server::{Backoff, OsNotificationDelivery, OsNotificationEventFeedFrame};
 use crate::state::AppState;
 use crate::window_manager::WindowManager;
 use crate::window_title::visible;
@@ -72,7 +72,7 @@ const MAX_TARGET_CHARS: usize = 60;
 const MAX_SIGNAL_CHARS: usize = 60;
 
 /// The prefix of a summary's identifier on macOS. A notification's own
-/// identifier is its id, which the sidecar mints without it.
+/// identifier is its id, which the Local Server mints without it.
 #[cfg(any(test, target_os = "macos"))]
 const SUMMARY_PREFIX: &str = "summary/";
 
@@ -455,7 +455,7 @@ where
     Relayed::Ended { bookmarked }
 }
 
-/// Listens to the sidecar's OS notification feed for the app's lifetime, until
+/// Listens to the Local Server's OS notification feed for the app's lifetime, until
 /// [`AppState::shutdown`] is cancelled, showing through `surface` each
 /// notification no run has handled, once. What runs have handled is the `seq`
 /// stored at `store`; with none stored, it is every notification created
@@ -475,7 +475,7 @@ pub async fn watch<R: Runtime>(
         let open = tokio::select! {
             biased;
             _ = shutdown.cancelled() => return,
-            open = state.sidecar.subscribe_os_notification_event_feed() => open,
+            open = state.server.subscribe_os_notification_event_feed() => open,
         };
         let delay = match open {
             Ok(mut frames) => {
@@ -730,8 +730,8 @@ mod tests {
 
     use super::*;
     use crate::logging::capture_thread;
-    use crate::services::sidecar::testutil::FakeGrpc;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::testutil::FakeGrpc;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, Scratch};
     use crate::window_manager::Press;
 
@@ -1008,7 +1008,7 @@ mod tests {
     #[tokio::test]
     async fn a_tap_the_host_cannot_name_opens_the_inbox() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let notices = PluginNotices::default();
         let oldest = notices.add(&notice("n1", 1));
         for seq in 2..=1 + MAX_PRESSABLE as i64 {
@@ -1705,7 +1705,7 @@ mod tests {
         assert_eq!(bodies[5], "3 more notifications");
     }
 
-    /// A notification committed while the sidecar restarts is shown once the
+    /// A notification committed while the Local Server restarts is shown once the
     /// listener resubscribes, and one already shown is not shown again; those
     /// created before the launch show none. The listener ends on quit.
     #[tokio::test]
@@ -1723,7 +1723,7 @@ mod tests {
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let shown = Recorded::default();
 
@@ -1752,7 +1752,7 @@ mod tests {
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let shown = Recorded::default();
 
@@ -1772,7 +1772,7 @@ mod tests {
     #[tokio::test]
     async fn a_press_opens_the_notification_it_names() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let state = app.state::<AppState>();
 
         pressed(app.handle(), notification_of("0193").map(str::to_string))
@@ -1787,7 +1787,7 @@ mod tests {
         );
 
         let empty_scratch = Scratch::new();
-        let empty = mock_app(empty_scratch.path(), SidecarService::without_process(None));
+        let empty = mock_app(empty_scratch.path(), ServerService::without_process(None));
         pressed(
             empty.handle(),
             notification_of("summary/1").map(str::to_string),
@@ -1808,18 +1808,18 @@ mod tests {
     #[test]
     fn no_window_reads_as_unfocused() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         assert!(!any_window_focused(app.handle()));
         crate::testutil::window(&app, "main");
         assert!(!any_window_focused(app.handle()));
     }
 
-    /// With no sidecar, each open fails and waits out the next backoff; the
+    /// With no Local Server, each open fails and waits out the next backoff; the
     /// shutdown ends the listener in the middle of one.
     #[tokio::test(start_paused = true)]
     async fn the_listener_backs_off_until_shutdown() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let (capture, _guard) = capture_thread();
 
         let listener = tokio::spawn(watch(
@@ -1853,7 +1853,7 @@ mod tests {
         let scratch = Scratch::new();
         let app = mock_app(
             scratch.path(),
-            SidecarService::dialing(served.endpoint.clone()),
+            ServerService::dialing(served.endpoint.clone()),
         );
         let (capture, _guard) = capture_thread();
 

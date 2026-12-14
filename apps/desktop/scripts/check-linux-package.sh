@@ -55,7 +55,7 @@ for program in \
     status=1
     continue
   fi
-  # The sidecar is static Go, so ldd says "not a dynamic executable" and
+  # The Local Server is static Go, so ldd says "not a dynamic executable" and
   # exits nonzero; only a missing library fails the check.
   links="$(ldd "$program" 2>&1 || true)"
   if missing="$(grep 'not found' <<<"$links")"; then

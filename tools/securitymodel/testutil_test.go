@@ -42,7 +42,7 @@ A subfolder must be a real folder.
 
 ### FOLD-1
 
-- **Where:** ` + "`sidecar/app/{subfolders,layout}.go`, `src-tauri/src`" + `
+- **Where:** ` + "`local-server/app/{subfolders,layout}.go`, `src-tauri/src`" + `
 - **Records:** [resolved once](../security/2026-11-24-resolved-once.md)
 - ` + "`TestALinkedSubfolderFailsTheStart`, `a_linked_dir_is_refused`" + ` — each subfolder.
 - ` + "`refuses a linked folder`" + ` — the form.
@@ -77,9 +77,9 @@ var testFiles = map[string]string{
 	"docs/security/2026-11-24-resolved-once.md": "# Record\n",
 	"docs/adr/2026-09-02-cache.md":              "# ADR\n",
 	"docs/TODO.md":                              "# TODO\n",
-	"sidecar/app/subfolders.go":                 "package app\n",
-	"sidecar/app/layout.go":                     "package app\n",
-	"sidecar/app/subfolders_test.go":            "package app\n\nfunc TestALinkedSubfolderFailsTheStart(t *testing.T) {}\n",
+	"local-server/app/subfolders.go":            "package app\n",
+	"local-server/app/layout.go":                "package app\n",
+	"local-server/app/subfolders_test.go":       "package app\n\nfunc TestALinkedSubfolderFailsTheStart(t *testing.T) {}\n",
 	"src-tauri/src/paths.rs":                    "#[test]\nfn a_linked_dir_is_refused() {}\n",
 	"src/form.test.tsx":                         "it('refuses a linked folder', () => {})\n",
 	// A dependency's files are not the repository's.

@@ -6,10 +6,10 @@
 # checked in that build alone.
 #
 # The workspace's modules differ between Linux and Windows. The desktop's
-# sidecar ships for macOS, Linux and Windows, on two Linux architectures
+# Local Server ships for macOS, Linux and Windows, on two Linux architectures
 # (seccomp_linux_<arch>.go), and keeps code behind the debug tag and the live
 # checks' tags. The live tags are not exclusive, so one build checks both.
-# The sidecar is checked whole on linux/amd64 alone: each other build checks
+# The Local Server is checked whole on linux/amd64 alone: each other build checks
 # only the packages whose files differ from that build's, since the others
 # compile the same in both. macOS gets a debug build of its own, with cgo on
 # as in a dev build, since its keyring differs under the tag.
@@ -31,7 +31,7 @@ go_builds() {
 
 all_go_builds() {
 	case "$1" in
-	apps/desktop/sidecar)
+	local-server)
 		# shellcheck disable=SC2154 # root is the caller's
 		debug=$(tagged_packages "$root/$1" linux debug) || return
 		darwin_debug=$(CGO_ENABLED=1 tagged_packages "$root/$1" darwin debug) || return

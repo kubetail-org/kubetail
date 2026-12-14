@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A change as the user reads it: a unified diff of YAML the sidecar computed
+// A change as the user reads it: a unified diff of YAML the Local Server computed
 // from a dry run. Each line is its own element through VisibleText, so cluster
 // text is never HTML; an added or removed line is colored, a hunk header muted.
 // The fold is the caller's, since Approve waits on it.

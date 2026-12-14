@@ -93,10 +93,10 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo install --locked cargo-vendor-filterer --version 0.5.18
 
-      - name: Build sidecar
+      - name: Build server
         env:
-          KUBETAIL_SIDECAR_VERSION: ${{ needs.plan.outputs.version }}
-        run: make build-desktop-sidecar
+          KUBETAIL_SERVER_VERSION: ${{ needs.plan.outputs.version }}
+        run: make build-desktop-server
 
       - name: Build bwrap
         run: make build-desktop-bwrap
@@ -770,13 +770,13 @@ jobs:
           setup-node: "true"
           node-workspace: apps/desktop
 
-      - name: Build sidecar
+      - name: Build server
         shell: bash
         working-directory: ./apps/desktop
         env:
           KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
-          KUBETAIL_SIDECAR_VERSION: ${{ needs.plan.outputs.version }}
-        run: go run scripts/build-sidecar.go
+          KUBETAIL_SERVER_VERSION: ${{ needs.plan.outputs.version }}
+        run: go run scripts/build-server.go
 
       - name: Install dependencies
         working-directory: ./apps/desktop

@@ -4,17 +4,17 @@
 # and a macOS port system (MacPorts) can build the macOS app from.
 # It holds, under kubetail-desktop-<version>/ and at their paths in the repo:
 #
-# - the repo's LICENSE and every file git tracks under apps/desktop/;
+# - the repo's LICENSE and every file git tracks under apps/desktop/ and local-server/;
 # - the prebuilt webview, apps/desktop/dist, so a farm needs no Node or pnpm;
-# - the sidecar's Go modules, from `go work vendor`, in sidecar/vendor/;
+# - the server's Go modules, from `go work vendor`, in local-server/vendor/;
 # - the host's crates for Linux and macOS, from `cargo vendor-filterer`, in
 #   src-tauri/vendor/, with a src-tauri/.cargo/config.toml that builds from
 #   them. Every other platform's crate is an empty stub;
 # - bwrap's and pasta's pinned upstream tarballs, in src-tauri/linux/, which
 #   build-bwrap.sh and build-pasta.sh then build from without fetching;
 # - $VERSION, in tauri.conf.json, Cargo.toml, Cargo.lock and a VERSION file
-#   build-sidecar.go reads, so the farm's plain commands stamp the release's
-#   version as `tauri build -c` and KUBETAIL_SIDECAR_VERSION do.
+#   build-server.go reads, so the farm's plain commands stamp the release's
+#   version as `tauri build -c` and KUBETAIL_SERVER_VERSION do.
 #
 # It reads the webview and the tarballs already built, so build-desktop-webview
 # (or build-desktop-linux-packages), build-desktop-bwrap and build-desktop-pasta
@@ -70,7 +70,7 @@ stamp() {
 }
 
 mkdir -p "$TREE"
-git -C "$REPO" ls-files -z -- LICENSE apps/desktop |
+git -C "$REPO" ls-files -z -- LICENSE apps/desktop local-server |
   tar -C "$REPO" --null -T - -cf - | tar -C "$TREE" -xf -
 cp -R "$DESKTOP/dist" "$DEST/dist"
 
@@ -89,9 +89,9 @@ for prefix in bubblewrap passt; do
   cp "${matches[0]}" "$DEST/src-tauri/linux/"
 done
 
-# The sidecar's go.work makes it a workspace, so its vendor/ is the
+# The server's go.work makes it a workspace, so its vendor/ is the
 # workspace's, and `go build` there reads it without -mod=vendor.
-(cd "$DESKTOP/sidecar" && go work vendor -o "$DEST/sidecar/vendor")
+(cd "$REPO/local-server" && go work vendor -o "$TREE/local-server/vendor")
 
 # Linux's and macOS's architectures, and the feature that embeds the webview.
 # A farm's offline `cargo build --frozen` resolves the whole Cargo.lock, so
@@ -118,14 +118,14 @@ replace-with = "vendored-sources"
 directory = "vendor"
 EOF
 
-go_version="$(sed -n 's/^go //p' "$DESKTOP/sidecar/go.mod")"
+go_version="$(sed -n 's/^go //p' "$REPO/local-server/go.mod")"
 rust_version="$(sed -n 's/^channel = "\(.*\)"/\1/p' "$DESKTOP/src-tauri/rust-toolchain.toml")"
 cat > "$TREE/VENDORED.md" <<EOF
 # Kubetail Desktop $VERSION, vendored
 
 The source of Kubetail Desktop, with every dependency its Linux and macOS apps build from, so they
 build with no network. \`apps/desktop/dist/\` is the webview, prebuilt by Kubetail's release from
-\`apps/desktop/src/\`. \`apps/desktop/sidecar/vendor/\` holds the sidecar's Go modules and
+\`apps/desktop/src/\`. \`local-server/vendor/\` holds the server's Go modules and
 \`apps/desktop/src-tauri/vendor/\` the host's crates, for Linux and macOS on x86_64 and aarch64.
 \`apps/desktop/src-tauri/linux/\` holds the upstream tarballs of bubblewrap and passt, whose
 versions, licenses and sources \`apps/desktop/licenses/THIRD_PARTY_NOTICES.md\` names.
@@ -135,19 +135,19 @@ pkg-config and the development files of WebKitGTK 4.1, GTK 3, libayatana-appindi
 and libcap. Kubetail's release checks that it builds so. From \`apps/desktop/\`:
 
 \`\`\`sh
-GOTOOLCHAIN=local go run scripts/build-sidecar.go   # src-tauri/binaries/kubetail-server-<triple>
+GOTOOLCHAIN=local go run scripts/build-server.go   # src-tauri/binaries/kubetail-server-<triple>
 bash scripts/build-bwrap.sh                         # src-tauri/linux/bwrap
 bash scripts/build-pasta.sh                         # src-tauri/linux/pasta
 cd src-tauri && cargo build --release --frozen --features tauri/custom-protocol
 \`\`\`
 
 \`tauri/custom-protocol\` embeds the webview; without it the app loads a dev server's. Each build
-stamps $VERSION with no flag: the sidecar's reads \`VERSION\`, the host's \`src-tauri/tauri.conf.json\`.
+stamps $VERSION with no flag: the server's reads \`VERSION\`, the host's \`src-tauri/tauri.conf.json\`.
 The app is \`src-tauri/target/release/kubetail-desktop\`. \`src-tauri/tauri.linux.conf.json\` lists
-where the Linux packages install it, the sidecar, bwrap, pasta, the AppArmor profiles and the
+where the Linux packages install it, the server, bwrap, pasta, the AppArmor profiles and the
 licenses.
 
-On macOS the sidecar and the host build by the same commands, with Xcode's command line tools in
+On macOS the server and the host build by the same commands, with Xcode's command line tools in
 place of the Linux libraries; bwrap and pasta are Linux's alone. Kubetail does not check this build.
 EOF
 

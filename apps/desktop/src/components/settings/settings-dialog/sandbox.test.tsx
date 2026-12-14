@@ -184,7 +184,7 @@ describe('SandboxSettings', () => {
     expect(screen.queryByText('Network')).toBeNull();
   });
 
-  it('draws nothing before the sidecar answers, and a retry after a failure', () => {
+  it('draws nothing before the server answers, and a retry after a failure', () => {
     sandbox.current = { ...sandbox.current, available: undefined };
     const { container, unmount } = render(<SandboxSettings />);
     expect(container).toBeEmptyDOMElement();

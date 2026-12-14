@@ -31,8 +31,8 @@ const encoder = new TextEncoder();
 /**
  * The selected lines a push carries: whole lines in order, at most `MAX_SELECTED`,
  * while their serialized size stays within `PUSH_LINES_BYTES`. A message is never
- * cut, since the sidecar redacts each whole one before it cuts it. The longest
- * message the sidecar hands out serializes well within the bound, so the first
+ * cut, since the Local Server redacts each whole one before it cuts it. The longest
+ * message the Local Server hands out serializes well within the bound, so the first
  * selected line always fits.
  */
 export function cutSelection(selection: readonly SelectedLine[]): SelectedLine[] {

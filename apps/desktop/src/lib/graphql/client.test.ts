@@ -94,7 +94,7 @@ describe('createGraphqlClient', () => {
   it('retries a query that fails with a network error, then succeeds', async () => {
     vi.useFakeTimers();
     invokeMock
-      .mockRejectedValueOnce('sidecar momentarily unreachable')
+      .mockRejectedValueOnce('server momentarily unreachable')
       .mockResolvedValueOnce({ status: 200, body: '{"data":{"ping":"pong"}}' });
 
     const client = createGraphqlClient();
@@ -110,7 +110,7 @@ describe('createGraphqlClient', () => {
 
   it('gives up with a network error after the bounded number of attempts', async () => {
     vi.useFakeTimers();
-    invokeMock.mockRejectedValue('sidecar down');
+    invokeMock.mockRejectedValue('server down');
 
     const client = createGraphqlClient();
     const pending = client.query('{ ping }', {}).toPromise();
@@ -128,7 +128,7 @@ describe('createGraphqlClient', () => {
   // a newer change another window made.
   it('does not retry a mutation that fails with a network error', async () => {
     vi.useFakeTimers();
-    invokeMock.mockRejectedValue('sidecar momentarily unreachable');
+    invokeMock.mockRejectedValue('server momentarily unreachable');
 
     const client = createGraphqlClient();
     const pending = client.mutation('mutation { ping }', {}).toPromise();

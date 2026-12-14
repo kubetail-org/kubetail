@@ -31,12 +31,12 @@ type SubMessage =
   | { type: 'complete' }
   | { type: 'closed' };
 
-// The sidecar's marker for "this watch died, here is why" — set by its
-// SubscriptionFailureExtension; keep in step with sidecar/graph/subscription_failure.go.
+// The Local Server's marker for "this watch died, here is why" — set by its
+// SubscriptionFailureExtension; keep in step with local-server/graph/subscription_failure.go.
 const SUBSCRIPTION_FAILED = 'subscriptionFailed';
 
-// The message from a terminal-failure frame — the sidecar's reason a watch died —
-// or null if payload isn't one. Keyed on the marker the sidecar's
+// The message from a terminal-failure frame — the Local Server's reason a watch died —
+// or null if payload isn't one. Keyed on the marker the Local Server's
 // SubscriptionFailureExtension sets, never on shape: a non-null field erroring nulls its
 // parent, so an ordinary frame carrying a field error is shape-identical.
 function terminalError(payload: SubPayload): string | null {
@@ -75,7 +75,7 @@ const dropOp = (id: number) => {
 // `next`); it reconnects rather than `sink.error` — such failures are almost
 // always transient and a terminal error would kill the recovery path. Reporting
 // split: `closed`/`error` report to the error bus; `complete` (graceful, can be
-// legitimate — sidecar shutdown, chat's finite stream) reconnects silently.
+// legitimate — Local Server shutdown, chat's finite stream) reconnects silently.
 //
 // A reconnect dials with the operation's variables, unless its context carries
 // `reconnectVariables`: a stream that resumes from a cursor (`logsTail`) hands

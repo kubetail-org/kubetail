@@ -62,7 +62,7 @@ function ScopeDefault({ clusterID }: { clusterID: string }) {
     /* v8 ignore next -- the button is disabled until every cluster's value is known */
     if (!every) return;
     // Every reset that lands outside confirms, even from a cluster already
-    // outside: another window may have put it inside since, and the sidecar
+    // outside: another window may have put it inside since, and the server
     // checks only where the reset lands.
     if (every.sandboxDisabled) setPending('reset');
     else reset(every.sandboxDisabled);
@@ -101,7 +101,7 @@ function ScopeDefault({ clusterID }: { clusterID: string }) {
           />
         </li>
       </ul>
-      {/* The sidecar refused a reset that would have landed elsewhere than the dialog said. */}
+      {/* The server refused a reset that would have landed elsewhere than the dialog said. */}
       {everyClusterChanged && (
         <p className="text-xs text-destructive">Every cluster&apos;s default changed. Check it, then try again.</p>
       )}

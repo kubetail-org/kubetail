@@ -58,7 +58,7 @@ func TestCheck(t *testing.T) {
 		{"make with a quoted variable", workflow("coverage", "", `make test-cli FULL=1 OUT="$OUT"`), true},
 		{"a script", workflow("stress", "", "bash scripts/stress.sh cli"), true},
 		{"a script with a quoted argument", workflow("coverage", "", `bash scripts/cover-profile.sh cli "$OUT"`), true},
-		{"a script after assignments", workflow("coverage", "", `LEG=linux bash scripts/cover-profile.sh desktop-sidecar "$OUT"`), true},
+		{"a script after assignments", workflow("coverage", "", `LEG=linux bash scripts/cover-profile.sh desktop-server "$OUT"`), true},
 		{"a command chained to a script", workflow("stress", "", "bash scripts/stress.sh cli && go test ./..."), false},
 		{"a script piped to another command", workflow("stress", "", "bash scripts/stress.sh cli | tee out"), false},
 		{"a script in a command substitution", workflow("coverage", "", "bash scripts/cover-profile.sh cli $(go env GOOS)"), false},

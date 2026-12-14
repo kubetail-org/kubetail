@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Fires the sidecar's `Poke` on OS wake-from-sleep and network-return, so
-//! long-lived connections resync ahead of the sidecar's ~30s wall-clock
+//! Fires the Local Server's `Poke` on OS wake-from-sleep and network-return, so
+//! long-lived connections resync ahead of the Local Server's ~30s wall-clock
 //! backstop. See docs/adr/2026-08-09-poke-resync-fanout.md.
 //!
 //! [`core`] is the platform-agnostic, unit-tested heart (edge detection +
@@ -40,7 +40,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux as platform;
 
-// Other targets get no native sources — the sidecar's wall-clock detector is
+// Other targets get no native sources — the Local Server's wall-clock detector is
 // the backstop.
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 mod platform {

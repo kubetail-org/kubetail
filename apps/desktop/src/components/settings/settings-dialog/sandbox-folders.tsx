@@ -183,7 +183,7 @@ function FolderGroup({
   children,
 }: {
   label: string;
-  /** Undefined until the sidecar has answered, and while the watch reconnects. */
+  /** Undefined until the Local Server has answered, and while the watch reconnects. */
   count: number | undefined;
   readOnly?: boolean;
   defaultOpen?: boolean;

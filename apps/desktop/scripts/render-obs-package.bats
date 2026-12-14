@@ -13,7 +13,7 @@ setup() {
   mkdir -p "$repo/apps/desktop/scripts" "$repo/.github/ci-config/obs"
   cp "$scripts/render-obs-package.sh" "$repo/apps/desktop/scripts/"
   cp -R "$scripts/../../../.github/ci-config/obs/kubetail-desktop" "$repo/.github/ci-config/obs/"
-  go_mod=$'module github.com/kubetail-org/kubetail/apps/desktop/sidecar\n\ngo 1.26.11\n\ntoolchain go1.27.0\n'
+  go_mod=$'module github.com/kubetail-org/kubetail/local-server\n\ngo 1.26.11\n\ntoolchain go1.27.0\n'
   rust_toolchain=$'[toolchain]\nchannel = "1.99.1"\ncomponents = ["rustfmt"]\n'
   cd "$BATS_TEST_TMPDIR"
   out=out/obs
@@ -23,8 +23,8 @@ setup() {
 # holds only what the script reads: $go_mod and $rust_toolchain.
 archive() {
   local tree="src/kubetail-desktop-$1/apps/desktop"
-  mkdir -p "$tree/sidecar" "$tree/src-tauri"
-  printf '%s' "$go_mod" >"$tree/sidecar/go.mod"
+  mkdir -p "src/kubetail-desktop-$1/local-server" "$tree/src-tauri"
+  printf '%s' "$go_mod" >"src/kubetail-desktop-$1/local-server/go.mod"
   printf '%s' "$rust_toolchain" >"$tree/src-tauri/rust-toolchain.toml"
   (cd src && tar -czf "../kubetail-desktop-$1-vendored.tar.gz" "kubetail-desktop-$1")
 }

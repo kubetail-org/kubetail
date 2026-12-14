@@ -363,7 +363,7 @@ function ClusterModes({
   );
 }
 
-// The cluster the rules are kept to: those the sidecar says can apply to it.
+// The cluster the rules are kept to: those the Local Server says can apply to it.
 // Picked by id, since two clusters can share a context.
 function ShowingFilter({
   clusters,

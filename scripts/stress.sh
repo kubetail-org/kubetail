@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Usage: CPU=<-cpu> COUNT=<-count> RACE=true|false STRESS_ID=<id> stress.sh cli|libs|cluster-api|desktop-sidecar
+# Usage: CPU=<-cpu> COUNT=<-count> RACE=true|false STRESS_ID=<id> stress.sh cli|libs|cluster-api|desktop-server
 #
 # Runs an area's tests under stress: -shuffle=on, COUNT repetitions and
 # GOMAXPROCS set to CPU, one value, which the report records, with the race
 # detector when RACE is true. KUBETAIL_REQUIRE_SANDBOX, when set, fails the
-# sidecar's sandbox tests rather than skipping them. It writes
+# Local Server's sandbox tests rather than skipping them. It writes
 # go test's JSON to stress/stress.json, logs each package's result as it lands,
 # so a run that dies before its report still shows which package was running,
 # then has scripts/stress.go write the report report-stress.yml reads, named
@@ -19,14 +19,14 @@ case "${1:-}" in
   cli) dir=. pkgs=(./cli/... ./dashboard/...) ;;
   libs) dir=. pkgs=(./libs/go-common/...) ;;
   cluster-api) dir=. pkgs=(./cluster/api/...) ;;
-  desktop-sidecar)
-    dir=apps/desktop/sidecar pkgs=(./...)
+  desktop-server)
+    dir=local-server pkgs=(./...)
     # The login shell's tests read SSH_AUTH_SOCK, as in scripts/test-go.sh.
     export SSH_AUTH_SOCK=""
     test_env="SSH_AUTH_SOCK= "
     ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|desktop-sidecar" >&2
+    echo "usage: $0 cli|libs|cluster-api|desktop-server" >&2
     exit 2
     ;;
 esac

@@ -105,7 +105,7 @@ mod tests {
 
     use super::*;
     use crate::logging::captured;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, window, Scratch};
 
     #[test]
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn show_main_window_surfaces_the_open_main_window() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "main");
 
         run_action(Some(app.handle()), DockAction::ShowMainWindow);
@@ -168,7 +168,7 @@ mod tests {
     #[test]
     fn new_window_opens_nothing_once_a_quit_has_begun() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         app.state::<AppState>().shutdown.cancel();
 
         run_action(Some(app.handle()), DockAction::NewWindow);
@@ -181,7 +181,7 @@ mod tests {
     #[test]
     fn a_failed_action_is_logged() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "window-1");
 
         let out = captured(|| run_action(Some(app.handle()), DockAction::NewWindow));

@@ -24,10 +24,10 @@ const JSON_HEADERS = { 'content-type': 'application/json' } as const;
 type GraphqlResponse = { status: number; body: string };
 
 // urql fetch adapter over the host's `graphql_query` invoke (the webview can't
-// dial the sidecar socket). See docs/adr/2026-08-09-graphql-over-tauri-ipc.md
+// dial the Local Server socket). See docs/adr/2026-08-09-graphql-over-tauri-ipc.md
 export const invokeFetch: typeof fetch = async (_input, init) => {
   // fetchExchange always POSTs a string body; anything else is forwarded empty
-  // for the sidecar to reject.
+  // for the Local Server to reject.
   const body = typeof init?.body === 'string' ? init.body : '';
   try {
     const { status, body: text } = await invoke<GraphqlResponse>('graphql_query', { body });

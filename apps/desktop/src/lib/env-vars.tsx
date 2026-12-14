@@ -96,7 +96,7 @@ function valueRead(value: string | null | undefined, error: CombinedError | unde
 }
 
 export type EnvVars = {
-  /** In the order added; undefined until the sidecar has answered for this scope. */
+  /** In the order added; undefined until the Local Server has answered for this scope. */
   vars: EnvVar[] | undefined;
   /** Why the list could not be read, or null. */
   loadError: string | null;
@@ -184,7 +184,7 @@ export function useEnvVars(clusterID: string | null): EnvVars {
 }
 
 export type EnvVarImport = {
-  /** What the login shell offers, by name; undefined until the sidecar has answered. */
+  /** What the login shell offers, by name; undefined until the Local Server has answered. */
   candidates: EnvVarShellCandidate[] | undefined;
   /** Why the shell's variables could not be read, or null. */
   loadError: string | null;

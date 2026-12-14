@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A query re-runs for nobody, so one that failed while the sidecar was unreachable
+// A query re-runs for nobody, so one that failed while the Local Server was unreachable
 // stays failed after it comes back. A watch going live is the evidence it answers
 // again, so a failure is asked again for once per live watch — bounded, because
 // asking clears the failure and the answer sets it, which unbounded is a request

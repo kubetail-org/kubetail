@@ -14,7 +14,7 @@
 
 // The form a provider is configured from, drawn in its dialog: a choice of
 // where its credentials come from, then that source's fields. A saved key is
-// handed to the sidecar for the keyring and kept nowhere here; a connector
+// handed to the Local Server for the keyring and kept nowhere here; a connector
 // source sends the user to the Connectors tab. The rest are placeholders.
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
@@ -114,7 +114,7 @@ export function ProviderSetupForm({
       ) : (
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            {/* The host is the sidecar's to read, so the form has nothing to save. */}
+            {/* The host is the server's to read, so the form has nothing to save. */}
             {source === 'host' ? 'Close' : 'Cancel'}
           </Button>
           {ON_CONNECTORS_TAB.has(source) ? (
@@ -183,7 +183,7 @@ function SourceOption({ source, credential }: { source: CredentialSource; creden
   );
 }
 
-// A source's note, from what the sidecar holds. It reads the key variable from
+// A source's note, from what the Local Server holds. It reads the key variable from
 // its launch environment or the login shell, once, at start.
 function SourceNote({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
   if (source === 'environment' && credential && credential.keyVariable !== null) {

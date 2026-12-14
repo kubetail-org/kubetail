@@ -8,7 +8,7 @@ Version:        ${RPM_VERSION}
 Release:        ${RPM_RELEASE}%{?dist}
 Summary:        Desktop app for Kubetail, a real-time logging dashboard for Kubernetes
 
-# The Go sidecar carries no build ID, which debuginfo extraction requires.
+# The Local Server carries no build ID, which debuginfo extraction requires.
 %global debug_package %{nil}
 
 License:        Apache-2.0 AND LGPL-2.0-or-later AND GPL-2.0-or-later AND BSD-3-Clause
@@ -51,7 +51,7 @@ installs under /usr/lib/kubetail-desktop.
 %build
 cd apps/desktop
 export GOTOOLCHAIN=local
-go run scripts/build-sidecar.go
+go run scripts/build-server.go
 bash scripts/build-bwrap.sh
 bash scripts/build-pasta.sh
 cd src-tauri

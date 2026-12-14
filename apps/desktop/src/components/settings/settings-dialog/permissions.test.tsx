@@ -100,7 +100,7 @@ const allow = {
   resource: '*',
 };
 
-// A Kubernetes account of cluster id, as the sidecar lists it.
+// A Kubernetes account of cluster id, as the Local Server lists it.
 const clusterMode = (
   id: string,
   mode: string,
@@ -179,7 +179,7 @@ describe('PermissionSettings', () => {
 
   // Another window can change the settings, and the clusters watch can learn a
   // context, so what was read when Settings last opened is not trusted.
-  it('asks the sidecar again on opening, and when its window regains focus', () => {
+  it('asks the server again on opening, and when its window regains focus', () => {
     render(<PermissionSettings />);
     const settingsQuery = queryArgs.find((a) => JSON.stringify(a).includes('permissionSettings'));
     expect(settingsQuery).toMatchObject({ requestPolicy: 'cache-and-network' });
@@ -308,7 +308,7 @@ describe('PermissionSettings', () => {
     expect(marks[0]).toHaveTextContent('\\u{202E}');
   });
 
-  // While a cluster is picked the pane draws the list the sidecar answers for
+  // While a cluster is picked the pane draws the list the Local Server answers for
   // it, which can hold a rule the settings were read before.
   it('shows the rules that can apply to the cluster picked, and every rule on All clusters', async () => {
     const user = userEvent.setup();
@@ -522,7 +522,7 @@ describe('PermissionSettings', () => {
     expect(within(form).getByLabelText('Account')).toHaveValue('');
   });
 
-  it("sets an account's own mode, and keeps an account the sidecar refused", async () => {
+  it("sets an account's own mode, and keeps an account the server refused", async () => {
     const user = userEvent.setup();
     render(<PermissionSettings />);
     const aws = screen.getByRole('group', { name: 'AWS' });
@@ -541,7 +541,7 @@ describe('PermissionSettings', () => {
     expect(within(form).getByLabelText('Account')).toHaveValue('a/b');
   });
 
-  // The sidecar always lists Kubernetes, and each of its accounts names a
+  // The Local Server always lists Kubernetes, and each of its accounts names a
   // cluster; an answer that does not still draws, with no cluster row.
   it('draws no cluster for an answer naming no Kubernetes account', () => {
     settingsState.current = settings({}, [

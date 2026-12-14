@@ -79,7 +79,7 @@ export function NotificationsSettings() {
 
 function RetentionForm({ days, sending, onSave }: { days: number; sending: boolean; onSave: (days: number) => void }) {
   const [draft, setDraft] = useState(String(days));
-  // A whole number alone: the sidecar refuses one out of range, and the field's
+  // A whole number alone: the Local Server refuses one out of range, and the field's
   // own bounds do not stop a typed value.
   const saveable = /^\d+$/.test(draft) && draft !== String(days);
   return (

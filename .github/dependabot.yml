@@ -76,10 +76,10 @@ updates:
         patterns:
           - "*"
 
-  # The desktop's sidecar, in PRs of its own: it is a module outside go.work,
+  # The desktop's Local Server, in PRs of its own: it is a module outside go.work,
   # with its own fsnotify.
   - package-ecosystem: gomod
-    directory: /apps/desktop/sidecar
+    directory: /local-server
     schedule:
       interval: weekly
     cooldown:

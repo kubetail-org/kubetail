@@ -14,7 +14,7 @@
 
 // What a pod's columns and its detail read off its body beyond its status: readiness,
 // restarts, its last termination, and each container's resources. Each container's status is
-// the sidecar's reading, served with the pod's.
+// the Local Server's reading, served with the pod's.
 import type { ClusterCachedDataObjectStatusVerdict } from '@/gql/graphql';
 import { statusVerdict } from '@/lib/cluster-cached-data-objects';
 import type { ObjectStatus } from '@/lib/cluster-cached-data-objects';
@@ -34,7 +34,7 @@ type Resources = { requests?: { cpu?: string; memory?: string }; limits?: { cpu?
 
 export type ContainerSpec = { name?: string; image?: string; resources?: Resources };
 
-// A pod body's shape, as its columns, cards and detail read it. Its status is the sidecar's
+// A pod body's shape, as its columns, cards and detail read it. Its status is the Local Server's
 // reading, served on the object.
 export type PodBody = {
   spec?: {
@@ -69,7 +69,7 @@ const allStatuses = (b: PodBody) => [
 
 export function podRestarts(b: PodBody): number | undefined {
   // Init-container retries count too: during init they're the only restarts
-  // recorded, and a sidecar keeps accruing them afterwards.
+  // recorded, and a Local Server keeps accruing them afterwards.
   const all = allStatuses(b);
   return all.length === 0 ? undefined : all.reduce((n, c) => n + (c.restartCount ?? 0), 0);
 }
@@ -90,7 +90,7 @@ export function podLastTermination(b: PodBody): Termination | undefined {
   return newest;
 }
 
-// A container's status as the sidecar read it, served on its pod's status.
+// A container's status as the Local Server read it, served on its pod's status.
 export type ContainerReading = {
   name: string;
   init: boolean;
@@ -128,7 +128,7 @@ function containerRows(
 }
 
 // The containers, then the init containers, each joined by name to its status in the body and
-// to the sidecar's reading of it, from the same write as the pod's own status.
+// to the Local Server's reading of it, from the same write as the pod's own status.
 export function podContainers(b: PodBody, readings: readonly ContainerReading[] | null | undefined): PodContainer[] {
   return [
     ...containerRows(b.spec?.containers, b.status?.containerStatuses, readings ?? [], false),

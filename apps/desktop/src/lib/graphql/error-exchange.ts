@@ -21,7 +21,7 @@ import { reportError, type AppErrorSource } from '../error-bus';
 export const errorReportExchange = mapExchange({
   onError(error, operation) {
     const source: AppErrorSource = operation.kind === 'subscription' ? 'subscription' : 'graphql';
-    // Prefer the network message — "sidecar unreachable" beats "an error occurred."
+    // Prefer the network message — "Local Server unreachable" beats "an error occurred."
     const message = error.networkError?.message ?? error.message;
     reportError({ source, message, cause: error });
   },

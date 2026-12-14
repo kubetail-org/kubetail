@@ -36,7 +36,7 @@ export type KubeClusterEntry = {
 };
 
 // Why a connection through this entry checks no certificate, or null when it does.
-// The sidecar mirrors the file and draws no verdict, so this is the one place the
+// The Local Server mirrors the file and draws no verdict, so this is the one place the
 // question is answered — a second caller re-deriving it is how the http arm goes
 // missing.
 export function tlsUnverifiedReason(entry: KubeClusterEntry | null): 'skip-verify' | 'plain-http' | null {

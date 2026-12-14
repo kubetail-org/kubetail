@@ -100,9 +100,9 @@ type Props = {
   contexts: string[];
   /** What the list says with no rule to draw; null says nothing. */
   empty?: string | null;
-  /** Resolves to whether the sidecar took the rule. */
+  /** Resolves to whether the Local Server took the rule. */
   onAdd: (input: RuleInput) => Promise<boolean>;
-  /** Resolves to whether the sidecar took the edit. */
+  /** Resolves to whether the Local Server took the edit. */
   onUpdate: (id: string, input: RuleInput) => Promise<boolean>;
   onRemove: (id: string) => void;
 };

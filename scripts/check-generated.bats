@@ -22,7 +22,7 @@ EOF
     dashboard/graph cluster/api/graph cli/assets \
     apps/web/src/lib/graphql/dashboard/__generated__ \
     apps/web/src/lib/graphql/cluster-api/__generated__ \
-    apps/desktop/sidecar/graph apps/desktop/sidecar/grpc apps/desktop/src/gql; do
+    local-server/graph local-server/grpc apps/desktop/src/gql; do
     mkdir -p "$repo/$dir"
     echo committed >"$repo/$dir/file"
   done

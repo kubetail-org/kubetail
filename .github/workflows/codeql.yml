@@ -65,7 +65,7 @@ jobs:
           jobs: |
             go: codeql shared cli dashboard go-common cluster-api graphql-dashboard graphql-cluster-api
             rust: codeql shared cluster-agent proto
-            desktop-go: codeql shared desktop-sidecar
+            desktop-go: codeql shared desktop-server
             desktop-rust: codeql shared desktop-host
             typescript: codeql shared web graphql-dashboard graphql-cluster-api desktop-webview
             python: codeql python
@@ -156,7 +156,7 @@ jobs:
         with:
           category: /language:rust
 
-  # The desktop's sidecar is a module outside go.work, and its host a Cargo
+  # The desktop's Local Server is a module outside go.work, and its host a Cargo
   # workspace of its own. CodeQL analyzes only the files the runner's OS
   # compiles, so each runs once per OS, under a category of its own.
   desktop-go:
@@ -190,8 +190,8 @@ jobs:
         with:
           languages: go
           build-mode: manual
-      - name: Build the sidecar
-        working-directory: ./apps/desktop/sidecar
+      - name: Build the server
+        working-directory: ./local-server
         run: go build ./...
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -206,7 +206,7 @@ jobs:
           restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # The extractor runs build.rs, so the job needs what a real build does: the
-  # toolchain, Tauri's Linux packages and a sidecar binary for tauri-build to
+  # toolchain, Tauri's Linux packages and a Local Server binary for tauri-build to
   # find. Without them OUT_DIR and cfg(desktop) are unset.
   desktop-rust:
     name: Rust · Desktop (${{ matrix.os }})
@@ -236,7 +236,7 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           rust-cache-key: codeql-desktop-${{ matrix.os }}
           cache-save: ${{ env.CACHE_SAVE }}
-      - uses: ./.github/actions/stub-sidecar
+      - uses: ./.github/actions/stub-server
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: rust

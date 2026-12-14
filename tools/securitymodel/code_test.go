@@ -54,14 +54,14 @@ func TestHasPathTakesFilesFoldersAndPatterns(t *testing.T) {
 		t.Fatal(err)
 	}
 	for path, want := range map[string]bool{
-		"sidecar/app/subfolders.go":          true,
-		"sidecar/app":                        true,
-		"sidecar/app/":                       true,
-		"sidecar/app/{subfolders,layout}.go": true,
-		"sidecar/app/{subfolders,gone}.go":   false,
-		"sidecar/app/sub*.go":                true,
-		"app/subfolders.go":                  false, // not from the root
-		"sidecar/app/[":                      false, // no pattern at all
+		"local-server/app/subfolders.go":          true,
+		"local-server/app":                        true,
+		"local-server/app/":                       true,
+		"local-server/app/{subfolders,layout}.go": true,
+		"local-server/app/{subfolders,gone}.go":   false,
+		"local-server/app/sub*.go":                true,
+		"app/subfolders.go":                       false, // not from the root
+		"local-server/app/[":                      false, // no pattern at all
 	} {
 		if got := code.hasPath(path); got != want {
 			t.Errorf("hasPath(%q) = %v, want %v", path, got, want)
@@ -85,6 +85,7 @@ func TestReadTreeCitesTheReposSharedFolders(t *testing.T) {
 	writeFile(t, repo, ".github/workflows/audit.yml", "name: audit\n")
 	writeFile(t, repo, ".claude/skills/release-notes/SKILL.md", "# Release notes\n")
 	writeFile(t, repo, "cli/main.go", "package main\n")
+	writeFile(t, repo, "local-server/main.go", "package main\n")
 
 	code, err := readTree(root, repo)
 	if err != nil {
@@ -97,15 +98,16 @@ func TestReadTreeCitesTheReposSharedFolders(t *testing.T) {
 		t.Error("hasTest misses a test file by its path from the repo's root")
 	}
 	for path, want := range map[string]bool{
-		"tools/releasenotes":           true,
-		"tools/releasenotes/gone.go":   false,
-		"scripts/audit.sh":             true, // the repo's
-		"scripts/build.sh":             true, // the app's
-		"scripts/{audit,build}.sh":     true,
-		".github/workflows/audit.yml":  true,
-		".claude/skills/release-notes": true,
-		"cli/main.go":                  false, // not a shared folder
-		"sidecar/app/subfolders.go":    true,
+		"tools/releasenotes":             true,
+		"tools/releasenotes/gone.go":     false,
+		"scripts/audit.sh":               true, // the repo's
+		"scripts/build.sh":               true, // the app's
+		"scripts/{audit,build}.sh":       true,
+		".github/workflows/audit.yml":    true,
+		".claude/skills/release-notes":   true,
+		"cli/main.go":                    false, // not a shared folder
+		"local-server/main.go":           true,
+		"local-server/app/subfolders.go": true,
 	} {
 		if got := code.hasPath(path); got != want {
 			t.Errorf("hasPath(%q) = %v, want %v", path, got, want)

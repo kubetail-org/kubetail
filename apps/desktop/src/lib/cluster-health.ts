@@ -67,7 +67,7 @@ export function connectionStatus(c: Cluster, group: Group): Status {
   return { label: 'Connecting', tone: 'attention' };
 }
 
-// A request's class of failure (the sidecar's kubeconn.Reason), in a few words: a failed
+// A request's class of failure (the Local Server's kubeconn.Reason), in a few words: a failed
 // `Connected` condition's reason, or a failed sync's `failure`.
 const FAILURES = new Map([
   ['Unreachable', 'Can’t reach the server'],
@@ -100,7 +100,7 @@ export function cacheFailureSummary(reason: string | undefined, failure?: string
 const CATCHING_UP = new Set(['Syncing', 'Unknown']);
 
 // Whether the active cache is still catching up with the cluster, so its rows may not hold
-// every object yet. Reads the sidecar's per-kind rollup, dominated by the worst kind: neither
+// every object yet. Reads the Local Server's per-kind rollup, dominated by the worst kind: neither
 // the cache's coarse Synced condition nor any single kind's would do. No rollup yet means
 // nothing observed, only work in progress.
 export function cacheCatchingUp(c: Cluster): boolean {
@@ -141,7 +141,7 @@ export function syncStatus(c: Cluster, group: Group): Status {
     // instantly on resume, before the kinds' reconciles land.
     case 'Paused':
       return { label: 'Paused', tone: 'muted' };
-    // An unknown reason is DEGRADED, not healthy (the schema and the sidecar's fold
+    // An unknown reason is DEGRADED, not healthy (the schema and the Local Server's fold
     // both read it that way); green here would paint every future verdict healthy.
     default:
       return { label: 'Degraded', tone: 'attention' };
@@ -192,7 +192,7 @@ export function kindsSyncingLabel(health: ClusterCacheHealth): string {
   return `${syncing} — ${offenders} not syncing${paused}`;
 }
 
-// Cap lives here, not in the sidecar: how many names fit is a layout question; the
+// Cap lives here, not in the Local Server: how many names fit is a layout question; the
 // wire carries the full sorted list.
 const OFFENDER_CAP = 3;
 

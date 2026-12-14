@@ -20,7 +20,7 @@ import { describe, expect, it } from 'vitest';
 import { usePermissionSettings, type RuleInput } from './permission-settings';
 
 // The hook over a real urql Client, cache and fetchExchange, as the app runs
-// it; the sidecar is a fetch that holds each request until the test answers
+// it; the Local Server is a fetch that holds each request until the test answers
 // it, so a test orders the answers.
 
 type Body = { data?: unknown; errors?: unknown[] };
@@ -74,7 +74,7 @@ function setup() {
       });
     });
   const client = new Client({
-    url: 'http://sidecar',
+    url: 'http://server',
     exchanges: [cacheExchange, fetchExchange],
     fetch,
     preferGetMethod: false,

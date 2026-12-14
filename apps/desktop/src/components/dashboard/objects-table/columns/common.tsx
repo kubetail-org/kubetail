@@ -41,7 +41,7 @@ export type ObjectColumn = VirtualColumn<ClusterCachedDataObject> & {
 };
 
 // A column that reads the object's body, so a kind names its body's shape once; a reader that
-// wants what the sidecar sends beside the body takes the object too. Only the table's own
+// wants what the Local Server sends beside the body takes the object too. Only the table's own
 // actions column is pinned.
 export type KindColumn<T> = Omit<ObjectColumn, 'cell' | 'sortValue' | 'status' | 'verdict' | 'pinned'> & {
   pinned?: false;
@@ -263,7 +263,7 @@ export function ageColumn<T>(
   };
 }
 
-// A status pill drawing the status the sidecar read for the object, never its body; the tabs
+// A status pill drawing the status the Local Server read for the object, never its body; the tabs
 // count an object with none among the pending.
 export function statusColumn<T>(header: string, width: number): KindColumn<T> {
   return {

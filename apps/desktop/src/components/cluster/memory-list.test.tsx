@@ -40,7 +40,7 @@ const THREE = Array.from({ length: 3 }, (_, i) => memory(i));
 type Saved = { memory: Memory | undefined; name: string; body: string };
 
 // The memories are the parent's; this gives them somewhere to live. `refusal`
-// stands in for the sidecar's answer to a save, `failing` for a delete that
+// stands in for the Local Server's answer to a save, `failing` for a delete that
 // fails once.
 function List({
   initial = THREE,

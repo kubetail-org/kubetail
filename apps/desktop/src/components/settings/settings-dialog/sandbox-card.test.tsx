@@ -106,7 +106,7 @@ describe('SandboxCard', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it("says there is no sandbox, with the install hint and the sidecar's reason spelled", () => {
+  it("says there is no sandbox, with the install hint and the server's reason spelled", () => {
     render(<SandboxCard sandbox={sandbox({ available: false, reason: 'bwrap not found ' })} on onTry={vi.fn()} />);
     expect(screen.getByText('No sandbox on this computer')).toBeInTheDocument();
     expect(screen.getByText(/Every command asks before it runs, and folder grants don't apply\./)).toHaveTextContent(
@@ -122,7 +122,7 @@ describe('SandboxCard', () => {
     expect(screen.queryByText(/Install bubblewrap/)).toBeNull();
   });
 
-  it('draws nothing before the sidecar answers', () => {
+  it('draws nothing before the server answers', () => {
     const { container } = render(<SandboxCard sandbox={sandbox({ available: undefined })} on onTry={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });

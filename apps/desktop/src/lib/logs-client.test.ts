@@ -107,7 +107,7 @@ const answerOf = (records: unknown[], over: Partial<Answer> = {}): Answer => ({
   ...over,
 });
 
-// What the sidecar answers each `logsFetch` request: a page, or GraphQL errors.
+// What the Local Server answers each `logsFetch` request: a page, or GraphQL errors.
 let respond: (request: Request) => Answer | { errors: unknown[] } = () => answerOf([]);
 
 const failed = vi.fn();
@@ -202,7 +202,7 @@ describe('fetch', () => {
     ]);
   });
 
-  it('asks the sidecar again for a query it asked before, whose answer changed', async () => {
+  it('asks the server again for a query it asked before, whose answer changed', async () => {
     const logs = client();
     respond = () => answerOf([record(1)], { page: { prev: null, next: null, follow: 'f' } });
     await logs.fetch({ kind: 'Continue', cursor: 'f', seen: [], limit: 10 });
@@ -212,12 +212,19 @@ describe('fetch', () => {
     expect(again.lines).toEqual([line(2)]);
   });
 
-  it('rejects with the sidecar’s words for a cursor it refused', async () => {
+  it('rejects with the server’s words for a cursor it refused', async () => {
     respond = () => ({
-      errors: [{ message: 'the cursor is not one this sidecar wrote', extensions: { rule: 'cursor-invalid' } }],
+      errors: [{ message: 'the cursor is not one this server wrote', extensions: { rule: 'cursor-invalid' } }],
     });
     await expect(client().fetch({ kind: 'Continue', cursor: 'old', seen: null, limit: 10 })).rejects.toThrow(
-      'the cursor is not one this sidecar wrote',
+      'the cursor is not one this server wrote',
+    );
+  });
+
+  it('rejects with a reason of its own for an answer with no page and no error', async () => {
+    invokeMock.mockImplementation(async () => ({ status: 200, body: JSON.stringify({ data: null }) }));
+    await expect(client().fetch({ kind: 'Continue', cursor: 'f', seen: null, limit: 10 })).rejects.toThrow(
+      'the Local Server answered no page',
     );
   });
 });
@@ -263,7 +270,7 @@ describe('fetch At', () => {
   });
 
   it('lands more lines at the moment than the limit in order, holding none twice', async () => {
-    // A log with one line before the moment and three at it, read as the sidecar would.
+    // A log with one line before the moment and three at it, read as the Local Server would.
     const log = [record(4), record(5, 'app', AT), record(6, 'app', AT), record(7, 'app', AT)];
     respond = (request) => {
       const size = request.pageSize as number;
@@ -334,7 +341,7 @@ describe('follow', () => {
     expect(invokeMock).toHaveBeenCalledWith('graphql_unsubscribe', { id: 1 });
   });
 
-  it('fails a follow the sidecar could not open, in its words, and never follows again', async () => {
+  it('fails a follow the server could not open, in its words, and never follows again', async () => {
     vi.useFakeTimers();
     const frames: TailFrame[] = [];
     client().tail('f1', [], (f) => frames.push(f), failed);

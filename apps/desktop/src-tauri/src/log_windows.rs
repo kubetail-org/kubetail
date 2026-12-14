@@ -705,7 +705,7 @@ mod tests {
     use tauri::ipc::Channel;
 
     use super::*;
-    use crate::services::sidecar::SidecarService;
+    use crate::services::server::ServerService;
     use crate::testutil::{mock_app, window, Scratch};
 
     /// A channel that records each frame it carries.
@@ -1094,7 +1094,7 @@ mod tests {
         use std::task::{Context, Poll, Waker};
 
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         let log_windows = &app.state::<AppState>().log_windows;
         let page = log_windows.subscribe("main", recorder().0).unwrap();
         let reserved = log_windows.reserve("main", page, call("a"), None, || "logs-9".into());
@@ -1114,7 +1114,7 @@ mod tests {
     #[test]
     fn build_one_cancelled_while_it_ran_is_cancelled() {
         let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), SidecarService::without_process(None));
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
         window(&app, "main");
         let log_windows = &app.state::<AppState>().log_windows;
         let page = log_windows.subscribe("main", recorder().0).unwrap();

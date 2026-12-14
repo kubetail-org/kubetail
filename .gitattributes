@@ -1,7 +1,9 @@
-# Every text file of the desktop app is LF in the working tree on every OS.
-# Its formatters (gofmt, oxfmt, cargo fmt) and bash read a CRLF checkout as
-# broken, so a Windows clone must not take core.autocrlf's default.
+# Every text file of the desktop app and its Local Server is LF in the
+# working tree on every OS. Their formatters (gofmt, oxfmt, cargo fmt), bash
+# and the server's prompt and golden tests read a CRLF checkout as broken, so
+# a Windows clone must not take core.autocrlf's default.
 apps/desktop/** text=auto eol=lf
+local-server/** text=auto eol=lf
 
 apps/desktop/**/*.ico binary
 apps/desktop/**/*.icns binary

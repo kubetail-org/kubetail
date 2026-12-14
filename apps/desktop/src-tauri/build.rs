@@ -41,7 +41,7 @@ const COMMANDS: &[&str] = &[
     "open_release_page",
 ];
 
-/// The worktree's dev ID, which `sidecar/scripts/run-tauri-dev.go` passes in
+/// The worktree's dev ID, which `local-server/scripts/run-tauri-dev.go` passes in
 /// `KUBETAIL_DEV_ID`, and the dev profile it names, `dev-<id>`. A build made
 /// without it, such as a bare `cargo test`, has no ID and takes plain `dev`.
 fn dev_profile() -> (String, String) {
@@ -73,8 +73,8 @@ fn main() {
     );
 
     // Repo-root proto/ is the shared source of truth (also compiled for the Go
-    // sidecar). The host is a client; the server half is for the tests' fake
-    // sidecar (`services/sidecar/testutil.rs`).
+    // Local Server). The host is a client; the server half is for the tests' fake
+    // Local Server (`services/server/testutil.rs`).
     tonic_prost_build::configure()
         .compile_protos(
             &[

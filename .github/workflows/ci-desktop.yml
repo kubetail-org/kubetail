@@ -1,6 +1,6 @@
 name: ci-desktop
 
-# Kubetail Desktop in apps/desktop: the Go sidecar, the Rust host and the React
+# Kubetail Desktop in apps/desktop: the Local Server, the Rust host and the React
 # webview.
 
 permissions:
@@ -82,7 +82,7 @@ jobs:
         with:
           runners: desktop
           jobs: |
-            go: shared desktop desktop-sidecar
+            go: shared desktop desktop-server
             rust: shared desktop desktop-host
             typescript: shared desktop desktop-webview
             design: shared desktop desktop-design
@@ -92,7 +92,7 @@ jobs:
   # Lint and vet jobs
   ##############################
 
-  desktop-sidecar-lint:
+  desktop-server-lint:
     name: Lint · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
@@ -105,24 +105,24 @@ jobs:
         with:
           setup-go: "true"
       - name: Lint
-        run: make lint-desktop-sidecar lint-desktop-headers
+        run: make lint-desktop-server lint-desktop-headers
 
   # One leg per platform, on Linux: the Windows runners run tests alone, so
-  # this job is the one place the _windows.go files are vetted. The sidecar
+  # this job is the one place the _windows.go files are vetted. The server
   # splits by GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug and
   # live-check tags, so each leg vets each set of tags. darwin has a job of its
   # own, on macOS. The linux/amd64 leg also runs staticcheck, over every build
   # at once. Each leg saves a Go cache of its own, so each starts warm: the
   # linux/amd64 leg's holds every platform staticcheck compiles.
-  desktop-sidecar-vet:
+  desktop-server-vet:
     name: Vet · Go (${{ matrix.goos }}, ${{ matrix.goarch }})
     needs: plan
     if: needs.plan.outputs.go == 'true'
     strategy:
       fail-fast: false
       matrix:
-        # Keep in step with scripts/lib/go-builds.sh's sidecar platforms but
-        # darwin, which desktop-sidecar-vet-darwin vets.
+        # Keep in step with scripts/lib/go-builds.sh's Local Server platforms but
+        # darwin, which desktop-server-vet-darwin vets.
         include:
           - {goos: linux, goarch: amd64, staticcheck: true}
           - {goos: linux, goarch: arm64}
@@ -152,13 +152,13 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
-        run: make vet-desktop-sidecar FULL=1
+        run: make vet-desktop-server FULL=1
       # After a failed vet too, so a run reports every finding.
       - name: Run staticcheck
         if: ${{ !cancelled() && matrix.staticcheck }}
         env:
           STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
-        run: make staticcheck-desktop-sidecar
+        run: make staticcheck-desktop-server
       # After every check passed, so a failed job leaves the last caches the
       # newest.
       - name: Save staticcheck cache
@@ -182,7 +182,7 @@ jobs:
   # alone here, so its unused-code check is off; Vet · Go's linux/amd64 leg
   # runs it over every build. It also tests the keyring of the darwin builds
   # that never ship: debug, and cgo-free.
-  desktop-sidecar-vet-darwin:
+  desktop-server-vet-darwin:
     name: Vet · Go (darwin, arm64)
     needs: plan
     if: needs.plan.outputs.go == 'true'
@@ -194,16 +194,16 @@ jobs:
       - uses: ./.github/actions/setup-environment
         with:
           setup-go: "true"
-          go-cache-key: desktop-sidecar-test-macos-27-arm64
+          go-cache-key: desktop-server-test-macos-27-arm64
           go-cache-mode: ${{ env.CACHE_MODE }}
       - name: Vet
-        run: make vet-desktop-sidecar FULL=1
+        run: make vet-desktop-server FULL=1
       - name: Run staticcheck
         env:
           GO_BUILDS: host
-        run: make staticcheck-desktop-sidecar
+        run: make staticcheck-desktop-server
       - name: Test the keyring of the dev and cgo-free builds
-        run: make test-desktop-sidecar-keyring
+        run: make test-desktop-server-keyring
 
   desktop-host-lint:
     name: Lint · Rust
@@ -244,8 +244,8 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      # make builds no sidecar over the stub.
-      - uses: ./.github/actions/stub-sidecar
+      # make builds no Local Server over the stub.
+      - uses: ./.github/actions/stub-server
       - name: Run clippy
         shell: bash
         run: make vet-desktop-host FULL=1
@@ -314,7 +314,7 @@ jobs:
 
   # Vet · Go type-checks the build; this links the real binary, then runs the
   # tests.
-  desktop-sidecar-test:
+  desktop-server-test:
     name: Build and Test · Go
     needs: plan
     if: needs.plan.outputs.go == 'true'
@@ -350,7 +350,7 @@ jobs:
       # replays the leg, with the variables setup-environment set.
       - name: Build and test
         shell: bash
-        run: make test-desktop-sidecar FULL=1
+        run: make test-desktop-server FULL=1
       # After every test passed, so a failed job leaves its runner's last cache
       # the newest. The test flags must match a PR's, or a PR replays nothing.
       - name: Save Go cache
@@ -377,7 +377,7 @@ jobs:
           - {arch: amd64, triple: x86_64-unknown-linux-gnu}
           - {arch: arm64, triple: aarch64-unknown-linux-gnu}
     runs-on: ${{ fromJSON(needs.plan.outputs.runners)[format('{0}-{1}', matrix.os, matrix.arch)] }}
-    # Names the sidecar's triple, as the release does, since this job has no Rust.
+    # Names the Local Server's triple, as the release does, since this job has no Rust.
     env:
       KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
     steps:
@@ -396,13 +396,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y meson ninja-build libcap-dev
-      # The sidecar's seccomp filter is per architecture, and a pull request's
+      # The Local Server's seccomp filter is per architecture, and a pull request's
       # Build and Test · Go runs on amd64 alone.
       - name: Test the seccomp filter
         run: make test-desktop-sandbox
-      # The sidecar the .deb ships, built as the release builds it.
-      - name: Build the sidecar, bwrap and pasta
-        run: make build-desktop-sidecar build-desktop-bwrap build-desktop-pasta
+      # The Local Server the .deb ships, built as the release builds it.
+      - name: Build the Local Server, bwrap and pasta
+        run: make build-desktop-server build-desktop-bwrap build-desktop-pasta
       # Where the .deb puts them, since each profile attaches by path.
       # ci-inline: installs into /usr as root on a stock runner
       - name: Install as the .deb does
@@ -444,8 +444,8 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      # make builds no sidecar over the stub.
-      - uses: ./.github/actions/stub-sidecar
+      # make builds no Local Server over the stub.
+      - uses: ./.github/actions/stub-server
       - name: Build and test
         shell: bash
         run: make test-desktop-host FULL=1
@@ -482,8 +482,8 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      # make builds no sidecar over the stub.
-      - uses: ./.github/actions/stub-sidecar
+      # make builds no Local Server over the stub.
+      - uses: ./.github/actions/stub-server
       - name: Build and test
         shell: bash
         run: make test-desktop-host-release
@@ -550,8 +550,8 @@ jobs:
     name: Prune · Caches
     needs:
       - plan
-      - desktop-sidecar-vet
-      - desktop-sidecar-test
+      - desktop-server-vet
+      - desktop-server-test
       - desktop-host-vet
       - desktop-host-test
       - desktop-host-test-release
@@ -571,5 +571,5 @@ jobs:
       - uses: ./.github/actions/prune-caches
         with:
           caches: >-
-            desktop-sidecar-vet desktop-sidecar-test desktop-host-vet
+            desktop-server-vet desktop-server-test desktop-host-vet
             desktop-host-test desktop-host-test-release node-cache

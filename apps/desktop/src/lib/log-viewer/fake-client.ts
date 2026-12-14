@@ -17,7 +17,7 @@ import type { Client, Cursor, FetchQuery, TailFrame, LogLine, Notice, Page } fro
 
 // A `Client` over a log it invents, for the tests. It models what that wire does to a viewer — edges and repeats, a follow whose
 // streams interleave, `seen`, latency, failures, a stream it could not read — so a viewer that
-// holds against it holds against the sidecar.
+// holds against it holds against the Local Server.
 
 export type FakeStream = {
   stream: LogLine['stream'];
@@ -367,7 +367,7 @@ export class FakeClient implements Client {
   }
 
   // Sends the lines `from`..`to` the follow wants, one stream's batch after another, as the
-  // sidecar's per-stream reads do.
+  // Local Server's per-stream reads do.
   private send(follower: LogTailer, from: number, to: number): void {
     const lines = indexRange(from, to)
       .filter(follower.wants)

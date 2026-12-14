@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: vet-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop[-sidecar|-host|-webview]
+# Usage: vet-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop[-Local Server|-host|-webview]
 #
 # Vets what the working tree's change reaches in one area, since the branch
 # left main, for this platform and the default build tags: make vet-<area>
@@ -11,8 +11,8 @@
 #   cluster-api    every package of the area whose build or tests import one
 #   cluster-agent  clippy, when cluster/agent/ or libs/proto/ changed
 #   web            tsc -b, when a TypeScript file or its config changed
-#   desktop        its sidecar, host and webview parts:
-#   -sidecar       the sidecar as the Go areas
+#   desktop        its Local Server, host and webview parts:
+#   -Local Server       the Local Server as the Go areas
 #   -host          the host's clippy, when its inputs changed
 #   -webview       tsc -b, as web
 #
@@ -27,9 +27,9 @@ case "$area" in
   cli) mods=(cli dashboard) ;;
   libs) mods=(libs/go-common) ;;
   cluster-api) mods=(cluster/api) ;;
-  cluster-agent | web | desktop | desktop-sidecar | desktop-host | desktop-webview) ;;
+  cluster-agent | web | desktop | desktop-server | desktop-host | desktop-webview) ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop[-sidecar|-host|-webview]" >&2
+    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop[-server|-host|-webview]" >&2
     exit 2
     ;;
 esac
@@ -64,23 +64,23 @@ tsc() {
   fi
 }
 
-desktop_sidecar() {
-  local sidecar=apps/desktop/sidecar pkgs
-  pkgs=$(go_scope "$sidecar" | sed "s|^\./$sidecar|.|")
+desktop_server() {
+  local server=local-server pkgs
+  pkgs=$(go_scope "$server" | sed "s|^\./$server|.|")
   if [ -n "$pkgs" ]; then
     # shellcheck disable=SC2086 # one argument per package
-    run go -C "$sidecar" vet $pkgs
+    run go -C "$server" vet $pkgs
     # shellcheck disable=SC2086 # one argument per package
-    run_diff go -C "$sidecar" fix "${fix_flags[@]}" -diff $pkgs
+    run_diff go -C "$server" fix "${fix_flags[@]}" -diff $pkgs
   else
-    echo "Skipped the sidecar's go vet and go fix: no change reaches a package in $sidecar."
+    echo "Skipped the server's go vet and go fix: no change reaches a package in $server."
   fi
-  echo "Skipped the sidecar's debug, livecache and liveswitch tags and check-sidecar-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-sidecar runs, and the other platforms, which CI runs."
+  echo "Skipped the server's debug, livecache and liveswitch tags and check-server-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."
 }
 
 desktop_host() {
   if desktop_host_reached; then
-    # tauri-build fails without the bundled sidecar binary, which make
+    # tauri-build fails without the bundled Local Server binary, which make
     # vet-desktop-host and test-desktop-host build first.
     run_in apps/desktop/src-tauri cargo clippy --all --all-targets -- -D warnings
   else
@@ -112,11 +112,11 @@ case "$area" in
     ;;
   web) tsc apps/web ;;
   desktop)
-    desktop_sidecar
+    desktop_server
     desktop_webview
     desktop_host
     ;;
-  desktop-sidecar) desktop_sidecar ;;
+  desktop-server) desktop_server ;;
   desktop-host) desktop_host ;;
   desktop-webview) desktop_webview ;;
 esac

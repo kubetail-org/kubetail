@@ -4,8 +4,8 @@ Upstream-Contact: Andres Morey <andres@kubetail.com>
 Source: https://github.com/kubetail-org/kubetail
 Comment:
  The source is the release's kubetail-desktop-<version>-vendored.tar.gz.
- apps/desktop/sidecar/vendor/ and apps/desktop/src-tauri/vendor/ hold the
- sidecar's Go modules and the host's crates, each under the license it
+ local-server/vendor/ and apps/desktop/src-tauri/vendor/ hold the
+ Local Server's Go modules and the host's crates, each under the license it
  carries. apps/desktop/licenses/THIRD_PARTY_NOTICES.md, installed in
  /usr/share/doc/kubetail-desktop/, names the programs bundled beside the app.
 

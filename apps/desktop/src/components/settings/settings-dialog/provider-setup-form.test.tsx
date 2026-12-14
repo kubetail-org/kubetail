@@ -80,7 +80,7 @@ describe('ProviderSetupForm', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
-  // The host is the sidecar's, read from OLLAMA_HOST, so the form shows it and
+  // The host is the Local Server's, read from OLLAMA_HOST, so the form shows it and
   // has nothing to save.
   it('names the host a provider sends chats to, with nothing to save', async () => {
     const user = userEvent.setup();

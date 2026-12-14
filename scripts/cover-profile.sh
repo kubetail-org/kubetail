@@ -8,15 +8,15 @@
 #   cli, libs, cluster-api        the area's whole suite, each test binary
 #                                 counting every package of the area
 #   cluster-agent, desktop-host   cargo llvm-cov, which must be installed;
-#                                 desktop-host builds the sidecar first
-#                                 (scripts/build-desktop-sidecar.sh)
+#                                 desktop-host builds the Local Server first
+#                                 (scripts/build-desktop-server.sh)
 #   web, desktop-webview          vitest run, with coverage
-#   desktop-sidecar               every package, built as the release is
+#   desktop-server               every package, built as the release is
 #                                 (CGO_ENABLED=1 on macOS, 0 elsewhere), then
 #                                 every package under -tags debug
 #
-# leg is the sidecar's alone, and names this host's GOOS: CI splits the
-# sidecar's suite across one leg per OS. The linux leg runs the whole suite and
+# leg is the Local Server's alone, and names this host's GOOS: CI splits the
+# Local Server's suite across one leg per OS. The linux leg runs the whole suite and
 # the debug pass. The other legs run only the packages whose Go files differ
 # from Linux's, listed at run time so a new split joins on its own, and no
 # debug pass: no debug-tagged file is OS-specific.
@@ -28,15 +28,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop-sidecar|desktop-host|desktop-webview <out> [leg]" >&2
+  echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop-server|desktop-host|desktop-webview <out> [leg]" >&2
   exit 2
 }
 area=${1:-}
 out=${2:-}
 leg=${3:-}
 [ -n "$out" ] || usage
-if [ -n "$leg" ] && [ "$area" != desktop-sidecar ]; then
-  echo "cover-profile.sh: a leg is desktop-sidecar's alone" >&2
+if [ -n "$leg" ] && [ "$area" != desktop-server ]; then
+  echo "cover-profile.sh: a leg is desktop-server's alone" >&2
   exit 2
 fi
 # Each tool runs in a directory of its own. A Windows path starts with its drive.
@@ -78,18 +78,18 @@ vitest_profile() {
   [ "$app/coverage/lcov.info" -ef "$out" ] || cp "$app/coverage/lcov.info" "$out"
 }
 
-sidecar=apps/desktop/sidecar
+server=local-server
 
-# sidecar_test <go test arguments>...: the login shell's tests read
+# server_test <go test arguments>...: the login shell's tests read
 # SSH_AUTH_SOCK.
-sidecar_test() {
-  (cd "$sidecar" && SSH_AUTH_SOCK="" go test "$@")
+server_test() {
+  (cd "$server" && SSH_AUTH_SOCK="" go test "$@")
 }
 
-sidecar_profile() {
+server_profile() {
   local pkgs=./... debug=1 profiles=("$tmp/untagged.out")
   local flags=(-timeout 30m -covermode=atomic -coverpkg=./...)
-  # As scripts/build-sidecar.go builds it, with cgo on macOS alone, so the run
+  # As scripts/build-server.go builds it, with cgo on macOS alone, so the run
   # tests the files the release compiles, and a leg lists them.
   export CGO_ENABLED=0
   [ "$(go env GOOS)" != darwin ] || CGO_ENABLED=1
@@ -101,24 +101,24 @@ sidecar_profile() {
     debug=
     # Test files too, since a package can split by OS in its tests alone.
     local files='{{.ImportPath}} {{.GoFiles}} {{.CgoFiles}} {{.TestGoFiles}} {{.XTestGoFiles}}' linux native
-    linux=$(cd "$sidecar" && GOOS=linux go list -f "$files" ./... | sort)
-    native=$(cd "$sidecar" && go list -f "$files" ./... | sort)
+    linux=$(cd "$server" && GOOS=linux go list -f "$files" ./... | sort)
+    native=$(cd "$server" && go list -f "$files" ./... | sort)
     pkgs=$(comm -13 <(echo "$linux") <(echo "$native") | cut -d' ' -f1)
     if [ -z "$pkgs" ]; then
-      echo "no sidecar package splits by OS on $leg" >&2
+      echo "no server package splits by OS on $leg" >&2
       exit 1
     fi
     echo "Packages split by OS:"
     echo "$pkgs"
   fi
   # shellcheck disable=SC2086 # one import path per word
-  sidecar_test "${flags[@]}" -coverprofile="$tmp/untagged.out" $pkgs
+  server_test "${flags[@]}" -coverprofile="$tmp/untagged.out" $pkgs
   if [ -n "$debug" ]; then
     # -tags debug compiles the environment overrides, which no other build has.
-    sidecar_test -tags debug "${flags[@]}" -coverprofile="$tmp/debug.out" ./...
+    server_test -tags debug "${flags[@]}" -coverprofile="$tmp/debug.out" ./...
     profiles+=("$tmp/debug.out")
   fi
-  (cd tools && go run ./coverignore -dir "../$sidecar" -o "$out" "${profiles[@]}")
+  (cd tools && go run ./coverignore -dir "../$server" -o "$out" "${profiles[@]}")
 }
 
 case "$area" in
@@ -127,9 +127,9 @@ case "$area" in
   cluster-api) go_profile cluster/api ;;
   cluster-agent) rust_profile cluster/agent ;;
   web) vitest_profile apps/web --coverage ;;
-  desktop-sidecar) sidecar_profile ;;
+  desktop-server) server_profile ;;
   desktop-host)
-    bash scripts/build-desktop-sidecar.sh always
+    bash scripts/build-desktop-server.sh always
     rust_profile apps/desktop/src-tauri
     ;;
   # --mode coverage measures the source without the React compiler.

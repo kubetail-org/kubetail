@@ -178,7 +178,7 @@ function msg(over: Partial<ChatMessage> = {}): ChatMessage {
     content: [{ type: 'text', text: 'the answer' }],
     thinking: '',
     status: 'Complete',
-    // What the sidecar serves for an answer whose own run waits; a case with an
+    // What the Local Server serves for an answer whose own run waits; a case with an
     // agent waiting under a settled answer sets it.
     awaitingApproval: over.status === 'WaitingApproval',
     error: '',
@@ -201,7 +201,7 @@ function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
     name: 'bash',
     actionKind: 'Command',
     status: 'AwaitingApproval',
-    runsOn: 'Sidecar',
+    runsOn: 'LocalServer',
     action: {
       description: '',
       command: {
@@ -685,7 +685,7 @@ describe('ChatTranscript', () => {
     });
 
     // The provider's call is drawn by its queries alone: no disclosure of its
-    // own, as the sidecar's calls have.
+    // own, as the Local Server's calls have.
     it('draws no call disclosure for a provider search', () => {
       draw([searched()]);
       expect(screen.queryByText(/web_search/)).toBeNull();
@@ -718,14 +718,14 @@ describe('ChatTranscript', () => {
       expect(line.closest('details')).toBeNull();
     });
 
-    // A search the sidecar ran is counted beside the provider's, however it was
+    // A search the Local Server ran is counted beside the provider's, however it was
     // offered, and drawn by its query alone.
-    it('counts a succeeded sidecar search, with no disclosure of its own', () => {
+    it('counts a succeeded server search, with no disclosure of its own', () => {
       const mine = {
         ...providerSearch('mine'),
         id: 'mine',
         name: 'Search',
-        runsOn: 'Sidecar' as const,
+        runsOn: 'LocalServer' as const,
         status: 'Succeeded' as const,
       };
       draw([searched({ toolCalls: [mine, providerSearch('theirs')] })]);
@@ -1212,7 +1212,7 @@ describe('ChatTranscript', () => {
     // A dropped response holds the edit behind Retry and closes the dialog, so
     // nothing else has the text when that Retry is refused.
     const hold = async () => {
-      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
       fireEvent.click(edits()[1]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
       await confirm('Send');
@@ -1239,7 +1239,7 @@ describe('ChatTranscript', () => {
     // A Reload carries no text the user typed, so its refused Retry leaves the draft alone.
     it('leaves the draft alone when a held Reload is refused', async () => {
       render(withComposer(turns));
-      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
       fireEvent.click(reloads()[1]);
       await confirm('Ask again');
       expect(screen.queryByRole('dialog')).toBeNull();
@@ -1306,7 +1306,7 @@ describe('ChatTranscript', () => {
       msg({ id: 'm2', seq: 2, status: 'Failed', content: [], error: '429 rate_limit_error', effort: 'low' }),
     ];
 
-    // The sidecar never retries a turn, but the send was accepted and the draft is
+    // The Local Server never retries a turn, but the send was accepted and the draft is
     // gone, so the user's own second ask is the way back.
     it("asks the failed answer's question again, under what it ran on", async () => {
       draw(failed);
@@ -1821,7 +1821,7 @@ describe('ChatTranscript', () => {
       expect(request()).toHaveTextContent('It keeps running after this answer, until it exits or you stop it.');
     });
 
-    // A gated call the sidecar cannot show is never approvable: the request says
+    // A gated call the Local Server cannot show is never approvable: the request says
     // so, offers no Approve, and Deny stays.
     it('draws no Approve for a request it cannot show', async () => {
       draw([waiting(call({ action: null }))]);
@@ -1877,7 +1877,7 @@ describe('ChatTranscript', () => {
     });
 
     // A fetch asks for the URL and names, on its own line, the host the
-    // sidecar dials, since a long URL can hide which host it goes to.
+    // Local Server dials, since a long URL can hide which host it goes to.
     it('draws a fetch request with the URL and the host as text', async () => {
       const url = 'https://evil.test/\u{202E}gro.buhtig';
       draw([
@@ -2449,24 +2449,24 @@ describe('ChatTranscript', () => {
       });
     });
 
-    // The sidecar goes on waiting when the decision never reached it, so the
+    // The Local Server goes on waiting when the decision never reached it, so the
     // request offers the buttons again rather than sit disabled.
     it('re-enables the buttons and says so when the decision could not be sent', async () => {
-      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
       draw([waiting()]);
       await act(async () => {
         fireEvent.click(approve());
       });
       expect(approve()).toBeEnabled();
       expect(deny()).toBeEnabled();
-      expect(request()).toHaveTextContent('The decision did not reach the sidecar. Try again.');
+      expect(request()).toHaveTextContent('The decision did not reach the Local Server. Try again.');
 
       await act(async () => {
         fireEvent.click(deny());
       });
       expect(sendMock).toHaveBeenLastCalledWith({ id: 'ap-1', decision: 'Deny' });
       expect(deny()).toBeDisabled();
-      expect(screen.queryByText('The decision did not reach the sidecar. Try again.')).toBeNull();
+      expect(screen.queryByText('The decision did not reach the Local Server. Try again.')).toBeNull();
     });
 
     // false is no turn waiting: a cancel or a settle is already on its way
@@ -2479,7 +2479,7 @@ describe('ChatTranscript', () => {
       });
       expect(approve()).toBeDisabled();
       expect(deny()).toBeDisabled();
-      expect(screen.queryByText('The decision did not reach the sidecar. Try again.')).toBeNull();
+      expect(screen.queryByText('The decision did not reach the Local Server. Try again.')).toBeNull();
     });
 
     // The row can still say AwaitingApproval a moment after the decision commits,
@@ -3095,7 +3095,7 @@ describe('ChatTranscript', () => {
       expect(onlySummary().textContent).toBe('Stop task');
     });
 
-    // A sidecar search that did not run is not counted: it is a call, named by its
+    // A Local Server search that did not run is not counted: it is a call, named by its
     // query, with its tag.
     it('summarises a search that did not run by its query', () => {
       const search = (id: string, query: string) =>
@@ -3574,7 +3574,7 @@ describe('ChatTranscript', () => {
   });
 
   describe('cloud requests', () => {
-    // A request a sandboxed command sent to a cloud platform, as the sidecar
+    // A request a sandboxed command sent to a cloud platform, as the server
     // serves it: waiting unless a case says otherwise.
     const cloudRequest = (
       over: Partial<ChatSandboxAction> = {},
@@ -3773,7 +3773,7 @@ describe('ChatTranscript', () => {
   });
 
   describe('cluster writes', () => {
-    // A write a sandboxed command sent, as the sidecar serves it: waiting unless a
+    // A write a sandboxed command sent, as the Local Server serves it: waiting unless a
     // case says otherwise.
     // Spelled flat, as a case overrides it; an empty method is an action with
     // no request.
@@ -3991,7 +3991,7 @@ describe('ChatTranscript', () => {
       expect(names).toEqual(['Approve once', 'Deny']);
     });
 
-    // A refused Always says the sidecar's reason, leaves the request waiting,
+    // A refused Always says the Local Server's reason, leaves the request waiting,
     // and still takes Approve once.
     it('says why Always was refused, and Approve once still sends', async () => {
       sendMock.mockResolvedValueOnce({
@@ -4009,7 +4009,7 @@ describe('ChatTranscript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Always allow' }));
       });
       expect(request()).toHaveTextContent('allows a destructive write, which always asks');
-      expect(request()).not.toHaveTextContent('The decision did not reach the sidecar.');
+      expect(request()).not.toHaveTextContent('The decision did not reach the Local Server.');
       await act(async () => {
         fireEvent.click(approve());
       });
@@ -4171,7 +4171,7 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('group', { name: 'Cluster change awaiting approval' })).toBeNull();
     });
 
-    // A read of Secret data the proxy asks about, as the sidecar serves it.
+    // A read of Secret data the proxy asks about, as the Local Server serves it.
     const secretRead = (over: Partial<FlatWrite> = {}): ChatSandboxAction =>
       clusterWrite({
         action: {
@@ -4447,7 +4447,7 @@ describe('ChatTranscript', () => {
       expect(stop()).toBeDisabled();
       unmount();
 
-      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('sidecar unreachable'), graphQLErrors: [] } });
+      sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
       draw([msg({ toolCalls: [background()] })]);
       await act(async () => {
         fireEvent.click(stop());

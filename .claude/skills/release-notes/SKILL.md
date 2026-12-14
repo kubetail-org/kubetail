@@ -55,7 +55,7 @@ the desktop, they installed Kubetail Desktop, the app.
   project chose or plans, sparingly.
 - **Name what the reader sees**: a page, a button, a command, a flag, a config key, a Helm value,
   a menu or a setting. No package, file or function names, and no "refactor", "resolver",
-  "sidecar" or "GraphQL".
+  "Local Server" or "GraphQL".
 - **State facts.** No "improved" or "various" without saying what changed; give the number when
   there is one. No marketing words, no exclamation marks.
 - **A breaking change says exactly what to do**: "Rename `--follow-all` to `--follow` in your

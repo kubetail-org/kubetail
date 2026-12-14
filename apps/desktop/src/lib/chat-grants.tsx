@@ -51,7 +51,7 @@ export const chatGrantsContext = { additionalTypenames: ['PermissionRule'] };
 export type ChatGrant = ChatPermissionRulesGetQuery['chatPermissionRulesGet'][number];
 
 export type ChatGrants = {
-  /** Undefined until the sidecar has answered. */
+  /** Undefined until the Local Server has answered. */
   rules: ChatGrant[] | undefined;
   /** The rule whose removal is in flight. */
   removing: string | null;

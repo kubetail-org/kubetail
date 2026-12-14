@@ -29,7 +29,7 @@ export type { ModelProviderCredentialSource };
 export type ModelProviderCredentialState =
   ModelProviderCredentialsStateWatchSubscription['modelProviderCredentialsStateWatch'][number];
 
-/** A save's outcome: the sidecar's refusal by its code, or any other failure. */
+/** A save's outcome: the Local Server's refusal by its code, or any other failure. */
 export type SaveKeyResult = 'saved' | 'bad-key' | 'not-saved' | 'failed';
 
 export type ProviderCredentials = {

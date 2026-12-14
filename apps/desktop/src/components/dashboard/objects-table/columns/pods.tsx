@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A pod's columns: kubectl's, its status as the sidecar reads it (kubectl's `printPod`), and
+// A pod's columns: kubectl's, its status as the Local Server reads it (kubectl's `printPod`), and
 // more of its fields hidden until picked.
 import { ownerOf } from '@/lib/object-owner';
 import { podReady, podRestarts } from '@/lib/pod-detail';

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Blocks the app tree until the host's `ready` command resolves (sidecar IPC
+// Blocks the app tree until the host's `ready` command resolves (Local Server IPC
 // accepting connections) — otherwise the first GraphQL call silently absorbs the
 // bind-wait and failures become stuck spinners instead of an explicit retry.
 // Every state draws the mark where index.html's static copy stood, so the mount

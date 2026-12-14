@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// graphql-codegen config. Reads the sidecar's authoritative schema from
+// graphql-codegen config. Reads the Local Server's authoritative schema from
 // the Go module and emits typed document helpers under src/gql/ via the
 // client preset (consumed by urql).
 import type { CodegenConfig } from '@graphql-codegen/cli';
 
 const config: CodegenConfig = {
-  schema: 'sidecar/graph/schema.graphqls',
+  schema: '../../local-server/graph/schema.graphqls',
   // Tests are excluded: they don't define typed documents, and transport-level
   // tests use raw gql tags with schema-less placeholder operations.
   documents: ['src/**/*.{ts,tsx}', '!src/gql/**', '!src/**/*.test.{ts,tsx}'],

@@ -48,14 +48,14 @@ describe('errorReportExchange', () => {
   });
 
   it('prefers the network message, which names the actual failure', () => {
-    // "sidecar unreachable" beats urql's "an error occurred".
+    // "Local Server unreachable" beats urql's "an error occurred".
     report(
-      { message: '[Network] an error occurred', networkError: { message: 'sidecar unreachable' } },
+      { message: '[Network] an error occurred', networkError: { message: 'server unreachable' } },
       {
         kind: 'query',
       },
     );
-    expect(reported[0].message).toBe('sidecar unreachable');
+    expect(reported[0].message).toBe('server unreachable');
   });
 
   it('marks a subscription failure as one, so the banner softens its wording', () => {

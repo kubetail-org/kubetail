@@ -73,7 +73,7 @@ describe('ChatRenameBox', () => {
     expect(onDone).toHaveBeenCalledWith('keyboard');
   });
 
-  // A generated title can end in a space: the sidecar trims before it cuts to 80.
+  // A generated title can end in a space: the Local Server trims before it cuts to 80.
   it('writes nothing for an untouched draft, though trimming it would change it', () => {
     const { rerender } = render(<ChatRenameBox chat={{ ...CHAT, title: 'First chat ' }} onDone={onDone} />);
     rerender(<ChatRenameBox chat={{ ...CHAT, title: 'Renamed elsewhere' }} onDone={onDone} />);
@@ -123,7 +123,7 @@ describe('ChatRenameBox', () => {
     expect(onDone).toHaveBeenCalledWith('keyboard');
   });
 
-  it('trims and counts a title as the sidecar does', () => {
+  it('trims and counts a title as the server does', () => {
     render(<ChatRenameBox chat={CHAT} onDone={onDone} />);
     fireEvent.change(box(), { target: { value: `\u0085${'a'.repeat(80)}\u3000` } });
     fireEvent.keyDown(box(), { key: 'Enter' });
@@ -153,7 +153,7 @@ describe('ChatRenameBox', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('keeps a title the sidecar would refuse as too long, marked, for correcting', () => {
+  it('keeps a title the server would refuse as too long, marked, for correcting', () => {
     render(<ChatRenameBox chat={CHAT} onDone={onDone} />);
     // 80 code points of astral characters are 160 UTF-16 units: the limit counts the former.
     fireEvent.change(box(), { target: { value: `  ${'😀'.repeat(80)}x  ` } });

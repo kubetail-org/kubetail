@@ -20,13 +20,13 @@ import type { ObjectColumn } from './common';
 import { columnsForKind, verdictForKind } from './registry';
 import { cellText, objectWith, objectWithStatus, pillVerdict } from './testutil';
 
-// The sidecar reads a pod's status as kubectl's printPod does, and sends it beside the body.
+// The Local Server reads a pod's status as kubectl's printPod does, and sends it beside the body.
 const withStatus = objectWithStatus;
 
 describe('pod status', () => {
   const status = columnsForKind({ apiVersion: 'v1', resource: 'pods' })[0];
 
-  it('draws the status the sidecar sends, with its verdict', () => {
+  it('draws the status the server sends, with its verdict', () => {
     const pod = withStatus({ verdict: 'Failing', label: 'CrashLoopBackOff' });
     expect(cellText(status, pod)).toBe('CrashLoopBackOff');
     expect(pillVerdict(status, pod)).toBe('failing');
@@ -34,7 +34,7 @@ describe('pod status', () => {
     expect(pillVerdict(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
   });
 
-  // A body that would read Running is not read: the sidecar's reading is the one.
+  // A body that would read Running is not read: the Local Server's reading is the one.
   it('dashes a pod with no status yet, whatever its body', () => {
     expect(cellText(status, withStatus(null, { status: { phase: 'Running' } }))).toBe('—');
   });
@@ -125,7 +125,7 @@ describe('sort values', () => {
 describe('verdictForKind', () => {
   const verdict = verdictForKind({ apiVersion: 'v1', resource: 'pods' })!;
 
-  it('reads a pod’s verdict off the status the sidecar sends', () => {
+  it('reads a pod’s verdict off the status the server sends', () => {
     expect(verdict(withStatus({ verdict: 'Ok', label: 'Running' }))).toBe('ok');
     expect(verdict(withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
     expect(verdict(withStatus({ verdict: 'Failing', label: 'Failed' }))).toBe('failing');

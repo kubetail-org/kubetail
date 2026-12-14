@@ -13,10 +13,10 @@
 // limitations under the License.
 
 // A rule's scope as the webview writes it: a path of `/`-separated segments
-// whose first is the account. The sidecar matches it segment by segment, `*`
+// whose first is the account. The Local Server matches it segment by segment, `*`
 // never crossing `/`, `*` alone matching anything and a last `**` matching
 // the segments before it and everything under them. An account is opaque: it
-// is written only through `literal`, as the sidecar's permissions.Literal
+// is written only through `literal`, as the Local Server's permissions.Literal
 // writes one.
 
 /** literal is the pattern that matches s alone. */
@@ -43,7 +43,7 @@ function unliteral(pattern: string): string | null {
 
 /** ScopeChoice is a scope as the rule form picks it. */
 export type ScopeChoice = {
-  /** The account, as the sidecar names it; null for every account. */
+  /** The account, as the Local Server names it; null for every account. */
   account: string | null;
   /** A pattern for the segment under the account (a namespace, a region); empty for anything. */
   place: string;
