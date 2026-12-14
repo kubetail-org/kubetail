@@ -84,7 +84,7 @@ desktop_host() {
     # vet-desktop-host and test-desktop-host build first.
     run_in apps/desktop/src-tauri cargo clippy --all --all-targets -- -D warnings
   else
-    echo "Skipped clippy: no change in apps/desktop/src-tauri/, apps/desktop/proto/ or the layout fixture."
+    echo "Skipped clippy: no change in apps/desktop/src-tauri/, local-server/proto/ or the layout fixture."
   fi
 }
 

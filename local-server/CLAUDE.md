@@ -82,6 +82,8 @@ stderr and never stops it. → [ADR: JSON logs rendered by the host](../apps/des
   `KUBETAIL_VALIDATION_ERROR` through a mapper in `graph/util.go`. A chat's folder grant
   mutation takes a non-null `chatID` and refuses an empty one (`requireChat`), and an always one
   refuses an empty `clusterID` (`clusterPlace`): neither widens to every chat.
+- `proto/` — the gRPC contract with the host, compiled to Go in `grpc/` (committed, by `make
+  generate-desktop`) and to Rust by the host's `build.rs`.
 - `grpc/` — committed protoc output, from `make generate-desktop`; it owns `IsGRPCRequest`.
 - `internal/` → [ADR: services, lib and the rest](../apps/desktop/docs/adr/2026-10-06-sidecar-packages-group-into-services-lib-and-the-rest.md):
   `services/` holds state outliving a request, reached from `graph/`/`grpc/`; `lib/` holds no

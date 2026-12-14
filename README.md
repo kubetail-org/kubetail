@@ -348,7 +348,7 @@ A change in one place can break another component. Also run:
 | `libs/go-common/` | `make test-cli test-cluster-api` |
 | `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
 | `libs/proto/` | `make generate`, the Go and Rust checks |
-| `apps/desktop/proto/` or the Local Server's GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
+| The Local Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
 | `scripts/`, `apps/desktop/scripts/` | `make lint-repo-sh test-repo`, and `make test-tools` for `stress.go` |

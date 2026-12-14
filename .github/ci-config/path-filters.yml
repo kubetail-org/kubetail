@@ -81,7 +81,6 @@ desktop:
   - '!**/*.md'
 # The desktop's Local Server, and what Check · AppArmor profiles builds and runs.
 desktop-server:
-  - apps/desktop/proto/**
   - apps/desktop/scripts/**
   - local-server/**
   - apps/desktop/src-tauri/linux/**
@@ -93,10 +92,11 @@ desktop-server:
   - scripts/staticcheck.sh
   - '!**/*.md'
 # The desktop's host builds against a stub Local Server, so the Local Server is not its
-# input, but its tests read the Local Server's layout fixture.
+# input, but the host compiles the Local Server's protos and its tests read the
+# Local Server's layout fixture.
 desktop-host:
   - .github/actions/stub-server/**
-  - apps/desktop/proto/**
+  - local-server/proto/**
   - local-server/internal/app/layout/testdata/**
   # The host injects it into every window.
   - apps/desktop/src/lib/csp-violation-log.ts
@@ -253,7 +253,6 @@ release-cluster-agent:
   - crates/**
   - proto/**
 release-desktop:
-  - apps/desktop/proto/**
   - apps/desktop/public/**
   - local-server/**
   - apps/desktop/src/**

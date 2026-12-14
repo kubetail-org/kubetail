@@ -28,18 +28,18 @@ use tower::service_fn;
 use super::ipc::Target;
 use crate::error::{AppError, Result};
 
-// Generated bindings for proto/auth.proto (see build.rs); module name matches
+// Generated bindings for local-server/proto/auth.proto (see build.rs); module name matches
 // the proto `package`.
 pub mod auth {
     tonic::include_proto!("auth");
 }
 
-// Generated bindings for proto/poke.proto.
+// Generated bindings for local-server/proto/poke.proto.
 pub mod poke {
     tonic::include_proto!("poke");
 }
 
-// Generated bindings for proto/notification.proto.
+// Generated bindings for local-server/proto/notification.proto.
 pub mod notification {
     tonic::include_proto!("notification");
 }

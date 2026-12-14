@@ -205,7 +205,7 @@ test_changed() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"ran pnpm -C apps/desktop exec vitest related --run --passWithNoTests src/app.tsx"* ]]
   [[ "$output" == *"Skipped the server's go test: no change reaches a package in local-server."* ]]
-  [[ "$output" == *"Skipped the host's cargo test: no change in apps/desktop/src-tauri/, apps/desktop/proto/ or the layout fixture."* ]]
+  [[ "$output" == *"Skipped the host's cargo test: no change in apps/desktop/src-tauri/, local-server/proto/ or the layout fixture."* ]]
 }
 
 @test "desktop-server runs the server's tests alone" {

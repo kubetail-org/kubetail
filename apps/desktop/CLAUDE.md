@@ -6,7 +6,6 @@ A Kubernetes desktop app in three parts: the React webview (`src/`), the Tauri/R
 - **`design/`** — how the Figma design maps to `src/`. See `design/CLAUDE.md`.
 - **`src-icons/`** — the icon masters. `make generate-desktop-icons` generates `src-tauri/icons/`, `public/favicon.ico` and `src/assets/icons/`; edit only the masters. `app-macos.svg` sits on Apple's grid (an 824px square on 1024); `tray-macos.svg` is full-size, since tray-icon fits the image to 18pt.
 - **`licenses/`** — what the Linux packages carry. See `src-tauri/linux/CLAUDE.md`.
-- **`proto/`** — the host↔Local Server gRPC contract, compiled to Go (committed, by `make generate-desktop`) and Rust (by `src-tauri/build.rs`).
 - **`scripts/build-server.go`** — `tauri dev`/`tauri build` call it with `go run` from `apps/desktop/`, never `make` or `sh`, because on Windows Tauri runs them through `cmd.exe`.
 
 The desktop's make targets are `<verb>-desktop` and `<verb>-desktop-<what>` in the root `Makefile`; `make help` lists them. A switch that changes a dev run gets a row in [`docs/development-switches.md`](docs/development-switches.md). `pnpm tauri:dev` gives each worktree its own dev profile (→ [ADR](docs/adr/2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md)); `make clean-desktop-data` deletes one, and `make uninstall-desktop` an installed release and all it keeps; each refuses while its server holds its lock.
