@@ -11,7 +11,7 @@
 #                                 desktop-host builds the Local Server first
 #                                 (scripts/build-desktop-server.sh)
 #   web, desktop-webview          vitest run, with coverage
-#   desktop-server               every package, built as the release is
+#   local-server                  every package, built as the release is
 #                                 (CGO_ENABLED=1 on macOS, 0 elsewhere), then
 #                                 every package under -tags debug
 #
@@ -28,15 +28,15 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 usage() {
-  echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop-server|desktop-host|desktop-webview <out> [leg]" >&2
+  echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|local-server|desktop-host|desktop-webview <out> [leg]" >&2
   exit 2
 }
 area=${1:-}
 out=${2:-}
 leg=${3:-}
 [ -n "$out" ] || usage
-if [ -n "$leg" ] && [ "$area" != desktop-server ]; then
-  echo "cover-profile.sh: a leg is desktop-server's alone" >&2
+if [ -n "$leg" ] && [ "$area" != local-server ]; then
+  echo "cover-profile.sh: a leg is local-server's alone" >&2
   exit 2
 fi
 # Each tool runs in a directory of its own. A Windows path starts with its drive.
@@ -127,7 +127,7 @@ case "$area" in
   cluster-api) go_profile cluster/api ;;
   cluster-agent) rust_profile cluster/agent ;;
   web) vitest_profile apps/web --coverage ;;
-  desktop-server) server_profile ;;
+  local-server) server_profile ;;
   desktop-host)
     bash scripts/build-desktop-server.sh always
     rust_profile apps/desktop/src-tauri

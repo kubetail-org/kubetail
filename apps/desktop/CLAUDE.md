@@ -10,7 +10,7 @@ A Kubernetes desktop app in three parts: the React webview (`src/`), the Tauri/R
 
 The desktop's make targets are `<verb>-desktop` and `<verb>-desktop-<what>` in the root `Makefile`; `make help` lists them. A switch that changes a dev run gets a row in [`docs/development-switches.md`](docs/development-switches.md). `pnpm tauri:dev` gives each worktree its own dev profile (→ [ADR](docs/adr/2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md)); `make clean-desktop-data` deletes one, and `make uninstall-desktop` an installed release and all it keeps; each refuses while its server holds its lock.
 
-CI checks the desktop in `ci-desktop.yml` and `coverage-desktop.yml`, on the `desktop` set of `.github/ci-config/runners.json`, and releases it with `release-desktop.yml`. `check-builds-desktop.yml` checks its Linux packages, MacPorts port, WinGet manifests and Chocolatey package daily.
+CI checks the desktop in `ci-desktop.yml` and `coverage-desktop.yml`, and the Local Server in `ci-local-server.yml` and `coverage-local-server.yml`, both on the `desktop` set of `.github/ci-config/runners.json`, and releases it with `release-desktop.yml`. `check-builds-desktop.yml` checks its Linux packages, MacPorts port, WinGet manifests and Chocolatey package daily.
 
 The desktop's ADRs are their own sequence, in [`docs/adr/`](docs/adr/README.md).
 
@@ -57,19 +57,19 @@ What the desktop adds to the root *Testing conventions*. → [ADR: test conventi
 While working, from the repo root, on what the change reaches:
 
 ```sh
-make vet-desktop test-desktop   # this platform alone; a host-only change runs no Go test
+make vet-desktop test-desktop   # this platform alone
 ```
 
 Before you push, from the repo root:
 
 ```sh
-make generate-desktop   # after a change to proto/ or the GraphQL schema
+make generate-desktop   # after a change to the Local Server's proto/ or GraphQL schema
 make lint-desktop vet-desktop test-desktop
-make cover-desktop      # FULL=1 runs every suite; the host's coverage needs cargo-llvm-cov
+make cover-desktop      # FULL=1 runs both suites; the host's coverage needs cargo-llvm-cov
 ```
 
-CI also runs `staticcheck-desktop-server`.
+The Local Server has checks of its own (`local-server/CLAUDE.md`, *Checks*).
 
-To iterate on one component, run its part: `<verb>-desktop-server`, `-host` or `-webview` for `lint`, `vet` and `test`, and `lint-desktop-shared` for the checks that span them. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the Local Server first: `tauri-build` fails without the bundled binary.
+To iterate on one component, run its part: `<verb>-desktop-host` or `-webview` for `lint`, `vet` and `test`, `lint-desktop-scripts` for the desktop's Go scripts, and `lint-desktop-shared` for the checks that span them. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the Local Server first: `tauri-build` fails without the bundled binary.
 
 Run `vet-desktop` or `test-desktop` with `FULL=1` only to reproduce a CI failure: warm, the full `test-desktop` takes minutes, and cold, far longer. → [ADR: scope the bare vet, test and cover targets, and run the full check with FULL=1](../../docs/adr/2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md)

@@ -23,15 +23,18 @@ LDFLAGS := -ldflags="-s -w -X 'github.com/kubetail-org/kubetail/cli/cmd.version=
 	lint-cluster-api vet-cluster-api staticcheck-cluster-api test-cluster-api cover-cluster-api \
 	lint-cluster-agent vet-cluster-agent test-cluster-agent cover-cluster-agent \
 	install-web lint-web vet-web test-web cover-web \
+	lint-local-server vet-local-server staticcheck-local-server test-local-server cover-local-server \
+	test-local-server-keyring test-local-server-sandbox test-local-server-livecache test-local-server-liveswitch \
+	generate-local-server-prompts \
 	install-desktop generate-desktop build-desktop lint-desktop vet-desktop test-desktop cover-desktop \
-	lint-desktop-server lint-desktop-host lint-desktop-webview lint-desktop-shared \
+	lint-desktop-scripts lint-desktop-host lint-desktop-webview lint-desktop-shared \
 	lint-desktop-headers lint-desktop-design lint-desktop-security-model \
-	vet-desktop-server vet-desktop-host vet-desktop-webview staticcheck-desktop-server \
-	test-desktop-server test-desktop-server-keyring test-desktop-host test-desktop-webview test-desktop-host-release test-desktop-sandbox \
+	vet-desktop-host vet-desktop-webview \
+	test-desktop-host test-desktop-webview test-desktop-host-release \
 	build-desktop-server build-desktop-server-for-host build-desktop-server-dev build-desktop-webview \
 	build-desktop-bwrap build-desktop-pasta build-desktop-linux-packages \
-	build-desktop-vendored-source generate-desktop-prompts generate-desktop-icons \
-	test-desktop-livecache test-desktop-liveswitch status-desktop-design record-desktop-design \
+	build-desktop-vendored-source generate-desktop-icons \
+	status-desktop-design record-desktop-design \
 	clean-desktop-data uninstall-desktop \
 	lint-e2e test-e2e \
 	lint-repo lint-repo-sh lint-repo-md lint-repo-yaml lint-repo-toolchains lint-repo-digests test-repo \
@@ -73,7 +76,8 @@ clean: ## Remove every build output and Go's test cache
 	go clean -testcache
 
 # Each check is <verb>-<area>, over the areas CI checks and measures apart: cli
-# (with dashboard/), libs, cluster-api, cluster-agent, web, desktop, e2e and repo. No
+# (with dashboard/), libs, cluster-api, cluster-agent, web, local-server, desktop,
+# e2e and repo. No
 # target runs every area: run the areas a change touches, and CI runs them all.
 #
 # vet-, test- and cover-<area> check what the change reaches, through
@@ -87,7 +91,8 @@ SCOPED_CHECKS := vet-cli test-cli cover-cli vet-libs test-libs cover-libs \
 	vet-cluster-api test-cluster-api cover-cluster-api \
 	vet-cluster-agent test-cluster-agent cover-cluster-agent \
 	vet-web test-web cover-web \
-	vet-desktop-server test-desktop-server vet-desktop-host test-desktop-host \
+	vet-local-server test-local-server cover-local-server \
+	vet-desktop-host test-desktop-host \
 	vet-desktop-webview test-desktop-webview cover-desktop \
 	test-e2e test-repo
 
@@ -263,10 +268,86 @@ endif
 cover-web: ## List the changed lines in apps/web/ no test covers (FULL=1 runs every test)
 	bash scripts/cover-changed.sh web
 
-# desktop
+# FULL=1 reproduces a CI failure, so a FULL=1 run prints the check to run
+# before a push.
+full-note = @echo "note: CI runs $@ FULL=1; before a push, run make $(1)"
+
+# local-server
 
 # The Local Server is a module outside go.work, so its Go commands run in its
-# directory. Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
+# directory. It ships inside Kubetail Desktop, whose targets build and bundle it.
+
+lint-local-server: ## Check the Local Server's Go formatting, license headers and coverage markers
+	test -z "$$(gofmt -l local-server)"
+	sh scripts/check-license-headers.sh local-server
+	sh scripts/check-coverage-markers.sh local-server
+
+# go vet and go fix check the Local Server for this platform, the GOOS and GOARCH
+# make runs under, untagged and under each tag scripts/lib/go-builds.sh lists: the
+# live checks sit behind tags no other target builds, and vetting them keeps
+# them compiling. CI vets each platform in a leg of its own.
+# local-server/scripts/check-deps.sh keeps the typed Kubernetes clients out of the binary.
+vet-local-server: ## Vet what the change reaches in the Local Server (FULL=1: all of it, for each tag, with its deps check)
+ifeq ($(FULL),1)
+	$(call full-note,vet-local-server)
+	GO_BUILDS=host sh scripts/vet-go.sh local-server
+	sh local-server/scripts/check-deps.sh
+	GO_BUILDS=host sh scripts/check-go-fix.sh local-server
+else
+	bash scripts/vet-changed.sh local-server
+endif
+
+staticcheck-local-server: ## Run staticcheck on the Local Server over every platform and tag it builds for, unused code included
+	sh scripts/staticcheck.sh local-server
+
+# As CI tests the Local Server. The script's first line replays the run, so make
+# echoes no command before it.
+test-local-server: ## Run the tests in the Local Server the change reaches, with the race detector (FULL=1: build, then all of them)
+ifeq ($(FULL),1)
+	@bash scripts/test-go.sh local-server
+	$(call full-note,test-local-server)
+else
+	bash scripts/test-changed.sh local-server
+endif
+
+# On macOS it tests the keyring of each build that never ships: a
+# debug build with cgo, which uses go-keyring as tauri dev does, and a build
+# without cgo, untagged and under debug, which must keep no credential. CI
+# runs it on macOS.
+test-local-server-keyring: ## Test the Local Server's keyring under -tags debug, and built without cgo
+	cd local-server && go test -tags debug ./internal/lib/oskeyring
+	cd local-server && CGO_ENABLED=0 go test ./internal/lib/oskeyring
+	cd local-server && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
+
+# TestTheFilter* read the seccomp filter's verdicts; TestTheShell* install it
+# and ask the kernel; TestConfine* set the limits through raw syscalls. CI runs
+# them on each Linux arch, as the filter and the syscalls are per arch.
+test-local-server-sandbox: ## Run the Local Server's seccomp filter tests (Linux only)
+	cd local-server && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
+
+# Each reaches the vendors and spends real tokens, so nothing runs it
+# automatically: run it before a catalog change, or a change to how a wire
+# replays another's rows, lands, and paste its lines into the PR.
+test-local-server-livecache: ## Check every model whose key is set reads its second turn from the cache
+	cd local-server && go test -tags livecache -count=1 -v -run TestEveryModelReadsItsSecondTurnFromTheCache ./internal/agent/catalog
+
+test-local-server-liveswitch: ## Walk one chat across every dialect with the keys in the environment
+	cd local-server && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
+
+cover-local-server: ## List the changed lines in local-server/ no test covers (FULL=1 runs every test)
+	bash scripts/cover-changed.sh local-server
+
+# The goldens are the system prompt and every tool's offer, per kind of run and
+# machine (local-server/internal/app/testdata/prompt/), a question's context block and
+# the subagent's assembled prompt (local-server/internal/agent/chat/testdata/). Review
+# the diff: it is the model's view of the change, byte for byte where the cache
+# depends on it.
+generate-local-server-prompts: ## Rewrite the goldens that pin what the Local Server's model reads, after changing a prompt or an offer
+	cd local-server && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
+
+# desktop
+
+# Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
 # on the host builds the Local Server first.
 
@@ -306,14 +387,6 @@ build-desktop-vendored-source: ## Build the desktop's source with its dependenci
 generate-desktop: ## Regenerate the desktop app's committed protoc, gqlgen and codegen output
 	bash scripts/generate.sh desktop
 
-# The goldens are the system prompt and every tool's offer, per kind of run and
-# machine (local-server/internal/app/testdata/prompt/), a question's context block and
-# the subagent's assembled prompt (local-server/internal/agent/chat/testdata/). Review
-# the diff: it is the model's view of the change, byte for byte where the cache
-# depends on it.
-generate-desktop-prompts: ## Rewrite the goldens that pin what the desktop's model reads, after changing a prompt or an offer
-	cd local-server && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
-
 # Kubetail Desktop ships no mobile app, so the Android and iOS sets are dropped.
 # icon.icns comes from app-macos.svg, which follows Apple's icon grid. tray.png
 # comes from tray-macos.svg at 18pt @2x, the height tray-icon draws a macOS tray
@@ -333,10 +406,10 @@ generate-desktop-icons: ## Regenerate the desktop's src-tauri/icons/, public/fav
 # runs them in parallel. A part iterates on one component, or reproduces a CI
 # failure in it, without paying for the others.
 
-lint-desktop: lint-desktop-server lint-desktop-host lint-desktop-webview lint-desktop-shared ## Lint the Local Server, host and webview, and the checks that span them
+lint-desktop: lint-desktop-scripts lint-desktop-host lint-desktop-webview lint-desktop-shared ## Lint the desktop's scripts, host and webview, and the checks that span them
 
-lint-desktop-server: ## Check the Go formatting of the Local Server and the desktop's scripts
-	test -z "$$(gofmt -l local-server $(DESKTOP_DIR)/scripts)"
+lint-desktop-scripts: ## Check the Go formatting of the desktop's scripts
+	test -z "$$(gofmt -l $(DESKTOP_DIR)/scripts)"
 
 lint-desktop-host: ## Check the desktop host's Rust formatting
 	cd $(DESKTOP_DIR)/src-tauri && cargo fmt --all -- --check
@@ -349,8 +422,8 @@ lint-desktop-shared: lint-desktop-headers lint-desktop-design lint-desktop-secur
 
 # CI runs it in each part's lint job, so a change to any part checks it.
 lint-desktop-headers: ## Check the desktop app's license headers and coverage markers
-	sh scripts/check-license-headers.sh apps/desktop local-server
-	sh scripts/check-coverage-markers.sh apps/desktop local-server
+	sh scripts/check-license-headers.sh apps/desktop
+	sh scripts/check-coverage-markers.sh apps/desktop
 
 lint-desktop-design: ## Check the desktop's design manifest against the code it names
 	cd tools && go run ./designsync check
@@ -358,29 +431,7 @@ lint-desktop-design: ## Check the desktop's design manifest against the code it 
 lint-desktop-security-model: ## Check the desktop's security model against the tests and files it cites
 	cd tools && go run ./securitymodel check
 
-# FULL=1 reproduces a CI failure, so a FULL=1 run prints the check to run
-# before a push.
-full-note = @echo "note: CI runs $@ FULL=1; before a push, run make $(1)"
-
-vet-desktop: vet-desktop-server vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the Local Server, host and webview for this platform (FULL=1: all of it)
-
-# go vet and go fix check the Local Server for this platform, the GOOS and GOARCH
-# make runs under, untagged and under each tag scripts/lib/go-builds.sh lists: the
-# live checks sit behind tags no other target builds, and vetting them keeps
-# them compiling. CI vets each platform in a leg of its own.
-# local-server/scripts/check-deps.sh keeps the typed Kubernetes clients out of the binary.
-vet-desktop-server: ## Vet what the change reaches in the Local Server (FULL=1: all of it, for each tag, with its deps check)
-ifeq ($(FULL),1)
-	$(call full-note,vet-desktop-server)
-	GO_BUILDS=host sh scripts/vet-go.sh local-server
-	sh local-server/scripts/check-deps.sh
-	GO_BUILDS=host sh scripts/check-go-fix.sh local-server
-else
-	bash scripts/vet-changed.sh desktop-server
-endif
-
-staticcheck-desktop-server: ## Run staticcheck on the Local Server over every platform and tag it builds for, unused code included
-	sh scripts/staticcheck.sh local-server
+vet-desktop: vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the desktop's host and webview for this platform (FULL=1: all of it)
 
 # One prerequisite, so make vet-desktop test-desktop builds the Local Server once,
 # and never twice at once under -j. Without FULL=1 it builds only when the
@@ -406,26 +457,7 @@ else
 	bash scripts/vet-changed.sh desktop-webview
 endif
 
-test-desktop: test-desktop-server test-desktop-host test-desktop-webview ## Run the tests the change reaches in the Local Server, with the race detector, its host and its webview (FULL=1: all of them)
-
-# As CI tests the Local Server. The script's first line replays the run, so make
-# echoes no command before it.
-test-desktop-server: ## Run the tests in the Local Server the change reaches, with the race detector (FULL=1: build, then all of them)
-ifeq ($(FULL),1)
-	@bash scripts/test-go.sh local-server
-	$(call full-note,test-desktop-server)
-else
-	bash scripts/test-changed.sh desktop-server
-endif
-
-# On macOS it tests the keyring of each build that never ships: a
-# debug build with cgo, which uses go-keyring as tauri dev does, and a build
-# without cgo, untagged and under debug, which must keep no credential. CI
-# runs it on macOS.
-test-desktop-server-keyring: ## Test the Local Server's keyring under -tags debug, and built without cgo
-	cd local-server && go test -tags debug ./internal/lib/oskeyring
-	cd local-server && CGO_ENABLED=0 go test ./internal/lib/oskeyring
-	cd local-server && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
+test-desktop: test-desktop-host test-desktop-webview ## Run the tests the change reaches in the desktop's host and webview (FULL=1: all of them)
 
 test-desktop-host: ## Test the desktop host when the change reaches it (FULL=1: build, then test, always), after building the server
 ifeq ($(FULL),1)
@@ -443,12 +475,6 @@ test-desktop-host-release: ## Build and test the desktop host's release profile,
 	cd $(DESKTOP_DIR)/src-tauri && cargo build --release
 	cd $(DESKTOP_DIR)/src-tauri && cargo test --release
 
-# TestTheFilter* read the seccomp filter's verdicts; TestTheShell* install it
-# and ask the kernel; TestConfine* set the limits through raw syscalls. CI runs
-# them on each Linux arch, as the filter and the syscalls are per arch.
-test-desktop-sandbox: ## Run the Local Server's seccomp filter tests (Linux only)
-	cd local-server && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
-
 test-desktop-webview: ## Run the tests in the desktop app's webview the change reaches (FULL=1: all of them)
 ifeq ($(FULL),1)
 	$(call full-note,test-desktop-webview)
@@ -457,16 +483,7 @@ else
 	bash scripts/test-changed.sh desktop-webview
 endif
 
-# Each reaches the vendors and spends real tokens, so nothing runs it
-# automatically: run it before a catalog change, or a change to how a wire
-# replays another's rows, lands, and paste its lines into the PR.
-test-desktop-livecache: ## Check every model whose key is set reads its second turn from the cache
-	cd local-server && go test -tags livecache -count=1 -v -run TestEveryModelReadsItsSecondTurnFromTheCache ./internal/agent/catalog
-
-test-desktop-liveswitch: ## Walk one desktop chat across every dialect with the keys in the environment
-	cd local-server && go test -tags liveswitch -count=1 -v -run TestAChatSwitchesAcrossEveryDialect ./internal/agent/catalog
-
-cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs every suite; the host's needs cargo-llvm-cov)
+cover-desktop: ## List the changed lines in apps/desktop/ no test covers (FULL=1 runs both suites; the host's needs cargo-llvm-cov)
 	bash scripts/cover-changed.sh desktop
 
 # designsync reads Figma when FIGMA_TOKEN is set. On macOS an unset one comes

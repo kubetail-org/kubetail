@@ -79,17 +79,23 @@ desktop:
   - .github/workflows/ci-desktop.yml
   - .github/workflows/coverage-desktop.yml
   - '!**/*.md'
-# The desktop's Local Server, and what Check · AppArmor profiles builds and runs.
-desktop-server:
-  - apps/desktop/scripts/**
+# The Local Server and what its Go checks run.
+local-server:
+  - .github/workflows/ci-local-server.yml
+  - .github/workflows/coverage-local-server.yml
   - local-server/**
-  - apps/desktop/src-tauri/linux/**
   - scripts/check-go-fix.sh
   - scripts/lib/go-builds.sh
   - scripts/test-go.sh
   - scripts/vet-go.sh
   - scripts/restore-mtime.go
   - scripts/staticcheck.sh
+  - '!**/*.md'
+# The desktop's Go scripts, and what Check · AppArmor profiles builds and runs
+# besides the Local Server.
+desktop-scripts:
+  - apps/desktop/scripts/**
+  - apps/desktop/src-tauri/linux/**
   - '!**/*.md'
 # The desktop's host builds against a stub Local Server, so the Local Server is not its
 # input, but the host compiles the Local Server's protos and its tests read the

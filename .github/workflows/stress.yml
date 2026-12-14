@@ -62,9 +62,9 @@ jobs:
       actions: read
       issues: write
 
-  desktop:
-    name: desktop
-    uses: ./.github/workflows/stress-desktop.yml
+  local-server:
+    name: local-server
+    uses: ./.github/workflows/stress-local-server.yml
     with:
       count: ${{ inputs.count }}
       cpu: ${{ inputs.cpu }}

@@ -1,0 +1,268 @@
+name: ci-local-server
+
+# The Local Server in local-server/, a Go module outside go.work. It ships inside
+# Kubetail Desktop, so it is tested on the desktop's runners.
+
+permissions:
+  contents: read
+
+# ci.yml calls this; a dispatch runs it alone.
+on:
+  workflow_call:
+    inputs:
+      cache-mode:
+        description: ci.yml's dispatch input, passed down
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      cache-mode:
+        description: >-
+          use: restore the caches, save none. update: also save new ones.
+          rebuild: start the Go caches from empty and save them. Off main, a
+          saved cache is that branch's alone; PRs never read it.
+        type: choice
+        options:
+          - use
+          - update
+          - rebuild
+        default: use
+
+env:
+  # Whether this run saves caches. Nothing else decides it.
+  #   use      Restore the caches and save none. Every pull request, since a
+  #            copy per PR would push the repo past its cache limit.
+  #   update   Also save a new Go cache per job and runner. Every push to
+  #            main.
+  #   rebuild  Start the Go caches from empty, then save them.
+  # A dispatch takes its input. Prune · Caches deletes the caches a save
+  # replaced.
+  CACHE_MODE: ${{ inputs.cache-mode || github.ref == 'refs/heads/main' && 'update' || 'use' }}
+
+jobs:
+  # Picks the jobs to run. Each line of `jobs` is a group of jobs and the
+  # path-filters.yml keys that run it: on a pull request, when a path under one
+  # of them changed; on any other event, always. The legs are runners.json's
+  # desktop set.
+  #
+  # Every other job needs this one, so its `if:` gates the whole workflow:
+  # GitHub starts push runs in forks too, and a fork runs this only for a pull
+  # request or a dispatch.
+  plan:
+    name: Plan
+    if: >-
+      github.repository == 'kubetail-org/kubetail'
+      || github.event_name == 'pull_request'
+      || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    outputs:
+      # For Prune · Caches: a job's `if:` cannot read `env`.
+      cache-mode: ${{ env.CACHE_MODE }}
+      go: ${{ fromJSON(steps.plan.outputs.jobs).go }}
+      legs: ${{ steps.plan.outputs.legs }}
+      pull-request-legs: ${{ steps.plan.outputs.pull-request-legs }}
+      runners: ${{ steps.plan.outputs.runners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+      - id: plan
+        uses: ./.github/actions/plan
+        with:
+          runners: desktop
+          jobs: |
+            go: shared local-server
+
+  ##############################
+  # Lint and vet jobs
+  ##############################
+
+  local-server-lint:
+    name: Lint
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+      - name: Lint
+        run: make lint-local-server
+
+  # One leg per platform, on Linux: the Windows runners run tests alone, so
+  # this job is the one place the _windows.go files are vetted. The server
+  # splits by GOARCH on Linux (seccomp_linux_<arch>.go) and by the debug and
+  # live-check tags, so each leg vets each set of tags. darwin has a job of its
+  # own, on macOS. The linux/amd64 leg also runs staticcheck, over every build
+  # at once. Each leg saves a Go cache of its own, so each starts warm: the
+  # linux/amd64 leg's holds every platform staticcheck compiles.
+  local-server-vet:
+    name: Vet (${{ matrix.goos }}, ${{ matrix.goarch }})
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep in step with scripts/lib/go-builds.sh's Local Server platforms but
+        # darwin, which local-server-vet-darwin vets.
+        include:
+          - {goos: linux, goarch: amd64, staticcheck: true}
+          - {goos: linux, goarch: arm64}
+          - {goos: windows, goarch: amd64}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: ${{ github.job }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      # Staticcheck keeps its analysis apart from GOCACHE, so it has a small
+      # cache of its own.
+      - name: Restore staticcheck cache
+        if: matrix.staticcheck && env.CACHE_MODE != 'rebuild'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/staticcheck
+          # Never matches, so restore-keys finds the newest cache.
+          key: doesntexist
+          restore-keys: ${{ github.job }}-staticcheck-ubuntu-24.04-run-
+      - name: Vet
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: make vet-local-server FULL=1
+      # After a failed vet too, so a run reports every finding.
+      - name: Run staticcheck
+        if: ${{ !cancelled() && matrix.staticcheck }}
+        env:
+          STATICCHECK_CACHE: ${{ runner.temp }}/staticcheck
+        run: make staticcheck-local-server
+      # After every check passed, so a failed job leaves the last caches the
+      # newest.
+      - name: Save staticcheck cache
+        if: matrix.staticcheck && env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ runner.temp }}/staticcheck
+          key: ${{ github.job }}-staticcheck-ubuntu-24.04-run-${{ github.run_id }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+          trim: ${{ runner.temp }}/staticcheck
+      - name: Save Go cache
+        if: env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+
+  # On macOS, so the darwin build compiles with cgo, as its release does: from
+  # Linux it compiles the cgo-free files in their place. Staticcheck sees darwin
+  # alone here, so its unused-code check is off; Vet's linux/amd64 leg
+  # runs it over every build. It also tests the keyring of the darwin builds
+  # that never ship: debug, and cgo-free.
+  local-server-vet-darwin:
+    name: Vet (darwin, arm64)
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    runs-on: ${{ fromJSON(needs.plan.outputs.runners)['macos-27-arm64'] }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          go-cache-key: local-server-test-macos-27-arm64
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      - name: Vet
+        run: make vet-local-server FULL=1
+      - name: Run staticcheck
+        env:
+          GO_BUILDS: host
+        run: make staticcheck-local-server
+      - name: Test the keyring of the dev and cgo-free builds
+        run: make test-local-server-keyring
+
+  ###########################
+  # Test jobs
+  ###########################
+
+  # Vet type-checks the build; this links the real binary, then runs the
+  # tests.
+  local-server-test:
+    name: Build and Test (${{ matrix.os }}, ${{ matrix.arch }})
+    needs: plan
+    if: needs.plan.outputs.go == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.legs) }}
+    runs-on: ${{ fromJSON(needs.plan.outputs.runners)[format('{0}-{1}', matrix.os, matrix.arch)] }}
+    timeout-minutes: 60
+    steps:
+      # The whole history, so every file has the commit that last changed it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: setup
+        uses: ./.github/actions/setup-environment
+        with:
+          setup-make: "true"
+          setup-go: "true"
+          setup-sandbox: "true"
+          install-az: "true"
+          go-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
+          go-cache-mode: ${{ env.CACHE_MODE }}
+      # Go's test cache keys a test on the files it reads by modification time,
+      # which a checkout resets, so a test reading a repo file would never
+      # replay a restored result.
+      # ci-inline: rewrites every file's mtime, setup for CI's test cache that would harm a working tree
+      - name: Date files by their last commit
+        run: go run scripts/restore-mtime.go
+      # Builds, then runs the tests under the race detector, or without it
+      # where the platform has none. Its first line is the command that
+      # replays the leg, with the variables setup-environment set.
+      - name: Build and test
+        shell: bash
+        run: make test-local-server FULL=1
+      # After every test passed, so a failed job leaves its runner's last cache
+      # the newest. The test flags must match a PR's, or a PR replays nothing.
+      - name: Save Go cache
+        if: env.CACHE_MODE != 'use'
+        uses: ./.github/actions/save-go-cache
+        with:
+          path: ${{ steps.setup.outputs.go-cache-path }}
+          key: ${{ steps.setup.outputs.go-cache-key }}
+          restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
+
+  # Leaves one copy of each cache this workflow saves on the ref.
+  cache-prune:
+    name: Prune · Caches
+    needs:
+      - plan
+      - local-server-vet
+      - local-server-test
+    if: always() && needs.plan.result == 'success' && needs.plan.outputs.cache-mode != 'use'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/actions/prune-caches
+      - uses: ./.github/actions/prune-caches
+        with:
+          caches: local-server-vet local-server-test

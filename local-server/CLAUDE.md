@@ -327,7 +327,7 @@ and its resolver reports a failed stream, as
   requests on its `HTTPClient`.** Never import `k8s.io/api/...`, `client-go/discovery` or the typed
   clientset: `kubernetes/scheme` links every API group, about 16 MB. Tests may.
   `scripts/check-deps.sh` fails on them, for the platform it runs under
-  (`make vet-desktop-server FULL=1`).
+  (`make vet-local-server FULL=1`).
 
 ## Persisted formats
 
@@ -365,21 +365,21 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - **CI vets every build `scripts/lib/go-builds.sh` lists**: each GOOS, linux/arm64, `debug` over
   the packages whose files it changes (derived with `go list`) on Linux and, with cgo, on macOS,
   and `livecache,liveswitch` together over `internal/agent/catalog`. Each platform is a leg running
-  `make vet-desktop-server FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
-  `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-desktop-server` runs staticcheck
+  `make vet-local-server FULL=1` under its `GOOS` and `GOARCH`, which runs go vet and the
+  `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-local-server` runs staticcheck
   over every build at once. CI vets darwin on a macOS runner, with cgo, and runs staticcheck there
-  over darwin's builds alone. A new split or tag joins that list and `ci-desktop.yml`'s vet matrix.
+  over darwin's builds alone. A new split or tag joins that list and `ci-local-server.yml`'s vet matrix.
 - **CI's race step runs `go test -race -short ./...`** with `GORACE=atexit_sleep_ms=0`, as
-  `make test-desktop-server` and `test-desktop` do: `checkptr` off for `modernc.org/...`,
+  `make test-local-server` does: `checkptr` off for `modernc.org/...`,
   and `-race=false` for `modernc.org/sqlite/lib` alone. Never widen that to `modernc.org/...`:
   without `libc` instrumented, the detector reports false races. A sweep too slow for the race
   detector shrinks under `testing.Short()`; a test never skips under it.
-- **The nightly stress run** (`stress-desktop.yml`) runs every desktop runner, `-shuffle=on
+- **The nightly stress run** (`stress-local-server.yml`) runs every desktop runner, `-shuffle=on
   -count=3`, a job per `-cpu` value (1 and 4; the `cpu` dispatch input is a JSON array), each with
   `-race` (instrumenting modernc's SQLite, `checkptr` included, as the backstop) and without, and
   sets neither `-short` nor `GORACE`. A test that hangs under `-cpu 1` is a finding. An issue's
   command reproduces it from the repo root: `go -C local-server test -race -cpu 1 -shuffle=<seed> -count=3 ./internal/agent/chat`.
-- **Coverage is `coverage-desktop.yml`'s `Measure · Go`**, one runner per OS: the suite untagged
+- **Coverage is `coverage-local-server.yml`'s `Measure`**, one runner per OS: the suite untagged
   and, on Linux alone, with `-tags debug`, both with `-coverpkg=./...` and, as the release is
   built, cgo on macOS alone
   ([ADR](../apps/desktop/docs/adr/2026-12-10-the-macos-sidecar-calls-system-apis-through-cgo.md)). `debug` is
@@ -388,3 +388,21 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
   `ipc`'s host check.
   `tools/coverignore` merges the two profiles and applies the markers. Codecov merges the three
   OSes, so a `_windows.go` line is judged by the Windows upload.
+
+## Checks
+
+While working, from the repo root, on what the change reaches:
+
+```sh
+make vet-local-server test-local-server   # this platform alone
+```
+
+Before you push, from the repo root:
+
+```sh
+make generate-desktop   # after a change to proto/ or graph/schema.graphqls
+make lint-local-server vet-local-server test-local-server cover-local-server
+```
+
+CI also runs `staticcheck-local-server`. The host and the webview read `proto/` and the GraphQL
+schema, so a change to either also runs `make vet-desktop test-desktop`.

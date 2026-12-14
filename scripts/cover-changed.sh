@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: cover-changed.sh cli|libs|cluster-api|cluster-agent|web|desktop
+# Usage: cover-changed.sh cli|libs|cluster-api|cluster-agent|web|local-server|desktop
 #
 # Lists the lines the working tree changes in one coverage area, since the
 # branch left main, that a local coverage run measured and no test reached
@@ -13,9 +13,10 @@
 #   cluster-agent  cluster/agent/ and libs/proto/, with cargo-llvm-cov
 #   web            apps/web/, the tests vitest relates to the changed files in
 #                  src/, or the whole suite when the toolchain changed
-#   desktop        apps/desktop/: the Local Server as the Go areas, untagged; the
-#                  webview as web, src/, lint/ and vite/; and the host's whole suite
-#                  when its inputs changed, with cargo-llvm-cov
+#   local-server   local-server/, as the Go areas, untagged
+#   desktop        apps/desktop/: the webview as web, src/, lint/ and vite/; and
+#                  the host's whole suite when its inputs changed, with
+#                  cargo-llvm-cov
 #
 # A Go area runs the changed packages' tests, and -coverpkg names them alone,
 # since only their lines are judged: a dashboard/ line only the CLI's tests
@@ -39,9 +40,10 @@ case "$area" in
   cluster-api) paths=(cluster/api) ;;
   cluster-agent) paths=(cluster/agent libs/proto) ;;
   web) paths=(apps/web) ;;
-  desktop) paths=(apps/desktop local-server) ;;
+  local-server) paths=(local-server) ;;
+  desktop) paths=(apps/desktop) ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|desktop" >&2
+    echo "usage: $0 cli|libs|cluster-api|cluster-agent|web|local-server|desktop" >&2
     exit 2
     ;;
 esac
@@ -155,13 +157,11 @@ case "$area" in
       fi
     fi
     ;;
-  desktop)
+  local-server)
     server=local-server
     if [ "$full" = 1 ]; then
-      profile desktop-server "$out/server.out"
+      profile local-server "$out/server.out"
       reports+=(-go "$server=$out/server.out")
-      profile desktop-webview "$out/webview.lcov"
-      reports+=(-lcov "$out/webview.lcov")
     else
       pkgs=$(go_dirs "$server")
       if [ -n "$pkgs" ]; then
@@ -174,6 +174,13 @@ case "$area" in
         (cd tools && go run ./coverignore -dir "../$server" -o "$out/server-filtered.out" "$out/server.out")
         reports+=(-go "$server=$out/server-filtered.out")
       fi
+    fi
+    ;;
+  desktop)
+    if [ "$full" = 1 ]; then
+      profile desktop-webview "$out/webview.lcov"
+      reports+=(-lcov "$out/webview.lcov")
+    else
       vitest=$(vitest_scope apps/desktop)
       if [ -n "$vitest" ]; then
         [ "${PNPM_INSTALLED:-}" = 1 ] || pnpm -C apps/desktop install --frozen-lockfile

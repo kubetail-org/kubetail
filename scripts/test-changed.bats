@@ -120,7 +120,7 @@ test_changed() {
   [[ "$output" == *"FAIL"*"/libs/go-common/b"* ]]
 }
 
-@test "a Go area and desktop-server fail when go fails" {
+@test "a Go area and local-server fail when go fails" {
   workspace
   server
   printf '#!/bin/sh\nexit 1\n' >"$bin/go"
@@ -128,7 +128,7 @@ test_changed() {
   test_changed libs libs/go-common/a/a.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
-  test_changed desktop-server local-server/internal/p/p.go
+  test_changed local-server local-server/internal/p/p.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
 }
@@ -182,15 +182,15 @@ test_changed() {
   [[ "$output" == *"Skipped cargo test: no change in cluster/agent/ or libs/proto/."* ]]
 }
 
-@test "desktop runs a changed server package and its importers, as test-desktop-server FULL=1 does" {
+@test "local-server runs a changed package and its importers, as test-local-server FULL=1 does" {
   server
-  test_changed desktop local-server/internal/p/p.go
+  test_changed local-server local-server/internal/p/p.go
   [ "$status" -eq 0 ]
   [[ "$output" == *"→ env GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go -C local-server test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false . ./internal/p"$'\n'* ]]
   [[ "$output" == *"ok  "*"/internal/p"* ]]
 }
 
-@test "desktop runs cargo test, and no Go test, on a host change, leaving the server build to make" {
+@test "desktop runs cargo test on a host change, leaving the server build to make" {
   server
   test_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
@@ -204,13 +204,13 @@ test_changed() {
   test_changed desktop apps/desktop/src/app.tsx
   [ "$status" -eq 0 ]
   [[ "$output" == *"ran pnpm -C apps/desktop exec vitest related --run --passWithNoTests src/app.tsx"* ]]
-  [[ "$output" == *"Skipped the server's go test: no change reaches a package in local-server."* ]]
+  [[ "$output" != *"go -C local-server test"* ]]
   [[ "$output" == *"Skipped the host's cargo test: no change in apps/desktop/src-tauri/, local-server/proto/ or the layout fixture."* ]]
 }
 
-@test "desktop-server runs the server's tests alone" {
+@test "local-server runs the server's tests alone" {
   server
-  test_changed desktop-server local-server/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
+  test_changed local-server local-server/internal/p/p.go apps/desktop/src-tauri/src/lib.rs apps/desktop/src/app.tsx
   [ "$status" -eq 0 ]
   [[ "$output" == *"go -C local-server test"*" . ./internal/p"$'\n'* ]]
   [[ "$output" != *"cargo test"* ]]

@@ -58,17 +58,17 @@ EOF
 @test "a leg is the server's alone" {
   run bash "$script" libs "$out" linux
   [ "$status" -eq 2 ]
-  [[ "$output" == *"desktop-server"* ]]
+  [[ "$output" == *"local-server"* ]]
 }
 
 @test "a leg must name this host's GOOS" {
-  run bash "$script" desktop-server "$out" windows
+  run bash "$script" local-server "$out" windows
   [ "$status" -eq 2 ]
   [[ "$output" == *"windows"*"linux"* ]]
 }
 
 @test "the server's linux leg runs every package, then the debug pass" {
-  run bash "$script" desktop-server "$out" linux
+  run bash "$script" local-server "$out" linux
   [ "$status" -eq 0 ]
   grep -q -- "go test -timeout 30m -covermode=atomic -coverpkg=./... -coverprofile=.*/untagged.out ./...$" "$GO_LOG"
   grep -q -- "go test -tags debug " "$GO_LOG"
@@ -76,28 +76,28 @@ EOF
 }
 
 @test "the server with no leg runs every package and the debug pass on any OS" {
-  FAKE_GOOS=darwin run bash "$script" desktop-server "$out"
+  FAKE_GOOS=darwin run bash "$script" local-server "$out"
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out ./...$" "$GO_LOG"
   grep -q -- "go test -tags debug " "$GO_LOG"
 }
 
 @test "the server's other legs run only the packages that split by OS, with no debug pass" {
-  FAKE_GOOS=darwin run bash "$script" desktop-server "$out" darwin
+  FAKE_GOOS=darwin run bash "$script" local-server "$out" darwin
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/b$" "$GO_LOG"
   ! grep -q -- "-tags debug" "$GO_LOG"
 }
 
 @test "the server's other legs list its packages as the release builds them" {
-  CGO_ENABLED=0 FAKE_GOOS=darwin run bash "$script" desktop-server "$out" darwin
+  CGO_ENABLED=0 FAKE_GOOS=darwin run bash "$script" local-server "$out" darwin
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=1$" "$GO_LOG")" -eq 2 ]
   ! grep -q "^list under CGO_ENABLED=[^1]" "$GO_LOG"
 }
 
 @test "every server leg but macOS's builds without cgo" {
-  CGO_ENABLED=1 FAKE_GOOS=windows run bash "$script" desktop-server "$out" windows
+  CGO_ENABLED=1 FAKE_GOOS=windows run bash "$script" local-server "$out" windows
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=0$" "$GO_LOG")" -eq 2 ]
   ! grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
@@ -115,7 +115,7 @@ list)
   ;;
 esac
 EOF
-  run bash "$script" desktop-server "$out" windows
+  run bash "$script" local-server "$out" windows
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/c$" "$GO_LOG"
 }
@@ -132,7 +132,7 @@ list)
   ;;
 esac
 EOF
-  run bash "$script" desktop-server "$out" darwin
+  run bash "$script" local-server "$out" darwin
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/d$" "$GO_LOG"
 }
@@ -145,7 +145,7 @@ env) echo darwin ;;
 list) echo "example.com/a [a.go] [] []" ;;
 esac
 EOF
-  run bash "$script" desktop-server "$out" darwin
+  run bash "$script" local-server "$out" darwin
   [ "$status" -eq 1 ]
   [[ "$output" == *"no server package splits by OS on darwin"* ]]
 }

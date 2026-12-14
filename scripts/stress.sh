@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Usage: CPU=<-cpu> COUNT=<-count> RACE=true|false STRESS_ID=<id> stress.sh cli|libs|cluster-api|desktop-server
+# Usage: CPU=<-cpu> COUNT=<-count> RACE=true|false STRESS_ID=<id> stress.sh cli|libs|cluster-api|local-server
 #
 # Runs an area's tests under stress: -shuffle=on, COUNT repetitions and
 # GOMAXPROCS set to CPU, one value, which the report records, with the race
@@ -19,14 +19,14 @@ case "${1:-}" in
   cli) dir=. pkgs=(./cli/... ./dashboard/...) ;;
   libs) dir=. pkgs=(./libs/go-common/...) ;;
   cluster-api) dir=. pkgs=(./cluster/api/...) ;;
-  desktop-server)
+  local-server)
     dir=local-server pkgs=(./...)
     # The login shell's tests read SSH_AUTH_SOCK, as in scripts/test-go.sh.
     export SSH_AUTH_SOCK=""
     test_env="SSH_AUTH_SOCK= "
     ;;
   *)
-    echo "usage: $0 cli|libs|cluster-api|desktop-server" >&2
+    echo "usage: $0 cli|libs|cluster-api|local-server" >&2
     exit 2
     ;;
 esac

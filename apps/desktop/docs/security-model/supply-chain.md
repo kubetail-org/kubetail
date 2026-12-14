@@ -145,16 +145,16 @@ What our jobs run, what a build installs and what a release signs are each pinne
 
 ### SUPPLY-15
 
-- **Where:** `.github/workflows/coverage-desktop.yml`, `.github/codecov.yml`
+- **Where:** `.github/workflows/coverage-desktop.yml`, `.github/workflows/coverage-local-server.yml`, `.github/codecov.yml`
 - **Records:** [Gate PRs on changed lines with Codecov's merged result](../../../../docs/adr/2026-11-09-gate-prs-on-changed-lines-with-codecovs-merged-result.md), [review](../security/2026-10-30-coverage-reports-go-to-codecov.md)
 - Note: each upload names its report file with `disable_search`, so nothing else on the runner is sent.
 - Note: `codecov/codecov-action` is pinned by SHA (zizmor's `unpinned-uses`) and every checkout sets `persist-credentials: false`.
-- Note: Codecov posts no status or check (`.github/codecov.yml`). `coverage / desktop / Gate` reads its public API with `contents: read` alone.
+- Note: Codecov posts no status or check (`.github/codecov.yml`). `coverage / desktop / Gate` and `coverage / local-server / Gate` read its public API with `contents: read` alone.
 - Note: Codecov's GitHub app changes no code. What it reads is public already.
 
 ### SUPPLY-16
 
-- **Where:** `.github/workflows/coverage-desktop.yml`, `.github/codecov.yml`
+- **Where:** `.github/workflows/coverage-desktop.yml`, `.github/workflows/coverage-local-server.yml`, `.github/codecov.yml`
 - **Records:** [Gate PRs on changed lines with Codecov's merged result](../../../../docs/adr/2026-11-09-gate-prs-on-changed-lines-with-codecovs-merged-result.md), [review](../security/2026-10-30-coverage-reports-go-to-codecov.md)
 - Note: an upload authenticates with a short-lived OIDC token from a job granted `id-token: write`, or tokenless from a fork.
 

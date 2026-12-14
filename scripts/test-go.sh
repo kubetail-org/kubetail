@@ -24,10 +24,10 @@
 # which runs every memory access it makes through ThreadSanitizer. The later
 # -gcflags pattern wins for it, and without -race checkptr is off too. libc
 # stays instrumented: without it, the detector loses happens-before edges and
-# reports false races. stress-desktop.yml instruments everything. The login
+# reports false races. stress-local-server.yml instruments everything. The login
 # shell's tests read SSH_AUTH_SOCK. GORACE drops the race detector's
 # one-second sleep at each clean exit. -short: a sweep a test shrinks under it
-# runs whole in stress-desktop.yml.
+# runs whole in stress-local-server.yml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

@@ -19,7 +19,7 @@ Only `config.go` and `app` import it.
   the moved row's model overrides, and drops a row with no base URL (`google` with no project).
   `KeyVars()` is what `config.go` reads keys from and clears from the environment. **Every entry
   states its `Cache`** (and `AffinityRoute` where the vendor routes by key); a new entry lands with
-  the line `make test-desktop-livecache` prints for it.
+  the line `make test-local-server-livecache` prints for it.
 - **Ollama is the one hosted row**: it starts off, nothing signs it, and it is read only while
   on. Its base URL is the daemon's, from `OLLAMA_HOST` (`withOllamaHost`); its models are served
   under `/v1`. →
@@ -67,7 +67,7 @@ whose exceptions are the `## Memory` section's `instructions` and its `"by":"use
 
 **What the model reads is pinned as goldens** (`internal/app/testdata/prompt/`,
 `internal/agent/chat/testdata/`). **A change to any prompt, offer or their assembly fails them: run
-`make generate-desktop-prompts` and review the diff.** A byte that moves in the prefix is a cache
+`make generate-local-server-prompts` and review the diff.** A byte that moves in the prefix is a cache
 miss on every open chat. The `*SystemPrompt`, `*Box` and `Max*ToolCalls` exports exist for the
 goldens.
 

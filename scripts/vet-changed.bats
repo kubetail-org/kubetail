@@ -136,7 +136,7 @@ vet_changed() {
   [[ "$output" == *"Skipped clippy: no change in cluster/agent/ or libs/proto/."* ]]
 }
 
-@test "desktop runs clippy, and no go vet, on a host change, leaving the server build to make" {
+@test "desktop runs clippy on a host change, leaving the server build to make" {
   server
   vet_changed desktop apps/desktop/src-tauri/src/lib.rs
   [ "$status" -eq 0 ]
@@ -145,9 +145,9 @@ vet_changed() {
   [[ "$output" != *"→ go -C local-server vet"* ]]
 }
 
-@test "desktop vets a changed server package and its importers once" {
+@test "local-server vets a changed package and its importers once" {
   server
-  vet_changed desktop local-server/internal/p/p.go
+  vet_changed local-server local-server/internal/p/p.go
   [ "$status" -eq 0 ]
   [[ "$output" == *"→ go -C local-server vet . ./internal/p"$'\n'* ]]
   [[ "$output" == *"→ go -C local-server fix -plusbuild=false -stringsbuilder=false -diff . ./internal/p"$'\n'* ]]
@@ -162,7 +162,7 @@ vet_changed() {
   [[ "$output" != *"tsc"* ]]
 }
 
-@test "a Go area and desktop-server fail when go fails" {
+@test "a Go area and local-server fail when go fails" {
   workspace
   server
   printf '#!/bin/sh\nexit 1\n' >"$bin/go"
@@ -170,12 +170,12 @@ vet_changed() {
   vet_changed libs libs/go-common/a/a.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
-  vet_changed desktop-server local-server/internal/p/p.go
+  vet_changed local-server local-server/internal/p/p.go
   [ "$status" -ne 0 ]
   [[ "$output" != *"Skipped"* ]]
 }
 
-@test "a Go area and desktop-server run no go when nothing changed in their workspace" {
+@test "a Go area and local-server run no go when nothing changed in their workspace" {
   workspace
   server
   printf '#!/bin/sh\nexit 1\n' >"$bin/go"
@@ -183,7 +183,7 @@ vet_changed() {
   vet_changed libs apps/desktop/src/app.ts
   [ "$status" -eq 0 ]
   [[ "$output" == *"Skipped go vet and go fix"* ]]
-  vet_changed desktop apps/desktop/src/app.ts
+  vet_changed local-server apps/desktop/src/app.ts
   [ "$status" -eq 0 ]
   [[ "$output" == *"Skipped the server's go vet and go fix"* ]]
 }
@@ -194,8 +194,8 @@ vet_changed() {
   [[ "$output" == *"Skipped staticcheck, which make staticcheck-libs runs, and the other platforms, which CI runs."* ]]
 }
 
-@test "desktop names the passes it leaves to CI" {
+@test "local-server names the passes it leaves to CI" {
   server
-  vet_changed desktop local-server/internal/p/p.go
-  [[ "$output" == *"Skipped the server's debug, livecache and liveswitch tags and check-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-desktop-server runs, and the other platforms, which CI runs."* ]]
+  vet_changed local-server local-server/internal/p/p.go
+  [[ "$output" == *"Skipped the server's debug, livecache and liveswitch tags and check-deps.sh, which FULL=1 runs, staticcheck, which make staticcheck-local-server runs, and the other platforms, which CI runs."* ]]
 }

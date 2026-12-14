@@ -34,11 +34,11 @@ flag_management:
       carryforward: true
     - name: web
       carryforward: true
-    - name: desktop-server-linux
+    - name: local-server-linux
       carryforward: true
-    - name: desktop-server-darwin
+    - name: local-server-darwin
       carryforward: true
-    - name: desktop-server-windows
+    - name: local-server-windows
       carryforward: true
     - name: desktop-host-linux
       carryforward: true
@@ -72,11 +72,14 @@ component_management:
       name: Web
       paths:
         - apps/web/**
+    - component_id: local-server
+      name: Local Server
+      paths:
+        - local-server/**
     - component_id: desktop
       name: Desktop
       paths:
         - apps/desktop/**
-        - local-server/**
 
 # No comment on the PR: each area's Gate reports.
 comment: false
@@ -108,7 +111,7 @@ ignore:
   - apps/web/src/mocks/**
   - apps/web/src/test-utils.tsx
   - apps/desktop/src/test-utils.tsx
-  # The desktop's build and CI scripts, run by hand or by go run.
+  # The Local Server's scripts, run by hand, by make or by go run.
   - local-server/scripts/**
   # The webview's entry point.
   - apps/desktop/src/main.tsx

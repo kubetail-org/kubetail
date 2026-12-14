@@ -73,7 +73,8 @@ Every check is a `make <verb>-<area>` target, run from the repo root. Before you
 | `cluster-api` | `cluster/api/` | `lint-cluster-api` | `vet-cluster-api` | `test-cluster-api` | `cover-cluster-api` |
 | `cluster-agent` | `cluster/agent/` | `lint-cluster-agent` | `vet-cluster-agent` | `test-cluster-agent` | `cover-cluster-agent` |
 | `web` | `apps/web/` | `lint-web` | `vet-web` | `test-web` | `cover-web` |
-| `desktop` | `apps/desktop/`, `local-server/` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop` |
+| `local-server` | `local-server/` | `lint-local-server` | `vet-local-server` | `test-local-server` | `cover-local-server` |
+| `desktop` | `apps/desktop/` | `lint-desktop` | `vet-desktop` | `test-desktop` | `cover-desktop` |
 | `e2e` | `e2e/` | `lint-e2e` | | `test-e2e` (`FULL=1` only) | |
 | `repo` | everything else | `lint-repo` | | `test-repo` | |
 
