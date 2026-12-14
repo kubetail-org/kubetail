@@ -3,7 +3,7 @@
 **Subject:** the Local Server signs in with ChatGPT and keeps a refresh token that spends the user's
 ChatGPT plan, to run the agent on OpenAI models with no API key. The design is
 [the ChatGPT connector ADR](../adr/2026-11-18-the-chatgpt-connector-signs-in-with-chatgpts-dynamic-registration.md)
-and [a provider's credential is a key or a signer](../adr/2026-11-18-a-providers-credential-is-a-key-or-a-signer.md).
+and [a provider's credential is a key or a signer](../../../../local-server/docs/adr/2026-11-18-a-providers-credential-is-a-key-or-a-signer.md).
 The living model is [security-model.md](../security-model.md).
 
 ## What changes
@@ -29,7 +29,7 @@ The living model is [security-model.md](../security-model.md).
 - **A stored session is one the row and the keyring both name.** Each sign-in's random id is in
   the row and in the entry beside the refresh token; an entry naming any other sign-in, or none,
   is ignored and deleted at launch (`TestNewRestoresWhatTheStoresHold`). →
-  [ADR](../adr/2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md).
+  [ADR](../../../../local-server/docs/adr/2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md).
 - **No token is logged, projected, stored in `app.db` or written to a file.** Every token is
   registered with `safe.AddSecret` as it is read or received and forgotten once replaced or
   cleared. `ChatGPTConnection` binds to `oauthconn.State`, which holds no token.

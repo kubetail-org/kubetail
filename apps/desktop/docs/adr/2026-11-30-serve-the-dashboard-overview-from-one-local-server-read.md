@@ -5,7 +5,7 @@ scope: cross-cutting
 status: Accepted
 amended_by:
   - 2026-12-01-judge-each-objects-status-in-the-local-server.md
-  - 2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md
+  - ../../../../local-server/docs/adr/2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md
   - 2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md
 ---
 
@@ -21,7 +21,7 @@ same data in SQLite.
 
 Two of the numbers depend on a pod's status as `kubectl get pods` prints it: whether it is
 running, failing or pending. Only the webview could read that status (`podStatus`), from the
-body. The [status-summary ADR](2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md)
+body. The [status-summary ADR](../../../../local-server/docs/adr/2026-11-30-record-phase-condition-and-container-history-in-place-of-a-status-summary.md)
 had just removed `status_summary`, a column that meant something different per kind and that
 KubeQuery and the monitor both queried.
 

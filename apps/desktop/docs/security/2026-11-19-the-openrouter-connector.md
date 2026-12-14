@@ -3,7 +3,7 @@
 **Subject:** the Local Server signs in to OpenRouter and keeps the API key OpenRouter issues, which
 spends the credits on the user's OpenRouter account, to run the agent on OpenRouter models with no
 `OPENROUTER_API_KEY`. The design is
-[a connector is an OAuth session or a granted key](../adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md).
+[a connector is an OAuth session or a granted key](../../../../local-server/docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md).
 The living model is [security-model.md](../security-model.md).
 
 ## What changes

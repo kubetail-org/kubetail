@@ -76,7 +76,7 @@ A crash-looping pod reads `NotReady` (pending) while a retry runs, or `Running` 
 readiness probe, so its verdict leaves `failing` on each retry and its first sight starts again
 with each crash. One body cannot tell such a retry from an ordinary start
 ([#1855](https://github.com/kubetail-org/kubetail/issues/1855)). Settled by
-[Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md).
+[Read a crash loop's retry as recovering until it proves itself](../../../../local-server/docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md).
 
 ## Alternatives considered
 

@@ -18,7 +18,7 @@ has its own exception there.
 ## The file (`logstore`)
 
 One owner-only SQLite file per cluster cache, `<cache>/server/logs/<cache id>.db`. → [ADR: the log
-cache](../../../../apps/desktop/docs/adr/2026-10-17-the-log-cache.md).
+cache](../../../docs/adr/2026-10-17-the-log-cache.md).
 
 - **`Manager` hands out refcounted `Store`s by cache id.** An open, close or delete runs outside
   its lock, one at a time per cache. Every operation goes through `Store.use`, and a close waits
@@ -79,7 +79,7 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
   checked first) stops the stream at a second too loud to read.
 - **A backward read sizes its windows from nearby rates** (`sizing.go`) and **a page reads within
   limits** (`limits.go`): the numbers and the reasoning are the ADR's. → [ADR: backward log reads
-  assume normal logs](../../../../apps/desktop/docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
+  assume normal logs](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
   - A window counts each line as the body carried it, before cleaning; a rate from the file
     estimates that (`WireBytes`).
   - A reservation is charged, not enforced. A fill reads no gap past its stream's bytes or GETs,
@@ -135,7 +135,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   `TestTheFileKeepsItsInvariant`** (seeded; fewer seeds under `-short`).
 - **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
   and the tailer): it writes an `at_beginning` chunk with no link, so the hole is a lost gap. →
-  [ADR: a head read never links](../../../../apps/desktop/docs/adr/2026-10-17-a-head-read-never-links.md).
+  [ADR: a head read never links](../../../docs/adr/2026-10-17-a-head-read-never-links.md).
 - **A record carries the hole before it** (`Record.Gap`, `gaps.go`): every lost gap between it and
   its stream's last line the view passes, and one past a tailer's start once the tailer has
   committed past it. A walk gives a hole between two records to the later. Its older edge's

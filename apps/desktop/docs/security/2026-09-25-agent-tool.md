@@ -4,7 +4,7 @@
 subagent: a second loop on a model of the same provider, run to completion inside the call. The
 subagent holds every tool the parent holds but `Agent`. It is offered on every machine, to every turn
 on a model that takes tools. The living model is [security-model.md](../security-model.md); the
-decision is [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md).
+decision is [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md).
 
 ## The brief is untrusted prose
 

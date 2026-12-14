@@ -3,7 +3,7 @@
 **Subject:** the three runs of the user's login shell Kubetail starts itself — the `PATH`
 resolution at launch, Refresh PATH, and the shell snapshot — run in the OS sandbox. The living
 model is [security-model.md](../security-model.md); the decision is
-[the login shell runs in the sandbox](../adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md).
+[the login shell runs in the sandbox](../../../../local-server/docs/adr/2026-10-04-the-login-shell-runs-in-the-sandbox.md).
 
 ## The problem
 

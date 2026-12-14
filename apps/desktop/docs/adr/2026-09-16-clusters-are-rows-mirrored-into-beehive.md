@@ -41,7 +41,7 @@ proves every cache file is gone. A marked row keeps its `(source, source_key)` c
 importer cannot re-create the context mid-teardown.
 
 This replaces the identity and deletion halves of
-[beehive owner chain with ObjectID identity](2026-08-09-beehive-control-plane.md). The owner
+[beehive owner chain with ObjectID identity](../../../../local-server/docs/adr/2026-08-09-beehive-control-plane.md). The owner
 chain, the finalizers and the creation-only importer rule stand.
 
 ## Alternatives considered

@@ -3,7 +3,7 @@
 **Subject:** the cache stores each redacted value as a fingerprint, `[redacted-<12 hex digits>]`, a keyed
 hash of the value under one key per install, kept in a file in the data folder. The living model is
 [security-model.md](../security-model.md); the decision is the
-[ADR](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
+[ADR](../../../../local-server/docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
 
 ## What it changes
 

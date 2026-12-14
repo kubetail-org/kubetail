@@ -3,7 +3,7 @@
 **Subject:** step 2B of the cloud proxies. With `sandbox.github` on, a sandboxed run's `git` and
 `gh` reach `github.com` through the run's door, which adds the user's token outside the sandbox.
 The living model is [security-model.md](../security-model.md); the decision is
-[the ADR](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md),
+[the ADR](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md),
 over [the run's door](2026-11-17-the-runs-door.md).
 
 ## What changes

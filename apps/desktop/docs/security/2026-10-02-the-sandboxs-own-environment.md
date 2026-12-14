@@ -4,7 +4,7 @@
 and one table, never from the user's `PATH` or shell. This is step 2A of the build order for
 [the sandbox, credentials and permissions note](../notes/sandbox-credentials-and-permissions.md).
 The living model is [security-model.md](../security-model.md); the decision is
-[the sandbox's zones are Kubetail's lists](../adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md).
+[the sandbox's zones are Kubetail's lists](../../../../local-server/docs/adr/2026-10-02-the-sandboxs-zones-are-kubetails-lists.md).
 
 ## What changed
 

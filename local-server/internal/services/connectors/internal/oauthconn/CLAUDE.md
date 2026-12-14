@@ -5,7 +5,7 @@ base** (`llm.SessionSigner`). The engine names no provider: what one has of its 
 `Provider` (`provider.go`); `chatgpt`, `google` and `kubetailcloud` run it.
 **It runs every OAuth session**; a granted key is a connector of its own (`openrouter`, `github`).
 → [ADR: one package](../../../../../../apps/desktop/docs/adr/2026-11-19-a-connector-is-one-package-and-its-machinery-is-internal.md),
-[ADR: the engine](../../../../../../apps/desktop/docs/adr/2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md),
+[ADR: the engine](../../../../../docs/adr/2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md),
 [ADR: ChatGPT](../../../../../../apps/desktop/docs/adr/2026-11-18-the-chatgpt-connector-signs-in-with-chatgpts-dynamic-registration.md),
 [security record](../../../../../../apps/desktop/docs/security/2026-11-18-the-chatgpt-connector.md).
 

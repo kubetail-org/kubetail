@@ -21,7 +21,7 @@ and whose `api` was in `CrashLoopBackOff` read `ContainerCreating`, pending. The
 count it as failing, and `kubernetes.crash_loop`, which reports a pod only under a `failing`
 verdict, stayed quiet.
 
-The [retry ADR](2026-12-07-read-a-crash-loops-retry-as-recovering.md) kept one label and one
+The [retry ADR](../../../../local-server/docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md) kept one label and one
 expiry on the pod's row and resolved every container's retry against them, so two containers
 restarting together could not each have their own answer.
 

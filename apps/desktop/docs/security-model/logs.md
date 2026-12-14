@@ -256,7 +256,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 ### LOG-34
 
 - **Where:** `local-server/internal/services/logs/logstore`, `local-server/internal/services/logs/fetch.go`
-- **Records:** [the log cache](../adr/2026-10-17-the-log-cache.md), [backward log reads assume normal logs](../adr/2026-10-18-backward-reads-assume-normal-logs.md), [the cache is ordinary application data](../adr/2026-09-02-the-cache-is-ordinary-application-data.md), [the model reads logs](../security/2026-10-17-the-model-reads-logs.md), [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
+- **Records:** [the log cache](../../../../local-server/docs/adr/2026-10-17-the-log-cache.md), [backward log reads assume normal logs](../../../../local-server/docs/adr/2026-10-18-backward-reads-assume-normal-logs.md), [the cache is ordinary application data](../../../../local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), [the model reads logs](../security/2026-10-17-the-model-reads-logs.md), [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
 - `TestALogFileIsOwnerOnly` — the file is owner-only like every other SQLite file we open.
 - `TestAGrepPastMaxGrepIsRefused` — a grep is capped at `MaxGrep` on the wire as in the tool.
 - Note: the decision is the log cache's, and for its 1 GiB budget that backward log reads assume normal logs, under the decision that the cache is ordinary application data. It is a row of its own since logs hold secrets more often than object bodies do.
@@ -269,7 +269,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 ### LOG-35
 
 - **Where:** `local-server/internal/services/logs/kubelet/limits.go`
-- **Records:** [backward log reads assume normal logs](../adr/2026-10-18-backward-reads-assume-normal-logs.md)
+- **Records:** [backward log reads assume normal logs](../../../../local-server/docs/adr/2026-10-18-backward-reads-assume-normal-logs.md)
 - `TestStreamsReadingAtOnceStayWithinThePage`, `TestAWindowsReservationIsChargedNotEnforced`, `TestTheTailLinesWindowIsCappedByItsAllowance`, `TestAViewOfOneTooLoudStreamAnswersThePage` — the limits below.
 - Note: a page reads at most 16 MiB and 16 GETs a stream and 64 MiB a query.
 - Note: a reservation is charged, not enforced, and a window is not stopped in its last second.

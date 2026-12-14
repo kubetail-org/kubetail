@@ -36,7 +36,7 @@ prompt.
 context ends; the call ends with the process.
 
 This amends the Decision's *ignored and deleted at launch* in [an OAuth connection is a row matched
-to its keyring entry](2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md): the
+to its keyring entry](../../../../local-server/docs/adr/2026-11-18-an-oauth-connection-is-a-row-matched-to-its-keyring-entry.md): the
 match is made by the restore, after the launch, and the entry's delete now comes before the row's
 write.
 

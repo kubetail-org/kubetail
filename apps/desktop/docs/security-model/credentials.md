@@ -173,14 +173,14 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-21
 
 - **Where:** `local-server/internal/services/connectors/aws`
-- **Records:** [the AWS connector is AWS login with a DPoP-bound session](../adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md)
+- **Records:** [the AWS connector is AWS login with a DPoP-bound session](../../../../local-server/docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md)
 - Note: AWS's revocation is an IAM-signed call outside the flow, so the session stays valid at AWS until it expires.
 - Note: the confirm says so.
 
 ### CRED-22
 
 - **Where:** `local-server/internal/services/connectors/aws`
-- **Records:** [the AWS connector is AWS login with a DPoP-bound session](../adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md)
+- **Records:** [the AWS connector is AWS login with a DPoP-bound session](../../../../local-server/docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md)
 - Note: the ID token is the token endpoint's own answer over TLS.
 - Note: its ARN is display only.
 
@@ -208,7 +208,7 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-26
 
 - **Where:** `local-server/internal/services/connectors/github/disconnect.go`
-- **Records:** [the GitHub connector signs in with GitHub's device flow](../adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md)
+- **Records:** [the GitHub connector signs in with GitHub's device flow](../../../../local-server/docs/adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md)
 - `connectors.test.tsx` — the Disconnect confirm says so and opens GitHub's settings.
 - Note: revoking takes the OAuth App's secret.
 
@@ -272,4 +272,4 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-35
 
 - **Where:** `local-server/internal/lib/oskeyring/gokeyring.go`
-- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)
+- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)

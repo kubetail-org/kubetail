@@ -4,7 +4,7 @@
 chat, in a session that reads the cluster and changes nothing — its record, its folder and its
 teardown. This is step 6B of the agent-security sequence. The living model is
 [security-model.md](../security-model.md); the decision is
-[a monitor run is a run of the chat service](../adr/2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md).
+[a monitor run is a run of the chat service](../../../../local-server/docs/adr/2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md).
 
 ## What widens
 

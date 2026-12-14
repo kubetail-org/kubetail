@@ -3,7 +3,7 @@
 These rules name every table, column, view, index and trigger in the Local Server's three databases: `app.db`
 (`internal/appdb`), the cluster cache (`kubestore`) and the log cache (`logstore`). A new name
 follows them. A name that breaks one is listed under *Exceptions*, with its reason. → [ADR: name
-a SQLite column by one convention in all three databases](adr/2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md)
+a SQLite column by one convention in all three databases](../../../local-server/docs/adr/2026-12-07-name-a-sqlite-column-by-one-convention-in-all-three-databases.md)
 
 SQLite has no boolean, time or JSON type, so a column's name is the only sign of what it holds.
 

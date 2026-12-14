@@ -48,7 +48,7 @@ marked `Once`, which a deny and read-only still stop.
 
 Modes and rules are rows of `permission_modes` and `permission_rules`, keyed by target and
 account; a cluster's go with its record. This supersedes the class engine, and replaces the rule
-half of [a mode and a rule belong to a cluster](2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md):
+half of [a mode and a rule belong to a cluster](../../../../local-server/docs/adr/2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md):
 a mode and a rule now belong to an account, of which a cluster is one kind.
 
 ## Alternatives considered

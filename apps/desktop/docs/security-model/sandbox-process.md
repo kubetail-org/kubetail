@@ -129,7 +129,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-12
 
 - **Where:** `local-server/internal/services/settings/filter.go`
-- **Records:** [two mounts of one folder are one `PATH` folder](../adr/2026-11-23-two-mounts-of-one-folder-are-one-path-folder.md)
+- **Records:** [two mounts of one folder are one `PATH` folder](../../../../local-server/docs/adr/2026-11-23-two-mounts-of-one-folder-are-one-path-folder.md)
 - Note: Making the mounts takes root.
 
 ### PROC-13
@@ -177,7 +177,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-20
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`
-- **Records:** [process limits are set inside the run](../adr/2026-10-02-process-limits-are-set-inside-the-run.md)
+- **Records:** [process limits are set inside the run](../../../../local-server/docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md)
 - `TestACPUSpinEndsWithSIGXCPU` — a CPU spin ends with `SIGXCPU`, on both platforms.
 - `TestAnIgnoredSIGXCPUIsKilledAtTheHardLimit` — an ignored `SIGXCPU` is killed at the hard limit, on Linux.
 - `TestAnIgnoredSIGXCPUOutlivesTheLimit` — the macOS residual.
@@ -185,14 +185,14 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-21
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`
-- **Records:** [process limits are set inside the run](../adr/2026-10-02-process-limits-are-set-inside-the-run.md)
+- **Records:** [process limits are set inside the run](../../../../local-server/docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md)
 - `TestOpeningPastTheFileLimitFails` — opening past the file limit fails, on both platforms.
 - `TestTheCoreSizeIsZero` — no core dump.
 
 ### PROC-22
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`
-- **Records:** [process limits are set inside the run](../adr/2026-10-02-process-limits-are-set-inside-the-run.md)
+- **Records:** [process limits are set inside the run](../../../../local-server/docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md)
 - `TestAForkLoopStopsUnderAMachineWideCount` — a fork loop stops under a machine-wide count, on both platforms.
 - `TestAForkLoopStopsAtTheProcessLimit` — a fork loop stops at the process limit, on Linux.
 - `TestTheForwarderStaysUnderItsTasks` — the forwarder stays under its tasks, on Linux.
@@ -200,14 +200,14 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-23
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`
-- **Records:** [process limits are set inside the run](../adr/2026-10-02-process-limits-are-set-inside-the-run.md)
+- **Records:** [process limits are set inside the run](../../../../local-server/docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md)
 - `TestAllocatingPastTheMemoryLimitFails` — allocating past the memory limit fails, on Linux.
 - `TestAMemoryLimitIsRefused` — macOS.
 
 ### PROC-24
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`
-- **Records:** [process limits are set inside the run](../adr/2026-10-02-process-limits-are-set-inside-the-run.md)
+- **Records:** [process limits are set inside the run](../../../../local-server/docs/adr/2026-10-02-process-limits-are-set-inside-the-run.md)
 - `TestConfineSetsTheLimits`, `TestConfineAppliesItsLimits`, `TestTheWorkspacePolicyHasTheLimits`, `TestASandboxedCommandRunsUnderTheLimits` — the shell sets and applies the limits, and the workspace policy has them.
 - `TestABackgroundRunHasNoCPUOrProcessLimit` — a background run has no CPU or process limit.
 - Note: The source lists `TestConfineSetsTheLimits`, `TestConfineAppliesItsLimits`, `TestTheCoreSizeIsZero` and `TestTheForwarderStaysUnderItsTasks` together, followed by (Linux).
@@ -241,7 +241,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-30
 
 - **Where:** `local-server/internal/run/sandbox/profile_darwin.sb`, `local-server/internal/run/sandbox/sandbox_darwin.go`
-- **Records:** [a macOS run leads its own session](../adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md), [no run reads another process's launch strings](../security/2026-10-13-no-run-reads-another-processs-launch-strings.md)
+- **Records:** [a macOS run leads its own session](../../../../local-server/docs/adr/2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md), [no run reads another process's launch strings](../security/2026-10-13-no-run-reads-another-processs-launch-strings.md)
 - `TestAnotherProcessesLaunchStringsAreRefused` — another process's launch strings are refused.
 - Note: The profile denies process information outside the run and `kern.procargs*`, which together refuse `kern.procargs2` for a process in another process group.
 - Note: `Command` starts every run in a session of its own, which the profile keeps it in.
@@ -256,7 +256,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-32
 
 - **Where:** `local-server/internal/run/sandbox/sandbox_windows.go`
-- **Records:** [native Windows has no sandbox](../adr/2026-09-28-native-windows-has-no-sandbox.md), [TODO](../TODO.md#security)
+- **Records:** [native Windows has no sandbox](../../../../local-server/docs/adr/2026-09-28-native-windows-has-no-sandbox.md), [TODO](../TODO.md#security)
 - `TestWindowsHasNoSandbox` — `Probe` answers none and `Command` starts nothing.
 - Note: In WSL2 the Linux rows hold.
 - Note: A Windows program started inside WSL2 should not start, since the seccomp filter refuses the sockets WSL's interop needs.
@@ -264,7 +264,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-33
 
 - **Where:** `local-server/internal/run/sandbox/profile_darwin.sb`
-- **Records:** [a macOS run keeps its group](../adr/2026-09-28-a-macos-run-keeps-its-group-by-refusing-setsid.md)
+- **Records:** [a macOS run keeps its group](../../../../local-server/docs/adr/2026-09-28-a-macos-run-keeps-its-group-by-refusing-setsid.md)
 - `TestAProcessCannotLeaveItsGroup` — `setsid` and `setpgid` are refused.
 - `TestAProcessThatLeavesTheGroupStaysConfined` — a process that leaves stays confined.
 
@@ -286,20 +286,20 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-36
 
 - **Where:** `local-server/internal/app/userenv`, `local-server/internal/app/userenv_unix.go`, `local-server/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestResolveRunsTheAccountShell`, `TestAccountShellAsksGetent`, `TestAccountShellAsksDscl`, `TestAccountShellFallsBack` — the shell is the record's.
 - `TestResolveIsRunOnceAtLaunch` — one run answers both readers.
 
 ### PROC-37
 
 - **Where:** `local-server/internal/app/userenv`, `local-server/internal/app/userenv_unix.go`, `local-server/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestTheShellsEnvironmentIsScrubbed` — the environment is the fixed list and nothing else of the process's.
 
 ### PROC-38
 
 - **Where:** `local-server/internal/app/userenv`, `local-server/internal/app/userenv_unix.go`, `local-server/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestImportedIsExactlyTheAllowlist` — the command is built from the allowlist and constants alone.
 - `TestParseTakesEachVariablesFrame`, `TestResolveEnvAppliesTheKindOfEachVariable`, `TestResolvePathMakesAnEntryMeaningfulOutsideTheShell`, `TestResolveImportsTheVariablesTheShellExports` — only listed names are taken and only the kind's rules rewrite a value.
 - Note: Widens the exec-plugin surface.
@@ -307,13 +307,13 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-39
 
 - **Where:** `local-server/internal/app/userenv`, `local-server/internal/app/userenv_unix.go`, `local-server/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-07-shell-environment-allowlist.md), [`PATH` from the login shell](../security/2026-10-02-path-from-the-login-shell.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md), [TODO](../TODO.md#security)
 - `TestResolveLeavesTheEnvironmentAloneOnFailure`, `TestAFailedShellReadKeepsTheLastPath` — a failure leaves the environment and the stored list as they were.
 
 ### PROC-40
 
 - **Where:** `local-server/internal/run/shellread`, `local-server/internal/app/userenv`, `local-server/internal/app/userenv_unix.go`, `local-server/internal/tools/bash/snapshot_unix.go`
-- **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [the login shell in the sandbox](../security/2026-10-04-the-login-shell-in-the-sandbox.md)
 - `TestAStartupFileWritesTheHome` — a startup file that writes the home succeeds.
 - `TestNewReadsTheLoginShellWithNoSandbox` — with no sandbox the launch reads a provider key from the shell, and Import from shell answers.
 - `TestTheSnapshotIsTakenOutsideTheSandbox` — the snapshot's shell asks no sandbox.
@@ -321,7 +321,7 @@ A sandboxed command starts with what Kubetail gives it and nothing else. Its env
 ### PROC-43
 
 - **Where:** `local-server/internal/run/outside`, `local-server/internal/lib/oauth/browser`, `local-server/internal/services/kubeconfig/restconfig.go`
-- **Records:** [ADR](../adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md), [processes outside the sandbox are disclaimed](../security/2026-12-10-processes-outside-the-sandbox-are-disclaimed.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md), [processes outside the sandbox are disclaimed](../security/2026-12-10-processes-outside-the-sandbox-are-disclaimed.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestTheForwardersCommandIsDisclaimed` — the forwarder's command is its own responsible process, and the forwarder stays charged as its starter is.
 - `TestTheLoginShellIsDisclaimed`, `TestACommandOutsideTheSandboxIsDisclaimed`, `TestTheVersionReadIsDisclaimed`, `TestATaskOutsideTheSandboxIsDisclaimed`, `TestAnAzIsDisclaimed`, `TestAGhIsDisclaimed`, `TestAGcloudIsDisclaimed`, `TestACredentialProcessIsDisclaimed`, `TestAnAccountLookupIsDisclaimed` — each site's program is its own responsible process, started by the forwarder, which stays charged as its starter is.
 - `TestAnExecPluginIsDisclaimed`, `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed` — client-go's exec plugin runs through the Local Server, which becomes the plugin disclaimed, with its pid, environment and directory.

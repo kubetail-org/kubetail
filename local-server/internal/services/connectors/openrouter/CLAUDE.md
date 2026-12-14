@@ -5,7 +5,7 @@ exchange answers an API key that does not expire. `Service` keeps it in the OS k
 the `openrouter` provider with it while connected, through `providercredentials`. It shares `lib/oskeyring`
 and `lib/oauth/browser` with the OAuth engine, and imports neither it nor `lib/oauth`.
 → [ADR: one package](../../../../../apps/desktop/docs/adr/2026-11-19-a-connector-is-one-package-and-its-machinery-is-internal.md),
-[ADR: a connector is an OAuth session or a granted key](../../../../../apps/desktop/docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md),
+[ADR: a connector is an OAuth session or a granted key](../../../../docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-openrouter-connector.md).
 
 - **Its keyring entry** is account `openrouter-api-key`, `{"v":1,"key"}`; the saved key's entry is

@@ -3,7 +3,7 @@
 Every model call goes through `llm`, chat's or anyone's: three wires and one fake. Which providers
 and tools a turn gets is `internal/agent/catalog`. *Decided, not built* lists designs whose ADRs are
 written and whose code is not.
-→ [ADR: the llm package wires itself](../../../apps/desktop/docs/adr/2026-09-21-llm-is-one-package.md).
+→ [ADR: the llm package wires itself](../../docs/adr/2026-09-21-llm-is-one-package.md).
 
 ## Package shape
 
@@ -19,7 +19,7 @@ written and whose code is not.
   Outside it only a tool's wire file named for its dialect (`messages.go`, `responses.go`,
   `chatcompletions.go`) and its test may, for types alone (never `option`), building no client.
   `TestOnlyAWireFileImportsAModelSDK` and `TestNoDialectReadsTheSDKsEnvironmentDefaults` hold it.
-  → [ADR: every tool is in the box](../../../apps/desktop/docs/adr/2026-09-24-every-tool-is-in-the-box.md).
+  → [ADR: every tool is in the box](../../docs/adr/2026-09-24-every-tool-is-in-the-box.md).
 - **A client takes nothing from the environment**: base URL, key and retries off
   (`WithMaxRetries(0)`; a turn is never retried), nothing else. Anthropic uses
   `WithoutEnvironmentDefaults`; the OpenAI wires build their service from `openAIOptions`, never
@@ -40,7 +40,7 @@ written and whose code is not.
   ahead of the SDK's own token. `authorize` puts a key where `AuthHeader` says: `KeyHeader`, else
   the dialect's own header; `services/providercredentials` takes each route's header from it too.
   A failed `Sign` sends nothing: `SignError`. → [ADR: a provider's credential is a key or a
-  signer](../../../apps/desktop/docs/adr/2026-11-18-a-providers-credential-is-a-key-or-a-signer.md).
+  signer](../../docs/adr/2026-11-18-a-providers-credential-is-a-key-or-a-signer.md).
 - **A `SessionSigner` binds**: `Resolve` puts `Bind()`'s signer on the target, and
   `ResolveUnder(parent, …)` keeps the parent's for a subagent on its provider.
 - **`Provider.Codes`** is a row's own error codes and their class, kept by the OpenAI wires;
@@ -56,7 +56,7 @@ written and whose code is not.
   `Model.BaseURL`). `Provider.ForModel(m)` applies the overrides, and **every `Target` holds the
   provider it returns**: `Resolve` alone builds one. So everything downstream reads one dialect off
   `Target.Provider`. The GraphQL `llmDialect` is the provider's default. → [ADR: a model may
-  override its provider's default dialect](../../../apps/desktop/docs/adr/2026-11-12-a-model-may-override-its-providers-default-dialect.md).
+  override its provider's default dialect](../../docs/adr/2026-11-12-a-model-may-override-its-providers-default-dialect.md).
 - **Effort is the vendor's own vocabulary**, never translated. A model with an output cap of zero
   on Chat Completions sends no `max_tokens`; Messages and Responses always state one.
 - **Three option lines on a provider, applied by every wire** through `providerOptions`: `Extra`
@@ -73,7 +73,7 @@ written and whose code is not.
 
 - **The record is the app's schema** (`block.go`). Fields past `Type` and `Text` are `omitempty`.
   `ToolUseBlock` panics on invalid JSON, so a `[]Block` always marshals. → [ADR: the record is the
-  app's](../../../apps/desktop/docs/adr/2026-09-11-the-record-is-the-apps-not-the-providers.md).
+  app's](../../docs/adr/2026-09-11-the-record-is-the-apps-not-the-providers.md).
 - **Readers**: `Text` puts a blank line across a tool round or a server call (the webview's `textOf`
   follows it); `Prompt` is a message as one string, without thinking. **The `<context>` tags are the
   wire's** (`wireText`), never stored.
@@ -131,13 +131,13 @@ written and whose code is not.
   `ErrStreamIdle` as the cause. The bound is per dialect, the clock a parameter (`idleClock`). **The
   clock stops while a request is signed** (`authorize`): a signer may wait for the keyring. The
   guard rides the context; a request with none signs as it is. → [ADR: bound a model stream by wire
-  silence](../../../apps/desktop/docs/adr/2026-10-17-a-model-stream-is-bounded-by-wire-silence.md).
+  silence](../../docs/adr/2026-10-17-a-model-stream-is-bounded-by-wire-silence.md).
 - **Caching.** Messages marks the system block and the request-level `cache_control` at one hour.
   Every entry states `Model.Cache`; Chat Completions marks only `CacheMarks`. A request's
   `AffinityKey` goes where `Provider.AffinityRoute` says. **Append, never edit**: a turn's rendering
   is a prefix of the next's. The cache token counts on the model call's row are the only evidence
   caching works; `make test-local-server-livecache` confirms a row. → [ADR: the prompt
-  cache](../../../apps/desktop/docs/adr/2026-10-17-the-messages-wire-caches-the-prompt-for-an-hour.md),
+  cache](../../docs/adr/2026-10-17-the-messages-wire-caches-the-prompt-for-an-hour.md),
   [`docs/notes/prompt-caching.md`](../../../apps/desktop/docs/notes/prompt-caching.md).
 - **Messages.** **A call's arguments are read off the deltas** (`messagesToolInputs`): the SDK
   replaces unparsable input with `{}`, which is also a legitimate input. The offer is the schema
@@ -180,7 +180,7 @@ None of this is in the code. Each design is fixed by its ADR or record; build to
   [tools on the Responses API](../../../apps/desktop/docs/security/2026-09-18-tools-on-the-responses-api.md).
 - **Discovery** of the keyed vendors: once, off the path to READY, each entry under its own
   deadline. A model is listed only when its catalog says it can chat. → [ADR: a discovered model is
-  listed on its catalog's word](../../../apps/desktop/docs/adr/2026-10-17-a-discovered-model-is-listed-on-its-catalogs-word.md).
+  listed on its catalog's word](../../docs/adr/2026-10-17-a-discovered-model-is-listed-on-its-catalogs-word.md).
 - **Cloud platforms** (Bedrock via Mantle, Vertex, Foundry): a signer per entry, never a dialect;
   every value from the platform's own conventions, no `KUBETAIL_` variables. → [security
   record](../../../apps/desktop/docs/security/2026-09-13-cloud-platforms.md).

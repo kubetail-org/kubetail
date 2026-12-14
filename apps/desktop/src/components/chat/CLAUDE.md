@@ -4,7 +4,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 
 ## Panes
 
-`ChatPane` (one chat) and `NewChatPane` (a chat not yet started) are mounted by chat mode's page and the dashboard's right sidebar. **Neither navigates**: they report `onCreated(id)` / `onGone()`, and the home decides — `chat.tsx` goes to `/chat/$chatId` with `replace: true`, `chat-id.tsx` back to `/chat`, `DashboardChat` writes or clears its `chat` param. → [ADR: the answer is a record](../../../docs/adr/2026-09-10-the-answer-is-a-record.md).
+`ChatPane` (one chat) and `NewChatPane` (a chat not yet started) are mounted by chat mode's page and the dashboard's right sidebar. **Neither navigates**: they report `onCreated(id)` / `onGone()`, and the home decides — `chat.tsx` goes to `/chat/$chatId` with `replace: true`, `chat-id.tsx` back to `/chat`, `DashboardChat` writes or clears its `chat` param. → [ADR: the answer is a record](../../../../../local-server/docs/adr/2026-09-10-the-answer-is-a-record.md).
 
 ## Reads
 

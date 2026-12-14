@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 A folder grant was for one chat or for every chat on every cluster
-([a folder grant is its own row](2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md)).
+([a folder grant is its own row](../../../../local-server/docs/adr/2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md)).
 The common folder is an infrastructure repository per environment, useful only in chats on that
 environment's cluster. An always grant opened it to every cluster's chats, where the model could
 mistake one environment's code for another's and every sandboxed command could read its state

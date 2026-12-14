@@ -4,18 +4,18 @@ date: 2026-09-23
 scope: cross-cutting
 status: Accepted
 amended_by:
-  - [Every tool the model can call is in one box, and what it is follows from what it implements](2026-09-24-every-tool-is-in-the-box.md)
+  - [Every tool the model can call is in one box, and what it is follows from what it implements](../../../../local-server/docs/adr/2026-09-24-every-tool-is-in-the-box.md)
   - [The sandbox is the gate for a sandboxed command](2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md)
   - [A sandboxed command asks for each cluster write](2026-09-29-a-sandboxed-command-asks-for-each-cluster-write.md)
   - [A tool whose action is what its run showed records it at the run](2026-10-08-a-shown-tool-records-its-action-at-the-run.md)
-  - [A tool call records its tool's contract beside its stored JSON](2026-10-25-a-tool-call-records-its-tools-contract.md)
+  - [A tool call records its tool's contract beside its stored JSON](../../../../local-server/docs/adr/2026-10-25-a-tool-call-records-its-tools-contract.md)
 ---
 
 # A tool call shows itself from its arguments, and an approval is only the decision
 
 ## Context
 
-[The gate is the tool's card](2026-09-22-the-gate-is-the-tools-card.md) had a gated tool
+[The gate is the tool's card](../../../../local-server/docs/adr/2026-09-22-the-gate-is-the-tools-card.md) had a gated tool
 answer `Approval(input)` with what the user decides on, and chat stored that answer on the
 `approvals` row: `text`, `dir`, `description` and `background` beside `status`, `created_at`
 and `decided_at`. Two things lived on one row. The first four say what the call does, and they

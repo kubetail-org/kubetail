@@ -11,7 +11,7 @@ status: Accepted
 
 A signed macOS Local Server checks the peer's code signature at accept, by audit token, and pins the
 connection to the pid that passed ([ADR: a macOS credential is bound to the signed
-Local Server](2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)). macOS resolves the
+Local Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)). macOS resolves the
 peer's pid and audit token from the process that last used the peer's socket, and a pid survives
 `execve`. So a process of the user could start the signed Local Server naming itself the host, stop it,
 connect and queue GraphQL requests, fork a child that keeps the socket, exec the host under the

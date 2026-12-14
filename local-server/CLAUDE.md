@@ -18,7 +18,7 @@ statements are a `sqlstmt.Set` on `db.Write, db.Read`. Tests open the DB through
 never `appdb.Open`. **The change bus**: `Notify(key)` after commit, never in it;
 `ListenForChanges` before the first read; never count notices, which coalesce. Ids are `NewID()`
 (UUIDv7); `ValidateUUID` accepts only canonical v4/v7.
-→ [ADR: the app owns app.db](../apps/desktop/docs/adr/2026-09-16-the-app-owns-app-db.md).
+→ [ADR: the app owns app.db](docs/adr/2026-09-16-the-app-owns-app-db.md).
 
 ## Directories
 
@@ -61,7 +61,7 @@ the small services and the conventions every package follows. The larger package
 service never sees the runtime: it takes constructor arguments. Field order is build order is start
 order (`rt.add`); stop and close reverse it. An edge back to a later service is a setter
 (`SetFolderGrants`, `SetCacheFiles`). **kubeconfig before cluster is load-bearing**
-(`build_test.go`). → [ADR: the runtime is built in order](../apps/desktop/docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
+(`build_test.go`). → [ADR: the runtime is built in order](docs/adr/2026-10-06-the-runtime-is-built-in-order.md).
 
 **`main` runs `sandbox.Main` and `outside.Main` first**, then `scrubExecEnvironment`
 (`scrubexec_unix.go`): started with a provider key variable set, it execs itself once with
@@ -87,11 +87,11 @@ stderr and never stops it. → [ADR: JSON logs rendered by the host](../apps/des
 - `proto/` — the gRPC contract with the host, compiled to Go in `grpc/` (committed, by `make
   generate-desktop`) and to Rust by the host's `build.rs`.
 - `grpc/` — committed protoc output, from `make generate-desktop`; it owns `IsGRPCRequest`.
-- `internal/` → [ADR: services, lib and the rest](../apps/desktop/docs/adr/2026-10-06-local-server-packages-group-into-services-lib-and-the-rest.md):
+- `internal/` → [ADR: services, lib and the rest](docs/adr/2026-10-06-local-server-packages-group-into-services-lib-and-the-rest.md):
   `services/` holds state outliving a request, reached from `graph/`/`grpc/`; `lib/` holds no
   Kubetail domain, and `lib` is never a package name. `apimeta` is the wire vocabulary no service
   owns (the delta frame, `ObjectID`, `ClusterID`, `ChatID`); `sqlstmt` is a store's statement table
-  (→ [ADR](../apps/desktop/docs/adr/2026-09-16-sqlstmt-prepares-a-services-statements.md)).
+  (→ [ADR](docs/adr/2026-09-16-sqlstmt-prepares-a-services-statements.md)).
 - **`sqlitepool` is the one home of the SQLite open contract**: every pool is a `Pool`, whose close
   returns once its connections have closed, so a store deletes its file straight after closing. A
   file closes all its pools under one `CloseBudget`; one a connection outlives is kept as stale
@@ -104,7 +104,7 @@ lib → appdb → llm → run → services → tools → agent → app
 ```
 
 `TestInternalFoldersAreLayers` fails on a backward edge: move the package, never add the edge. →
-[ADR: folders are layers](../apps/desktop/docs/adr/2026-10-07-local-server-folders-are-layers.md).
+[ADR: folders are layers](docs/adr/2026-10-07-local-server-folders-are-layers.md).
 
 ## Shutdown
 
@@ -145,12 +145,12 @@ Full picture: [`docs/security-model.md`](../apps/desktop/docs/security-model.md)
   or add a TCP listener. The GET transport beside POST and SSE (`server.go`) is harmless only
   because the transport is local.
 - **No keyring read precedes the first verified peer.** →
-  [ADR](../apps/desktop/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md).
+  [ADR](docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md).
 - **Redaction happens at write time, off the body's own group and kind** (`kubestore/objects.go`);
   a read path never re-derives it. It fails closed (check a `Nested*` read's `err`, not `found`). A
   cache file holds cluster data in the clear, by decision. → [ADR: the cache is ordinary application
-  data](../apps/desktop/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), [ADR: a keyed fingerprint of
-  each redacted value](../apps/desktop/docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
+  data](docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md), [ADR: a keyed fingerprint of
+  each redacted value](docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md).
 - **Reading a kubeconfig can execute code** (`exec` plugins, on every probe). Widening what is
   probed widens what runs.
 - **Diagnostics exclude request data.** The GraphQL presenter logs operation type, Go error type,
@@ -186,7 +186,7 @@ value: `Value` and `ShellValue` read one, for the webview to show. **`Import` ad
 what the login shell exports** (`WithAccountShellReader`, absent on Windows) to every
 cluster's sandboxed list: only names `importable` offers, what `Check` passes, a credential's too (the webview masks
 every value), never one held. The mutation takes names alone and reads each value again. →
-[ADR: rows](../apps/desktop/docs/adr/2026-11-20-a-setting-with-scopes-is-rows.md),
+[ADR: rows](docs/adr/2026-11-20-a-setting-with-scopes-is-rows.md),
 [ADR: either side of the sandbox](../apps/desktop/docs/adr/2026-11-20-the-users-variables-reach-commands-on-either-side-of-the-sandbox.md),
 [security record](../apps/desktop/docs/security/2026-11-20-the-users-variables.md),
 [import record](../apps/desktop/docs/security/2026-12-01-variables-imported-from-the-login-shell.md).
@@ -197,7 +197,7 @@ every value), never one held. The mutation takes names alone and reads each valu
 the cluster's, then every cluster's; none without a sandbox, a failed read an error.
 **A chat's run passes its chat's stored cluster.** A gone place or unknown id is
 `ErrNotFound`. A caller in its own transaction uses `StoredIn`. →
-[ADR](../apps/desktop/docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
+[ADR](docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md),
 [security record](../apps/desktop/docs/security/2026-12-08-one-owner-of-the-folder-grants.md),
 [by cluster](../apps/desktop/docs/adr/2026-12-09-grant-a-folder-to-every-chat-on-one-cluster.md).
 
@@ -205,7 +205,7 @@ the cluster's, then every cluster's; none without a sandbox, a failed read an er
 overriding on.** Only every cluster's scope is written; turning a tool back on keeps its row; a
 value Kubetail cannot use is off. A row for a tool the box lacks, or turning off an `AlwaysOn` tool
 (TaskStop), is ignored. The chat service reads it where it reserves a turn. →
-[ADR](../apps/desktop/docs/adr/2026-11-21-tool-settings-are-rows-in-app-db.md),
+[ADR](docs/adr/2026-11-21-tool-settings-are-rows-in-app-db.md),
 [security record](../apps/desktop/docs/security/2026-11-20-the-user-turns-tools-off.md).
 
 **Notifications (`services/notifications`): a row per event a producer reports**, and a delivery per
@@ -272,7 +272,7 @@ Each holds what a run's proxy under `internal/run` signs with.
   at a time, kept until five minutes before expiry; `Drop` forgets one Azure answered `401`. **Each
   discovery drops every held token**, and a token `az` gave while one completed is not kept: the
   user may have signed in as someone else. Every failure is `ErrNoToken`. →
-  [ADR](../apps/desktop/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
+  [ADR](docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
 - **GitHub (`services/githubauth`)**: the user's `gh` token, the GitHub proxy's while the GitHub
   connector is signed out. `gh auth token` runs on first use with no stdin, prompts off, killed
   past 10 s; the token is held five minutes and never written. `gh` runs at most once a minute: a
@@ -290,12 +290,12 @@ Each holds what a run's proxy under `internal/run` signs with.
   in a session of its own so it has no terminal to prompt on. Its one-minute timeout kills its process
   group; a descendant that left the group is waited for no longer than `helperWaitDelay`. A role assumed from a source profile's
   process is no login. The package is Unix-only: Windows has no sandbox to reach AWS from. →
-  [ADR](../apps/desktop/docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md).
+  [ADR](docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md).
 - **Google Cloud (`services/gcpauth`)**: `gcloud config config-helper`, as
   `gke-gcloud-auth-plugin` runs it. The token is held until a minute before expiry, a failure for
   30 s, one run shared among callers. The read after a `Drop` forces gcloud to refresh, which
   otherwise answers its own cached token. Its stderr is never read. →
-  [ADR](../apps/desktop/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md).
+  [ADR](docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md).
 
 ## GraphQL
 
@@ -384,7 +384,7 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
 - **Coverage is `coverage-local-server.yml`'s `Measure`**, one runner per OS: the suite untagged
   and, on Linux alone, with `-tags debug`, both with `-coverpkg=./...` and, as the release is
   built, cgo on macOS alone
-  ([ADR](../apps/desktop/docs/adr/2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md)). `debug` is
+  ([ADR](docs/adr/2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md)). `debug` is
   the only build with the environment overrides and `KUBETAIL_FAULTS`; a test only it can pass
   carries `//go:build debug`, and no debug-tagged file is OS-specific but `oskeyring`'s and
   `ipc`'s host check.

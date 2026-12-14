@@ -224,12 +224,12 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-29
 
 - **Where:** `local-server/internal/lib/realpath/realpath.go`, `local-server/internal/lib/realpath/kernelpath_darwin.go`, `local-server/internal/run/sandbox/policy.go`, `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/foldercheck/set.go`, `local-server/internal/tools/internal/fileguard/grant.go`
-- **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
+- **Records:** [paths are compared as files](../../../../local-server/docs/adr/2026-11-22-paths-are-compared-as-files.md)
 
 ### SBX-30
 
 - **Where:** `local-server/internal/lib/realpath/realpath.go`, `local-server/internal/lib/realpath/kernelpath_darwin.go`, `local-server/internal/run/sandbox/policy.go`, `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/foldercheck/set.go`, `local-server/internal/tools/internal/fileguard/grant.go`
-- **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md), [TODO](../TODO.md#security)
+- **Records:** [paths are compared as files](../../../../local-server/docs/adr/2026-11-22-paths-are-compared-as-files.md), [TODO](../TODO.md#security)
 - `TestUnderFollowsLinks`, `TestALinkBeforeDotDotIsFollowedFirst`, `TestUnderComparesFilesNotNames`, `TestUnderHoldsAFolderInAnotherCase` — two paths are compared by the files they name, through a link, a `..` after one, a second name of one file or, on macOS, another case.
 - `TestAPathEntryThroughALinkAndDotDotIsTheFolderSearched`, `TestAHiddenFileUnderAnotherNameStaysHidden` — Settings and the file tools compare a grant with the boundaries however each is spelled.
 - Note: the TODO link is for what is not compared as files.
@@ -237,7 +237,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-31
 
 - **Where:** `local-server/internal/lib/realpath/realpath.go`, `local-server/internal/lib/realpath/kernelpath_darwin.go`, `local-server/internal/run/sandbox/policy.go`
-- **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
+- **Records:** [paths are compared as files](../../../../local-server/docs/adr/2026-11-22-paths-are-compared-as-files.md)
 - `TestCanonicalSpellsALinksTargetAsTheDiskDoes`, `TestCanonicalSpellsAnAccentAsStored`, `TestCanonicalSpellsWhatItMayNotRead` — the kernel names each rule path for the profile, on macOS as the volume stores it.
 - `TestARuleTheKernelCannotNameIsRefused` — a rule the kernel cannot name refuses the run.
 - `TestAPolicyNamingOneFolderTwoWaysIsRefused` — a policy that names one folder two ways refuses the run.
@@ -245,7 +245,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-32
 
 - **Where:** `local-server/internal/run/sandbox/policy.go`
-- **Records:** [paths are compared as files](../adr/2026-11-22-paths-are-compared-as-files.md)
+- **Records:** [paths are compared as files](../../../../local-server/docs/adr/2026-11-22-paths-are-compared-as-files.md)
 - `TestAPolicyChecks` — refuses a rule beneath a Write rule of the same policy.
 
 ### SBX-33
@@ -377,7 +377,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 ### SBX-50
 
 - **Where:** `local-server/internal/run/foldercheck/foldercheck.go`, `local-server/internal/run/sandbox/lists_unix.go`, `local-server/internal/run/sandbox/lists.go`
-- **Records:** [ADR: let a folder grant open what it names](../adr/2026-12-10-let-a-folder-grant-open-what-it-names.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
+- **Records:** [ADR: let a folder grant open what it names](../../../../local-server/docs/adr/2026-12-10-let-a-folder-grant-open-what-it-names.md), [a folder grant opens what it names](../security/2026-12-10-a-folder-grant-opens-what-it-names.md)
 - `TestTheHomesFolderCanBeGrantedReadOnly` — no rule refuses the homes' folder.
 - `TestAGrantInsideAnotherHomeOpensOnlyItsSubtree` — through the real sandbox a grant inside another home opens its subtree alone, and no link inside it leads out.
 - `TestAGrantOfTheHomesFolderKeepsTheUsersNeverPathsShut` — through the real sandbox a grant of the homes' folder keeps the user's denied-always paths shut.

@@ -15,7 +15,7 @@ was built (September 2026) and moved here when that file was compacted.
 The composer unmounts under a send in flight: a first send moves chat mode to the new chat's
 route, and a chat deleted in another window takes its pane down. A send must still settle
 somewhere. `chatSend` is idempotent on its `requestID` (→
-[the answer is a record](2026-09-10-the-answer-is-a-record.md)), and a dropped response cannot be
+[the answer is a record](../../../../local-server/docs/adr/2026-09-10-the-answer-is-a-record.md)), and a dropped response cannot be
 told apart from a send that never arrived.
 
 ## Decision

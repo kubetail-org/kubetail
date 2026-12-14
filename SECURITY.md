@@ -25,7 +25,7 @@ isn't required.
 
 The desktop app's boundaries, and which protections a test actually pins, are
 in [`apps/desktop/docs/security-model.md`](apps/desktop/docs/security-model.md).
-Dated review records are in [`apps/desktop/docs/security/`](apps/desktop/docs/security/)
+Dated review records are in [`apps/desktop/docs/security/`](apps/desktop/docs/security)
 and the open findings are tracked in
 [`apps/desktop/docs/TODO.md`](apps/desktop/docs/TODO.md#security).
 
@@ -39,7 +39,7 @@ about one tells us nothing new. The main ones:
 - **The cache is plaintext on disk.** It holds full object bodies, may carry
   credentials outside the redaction table, and survives cloud sign-out. It is
   protected by file mode and ACL, not encryption:
-  [by decision](apps/desktop/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md).
+  [by decision](local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md).
 - **Code running in the webview holds the full cluster surface**, because the
   host forwards GraphQL operations unexamined:
   [by decision](apps/desktop/docs/adr/2026-09-03-no-graphql-operation-allowlist.md).

@@ -4,7 +4,7 @@
 Azure Resource Manager as the user, through the run's door, and asks before each change. The
 Local Server holds the user's Resource Manager tokens; the run holds the grant's token alone. The door
 answers TLS. The living model is [security-model.md](../security-model.md); the decision is
-[the ADR](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
+[the ADR](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
 
 ## What changes
 

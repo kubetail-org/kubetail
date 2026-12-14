@@ -3,7 +3,7 @@
 **Every setting is a row in `app.db`.** A failed read is an error, never the default. A setting
 with structure has a table of its own, where a row Kubetail cannot use is refused and listed with
 its reason, never dropped. → [ADR: settings are rows in
-app.db](../../../../apps/desktop/docs/adr/2026-11-24-settings-are-rows-in-app-db.md), [security
+app.db](../../../docs/adr/2026-11-24-settings-are-rows-in-app-db.md), [security
 record](../../../../apps/desktop/docs/security/2026-11-25-settings-in-app-db.md).
 
 **A single-value setting is a row of `settings`** (`scalar.go`): a dotted key (a multi-word
@@ -97,6 +97,6 @@ notifies `appdb.KeyExecutables`.
 `Service` reads sandboxed and refuses writes. → [ADR](../../../../apps/desktop/docs/adr/2026-11-27-a-new-chat-starts-with-its-default-and-a-message-can-leave-the-sandbox-for-its-turn.md).
 
 **The cloud platform switches are `sandbox.<platform>.enabled` settings**, each on by default
-([ADR](../../../../apps/desktop/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)).
+([ADR](../../../docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)).
 `CloudPlatformSwitches` reads all four in one read; a value Kubetail cannot use is off. A failed
 read is off everywhere but Settings, which answers the error. Nothing watches the switches.

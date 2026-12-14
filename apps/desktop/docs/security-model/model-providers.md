@@ -122,7 +122,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-10
 
 - **Where:** `local-server/internal/tools/kubequery`, `local-server/internal/services/cluster/internal/kubestore/query.go`
-- **Records:** [KubeQuery reads without asking](../adr/2026-09-27-kubequery-reads-without-asking.md), recorded in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md), [TODO](../TODO.md#security)
+- **Records:** [KubeQuery reads without asking](../../../../local-server/docs/adr/2026-09-27-kubequery-reads-without-asking.md), recorded in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md), [TODO](../TODO.md#security)
 - Note: the send is the gesture.
 - Note: the transcript shows every query and what it read.
 - Note: a deleted top-level object keeps its last body, up to 64 KiB compressed, until a history sweep drops it, which runs when the cache opens and hourly while it is open: past 30 days, past the newest 13,000 or past the body budget. A cache the app has not opened keeps it on disk however long it stays closed. So KubeQuery reads a ConfigMap's values after it has left the cluster. The body is stored redacted as a live one is ([DATA-1](cluster-data.md#data-1)), and KubeQuery masks what its renderer finds ([kubequery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)); a ConfigMap's ordinary values are neither.
@@ -145,7 +145,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-13
 
 - **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`, `local-server/internal/services/cluster/internal/kubestore/quantity.go`
-- **Records:** [ADR](../adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md)
 - `TestBodyStopsAtTheLengthLimit`, `TestQuantityOnAQueryConnection`, `TestParseQuantityRefusesWhatItCannotAfford` — the limits of `body()` and `quantity()`.
 - Note: `body()` inflates at most 16 MiB.
 - Note: `quantity()` refuses text past 64 bytes or an exponent past ±1,000 before it parses.
@@ -154,7 +154,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-14
 
 - **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`
-- **Records:** [KubeQuery reads views on a connection of its own](../adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md), stated in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)
+- **Records:** [KubeQuery reads views on a connection of its own](../../../../local-server/docs/adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md), stated in [KubeQuery reads the mirror](../security/2026-09-27-kubequery-reads-the-mirror.md)
 
 ### MODEL-15
 
@@ -184,7 +184,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-18
 
 - **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
-- **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md), [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), [background agents](../security/2026-09-25-background-agents.md)
+- **Records:** [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md), [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), [background agents](../security/2026-09-25-background-agents.md)
 - `TestTheSubagentsMessageIsTheNewestCardThenThePrompt` — the brief.
 - `TestTheSubagentsPromptIsAssembledInOrder` — what the subagent is told.
 - Note: the brief is guarded by the prompt, and the gate is the bound.
@@ -194,34 +194,34 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-19
 
 - **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
-- **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
+- **Records:** [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestTheSubagentIsOfferedEveryToolButAgentAndMemory`, `TestASubagentAskingToSpawnIsRefused` — depth is one.
 
 ### MODEL-20
 
 - **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
-- **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
+- **Records:** [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestTheLinkIsOnDiskBeforeTheSubagentRuns` — the subagent's run is a committed row before it runs.
 - `TestAFailedStartAnswersCouldNotStartAndTheTurnGoesOn`, `TestACancelDuringTheStartStartsNothing`, `TestAFailedStartTakesBackTheRunAndTheLink` — a start that fails leaves nothing running and no row behind.
 
 ### MODEL-21
 
 - **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
-- **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
+- **Records:** [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestAWriteFailedInASubagentFailsItAlone` — a write failing in the subagent ends it alone.
 - `TestASubagentsStampsAreItsOwn` — no file stamp crosses between the two.
 
 ### MODEL-22
 
 - **Where:** `local-server/internal/services/cluster/clustercard`, `local-server/internal/agent/chat`
-- **Records:** [the cluster card rides the user message](../adr/2026-09-13-the-cluster-card-rides-the-user-message.md), recorded in [model provider egress](../security/2026-09-11-model-provider-egress.md)
+- **Records:** [the cluster card rides the user message](../../../../local-server/docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md), recorded in [model provider egress](../security/2026-09-11-model-provider-egress.md)
 - Note: the card is a fenced JSON object in one `context` block, wrapped in `<context>` tags by `llm` on the wire.
 - Note: the transcript does not draw it.
 
 ### MODEL-23
 
 - **Where:** `local-server/internal/services/cluster/clustercard`, `local-server/internal/agent/chat`
-- **Records:** [the cluster card carries no counts](../adr/2026-09-14-the-cluster-card-carries-no-counts.md)
+- **Records:** [the cluster card carries no counts](../../../../local-server/docs/adr/2026-09-14-the-cluster-card-carries-no-counts.md)
 
 ### MODEL-24
 
@@ -319,7 +319,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-37
 
 - **Where:** `local-server/internal/agent/catalog/ollama.go`, `local-server/internal/services/providercredentials/providercredentials.go`, `local-server/internal/services/settings/providers.go`
-- **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
+- **Records:** [keep Ollama off until the user turns it on](../../../../local-server/docs/adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
 - `TestOllamaIsDialedOnlyOnceTurnedOn` — off, a stub daemon is asked nothing; on, its models are listed and a turn reaches it unsigned.
 - `TestAProviderWithAHostStartsOff`, `TestAProviderCanStartOff`, `TestAProviderValueKubetailCannotUseIsOff` — a provider with a host starts off, its catalog unread, and a switch value Kubetail cannot use is off.
 - `TestAProviderWithAHostIsReadEachTimeItIsTurnedOn` — turned on, its catalog is read, and again on each turn-on.
@@ -333,7 +333,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-39
 
 - **Where:** `local-server/internal/agent/catalog/ollama.go`, `local-server/internal/app/build_llm.go`
-- **Records:** [keep Ollama off until the user turns it on](../adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
+- **Records:** [keep Ollama off until the user turns it on](../../../../local-server/docs/adr/2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md), [security record](../security/2026-12-01-ollama.md)
 - `TestOllamaBaseURL`, `TestOllamaBaseURLRefusesAnUnusableHost` — the reading, wildcard-to-loopback included.
 - `TestWithOllamaHost` — the host moves the row, and a debug base wins.
 - `TestAnUnusableOllamaHostWarnsWithoutTheValue` — a bad value warns without echoing it.
@@ -400,7 +400,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-48
 
 - **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`
-- **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
+- **Records:** [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md)
 - `TestTheModelEnumIsTheProvidersToolModels` — `model` is an enum of the provider's tool-taking models, built per turn.
 - `TestAnUnknownModelWritesNoRun` — another provider's model is refused.
 - Note: the transcript names the model on the call.
@@ -408,7 +408,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-49
 
 - **Where:** `local-server/internal/tools/agent`, `local-server/internal/agent/chat/subagent.go`, `local-server/internal/agent/chat/tasks.go`
-- **Records:** [an agent is a tool in the box](../adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md), [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
+- **Records:** [an agent is a tool in the box](../../../../local-server/docs/adr/2026-09-25-an-agent-is-a-tool-in-the-box.md), recorded in [the Agent tool](../security/2026-09-25-agent-tool.md), [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestALimitIsARefusal` — the shared slots.
 
 ### MODEL-50

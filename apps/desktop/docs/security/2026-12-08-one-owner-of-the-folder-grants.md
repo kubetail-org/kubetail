@@ -4,7 +4,7 @@
 `agent/chat` for a chat's, to one service, `services/foldergrants`. Every grant, revoke, list and
 run read goes through it; the folder check stays `settings.Service`'s, over the same zones'
 snapshot. The decision is [ADR: give the folder_grants table one owning
-service](../adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md). The wire, the
+service](../../../../local-server/docs/adr/2026-12-08-give-the-folder-grants-table-one-owning-service.md). The wire, the
 schema and what a grant opens do not change. The living model is
 [security-model.md](../security-model.md) (SBX-37 to SBX-43, KUBE-36).
 

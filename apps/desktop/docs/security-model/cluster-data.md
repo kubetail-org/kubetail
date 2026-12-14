@@ -8,7 +8,7 @@ The Local Server mirrors each cluster into a SQLite cache on disk, and this page
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| DATA-1 | Secret values are redacted at write time, keyed off the body's own group and kind: each is replaced by a keyed fingerprint, or by `[redacted]` with no key. No value reaches any table of the cache file. | **Enforced** | Equal values get equal fingerprints in every cluster's cache: whoever holds the file learns which are equal, and with the key can test guesses. See the [ADR](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md). |
+| DATA-1 | Secret values are redacted at write time, keyed off the body's own group and kind: each is replaced by a keyed fingerprint, or by `[redacted]` with no key. No value reaches any table of the cache file. | **Enforced** | Equal values get equal fingerprints in every cluster's cache: whoever holds the file learns which are equal, and with the key can test guesses. See the [ADR](../../../../local-server/docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md). |
 | DATA-2 | `managedFields` and the last-applied annotation are stripped before storage. | **Enforced** | — |
 | DATA-3 | A credential field the redactor cannot parse is dropped, not stored. | **Enforced** | — |
 | DATA-4 | The redaction table is chosen from the body, not from how the object was addressed. | **Enforced** | — |
@@ -32,7 +32,7 @@ The Local Server mirrors each cluster into a SQLite cache on disk, and this page
 - `TestProjectRedactsSecretValues`, `TestProjectRedactsOnlyCoreSecrets` — Secret values are redacted at write time, keyed off the body's own group and kind.
 - `TestNoRedactedValueReachesTheCacheFile` — no column of any table holds a value, with every body inflated, after a write, a change and a delete.
 - `TestAFingerprintIsTheKeyedHashOfTheValueAlone`, `TestSanitizeFingerprintsEachSecretValueKeepingItsKey`, `TestSanitizeWithNoFingerprinterStoresTheBareMark` — a value becomes its fingerprint, or the bare mark with no key.
-- **Records:** [a keyed fingerprint of each redacted value](../adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md), [security record](../security/2026-11-30-fingerprints-of-redacted-values.md)
+- **Records:** [a keyed fingerprint of each redacted value](../../../../local-server/docs/adr/2026-11-30-store-a-keyed-fingerprint-of-each-redacted-value.md), [security record](../security/2026-11-30-fingerprints-of-redacted-values.md)
 
 ### DATA-2
 
@@ -59,12 +59,12 @@ The Local Server mirrors each cluster into a SQLite cache on disk, and this page
 ### DATA-6
 
 - **Where:** `local-server/internal/services/cluster/internal/kubestore/manager.go`, `local-server/internal/lib/sqlitepool`
-- **Records:** [the cache is ordinary application data](../adr/2026-09-02-the-cache-is-ordinary-application-data.md)
+- **Records:** [the cache is ordinary application data](../../../../local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md)
 
 ### DATA-7
 
 - **Where:** `local-server/internal/agent/chat`, `local-server/internal/lib/sqlitepool`
-- **Records:** [chats live in `app.db`](../adr/2026-09-10-chats-live-in-app-db.md)
+- **Records:** [chats live in `app.db`](../../../../local-server/docs/adr/2026-09-10-chats-live-in-app-db.md)
 - `TestOpenWriterFilesAreOwnerOnly` — the file is owner-only like every other SQLite file we open.
 - Note: a user can paste anything from a cluster into a chat, and the fake provider is enough to make that worth doing.
 - Note: nothing deletes old chats.
@@ -80,7 +80,7 @@ The Local Server mirrors each cluster into a SQLite cache on disk, and this page
 ### DATA-9
 
 - **Where:** `local-server/internal/services/cluster/internal/kubestore/janitor.go`
-- **Records:** [judge the cache size limit on the pages in use](../adr/2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md)
+- **Records:** [judge the cache size limit on the pages in use](../../../../local-server/docs/adr/2026-12-01-judge-the-cache-size-limit-on-the-pages-in-use.md)
 - `TestSweepMarksAFileOverItsLimit`, `TestSweepPublishesOnlyWhenTheVerdictChanges`, `TestStatsReportsTheJanitorsVerdict` — the janitor judges each sweep and publishes the edge.
 - `TestAReaderOnTheLogDoesNotHoldTheVerdict`, `TestTheSizeLimitCountsAPageInTheLogOnce`, `TestTheSizeLimitDoesNotCountFreePages` — the verdict is the pages in use, whatever the log and the freelist hold.
 - `TestOpenWriterCutsTheLogBackAfterALargeTransaction` — after a large transaction whose checkpoint moved the whole log, one small write cuts the log to `sqlitepool.JournalSizeLimit`.
@@ -89,13 +89,13 @@ The Local Server mirrors each cluster into a SQLite cache on disk, and this page
 ### DATA-10
 
 - **Where:** `local-server/internal/services/cluster/caches.go`
-- **Records:** [a stopped cache is held by its record](../adr/2026-09-03-a-stopped-cache-is-held-by-its-record.md)
+- **Records:** [a stopped cache is held by its record](../../../../local-server/docs/adr/2026-09-03-a-stopped-cache-is-held-by-its-record.md)
 - `TestCachePassStopsACacheOverItsSizeLimit`, `TestCachePassKeepsACacheStoppedOnceItsFileIsClosed`, `TestCachePassDoesNotStopACacheOnBytesAlone`, `TestCachesWatchHealthKeyedStateReportsACacheStoppedByItsCeiling`, `TestClearingACacheRequeuesItsRecord`, `TestCachePassRestartsACacheBackUnderItsLimit`, `TestStatsReportsTheSameLiveBytesOnceTheFileIsClosed` — the cache pass stops the sync and says why, and holds the stop on the measure the janitor judged.
 
 ### DATA-11
 
 - **Where:** `local-server/internal/services/cluster/internal/kubestore/janitor.go`
-- **Records:** [bound the cache by total size](../adr/2026-09-03-bound-the-cache-by-total-size.md)
+- **Records:** [bound the cache by total size](../../../../local-server/docs/adr/2026-09-03-bound-the-cache-by-total-size.md)
 - `TestTheAgeLimitTakesAnOldDeletedEvent`, `TestEachCapKeepsItsNewestDeletedEvents`, `TestAFullOtherCapTakesNoWarningEvent`, `TestACapTrimsOnePruneToItsHighestUIDs`, `TestTrimHistoryBoundsTheDeletedEvents` — the janitor bounds the deleted events by age and two caps.
 
 ### DATA-12

@@ -1,7 +1,7 @@
 # Security record — cloud platforms are on by default, 18 November 2026
 
 **Subject:** each cloud platform's switch, `sandbox.<platform>`, is on until the user turns it off.
-[ADR](../adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md). The living model
+[ADR](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md). The living model
 is [security-model.md](../security-model.md).
 
 ## What it widens

@@ -40,9 +40,9 @@ severity colour.
 
 This replaces the baseline in [ADR: detect failures without a model and triage on
 request](2026-11-28-detect-failures-without-a-model-and-triage-on-request.md) (automatic triage
-takes each new incident), [ADR: a target holds one UID](2026-11-28-a-target-holds-one-uid-and-an-incident-belongs-to-the-uid-it-opened-under.md)
+takes each new incident), [ADR: a target holds one UID](../../../../local-server/docs/adr/2026-11-28-a-target-holds-one-uid-and-an-incident-belongs-to-the-uid-it-opened-under.md)
 and [ADR: the target switch gates detection](2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md)
-(neither drops a baseline), [ADR: the monitor core knows no integration](2026-11-28-the-monitor-core-knows-no-integration.md)
+(neither drops a baseline), [ADR: the monitor core knows no integration](../../../../local-server/docs/adr/2026-11-28-the-monitor-core-knows-no-integration.md)
 (the core holds no baseline), and [ADR: an open incident marks its object's
 status](2026-12-07-an-open-incident-marks-its-objects-status-and-never-changes-it.md) (no grey
 marker). The rest of each holds.

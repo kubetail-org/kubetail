@@ -3,7 +3,7 @@
 **Subject:** the Local Server's four runs of the user's login shell (the launch read, Refresh PATH,
 Import from shell and the shell snapshot) leave the sandbox. Each now has the access the user's
 terminal gives the same startup files. The decision is [ADR: run the login shell outside the
-sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), which supersedes the
+sandbox](../../../../local-server/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), which supersedes the
 [record of 4 October](2026-10-04-the-login-shell-in-the-sandbox.md). The living model is
 [security-model.md](../security-model.md) (PROC-40, PROC-43, CMD-69, CMD-72, CMD-92).
 

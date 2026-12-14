@@ -5,7 +5,7 @@ scope: cross-cutting
 status: Accepted
 amended_by:
   - [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md)
-  - [Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md)
+  - [Read a crash loop's retry as recovering until it proves itself](../../../../local-server/docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md)
   - [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 ---
 

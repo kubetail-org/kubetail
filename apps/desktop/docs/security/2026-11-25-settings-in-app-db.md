@@ -5,8 +5,8 @@
 switches, the tool settings and the sandbox's `PATH` as rows of `settings`, one per key and scope;
 the rules in `kube_rules`; the folder grants in `folder_grants`; the login shell's last `PATH` in
 `shell_path`. The decisions are
-[ADR: keep every setting as rows in app.db](../adr/2026-11-24-settings-are-rows-in-app-db.md),
-[ADR: a folder grant is its own row, and a mode and a rule belong to a cluster](../adr/2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md)
+[ADR: keep every setting as rows in app.db](../../../../local-server/docs/adr/2026-11-24-settings-are-rows-in-app-db.md),
+[ADR: a folder grant is its own row, and a mode and a rule belong to a cluster](../../../../local-server/docs/adr/2026-11-24-a-folder-grant-is-its-own-row-and-a-mode-and-a-rule-belong-to-a-cluster.md)
 and [ADR: a sandboxed command's PATH is one setting the user writes](../adr/2026-11-24-the-sandbox-path-is-one-setting-the-user-writes.md).
 The living model is [security-model.md](../security-model.md).
 

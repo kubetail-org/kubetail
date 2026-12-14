@@ -25,7 +25,7 @@ offer. `NewBox` panics on a wiring mistake. `For(target, names)` is a turn's box
 is skipped (how a machine with no shell drops bash). `WithoutNames(names)` drops the tools the user
 turned off from the offer, the prompt and `Runner`, keeping the readers. **Every stored call is read
 through the box, under the row's name and contract**; callers ask the box rather than range over it,
-so kinds never leak past `tools`. → [ADR: every tool is in the box](../../../apps/desktop/docs/adr/2026-09-24-every-tool-is-in-the-box.md).
+so kinds never leak past `tools`. → [ADR: every tool is in the box](../../docs/adr/2026-09-24-every-tool-is-in-the-box.md).
 
 **A tool's `Runtime`** (`rt`) is the chat its call runs in. `agent/chat` sets every field; a test sets
 the ones its tool reads. `Agent` and `Watches` are nil in a subagent's and a monitor's. The chat,
@@ -43,7 +43,7 @@ cluster and workspace come from the runtime alone, never the session.
   refuses a cache (`ActiveCluster.ReadsServer`) or a connection (`ConnFor`) of another, answering
   `server-changed`, and calls `rt.ServerMoved()`, which ends the run.
 - **A tool that acts through a service is built with it** (in `app`'s `chatTools`) and maps the
-  service's errors to the model's codes → [ADR](../../../apps/desktop/docs/adr/2026-09-27-a-tool-calls-its-service-directly.md).
+  service's errors to the model's codes → [ADR](../../docs/adr/2026-09-27-a-tool-calls-its-service-directly.md).
 - `InlineLimit` caps a result; `FileLimit` caps saved output and Read.
 - **The chat's `defaultToolTimeout` is 2 s.** A tool that does I/O is `Bounded` and names its own;
   one that forgets times out silently.
@@ -68,7 +68,7 @@ first bump moves the check into the tool, whose every decoder, the watch result'
 reads each contract it has written. A bump lives in the tool's package: `ContractName` moves on, the
 old value stays as an unexported constant saying what changed, and the fixture tables
 (`TestActionOfReadsOldRowsTheSame`, `TestShownOldRowsDecodeTheSame`) gain one; **they are
-append-only**. → [ADR: a tool call records its tool's contract](../../../apps/desktop/docs/adr/2026-10-25-a-tool-call-records-its-tools-contract.md).
+append-only**. → [ADR: a tool call records its tool's contract](../../docs/adr/2026-10-25-a-tool-call-records-its-tools-contract.md).
 
 **An oversized result is saved one way for every tool** (`save.go`): past `InlineLimit`, `Fit` sends
 the text to the `Saver` and answers a `<persisted-output>` block with a preview. A failed save falls
@@ -139,16 +139,16 @@ each call: the Local Server outlives a month.
 at the end). `Run` reads one `ReadActive` and the cache's health, and queries only when the verdict
 answers: `health.Trusted()`, or **a `Connecting` cache once some kind has rows**; that answer reads
 `last-known` or `partial` with reason `Connecting`. → [ADR: a Connecting cache answers from the kinds
-that have listed](../../../apps/desktop/docs/adr/2026-11-03-a-connecting-cache-answers-from-the-kinds-that-have-listed.md).
+that have listed](../../docs/adr/2026-11-03-a-connecting-cache-answers-from-the-kinds-that-have-listed.md).
 Errors pass through `safe.String`, and `read-failed` carries none of its text. Cells go through
 `safe.RedactJSON`/`safe.Redact`; a spec change's diff is masked when it is written. **No answer ends mid-row**: past `InlineLimit` it is saved, and a
 head too large for any row is `too-large`. `prompts/kubequery.md` lists only the views that are
 built; how to read a view or column is a note in `prompts/notes.md`, given in the `notes` of an answer whose statement names
 it (`notesFor`). → [kubequery reads the mirror](../../../apps/desktop/docs/security/2026-09-27-kubequery-reads-the-mirror.md),
-[ADR: the cluster is kubectl in Bash, and KubeQuery over the mirror](../../../apps/desktop/docs/adr/2026-09-27-the-cluster-is-kubectl-in-bash-and-kubequery.md),
-[ADR: views on a connection of its own](../../../apps/desktop/docs/adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md),
-[ADR: tables written with the object](../../../apps/desktop/docs/adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md),
-[ADR: reads without asking](../../../apps/desktop/docs/adr/2026-09-27-kubequery-reads-without-asking.md).
+[ADR: the cluster is kubectl in Bash, and KubeQuery over the mirror](../../docs/adr/2026-09-27-the-cluster-is-kubectl-in-bash-and-kubequery.md),
+[ADR: views on a connection of its own](../../docs/adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md),
+[ADR: tables written with the object](../../docs/adr/2026-09-27-kubequery-reads-tables-written-with-the-object.md),
+[ADR: reads without asking](../../docs/adr/2026-09-27-kubequery-reads-without-asking.md).
 
 ## The log tools
 
@@ -223,7 +223,7 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
   outside the workspace; a socket path must fit (`checkSocketPath`). `TMPDIR` is
   `<cache>/server/tmp/<pid>-*`, on macOS seeded with xcrun's cache →
   [record](../../../apps/desktop/docs/security/2026-09-30-a-run-starts-with-xcruns-cache.md). A gone Local Server's
-  entries are swept by its lock, by the app at start (`run/rundir`) → [ADR](../../../apps/desktop/docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-local-servers-lock.md).
+  entries are swept by its lock, by the app at start (`run/rundir`) → [ADR](../../docs/adr/2026-10-17-a-run-directory-is-reclaimed-by-its-local-servers-lock.md).
 - **`PATH` is read once at start** (`readPath`): one `RunPath` gives its search and grant check,
   each folder checked by origin (`settings.RunCheck`); a failed read starts no run. With no folder it
   is `/nonexistent`, since an empty one searches `.`. →
@@ -244,7 +244,7 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
   and `az`'s config are made under `sandbox.Bounded` with the call's context. A call left stalled is
   not cleaned up: what it makes after its owner is gone, the next start's sweep removes.
 - The cluster's kubectl cache is keyed by `serverKey(uid)`; the kubeconfig names a fixed server →
-  [ADR](../../../apps/desktop/docs/adr/2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md).
+  [ADR](../../docs/adr/2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md).
 - Folder grants are rechecked at the run (`grantRules`: `foldercheck.CheckStored` over the run's
   own boundaries, then `Set.Policy`), and a read of them that fails fails the run →
   [path grants](../../../apps/desktop/docs/security/2026-10-04-path-grants.md).
@@ -272,7 +272,7 @@ environment; its grant takes `cloudLimits`; a file it writes goes through `write
 `O_EXCL`) under the run's directory, the tool home or `TMPDIR`, and holds a token or a placeholder,
 never a credential; a credential lives in a service under `services/`, resolved no earlier than a
 mount with the switch on, and held under `safe.AddSecret` until `safe.ForgetSecret`. →
-[ADR](../../../apps/desktop/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md),
+[ADR](../../docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md),
 [the run's door](../../../apps/desktop/docs/security/2026-11-17-the-runs-door.md).
 
 - **AWS** (`aws.go`): one route at the loopback authority, `AWS_` placeholders and
@@ -285,7 +285,7 @@ mount with the switch on, and held under `safe.AddSecret` until `safe.ForgetSecr
 - **Azure** (`azure.go`) mounts a TLS route at the loopback authority and, with an account, `az`'s
   config under `TMPDIR/azure`, signing each subscription in as a managed identity whose endpoint is
   the door. A mount waits `azureMountWait` for the login, then mounts with none. →
-  [ADR](../../../apps/desktop/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
+  [ADR](../../docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md).
 - **A `Route` with `TLS` is served over the door's TLS** on the same listener: the run gets a
   `runproxy.Certificate` and its bundle at `CloudRun.CAFile`.
 
@@ -316,7 +316,7 @@ runs the login shell](../../../apps/desktop/docs/security/2026-09-23-bash-runs-t
 **A stop is the runner's record** (`result.Stop`), never read off the exit code, and **a stopped
 command is always an error result**. Outside the sandbox a stop is dropped when
 `outside.Cmd.ExitedFirst` says bash had exited when its forwarder took the stop. A cancel kills at once. →
-[ADR](../../../apps/desktop/docs/adr/2026-10-17-a-bash-stop-is-the-runners-record.md).
+[ADR](../../docs/adr/2026-10-17-a-bash-stop-is-the-runners-record.md).
 
 **An error result's first line is the Local Server's** (`Exit code N`, `Command timed out …`) and the
 output starts on the next, so nothing a command prints can pass for a header. The output is redacted

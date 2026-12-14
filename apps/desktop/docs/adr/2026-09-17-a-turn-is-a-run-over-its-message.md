@@ -3,7 +3,7 @@ title: A turn is a run over its message, filed in one transaction
 date: 2026-09-17
 scope: cross-cutting
 status: Accepted
-amended_by: [A tool call is a committed row before it runs](2026-09-17-a-tool-call-is-a-committed-row-before-it-runs.md)
+amended_by: [A tool call is a committed row before it runs](../../../../local-server/docs/adr/2026-09-17-a-tool-call-is-a-committed-row-before-it-runs.md)
 ---
 
 # A turn is a run over its message, filed in one transaction
@@ -55,8 +55,8 @@ queued, running or waiting for approval; nothing resumes a queued run.
 counter the send transaction assigns from `MAX(seq)`, serialized by the single writer; the list's
 is `updated_at`. `oklog/ulid` is gone.
 
-This amends [Keep chats in app.db](2026-09-10-chats-live-in-app-db.md), whose three tables and
-ULIDs this replaces, and [The answer is a record](2026-09-10-the-answer-is-a-record.md), whose
+This amends [Keep chats in app.db](../../../../local-server/docs/adr/2026-09-10-chats-live-in-app-db.md), whose three tables and
+ULIDs this replaces, and [The answer is a record](../../../../local-server/docs/adr/2026-09-10-the-answer-is-a-record.md), whose
 "three rows" are now the message, the run and the answer rather than the message, the answer and a
 ledger entry. Everything else in both stands.
 

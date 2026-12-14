@@ -5,8 +5,8 @@ cluster's mirror, unasked, and sends what it reads to the turn's model provider.
 every machine, to every turn on a model that takes tools, and to subagents. This is the body-read
 record [the first tool's record](2026-09-14-list-objects-tool.md) said would come before one
 landed. The living model is [security-model.md](../security-model.md). → [ADR: KubeQuery reads
-views on a connection of its own](../adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md),
-[ADR: KubeQuery reads without asking](../adr/2026-09-27-kubequery-reads-without-asking.md).
+views on a connection of its own](../../../../local-server/docs/adr/2026-09-27-kubequery-reads-views-on-a-connection-of-its-own.md),
+[ADR: KubeQuery reads without asking](../../../../local-server/docs/adr/2026-09-27-kubequery-reads-without-asking.md).
 
 ## What goes
 

@@ -65,7 +65,7 @@ That is why `store: false` and `prompt_cache_retention` are written down rather 
   logs it. `internal/lib/safe` grows the two shapes that would carry one: the `x-api-key` / `api-key`
   header and a bare `sk-` key.
 - **Not through `shellenv`.** The macOS allowlist carries what selects an identity, not what is one
-  ([ADR](../adr/2026-09-07-shell-environment-allowlist.md)), so a GUI launch sees no key; a dev run
+  ([ADR](../../../../local-server/docs/adr/2026-09-07-shell-environment-allowlist.md)), so a GUI launch sees no key; a dev run
   from a terminal is where one arrives. Keys entered in Settings and stored in `app.db` are a later
   pass, with a record of its own.
 - **Each SDK client is built with its environment defaults off**, and every input stated — the
@@ -117,7 +117,7 @@ changes at the boundary:
 **The first cluster data a turn sends that the user did not type.** A question now carries a
 **cluster card** — rendered by `local-server/internal/clustercard` from what the Local Server already holds,
 attached to the user's message as a `context` block, resent only when it has changed
-(→ [ADR](../adr/2026-09-13-the-cluster-card-rides-the-user-message.md)). The gesture is still the
+(→ [ADR](../../../../local-server/docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md)). The gesture is still the
 user's send, to the provider they chose; the card adds content to it and changes nothing about
 when or where.
 
@@ -144,7 +144,7 @@ when or where.
 ## Appended 14 September 2026 — the card by the question it answers
 
 The card is reorganized into four sections — `cluster`, `connection`, `freshness`, `inventory` —
-and what it carries moves in two directions (→ [ADR](../adr/2026-09-14-the-cluster-card-carries-no-counts.md)).
+and what it carries moves in two directions (→ [ADR](../../../../local-server/docs/adr/2026-09-14-the-cluster-card-carries-no-counts.md)).
 
 - **Out: every count.** The node count and the cache's kind tallies are gone, and
   `TestRenderCarriesNoCounts` allows a number on the card only under a list's `more` marker. A

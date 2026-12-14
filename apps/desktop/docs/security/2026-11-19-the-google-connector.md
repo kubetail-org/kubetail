@@ -3,7 +3,7 @@
 **Subject:** the Local Server signs in to Google with OAuth and keeps a refresh token for the
 `cloud-platform` scope, which acts as the user on every Google Cloud project they can reach. Its
 access tokens sign Vertex AI's OpenAI-compatible endpoint in one project. The design is
-[the Google connector signs Vertex AI in the user's project](../adr/2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md).
+[the Google connector signs Vertex AI in the user's project](../../../../local-server/docs/adr/2026-11-19-the-google-connector-signs-vertex-ai-in-the-users-project.md).
 The living model is [security-model.md](../security-model.md).
 
 ## What changes

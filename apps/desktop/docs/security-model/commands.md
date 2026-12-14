@@ -157,7 +157,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-8
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [ADR](../adr/2026-09-22-the-gate-is-the-tools-card.md)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-22-the-gate-is-the-tools-card.md)
 - `TestGatedCallsAreAskedOneAtATimeInReplyOrder` — one request at a time.
 
 ### CMD-9
@@ -324,7 +324,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-32
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [ADR](../adr/2026-09-22-the-gate-is-the-tools-card.md)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-09-22-the-gate-is-the-tools-card.md)
 - `TestATimeoutIsDefaultedCappedAndRounded` — `timeout` is capped.
 
 ### CMD-33
@@ -466,7 +466,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-54
 
 - **Where:** `local-server/internal/tools/bash`
-- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the Local Server binds a macOS run's port](../adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
+- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the Local Server binds a macOS run's port](../../../../local-server/docs/adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 - `TestInitRelaysTheListenerItInherits` — the forwarder accepts on the listener it inherits.
 - `TestARunClosesItsListenerOnceTheCommandStarts`, `TestABackgroundRunClosesItsListenerOnceTheCommandStarts` — the Local Server keeps no copy of the listener once the command starts, while it runs.
@@ -562,7 +562,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-69
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`, `local-server/internal/app/build_run.go`
-- **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [ADR](../../../../local-server/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - `TestTheSnapshotIsTakenOutsideTheSandbox`, `TestRunKillsTheShellsProcessGroup` — the snapshot's login shell runs outside the sandbox, and the kill ends its process group.
 
 ### CMD-70
@@ -574,19 +574,19 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-71
 
 - **Where:** `local-server/internal/run/shellread`, `local-server/internal/tools/bash`, `local-server/internal/app/userenv_darwin.go`
-- **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- **Records:** [the login shell runs outside the sandbox](../../../../local-server/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the snapshot exists to carry the user's shell into commands outside the sandbox, which ask, every one.
 
 ### CMD-72
 
 - **Where:** `local-server/internal/run/shellread`, `local-server/internal/tools/bash`, `local-server/internal/app/userenv_darwin.go`
-- **Records:** [ADR](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
+- **Records:** [ADR](../../../../local-server/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
 - Note: the startup files are the user's own, and a command outside the sandbox runs them with the same access.
 
 ### CMD-73
 
 - **Where:** `local-server/internal/tools/bash/bash_unix.go`
-- **Records:** [the login shell runs outside the sandbox](../adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
+- **Records:** [the login shell runs outside the sandbox](../../../../local-server/docs/adr/2026-12-10-the-login-shell-runs-outside-the-sandbox.md), [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
 - Note: such a command asks, every one. Running the user's shell as they set it up is what the chat's switch is for.
 
 ### CMD-74
@@ -723,7 +723,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-93
 
 - **Where:** `local-server/internal/run/outside`, `local-server/internal/tools/bash/bash_unix.go`, `local-server/internal/services/azureauth/run.go`, `local-server/internal/services/githubauth/githubauth.go`, `local-server/internal/services/gcpauth/runner.go`, `local-server/internal/services/awsauth/process_unix.go`, `local-server/internal/app/userenv/account.go`
-- **Records:** [start every process outside the sandbox through one function](../adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md)
+- **Records:** [start every process outside the sandbox through one function](../../../../local-server/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md)
 - `TestACommandEndsWithItsStarter`, `TestACancelledCommandEndsItsGroup` — a command and what it left in its group end with the process that started it, killed by `SIGKILL`, whether the command still runs or has exited, and with its context.
 - `TestTheForwarderEndsTheGroupItsCommandLeft` — what the command left in its group dies once the command exits, and its exit code stands.
 - `TestTheForwarderRelaysAStop`, `TestTheForwarderKillsTheGroup`, `TestAStopBeforeTheStartIsKept`, `TestAStopReachesTheCommand` — a stop or a kill reaches the command's group through its control pipe, one sent before the command starts included, and so does the pipe's end.

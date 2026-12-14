@@ -88,14 +88,14 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-1
 
 - **Where:** `local-server/internal/services/settings/cloudplatform.go`, `local-server/internal/tools/bash/cloud.go`
-- **Records:** [every cloud platform is on until the user turns it off](../adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md)
+- **Records:** [every cloud platform is on until the user turns it off](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md)
 - `TestEachCloudPlatformStartsOn`, `TestSetCloudPlatformSwitchWritesOneSwitch` — the default and the off.
 - Note: Settings draws no switch yet, so off is a `sandbox.<platform>.enabled` row with value 0, inserted into `app.db`'s `settings`.
 
 ### CLOUD-2
 
 - **Where:** `local-server/internal/services/settings/cloudplatform.go`, `local-server/internal/tools/bash/cloud.go`
-- **Records:** [every cloud platform is on until the user turns it off](../adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md), [record](../security/2026-11-25-settings-in-app-db.md)
+- **Records:** [every cloud platform is on until the user turns it off](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md), [record](../security/2026-11-25-settings-in-app-db.md)
 - `TestACloudPlatformSwitchReadThatFailsIsAnError` — a failed read is an error.
 - `TestASwitchValueKubetailCannotUseIsOff` — a stored value Kubetail cannot use is off ([record](../security/2026-11-25-settings-in-app-db.md)).
 - `TestARunThatCannotReadTheSwitchesHasNoPlatform` — a run's start reads a failed read as off.
@@ -104,7 +104,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-3
 
 - **Where:** `local-server/internal/tools/bash/cloud.go`
-- **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
+- **Records:** [the run's door](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 - `TestABackgroundCommandsGrantHasNoAsker` — its grant has no asker, so every change is refused.
 - `TestSwitchingACloudPlatformOffClosesItsRoute`, `TestASwitchedOffPlatformIsUnauthorized` — the switch stops its next request; the second is in each cloud platform's proxy.
 - Note: it reads the account as it reads the cluster.
@@ -113,13 +113,13 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-4
 
 - **Where:** `local-server/internal/run/runproxy`
-- **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
+- **Records:** [the run's door](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 - Note: each cloud platform's step lists the metadata its documentation says can hold a secret and asks for it or blanks it.
 
 ### CLOUD-5
 
 - **Where:** `src/components/chat/chat-transcript/transcript.tsx`, `local-server/internal/run/runproxy`
-- **Records:** [the run's door](../adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
+- **Records:** [the run's door](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 - Note: a forwarded header is drawn only when it changes what the request does.
 
 ### CLOUD-6
@@ -189,50 +189,50 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-18
 
 - **Where:** `local-server/internal/run/githubproxy/classify.go`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: a user who wants a narrower reach logs `gh` in with a fine-grained token.
 
 ### CLOUD-19
 
 - **Where:** `local-server/internal/run/githubproxy/push.go`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestAPushNamesItsRefs` — a push names its refs.
 - Note: a commit id is a hash of its whole content.
 
 ### CLOUD-20
 
 - **Where:** `local-server/internal/run/githubproxy`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: the link is short-lived and opens one download.
 
 ### CLOUD-21
 
 - **Where:** `local-server/internal/run/githubproxy/classify.go`, `local-server/internal/run/githubproxy/graphql.go`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestAGraphQLBodyThatDoesNotReadIsRefused` — the strict body checks keep the parsers from disagreeing on a change.
 
 ### CLOUD-22
 
 - **Where:** `local-server/internal/tools/bash/github.go`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: the token opens GitHub's grant alone.
 
 ### CLOUD-23
 
 - **Where:** `local-server/internal/run/runproxy`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - Note: the grant bounds the rate, not the hour's total.
 
 ### CLOUD-24
 
 - **Where:** `local-server/internal/run/githubproxy/githubproxy.go`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestARedirectOnTheSameUpstreamNamesTheRoute` — a change answered `307` or `308` is sent again only once the user approves it again.
 
 ### CLOUD-25
 
 - **Where:** `local-server/internal/services/githubauth`, `local-server/internal/services/connectors/github/token.go`
-- **Records:** [GitHub over plain HTTP](../adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
+- **Records:** [GitHub over plain HTTP](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)
 - `TestTheTokenIsNeverLogged` — nothing `gh` prints is logged.
 - Note: it runs as a kubeconfig's `exec` plugin runs.
 - Note: it is killed past ten seconds.
@@ -287,31 +287,31 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-35
 
 - **Where:** `local-server/internal/run/gcpproxy`
-- **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
+- **Records:** [Google Cloud](../../../../local-server/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - Note: the reads are as wide as the account.
 
 ### CLOUD-36
 
 - **Where:** `local-server/internal/run/gcpproxy/classify.go`, `local-server/internal/run/gcpproxy/redact.go`
-- **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
+- **Records:** [Google Cloud](../../../../local-server/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - Note: the lists grow as cases are met.
 
 ### CLOUD-37
 
 - **Where:** `local-server/internal/run/gcpproxy/handler.go`
-- **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
+- **Records:** [Google Cloud](../../../../local-server/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - `TestAChangeCarryingABlankedValueIsRefused` — a change carrying a blanked value is refused.
 
 ### CLOUD-38
 
 - **Where:** `local-server/internal/services/gcpauth`
-- **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
+- **Records:** [Google Cloud](../../../../local-server/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 - Note: each request draws the account it uses.
 
 ### CLOUD-39
 
 - **Where:** `local-server/internal/tools/bash/toolhome.go`
-- **Records:** [Google Cloud](../adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
+- **Records:** [Google Cloud](../../../../local-server/docs/adr/2026-11-17-google-cloud-is-reached-with-the-active-gcloud-accounts-token.md)
 
 ### CLOUD-40
 
@@ -346,7 +346,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-45
 
 - **Where:** `local-server/internal/services/azureauth`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestOnlyTheAccountsTenantsReachAz` — only the account's tenants reach `az`.
 - `TestAHeldTokenIsBlankedAndADroppedOneIsNot` — a held token is blanked in every log.
 - `TestAFailedAzSaysNothingOfItsOutput` — `az`'s output is never kept.
@@ -354,39 +354,39 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-46
 
 - **Where:** `local-server/internal/tools/bash/azure.go`, `local-server/internal/run/runproxy/cert.go`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md), [the CA roots on openSUSE](../security/2026-12-04-the-ca-roots-on-opensuse.md)
 - `TestTheBundleKeepsTheSystemsRoots`, `TestTheSystemBundlesNameEachSystems` — `ca.pem` carries the first system bundle found: macOS's, Debian's, Red Hat's or openSUSE's.
 - Note: the certificate names `127.0.0.1` alone, so it vouches for no public host.
 
 ### CLOUD-47
 
 - **Where:** `local-server/internal/run/runproxy/cert.go`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: `az` fails the same way with its own bundle.
 
 ### CLOUD-48
 
 - **Where:** `local-server/internal/tools/bash/azure.go`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: the grant's token opens the run's door alone.
 
 ### CLOUD-49
 
 - **Where:** `local-server/internal/run/azureproxy/classify.go`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - `TestEveryRequestIsClassified` — pins each row.
 
 ### CLOUD-50
 
 - **Where:** `local-server/internal/run/azureproxy/classify.go`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: a VM's run-command is destructive.
 - Note: AKS run-command is refused.
 
 ### CLOUD-51
 
 - **Where:** `local-server/internal/run/azureproxy`
-- **Records:** [Azure through the proxy](../adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
+- **Records:** [Azure through the proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-azure-through-a-token-injecting-proxy.md), [record](../security/2026-11-17-azure-through-the-proxy.md)
 - Note: each request is drawn whole.
 
 ### CLOUD-52
@@ -422,43 +422,43 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-57
 
 - **Where:** `local-server/internal/services/kubeconfig/awsprofile.go`, `local-server/internal/services/awsauth`, `local-server/internal/tools/bash/aws.go`
-- **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
+- **Records:** [a run's AWS identity follows its chat's cluster](../../../../local-server/docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 - `TestAWSProfileReadsTheExecProvider` — the profile is read from the `exec` block.
 - `TestTheAWSMountFollowsTheClustersProfile`, `TestALoginReachesAWSAsItsProfile` — the run reaches AWS as its cluster's profile.
 
 ### CLOUD-58
 
 - **Where:** `local-server/internal/tools/bash/aws.go`
-- **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
+- **Records:** [a run's AWS identity follows its chat's cluster](../../../../local-server/docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 - `TestAWSProfile` — the names `sandbox.AWSProfile` passes.
 
 ### CLOUD-59
 
 - **Where:** `local-server/internal/services/awsauth`, `local-server/internal/tools/bash/aws.go`
-- **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
+- **Records:** [a run's AWS identity follows its chat's cluster](../../../../local-server/docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 - `TestEachProfileHasItsOwnLoginAndBuckets` — each profile has its own login and buckets.
 
 ### CLOUD-60
 
 - **Where:** `local-server/internal/services/kubeconfig/awsprofile.go`
-- **Records:** [a run's AWS identity follows its chat's cluster](../adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
+- **Records:** [a run's AWS identity follows its chat's cluster](../../../../local-server/docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md), [record](../security/2026-11-18-a-runs-aws-identity-follows-its-cluster.md)
 
 ### CLOUD-61
 
 - **Where:** `local-server/internal/services/awsauth`
-- **Records:** [AWS through a re-signing proxy](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
+- **Records:** [AWS through a re-signing proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
 - `TestAHelpersStderrNeverReachesTheServers` — a helper's stderr never reaches the Local Server's.
 - `TestARoleChainedFromAProcessIsNoLogin` — a role chained from a process is no login.
 
 ### CLOUD-62
 
 - **Where:** `local-server/internal/run/awsproxy`
-- **Records:** [AWS through a re-signing proxy](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
+- **Records:** [AWS through a re-signing proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
 
 ### CLOUD-63
 
 - **Where:** `local-server/internal/run/awsproxy`
-- **Records:** [AWS through a re-signing proxy](../adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
+- **Records:** [AWS through a re-signing proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
 
 ### CLOUD-64
 

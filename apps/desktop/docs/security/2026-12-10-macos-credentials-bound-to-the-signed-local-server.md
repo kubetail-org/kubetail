@@ -3,8 +3,8 @@
 **Subject:** on macOS the Local Server stores every credential through Security.framework, as a login
 keychain item that trusts the signed Local Server, and reads none until a peer whose code signature is
 the host's has connected. The decisions are [ADR: the macOS Local Server calls system APIs through
-cgo](../adr/2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md) and [ADR: a macOS
-credential is bound to the signed Local Server](../adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md).
+cgo](../../../../local-server/docs/adr/2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md) and [ADR: a macOS
+credential is bound to the signed Local Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md).
 The living model is [security-model.md](../security-model.md) (CRED-34, CRED-35, IPC-7 to IPC-10).
 
 ## What changes
