@@ -157,7 +157,7 @@ clamped to existing hard limits. CI's `Check · AppArmor profiles` runs the `Tes
 by name. **Under `--memory` or `--processes` it execs through a raw `execve` with allocation done
 first** (`execLimited`): an allocation past `RLIMIT_AS` crashes the runtime.
 
-**The forwarder is `kubetail-server sandbox-init`** (`forward.go`), reached through `sandbox.Main`
+**The forwarder is `kubetail-local-server sandbox-init`** (`forward.go`), reached through `sandbox.Main`
 before `main` reads a flag; `ForwarderArgs` writes its command line. On Linux a
 run with the internet starts as `sandbox-pasta` (`pasta_linux.go`), which keeps pasta's own output out
 of the run's and hands the run's stderr to `sandbox-init` on stdin. The forwarder relays its one

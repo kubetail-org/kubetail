@@ -4,7 +4,7 @@ A host app starts the Local Server, talks to it over one local socket, and stops
 
 ## Starting it
 
-The host runs the `kubetail-server` binary with these flags (`configFromArgs` in [`config.go`](../config.go)):
+The host runs the `kubetail-local-server` binary with these flags (`configFromArgs` in [`config.go`](../config.go)):
 
 - `--socket <path>`: the Unix socket, or the named pipe on Windows, to listen on.
 - `--runtime-dir <path>`: required, absolute, no `..` on Unix. The one folder the host places for the Local Server.

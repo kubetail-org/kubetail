@@ -297,7 +297,7 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   shared writable `bin/`, which would let one chat's command change what every later command runs.
 
 - **Give what runs inside the sandbox a binary of its own (low; sandbox owner).** A sandboxed run with a cluster
-  re-runs the whole Local Server binary as `kubetail-server sandbox-init`. Before `main` reads the
+  re-runs the whole Local Server binary as `kubetail-local-server sandbox-init`. Before `main` reads the
   subcommand, Go runs the `init` of every package the Local Server imports, 365 of them, inside the
   sandbox, on every call. None touches a file or the network today. One added later that does would
   break every sandboxed call, or log a Seatbelt denial on macOS, and nothing in the Local Server says so.

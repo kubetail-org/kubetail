@@ -28,11 +28,11 @@ func TestMainRunsTheForwarder(t *testing.T) {
 	procs := runtime.GOMAXPROCS(0)
 	t.Cleanup(func() { runtime.GOMAXPROCS(procs) })
 
-	code, ok := Main([]string{"kubetail-server", initSubcommand})
+	code, ok := Main([]string{"kubetail-local-server", initSubcommand})
 	assert.True(t, ok)
 	assert.Equal(t, initFailed, code)
 	for _, argv := range [][]string{
-		{"kubetail-server"}, {"kubetail-server", "sandbox-init"}, {"kubetail-server", "--kubeconfig", initSubcommand},
+		{"kubetail-local-server"}, {"kubetail-local-server", "sandbox-init"}, {"kubetail-local-server", "--kubeconfig", initSubcommand},
 	} {
 		_, ok := Main(argv)
 		assert.False(t, ok, argv)

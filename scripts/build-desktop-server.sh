@@ -2,7 +2,7 @@
 # Usage: build-desktop-server.sh always|reached
 #
 # Builds the Local Server where the host's tauri-build looks for it:
-# Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
+# Tauri's externalBin bundles src-tauri/binaries/kubetail-local-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
 # on the host builds the Local Server first. Go's build cache makes it quick when
 # the Local Server did not change.
@@ -32,7 +32,7 @@ esac
 
 desktop=apps/desktop
 triple=${KUBETAIL_HOST_TRIPLE:-$(cd "$desktop/src-tauri" && rustc -vV | sed -n 's/^host: //p')}
-bin=$desktop/src-tauri/binaries/kubetail-server-$triple
+bin=$desktop/src-tauri/binaries/kubetail-local-server-$triple
 case "$bin" in
   *windows*) bin=$bin.exe ;;
 esac

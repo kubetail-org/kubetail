@@ -105,7 +105,7 @@ STUB
   app="$BATS_TEST_TMPDIR/Kubetail.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
   : >"$app/Contents/Resources/icon.icns"
-  for name in kubetail-desktop kubetail-server; do
+  for name in kubetail-desktop kubetail-local-server; do
     printf '#!/bin/sh\n[ -z "${HANG-}" ] || exec sleep 30\ncase "$0" in *"${LEAKY:-none}") [ -z "${UNWRITABLE-}" ] || exit 97; echo loaded >>"$MARKER" ;; esac\necho 0.1.2\n' >"$app/Contents/MacOS/$name"
     chmod +x "$app/Contents/MacOS/$name"
   done
@@ -308,17 +308,17 @@ b"
 }
 
 @test "a binary that loads the probe library fails" {
-  LEAKY=kubetail-server check "$app"
+  LEAKY=kubetail-local-server check "$app"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubetail-server loaded a library named by DYLD_INSERT_LIBRARIES"* ]]
+  [[ "$output" == *"kubetail-local-server loaded a library named by DYLD_INSERT_LIBRARIES"* ]]
   LEAKY=kubetail-desktop check "$app"
   [ "$status" -eq 1 ]
 }
 
 @test "a binary the probe library loads into but cannot mark fails" {
-  LEAKY=kubetail-server UNWRITABLE=1 check "$app"
+  LEAKY=kubetail-local-server UNWRITABLE=1 check "$app"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"kubetail-server loaded a library named by DYLD_INSERT_LIBRARIES"* ]]
+  [[ "$output" == *"kubetail-local-server loaded a library named by DYLD_INSERT_LIBRARIES"* ]]
   UNWRITABLE_CONTROL=1 check "$app"
   [ "$status" -eq 1 ]
   [[ "$output" == *"the probe library loaded but could not write"* ]]

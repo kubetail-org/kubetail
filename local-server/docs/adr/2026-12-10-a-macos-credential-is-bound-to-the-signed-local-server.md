@@ -23,7 +23,7 @@ On macOS the Local Server stores each credential through Security.framework (`Se
 `SecItemCopyMatching`, `SecItemDelete`), as a generic password under the same service and account
 names as before. Every call names the default keychain, the login keychain, so none reaches a copy
 in another. The item trusts the signed Local Server by its designated requirement: identifier
-`kubetail-server` and the Team ID. Any other program asking for it is shown a prompt naming that
+`kubetail-local-server` and the Team ID. Any other program asking for it is shown a prompt naming that
 program. The value's bytes are stored as they are.
 
 A save never updates an item in place: it deletes whatever item holds the account and adds its own

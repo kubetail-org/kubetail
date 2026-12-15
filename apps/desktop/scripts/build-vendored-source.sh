@@ -135,7 +135,7 @@ pkg-config and the development files of WebKitGTK 4.1, GTK 3, libayatana-appindi
 and libcap. Kubetail's release checks that it builds so. From \`apps/desktop/\`:
 
 \`\`\`sh
-GOTOOLCHAIN=local go run scripts/build-server.go   # src-tauri/binaries/kubetail-server-<triple>
+GOTOOLCHAIN=local go run scripts/build-server.go   # src-tauri/binaries/kubetail-local-server-<triple>
 bash scripts/build-bwrap.sh                         # src-tauri/linux/bwrap
 bash scripts/build-pasta.sh                         # src-tauri/linux/pasta
 cd src-tauri && cargo build --release --frozen --features tauri/custom-protocol

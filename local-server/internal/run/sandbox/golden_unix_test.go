@@ -50,7 +50,7 @@ var goldenFiles = []string{
 	"home/apps/bin/tool", "home/tools/cargo/bin/cargo", "home/.docker/bin/docker", "home/.docker/config.json",
 	"home/.netrc", "home/.git-credentials", "home/.cargo/credentials", "home/.cargo/credentials.toml",
 	"home/.pulumi/credentials.json", "home/.fly/config.yml",
-	"app/kubetail-server", "private/run/kubetail/runs/1-a/resolv.conf",
+	"app/kubetail-local-server", "private/run/kubetail/runs/1-a/resolv.conf",
 }
 
 func newFixture(t *testing.T) fixture {
@@ -73,7 +73,7 @@ func newFixture(t *testing.T) fixture {
 	f := fixture{
 		base: base, home: filepath.Join(base, "home"),
 		shell: filepath.Join(base, "sys", "usr", "bin", "bash"),
-		self:  filepath.Join(base, "app", "kubetail-server"),
+		self:  filepath.Join(base, "app", "kubetail-local-server"),
 		roots: []string{
 			filepath.Join(base, "sys", "usr"), filepath.Join(base, "sys", "bin"),
 			filepath.Join(base, "sys", "etc"), filepath.Join(base, "sys", "opt"),

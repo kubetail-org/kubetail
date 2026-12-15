@@ -85,7 +85,7 @@ const logFileName = "server.log"
 // needs to exit.
 func configFromArgs(args []string, getenv func(string) string) (config, error) {
 	var cfg config
-	fs := flag.NewFlagSet("kubetail-server", flag.ContinueOnError)
+	fs := flag.NewFlagSet("kubetail-local-server", flag.ContinueOnError)
 	fs.StringVar(&cfg.Socket, "socket", ipc.DefaultSocketPath(), "path to the IPC endpoint (Unix domain socket on Unix, named pipe on Windows) to listen on")
 	fs.IntVar(&cfg.HostPID, "host-pid", 0, "pid of the host process; the only process allowed to connect (0 allows any process of this user)")
 	fs.StringVar(&cfg.App.KubeconfigPath, "kubeconfig", "", "explicit kubeconfig path; empty uses the clientcmd default-loading rules ($KUBECONFIG / ~/.kube/config)")

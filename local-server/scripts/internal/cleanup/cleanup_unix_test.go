@@ -49,11 +49,11 @@ func TestALiveSocketIsRunning(t *testing.T) {
 // A server run by hand listens in the temp dir under the default name.
 func TestALiveDefaultSocketIsRunning(t *testing.T) {
 	dir := shortDir(t)
-	ln, err := net.Listen("unix", filepath.Join(dir, "kubetail-server-1.sock"))
+	ln, err := net.Listen("unix", filepath.Join(dir, "kubetail-local-server-1.sock"))
 	require.NoError(t, err)
 	defer ln.Close()
 
-	assert.ErrorContains(t, refuseWhileListening([]string{dir}, "kubetail-server-*.sock"), "quit Kubetail first")
+	assert.ErrorContains(t, refuseWhileListening([]string{dir}, "kubetail-local-server-*.sock"), "quit Kubetail first")
 }
 
 // A crashed run leaves its socket file behind, which refuses the dial.

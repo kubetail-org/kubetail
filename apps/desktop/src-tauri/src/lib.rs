@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(config["identifier"], "com.kubetail.desktop");
         assert_eq!(
             config["bundle"]["externalBin"][0],
-            "binaries/kubetail-server"
+            "binaries/kubetail-local-server"
         );
 
         let linux: serde_json::Value =

@@ -14,8 +14,8 @@
 --tmpfs
 /tmp
 --ro-bind
-$FIXTURE/app/kubetail-server
-$FIXTURE/app/kubetail-server
+$FIXTURE/app/kubetail-local-server
+$FIXTURE/app/kubetail-local-server
 --ro-bind
 $FIXTURE/home/apps
 $FIXTURE/home/apps
@@ -52,10 +52,10 @@ $FIXTURE/home/apps/kubetail
 --chdir
 $FIXTURE/home/apps/kubetail/chats/c/workspace
 --
-$FIXTURE/app/kubetail-server
+$FIXTURE/app/kubetail-local-server
 sandbox-init
 --
-$FIXTURE/app/kubetail-server
+$FIXTURE/app/kubetail-local-server
 sandbox-confine
 --cpu
 4840

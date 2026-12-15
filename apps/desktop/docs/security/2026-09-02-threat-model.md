@@ -76,7 +76,7 @@ compromise is the most likely route to both high-severity outcomes.
 
 ### Low
 
-**H-5 · Socket path in the shared temp directory.** `/tmp/kubetail-server-<pid>-<n>.sock` on Linux;
+**H-5 · Socket path in the shared temp directory.** `/tmp/kubetail-local-server-<pid>-<n>.sock` on Linux;
 the Local Server removes whatever it finds there before binding. The bind itself is sound.
 
 **H-6 · The `opener` capability is granted but unused.** No code in `src/` calls it; the tray's

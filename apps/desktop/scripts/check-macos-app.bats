@@ -17,7 +17,7 @@ case "$1" in
 -d)
   echo "Executable=$5" >&2
   eval "dr=\${DR_$4-}"
-  echo "designated => ${dr:-identifier \"kubetail-server\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"ABCDE12345\"}"
+  echo "designated => ${dr:-identifier \"kubetail-local-server\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = \"ABCDE12345\"}"
   ;;
 esac
 STUB
@@ -38,14 +38,14 @@ check() {
 @test "an app whose server and host meet their requirements passes" {
   check Kubetail.app ABCDE12345
   [ "$status" -eq 0 ]
-  grep -qF -- '--all-architectures --verbose=2 -R =identifier "kubetail-server" and anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345" Kubetail.app/Contents/MacOS/kubetail-server' "$BATS_TEST_TMPDIR/verify"
+  grep -qF -- '--all-architectures --verbose=2 -R =identifier "kubetail-local-server" and anchor apple generic and certificate leaf[subject.OU] = "ABCDE12345" Kubetail.app/Contents/MacOS/kubetail-local-server' "$BATS_TEST_TMPDIR/verify"
   grep -qF -- '-R =anchor apple generic and identifier "com.kubetail.desktop" and certificate leaf[subject.OU] = "ABCDE12345" Kubetail.app' "$BATS_TEST_TMPDIR/verify"
 }
 
 @test "a server of another identifier or team fails" {
-  REFUSE=kubetail-server check Kubetail.app ABCDE12345
+  REFUSE=kubetail-local-server check Kubetail.app ABCDE12345
   [ "$status" -eq 1 ]
-  [[ "$output" == *"not kubetail-server signed by team ABCDE12345"* ]]
+  [[ "$output" == *"not kubetail-local-server signed by team ABCDE12345"* ]]
 }
 
 @test "a host the server would refuse fails" {
@@ -55,9 +55,9 @@ check() {
 }
 
 @test "a slice whose designated requirement is not the pinned one fails" {
-  DR_x86_64='cdhash H"0123" or identifier "kubetail-server"' check Kubetail.app ABCDE12345
+  DR_x86_64='cdhash H"0123" or identifier "kubetail-local-server"' check Kubetail.app ABCDE12345
   [ "$status" -eq 1 ]
-  [[ "$output" == *"(x86_64) has designated requirement 'cdhash H0123 or identifier kubetail-server'"* ]]
+  [[ "$output" == *"(x86_64) has designated requirement 'cdhash H0123 or identifier kubetail-local-server'"* ]]
 }
 
 @test "a slice needing a newer macOS than the bundle fails" {

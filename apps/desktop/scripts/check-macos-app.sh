@@ -4,7 +4,7 @@
 # Fails unless the signed app's two binaries carry the identities Kubetail
 # pins, on every architecture of the universal build:
 #
-# - The Local Server meets its designated requirement: identifier kubetail-server
+# - The Local Server meets its designated requirement: identifier kubetail-local-server
 #   under an Apple-issued certificate of team-id, embedded in each slice in
 #   Developer ID's default form. Each Keychain item trusts the Local Server by that
 #   requirement, so a change would prompt every user for every item after the
@@ -28,7 +28,7 @@ if [ -z "$team" ]; then
   echo "no Team ID to pin: set the variable APPLE_DEVELOPER_TEAM_ID" >&2
   exit 1
 fi
-server=$app/Contents/MacOS/kubetail-server
+server=$app/Contents/MacOS/kubetail-local-server
 
 # verify <path> <requirement> <what>: fails unless every architecture of path
 # meets the requirement.
@@ -39,15 +39,15 @@ verify() {
   fi
 }
 
-verify "$server" "identifier \"kubetail-server\" and anchor apple generic and certificate leaf[subject.OU] = \"$team\"" \
-  "not kubetail-server signed by team $team, so every Keychain item would prompt after the update"
+verify "$server" "identifier \"kubetail-local-server\" and anchor apple generic and certificate leaf[subject.OU] = \"$team\"" \
+  "not kubetail-local-server signed by team $team, so every Keychain item would prompt after the update"
 verify "$app" "anchor apple generic and identifier \"com.kubetail.desktop\" and certificate leaf[subject.OU] = \"$team\"" \
   "not com.kubetail.desktop signed by team $team, so the server would refuse it"
 
 minimum=$(plutil -extract LSMinimumSystemVersion raw "$app/Contents/Info.plist")
 # The designated requirement in Developer ID's default form, quotes and
 # comments dropped.
-designated="identifier kubetail-server and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = $team"
+designated="identifier kubetail-local-server and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] and certificate leaf[field.1.2.840.113635.100.6.1.13] and certificate leaf[subject.OU] = $team"
 for arch in arm64 x86_64; do
   dr=$(codesign -d -r- --arch "$arch" "$server" 2>&1 | sed -n 's/^designated => //p' | sed 's|/\* exists \*/||g; s/"//g; s/  */ /g; s/ *$//')
   if [ "$dr" != "$designated" ]; then

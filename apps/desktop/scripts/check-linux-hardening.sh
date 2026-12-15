@@ -34,7 +34,7 @@ if [ "$#" -eq 0 ]; then
 fi
 
 programs="usr/bin/kubetail-desktop
-usr/bin/kubetail-server
+usr/bin/kubetail-local-server
 usr/lib/kubetail-desktop/bwrap
 usr/lib/kubetail-desktop/pasta"
 

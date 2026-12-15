@@ -93,12 +93,12 @@ destroot {
     set servers {}
     foreach arch [get_canonical_archs] {
         lappend hosts ${desktop_dir}/src-tauri/target/$kubetail_rusttarget(${arch})/release/kubetail-desktop
-        lappend servers ${desktop_dir}/src-tauri/binaries/kubetail-server-$kubetail_rusttarget(${arch})
+        lappend servers ${desktop_dir}/src-tauri/binaries/kubetail-local-server-$kubetail_rusttarget(${arch})
     }
     system "/usr/bin/lipo -create [join ${hosts}] -output ${contents}/MacOS/kubetail-desktop"
-    system "/usr/bin/lipo -create [join ${servers}] -output ${contents}/MacOS/kubetail-server"
+    system "/usr/bin/lipo -create [join ${servers}] -output ${contents}/MacOS/kubetail-local-server"
     file attributes ${contents}/MacOS/kubetail-desktop -permissions 0755
-    file attributes ${contents}/MacOS/kubetail-server -permissions 0755
+    file attributes ${contents}/MacOS/kubetail-local-server -permissions 0755
 
     xinstall -m 0644 ${desktop_dir}/src-tauri/icons/icon.icns ${contents}/Resources/icon.icns
 
@@ -136,7 +136,7 @@ destroot {
 </plist>"
     close ${plist}
 
-    system "/usr/bin/codesign --force --sign - ${contents}/MacOS/kubetail-server"
+    system "/usr/bin/codesign --force --sign - ${contents}/MacOS/kubetail-local-server"
     system "/usr/bin/codesign --force --sign - ${destroot}${desktop_app}"
 
     xinstall -d ${destroot}${prefix}/share/doc/${name}

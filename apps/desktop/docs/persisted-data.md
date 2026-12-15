@@ -74,7 +74,7 @@ Adding the mechanism is in [`TODO.md`](TODO.md), *Local Server (Go)*.
 | `<cache>` | the Local Server's `layout.Of`, made by `layout.ResolveFolders` | in `server/`, the cluster and log caches |
 | `<config>` | `paths.rs` `Folders::make` | in `desktop/`, `settings.json`; its top is reserved for a person's files, which no program writes |
 | `<state>` | `paths.rs` `Folders::make` | in `desktop/`, the window state, the OS notifications' cursor and on Linux and Windows the webview profile; on Linux and Windows the logs, in `logs/` |
-| OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/server/service.rs`, and a Local Server run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys. On macOS a release stores each value's bytes through Security.framework, as a login keychain item that trusts the signed server, identifier `kubetail-server`; a save replaces the item rather than update it. A debug build with cgo, and Linux and Windows, store it through go-keyring, which on macOS wraps it as `go-keyring-base64:<base64>` |
+| OS keyring | service `<service>`: `Kubetail` (`Kubetail-<profile>` in debug, `Kubetail-dev` or `Kubetail-dev-<id>`; `KEYCHAIN_SERVICE` in `src-tauri/src/services/server/service.rs`, and a Local Server run with `--dev` and no `--keychain-service`) | the Kubetail account's, the ChatGPT plan's and the Google account's refresh tokens, the OpenRouter connector's key, the AWS connector's session, the saved provider API keys. On macOS a release stores each value's bytes through Security.framework, as a login keychain item that trusts the signed server, identifier `kubetail-local-server`; a save replaces the item rather than update it. A debug build with cgo, and Linux and Windows, store it through go-keyring, which on macOS wraps it as `go-keyring-base64:<base64>` |
 | Webview storage | the webview's profile: `<state>/desktop/webview` on Linux and Windows (`paths.rs` `webview_dir`), WKWebView's own under the bundle id on macOS | `localStorage` under `kubetail:*`, split by origin |
 
 Each resolves through `paths.rs` `layout` and the Local Server's `layout.Of`, which `local-server/internal/app/layout/testdata/layouts.json` holds to one answer, and which give every kind its own folder on every platform:
@@ -147,7 +147,7 @@ missing: a dev build can leave an empty `~/.config/kubetail` behind.
 | `%LOCALAPPDATA%\Kubetail\state\desktop\` | `<state>` | `window-state.json`, `os-notifications.json` |
 | `%LOCALAPPDATA%\Kubetail\state\logs\` | logs | `desktop.log`, `desktop-webview.log`, `server.log` |
 | `%LOCALAPPDATA%\Kubetail\state\desktop\webview\` | webview profile | `localStorage`, in WebView2's `EBWebView\` |
-| `%LOCALAPPDATA%\Kubetail\runtime\` | `<runtime>` | `shell\`, `runs\`; the IPC endpoint is the named pipe `\\.\pipe\kubetail-server-<host pid>-<n>` |
+| `%LOCALAPPDATA%\Kubetail\runtime\` | `<runtime>` | `shell\`, `runs\`; the IPC endpoint is the named pipe `\\.\pipe\kubetail-local-server-<host pid>-<n>` |
 | `%APPDATA%\Kubetail\config\desktop\` | `<config>` | `settings.json` |
 
 ## Register

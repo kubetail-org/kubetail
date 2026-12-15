@@ -53,7 +53,7 @@ docker run --rm --network none --user "$(id -u):$(id -g)" \
     cargo build --release --frozen --features tauri/custom-protocol
     # The expected version is an argument, not a variable of the environment
     # the builds ran in, so they can have read it from the archive alone.
-    for bin in binaries/kubetail-server-* target/release/kubetail-desktop; do
+    for bin in binaries/kubetail-local-server-* target/release/kubetail-desktop; do
       reported="$("$bin" --version)"
       [ "$reported" = "$1" ] ||
         { echo "$bin reports version $reported, not $1" >&2; exit 1; }

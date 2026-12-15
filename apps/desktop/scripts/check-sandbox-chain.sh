@@ -8,7 +8,7 @@
 # Usage: scripts/check-sandbox-chain.sh
 set -euo pipefail
 
-server=/usr/bin/kubetail-server
+server=/usr/bin/kubetail-local-server
 bwrap=/usr/lib/kubetail-desktop/bwrap
 pasta=/usr/lib/kubetail-desktop/pasta
 

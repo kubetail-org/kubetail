@@ -23,7 +23,7 @@ own responsible process, and its children are charged to it. Chromium and LLDB s
 way. Go's `os/exec` cannot set it: it forks and execs.
 
 Every start outside the sandbox but two already goes through `outside.Command`, which runs the
-program under the forwarder, `kubetail-server outside-init`
+program under the forwarder, `kubetail-local-server outside-init`
 ([ADR](2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md),
 [ADR](2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md)). The two are
 `open` in the browser opener and a kubeconfig's `exec` plugin, which client-go starts itself. The

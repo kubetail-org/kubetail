@@ -14,7 +14,7 @@ amended_by:
 
 A sandboxed command reaches the chat's cluster through `kubeproxy`, served on the run's Unix
 socket. kubectl speaks to a `proxy-url` over TCP, so something inside the sandbox must listen on a
-TCP port and relay to the socket: the forwarder, `kubetail-server sandbox-init`. On Linux the run
+TCP port and relay to the socket: the forwarder, `kubetail-local-server sandbox-init`. On Linux the run
 has a network namespace of its own, so its loopback is the run's alone. Seatbelt has no private
 loopback: a port the forwarder takes on macOS is on the host's loopback, where any local process
 can dial it. The Local Server itself listens on no TCP port. Decided on 2026-09-27; Windows was to get the
