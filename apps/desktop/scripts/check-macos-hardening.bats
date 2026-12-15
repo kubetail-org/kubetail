@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 
-# codesign, plutil, lipo, otool, dyld_info, clang, arch and uname are stubbed, and the
-# app's binaries are shell scripts, so the checks run on any OS. macOS strips
-# DYLD_ variables from a shell script, so a stub loads the probe library when
-# LEAKY names it, not when DYLD_INSERT_LIBRARIES does. FAIL names a tool, by
-# what it reads, that exits nonzero with no output.
+# codesign, plutil, lipo, otool, dyld_info, csrutil, clang, arch and uname are
+# stubbed, and the app's binaries are shell scripts, so the checks run on any
+# OS. macOS strips DYLD_ variables from a shell script, so a stub loads the
+# probe library when LEAKY names it, not when DYLD_INSERT_LIBRARIES does. FAIL
+# names a tool, by what it reads, that exits nonzero with no output.
 
 setup() {
   bin="$BATS_TEST_TMPDIR/bin"
@@ -85,6 +85,8 @@ printf '      0x0000  _dlsym  (from libSystem)\n'
 [ -z "${RAW_IMPORT-}" ] || printf '%s\n' "$RAW_IMPORT"
 STUB
   printf '#!/bin/sh\necho "${NATIVE-arm64}"\n' >"$bin/uname"
+  # csrutil status prints SIP_STATUS, SIP enabled by default.
+  printf '#!/bin/sh\n[ "${FAIL-}" != sip ] || exit 1\nprintf "%%s\\n" "${SIP_STATUS-System Integrity Protection status: enabled.}"\n' >"$bin/csrutil"
   # arch -<arch> -e VAR=value runs what follows; it records the arch asked for.
   printf '#!/bin/sh\necho "$1" >>"$BATS_TEST_TMPDIR/arch"\nshift 3\nexec "$@"\n' >"$bin/arch"
   # clang builds the control as a binary that loads the probe library unless
@@ -351,7 +353,76 @@ b"
   [[ "$output" == *"kubetail-desktop --version ran past 1s"* ]]
 }
 
-@test "a missing argument fails" {
+@test "with SIP on, the probe runs and fails a binary that loads the library" {
+  LEAKY=kubetail-desktop check "$app"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"kubetail-desktop loaded a library named by DYLD_INSERT_LIBRARIES"* ]]
+}
+
+@test "with SIP on, the opt-out fails" {
+  check --no-launch-probe "$app"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"SIP is on, so --no-launch-probe is not needed"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/arch" ]
+}
+
+@test "with SIP off and no opt-out, the check fails and names the opt-out" {
+  SIP_STATUS='System Integrity Protection status: disabled.' check "$app"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the launch probe proves nothing: pass --no-launch-probe"* ]]
+  [ ! -e "$BATS_TEST_TMPDIR/arch" ]
+}
+
+@test "with SIP off, the opt-out skips the probe with a notice and keeps the static checks" {
+  off='System Integrity Protection status: disabled.'
+  GITHUB_ACTIONS= SIP_STATUS=$off LEAKY=kubetail-desktop check --no-launch-probe "$app"
+  [ "$status" -eq 0 ]
+  [ ! -e "$BATS_TEST_TMPDIR/arch" ]
+  [[ "$output" == *"SIP is off, so the launch probe was skipped"* ]]
+  [[ "$output" == *"refusal of DYLD_INSERT_LIBRARIES at launch was not checked"* ]]
+  [[ "$output" != *"::notice::"* ]]
+  GITHUB_ACTIONS=true SIP_STATUS=$off check --no-launch-probe "$app"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"::notice::SIP is off, so the launch probe was skipped"* ]]
+  SIP_STATUS=$off FLAGS_arm64='0x2(adhoc)' check --no-launch-probe "$app"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"lacks the hardened runtime"* ]]
+}
+
+@test "a custom SIP configuration counts as off" {
+  for custom in 'System Integrity Protection status: enabled (Custom Configuration).' \
+    "System Integrity Protection status: unknown (Custom Configuration).
+
+Configuration:
+	Debugging Restrictions: disabled"; do
+    SIP_STATUS=$custom check "$app"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"pass --no-launch-probe"* ]]
+    SIP_STATUS=$custom check --no-launch-probe "$app"
+    [ "$status" -eq 0 ]
+  done
+}
+
+@test "a SIP status csrutil cannot read, or that the check does not know, fails" {
+  for flag in "" --no-launch-probe; do
+    FAIL=sip check $flag "$app"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"csrutil cannot read whether SIP is on"* ]]
+    for sip in 'System Integrity Protection status: enabled' 'SIP: on' ''; do
+      SIP_STATUS=$sip check $flag "$app"
+      [ "$status" -eq 1 ]
+      [[ "$output" == *"a SIP status this check does not know"* ]]
+    done
+  done
+}
+
+@test "a missing argument, or an unknown option, fails" {
   check
+  [ "$status" -eq 2 ]
+  check --no-launch-probe
+  [ "$status" -eq 2 ]
+  check --launch-probe "$app"
+  [ "$status" -eq 2 ]
+  check "$app" --no-launch-probe
   [ "$status" -eq 2 ]
 }

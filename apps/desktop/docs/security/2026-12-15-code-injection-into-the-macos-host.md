@@ -103,6 +103,15 @@ and when a `--version` does not exit within 30 seconds. The launch goes through 
 `DYLD_` variable inherited through `arch`, a system binary, is stripped before the binary
 starts, so the control would not load the library either.
 
+GitHub's hosted macOS runners have System Integrity Protection off (actions/runner-images#8162),
+and with SIP off macOS leaves `DYLD_` variables to a hardened-runtime binary, so the launch probe
+proves nothing there. Both workflows pass `--no-launch-probe`, which skips the control and both
+`--version` launches, keeps every static check and prints a notice. So in CI the refusal at
+launch is pinned by the build's flags and entitlements, not observed. The check reads
+`csrutil status` and fails when SIP is off without the opt-out, when the opt-out is given with
+SIP on, and when `csrutil` cannot run or reports a status it does not know. Only a plainly
+enabled SIP counts as on; a custom configuration counts as off.
+
 Run against the v0.1.2 bundle, with the server's name changed to its old one, it passed. It
 failed on a copy whose host was re-signed ad hoc with `get-task-allow`, on a copy with a library
 under `Contents/PlugIns`, on a copy with a symbolic link to a file outside it, on an x86_64-only

@@ -405,11 +405,9 @@ jobs:
           name: update-input-macos
           path: update/*
 
-  # Checks each binary's hardening and that neither loads a library named by
-  # DYLD_INSERT_LIBRARIES before it exits at --version
-  # (scripts/check-macos-hardening.sh), on the signed .app the updater's
-  # archive holds. The probe runs on the runner's architecture, so each slice
-  # gets a runner of its own.
+  # Checks each binary's hardening (scripts/check-macos-hardening.sh) on the
+  # signed .app the updater's archive holds, without the launch probe, which
+  # proves nothing with SIP off.
   check-bundle-macos:
     name: Check · Bundle (macos, ${{ matrix.arch }})
     needs: [config, build-bundle-macos]
@@ -440,7 +438,8 @@ jobs:
           VERSION: ${{ needs.config.outputs.version }}
         run: |
           tar -xzf "update/kubetail-desktop-$VERSION-darwin-universal.app.tar.gz" -C "$RUNNER_TEMP"
-          bash apps/desktop/scripts/check-macos-hardening.sh "$RUNNER_TEMP/Kubetail.app"
+          # SIP is off on GitHub's macOS runners (actions/runner-images#8162).
+          bash apps/desktop/scripts/check-macos-hardening.sh --no-launch-probe "$RUNNER_TEMP/Kubetail.app"
 
   build-bundle-windows:
     name: Build · Bundle (windows, ${{ matrix.arch }})
