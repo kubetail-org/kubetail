@@ -1261,17 +1261,32 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
 
 - **H-3 — three macOS entitlements ship unjustified (medium; desktop owner).**
   `src-tauri/entitlements.plist` grants `allow-jit`, `allow-unsigned-executable-memory` and
-  `disable-library-validation` beside the uncontroversial network client, and the file's own comments
+  `disable-library-validation` beside the uncontroversial network client, to the host and, since
+  Tauri signs it with the same file, to the Local Server, and the file's own comments
   admit nobody has checked whether they are needed. **This is an experiment, not a change.** Build
   with network access only, then walk the app: launch and paint every window on both CPU
   architectures, sync a cluster, scroll a table, sign in through the system browser, watch the
   Local Server spawn and exit cleanly, open a second window, reload. Add a grant back only when a crash
-  report names the reason. **It must be a signed, notarized build** — ad-hoc local signing does not
-  enforce the hardened runtime, so a local pass proves nothing, which is why this waits on R-08.
-  Record what happened, including a clean pass, in a dated note under `docs/security/`, and give
-  every surviving key one line saying what broke without it and on which macOS version. **Clear this
-  blocker first:** every `release-desktop.yml` job checks out `refs/tags/desktop/v<version>`, so each variant
-  means pushing a real tag until an optional `ref` input exists.
+  report names the reason. **Which build it needs is open.** The
+  [record](security/2026-12-15-code-injection-into-the-macos-host.md) found that macOS enforces
+  an ad hoc signature's `DYLD_` stripping and library validation. Whether it refuses JIT or
+  unsigned executable memory to an ad hoc binary without those keys was not tried: check that
+  first. If it does, the experiment runs on an ad hoc build. If not, it needs a signed, notarized
+  build, so it waits on R-08 and on the blocker below. Record what happened, including a clean pass, in a dated note under `docs/security/`, and give
+  every surviving key one line saying what broke without it and on which macOS version. **For a
+  signed build, clear this blocker first:** every `release-desktop.yml` job checks out `refs/tags/desktop/v<version>`, so each variant
+  means pushing a real tag until an optional `ref` input exists. With the three keys present,
+  neither binary loads a library named by `DYLD_INSERT_LIBRARIES` before it exits at
+  `--version`, and neither is built with `get-task-allow` (IPC-12 in
+  [ipc.md](security-model/ipc.md),
+  [record](security/2026-12-15-code-injection-into-the-macos-host.md)). With
+  `disable-library-validation`, a library loaded once AppKit or the webview starts would be
+  accepted from any signer, and nothing checks what is loaded then. Otherwise the keys matter
+  once code is inside: `disable-library-validation` lets that code load any library, and the two memory
+  keys let it run unsigned code. Code inside can take the Kubetail Cloud refresh token through
+  `--oauth-issuer` ([#2393](https://github.com/kubetail-org/kubetail/issues/2393)). The release and
+  the daily build check fail on a key outside the four (`scripts/check-macos-hardening.sh`), so a
+  key dropped from the plist is dropped from that script's list too.
 
 - **H-4a — the update check has no off switch (low; release owner).** A direct install checks
   `updates.kubetail.com` at launch and every 12 hours, and shows a notice when a newer final is out

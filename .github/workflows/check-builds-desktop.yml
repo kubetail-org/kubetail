@@ -12,7 +12,8 @@ name: check-builds-desktop
 # installs it, builds the PPA's package as Launchpad does and installs it on
 # Ubuntu 24.04, and builds the app from its vendored source with no network, as
 # the build farms do. On macOS it builds
-# and installs the MacPorts port from that source, on arm64 and on x86_64. On
+# and installs the MacPorts port from that source, and builds the app signed
+# ad hoc and checks its hardening, each on arm64 and on x86_64. On
 # Windows it validates the WinGet manifests, builds the MSI unsigned, and
 # installs the Chocolatey package from it on amd64 and arm64.
 
@@ -705,6 +706,62 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
         run: bash apps/desktop/scripts/check-macports-port.sh "$VERSION" "vendored-source/kubetail-desktop-$VERSION-vendored.tar.gz"
 
+  # The app as release-desktop.yml builds it, but one per architecture on its
+  # own runner, signed ad hoc and not notarized; the release fuses the two into
+  # one universal app. Tauri signs ad hoc as it signs with the Developer ID:
+  # each binary with the hardened runtime and src-tauri/entitlements.plist,
+  # which macOS enforces either way.
+  build-macos:
+    name: Build and Check · App hardening (macos, ${{ matrix.arch }})
+    needs: [plan]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # macOS 27, the newest; Intel runners stop at macOS 26.
+          - arch: arm64
+            runner: xcode-27
+            triple: aarch64-apple-darwin
+          - arch: x86_64
+            runner: macos-26-intel
+            triple: x86_64-apple-darwin
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-environment
+        with:
+          setup-go: "true"
+          setup-rust: "true"
+          rust-workspace: apps/desktop/src-tauri
+          setup-node: "true"
+          node-workspace: apps/desktop
+
+      - name: Build Local Server
+        working-directory: ./apps/desktop
+        env:
+          KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
+          KUBETAIL_SERVER_VERSION: ${{ needs.plan.outputs.version }}
+        run: go run scripts/build-server.go
+
+      - name: Install dependencies
+        working-directory: ./apps/desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Build app
+        working-directory: ./apps/desktop
+        env:
+          APPLE_SIGNING_IDENTITY: "-"
+          TRIPLE: ${{ matrix.triple }}
+        run: pnpm tauri build --target "$TRIPLE" --bundles app -c '{"build":{"beforeBuildCommand":"pnpm build"}}'
+
+      - name: Check the app's hardening
+        env:
+          APP: apps/desktop/src-tauri/target/${{ matrix.triple }}/release/bundle/macos/Kubetail.app
+        run: bash apps/desktop/scripts/check-macos-hardening.sh "$APP"
+
   # The manifests publish-desktop-winget.yml proposes. SHA256SUMS checksums
   # stand-ins and nothing installs: winget-pkgs' own pipeline installs the
   # release's signed MSIs. Each stand-in holds its arch's name, since winget
@@ -912,6 +969,7 @@ jobs:
       - launchpad
       - vendored
       - macports
+      - build-macos
       - winget
       - build-windows
       - chocolatey-package
