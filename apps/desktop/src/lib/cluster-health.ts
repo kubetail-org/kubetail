@@ -24,11 +24,11 @@ export type Tone = 'ok' | 'attention' | 'error' | 'muted';
 // A record still named by the kubeconfig, or one whose cache outlived its context.
 export type Group = 'active' | 'orphaned';
 
-// Per tone: its severity, its dot fill, and a text-tuned shade for a tinted label.
+// Per tone: its severity, its dot fill and its label's colour, from @kubetail/ui's status colours.
 export const TONE: Record<Tone, { severity: number; dot: string; text: string }> = {
-  error: { severity: 3, dot: 'bg-red-500', text: 'text-red-600 dark:text-red-400' },
-  attention: { severity: 2, dot: 'bg-amber-500', text: 'text-amber-600 dark:text-amber-400' },
-  ok: { severity: 1, dot: 'bg-emerald-500', text: 'text-emerald-600 dark:text-emerald-400' },
+  error: { severity: 3, dot: 'bg-destructive', text: 'text-destructive' },
+  attention: { severity: 2, dot: 'bg-warning', text: 'text-warning' },
+  ok: { severity: 1, dot: 'bg-success', text: 'text-success' },
   muted: { severity: 0, dot: 'bg-muted-foreground/50', text: 'text-muted-foreground' },
 };
 

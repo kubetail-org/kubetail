@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A dot and a word on a muted pill (the mockups' `K8s/StatusPill`).
+// A @kubetail/ui badge (the mockups' `K8s/StatusPill`): a dot of its tone's colour and a word,
+// on its tone's badge variant for an error or an attention tone, on a muted badge otherwise.
+import { Badge } from '@kubetail/ui/elements/badge';
 import { cn } from '@kubetail/ui/lib/utils';
 
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -21,18 +23,25 @@ import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import type { Tone } from '@/lib/cluster-health';
 import { visibleTitle } from '@/lib/visible-text';
 
+const TONE_VARIANT: Partial<Record<Tone, 'destructive' | 'warning'>> = {
+  error: 'destructive',
+  attention: 'warning',
+};
+
 function Pill({ label, mark, tone }: { label: string; mark: string; tone: Tone }) {
+  const variant = TONE_VARIANT[tone];
   return (
-    <span
+    <Badge
+      variant={variant ?? 'secondary'}
       data-tone={mark}
       title={visibleTitle(label)}
-      className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-muted px-2 py-0.5 text-xs font-medium"
+      className={cn('max-w-full', !variant && 'text-foreground')}
     >
       <span aria-hidden className={cn('size-1.75 shrink-0 rounded-full', TONE[tone].dot)} />
-      <span className={cn('truncate', tone === 'error' && 'text-destructive')}>
+      <span className="truncate">
         <VisibleText text={label} />
       </span>
-    </span>
+    </Badge>
   );
 }
 

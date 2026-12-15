@@ -389,9 +389,9 @@ describe('ObjectsTable', () => {
         'Paused1',
       ]);
       expect(within(tab(/^All/)).getByText('5')).toHaveClass('text-muted-foreground');
-      expect(within(tab(/^Healthy/)).getByText('2')).toHaveClass('text-emerald-600');
-      expect(within(tab(/^Failing/)).getByText('1')).toHaveClass('text-red-600');
-      expect(within(tab(/^Pending/)).getByText('1')).toHaveClass('text-amber-600');
+      expect(within(tab(/^Healthy/)).getByText('2')).toHaveClass('text-success');
+      expect(within(tab(/^Failing/)).getByText('1')).toHaveClass('text-destructive');
+      expect(within(tab(/^Pending/)).getByText('1')).toHaveClass('text-warning');
       expect(within(tab(/^Paused/)).getByText('1')).toHaveClass('text-muted-foreground');
     });
 

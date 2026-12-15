@@ -232,7 +232,7 @@ function ProviderRow({
         data-set-up={status === 'checking' ? undefined : setUp}
         className={cn(
           'size-2 shrink-0 rounded-full',
-          setUp ? 'bg-emerald-500' : 'border border-muted-foreground/50',
+          setUp ? 'bg-success' : 'border border-muted-foreground/50',
           status === 'checking' && 'border-dashed',
         )}
       />

@@ -125,7 +125,7 @@ describe('EventsTable', () => {
       expect(within(cells[1]).getByText('my-pod')).toHaveClass('font-mono', 'text-primary');
       const pill = within(cells[2]).getByText('Warning').closest('[data-tone]');
       expect(pill).toHaveAttribute('data-tone', 'attention');
-      expect(pill?.querySelector('[aria-hidden]')).toHaveClass('bg-amber-500');
+      expect(pill).toHaveClass('text-warning');
       expect(
         within(cells[4])
           .getByText(/Back-off/)
@@ -230,7 +230,7 @@ describe('EventsTable', () => {
       expect(tab(/^All/)).toHaveTextContent('All4');
       expect(tab(/^Warning/)).toHaveTextContent('Warning2');
       expect(tab(/^Normal/)).toHaveTextContent('Normal1');
-      expect(within(tab(/^Warning/)).getByText('2')).toHaveClass('text-amber-600');
+      expect(within(tab(/^Warning/)).getByText('2')).toHaveClass('text-warning');
       expect(within(tab(/^All/)).getByText('4')).toHaveClass('text-muted-foreground');
       expect(within(tab(/^Normal/)).getByText('1')).toHaveClass('text-muted-foreground');
       expect(footer()).toHaveTextContent('Showing 4 of 4 events');
@@ -243,7 +243,7 @@ describe('EventsTable', () => {
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'back' } });
       expect(tab(/^All/)).toHaveTextContent('All1');
       expect(tab(/^Normal/)).toHaveTextContent('Normal0');
-      expect(within(tab(/^Warning/)).getByText('1')).toHaveClass('text-amber-600');
+      expect(within(tab(/^Warning/)).getByText('1')).toHaveClass('text-warning');
       fireEvent.click(tab(/^All/));
       fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'pulled' } });
       expect(within(tab(/^Warning/)).getByText('0')).toHaveClass('text-muted-foreground');

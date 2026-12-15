@@ -31,8 +31,8 @@ function TypeBadge({ type }: { type: ClusterCachedDataEvent['type'] }) {
   const warning = type === 'Warning';
   return (
     <span
-      className={`inline-block rounded px-1.5 py-0.5 text-xs font-medium ${
-        warning ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-muted text-muted-foreground'
+      className={`inline-block rounded-md px-1.5 py-0.5 text-xs font-medium ${
+        warning ? 'bg-warning/10 text-warning' : 'bg-muted text-muted-foreground'
       }`}
     >
       {type || 'Unknown'}

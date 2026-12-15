@@ -72,7 +72,7 @@ describe('EventDetail', () => {
     expect(heading()).toHaveClass('font-mono');
     const pill = screen.getByText('Warning', { selector: '[data-tone] *' }).closest('[data-tone]');
     expect(pill).toHaveAttribute('data-tone', 'attention');
-    expect(pill?.querySelector('[aria-hidden]')).toHaveClass('bg-amber-500');
+    expect(pill).toHaveClass('text-warning');
     expect(screen.getByText(/^Event/)).toHaveTextContent('Event · BackOff · last seen 12s ago');
   });
 
@@ -101,7 +101,7 @@ describe('EventDetail', () => {
   it('lists the details', () => {
     show(evt());
     expect(detailValue('Type')).toHaveTextContent('Warning');
-    expect(detailValue('Type')).toHaveClass('text-amber-600');
+    expect(detailValue('Type')).toHaveClass('text-warning');
     expect(detailValue('Reason')).toHaveTextContent('BackOff');
     expect(detailValue('Object')).toHaveTextContent('Pod my-pod');
     expect(detailValue('Object')).toHaveClass('font-mono', 'text-primary');

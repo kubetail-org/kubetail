@@ -17,11 +17,11 @@ Every group on a page is a Figma section, laid out so that no two overlap. A new
 
 ## Tokens
 
-- **The library's `Theme` collection holds Kubetail's colors and fonts** in its *Kubetail Desktop Light* and *Kubetail Desktop Dark* modes, beside kubetail's own *Light* and *Dark*. They mirror `src/index.css`: `font/sans` is `--font-sans` and `font/mono` is `--font-mono`. The library's text styles are bound to them.
+- **The library's `Theme` collection holds Kubetail's colors and fonts** in its *Kubetail Desktop Light* and *Kubetail Desktop Dark* modes, beside kubetail's own *Light* and *Dark*. Their colors are `@kubetail/ui/themes/desktop.css`, which `src/index.css` imports; `font/sans` is `src/index.css`'s `--font-sans` and `font/mono` its `--font-mono`. The library's text styles are bound to them.
 - **Every text layer's font family is bound to `font/sans` or `font/mono`**, in both files, never typed in: the mode picks the face. Kubetail Desktop's Components and Screens pages set *Kubetail Desktop Light* with *Light*, so a component draws as the app does.
 - **Kubetail Desktop's `Kubetail` collection holds the tokens the library lacks.** Each has its CSS variable as code syntax, or its Tailwind classes in its description.
 - **Every screen sets both collections' modes**: *Kubetail Desktop Light* with *Light*, or *Kubetail Desktop Dark* with *Dark*.
-- A color changed in `src/index.css` is changed by hand in the matching mode.
+- A `Theme` color is changed in `@kubetail/ui` and reaches the app with its next release. A color in `src/index.css` is changed by hand in the matching `Kubetail` mode.
 
 ## Components
 
