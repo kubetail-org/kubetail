@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-The host and the Local Server talk over one Unix socket or named pipe, and each end checks who is on the other. The socket is bound owner-only, and on Windows the named pipe is restricted to the owner by DACL. A Local Server the host launched accepts only the host's PID, and a signed macOS Local Server only the host signed by its own team; the host refuses any peer that is not the Local Server it spawned. Every connection then opens with a challenge the host echoes before anything else. The Local Server reads no keyring entry before a peer passes. The Local Server takes its OAuth endpoints from the host's arguments, not from inherited environment. On macOS, each signed binary is built with the hardened runtime and without `get-task-allow`, and neither loads a library named by `DYLD_INSERT_LIBRARIES` before it exits at `--version`. On Windows, the host's dial lets the server identify the host but not act as it. The Windows arm of the host's peer check is exercised only by a native run.
+The host and the Local Server talk over one Unix socket or named pipe, and each end checks who is on the other. The socket is bound owner-only, and on Windows the named pipe is restricted to the owner by DACL. A Local Server the host launched accepts only the host's PID, and a signed macOS Local Server only the host signed by its own team; the host refuses any peer that is not the Local Server it spawned. Every connection then opens with a challenge the host echoes before anything else. The Local Server reads no keyring entry before a peer passes. The Kubetail Cloud OAuth issuer and client are compiled into the Local Server, so neither its arguments nor its inherited environment name them. On macOS, each signed binary is built with the hardened runtime and without `get-task-allow`, and neither loads a library named by `DYLD_INSERT_LIBRARIES` before it exits at `--version`. On Windows, the host's dial lets the server identify the host but not act as it. The Windows arm of the host's peer check is exercised only by a native run.
 
 ## Protections
 
@@ -13,8 +13,8 @@ The host and the Local Server talk over one Unix socket or named pipe, and each 
 | IPC-3 | The Local Server accepts only the host PID when launched by the host. | **Enforced** | — |
 | IPC-4 | The host refuses any IPC peer that is not the Local Server it spawned. The check is wired into the transport, not merely available. | **Enforced** | The Windows arm compiles from the same code but is exercised only by a native run. |
 | IPC-5 | The host refuses to connect when no Local Server is running: the exited child's PID may be one the OS has reassigned. | **Enforced** | The Windows arm compiles from the same code but is exercised only by a native run. |
-| IPC-6 | OAuth endpoints come from the host's arguments, not from inherited environment. | **Enforced** | — |
-| IPC-7 | Where the Local Server's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. Code that gets into the host inherits its identity, and can take the Kubetail Cloud refresh token through `--oauth-issuer`. IPC-12 pins the host's build, and that it loads no library named by `DYLD_INSERT_LIBRARIES` before it exits at `--version`. Nothing pins what the host loads once AppKit or the webview starts, and with `disable-library-validation` a library loaded then may come from any signer. |
+| IPC-6 | The Kubetail Cloud OAuth issuer, `https://oauth.kubetail.com`, and client id are compiled into the Local Server. No argument names them, and only a `debug` build reads them from the environment. | **Enforced** | — |
+| IPC-7 | Where the Local Server's own signature carries a Team ID, it accepts only a peer whose code is the host, `com.kubetail.desktop`, signed by that team, checked by audit token. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. Code that gets into the host inherits its identity. IPC-12 pins the host's build, and that it loads no library named by `DYLD_INSERT_LIBRARIES` before it exits at `--version`. Nothing pins what the host loads once AppKit or the webview starts, and with `disable-library-validation` a library loaded then may come from any signer. |
 | IPC-8 | The Local Server reads no keyring entry until a peer has passed every check. | **Enforced** | — |
 | IPC-9 | A `debug` build, or a Local Server macOS reports unsigned or signed ad hoc with no Team ID (a build from source), checks the host by pid alone. | **By decision** | Any process of the user can start it with `--host-pid` naming itself; its items trust a build signed ad hoc. |
 | IPC-10 | Every connection the Local Server accepts serves nothing until its first bytes echo a random challenge, written after the peer passed every check, so requests queued before the host exec'd under the peer's pid are refused. The host answers it on every dial. | **Enforced** | The attack is confirmed on macOS 15, 26 and 27 with an Apple-signed program in the host's place; with the signed host, only by the hand check on a signed, notarized build, not yet run. |
@@ -51,9 +51,11 @@ The host and the Local Server talk over one Unix socket or named pipe, and each 
 
 ### IPC-6
 
-- **Where:** `src-tauri/src/services/server/service.rs`, `local-server/config.go`
-- `cmd_args_passes_the_runtime_directory_host_pid_and_endpoints` — the host passes the runtime directory, host PID and endpoints as arguments.
+- **Where:** `local-server/config.go`, `src-tauri/src/services/server/service.rs`
+- **Records:** [the OAuth issuer is compiled into the Local Server](../security/2026-12-15-the-oauth-issuer-is-compiled-into-the-local-server.md)
+- `TestConfigFromArgsNeverTakesTheOAuthIssuerFromArgs` — the Local Server refuses a command line that names the issuer or its client.
 - `TestConfigFromArgsIgnoresEnvironment` — the Local Server's config ignores the environment.
+- `cmd_args_passes_the_runtime_directory_and_host_pid` — the host passes no OAuth argument.
 - `release-desktop.yml` — the untagged-build assertion.
 
 ### IPC-7
