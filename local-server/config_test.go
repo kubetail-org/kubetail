@@ -150,8 +150,8 @@ func TestConfigFromArgsReadsFlags(t *testing.T) {
 		Folders: folders,
 		App: app.Config{
 			KubeconfigPath:     "/tmp/kubeconfig",
-			OAuthIssuerURL:     "https://issuer.example",
-			OAuthClientID:      "other",
+			OAuthIssuerURL:     "https://oauth.kubetail.com",
+			OAuthClientID:      "kubetail-desktop",
 			GitHubClientID:     "Ov23liFlag",
 			GoogleClientID:     "google-flag",
 			GoogleClientSecret: "google-secret-flag",
@@ -168,8 +168,6 @@ func TestConfigFromArgsReadsFlags(t *testing.T) {
 		"--host-pid", "42",
 		"--kubeconfig", "/tmp/kubeconfig",
 		"--runtime-dir", "/tmp/run",
-		"--oauth-issuer", "https://issuer.example",
-		"--oauth-client-id", "other",
 		"--github-client-id", "Ov23liFlag",
 		"--google-client-id", "google-flag",
 		"--google-client-secret", "google-secret-flag",
@@ -244,6 +242,20 @@ func TestConfigFromArgsRejectsAHostFolderFlag(t *testing.T) {
 func TestConfigFromArgsRefusesAnUnreadableRoot(t *testing.T) {
 	_, err := configFromArgs(nil, unreadableRoots.get)
 	assert.Error(t, err)
+}
+
+// The refresh token's keychain item is bound to no issuer, so a Local Server
+// started with an issuer of the caller's choosing would send it there. No
+// command line names the issuer or its client.
+func TestConfigFromArgsNeverTakesTheOAuthIssuerFromArgs(t *testing.T) {
+	for _, args := range [][]string{
+		{"--oauth-issuer", "https://issuer.example"},
+		{"--oauth-issuer=https://issuer.example"},
+		{"--oauth-client-id", "other"},
+	} {
+		_, err := configFromArgs(args, noEnv.get)
+		assert.Error(t, err, args)
+	}
 }
 
 func TestConfigFromArgsRejectsAnUnknownFlag(t *testing.T) {

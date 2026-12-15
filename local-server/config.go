@@ -53,14 +53,25 @@ type config struct {
 	LogStderr bool
 }
 
+// The Kubetail Cloud OAuth issuer and its client, compiled in. The refresh
+// token's keychain item is bound to no issuer, so whoever chose the issuer
+// would receive the token on a refresh or a sign-out: no argument may choose
+// it. The client is public (PKCE/loopback, no secret), so compiling it in
+// leaks nothing. Only a debug build's applyEnvOverrides moves them.
+const (
+	oauthIssuer   = "https://oauth.kubetail.com"
+	oauthClientID = "kubetail-desktop"
+)
+
 // logFileName is the server's log, beside the host's desktop.log in the flat
 // log folder.
 const logFileName = "server.log"
 
-// configFromArgs parses the Local Server's command line. Endpoints are arguments,
-// never environment: the Local Server inherits the host's environment, and anything
-// that can set a variable there could otherwise redirect sign-in. Only a build
-// tagged `debug` lets applyEnvOverrides put the environment back in play. The
+// configFromArgs parses the Local Server's command line. Endpoints are compiled in
+// or arguments, never environment: the Local Server inherits the host's
+// environment, and anything that can set a variable there could otherwise
+// redirect sign-in. Only a build tagged `debug` lets applyEnvOverrides put the
+// environment back in play. The
 // model-provider keys are the stated exception, read here by readProviders.
 // getenv is the environment those reads see — os.Getenv from main, and a test's
 // own map, so a test never reads a key out of the shell running it.
@@ -79,10 +90,6 @@ func configFromArgs(args []string, getenv func(string) string) (config, error) {
 	fs.IntVar(&cfg.HostPID, "host-pid", 0, "pid of the host process; the only process allowed to connect (0 allows any process of this user)")
 	fs.StringVar(&cfg.App.KubeconfigPath, "kubeconfig", "", "explicit kubeconfig path; empty uses the clientcmd default-loading rules ($KUBECONFIG / ~/.kube/config)")
 	fs.StringVar(&cfg.Folders.Runtime, "runtime-dir", "", "directory for what lives for a session: the shell snapshot, a sandboxed run's files (required)")
-	// The OAuth client is public (PKCE/loopback, no secret), so baking the
-	// production defaults into the binary leaks nothing.
-	fs.StringVar(&cfg.App.OAuthIssuerURL, "oauth-issuer", "https://oauth.kubetail.com", "OAuth issuer URL")
-	fs.StringVar(&cfg.App.OAuthClientID, "oauth-client-id", "kubetail-desktop", "OAuth client id")
 	// GitHub's device flow runs under a public client too; empty refuses its sign-in.
 	fs.StringVar(&cfg.App.GitHubClientID, "github-client-id", "", "GitHub OAuth App client id")
 	// Google's installed-app client carries a secret that is not confidential;
@@ -104,6 +111,8 @@ func configFromArgs(args []string, getenv func(string) string) (config, error) {
 		return config{}, err
 	}
 	cfg.App.HostPID = cfg.HostPID
+	cfg.App.OAuthIssuerURL = oauthIssuer
+	cfg.App.OAuthClientID = oauthClientID
 	if err := checkDevID(*dev, *devID); err != nil {
 		fmt.Fprintln(fs.Output(), err)
 		return config{}, err

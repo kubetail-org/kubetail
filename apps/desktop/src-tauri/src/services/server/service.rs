@@ -406,13 +406,6 @@ fn exited_cleanly(code: Option<i32>, signal: Option<i32>) -> bool {
     code == Some(0) && signal.is_none()
 }
 
-/// The endpoints the app signs in against. Constants, never read from this
-/// process's environment: the Local Server inherits that environment, so reading
-/// them here would move the redirection risk rather than close it. A dev run
-/// overrides them inside the Local Server's own debug build.
-const OAUTH_ISSUER: &str = "https://oauth.kubetail.com";
-const OAUTH_CLIENT_ID: &str = "kubetail-desktop";
-
 /// The OS-keychain service the Local Server stores sign-in under: the product name,
 /// as the entry is user-visible in Keychain Access and Credential Manager.
 /// Renaming it orphans every stored sign-in, so it is its own constant even
@@ -450,8 +443,6 @@ fn cmd_args(socket: &Endpoint, runtime: &Path) -> Vec<OsString> {
         ("--socket", socket.as_arg().into()),
         ("--runtime-dir", runtime.into()),
         ("--host-pid", std::process::id().to_string().into()),
-        ("--oauth-issuer", OAUTH_ISSUER.into()),
-        ("--oauth-client-id", OAUTH_CLIENT_ID.into()),
         ("--keychain-service", KEYCHAIN_SERVICE.into()),
     ]
     .into_iter()
@@ -621,13 +612,13 @@ mod tests {
         );
     }
 
-    /// Pins the host↔Local Server CLI contract (`--socket`, the runtime directory,
-    /// `--host-pid`, and the endpoints); changing it without updating the
-    /// Local Server silently misroutes the socket, drops the peer check, or leaves
-    /// sign-in on an inherited environment variable. The Local Server places every
+    /// Pins the host↔Local Server CLI contract (`--socket`, the runtime directory
+    /// and `--host-pid`); changing it without updating the Local Server silently
+    /// misroutes the socket or drops the peer check. The OAuth issuer is compiled
+    /// into the Local Server, so no argument names it. The Local Server places every
     /// other folder itself; `local-server/internal/app/layout/testdata/layouts.json` pins where.
     #[test]
-    fn cmd_args_passes_the_runtime_directory_host_pid_and_endpoints() {
+    fn cmd_args_passes_the_runtime_directory_and_host_pid() {
         let base = std::env::temp_dir();
         let path = Endpoint::pick(&base).expect("pick should succeed");
         let runtime = std::path::PathBuf::from("/some/app/run");
@@ -638,10 +629,6 @@ mod tests {
             "/some/app/run".to_owned(),
             "--host-pid".to_owned(),
             std::process::id().to_string(),
-            "--oauth-issuer".to_owned(),
-            OAUTH_ISSUER.to_owned(),
-            "--oauth-client-id".to_owned(),
-            OAUTH_CLIENT_ID.to_owned(),
             "--keychain-service".to_owned(),
             KEYCHAIN_SERVICE.to_owned(),
             format!("--dev={}", cfg!(debug_assertions)),
