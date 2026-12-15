@@ -236,7 +236,7 @@ jobs:
 
   # Only a stock 24.04 proves the AppArmor profiles load and let Kubetail's own
   # bwrap and pasta run what the sandbox asks: the whole chain, as the probe
-  # runs it.
+  # runs it. It first checks the hardening of both packages that ship.
   check-bundle-linux:
     name: Check · Bundle (linux, ${{ matrix.arch }})
     needs: [config, build-bundle-linux]
@@ -264,6 +264,18 @@ jobs:
           name: assets-bundle-linux-${{ matrix.arch }}
           path: assets
 
+      # Each ELF file a PIE with full RELRO, a non-executable stack and no
+      # library search path, and no file set-id or given a capability
+      # (scripts/check-linux-hardening.sh).
+      - name: Verify the packages' hardening
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y rpm
+          bash apps/desktop/scripts/check-linux-hardening.sh \
+            assets/kubetail-desktop-*-linux-"$ARCH".deb assets/kubetail-desktop-*-linux-"$ARCH".rpm
+
       # Unrestricted, the check proves nothing about the profile.
       - name: Assert user namespaces are restricted
         run: test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
@@ -271,9 +283,7 @@ jobs:
       - name: Install the package
         env:
           ARCH: ${{ matrix.arch }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y ./assets/kubetail-desktop-*-linux-"$ARCH".deb
+        run: sudo apt-get install -y ./assets/kubetail-desktop-*-linux-"$ARCH".deb
 
       # As the runner's own user: root is not restricted.
       - name: Run the sandbox's chains
