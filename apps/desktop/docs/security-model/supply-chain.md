@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-What our jobs run, what a build installs and what a release signs are each pinned, audited or kept apart. Every action is pinned to a commit, dependencies are audited and arrive after a cooldown, and a person merges every update. A release's secrets stay in our own steps and, where they can, off any runner that installs dependencies. These rows defend against someone who can move a tag, publish a hostile package version, poison a cache or steer the text an agent reads. Several are held by review alone, some risks are accepted by decision, and a release is not yet gated on the checks for its own commit. The in-app updater is built and waits on its end-to-end check and its keys.
+What our jobs run, what a build installs and what a release signs are each pinned, audited or kept apart. Every action is pinned to a commit, dependencies are audited and arrive after a cooldown, and a person merges every update. The Linux packages' binaries are built with the exploit mitigations their toolchains give. A release's secrets stay in our own steps and, where they can, off any runner that installs dependencies. These rows defend against someone who can move a tag, publish a hostile package version, poison a cache or steer the text an agent reads. Several are held by review alone, some risks are accepted by decision, and a release is not yet gated on the checks for its own commit. The in-app updater is built and waits on its end-to-end check and its keys.
 
 ## Protections
 
@@ -47,6 +47,7 @@ What our jobs run, what a build installs and what a release signs are each pinne
 | SUPPLY-38 | A release comes only from a tag push: a dispatch of `release-desktop.yml` is a dry run on SignPath's test certificate. | **Held by review** | — |
 | SUPPLY-39 | `updates.kubetail.com` holds the envelope publication signed with the pairs in service, over a manifest the release key pair vouched for at its final's tag, and the channel moves back only by a dispatch with `force`. | **Held by review** | Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account. |
 | SUPPLY-40 | Only the `release` jobs read the release keys and the release-time copy of the GPG key, from the `release-signing` environment, and a dry run reads neither. | **Held by review** | Who can use the keys is who can run a job in `release-signing`. |
+| SUPPLY-41 | Every ELF file in the `.deb` and `.rpm` is a PIE with full RELRO and a non-executable stack, and has no `RPATH` or `RUNPATH`. No file in either package's listing is setuid or setgid, the `.rpm` gives none a capability, and no maintainer script names `setcap`, `chmod` or `chown`. | **Enforced** | A maintainer script can still change a mode by another command, such as `dpkg-statoverride`: the installed modes are not checked. Stack protectors, `_FORTIFY_SOURCE` and CET or BTI are not checked. The packages the Arch, Gentoo, COPR, OBS and Launchpad farms build from source are not checked. The check runs daily and at release, not on a pull request. |
 
 ## Evidence
 
@@ -356,3 +357,10 @@ What our jobs run, what a build installs and what a release signs are each pinne
 - **Where:** `.github/workflows/release-desktop.yml`, `.github/workflows/release-cli.yml`
 - Note: each `release` job names `release-signing` only when it is not a dry run; a dry run signs with keys `write-release-checksums.sh --throwaway-keys` and `sign-release-gpg.sh --throwaway-key` make.
 - Note: `scripts/sign-release.sh` signs only with the pair `release-keys.json` names `current`, so a previous key never signs, and `scripts/sign-release-gpg.sh` only with a signing key of the primary its `gpg` names.
+
+### SUPPLY-41
+
+- **Where:** `scripts/check-linux-hardening.sh`, `scripts/build-server.go`, `.github/workflows/check-builds-desktop.yml`, `.github/workflows/release-desktop.yml`
+- **Records:** [exploit mitigations of the Linux packages](../security/2026-12-15-exploit-mitigations-of-the-linux-packages.md)
+- `scripts/check-linux-hardening.bats` — the check fails an ELF file that is not a PIE, binds lazily, lacks a `GNU_RELRO` segment, has an executable or unstated stack or has a library search path. It checks every ELF file, not only the four programs. It also fails a package missing a program, a file set-id in either package, a capability in the `.rpm`, and a maintainer script that can change a mode, owner or capability. A tool that cannot read what it checks fails it too.
+- Note: the Local Server was a static executable that was not position-independent; `build-server.go` builds a Linux target with `-buildmode=pie` and `-bindnow`. The daily `build-linux` job checks each architecture's packages as it builds them, and the release's `check-bundle-linux` checks the packages that ship. The check looks for a regression in our own build, not a package crafted to fool it.

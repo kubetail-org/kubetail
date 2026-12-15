@@ -347,6 +347,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [SUPPLY-38](supply-chain.md#supply-38), Held by review. A release comes only from a tag push: a dispatch of `release-desktop.yml` is a dry run on SignPath's test certificate.
 - [SUPPLY-39](supply-chain.md#supply-39), Held by review. `updates.kubetail.com` holds the envelope publication signed with the pairs in service, over a manifest the release key pair vouched for at its final's tag, and the channel moves back only by a dispatch with `force`. Residual: Who can write to the bucket is who can run a job in the `updates` environment, or an administrator of the AWS account.
 - [SUPPLY-40](supply-chain.md#supply-40), Held by review. Only the `release` jobs read the release keys and the release-time copy of the GPG key, from the `release-signing` environment, and a dry run reads neither. Residual: Who can use the keys is who can run a job in `release-signing`.
+- [SUPPLY-41](supply-chain.md#supply-41), residual. A maintainer script can still change a mode by another command, such as `dpkg-statoverride`: the installed modes are not checked. Stack protectors, `_FORTIFY_SOURCE` and CET or BTI are not checked. The packages the Arch, Gentoo, COPR, OBS and Launchpad farms build from source are not checked. The check runs daily and at release, not on a pull request.
 
 ## The webview and the windows
 

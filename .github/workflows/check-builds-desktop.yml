@@ -1,21 +1,21 @@
 name: check-builds-desktop
 
-# Builds Kubetail Desktop's .deb and .rpm as release-desktop.yml does, then
-# installs them on Ubuntu 24.04 and on each distro of the matrix, and runs the
-# sandbox on Ubuntu 24.04 and in VMs of Fedora, openSUSE Leap and Debian 13:
-# what main would ship. It also builds the AUR packages, one from the .deb and
-# one from the vendored source, installs them on Arch and runs the sandbox of
-# the source one in an Arch VM, installs the GURU packages on Gentoo, one from
-# the .deb and one built from the vendored source, builds the COPR package from
-# the vendored source and installs it on Fedora, rawhide, CentOS Stream 10 and
-# Mageia 10, builds the OBS package on openSUSE Leap and Tumbleweed and
-# installs it, builds the PPA's package as Launchpad does and installs it on
-# Ubuntu 24.04, and builds the app from its vendored source with no network, as
-# the build farms do. On macOS it builds
-# and installs the MacPorts port from that source, and builds the app signed
-# ad hoc and checks its hardening, each on arm64 and on x86_64. On
-# Windows it validates the WinGet manifests, builds the MSI unsigned, and
-# installs the Chocolatey package from it on amd64 and arm64.
+# Builds Kubetail Desktop's .deb and .rpm as release-desktop.yml does, checks
+# their hardening, then installs them on Ubuntu 24.04 and on each distro of the
+# matrix, and runs the sandbox on Ubuntu 24.04 and in VMs of Fedora, openSUSE
+# Leap and Debian 13: what main would ship. It also builds the AUR packages,
+# one from the .deb and one from the vendored source, installs them on Arch and
+# runs the sandbox of the source one in an Arch VM, installs the GURU packages
+# on Gentoo, one from the .deb and one built from the vendored source, builds
+# the COPR package from the vendored source and installs it on Fedora, rawhide,
+# CentOS Stream 10 and Mageia 10, builds the OBS package on openSUSE Leap and
+# Tumbleweed and installs it, builds the PPA's package as Launchpad does and
+# installs it on Ubuntu 24.04, and builds the app from its vendored source with
+# no network, as the build farms do. On macOS it builds and installs the
+# MacPorts port from that source, and builds the app signed ad hoc and checks
+# its hardening, each on arm64 and on x86_64. On Windows it validates the
+# WinGet manifests, builds the MSI unsigned, and installs the Chocolatey
+# package from it on amd64 and arm64.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -52,8 +52,8 @@ jobs:
 
   # On the release's runners, ubuntu-22.04, so the glibc the packages need is
   # the one a release needs.
-  build:
-    name: Build · Packages (${{ matrix.arch }})
+  build-linux:
+    name: Build and Check · Packages (linux, ${{ matrix.arch }})
     needs: [plan]
     strategy:
       fail-fast: false
@@ -87,7 +87,7 @@ jobs:
             libwebkit2gtk-4.1-dev libgtk-3-dev \
             libayatana-appindicator3-dev librsvg2-dev librsvg2-bin \
             patchelf file desktop-file-utils xdg-utils \
-            build-essential meson ninja-build libcap-dev
+            build-essential meson ninja-build libcap-dev rpm
 
       # From src-tauri/, so rustup applies rust-toolchain.toml's pin.
       - name: Install cargo-vendor-filterer
@@ -112,6 +112,11 @@ jobs:
           RPM_RELEASE: ${{ needs.plan.outputs.rpm_release }}
         run: make build-desktop-linux-packages
 
+      # Each ELF file a PIE with full RELRO, a non-executable stack and no
+      # library search path, and no file set-id or given a capability.
+      - name: Check the packages' hardening
+        run: bash apps/desktop/scripts/check-linux-hardening.sh bin/desktop-packages/*.deb bin/desktop-packages/*.rpm
+
       # After the packages, whose build leaves the webview in apps/desktop/dist.
       - name: Build vendored source
         env:
@@ -134,7 +139,7 @@ jobs:
   # to the host's kernel. As release-desktop.yml's check-bundle-linux.
   sandbox:
     name: Test · Sandbox (${{ matrix.arch }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -177,7 +182,7 @@ jobs:
   # module. amd64 alone: lima-actions/setup installs only x86_64.
   sandbox-vm:
     name: Test · Sandbox VM (${{ matrix.distro }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -240,7 +245,7 @@ jobs:
 
   install:
     name: Install and Check · Packages (${{ matrix.distro }}, ${{ matrix.arch }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -294,7 +299,7 @@ jobs:
   # aarch64 builds go untested.
   aur:
     name: Install and Check · AUR
-    needs: [build]
+    needs: [build-linux]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -354,7 +359,7 @@ jobs:
   # KEYWORDS name.
   guru:
     name: Install and Check · GURU (${{ matrix.arch }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -442,7 +447,7 @@ jobs:
   # Fedora's development branch, not a release.
   copr:
     name: Install and Check · COPR (${{ matrix.chroot }}, ${{ matrix.arch }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -517,7 +522,7 @@ jobs:
   # must be equal.
   obs:
     name: Install and Check · OBS (${{ matrix.image }}, ${{ matrix.arch }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -576,7 +581,7 @@ jobs:
   # and stonking build with the same Rust and a newer system.
   launchpad:
     name: Install and Check · Launchpad (${{ matrix.arch }})
-    needs: [build]
+    needs: [build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -632,7 +637,7 @@ jobs:
   # both architectures' archives must be byte-equal.
   vendored:
     name: Build · From vendored source (${{ matrix.arch }})
-    needs: [plan, build]
+    needs: [plan, build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -679,7 +684,7 @@ jobs:
   # build's archive, which is the same on every runner.
   macports:
     name: Install and Check · MacPorts (${{ matrix.arch }})
-    needs: [plan, build]
+    needs: [plan, build-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -957,7 +962,7 @@ jobs:
   summary:
     name: Report · Failures
     needs:
-      - build
+      - build-linux
       - sandbox
       - sandbox-vm
       - sandbox-archlinux

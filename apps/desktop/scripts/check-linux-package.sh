@@ -55,8 +55,8 @@ for program in \
     status=1
     continue
   fi
-  # The Local Server is static Go, so ldd says "not a dynamic executable" and
-  # exits nonzero; only a missing library fails the check.
+  # Only a missing library fails the check, whatever ldd exits: it fails on a
+  # binary that is not dynamic.
   links="$(ldd "$program" 2>&1 || true)"
   if missing="$(grep 'not found' <<<"$links")"; then
     echo "$program links what this system lacks:" >&2
