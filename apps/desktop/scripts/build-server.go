@@ -25,7 +25,8 @@
 // Windows, where there is no POSIX shell and `bash` is WSL's.
 //
 // The macOS Local Server is built with cgo, for the bundle's minimum macOS; every
-// other is not.
+// other is not. The Linux one is a PIE with full RELRO, as the host, bwrap and
+// pasta are; Go builds macOS and Windows binaries as PIEs by default.
 //
 // KUBETAIL_HOST_TRIPLE names the Rust host triple, so CI can skip installing
 // Rust. The version stamped into internal/lib/version is
@@ -92,6 +93,13 @@ func build(tags string) error {
 		ldflags += " -X github.com/kubetail-org/kubetail/local-server/internal/lib/version.Version=" + version
 	}
 
+	args := []string{"build", "-trimpath", "-tags", tags}
+	if isLinux(triple) {
+		// -bindnow binds every symbol at load, which makes the RELRO full.
+		args = append(args, "-buildmode=pie")
+		ldflags += " -bindnow"
+	}
+
 	// go build writes to built, which stays between runs, so it skips the
 	// link when nothing changed. built is then published by a copy renamed
 	// over out, so a cargo build reading out sees the old binary or the new
@@ -99,7 +107,7 @@ func build(tags string) error {
 	// relink can still interleave their writes to built.
 	built := filepath.Join(outDir, "."+basename+"-"+triple+ext+".build")
 	fmt.Println("→ building", out)
-	cmd := exec.Command("go", "build", "-trimpath", "-tags", tags, "-ldflags", ldflags, "-o", built, ".")
+	cmd := exec.Command("go", append(args, "-ldflags", ldflags, "-o", built, ".")...)
 	cmd.Dir = filepath.Join("..", "..", "local-server")
 	env := []string{"CGO_ENABLED=0"}
 	if isMacOS(triple) {
@@ -145,6 +153,10 @@ func cgoFlags(name string) string {
 // Security.framework through cgo. Each macOS architecture is built on a macOS
 // runner of its own, so the host's clang is the target's.
 func isMacOS(triple string) bool { return strings.HasSuffix(triple, "-apple-darwin") }
+
+// isLinux reports whether triple is a Linux target. Each one Kubetail ships
+// for, amd64 and arm64, links a PIE with Go's own linker, so without cgo.
+func isLinux(triple string) bool { return strings.Contains(triple, "-linux-") }
 
 // macOSMinimum is the oldest macOS the bundle supports,
 // src-tauri/tauri.conf.json's bundle.macOS.minimumSystemVersion.
