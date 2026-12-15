@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 
-# readelf, dpkg-deb, rpm, rpm2cpio and cpio are stubbed, so the checks run on
+# readelf, dpkg-deb, rpm and bsdtar are stubbed, so the checks run on
 # any OS. Either package unpacks to the tree under $TREE, whose programs are
 # files that start with ELF's magic number. readelf describes a hardened
 # binary unless a variable named for the file, its dashes as underscores, says
@@ -82,8 +82,7 @@ case "$*" in
   ;;
 esac
 STUB
-  printf '#!/bin/sh\n[ "${FAIL-}" != unpack ] || exit 1\ncat >/dev/null\n' >"$bin/rpm2cpio"
-  printf '#!/bin/sh\ncp -R "$TREE/." .\n' >"$bin/cpio"
+  printf '#!/bin/sh\n[ "${FAIL-}" != unpack ] || exit 1\ncp -R "$TREE/." "$4"\n' >"$bin/bsdtar"
   chmod +x "$bin"/*
   PATH="$bin:$PATH"
 

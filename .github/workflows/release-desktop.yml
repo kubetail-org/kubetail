@@ -272,7 +272,7 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm
+          sudo apt-get install -y rpm libarchive-tools
           bash apps/desktop/scripts/check-linux-hardening.sh \
             assets/kubetail-desktop-*-linux-"$ARCH".deb assets/kubetail-desktop-*-linux-"$ARCH".rpm
 
