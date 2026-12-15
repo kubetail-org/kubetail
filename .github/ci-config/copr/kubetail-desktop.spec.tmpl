@@ -8,8 +8,10 @@ Version:        ${RPM_VERSION}
 Release:        ${RPM_RELEASE}%{?dist}
 Summary:        Desktop app for Kubetail, a real-time logging dashboard for Kubernetes
 
-# The Local Server carries no build ID, which debuginfo extraction requires.
+# The Local Server is linked with -s -w, which leaves debugedit nothing to extract.
 %global debug_package %{nil}
+# The release's .rpm has no /usr/lib/.build-id links, which EL10's rpmbuild adds.
+%global _build_id_links none
 
 License:        Apache-2.0 AND LGPL-2.0-or-later AND GPL-2.0-or-later AND BSD-3-Clause
 URL:            https://github.com/kubetail-org/kubetail
