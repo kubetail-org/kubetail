@@ -395,6 +395,43 @@ jobs:
           name: update-input-macos
           path: update/*
 
+  # Checks each binary's hardening and that neither loads a library named by
+  # DYLD_INSERT_LIBRARIES before it exits at --version
+  # (scripts/check-macos-hardening.sh), on the signed .app the updater's
+  # archive holds. The probe runs on the runner's architecture, so each slice
+  # gets a runner of its own.
+  check-bundle-macos:
+    name: Check · Bundle (macos, ${{ matrix.arch }})
+    needs: [config, build-bundle-macos]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: macos-26-intel
+          - arch: arm64
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/desktop/v${{ needs.config.outputs.version }}
+          persist-credentials: false
+          sparse-checkout: apps/desktop/scripts
+
+      - name: Download the updater's archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: update-input-macos
+          path: update
+
+      - name: Verify the app's hardening
+        env:
+          VERSION: ${{ needs.config.outputs.version }}
+        run: |
+          tar -xzf "update/kubetail-desktop-$VERSION-darwin-universal.app.tar.gz" -C "$RUNNER_TEMP"
+          bash apps/desktop/scripts/check-macos-hardening.sh "$RUNNER_TEMP/Kubetail.app"
+
   build-bundle-windows:
     name: Build · Bundle (windows, ${{ matrix.arch }})
     needs: [config, build-server]
@@ -668,6 +705,7 @@ jobs:
       - build-bundle-linux
       - check-bundle-linux
       - build-bundle-macos
+      - check-bundle-macos
       - sign-bundle-windows
       - check-bundle-windows
       - write-updater-manifest
