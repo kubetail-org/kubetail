@@ -25,7 +25,7 @@
 # hold the four programs, so a moved one cannot leave nothing to check.
 # check-builds-desktop.yml runs it daily and release-desktop.yml on the
 # packages that ship, each on both architectures'. It needs readelf, dpkg-deb,
-# and rpm and rpm2cpio.
+# rpm and bsdtar.
 set -euo pipefail
 
 if [ "$#" -eq 0 ]; then
@@ -88,7 +88,9 @@ for package; do
     done) || fail "cannot read the maintainer scripts of $package"
     ;;
   *.rpm)
-    rpm2cpio <"$package" | (cd "$tree" && cpio -idm --quiet) || fail "rpm2cpio and cpio cannot unpack $package"
+    # Not rpm2cpio: rpm 4.18's, on Ubuntu 24.04, fails a package without the
+    # payload size tag, which Tauri's rpm writer leaves out.
+    bsdtar -xf "$package" -C "$tree" || fail "bsdtar cannot unpack $package"
     files=$(rpm -qp --nosignature --qf '[%{FILEMODES:perms} %{FILENAMES}\n]' "$package") ||
       fail "rpm cannot list $package"
     caps=$(rpm -qp --nosignature --qf '[%{FILECAPS}\t%{FILENAMES}\n]' "$package") ||
