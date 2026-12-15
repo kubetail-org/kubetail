@@ -765,7 +765,8 @@ jobs:
       - name: Check the app's hardening
         env:
           APP: apps/desktop/src-tauri/target/${{ matrix.triple }}/release/bundle/macos/Kubetail.app
-        run: bash apps/desktop/scripts/check-macos-hardening.sh "$APP"
+        # SIP is off on GitHub's macOS runners (actions/runner-images#8162).
+        run: bash apps/desktop/scripts/check-macos-hardening.sh --no-launch-probe "$APP"
 
   # The manifests publish-desktop-winget.yml proposes. SHA256SUMS checksums
   # stand-ins and nothing installs: winget-pkgs' own pipeline installs the

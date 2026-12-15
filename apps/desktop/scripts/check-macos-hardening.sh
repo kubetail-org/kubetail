@@ -1,5 +1,5 @@
 #!/bin/sh
-# Usage: check-macos-hardening.sh <Kubetail.app>
+# Usage: check-macos-hardening.sh [--no-launch-probe] <Kubetail.app>
 #
 # Fails unless each of the app's binaries is built to refuse a library a
 # process of the user names, and refuses one at launch. The Local Server trusts the
@@ -28,15 +28,27 @@
 # What either binary loads after that is not checked: --version exits before
 # AppKit or the webview starts.
 #
+# With SIP off, macOS leaves DYLD_ variables to a hardened-runtime binary, so
+# the probe proves nothing. The check reads csrutil status and fails unless
+# --no-launch-probe is given exactly when SIP is off: the opt-out skips the
+# probe and keeps every static check, and it fails where SIP is on, so it
+# cannot outlive its reason.
+#
 # An ad hoc signature with the hardened runtime is enforced as a Developer ID
 # one is, so the checks hold for either. release-desktop.yml runs it on the
 # signed universal bundle, and check-builds-desktop.yml daily on an ad hoc
-# build of each architecture, each on an arm64 and an Intel runner. It needs
-# clang, and dyld_info from macOS 13 or later.
+# build of each architecture, each on an arm64 and an Intel runner. GitHub's
+# macOS runners have SIP off, so both pass --no-launch-probe and run the
+# static checks alone. It needs clang, and dyld_info from macOS 13 or later.
 set -eu
 
-if [ "$#" -ne 1 ]; then
-  echo "usage: check-macos-hardening.sh <Kubetail.app>" >&2
+launch_probe=true
+if [ "$#" -eq 2 ] && [ "$1" = --no-launch-probe ]; then
+  launch_probe=false
+  shift
+fi
+if [ "$#" -ne 1 ] || [ "${1#-}" != "$1" ]; then
+  echo "usage: check-macos-hardening.sh [--no-launch-probe] <Kubetail.app>" >&2
   exit 2
 fi
 app=$1
@@ -174,6 +186,32 @@ extra=$(HOST=$host SERVER=$server find "$app" -type f -exec sh -c '
     esac
   done' sh {} +) || fail "od cannot read every file in $app"
 [ -z "$extra" ] || fail "a Mach-O beside the two binaries: $extra"
+
+# Only a plainly enabled SIP counts as on. A custom configuration turns parts
+# of SIP off, and which of them strips DYLD_ variables is not established, so
+# it counts as off.
+sip_status=$(csrutil status) || fail "csrutil cannot read whether SIP is on"
+case "$sip_status" in
+"System Integrity Protection status: enabled.") sip=on ;;
+"System Integrity Protection status: disabled." | "System Integrity Protection status: "*"(Custom Configuration)."*) sip=off ;;
+*) fail "csrutil reports a SIP status this check does not know: $sip_status" ;;
+esac
+if [ "$sip" = on ] && [ "$launch_probe" = false ]; then
+  fail "SIP is on, so --no-launch-probe is not needed: drop it and let the launch probe run"
+fi
+if [ "$sip" = off ] && [ "$launch_probe" = true ]; then
+  fail "SIP is off, so macOS does not strip DYLD_ variables and the launch probe proves nothing: pass --no-launch-probe to run the static checks alone"
+fi
+if [ "$launch_probe" = false ]; then
+  notice="SIP is off, so the launch probe was skipped (--no-launch-probe)"
+  if [ "${GITHUB_ACTIONS-}" = true ]; then
+    echo "::notice::$notice"
+  else
+    echo "$notice"
+  fi
+  echo "$app: both binaries are hardened, link only the system and carry only their allowed entitlements; their refusal of DYLD_INSERT_LIBRARIES at launch was not checked"
+  exit 0
+fi
 
 # The probe library is built for this runner, so each binary is launched as
 # its slice for this runner: under Rosetta, the library could never load and
