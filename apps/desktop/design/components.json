@@ -1418,7 +1418,7 @@
       "figma": {
         "node": "3447:2732",
         "name": "Notifications/Row",
-        "hash": "a8ab083fda572943"
+        "hash": "f5fbb5e4abcf1aad"
       },
       "code": [
         {
@@ -1427,7 +1427,7 @@
         }
       ],
       "notes": [
-        "Severity is the dot's colour, and `color/tone/info-dot` (bg-blue-500) is the info dot: no health tone draws it. `Read=No` adds the Unread label and Mark as read; `State=Hover` is hover:bg-accent/50."
+        "Severity is the dot's colour, and `color/info` (bg-info) is the info dot: no health tone draws it. `Read=No` adds the Unread label and Mark as read; `State=Hover` is hover:bg-accent/50."
       ]
     },
     {
@@ -1449,7 +1449,7 @@
       "figma": {
         "node": "3447:2812",
         "name": "Notifications/List",
-        "hash": "9fe28338f7d4310c"
+        "hash": "7db149cc7efb532f"
       },
       "code": [
         {
@@ -1463,7 +1463,7 @@
       "figma": {
         "node": "3448:2784",
         "name": "Notifications/Dialog",
-        "hash": "ab195b49b6bc2f94"
+        "hash": "f340c704129f26e5"
       },
       "code": [
         {
@@ -1477,7 +1477,7 @@
       "figma": {
         "node": "3449:2744",
         "name": "AppBar/NotificationButton",
-        "hash": "cd78490ace164d41"
+        "hash": "4d5c4f0253d23ede"
       },
       "code": [
         {
@@ -1494,7 +1494,7 @@
       "figma": {
         "node": "3449:2861",
         "name": "AppBar/NotificationPopover",
-        "hash": "ff565b724a74e9e7"
+        "hash": "b93e3a3cb71be37e"
       },
       "code": [
         {
