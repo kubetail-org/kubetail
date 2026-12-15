@@ -107,8 +107,8 @@ describe('ObjectsList', () => {
       />,
     );
     const dot = (name: string) => row(name).querySelector('.rounded-full');
-    expect(dot('a')).toHaveClass('size-1.75', 'bg-red-500');
-    expect(dot('b')).toHaveClass('bg-emerald-500');
+    expect(dot('a')).toHaveClass('size-1.75', 'bg-destructive');
+    expect(dot('b')).toHaveClass('bg-success');
     unmount();
     show();
     expect(row('a').querySelector('.rounded-full')).toHaveClass('bg-muted-foreground');

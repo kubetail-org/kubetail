@@ -83,7 +83,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 
 ## Figma
 
-The webview's design lives in Figma; [`design/CLAUDE.md`](../design/CLAUDE.md) says how it maps to this code and how to sync it. **An agent asks the user which side wins before syncing**, and a design change to the approval request or the model's description is a security change. A change to `index.css`'s colors or to a drawn component leaves its Figma counterpart behind until someone re-syncs it.
+The webview's design lives in Figma; [`design/CLAUDE.md`](../design/CLAUDE.md) says how it maps to this code and how to sync it. **An agent asks the user which side wins before syncing**, and a design change to the approval request or the model's description is a security change. A change to `index.css`'s colors, to `@kubetail/ui`'s desktop theme or to a drawn component leaves its Figma counterpart behind until someone re-syncs it.
 
 ## GraphQL — never talks HTTP directly
 

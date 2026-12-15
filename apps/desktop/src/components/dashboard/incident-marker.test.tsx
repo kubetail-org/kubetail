@@ -38,7 +38,7 @@ describe('IncidentMarker', () => {
     const user = userEvent.setup();
     render(<IncidentMarker incidents={[incidentRecord({ id: 'i7' })]} />);
     expect(marker()).toHaveAccessibleName('Open incident: Crash loop');
-    expect(icon()).toHaveClass('text-red-600');
+    expect(icon()).toHaveClass('text-destructive');
     await user.click(marker());
     expect(openDialog).toHaveBeenCalledWith('incidents', 'i7');
   });
@@ -83,7 +83,7 @@ describe('IncidentMarker', () => {
       />,
     );
     expect(marker()).toHaveAccessibleName('Open incidents: Replicas unavailable, Crash loop');
-    expect(icon()).toHaveClass('text-amber-600');
+    expect(icon()).toHaveClass('text-warning');
     await user.click(marker());
     expect(openDialog).toHaveBeenCalledWith('incidents', 'a');
   });

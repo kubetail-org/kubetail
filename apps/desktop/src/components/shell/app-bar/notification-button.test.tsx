@@ -91,7 +91,7 @@ describe('NotificationButton', () => {
     const { rerender } = render(<NotificationButton />);
     expect(bell()).toHaveAccessibleName('4 unread · 1 critical · 3 info');
     expect(bell()).toHaveAttribute('title', '4 unread · 1 critical · 3 info');
-    expect(dot()).toHaveClass('bg-red-500');
+    expect(dot()).toHaveClass('bg-destructive');
 
     state.unread = { total: 3, critical: 0, warning: 0, info: 3 };
     rerender(<NotificationButton />);
@@ -100,7 +100,7 @@ describe('NotificationButton', () => {
 
     state.unread = { total: 1, critical: 0, warning: 1, info: 0 };
     rerender(<NotificationButton />);
-    expect(dot()).toHaveClass('bg-amber-500');
+    expect(dot()).toHaveClass('bg-warning');
   });
 
   it('draws no dot with nothing unread', () => {

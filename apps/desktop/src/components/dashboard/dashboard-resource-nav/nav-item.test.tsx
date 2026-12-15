@@ -80,7 +80,7 @@ describe('NavItem', () => {
     );
     const pods = screen.getByRole('link', { name: /Pods/ });
     expect(pods).toHaveTextContent('Pods2 failing41');
-    expect(screen.getByText('2')).toHaveClass('text-red-600');
+    expect(screen.getByText('2')).toHaveClass('text-destructive');
     // The icon tells the two numbers apart where colour does not show.
     expect(pods.querySelector('.lucide-circle-alert')).not.toBeNull();
     const jobs = screen.getByRole('link', { name: /Jobs/ });

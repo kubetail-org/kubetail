@@ -56,9 +56,9 @@ import { OmniboxPopover } from '../omnibox-popover';
 
 // The header's pill: the overall tone in one word.
 const PILL: Record<Tone, { label: string; className: string }> = {
-  ok: { label: 'Healthy', className: 'border-emerald-200 bg-emerald-50 dark:border-emerald-900 dark:bg-emerald-950' },
-  attention: { label: 'Degraded', className: 'border-amber-200 bg-amber-50 dark:border-amber-900 dark:bg-amber-950' },
-  error: { label: 'Unhealthy', className: 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950' },
+  ok: { label: 'Healthy', className: 'border-success/30 bg-success/10' },
+  attention: { label: 'Degraded', className: 'border-warning/30 bg-warning/10' },
+  error: { label: 'Unhealthy', className: 'border-destructive/30 bg-destructive/10' },
   muted: { label: 'Inactive', className: 'border-border bg-muted' },
 };
 
@@ -270,10 +270,10 @@ function CacheAlert({ status, health }: { status: Status; health: ClusterCacheHe
   );
 }
 
-// `Alert` has no amber variant, so an `attention` alert takes the tone's shade, as the
-// destructive variant does red.
+// `Alert` has no warning variant, so an `attention` alert takes the warning colour, as the
+// destructive variant takes the destructive colour.
 const ATTENTION_ALERT =
-  'px-3 py-2 text-xs text-amber-600 dark:text-amber-400 [&>svg]:text-current *:data-[slot=alert-description]:text-amber-600/90 dark:*:data-[slot=alert-description]:text-amber-400/90';
+  'px-3 py-2 text-xs text-warning [&>svg]:text-current *:data-[slot=alert-description]:text-warning/90';
 
 // A stale sync's title: up to three stale kinds by name, past that a count, which picks out no
 // kind the alphabet happened to put first. The Clusters dialog lists them all.
@@ -309,7 +309,7 @@ function Header({ context, tone, subtitle }: { context: string; tone: Tone; subt
         </p>
         <span
           data-tone={tone}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs ${PILL[tone].className} ${TONE[tone].text}`}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${PILL[tone].className} ${TONE[tone].text}`}
         >
           <ClusterDot tone={tone} />
           {PILL[tone].label}

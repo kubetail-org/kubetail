@@ -40,7 +40,7 @@ export function UnverifiedTLSBadge({
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-950 dark:text-amber-300',
+        'inline-flex shrink-0 items-center rounded-md bg-warning/10 px-1.5 py-0.5 text-xs font-medium text-warning',
         collapsible && '@max-sm:px-0.5',
       )}
       title={UNVERIFIED_TLS_TITLE[reason]}

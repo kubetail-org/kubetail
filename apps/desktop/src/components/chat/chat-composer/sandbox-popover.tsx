@@ -78,7 +78,7 @@ export function SandboxPopover({
         {outside ? (
           <ShieldOff className="size-4" aria-hidden />
         ) : (
-          <ShieldCheck className="size-4 text-emerald-500" aria-hidden />
+          <ShieldCheck className="size-4 text-success" aria-hidden />
         )}
         {label}
       </PopoverTrigger>
