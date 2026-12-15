@@ -52,7 +52,7 @@ cargo build --release --frozen --features tauri/custom-protocol
 %install
 cd apps/desktop
 install -Dm755 src-tauri/target/release/kubetail-desktop -t %{buildroot}%{_bindir}
-install -Dm755 src-tauri/binaries/kubetail-server-* %{buildroot}%{_bindir}/kubetail-server
+install -Dm755 src-tauri/binaries/kubetail-local-server-* %{buildroot}%{_bindir}/kubetail-local-server
 install -Dm755 src-tauri/linux/bwrap src-tauri/linux/pasta -t %{buildroot}%{_prefix}/lib/kubetail-desktop
 # Tells the app a package manager owns this install, so it makes no update check.
 printf 'obs:home:kubetail\n' | install -Dm644 /dev/stdin %{buildroot}%{_prefix}/lib/kubetail-desktop/install-channel
@@ -79,7 +79,7 @@ install -Dm644 src-tauri/icons/128x128@2x.png "$icons/256x256@2/apps/kubetail-de
 %license apps/desktop/licenses/passt-LICENSE-BSD-3-Clause
 %license apps/desktop/licenses/passt-LICENSE-GPL-2.0-or-later
 %{_bindir}/kubetail-desktop
-%{_bindir}/kubetail-server
+%{_bindir}/kubetail-local-server
 %dir %{_prefix}/lib/kubetail-desktop
 %{_prefix}/lib/kubetail-desktop/bwrap
 %{_prefix}/lib/kubetail-desktop/pasta

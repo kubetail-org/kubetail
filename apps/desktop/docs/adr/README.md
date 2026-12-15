@@ -141,3 +141,4 @@ What differs here:
 | 2026-12-13 | [The updater trusts a list of update key pairs](2026-12-13-the-updater-trusts-a-list-of-update-key-pairs.md) | cross-cutting | Accepted |
 | 2026-12-14 | [Each component keeps its files in a subfolder of the shared roots](2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md) | cross-cutting | Accepted |
 | 2026-12-15 | [Count each kind's failing objects on read](2026-12-15-count-each-kinds-failing-objects-on-read.md) | cross-cutting | Accepted |
+| 2026-12-15 | [Name the Local Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md) | cross-cutting | Accepted |

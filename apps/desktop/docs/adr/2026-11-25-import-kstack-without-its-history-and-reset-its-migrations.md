@@ -24,7 +24,7 @@ The desktop app was built in `kstackhq/kstack` as Kstack Desktop. In November 20
 | Brand | Kubetail Desktop |
 | `productName` | `Kubetail` (`Kubetail.app`, `PFiles/Kubetail/`); `kubetail-desktop` on Linux |
 | Tauri identifier | `com.kubetail.desktop` |
-| Binaries | `kubetail-desktop`, `kubetail-server` |
+| Binaries | `kubetail-desktop`, `kubetail-local-server` |
 | deb and rpm packages, desktop entry | `kubetail-desktop`, the entry showing `Name=Kubetail` |
 | Linux helpers and AppArmor profiles | `/usr/lib/kubetail-desktop/`, `kubetail-desktop-bwrap`, `kubetail-desktop-pasta` |
 | Data and cache folders | `Kubetail` on macOS and Windows, `kubetail` on Linux; nothing shared with the CLI's `~/.kubetail` |

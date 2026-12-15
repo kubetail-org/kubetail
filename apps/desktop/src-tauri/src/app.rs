@@ -379,7 +379,7 @@ pub fn run() {
 
             let state = AppState::new(
                 ServerService::spawn(&folders, |args| {
-                    Ok(app.shell().sidecar("kubetail-server")?.args(args))
+                    Ok(app.shell().sidecar("kubetail-local-server")?.args(args))
                 })?,
                 log_guards,
                 AppMonitors(app.handle().clone()),

@@ -73,7 +73,7 @@ if ! sudo port -N install $variants; then
 fi
 
 app=/Applications/MacPorts/Kubetail.app
-for bin in "$app/Contents/MacOS/kubetail-desktop" "$app/Contents/MacOS/kubetail-server"; do
+for bin in "$app/Contents/MacOS/kubetail-desktop" "$app/Contents/MacOS/kubetail-local-server"; do
   actual="$("$bin" --version)"
   echo "$bin: $actual"
   if [ "$actual" != "$version" ]; then

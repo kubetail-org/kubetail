@@ -57,8 +57,8 @@ BDEPEND="
 "
 
 # The Local Server is static Go, linked without LDFLAGS and stripped by its build.
-QA_FLAGS_IGNORED="usr/bin/kubetail-server"
-QA_PRESTRIPPED="usr/bin/kubetail-server"
+QA_FLAGS_IGNORED="usr/bin/kubetail-local-server"
+QA_PRESTRIPPED="usr/bin/kubetail-local-server"
 
 src_prepare() {
 	default
@@ -83,7 +83,7 @@ src_compile() {
 # Gentoo restricts no unprivileged user namespaces.
 src_install() {
 	dobin "src-tauri/$(cargo_target_dir)/kubetail-desktop"
-	newbin src-tauri/binaries/kubetail-server-* kubetail-server
+	newbin src-tauri/binaries/kubetail-local-server-* kubetail-local-server
 
 	exeinto /usr/lib/kubetail-desktop
 	doexe src-tauri/linux/bwrap src-tauri/linux/pasta

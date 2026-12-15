@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// kubetail-server sandbox-confine: the process between a run's forwarder and
+// kubetail-local-server sandbox-confine: the process between a run's forwarder and
 // its shell, which sets the run's limits and, on Linux, installs the filter
 // (seccomp_linux.go) before exec'ing the shell, so both hold the shell and
 // everything under it and neither holds the forwarder.

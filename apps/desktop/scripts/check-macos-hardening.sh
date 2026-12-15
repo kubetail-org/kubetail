@@ -53,7 +53,7 @@ if [ "$#" -ne 1 ] || [ "${1#-}" != "$1" ]; then
 fi
 app=$1
 host=$app/Contents/MacOS/kubetail-desktop
-server=$app/Contents/MacOS/kubetail-server
+server=$app/Contents/MacOS/kubetail-local-server
 
 # The entitlements a binary may carry. Tauri signs both with
 # src-tauri/entitlements.plist; H-3 in docs/TODO.md asks whether either needs

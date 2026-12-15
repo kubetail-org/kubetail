@@ -113,8 +113,10 @@ impl Endpoint {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
         // The pipe namespace is the machine's, so the name says Kubetail
-        // (local-server/internal/lib/ipc's `kubetail-server-<pid>`).
-        Ok(Endpoint(format!(r"\\.\pipe\kubetail-server-{pid}-{n}")))
+        // (local-server/internal/lib/ipc's `kubetail-local-server-<pid>`).
+        Ok(Endpoint(format!(
+            r"\\.\pipe\kubetail-local-server-{pid}-{n}"
+        )))
     }
 
     /// Makes one attempt to connect, failing at once if the address cannot
@@ -499,7 +501,10 @@ mod tests {
     fn pick_names_the_pipe_for_the_server() {
         let path = Endpoint::pick(&std::env::temp_dir()).expect("pick");
         let arg = path.as_arg();
-        assert!(arg.starts_with(r"\\.\pipe\kubetail-server-"), "got {arg}");
+        assert!(
+            arg.starts_with(r"\\.\pipe\kubetail-local-server-"),
+            "got {arg}"
+        );
     }
 
     /// macOS caps `sun_path` at 104 bytes; a path that overflows must be

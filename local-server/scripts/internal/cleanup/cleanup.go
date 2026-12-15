@@ -147,7 +147,7 @@ func (b Build) RefuseWhileRunning(l layout.Layout) error {
 	if err := refuseWhileListening(dirs, "server-*.sock"); err != nil {
 		return err
 	}
-	if err := refuseWhileListening([]string{os.TempDir()}, "kubetail-server-*.sock"); err != nil {
+	if err := refuseWhileListening([]string{os.TempDir()}, "kubetail-local-server-*.sock"); err != nil {
 		return err
 	}
 	return refuseWhileLocked(filepath.Join(l.Data, lockFile))
@@ -180,7 +180,7 @@ func refuseWhileLocked(path string) error {
 
 // refuseWhileListening looks for a live server socket matching pattern in
 // each of dirs: `server-*.sock` in the runtime directories, and
-// `kubetail-server-*.sock` in the temp dir, where a server run by hand listens
+// `kubetail-local-server-*.sock` in the temp dir, where a server run by hand listens
 // by default (ipc.DefaultSocketPath). A socket a crashed run left behind
 // refuses the dial, so it does not count.
 func refuseWhileListening(dirs []string, pattern string) error {

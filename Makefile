@@ -347,7 +347,7 @@ generate-local-server-prompts: ## Rewrite the goldens that pin what the Local Se
 
 # desktop
 
-# Tauri's externalBin bundles src-tauri/binaries/kubetail-server-
+# Tauri's externalBin bundles src-tauri/binaries/kubetail-local-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
 # on the host builds the Local Server first.
 

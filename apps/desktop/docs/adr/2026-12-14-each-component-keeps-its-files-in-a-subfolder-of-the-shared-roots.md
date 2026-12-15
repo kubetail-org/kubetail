@@ -6,6 +6,8 @@ status: Accepted
 amends:
   - [The Local Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
   - [Each folder kind has its own folder on every platform](2026-11-22-each-folder-kind-has-its-own-folder-on-every-platform.md)
+amended_by:
+  - [Name the Local Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md)
 ---
 
 # Each component keeps its files in a subfolder of the shared roots
@@ -39,7 +41,7 @@ places, `<state>/cli/` and `<cache>/cli/`, are reserved and hold nothing until i
 
 **`<logs>` and `<runtime>` stay flat; their file names carry the component**: `server.log`,
 `desktop.log`, `desktop-webview.log`, and the socket `server-<host pid>-<n>.sock` (on Windows the
-pipe `\\.\pipe\kubetail-server-<host pid>-<n>`). A subfolder in `<runtime>` would lengthen every
+pipe `\\.\pipe\kubetail-local-server-<host pid>-<n>`). A subfolder in `<runtime>` would lengthen every
 sandboxed run's socket path, which must fit `sun_path`. The Windows `<runtime>` is
 `…\Kubetail\runtime`.
 

@@ -89,7 +89,7 @@ STUB
 
   export TREE="$BATS_TEST_TMPDIR/tree"
   mkdir -p "$TREE/usr/bin" "$TREE/usr/lib/kubetail-desktop" "$TREE/usr/share/doc/kubetail-desktop"
-  for program in usr/bin/kubetail-desktop usr/bin/kubetail-server \
+  for program in usr/bin/kubetail-desktop usr/bin/kubetail-local-server \
     usr/lib/kubetail-desktop/bwrap usr/lib/kubetail-desktop/pasta; do
     printf '\177ELF\002\001\001' >"$TREE/$program"
   done
@@ -113,9 +113,9 @@ check() {
 }
 
 @test "a binary that is not a PIE fails" {
-  TYPE_kubetail_server=EXEC check "$deb"
+  TYPE_kubetail_local_server=EXEC check "$deb"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"/usr/bin/kubetail-server in $deb is not a PIE"* ]]
+  [[ "$output" == *"/usr/bin/kubetail-local-server in $deb is not a PIE"* ]]
   FLAGS1_pasta=NOW check "$rpm"
   [ "$status" -eq 1 ]
   [[ "$output" == *"/usr/lib/kubetail-desktop/pasta in $rpm is not a PIE: it lacks the PIE flag"* ]]
@@ -163,14 +163,14 @@ check() {
 }
 
 @test "a package missing a program, or holding one that is not ELF, fails" {
-  echo "#!/bin/sh" >"$TREE/usr/bin/kubetail-server"
+  echo "#!/bin/sh" >"$TREE/usr/bin/kubetail-local-server"
   check "$deb"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"$deb holds no ELF file at /usr/bin/kubetail-server"* ]]
-  rm "$TREE/usr/bin/kubetail-server"
+  [[ "$output" == *"$deb holds no ELF file at /usr/bin/kubetail-local-server"* ]]
+  rm "$TREE/usr/bin/kubetail-local-server"
   check "$rpm"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"$rpm holds no ELF file at /usr/bin/kubetail-server"* ]]
+  [[ "$output" == *"$rpm holds no ELF file at /usr/bin/kubetail-local-server"* ]]
 }
 
 @test "a file installed setuid or setgid fails" {
