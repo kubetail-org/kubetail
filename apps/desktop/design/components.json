@@ -842,7 +842,7 @@
       "figma": {
         "node": "31:985",
         "name": "ClusterStatus",
-        "hash": "0a8a59e89ad6fb16"
+        "hash": "07a32066be2daec2"
       },
       "code": [
         {
@@ -1608,7 +1608,7 @@
       "figma": {
         "node": "42:10239",
         "name": "ClusterStatus",
-        "hash": "e4d9fab11290ed36"
+        "hash": "c0bad38f2a3bc44e"
       },
       "code": [
         {
