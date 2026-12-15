@@ -39,6 +39,16 @@ describe('NavGroup', () => {
     expect(screen.getByRole('button')).toHaveTextContent(/^Workloads$/);
   });
 
+  it('draws the failing count ahead of the total while closed, and the total alone while open', () => {
+    const { rerender } = render(
+      <NavGroup label="Workloads" open={false} count={268} failingCount={1} onToggle={vi.fn()} />,
+    );
+    expect(screen.getByRole('button')).toHaveTextContent('Workloads1 failing268');
+
+    rerender(<NavGroup label="Workloads" open count={268} failingCount={1} onToggle={vi.fn()} />);
+    expect(screen.getByRole('button')).toHaveTextContent(/^Workloads268$/);
+  });
+
   it('draws as selected while it stands in for the current kind', () => {
     const { rerender } = render(<NavGroup label="Workloads" open={false} onToggle={vi.fn()} />);
     expect(screen.getByRole('button')).toHaveAttribute('data-active', 'false');

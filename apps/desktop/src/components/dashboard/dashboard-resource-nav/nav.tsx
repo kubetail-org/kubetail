@@ -24,7 +24,7 @@ import { SectionHeading } from '@/components/primitives/section-heading';
 import { SearchBox } from '@/components/primitives/text-entry';
 import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
 import { PINNED_ICON, SECTION_ICON, useDashboardNav } from '@/lib/dashboard-nav';
-import { filterNav, groupCount, PINNED, resolveDashboardResource } from '@/lib/dashboard-resources';
+import { filterNav, groupCounts, PINNED, resolveDashboardResource } from '@/lib/dashboard-resources';
 import type { DashboardResource, NavGroup as Group, NavSection } from '@/lib/dashboard-resources';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 
@@ -60,14 +60,11 @@ function GroupBlock({ group, sectionId, first, active, searching }: GroupBlockPr
       <NavGroup
         label={group.label}
         open={open}
-        count={groupCount(group)}
+        {...groupCounts(group)}
         active={holdsActive && !open}
         onToggle={toggle}
       />
-      {open &&
-        group.kinds.map((k) => (
-          <NavItem key={k.id} id={k.id} label={k.label} level="kind" count={k.count} active={k.id === active} />
-        ))}
+      {open && group.kinds.map((k) => <NavItem key={k.id} {...k} level="kind" active={k.id === active} />)}
     </>
   );
 }

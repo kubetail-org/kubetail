@@ -15,9 +15,9 @@
 // The active cluster's discovered kind catalog as a live `ServerKind[]`, read by the
 // dashboard nav and the object tables (which resolve a curated nav id like "pods"
 // back to its full apiVersion/resource/scope here).
-// `clusterCachedDataKindCollectionWatch` is a per-cache collection watch; per-kind `count`
-// is live (an object write re-emits as `Modified`). Reduced via `useCacheCollectionWatch`,
-// whose cacheID provenance guard keeps two caches' kinds from mixing.
+// `clusterCachedDataKindCollectionWatch` is a per-cache collection watch; per-kind `count` and
+// `failingCount` are live (an object write re-emits as `Modified`). Reduced via
+// `useCacheCollectionWatch`, whose cacheID provenance guard keeps two caches' kinds from mixing.
 import { createContext, useContext, useMemo } from 'react';
 
 import { graphql } from '@/gql';
@@ -42,6 +42,7 @@ const ClusterCachedDataKindCollectionWatchDocument = graphql(`
         scope
         isCRD
         count
+        failingCount
         printerColumns {
           name
           type

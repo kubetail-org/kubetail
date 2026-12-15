@@ -186,7 +186,8 @@ One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../docs
 - **A container's retry reads its `containers` row before the write replaces it; the janitor
   rereads a pod at its first container's `status_expires_at`** (`podrecovery.go`). → [ADR](../../../docs/adr/2026-12-07-read-a-crash-loops-retry-as-recovering.md), [ADR](../../../../apps/desktop/docs/adr/2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md)
 - **A kind's count is `kind_counts`, trigger-maintained.** `KindCatalogIn(namespace)` counts on
-  every read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`).
+  every read through an index range per kind (`TestTheNamespacedKindCountsAreServedByIndexes`),
+  and its failing count always, through `objects_kind_verdict`. → [ADR](../../../../apps/desktop/docs/adr/2026-12-15-count-each-kinds-failing-objects-on-read.md)
 - The change signal is a coalesced ping, never a row delta. → [ADR](../../../docs/adr/2026-08-26-store-change-ping-bus.md).
 - **A cached-data watch** subscribes, snapshots, sends `Bookmark`, then reads once per burst past a
   `Cursor`. No read loads a body. → [ADR](../../../docs/adr/2026-08-26-cached-data-read-loop.md), [ADR](../../../docs/adr/2026-08-29-object-read-split.md).

@@ -146,7 +146,13 @@ const SECTIONS = [
 // A curated or core kind's id is its plural; any other's is `<group>/<resource>`.
 export type DashboardResource = string;
 
-export type NavKind = { readonly id: DashboardResource; readonly label: string; readonly count?: number };
+// A kind's counts, each undefined until the catalog lands. `failingCount` is how many of the
+// `count` objects have a failing status; 0 for a kind with no status.
+export type NavCounts = {
+  readonly count?: number;
+  readonly failingCount?: number;
+};
+export type NavKind = NavCounts & { readonly id: DashboardResource; readonly label: string };
 export type NavGroup = { readonly id: string; readonly label: string; readonly kinds: readonly NavKind[] };
 export type NavSection = {
   readonly id: (typeof SECTIONS)[number]['id'];
@@ -174,6 +180,7 @@ export type ServerKind = {
   scope: string;
   isCRD: boolean;
   count: number;
+  failingCount: number;
   // Empty for a built-in. Carried here because it is static per kind; the objects watch
   // carries none.
   printerColumns: readonly PrinterColumn[];
@@ -208,23 +215,25 @@ function navIdOf(k: ServerKind): DashboardResource {
 
 // A kind with where it goes. `order` is a curated kind's place; discovered kinds share
 // one past the last, then sort by label.
-type Placed = NavKind & { group: GroupId; scope: Scope; order: number };
+type Placed = { kind: NavKind; group: GroupId; scope: Scope; order: number };
 
-function placeCurated(i: number, count?: number): Placed {
+function countsOf(k: ServerKind): NavCounts {
+  return { count: k.count, failingCount: k.failingCount };
+}
+
+function placeCurated(i: number, counts?: NavCounts): Placed {
   const c = CURATED[i];
-  return { id: c.resource, label: c.label, count, group: c.group, scope: c.scope, order: i };
+  return { kind: { id: c.resource, label: c.label, ...counts }, group: c.group, scope: c.scope, order: i };
 }
 
 function place(k: ServerKind): Placed {
   const i = curatedIndex(k);
-  if (i !== undefined) return placeCurated(i, k.count);
+  if (i !== undefined) return placeCurated(i, countsOf(k));
 
   const apiGroup = apiGroupOf(k.apiVersion);
   const group = apiGroup === '' ? CORE_KIND_TO_GROUP.get(k.resource) : API_GROUP_TO_GROUP.get(apiGroup);
   return {
-    id: navIdOf(k),
-    label: k.kind,
-    count: k.count,
+    kind: { id: navIdOf(k), label: k.kind, ...countsOf(k) },
     group: group ?? (k.isCRD ? 'custom-resources' : 'extensions'),
     scope: k.scope === 'Cluster' ? 'Cluster' : 'Namespaced',
     order: CURATED.length,
@@ -235,7 +244,7 @@ function place(k: ServerKind): Placed {
 export function buildDashboardNav(kinds: readonly ServerKind[] | undefined): DashboardNav {
   const placed =
     kinds === undefined ? CURATED.map((_, i) => placeCurated(i)) : kinds.filter((k) => !isEvents(k)).map(place);
-  placed.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
+  placed.sort((a, b) => a.order - b.order || a.kind.label.localeCompare(b.kind.label));
 
   return {
     // `events.k8s.io` serves the same objects as the core group; count them once.
@@ -246,9 +255,7 @@ export function buildDashboardNav(kinds: readonly ServerKind[] | undefined): Das
       groups: GROUPS.map((g) => ({
         id: g.id,
         label: g.label,
-        kinds: placed
-          .filter((k) => k.scope === s.scope && k.group === g.id)
-          .map(({ id, label, count }) => ({ id, label, count })),
+        kinds: placed.filter((p) => p.scope === s.scope && p.group === g.id).map((p) => p.kind),
       })).filter((g) => g.kinds.length > 0),
     })),
   };
@@ -330,11 +337,20 @@ export function filterNav(nav: DashboardNav, { active, query }: { active: Dashbo
   return { sections, matches: kindsOf(sections).length, total: kindsOf(nav.sections).length };
 }
 
-// The sum of a group's known counts; undefined when none is known.
-export function groupCount(group: NavGroup): number | undefined {
+// The sum of one count over kinds; undefined when no kind's is known.
+function sumKnown(kinds: readonly NavKind[], key: keyof NavCounts): number | undefined {
   let total: number | undefined;
-  for (const k of group.kinds) {
-    if (k.count !== undefined) total = (total ?? 0) + k.count;
+  for (const k of kinds) {
+    const n = k[key];
+    if (n !== undefined) total = (total ?? 0) + n;
   }
   return total;
+}
+
+// The sums of a group's counts.
+export function groupCounts({ kinds }: NavGroup): NavCounts {
+  return {
+    count: sumKnown(kinds, 'count'),
+    failingCount: sumKnown(kinds, 'failingCount'),
+  };
 }

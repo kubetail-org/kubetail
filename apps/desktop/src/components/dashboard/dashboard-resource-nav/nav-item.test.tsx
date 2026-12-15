@@ -68,6 +68,26 @@ describe('NavItem', () => {
     expect(screen.getByRole('link', { name: 'Jobs' })).toHaveTextContent(/^Jobs$/);
   });
 
+  it('draws its failing count in red behind an icon, ahead of the total, and none at 0', async () => {
+    await renderWithRouter(
+      tree(
+        <>
+          <NavItem id="pods" label="Pods" level="kind" active={false} count={41} failingCount={2} />
+          <NavItem id="jobs" label="Jobs" level="kind" active={false} count={7} failingCount={0} />
+        </>,
+      ),
+      '/dashboard',
+    );
+    const pods = screen.getByRole('link', { name: /Pods/ });
+    expect(pods).toHaveTextContent('Pods2 failing41');
+    expect(screen.getByText('2')).toHaveClass('text-red-600');
+    // The icon tells the two numbers apart where colour does not show.
+    expect(pods.querySelector('.lucide-circle-alert')).not.toBeNull();
+    const jobs = screen.getByRole('link', { name: /Jobs/ });
+    expect(jobs).toHaveTextContent(/^Jobs7$/);
+    expect(jobs.querySelector('svg')).toBeNull();
+  });
+
   it('draws a pinned row with its icon', async () => {
     await renderWithRouter(
       tree(<NavItem id="overview" label="Overview" level="top" icon={Compass} active={false} />),

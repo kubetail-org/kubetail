@@ -33,9 +33,10 @@ const readerPoolSize = 4
 // The join is OUTER because the two tables answer different questions: kind_catalog is what
 // the cluster serves, kind_counts is what has been cached. An advertised kind with nothing
 // synced yet reads Count 0 rather than dropping out of the nav. Count comes off the
-// trigger-maintained counts, so this is O(kinds) and never a scan of objects.
+// trigger-maintained counts, so this is O(kinds) and never a scan of objects. FailingCount is
+// left 0: only KindCatalogIn counts it.
 func (s *Store) KindCatalog(ctx context.Context) ([]KindCatalogRow, error) {
-	return s.KindCatalogIn(ctx, "")
+	return s.readKindCatalog(ctx, stmtSelectKindCatalog)
 }
 
 // KindCatalogWithHash is KindCatalog beside the hash of the sweep that wrote the rows, and
@@ -59,7 +60,7 @@ func (s *Store) KindCatalogWithHash(ctx context.Context) ([]KindCatalogRow, uint
 	)
 	err = inReadTx(ctx, f, "read kind catalog", func(st stmts) error {
 		var err error
-		if out, err = scanKindCatalog(ctx, st, ""); err != nil {
+		if out, err = scanKindCatalog(ctx, st, stmtSelectKindCatalog); err != nil {
 			return err
 		}
 		err = st.QueryRow(ctx, stmtSelectKindsHash).Scan(&kindsHash)
@@ -78,11 +79,16 @@ func (s *Store) KindCatalogWithHash(ctx context.Context) ([]KindCatalogRow, uint
 	return out, uint64(kindsHash), ok, nil
 }
 
-// KindCatalogIn is KindCatalog with each namespaced kind's Count taken in namespace alone, and ""
-// for the whole cache. A cluster-scoped kind keeps its whole count. Each namespaced
-// count is an index range read per kind, so the read grows with the namespace's
-// objects and events, where KindCatalog is O(kinds).
+// KindCatalogIn is KindCatalog with each kind's FailingCount. A namespaced kind's counts are
+// taken in namespace alone, or in the whole cache when it is "". A cluster-scoped kind keeps its
+// whole counts. Each count taken is an index range read per kind, so the read grows with the
+// namespace's objects and events and with the failing objects, where KindCatalog is O(kinds).
 func (s *Store) KindCatalogIn(ctx context.Context, namespace string) ([]KindCatalogRow, error) {
+	return s.readKindCatalog(ctx, stmtSelectKindCatalogIn, namespace)
+}
+
+// readKindCatalog runs one of the catalog reads in a read transaction of its own.
+func (s *Store) readKindCatalog(ctx context.Context, id stmtID, args ...any) ([]KindCatalogRow, error) {
 	f, done, err := s.use()
 	if err != nil {
 		return nil, err
@@ -91,15 +97,15 @@ func (s *Store) KindCatalogIn(ctx context.Context, namespace string) ([]KindCata
 	var out []KindCatalogRow
 	err = inReadTx(ctx, f, "read kind catalog", func(st stmts) error {
 		var err error
-		out, err = scanKindCatalog(ctx, st, namespace)
+		out, err = scanKindCatalog(ctx, st, id, args...)
 		return err
 	})
 	return out, err
 }
 
-// scanKindCatalog runs the catalog read, counted in namespace, and collects its rows.
-func scanKindCatalog(ctx context.Context, st stmts, namespace string) ([]KindCatalogRow, error) {
-	rows, err := st.Query(ctx, stmtSelectKindCatalog, namespace)
+// scanKindCatalog runs one of the catalog reads and collects its rows.
+func scanKindCatalog(ctx context.Context, st stmts, id stmtID, args ...any) ([]KindCatalogRow, error) {
+	rows, err := st.Query(ctx, id, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +115,7 @@ func scanKindCatalog(ctx context.Context, st stmts, namespace string) ([]KindCat
 	for rows.Next() {
 		var r KindCatalogRow
 		if err := rows.Scan(&r.APIVersion, &r.Kind, &r.Resource, &r.Scope, &r.IsCRD,
-			&r.PrinterColumns, &r.Count); err != nil {
+			&r.PrinterColumns, &r.Count, &r.FailingCount); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

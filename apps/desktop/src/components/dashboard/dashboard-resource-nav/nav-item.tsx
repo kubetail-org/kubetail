@@ -16,10 +16,11 @@
 // (`top`, with an icon) or a kind inside a group (`kind`). A router `Link` writing the
 // `resource` search param, keeping the rest of the search.
 import { Link } from '@tanstack/react-router';
-import type { LucideIcon } from 'lucide-react';
+import { CircleAlert, type LucideIcon } from 'lucide-react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { DashboardResource } from '@/lib/dashboard-resources';
+import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
+import type { DashboardResource, NavCounts } from '@/lib/dashboard-resources';
 
 // The current page's look; a closed group holding it borrows it.
 export const SELECTED = 'data-[active=true]:bg-sidebar-accent data-[active=true]:text-sidebar-accent-foreground';
@@ -35,19 +36,35 @@ const LEVEL = {
   kind: 'h-6 pr-2 pl-6 text-[13px]',
 };
 
-// Right-aligned and tabular, so digits line up down the column.
-export const COUNT = 'ml-auto min-w-7 shrink-0 text-right text-xs tabular-nums text-muted-foreground';
+// A row's counts, right-aligned and tabular so digits line up down the column: the failing, in
+// its tone and only above 0, ahead of the total, which keeps the right edge. The icon tells the
+// two numbers apart where colour does not show, as in forced colours; the word does it for a
+// screen reader, which would otherwise read them run together.
+export function RowCounts({ count, failingCount }: NavCounts) {
+  if (count === undefined) return null;
+  return (
+    <span className="ml-auto flex shrink-0 items-center gap-1.5 text-xs tabular-nums">
+      {failingCount ? (
+        <span className={`flex items-center gap-0.5 ${TONE[VERDICT_TONE.failing].text}`}>
+          <CircleAlert className="size-3 shrink-0" aria-hidden />
+          {failingCount.toLocaleString()}
+          <span className="sr-only"> failing</span>
+        </span>
+      ) : null}
+      <span className="min-w-7 text-right text-muted-foreground">{count.toLocaleString()}</span>
+    </span>
+  );
+}
 
-type NavItemProps = {
+type NavItemProps = NavCounts & {
   id: DashboardResource;
   label: string;
   level: keyof typeof LEVEL;
   active: boolean;
-  count?: number;
   icon?: LucideIcon;
 };
 
-export function NavItem({ id, label, level, active, count, icon: Icon }: NavItemProps) {
+export function NavItem({ id, label, level, active, icon: Icon, ...counts }: NavItemProps) {
   return (
     <Link
       to="/dashboard"
@@ -61,7 +78,7 @@ export function NavItem({ id, label, level, active, count, icon: Icon }: NavItem
       <span className="truncate">
         <VisibleText text={label} />
       </span>
-      {count !== undefined && <span className={COUNT}>{count.toLocaleString()}</span>}
+      <RowCounts {...counts} />
     </Link>
   );
 }

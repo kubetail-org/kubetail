@@ -71,6 +71,7 @@ const HPA = {
   scope: 'Namespaced',
   isCRD: false,
   count: 7,
+  failingCount: 0,
 };
 
 const CONTROLLER_REVISION = {

@@ -51,6 +51,9 @@ type ClusterCachedDataKind struct {
 	// Count is the number of objects of this kind currently in the cache (0 for a
 	// kind the API server advertises but has no cached instances of).
 	Count int
+	// FailingCount is how many of them have a failing status, in the same scope as Count. 0 for a
+	// kind with no status reader.
+	FailingCount int
 }
 
 // PrinterColumn is one of a CRD's additionalPrinterColumns entries: a header and where to read
@@ -222,6 +225,20 @@ func cacheGone(err error) bool {
 }
 
 func (a cachedDataAPI) ListKinds(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) ([]ClusterCachedDataKind, error) {
+	return a.readKinds(ctx, clusterID, cacheID, func(s *kubestore.Store) ([]kubestore.KindCatalogRow, error) {
+		return s.KindCatalogIn(ctx, namespace)
+	})
+}
+
+func (a cachedDataAPI) ListKindCatalog(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) ([]ClusterCachedDataKind, error) {
+	return a.readKinds(ctx, clusterID, cacheID, func(s *kubestore.Store) ([]kubestore.KindCatalogRow, error) {
+		return s.KindCatalog(ctx)
+	})
+}
+
+// readKinds runs one catalog read on a cache, or reads none for a cache that is gone or was
+// never synced.
+func (a cachedDataAPI) readKinds(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, read func(*kubestore.Store) ([]kubestore.KindCatalogRow, error)) ([]ClusterCachedDataKind, error) {
 	live, err := a.gate(ctx, clusterID, cacheID)
 	if err != nil || !live {
 		return nil, err
@@ -239,7 +256,7 @@ func (a cachedDataAPI) ListKinds(ctx context.Context, clusterID ClusterID, cache
 	}
 	defer store.Release()
 
-	rows, err := store.KindCatalogIn(ctx, namespace)
+	rows, err := read(store)
 	if err != nil {
 		return nil, fmt.Errorf("read cache %d kinds: %w", cacheID, err)
 	}
@@ -461,6 +478,7 @@ func toCachedDataKind(r kubestore.KindCatalogRow) ClusterCachedDataKind {
 		IsCRD:          r.IsCRD,
 		PrinterColumns: columns,
 		Count:          r.Count,
+		FailingCount:   r.FailingCount,
 	}
 }
 

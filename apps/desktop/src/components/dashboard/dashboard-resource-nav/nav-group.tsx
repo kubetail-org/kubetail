@@ -13,21 +13,23 @@
 // limitations under the License.
 
 // A group's header row in the dashboard's resource nav (the mockups' `K8s/NavGroup`): a
-// toggle for the kinds under it, with the sum of their counts. `active` draws it as the
-// current page while it is closed over the current kind, so the selection stays in view.
+// toggle for the kinds under it, with the sums of their counts: the total always, the failing
+// only while it is closed, since an open group's kinds show their own. `active` draws it
+// as the current page while it is closed over the current kind, so the selection stays in view.
 import { ChevronRight } from 'lucide-react';
 
-import { COUNT, HOVER, SELECTED } from './nav-item';
+import type { NavCounts } from '@/lib/dashboard-resources';
 
-type NavGroupProps = {
+import { HOVER, RowCounts, SELECTED } from './nav-item';
+
+type NavGroupProps = NavCounts & {
   label: string;
   open: boolean;
   onToggle: () => void;
-  count?: number;
   active?: boolean;
 };
 
-export function NavGroup({ label, open, onToggle, count, active = false }: NavGroupProps) {
+export function NavGroup({ label, open, onToggle, active = false, count, failingCount }: NavGroupProps) {
   return (
     <button
       type="button"
@@ -38,7 +40,7 @@ export function NavGroup({ label, open, onToggle, count, active = false }: NavGr
     >
       <ChevronRight className={`size-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden />
       <span className="truncate">{label}</span>
-      {count !== undefined && <span className={COUNT}>{count.toLocaleString()}</span>}
+      <RowCounts count={count} failingCount={open ? undefined : failingCount} />
     </button>
   );
 }

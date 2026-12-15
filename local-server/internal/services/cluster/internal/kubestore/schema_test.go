@@ -246,11 +246,27 @@ func TestTheNamespacedKindCountsAreServedByIndexes(t *testing.T) {
 
 	s := newTestStore(t)
 
-	plan := queryPlan(t, s, statements[stmtSelectKindCatalog].Text, "prod")
+	plan := queryPlan(t, s, statements[stmtSelectKindCatalogIn].Text, "prod")
 
 	assert.Contains(t, plan, "events_involved_namespace")
 	assert.Contains(t, plan, "objects_namespace_kind")
 	assert.NotContains(t, plan, "SCAN e")
+	assert.NotContains(t, plan, "SCAN o")
+}
+
+// The failing count is counted on every catalog read, so it is a range of objects_kind_verdict,
+// whose key leads with the kind, the verdict and the namespace: the read visits only the objects
+// counted, and never a body. The plan holds both CASE branches, the whole cache's and a
+// namespace's.
+func TestTheFailingCountIsServedByTheVerdictIndex(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	plan := queryPlan(t, s, statements[stmtSelectKindCatalogIn].Text, "prod")
+
+	assert.Contains(t, plan, "COVERING INDEX objects_kind_verdict (api_version=? AND kind=? AND status_verdict=?)")
+	assert.Contains(t, plan, "COVERING INDEX objects_kind_verdict (api_version=? AND kind=? AND status_verdict=? AND namespace=?)")
 	assert.NotContains(t, plan, "SCAN o")
 }
 

@@ -108,6 +108,7 @@ describe('DashboardBreadcrumbBar', () => {
       scope: 'Cluster',
       isCRD: true,
       count: 1,
+      failingCount: 0,
       printerColumns: [],
     };
     render(<DashboardBreadcrumbBar resource="example.com/widgets" label="Widget" kind={widget} />);

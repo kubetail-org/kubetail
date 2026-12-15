@@ -138,6 +138,7 @@ const (
 	stmtSelectTrimmedThrough
 	stmtCountKind
 	stmtSelectKindCatalog
+	stmtSelectKindCatalogIn
 	stmtSelectKindsHash
 	stmtSelectListedKinds
 	stmtSelectEvents
@@ -641,20 +642,36 @@ var statements = []sqlstmt.Statement{
 	stmtSelectTrimmedThrough: sqlstmt.OnReader(`
 		SELECT trimmed_through_seq FROM deletes_trimmed WHERE api_version = ? AND kind = ?`),
 	stmtCountKind: sqlstmt.OnReader(`SELECT object_count FROM kind_counts WHERE api_version=? AND kind=?`),
-	// The kind catalog with each kind's count. ?1 is a namespace: empty reads every
-	// count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its
-	// objects through objects_namespace_kind and Events by the namespace of the object each is
-	// about, through events_involved_namespace. A cluster-scoped kind keeps its whole count.
-	// CASE stops at the first match, so an empty ?1 runs neither subquery.
+	// The kind catalog with each kind's whole count, off kind_counts: O(kinds). The failing
+	// count reads 0, so both catalog reads scan alike.
 	stmtSelectKindCatalog: sqlstmt.OnReader(`
-		SELECT kc.api_version, kc.kind, kc.resource, kc.scope, kc.is_crd,
-		       COALESCE(kc.printer_columns_json, ''),
+		SELECT ` + kindCatalogColumns + `, COALESCE(knt.object_count, 0), 0
+		FROM kind_catalog kc
+		LEFT JOIN kind_counts knt ON knt.api_version = kc.api_version AND knt.kind = kc.kind
+		ORDER BY kc.api_version, kc.kind`),
+	// The kind catalog with each kind's count, then its failing count. ?1 is a namespace: empty
+	// reads every count off kind_counts; otherwise a namespaced kind is counted in ?1 alone, its
+	// objects through objects_namespace_kind and Events by the namespace of the object each is
+	// about, through events_involved_namespace. A cluster-scoped kind keeps its whole count. CASE
+	// stops at the first match, so an empty ?1 runs neither subquery. The failing count is counted
+	// in the same scope, on every read, as an index range of objects_kind_verdict: it grows with
+	// the failing objects, not with the kind.
+	stmtSelectKindCatalogIn: sqlstmt.OnReader(`
+		SELECT ` + kindCatalogColumns + `,
 		       CASE
 		           WHEN ?1 = '' OR kc.scope <> 'Namespaced' THEN COALESCE(knt.object_count, 0)
 		           WHEN kc.api_version = 'v1' AND kc.kind = 'Event'
 		               THEN (SELECT COUNT(*) FROM events e WHERE e.involved_namespace = ?1)
 		           ELSE (SELECT COUNT(*) FROM objects o
 		                 WHERE o.namespace = ?1 AND o.api_version = kc.api_version AND o.kind = kc.kind)
+		       END,
+		       CASE
+		           WHEN ?1 = '' OR kc.scope <> 'Namespaced' THEN (SELECT COUNT(*) FROM objects o
+		                 WHERE o.api_version = kc.api_version AND o.kind = kc.kind
+		                   AND o.status_verdict = '` + VerdictFailing + `')
+		           ELSE (SELECT COUNT(*) FROM objects o
+		                 WHERE o.api_version = kc.api_version AND o.kind = kc.kind
+		                   AND o.status_verdict = '` + VerdictFailing + `' AND o.namespace = ?1)
 		       END
 		FROM kind_catalog kc
 		LEFT JOIN kind_counts knt ON knt.api_version = kc.api_version AND knt.kind = kc.kind
@@ -734,6 +751,10 @@ var statements = []sqlstmt.Statement{
 func catalogued(apiVersion, kind string) string {
 	return ` AND EXISTS (SELECT 1 FROM kind_catalog WHERE api_version = '` + apiVersion + `' AND kind = '` + kind + `')`
 }
+
+// kindCatalogColumns are a kind_catalog row kc's own columns, which lead both catalog reads.
+const kindCatalogColumns = `kc.api_version, kc.kind, kc.resource, kc.scope, kc.is_crd,
+		       COALESCE(kc.printer_columns_json, '')`
 
 // The overview's pod counts leave out a finished pod and one with no status yet. Pods with a
 // status are what objects_kind_verdict holds, and it carries the namespace and the phase. Each
