@@ -96,7 +96,7 @@ describe('NotificationButton', () => {
     state.unread = { total: 3, critical: 0, warning: 0, info: 3 };
     rerender(<NotificationButton />);
     expect(bell()).toHaveAccessibleName('3 unread · 3 info');
-    expect(dot()).toHaveClass('bg-blue-500');
+    expect(dot()).toHaveClass('bg-info');
 
     state.unread = { total: 1, critical: 0, warning: 1, info: 0 };
     rerender(<NotificationButton />);

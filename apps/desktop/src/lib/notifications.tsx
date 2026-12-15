@@ -134,12 +134,12 @@ export const NOTIFICATION_SEVERITY_LABEL: Record<NotificationSeverity, string> =
   Info: 'Info',
 };
 
-// A severity's dot: critical and warning in the health tones' red and amber, info blue,
-// which no health tone draws.
+// A severity's dot: critical and warning in the health tones' colours, info in the
+// theme's info colour, which no health tone draws.
 export const NOTIFICATION_SEVERITY_DOT: Record<NotificationSeverity, string> = {
   Critical: TONE.error.dot,
   Warning: TONE.attention.dot,
-  Info: 'bg-blue-500',
+  Info: 'bg-info',
 };
 
 /** The incident a notification leads to, or null for one with its details alone. */
