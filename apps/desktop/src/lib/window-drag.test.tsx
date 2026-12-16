@@ -17,7 +17,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import { dismissPopupsOnWindowDrag, startsWindowDrag } from './window-drag';
+import { dismissPopupsOnNativeWindowDrag, dismissPopupsOnWindowDrag, startsWindowDrag } from './window-drag';
 
 // The `composedPath()` of a press on the element with `testId`.
 function pressed(testId: string): EventTarget[] {
@@ -142,5 +142,26 @@ describe('dismissPopupsOnWindowDrag', () => {
     // Only the primary button drags.
     fireEvent.pointerDown(bar, { button: 2 });
     expect(onClick).not.toHaveBeenCalled();
+  });
+});
+
+describe('dismissPopupsOnNativeWindowDrag', () => {
+  it('clicks the pressed element on a press that drags, and nothing on one that does not', () => {
+    render(
+      <div data-testid="region" data-tauri-drag-region="deep">
+        <button type="button">Press</button>
+      </div>,
+    );
+    const region = screen.getByTestId('region');
+    region.addEventListener('pointerdown', dismissPopupsOnNativeWindowDrag);
+    const onClick = vi.fn();
+    region.addEventListener('click', onClick);
+
+    fireEvent.pointerDown(region, { button: 0 });
+    expect(onClick).toHaveBeenCalledOnce();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Press' }), { button: 0 });
+    fireEvent.pointerDown(region, { button: 2 });
+    expect(onClick).toHaveBeenCalledOnce();
+    region.removeEventListener('pointerdown', dismissPopupsOnNativeWindowDrag);
   });
 });

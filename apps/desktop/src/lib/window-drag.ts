@@ -63,7 +63,15 @@ export function startsWindowDrag(path: EventTarget[]): boolean {
  * behind it is one Base UI accepts as outside.
  */
 export function dismissPopupsOnWindowDrag(event: PointerEvent) {
-  if (event.button !== 0) return;
-  if (!startsWindowDrag(event.nativeEvent.composedPath())) return;
+  dismissPopupsOnNativeWindowDrag(event.nativeEvent);
+}
+
+/**
+ * `dismissPopupsOnWindowDrag` for a native listener, which also hears a press on a portal
+ * mounted in the region: React bubbles that press through the portal's owner instead.
+ */
+export function dismissPopupsOnNativeWindowDrag(event: globalThis.PointerEvent) {
+  if (event.button !== 0 || !event.target) return;
+  if (!startsWindowDrag(event.composedPath())) return;
   event.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 }

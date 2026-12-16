@@ -99,7 +99,7 @@ const MAX_WORK_AREA_SHARE: f64 = 0.85;
 /// A log window's page asks the host what to draw, so its URL carries nothing.
 const LOG_WINDOW: WindowSpec = WindowSpec {
     path: "logs",
-    size: (960.0, 640.0),
+    size: (840.0, 560.0),
     is_kind: is_logs_label,
     bar_height: LOG_BAR_HEIGHT,
 };
@@ -1638,7 +1638,7 @@ mod tests {
 
     #[test]
     fn a_group_with_no_last_frame_opens_at_the_fallback() {
-        let fallback = frame(28.0, 28.0, 960.0, 640.0);
+        let fallback = frame(28.0, 28.0, 840.0, 560.0);
 
         assert_eq!(
             next_in_group(None, false, &AREAS, Some(fallback)),
@@ -1667,8 +1667,8 @@ mod tests {
 
     #[test]
     fn a_last_frame_on_a_missing_monitor_gives_way_to_the_fallback() {
-        let last = frame(4000.0, 10.0, 960.0, 640.0);
-        let fallback = frame(28.0, 28.0, 960.0, 640.0);
+        let last = frame(4000.0, 10.0, 840.0, 560.0);
+        let fallback = frame(28.0, 28.0, 840.0, 560.0);
 
         assert_eq!(
             next_in_group(Some(last), true, &AREAS, Some(fallback)),
@@ -1691,6 +1691,20 @@ mod tests {
         assert_eq!(
             wm.log_window_placement(app.handle(), "logs-1", "main"),
             Some(saved(frame(28.0, 28.0, 1100.0, 700.0), false))
+        );
+    }
+
+    /// With no size saved, a group's first log window steps off its app
+    /// window at the default size.
+    #[test]
+    fn a_groups_first_log_window_opens_at_the_default_size_with_none_saved() {
+        let scratch = Scratch::new();
+        let (app, wm) = on_one_monitor(&scratch);
+        window(&app, "main");
+
+        assert_eq!(
+            wm.log_window_placement(app.handle(), "logs-1", "main"),
+            Some(saved(frame(28.0, 28.0, 840.0, 560.0), false))
         );
     }
 

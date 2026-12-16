@@ -12,17 +12,18 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's page: its bar over the view the host paired it with. The page asks
-// the host what it shows (`log_window_view`): a chat's call, whose view it reads from the
-// chat's messages, or an object, whose logs it tails. The rest comes from the watches, so
-// the URL carries nothing and a reload draws the same view.
+// A log window's page: its bar and footer around the view the host paired it with. The
+// viewer's toolbar goes in the bar, and its feed in the footer. The page asks the host what
+// it shows (`log_window_view`): a chat's call, whose view it reads from the chat's messages,
+// or an object, whose logs it tails. The rest comes from the watches, so the URL carries
+// nothing and a reload draws the same view.
 import { Button } from '@kubetail/ui/elements/button';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { LogsViewHeader } from '@/components/logs/log-panel';
 import { LogViewer } from '@/components/logs/log-viewer';
+import type { LogFeed } from '@/components/logs/log-viewer';
 import { chatTitleOf, useChatMessages, useChats } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
@@ -36,6 +37,7 @@ import { objectLogsAction, viewOfCall } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
 
 import { LogsWindowBar } from './bar';
+import { LogsWindowFooter } from './footer';
 
 /**
  * What the page reads of `log_window_view`'s answer: the source, and `grep`, null when the
@@ -77,7 +79,7 @@ export function LogsWindow() {
   if (answer) return answer.type === 'call' ? <CallPaired answer={answer} /> : <ObjectPaired answer={answer} />;
   return (
     <>
-      <LogsWindowBar cluster={undefined} />
+      <LogsWindowBar cluster={undefined} action={undefined} />
       {failed ? (
         <Notice>
           <p>This log window could not load.</p>
@@ -100,7 +102,7 @@ export function LogsWindow() {
 }
 
 // What the view was last drawn from. `chatTitle` is the chat's own, empty for none: the
-// native title takes it as is, and the bar names it.
+// native title takes it as is, and the footer names it.
 type Shown = { view: LogsView; chatTitle: string; cluster: Cluster | undefined };
 
 function sameShown(a: Shown | null, b: Shown | null) {
@@ -146,6 +148,8 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   // The grep in effect: applied here, else the open's, else the action's.
   const chosen = applied ?? answer.grep;
   const grep = chosen ?? drawn?.view.action.grep ?? null;
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
+  const [feed, setFeed] = useState<LogFeed | null>(null);
   const [publisher] = useState(() =>
     createViewportPublisher({
       generation: answer.generation,
@@ -172,6 +176,8 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
         grep={chosen ?? drawn.view.action.grep}
         viewport={viewport}
         onGrepApplied={setApplied}
+        toolbarSlot={toolbarSlot}
+        onFeed={setFeed}
         chatTitle={drawn.chatTitle}
         clusterName={drawn.cluster ? displayName(drawn.cluster) : ''}
       />
@@ -183,15 +189,21 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   } else {
     body = <Notice>This log view is not available.</Notice>;
   }
-  // Undefined until a chat has loaded: a chat with no title is named, a missing one is not.
-  const chatTitle = loading ? shown?.chatTitle : chat?.title;
+  // The answer names the chat, so the link draws from the first: with the chat's title once
+  // one has loaded, else with none (null). A chat a settled snapshot lacks has no link.
+  const chatTitle = loading ? (chat?.title ?? shown?.chatTitle ?? null) : chat?.title;
   return (
     <>
       <LogsWindowBar
         cluster={loading ? shown?.cluster : cluster}
-        chatTitle={chatTitle === undefined ? '' : chatTitleOf(chatTitle)}
+        action={drawn?.view.action}
+        toolbarSlotRef={setToolbarSlot}
       />
       {body}
+      <LogsWindowFooter
+        feed={drawn ? feed : null}
+        chatTitle={chatTitle === undefined || chatTitle === null ? chatTitle : chatTitleOf(chatTitle)}
+      />
     </>
   );
 }
@@ -203,11 +215,13 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
   const cluster = clusters?.find((c) => c.id === answer.clusterId);
   const [viewport] = useState(createLogViewportHandle);
   const [applied, setApplied] = useState<string | null>(null);
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
+  const [feed, setFeed] = useState<LogFeed | null>(null);
   const action = objectLogsAction(answer);
 
   return (
     <>
-      <LogsWindowBar cluster={cluster} objectName={answer.name} />
+      <LogsWindowBar cluster={cluster} action={action} name={answer.name} toolbarSlotRef={setToolbarSlot} />
       {action ? (
         <View
           view={{ clusterId: answer.clusterId, action }}
@@ -215,11 +229,14 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
           grep={applied ?? ''}
           viewport={viewport}
           onGrepApplied={setApplied}
+          toolbarSlot={toolbarSlot}
+          onFeed={setFeed}
           clusterName={cluster ? displayName(cluster) : ''}
         />
       ) : (
         <Notice>This log view is not available.</Notice>
       )}
+      <LogsWindowFooter feed={action ? feed : null} />
     </>
   );
 }
@@ -230,6 +247,8 @@ function View({
   grep,
   viewport,
   onGrepApplied,
+  toolbarSlot,
+  onFeed,
   chatTitle,
   clusterName,
 }: {
@@ -240,6 +259,8 @@ function View({
   grep: string;
   viewport: LogViewportHandle;
   onGrepApplied: (grep: string) => void;
+  toolbarSlot: HTMLElement | null;
+  onFeed: (feed: LogFeed) => void;
   /** The chat's title, empty for none; undefined in an object's window, which has no chat. */
   chatTitle?: string;
   clusterName: string;
@@ -254,7 +275,6 @@ function View({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <LogsViewHeader view={view} grep={grep} />
       <LogViewer
         key={viewKey}
         clusterId={view.clusterId}
@@ -263,6 +283,8 @@ function View({
         pinToEnd={view.action.pinToEnd}
         viewport={viewport}
         onGrepApplied={onGrepApplied}
+        toolbarSlot={toolbarSlot}
+        onFeed={onFeed}
       />
     </div>
   );

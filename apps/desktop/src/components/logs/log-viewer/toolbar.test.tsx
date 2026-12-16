@@ -160,4 +160,32 @@ describe('LogViewerToolbar', () => {
       expect(box()).toHaveAttribute('aria-invalid', 'false');
     });
   });
+  describe('in the bar layout', () => {
+    const box = () => screen.getByRole('textbox', { name: 'Grep' });
+
+    it('places the jump and the playback pill before the title, and the grep box and View after it', () => {
+      renderToolbar({ layout: 'bar' });
+      expect(button('Jump to a time').parentElement).toHaveClass('order-1');
+      expect(button('Pause').parentElement).toHaveClass('order-2', 'rounded-full', 'border');
+      expect(button('Jump to the start').parentElement).toBe(button('Pause').parentElement);
+      expect(button('Jump to the end').parentElement).toBe(button('Pause').parentElement);
+      expect(box().parentElement).toHaveClass('order-4', 'ml-auto');
+      expect(button('View').parentElement).toHaveClass('order-5');
+    });
+
+    it('draws a search box that opts out of the drag region', () => {
+      renderToolbar({ layout: 'bar' });
+      expect(box()).toHaveAttribute('placeholder', 'Search');
+      expect(box()).toHaveAttribute('data-tauri-drag-region', 'false');
+      expectCodeText(box());
+    });
+
+    it("leaves the refusal to the caller's line, which describes the box", () => {
+      render(<p id="refusal">bad pattern</p>);
+      renderToolbar({ layout: 'bar', grepErrorId: 'refusal', grepError: 'bad pattern' });
+      expect(screen.getAllByText('bad pattern')).toHaveLength(1);
+      expect(box()).toHaveAttribute('aria-invalid', 'true');
+      expect(box()).toHaveAccessibleDescription('bad pattern');
+    });
+  });
 });
