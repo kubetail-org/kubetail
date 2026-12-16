@@ -17,7 +17,7 @@
 // consumer needing the raw kubeconfig should grow the Cluster type instead.
 import { createContext, useContext, useMemo } from 'react';
 
-import { useClusters } from '@/lib/clusters';
+import { type Cluster, useClusters } from '@/lib/clusters';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 // One switchable context: name plus the kubeconfig cluster/user it binds to
@@ -63,24 +63,35 @@ type KubeConfigContextValue = {
   phase: SubscriptionPhase;
 };
 
+// Only enabled, kubeconfig-present, kubeconfig-sourced records are switchable;
+// disabled ones stay tracked but hidden, orphaned ones have nothing to switch to.
+export function isSwitchable(c: Cluster): boolean {
+  return c.spec.enabled && c.status.source.kubeconfig?.isPresent === true && c.spec.source.kubeconfig != null;
+}
+
+// What a window with no cluster of its own opens on, among switchable records: the
+// user's default cluster, else the kubeconfig's current-context.
+export function defaultCluster(switchable: Cluster[]): Cluster | undefined {
+  return switchable.find((c) => c.spec.isDefault) ?? currentContextCluster(switchable);
+}
+
+function currentContextCluster(switchable: Cluster[]): Cluster | undefined {
+  return switchable.find((c) => c.status.source.kubeconfig?.isDefault);
+}
+
 const KubeConfigCtx = createContext<KubeConfigContextValue | null>(null);
 
 export function KubeConfigProvider({ children }: { children: React.ReactNode }) {
   const { clusters, phase } = useClusters();
   const value = useMemo<KubeConfigContextValue>(() => {
     if (clusters === null) return { kubeConfig: null, phase };
-    // Only enabled, kubeconfig-present, kubeconfig-sourced records are switchable;
-    // disabled ones stay tracked but hidden, orphaned ones have nothing to switch to.
-    const present = clusters.filter(
-      (c) => c.spec.enabled && c.status.source.kubeconfig?.isPresent && c.spec.source.kubeconfig,
-    );
-    const currentContext =
-      present.find((c) => c.status.source.kubeconfig?.isDefault)?.spec.source.kubeconfig?.context ?? '';
+    const present = clusters.filter(isSwitchable);
+    const currentContext = currentContextCluster(present)?.spec.source.kubeconfig?.context ?? '';
     return {
       phase,
       kubeConfig: {
         currentContext,
-        defaultContext: present.find((c) => c.spec.isDefault)?.spec.source.kubeconfig?.context ?? currentContext,
+        defaultContext: defaultCluster(present)?.spec.source.kubeconfig?.context ?? '',
         contexts: present.map((c) => ({
           name: c.spec.source.kubeconfig?.context ?? '',
           cluster: c.status.source.kubeconfig?.cluster.name ?? '',

@@ -31,6 +31,8 @@ vi.mock('@/lib/models', async (importOriginal) => ({
 vi.mock('./provider-tiles', () => ({ ProviderTiles: () => <div data-testid="provider-tiles" /> }));
 // The menu reads the theme; its own suite covers it.
 vi.mock('./color-scheme-menu', () => ({ ColorSchemeMenu: () => <div data-testid="color-scheme-menu" /> }));
+// The pill reads the clusters; its own suite covers it.
+vi.mock('./clusters-review', () => ({ ClustersReview: () => <div data-testid="clusters-pill" /> }));
 // `WindowControls` (drawn off macOS) drives the native window.
 const { factory } = mockTauriWindow();
 vi.mock('@tauri-apps/api/window', () => factory());
@@ -66,6 +68,14 @@ describe('OnboardingScreen', () => {
     expect(within(providers).getByText('Dashboard works without AI')).toBeInTheDocument();
     expect(within(providers).getByTestId('provider-tiles')).toBeInTheDocument();
     expect(screen.getByText('Change in Settings later')).toBeInTheDocument();
+  });
+
+  it('draws the clusters pill under the provider tiles', () => {
+    render(<OnboardingScreen onFinish={vi.fn()} />);
+    const providers = screen.getByRole('region', { name: 'Configure model providers' });
+    const pill = screen.getByTestId('clusters-pill');
+    expect(providers).not.toContainElement(pill);
+    expect(providers.compareDocumentPosition(pill) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('fills the window', () => {
