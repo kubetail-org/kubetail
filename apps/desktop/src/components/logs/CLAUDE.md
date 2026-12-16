@@ -16,19 +16,19 @@ The log panel, the log windows, the log viewer and its headless core, and the tr
 
 - It subscribes once per mount, each subscribe with a channel of its own (Tauri ends a channel when the host drops the side a subscribe handed it, which a later subscribe does), all folding through one handler. It keeps the **largest page** any subscribe answers, since two can land in either order.
 - **Each window's viewport is a mirror kept out of React state** (`createMirror`, `src/lib/log-window-push.ts`): made when a `snapshot` or `opened` first names the window, folded from every push, never replaced while the window lives, and dropped on `closed` or a `snapshot` without it. A `viewport` frame re-renders only what reads the mirror. A mirror keeps its selection array while the push's generation and `selectionRevision` hold.
-- `shownWindowOf(chatId)` is the chat's window with the highest `focusSeq`, with its mirror. It is `ready` once the page and the cluster are known; the window buttons are disabled until then.
-- **Opens and closes go through one queue**, each after the last settles, since the host's open is async and its close is not. An open carries the focused view's grep when it is the same call, is dropped at its turn if its view is not on the held cluster, and on success clears the focused view if it is still that call, closing the sidebar if it showed it.
+- **A window shows a chat's call or an object** (`openObject`). `windowOf` and `shownWindowOf` name a call's window alone; `shownWindowOf(chatId)` is the chat's window with the highest `focusSeq`, with its mirror. Every button that opens a window is disabled until `ready`: the page and cluster known.
+- **Opens and closes go through one queue**, each after the last settles, since the host's open is async and its close is not. An open carries the focused view's grep when it is the same call, is dropped at its turn if its view is not on the held cluster, and on success clears the focused view if it is still that call, closing the sidebar if it showed it. An object's open asked on another cluster than the held one is dropped.
 - **The held cluster** is the last defined `clusterID` since the page; the first is held with no close, and a later different one queues `log_window_close_all`. The windows are checked against the held cluster once per snapshot and once per page, and a window on another cluster queues a close too. An undefined `clusterID` changes nothing.
 
 ## The log window's page
 
-`log-window/window.tsx` asks the host `log_window_view` once per mount, then reads the chat, its messages and the clusters.
+`log-window/window.tsx` asks the host `log_window_view` once per mount. A call's page then reads the chat, its messages and the clusters; an object's tails all its containers, bound to its uid, and pushes no viewport, as no chat reads it.
 
 - A reconnect masks a watch's data until its new bookmark, so the view drawn before it stays mounted through that, keeping the viewer's grep, scroll and selection.
 - The grep is the user's from this window, else the open's, else the action's.
-- **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `Paired`, above the viewer a notice unmounts.
+- **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
-- `LogsWindowBar` draws the chat's title and the cluster's name through `VisibleText`, and no `AppMenu`.
+- `LogsWindowBar` draws the cluster's name and the chat's title, or the object's name, through `VisibleText`, and no `AppMenu`. Only a call's has *Show chat*; an unanswered page's has none.
 
 ## The log viewer
 

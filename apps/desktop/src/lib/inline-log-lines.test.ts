@@ -25,7 +25,15 @@ const NEXT = '2026-10-08T14:09:00Z';
 
 const action = (over: Partial<LogsViewAction> = {}): LogsViewAction => ({
   sources: [
-    { namespace: 'prod', kind: 'Deployment', name: 'webapp', containers: [], allContainers: false, previous: false },
+    {
+      namespace: 'prod',
+      kind: 'Deployment',
+      name: 'webapp',
+      containers: [],
+      allContainers: false,
+      previous: false,
+      uid: '',
+    },
   ],
   filters: [],
   grep: '',
@@ -227,7 +235,7 @@ describe('InlineLines', () => {
 
   it('keeps the newest eight in time order across streams', async () => {
     const stream = (pod: string) => ({
-      stream: { namespace: 'prod', podName: pod, containerName: 'app', previous: false },
+      stream: { namespace: 'prod', podName: pod, containerName: 'app', previous: false, uid: '' },
       place: { nodeName: 'n', region: '', zone: '', os: 'linux', arch: 'amd64' },
     });
     const fake = new FakeClient({ lines: 100, spacingMs: 1000, delayMs: 10, streams: [stream('a'), stream('b')] });

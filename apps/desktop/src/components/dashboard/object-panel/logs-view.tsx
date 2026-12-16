@@ -14,17 +14,15 @@
 
 // The object panel's Logs tab: the object's logs from the newest line, following, in the
 // log viewer the chat's views use. A workload reads the pods it runs; every container is
-// read, each line naming its own.
+// read, each line naming its own. The read is bound to the object's uid, so one recreated
+// under its name is not read in its place.
 import { useState } from 'react';
 
 import { LogViewer } from '@/components/logs/log-viewer';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { createLogViewportHandle } from '@/lib/log-viewport';
-import type { LogsViewAction } from '@/lib/logs-view';
-import { logsSourceKind } from '@/lib/object-actions';
+import { objectLogsAction } from '@/lib/logs-view';
 import type { FocusedObject } from '@/lib/object-view';
-
-const TAIL: LogsViewAction['anchor'] = { kind: 'Tail', at: null };
 
 // The viewer keeps the grep its toolbar applies for as long as it is mounted; nothing
 // outside the tab reads it.
@@ -34,25 +32,15 @@ export function ObjectLogsView({ object }: { object: FocusedObject }) {
   const { clusterID } = useActiveCluster();
   // Nothing reads it yet: the dashboard's chat sends no snapshot of a view.
   const [viewport] = useState(createLogViewportHandle);
-  const kind = logsSourceKind(object);
+  const query = objectLogsAction(object);
 
   /* v8 ignore next -- the panel offers the tab only for a log kind, under a known cluster */
-  if (!clusterID || !kind) return null;
-  const query: LogsViewAction = {
-    sources: [
-      { namespace: object.namespace, kind, name: object.name, containers: [], allContainers: true, previous: false },
-    ],
-    filters: [],
-    grep: '',
-    anchor: TAIL,
-    pinToEnd: true,
-    resolvedAt: '',
-  };
+  if (!clusterID || !query) return null;
   return (
     <LogViewer
       clusterId={clusterID}
       query={query}
-      openAt={TAIL}
+      openAt={query.anchor}
       pinToEnd
       viewport={viewport}
       onGrepApplied={ignoreGrep}

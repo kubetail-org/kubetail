@@ -39,6 +39,7 @@ import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { gvrKey } from '@/lib/gvr';
+import { useLogWindows } from '@/lib/log-windows';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 import type { ObjectAction } from '@/lib/object-actions';
 import { useObjectIncidents } from '@/lib/object-incidents';
@@ -137,6 +138,8 @@ type KindPageProps = {
   onOpen: (object: ClusterCachedDataObject | undefined) => void;
 };
 
+const LOGS_PENDING: readonly ObjectAction[] = ['logs'];
+
 // A kind's page, over its objects watch. The watch is cluster-wide; the scope filters it
 // here, a namespaced kind's alone.
 function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
@@ -159,6 +162,8 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
   if (yamlOf && yamlOf.namespace !== namespace) setYamlOf(undefined);
 
   const { set: focusObject } = useObjectView();
+  // A log window opens only once the host's pair is known, so Logs waits for it.
+  const { ready: logsReady, openObject } = useLogWindows();
   const onAction = useCallback(
     (action: ObjectAction, o: ClusterCachedDataObject) => {
       const { uid, namespace: ns, name } = o;
@@ -173,9 +178,10 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         staticPodUID,
       };
       if (action === 'yaml') setYamlOf({ object, namespace });
+      else if (action === 'logs') openObject(object);
       else focusObject(object, action);
     },
-    [focusObject, kind, namespace],
+    [focusObject, openObject, kind, namespace],
   );
   // The press names the object by uid; the breadcrumb, outside the page, needs its name too.
   const onOpenUid = useCallback((uid: string | undefined) => onOpen(shown.find((o) => o.uid === uid)), [onOpen, shown]);
@@ -202,6 +208,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         phase={phase}
         namespace={scope}
         onAction={onAction}
+        disabledActions={logsReady ? undefined : LOGS_PENDING}
         openUid={openUid}
         onOpen={onOpenUid}
         incidentsOf={incidentsOf}

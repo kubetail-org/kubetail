@@ -15,7 +15,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppMode } from '@/lib/app-mode';
-import type { LogWindow } from '@/lib/log-windows';
+import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { LogsView } from '@/lib/logs-view';
 
 const { LogWindowsContext } = await import('@/lib/log-windows');
@@ -28,7 +28,9 @@ const view: LogsView = {
   chatId: 'chat-1',
   callId: 'call-1',
   action: {
-    sources: [{ namespace: 'prod', kind: 'Pod', name: 'web-0', containers: [], allContainers: false, previous: false }],
+    sources: [
+      { namespace: 'prod', kind: 'Pod', name: 'web-0', containers: [], allContainers: false, previous: false, uid: '' },
+    ],
     filters: [],
     grep: '',
     anchor: { kind: 'Tail', at: null },
@@ -73,7 +75,7 @@ const draw = ({
   windows = [],
   clusterID = 'cluster-1',
   ready = true,
-}: { mode?: AppMode; windows?: LogWindow[]; clusterID?: string | null; ready?: boolean } = {}) =>
+}: { mode?: AppMode; windows?: LogWindow<CallSource>[]; clusterID?: string | null; ready?: boolean } = {}) =>
   render(
     <RightSidebarProvider mode={mode}>
       <LogsViewProvider>
@@ -82,6 +84,7 @@ const draw = ({
             ready,
             windowOf: (chatId, callId) => windows.find((w) => w.chatId === chatId && w.callId === callId),
             open,
+            openObject: vi.fn(),
             focus,
             shownWindowOf: () => null,
           }}
@@ -92,7 +95,8 @@ const draw = ({
     </RightSidebarProvider>,
   );
 
-const inWindow: LogWindow = {
+const inWindow: LogWindow<CallSource> = {
+  type: 'call',
   label: 'logs-1',
   clusterId: 'cluster-1',
   chatId: 'chat-1',
@@ -133,7 +137,7 @@ describe('a view’s place', () => {
     expect(screen.getByText('Showing in a window')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Expand' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show window' }));
-    expect(focus).toHaveBeenCalledWith('call-1');
+    expect(focus).toHaveBeenCalledWith('chat-1', 'call-1');
   });
 
   it('is its card on the dashboard, whatever holds the call, with no buttons', () => {

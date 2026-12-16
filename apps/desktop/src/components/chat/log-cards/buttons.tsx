@@ -66,7 +66,7 @@ export function LogsViewButtons({
     return (
       <div className="flex shrink-0 items-center gap-2">
         <span className="opacity-70">Showing in a window</span>
-        <Button variant="outline" size="sm" disabled={!ready} onClick={() => focus(callID)}>
+        <Button variant="outline" size="sm" disabled={!ready} onClick={() => focus(chatID, callID)}>
           Show window
         </Button>
       </div>

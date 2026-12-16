@@ -57,6 +57,23 @@ describe('LogsWindowBar', () => {
     expect(screen.getByTitle('An invisible character')).toBeInTheDocument();
   });
 
+  it("names an object's window's object through VisibleText, with no Show chat", () => {
+    render(<LogsWindowBar cluster={clusterRecord({ context: 'prod' })} objectName={'web\u202E-0'} />);
+    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
+    expect(screen.getByTestId('logs-window-object')).toHaveTextContent('web');
+    expect(screen.getByTitle('An invisible character')).toBeInTheDocument();
+    expect(screen.queryByTestId('logs-window-chat')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show chat' })).not.toBeInTheDocument();
+  });
+
+  it('names nothing and offers no Show chat until it knows what the window shows', () => {
+    render(<LogsWindowBar cluster={undefined} />);
+    expect(screen.getByTestId('logs-window-bar')).toBeInTheDocument();
+    expect(screen.queryByTestId('logs-window-chat')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('logs-window-object')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show chat' })).not.toBeInTheDocument();
+  });
+
   it('draws no dot or name for a cluster the map lacks', () => {
     render(<LogsWindowBar cluster={undefined} chatTitle="Why is web down" />);
     expect(screen.queryByTestId('cluster-dot')).not.toBeInTheDocument();

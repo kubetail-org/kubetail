@@ -135,6 +135,8 @@ vi.mock('@/lib/object-incidents', () => ({ useObjectIncidents: () => objectIncid
 
 const { focusObject } = vi.hoisted(() => ({ focusObject: vi.fn() }));
 vi.mock('@/lib/object-view', () => ({ useObjectView: () => ({ set: focusObject }) }));
+const { openObject, logWindows } = vi.hoisted(() => ({ openObject: vi.fn(), logWindows: { ready: true } }));
+vi.mock('@/lib/log-windows', () => ({ useLogWindows: () => ({ ready: logWindows.ready, openObject }) }));
 // Whether the window is on no cluster while contexts are listed.
 const { kubeContext } = vi.hoisted(() => ({ kubeContext: { noneSelected: false } }));
 vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: () => kubeContext }));
@@ -215,6 +217,8 @@ beforeEach(() => {
   kubeContext.noneSelected = false;
   activeCache.active = true;
   focusObject.mockClear();
+  openObject.mockClear();
+  logWindows.ready = true;
   useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: true, phase: 'live' });
   useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: true, phase: 'live' });
 });
@@ -243,13 +247,38 @@ describe('dashboard route', () => {
     expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
   });
 
-  it.each(['events', 'logs'])('focuses a row’s object on its %s tab', async (action) => {
+  it('focuses a row’s object on its events tab', async () => {
     await render('/dashboard?resource=deployments', [KIND]);
-    fireEvent.click(screen.getByRole('button', { name: action }));
+    fireEvent.click(screen.getByRole('button', { name: 'events' }));
     expect(focusObject).toHaveBeenCalledWith(
       { apiVersion: 'apps/v1', resource: 'deployments', kind: 'Deployment', uid: 'u1', namespace: 'shop', name: 'web' },
-      action,
+      'events',
     );
+  });
+
+  it('opens a row’s object’s logs in a log window', async () => {
+    await render('/dashboard?resource=deployments', [KIND]);
+    fireEvent.click(screen.getByRole('button', { name: 'logs' }));
+    expect(openObject).toHaveBeenCalledWith({
+      apiVersion: 'apps/v1',
+      resource: 'deployments',
+      kind: 'Deployment',
+      uid: 'u1',
+      namespace: 'shop',
+      name: 'web',
+    });
+    expect(focusObject).not.toHaveBeenCalled();
+  });
+
+  it('disables Logs until a log window can open', async () => {
+    logWindows.ready = false;
+    await render('/dashboard?resource=deployments', [KIND]);
+    expect(propsOf('objects-table').disabledActions).toEqual(['logs']);
+  });
+
+  it('disables nothing once a log window can open', async () => {
+    await render('/dashboard?resource=deployments', [KIND]);
+    expect(propsOf('objects-table').disabledActions).toBeUndefined();
   });
 
   it('shows the generic table for a discovered kind, told what it is listing', async () => {

@@ -115,13 +115,14 @@ const LogsTailDocument = graphql(`
 // Field by field, since the action came off a query and carries `__typename`s an input refuses.
 function scopeInput({ sources, filters, grep }: LogsViewAction): LogsScopeInput {
   return {
-    sources: sources.map(({ namespace, kind, name, containers, allContainers, previous }) => ({
+    sources: sources.map(({ namespace, kind, name, containers, allContainers, previous, uid }) => ({
       namespace,
       kind,
       name,
       containers,
       allContainers,
       previous,
+      uid,
     })),
     filters: filters.map(({ field, values }) => ({ field, values })),
     grep,

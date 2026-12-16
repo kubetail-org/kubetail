@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // A log window's page: its bar over the view the host paired it with. The page asks
-// the host which chat and call it shows (`log_window_view`) and reads the rest from
-// the watches, so the URL carries nothing and a reload draws the same view.
+// the host what it shows (`log_window_view`): a chat's call, whose view it reads from the
+// chat's messages, or an object, whose logs it tails. The rest comes from the watches, so
+// the URL carries nothing and a reload draws the same view.
 import { Button } from '@kubetail/ui/elements/button';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useState } from 'react';
@@ -30,16 +31,17 @@ import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createViewportPublisher } from '@/lib/log-window-push';
-import { viewOfCall } from '@/lib/logs-view';
+import type { CallSource, LogWindowSource, ObjectSource } from '@/lib/log-windows';
+import { objectLogsAction, viewOfCall } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
 
 import { LogsWindowBar } from './bar';
 
 /**
- * What the page reads of `log_window_view`'s answer. `grep` is null when the open carried
- * none; `generation` is the page load the host counts, which every push names.
+ * What the page reads of `log_window_view`'s answer: the source, and `grep`, null when the
+ * open carried none, and `generation`, the page load the host counts, which every push names.
  */
-type Answer = { chatId: string; callId: string; grep: string | null; generation: number };
+type Answer<S extends LogWindowSource = LogWindowSource> = S & { grep: string | null; generation: number };
 
 function Notice({ children }: { children: ReactNode }) {
   return (
@@ -72,10 +74,10 @@ export function LogsWindow() {
     };
   }, [attempt]);
 
-  if (answer) return <Paired answer={answer} />;
+  if (answer) return answer.type === 'call' ? <CallPaired answer={answer} /> : <ObjectPaired answer={answer} />;
   return (
     <>
-      <LogsWindowBar cluster={undefined} chatTitle="" />
+      <LogsWindowBar cluster={undefined} />
       {failed ? (
         <Notice>
           <p>This log window could not load.</p>
@@ -111,7 +113,7 @@ function sameShown(a: Shown | null, b: Shown | null) {
   );
 }
 
-function Paired({ answer }: { answer: Answer }) {
+function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   const { chats, phase: chatsPhase } = useChats();
   const { messages, phase: messagesPhase } = useChatMessages(answer.chatId);
   const { clusters } = useClusters();
@@ -166,6 +168,7 @@ function Paired({ answer }: { answer: Answer }) {
     body = (
       <View
         view={drawn.view}
+        viewKey={drawn.view.callId}
         grep={chosen ?? drawn.view.action.grep}
         viewport={viewport}
         onGrepApplied={setApplied}
@@ -193,35 +196,67 @@ function Paired({ answer }: { answer: Answer }) {
   );
 }
 
+// An object's logs (`objectLogsAction`). No chat reads this window, so it pushes no
+// viewport, and the grep the user applies lasts as long as the page.
+function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
+  const { clusters } = useClusters();
+  const cluster = clusters?.find((c) => c.id === answer.clusterId);
+  const [viewport] = useState(createLogViewportHandle);
+  const [applied, setApplied] = useState<string | null>(null);
+  const action = objectLogsAction(answer);
+
+  return (
+    <>
+      <LogsWindowBar cluster={cluster} objectName={answer.name} />
+      {action ? (
+        <View
+          view={{ clusterId: answer.clusterId, action }}
+          viewKey={answer.uid}
+          grep={applied ?? ''}
+          viewport={viewport}
+          onGrepApplied={setApplied}
+          clusterName={cluster ? displayName(cluster) : ''}
+        />
+      ) : (
+        <Notice>This log view is not available.</Notice>
+      )}
+    </>
+  );
+}
+
 function View({
   view,
+  viewKey,
   grep,
   viewport,
   onGrepApplied,
   chatTitle,
   clusterName,
 }: {
-  view: LogsView;
+  view: Pick<LogsView, 'clusterId' | 'action'>;
+  /** What the viewer is keyed on: a new one lands at its anchor. */
+  viewKey: string;
   /** The grep the user applied here, over the open's, over the action's. */
   grep: string;
   viewport: LogViewportHandle;
   onGrepApplied: (grep: string) => void;
-  chatTitle: string;
+  /** The chat's title, empty for none; undefined in an object's window, which has no chat. */
+  chatTitle?: string;
   clusterName: string;
 }) {
   // The host builds the native title from these parts; an empty one keeps its place.
   const [first] = view.action.sources;
   const source = `${first.kind} ${first.name} in ${first.namespace}`;
   useEffect(() => {
-    invoke('log_window_title', { parts: [source, chatTitle, clusterName] }).catch(reportHostError);
+    const parts = chatTitle === undefined ? [source, clusterName] : [source, chatTitle, clusterName];
+    invoke('log_window_title', { parts }).catch(reportHostError);
   }, [source, chatTitle, clusterName]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <LogsViewHeader view={view} grep={grep} />
-      {/* Keyed on the call, as the panel's: a new call lands at its anchor. */}
       <LogViewer
-        key={view.callId}
+        key={viewKey}
         clusterId={view.clusterId}
         query={{ ...view.action, grep }}
         openAt={view.action.anchor}

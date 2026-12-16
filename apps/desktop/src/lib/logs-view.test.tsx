@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { ChatToolCall } from '@/lib/chats';
 import { RightSidebarProvider, useRightSidebar } from '@/lib/right-sidebar';
 
-import { anchorLine, LogsViewProvider, useLogsView, viewOfCall } from './logs-view';
+import { anchorLine, LogsViewProvider, objectLogsAction, useLogsView, viewOfCall } from './logs-view';
 import type { LogsView } from './logs-view';
 
 const view: LogsView = {
@@ -27,7 +27,15 @@ const view: LogsView = {
   callId: 'call-1',
   action: {
     sources: [
-      { namespace: 'prod', kind: 'Deployment', name: 'webapp', containers: [], allContainers: false, previous: false },
+      {
+        namespace: 'prod',
+        kind: 'Deployment',
+        name: 'webapp',
+        containers: [],
+        allContainers: false,
+        previous: false,
+        uid: '',
+      },
     ],
     filters: [],
     grep: '',
@@ -124,6 +132,35 @@ describe('viewOfCall', () => {
   it('is null for a call with no action, or one of another tool', () => {
     expect(viewOfCall(callWith(null))).toBeNull();
     expect(viewOfCall(callWith({ logsView: null, logsRead: null, logsWatch: null }))).toBeNull();
+  });
+});
+
+describe('objectLogsAction', () => {
+  const pod = { apiVersion: 'v1', resource: 'pods', namespace: 'prod', name: 'web-0', uid: 'u1' };
+
+  it('tails every container of the object of its uid', () => {
+    expect(objectLogsAction(pod)).toEqual({
+      sources: [
+        {
+          namespace: 'prod',
+          kind: 'Pod',
+          name: 'web-0',
+          containers: [],
+          allContainers: true,
+          previous: false,
+          uid: 'u1',
+        },
+      ],
+      filters: [],
+      grep: '',
+      anchor: { kind: 'Tail', at: null },
+      pinToEnd: true,
+      resolvedAt: '',
+    });
+  });
+
+  it('is undefined for a kind no log view reads', () => {
+    expect(objectLogsAction({ ...pod, resource: 'nodes' })).toBeUndefined();
   });
 });
 

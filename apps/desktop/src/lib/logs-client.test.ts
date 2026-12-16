@@ -176,6 +176,16 @@ describe('fetch', () => {
     });
   });
 
+  it("sends a source's UID, binding it to its object, and none for a source bound to none", async () => {
+    const bound = { ...action, sources: [{ ...action.sources[0], uid: 'u1' }] };
+    await createLogsClient(createGraphqlClient(), 'cluster-1', bound).fetch({ kind: 'First', limit: 10 });
+    await client().fetch({ kind: 'First', limit: 10 });
+    const [first, second] = asked();
+    const boundScope = { ...SCOPE, sources: [{ ...SCOPE.sources[0], uid: 'u1' }] };
+    expect(first).toEqual({ scope: boundScope, pageFrom: 'First', pageSize: 10 });
+    expect(JSON.stringify(second)).not.toContain('uid');
+  });
+
   it('reads Last from the scope', async () => {
     respond = () => answerOf([record(1)], { page: { prev: 'p1', next: null, follow: 'f1' } });
     const page = await client().fetch({ kind: 'Last', limit: 5 });

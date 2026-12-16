@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogLine } from '@/lib/log-viewer';
 import { createLogViewportHandle, EMPTY_LOG_VIEWPORT } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
-import type { LogWindow } from '@/lib/log-windows';
+import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { expectProseText, fakeLogWindows } from '@/test-utils';
 
@@ -152,7 +152,7 @@ function ViewControls() {
 
 // The log window the app window's provider would pick for chat c1, if any: its call
 // and the mirror of its viewport.
-const inWindow: { current: { window: LogWindow; viewport: LogViewportHandle } | null } = { current: null };
+const inWindow: { current: { window: LogWindow<CallSource>; viewport: LogViewportHandle } | null } = { current: null };
 const logWindows = {
   ...fakeLogWindows().value,
   shownWindowOf: (chatId: string) => (chatId === 'c1' ? inWindow.current : null),
@@ -1307,7 +1307,7 @@ describe('the view in a window', () => {
       selectedCount: count,
     });
     inWindow.current = {
-      window: { label: 'logs-1', clusterId: '1', chatId: 'c1', callId: 'call-9', focusSeq: 1 },
+      window: { type: 'call', label: 'logs-1', clusterId: '1', chatId: 'c1', callId: 'call-9', focusSeq: 1 },
       viewport,
     };
     return viewport;

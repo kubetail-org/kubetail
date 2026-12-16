@@ -31,7 +31,7 @@ const OBJECT = {
 };
 
 describe('ObjectLogsView', () => {
-  it('reads every container of the object from its newest line, following', () => {
+  it('reads every container of the object of its uid from its newest line, following', () => {
     render(<ObjectLogsView object={OBJECT} />);
     expect(logViewerMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -45,6 +45,7 @@ describe('ObjectLogsView', () => {
               containers: [],
               allContainers: true,
               previous: false,
+              uid: 'u1',
             },
           ],
           filters: [],

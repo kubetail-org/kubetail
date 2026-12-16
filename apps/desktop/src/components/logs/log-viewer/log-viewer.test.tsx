@@ -182,6 +182,7 @@ const source = (over: Partial<LogsViewAction['sources'][number]> = {}): LogsView
   containers: [],
   allContainers: false,
   previous: false,
+  uid: '',
   ...over,
 });
 

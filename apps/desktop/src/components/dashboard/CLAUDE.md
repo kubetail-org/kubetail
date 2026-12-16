@@ -40,7 +40,7 @@ All three cached-data hooks resolve the cluster/cache through `useActiveCluster(
 - **The column picker's handle goes through dnd-kit's pointer and keyboard sensors, never HTML drag and drop**, which Tauri's file drop swallows on Windows.
 - **`useTableColumns` (`src/lib/table-columns.ts`) keeps the user's choices and order per kind in localStorage**, each against the column's default, so a column the table gains later takes its own default place and visibility (`arrange`).
 - **A column with a `sortValue` sorts.** `sortRows` (`src/lib/sort-rows.ts`) is stable and puts a missing value last. The sort is the table's own state, reset by keying the table on its kind.
-- **The actions column** (`objects-table/actions.tsx`) is outside the column picker and its order, and `pinned` to the right edge so a narrow page's sideways scroll never hides it. *View logs* is offered for the kinds of `LogsViewSourceKind`: `logsSourceKind` (`src/lib/object-actions.ts`) maps a `gvrKey` onto one, so a CRD reusing a built-in's kind name is not one; the object panel's Logs tab reads it too.
+- **The actions column** (`objects-table/actions.tsx`) is outside the column picker and its order, and `pinned` to the right edge so a narrow page's sideways scroll never hides it. *View logs* is offered for the kinds of `LogsViewSourceKind`: `logsSourceKind` (`src/lib/object-actions.ts`) maps a `gvrKey` onto one, so a CRD reusing a built-in's kind name is not one; log windows and the panel's Logs tab read it too.
 
 ## The Events page
 
@@ -48,7 +48,7 @@ All three cached-data hooks resolve the cluster/cache through `useActiveCluster(
 
 ## The open object
 
-**A kind page's open object is `Dashboard` state too**, so the breadcrumb can name it. A new kind, cache or namespace scope closes it; a tab, search or sort does not. `KindPage` holds its rows through a replay likewise. **The page's *View YAML* opens `ObjectYamlDialog`**, closed likewise.
+**A kind page's open object is `Dashboard` state too**, so the breadcrumb can name it. A new kind, cache or namespace scope closes it; a tab, search or sort does not. `KindPage` holds its rows through a replay likewise. **The page's *View YAML* opens `ObjectYamlDialog`**, closed likewise; Logs and *View logs* open a log window.
 
 ## The object panel
 
@@ -56,7 +56,7 @@ All three cached-data hooks resolve the cluster/cache through `useActiveCluster(
 
 - **YAML** (`useObjectYaml`, the dialog's too): the last body seen is held through a reconnect and, once the object is gone after a `Bookmark`, marked *Deleted*.
 - **Events** draw through `VisibleText`.
-- **Logs**, for a log kind alone: `LogViewer` over a `LogsViewAction` the tab builds, with no chat behind it. The grep the toolbar applies lasts the mount, and its viewport handle goes unread: the dashboard chat sends no snapshot.
+- **Logs**, for a log kind, from the Overview: `LogViewer` over a `LogsViewAction` the tab builds, with no chat behind it. Its grep lasts the mount; its viewport goes unread.
 - **YAML and Events each hold an `unshared` watch of their own**, so they stay live whatever page the window shows.
 
 ## The virtual table

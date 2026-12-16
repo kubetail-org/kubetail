@@ -26,13 +26,21 @@ export function actionsColumn(
   gvr: GVR,
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void,
   onOpen: (object: ClusterCachedDataObject) => void,
+  disabledActions?: readonly ObjectAction[],
 ): VirtualColumn<ClusterCachedDataObject> {
   return chevronColumn({
     nameOf: (o) => o.name,
     onOpen,
     before: {
       buttons: 1,
-      cell: (o) => <ActionsMenu items={rowMenuItems(gvr)} name={o.name} onAction={(action) => onAction(action, o)} />,
+      cell: (o) => (
+        <ActionsMenu
+          items={rowMenuItems(gvr)}
+          name={o.name}
+          onAction={(action) => onAction(action, o)}
+          disabled={disabledActions}
+        />
+      ),
     },
   });
 }

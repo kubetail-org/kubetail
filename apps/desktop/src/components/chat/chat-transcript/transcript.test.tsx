@@ -301,6 +301,7 @@ const logsViewCall = (over: Partial<ChatToolCall> = {}) =>
             containers: ['app'],
             allContainers: false,
             previous: false,
+            uid: '',
           },
         ],
         filters: [],

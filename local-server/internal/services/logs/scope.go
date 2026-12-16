@@ -33,7 +33,9 @@ type Scope struct {
 // ScopeSource is one resource a scope reads, in its Namespace, by Kind and Name: its
 // Containers by exact name; with none named, every container when AllContainers
 // is set, else each pod's default container; and Previous for the instance
-// before the last restart, which is finished.
+// before the last restart, which is finished. UID, when set, binds the source to
+// the object of that UID: one recreated under the name is another object, which
+// the source reads as missing.
 type ScopeSource struct {
 	Namespace     string     `json:"namespace"`
 	Kind          SourceKind `json:"kind"`
@@ -41,6 +43,7 @@ type ScopeSource struct {
 	Containers    []string   `json:"containers"`
 	AllContainers bool       `json:"allContainers"`
 	Previous      bool       `json:"previous"`
+	UID           string     `json:"uid,omitempty"`
 }
 
 // DefaultContainerAnnotation is kubectl's: the container a pod's author made the

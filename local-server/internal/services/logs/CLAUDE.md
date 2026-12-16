@@ -102,7 +102,10 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 
 - **A scope resolves inside one `ReadActive`**; workloads walk down controller references. With no
   container named, each pod's default: the `default-container` annotation, else the first, never
-  an init container. A source with nothing now is not refused: it carries a `SourceState`.
+  an init container. A source with a `UID` reads that object alone (`boundTo`): one recreated
+  under its name is `Missing`. A bound Pod source's file rows are its UID's; a workload's are read
+  only while the mirror holds it, since a pod's chain keeps every owner it had. A source with nothing
+  now is not refused: it carries a `SourceState`.
   Refused: `Unmirrored`, `NoNodes`, more than `MaxStreams` containers, or a reading cut at its row
   or byte cap.
 - **`ForModel` redacts each message before `capMessage` cuts it**, so a cut never leaves a fragment
@@ -167,7 +170,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A tail's streams are one reconcile** (`cursorTail.reconcile`), run after every mirror event
   (settled by `tailSettle`), node change, stream end or retry. A container is tailed unless it
   ended at the `generation` the view sees now. A dropped container is held for a backoff up to
-  `tailRetryCap`. A `Pod` source leaves the view once its pod is gone by UID.
+  `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the view
+  resolves after, no stream is read (`dropStreams`).
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
   ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
 

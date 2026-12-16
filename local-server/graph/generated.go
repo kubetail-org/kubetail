@@ -803,6 +803,7 @@ type ComplexityRoot struct {
 		Name          func(childComplexity int) int
 		Namespace     func(childComplexity int) int
 		Previous      func(childComplexity int) int
+		UID           func(childComplexity int) int
 	}
 
 	LogsWatchAction struct {
@@ -4401,6 +4402,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.LogsViewSource.Previous(childComplexity), true
+	case "LogsViewSource.uid":
+		if e.ComplexityRoot.LogsViewSource.UID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.LogsViewSource.UID(childComplexity), true
 
 	case "LogsWatchAction.filters":
 		if e.ComplexityRoot.LogsWatchAction.Filters == nil {
@@ -8498,6 +8505,8 @@ func (ec *executionContext) childFields_LogsViewSource(ctx context.Context, fiel
 		return ec.fieldContext_LogsViewSource_allContainers(ctx, field)
 	case "previous":
 		return ec.fieldContext_LogsViewSource_previous(ctx, field)
+	case "uid":
+		return ec.fieldContext_LogsViewSource_uid(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type LogsViewSource", field.Name)
 }
@@ -22426,6 +22435,29 @@ func (ec *executionContext) fieldContext_LogsViewSource_previous(_ context.Conte
 	return graphql.NewScalarFieldContext("LogsViewSource", field, false, false, "Boolean")
 }
 
+func (ec *executionContext) _LogsViewSource_uid(ctx context.Context, field graphql.CollectedField, obj *logs.ScopeSource) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_LogsViewSource_uid(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_LogsViewSource_uid(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("LogsViewSource", field, false, false, "String")
+}
+
 func (ec *executionContext) _LogsWatchAction_sources(ctx context.Context, field graphql.CollectedField, obj *tools.LogsWatchAction) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -34465,7 +34497,7 @@ func (ec *executionContext) unmarshalInputLogsViewSourceInput(ctx context.Contex
 		asMap[k] = v
 	}
 
-	fieldsInOrder := [...]string{"namespace", "kind", "name", "containers", "allContainers", "previous"}
+	fieldsInOrder := [...]string{"namespace", "kind", "name", "containers", "allContainers", "previous", "uid"}
 	for _, k := range fieldsInOrder {
 		v, ok := asMap[k]
 		if !ok {
@@ -34514,6 +34546,13 @@ func (ec *executionContext) unmarshalInputLogsViewSourceInput(ctx context.Contex
 				return it, err
 			}
 			it.Previous = data
+		case "uid":
+			ctx := graphql.WithPathContext(ctx, graphql.NewPathWithField("uid"))
+			data, err := ec.unmarshalOString2string(ctx, v)
+			if err != nil {
+				return it, err
+			}
+			it.UID = data
 		}
 	}
 	return it, nil
@@ -39596,6 +39635,11 @@ func (ec *executionContext) _LogsViewSource(ctx context.Context, sel ast.Selecti
 			}
 		case "previous":
 			out.Values[i] = ec._LogsViewSource_previous(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "uid":
+			out.Values[i] = ec._LogsViewSource_uid(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -47045,6 +47089,18 @@ func (ec *executionContext) marshalOSearchAction2ᚖgithubᚗcomᚋkubetailᚑor
 		return graphql.Null
 	}
 	return ec._SearchAction(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOString2string(ctx context.Context, v any) (string, error) {
+	res, err := graphql.UnmarshalString(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOString2string(ctx context.Context, sel ast.SelectionSet, v string) graphql.Marshaler {
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(v)
+	return res
 }
 
 func (ec *executionContext) unmarshalOString2ᚕstringᚄ(ctx context.Context, v any) ([]string, error) {

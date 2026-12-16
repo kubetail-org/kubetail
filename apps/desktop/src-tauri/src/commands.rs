@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview, WebviewWindow}
 
 use crate::desktop_settings::{self, DesktopSettings, DesktopSettingsPatch};
 use crate::error::Result;
-use crate::log_windows::{self, Call, Frame, Subscribed, View};
+use crate::log_windows::{self, Frame, Source, Subscribed, View};
 use crate::os_notifications::OsNotificationPermission;
 use crate::services::server::GraphqlResponse;
 use crate::state::AppState;
@@ -185,38 +185,31 @@ pub fn log_window_subscribe<R: Runtime>(
     Ok(Subscribed { page })
 }
 
-/// Opens or surfaces the caller's log window on a call. Returns its label
-/// once the window exists.
+/// Opens or surfaces the caller's log window on a source: a chat's tool call
+/// or an object. Returns its label once the window exists.
 #[tauri::command]
 pub async fn log_window_open<R: Runtime>(
     app: AppHandle<R>,
     webview: Webview<R>,
     page: u64,
-    cluster_id: String,
-    chat_id: String,
-    call_id: String,
+    source: Source,
     grep: Option<String>,
 ) -> Result<String> {
-    let call = Call {
-        cluster_id,
-        chat_id,
-        call_id,
-    };
-    log_windows::open(app, webview.label(), page, call, grep).await
+    log_windows::open(app, webview.label(), page, source, grep).await
 }
 
-/// Surfaces the caller's live log window on a call.
+/// Surfaces the caller's live log window on `source`.
 #[tauri::command]
 pub fn log_window_focus<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     webview: Webview<R>,
     page: u64,
-    call_id: String,
+    source: Source,
 ) -> Result<()> {
     let target = state
         .log_windows
-        .focus_target(webview.label(), page, &call_id)?;
+        .focus_target(webview.label(), page, &source)?;
     if let Some(label) = target {
         state.window_manager.surface_window(&app, &label)?;
     }
@@ -358,8 +351,13 @@ mod tests {
             ("graphql_unsubscribe", json!({ "id": "x" }), "id"),
             (
                 "log_window_open",
-                json!({ "page": 1, "clusterId": "c", "chatId": "c", "callId": "c", "grep": 1 }),
+                json!({ "page": 1, "source": call_source("c"), "grep": 1 }),
                 "grep",
+            ),
+            (
+                "log_window_open",
+                json!({ "page": 1, "source": { "type": "chat" } }),
+                "source",
             ),
         ] {
             let err = invoke(&main, cmd, args).unwrap_err();
@@ -569,8 +567,20 @@ mod tests {
         subscribed["page"].as_u64().unwrap()
     }
 
+    fn call_source(call_id: &str) -> serde_json::Value {
+        json!({ "type": "call", "clusterId": "c", "chatId": "chat", "callId": call_id })
+    }
+
     fn open_args(page: u64, call_id: &str) -> serde_json::Value {
-        json!({ "page": page, "clusterId": "c", "chatId": "chat", "callId": call_id })
+        json!({ "page": page, "source": call_source(call_id) })
+    }
+
+    fn object_args(page: u64, uid: &str) -> serde_json::Value {
+        let source = json!({
+            "type": "object", "clusterId": "c", "apiVersion": "v1", "resource": "pods",
+            "kind": "Pod", "namespace": "shop", "name": "web", "uid": uid,
+        });
+        json!({ "page": page, "source": source })
     }
 
     /// An open builds the call's window and returns its label once it exists;
@@ -654,9 +664,9 @@ mod tests {
         let page = subscribing(&main);
         let label = invoke(&main, "log_window_open", open_args(page, "a")).unwrap();
         let log_window = app.get_webview_window(label.as_str().unwrap()).unwrap();
-        let focus = json!({ "page": page, "callId": "a" });
+        let focus = json!({ "page": page, "source": call_source("a") });
         assert_eq!(invoke(&main, "log_window_focus", focus), Ok(json!(null)));
-        let none = json!({ "page": page, "callId": "z" });
+        let none = json!({ "page": page, "source": call_source("z") });
         assert_eq!(invoke(&main, "log_window_focus", none), Ok(json!(null)));
 
         let closed = invoke(&main, "log_window_close_all", json!({ "page": page }));
@@ -678,7 +688,10 @@ mod tests {
         let log_window = app.get_webview_window(label.as_str().unwrap()).unwrap();
 
         let view = invoke(&log_window, "log_window_view", json!({})).unwrap();
-        assert_eq!(view["callId"], "a");
+        assert_eq!(
+            (&view["type"], &view["callId"]),
+            (&json!("call"), &json!("a"))
+        );
         let push = json!({ "generation": view["generation"], "grep": "x", "viewport": {} });
         assert_eq!(
             invoke(&log_window, "log_window_viewport", push),
@@ -695,6 +708,32 @@ mod tests {
         assert_eq!(shown, Ok(json!(null)));
     }
 
+    /// An object's window opens once per object; its page reads the object,
+    /// and is refused a push and a chat.
+    #[test]
+    fn log_window_open_builds_once_per_object() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
+        let main = window(&app, "main");
+        let page = subscribing(&main);
+
+        let first = invoke(&main, "log_window_open", object_args(page, "u")).unwrap();
+        let again = invoke(&main, "log_window_open", object_args(page, "u")).unwrap();
+        let other = invoke(&main, "log_window_open", object_args(page, "v")).unwrap();
+
+        assert_eq!(first, again);
+        assert_ne!(first, other);
+        let log_window = app.get_webview_window(first.as_str().unwrap()).unwrap();
+        let view = invoke(&log_window, "log_window_view", json!({})).unwrap();
+        assert_eq!(
+            (&view["type"], &view["uid"]),
+            (&json!("object"), &json!("u"))
+        );
+        let push = json!({ "generation": view["generation"], "grep": null, "viewport": {} });
+        assert!(invoke(&log_window, "log_window_viewport", push).is_err());
+        assert!(invoke(&log_window, "log_window_show_chat", json!({})).is_err());
+    }
+
     /// Each command checks its caller's kind, beside the capability.
     #[test]
     fn a_log_window_command_is_refused_to_the_wrong_kind_of_window() {
@@ -706,6 +745,7 @@ mod tests {
         let args = json!({ "channel": "__CHANNEL__:1" });
         assert!(invoke(&logs, "log_window_subscribe", args).is_err());
         assert!(invoke(&logs, "log_window_open", open_args(1, "a")).is_err());
+        assert!(invoke(&logs, "log_window_open", object_args(1, "u")).is_err());
         assert!(invoke(&main, "log_window_view", json!({})).is_err());
         assert!(invoke(&main, "log_window_show_chat", json!({})).is_err());
         let parts = json!({ "parts": ["x"] });

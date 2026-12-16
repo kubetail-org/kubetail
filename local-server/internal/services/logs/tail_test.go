@@ -957,6 +957,296 @@ func TestATailOfAPodEndsWhenNoFrameNamesItsEnd(t *testing.T) {
 	}
 }
 
+// A tail of a source bound to a UID the mirror no longer holds ends at the next
+// snapshot, though it never saw that object: a reload after a pod was replaced,
+// or after a workload was deleted, follows nothing that could come back.
+func TestATailOfASourceBoundToAGoneUIDEnds(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		src   ScopeSource
+		ended string
+	}{
+		"a replaced pod":     {ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "web-1", UID: "uid-web-1-before"}, "pod prod/web-1 was deleted"},
+		"a deleted workload": {ScopeSource{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web-before"}, "deployment prod/web was deleted"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, newLogServer())
+			stream := startTail(t, t.Context(), svc, TailRequest{Sources: []ScopeSource{c.src}})
+
+			f.pods <- bookmark
+
+			assert.Equal(t, refusal.New(refusal.CodeFinished, c.ended), endedWith(t, stream))
+		})
+	}
+}
+
+// A view whose sources are all gone names each by its kind, a workload's included.
+func TestATailEndsNamingEachGoneSource(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	view := Scope{Sources: []ScopeSource{
+		{Namespace: "prod", Kind: SourcePod, Name: "web-1", UID: "uid-web-1-before"},
+		{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web-before"},
+	}}
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: view})
+
+	f.pods <- bookmark
+
+	assert.Equal(t, refusal.New(refusal.CodeFinished, "pod prod/web-1, deployment prod/web were deleted"), endedWith(t, stream))
+}
+
+// A tail of a workload bound to a UID ends once it is deleted while the tail
+// runs: by the workload watch's Deleted frame, or by a snapshot that lacks it.
+// With a zone filter and no nodes left the tail reads no stream, and still ends.
+func TestATailOfABoundWorkloadEndsWhenItIsDeletedLater(t *testing.T) {
+	t.Parallel()
+	view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}}}
+	noNodes := view
+	noNodes.Filters = []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}
+	// Each starts a tail over f and returns once it reads a line.
+	withNodes := func(t *testing.T, f *fakeService, s *logstest.Server, svc *Service) *cluster.Stream[TailFrame] {
+		stream, _ := openTailOf(t, svc, f, view)
+		s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "from web-1"))
+		recvLine(t, stream, "web-1's line")
+		return stream
+	}
+	withNoNodes := func(t *testing.T, f *fakeService, _ *logstest.Server, svc *Service) *cluster.Stream[TailFrame] {
+		row := rowOf("old-1", "app")
+		row.Owners = []string{"dep-web"}
+		seed(t, svc, f, row, logstore.Fill{Lines: fileLines(0)})
+		stream := startTail(t, t.Context(), svc, TailRequest{Scope: noNodes, Since: moment(-time.Second)})
+		recvLine(t, stream, "the gone pod's line")
+		return stream
+	}
+	for name, c := range map[string]struct {
+		mirror func(t testing.TB) *fakeService
+		open   func(*testing.T, *fakeService, *logstest.Server, *Service) *cluster.Stream[TailFrame]
+		// end is what says the workload is gone: its Deleted frame, the pods
+		// watch's snapshot, or the deployments watch's own, which opens after
+		// the deletion.
+		end string
+	}{
+		"by a frame":                             {webMirror, withNodes, "frame"},
+		"at the pods' snapshot":                  {webMirror, withNodes, "pods"},
+		"at the deployments' snapshot":           {webMirror, withNodes, "deployments"},
+		"by a frame with no nodes":               {noNodesMirror, withNoNodes, "frame"},
+		"at the pods' snapshot with no nodes":    {noNodesMirror, withNoNodes, "pods"},
+		"at the deployments' snapshot, no nodes": {noNodesMirror, withNoNodes, "deployments"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			f := c.mirror(t)
+			svc, _ := serviceOver(t, f, s)
+			stream := c.open(t, f, s, svc)
+			deployments := f.workload("deployments")
+			if c.end != "deployments" {
+				closeSnapshot(t, f, deployments)
+			}
+
+			f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+			switch c.end {
+			case "frame":
+				deployments <- webDeleted
+			case "pods":
+				f.pods <- bookmark
+			case "deployments":
+				deployments <- bookmark
+			}
+
+			assert.Equal(t, refusal.New(refusal.CodeFinished, "deployment prod/web was deleted"), endedWith(t, stream))
+		})
+	}
+}
+
+// A workload bound to a UID deleted while a zone filter has no nodes stops every
+// stream, since no read can say which the view's other sources read. Once nodes
+// return, those sources go on, with what they wrote meanwhile.
+func TestABoundWorkloadDeletedWithNoNodesPausesTheView(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	solo := pod("solo", "uid-solo", "node-a", nil, container{name: "app"})
+	f := newMirror(t, append(append(webObjects(), webNodes()...), solo)...)
+	svc, _ := serviceOver(t, f, s)
+	stream, _ := openTailOf(t, svc, f, Scope{
+		Sources: []ScopeSource{
+			{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"},
+			{Namespace: "prod", Kind: SourcePod, Name: "solo"},
+		},
+		Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}},
+	})
+	s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "from web-1"))
+	assert.Equal(t, "from web-1", recvLine(t, stream, "web-1's line").Message)
+	f.nodes <- bookmark
+	// node-b first: with node-a alone left, the zone filter still reads both streams.
+	for _, n := range slices.Backward(webNodes()) {
+		f.store.Delete(t, n)
+		f.nodes <- nodeFrame(cluster.CollectionWatchFrameDeleted, n)
+	}
+	deployments := f.workload("deployments")
+	closeSnapshot(t, f, deployments)
+
+	f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+	deployments <- webDeleted
+
+	require.Eventually(t, func() bool {
+		return s.FollowsClosed("prod/web-1/app") > 0 && s.FollowsClosed("prod/solo/app") > 0
+	}, testutil.Timeout, time.Millisecond, "every stream to close")
+	s.Add("prod/solo/app", logstest.Stamped(time.Hour+2*time.Second, "while paused"))
+	nodeA := webNodes()[0]
+	f.store.Apply(t, nodeA)
+	f.nodes <- nodeFrame(cluster.CollectionWatchFrameAdded, nodeA)
+
+	assert.Equal(t, "while paused", recvLine(t, stream, "solo's line").Message)
+}
+
+// A workload bound to a UID judged gone stops every stream when the view then
+// cannot be read, its mirror syncing, and the other sources go on once it can.
+func TestABoundWorkloadGoneWhileTheMirrorSyncsPausesTheView(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	solo := pod("solo", "uid-solo", "node-a", nil, container{name: "app"})
+	f := newMirror(t, append(append(webObjects(), webNodes()...), solo)...)
+	svc, _ := serviceOver(t, f, s)
+	stream, _ := openTailOf(t, svc, f, Scope{Sources: []ScopeSource{
+		{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"},
+		{Namespace: "prod", Kind: SourcePod, Name: "solo"},
+	}})
+	s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "from web-1"))
+	assert.Equal(t, "from web-1", recvLine(t, stream, "web-1's line").Message)
+	deployments := f.workload("deployments")
+	closeSnapshot(t, f, deployments)
+
+	f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+	// The reading that judges the deployment gone is the last before the mirror syncs.
+	f.set(func() {
+		f.beforeStatement = func(text string) {
+			if strings.Contains(text, "dep-web") {
+				f.set(func() { f.health = cluster.ClusterCacheHealth{Reason: cluster.ReasonConnecting} })
+			}
+		}
+	})
+	deployments <- webDeleted
+
+	require.Eventually(t, func() bool {
+		return s.FollowsClosed("prod/web-1/app") > 0 && s.FollowsClosed("prod/solo/app") > 0
+	}, testutil.Timeout, time.Millisecond, "every stream to close")
+	s.Add("prod/solo/app", logstest.Stamped(time.Hour+2*time.Second, "while syncing"))
+	f.set(func() { f.beforeStatement, f.health = nil, cluster.ClusterCacheHealth{Reason: "Watching"} })
+
+	assert.Equal(t, "while syncing", recvLine(t, stream, "solo's line").Message)
+}
+
+// A cache cleared while a zone filter has no nodes opens the tail's watches
+// again, so the snapshot after it ends a tail of a workload deleted meanwhile.
+func TestATailWithNoNodesWatchesAgainAfterACacheClear(t *testing.T) {
+	t.Parallel()
+	f := noNodesMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	row := rowOf("old-1", "app")
+	row.Owners = []string{"dep-web"}
+	seed(t, svc, f, row, logstore.Fill{Lines: fileLines(0)})
+	view := Scope{
+		Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}},
+		Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}},
+	}
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: view, Since: moment(-time.Second)})
+	recvLine(t, stream, "the gone pod's line")
+	closeSnapshot(t, f, f.pods)
+	pods := make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame)
+	var cleared chan cluster.ClusterCachedDataObjectCollectionWatchFrame
+	f.set(func() { cleared, f.pods = f.pods, pods })
+
+	f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+	close(cleared)
+	select {
+	case pods <- bookmark:
+	case <-time.After(testutil.Timeout):
+		t.Fatal("the pods watch never opened again")
+	}
+
+	assert.Equal(t, refusal.New(refusal.CodeFinished, "deployment prod/web was deleted"), endedWith(t, stream))
+}
+
+// webDeleted is the deployments watch's frame deleting web's deployment.
+var webDeleted = cluster.ClusterCachedDataObjectCollectionWatchFrame{Type: cluster.CollectionWatchFrameDeleted, Object: &cluster.ClusterCachedDataObject{
+	UID: "dep-web", APIVersion: "apps/v1", Kind: "Deployment", Namespace: "prod", Name: "web",
+}}
+
+// noNodesMirror is web's deployment, and pods mirrored with none held and no node.
+func noNodesMirror(t testing.TB) *fakeService {
+	t.Helper()
+	f := newMirror(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+	f.store.Mirror(t, "v1", "Pod")
+	return f
+}
+
+// A source bound to a UID gone leaves the view's source bound to the UID of the
+// same name now, which is followed on.
+func TestABoundSourceGoneLeavesTheSourceOfItsNamesCurrentUID(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		kind        SourceKind
+		name        string
+		before, now string
+	}{
+		"a pod":        {SourcePod, "web-1", "uid-web-1-before", "uid-web-1"},
+		"a deployment": {SourceDeployment, "web", "dep-web-before", "dep-web"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, s)
+			stream, _ := openTailOf(t, svc, f, Scope{Sources: []ScopeSource{
+				{Namespace: "prod", Kind: c.kind, Name: c.name, UID: c.before},
+				{Namespace: "prod", Kind: c.kind, Name: c.name, UID: c.now},
+			}})
+
+			s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "from web-1"))
+
+			assert.Equal(t, "from web-1", recvLine(t, stream, "web-1's line").Message)
+		})
+	}
+}
+
+// A view of one workload under two UIDs, both gone, names it once.
+func TestATailEndsNamingAGoneSourceOnce(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, newLogServer())
+	view := Scope{Sources: []ScopeSource{
+		{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web-before"},
+		{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web-older"},
+	}}
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: view})
+
+	f.pods <- bookmark
+
+	assert.Equal(t, refusal.New(refusal.CodeFinished, "deployment prod/web was deleted"), endedWith(t, stream))
+}
+
+// A Deleted frame is kept for each live source it names, by UID or, on the pods
+// watch, by an unbound Pod source's name, and never for a source already gone.
+func TestNoteDeletedKeepsEachLiveSourcesDeletion(t *testing.T) {
+	t.Parallel()
+	f := &cursorTail{
+		scope: Scope{Sources: []ScopeSource{
+			{Namespace: "prod", Kind: SourcePod, Name: "web-1", UID: "uid-web-1"},
+			{Namespace: "prod", Kind: SourcePod, Name: "web-2"},
+		}},
+		gone:    map[int]bool{0: true},
+		deleted: map[int]string{},
+	}
+
+	f.noteDeleted(uidFrame(cluster.CollectionWatchFrameDeleted, "web-1", "uid-web-1"), true)
+	f.noteDeleted(uidFrame(cluster.CollectionWatchFrameDeleted, "web-2", "uid-web-2"), true)
+
+	assert.Equal(t, map[int]string{1: "uid-web-2"}, f.deleted)
+}
+
 // A view of several pods ends once every one of them is deleted, naming them.
 func TestATailOfPodsEndsWhenEveryPodIsDeleted(t *testing.T) {
 	t.Parallel()
@@ -1552,7 +1842,7 @@ func TestAHeldStreamWaitsOutItsBackoff(t *testing.T) {
 	f := &cursorTail{
 		s: svc, id: "7", scope: view, start: startAt(t, view, time.Hour), claim: c, file: fileOf(t, svc, fake), tails: svc.registryFor("7", tg),
 		target: target{serverUID: "uid-1"}, out: make(chan TailFrame, 16), streams: map[logline.StreamKey]*tracked{},
-		nodes: map[string]logline.Place{}, deleted: map[string]string{}, podUIDs: map[string]string{}, gone: map[string]bool{}, held: map[int64]func(){},
+		nodes: map[string]logline.Place{}, deleted: map[int]string{}, podUIDs: map[int]string{}, gone: map[int]bool{}, listed: map[string]bool{}, held: map[int64]func(){},
 		dueHub: mpsc.New[logline.StreamKey](0, mpsc.WithKeepOpen()), endedHub: mpsc.New[*handle](0, mpsc.WithKeepOpen()),
 	}
 	// Held as a dropped stream is: at the row and instance the view wants.
@@ -1568,6 +1858,70 @@ func TestAHeldStreamWaitsOutItsBackoff(t *testing.T) {
 	f.streams[web1].held = false
 	require.NoError(t, f.reconcile(ctx))
 	assert.NotNil(t, f.streams[web1].h)
+}
+
+// A stream let go while it filled takes nothing of its fill to the view: not its
+// lines, nor a notice of its failure. Only the cluster refusing the user's
+// credentials still ends the tail.
+func TestADroppedStreamsFillReachesNothing(t *testing.T) {
+	t.Parallel()
+	web1 := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	for name, c := range map[string]struct {
+		out   streamFill
+		fatal bool
+	}{
+		"its lines":          {out: streamFill{fromKey: true}},
+		"a refusal":          {out: streamFill{err: &kubelet.StatusError{Code: http.StatusForbidden}}},
+		"the user's refusal": {out: streamFill{err: &kubelet.StatusError{Code: http.StatusUnauthorized}}, fatal: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			finished := &tracked{st: stream{key: web1, gen: generation{state: "terminated"}}, row: 1, filling: true}
+			f := &cursorTail{streams: map[logline.StreamKey]*tracked{web1: finished}, wanted: []logline.StreamKey{web1}, out: make(chan TailFrame, 1)}
+
+			require.NoError(t, f.dropStreams())
+
+			assert.Empty(t, f.wanted)
+			released := false
+			err := f.filledGap(t.Context(), fillDone{tr: finished, row: 1, out: c.out, release: func() { released = true }})
+			assert.Equal(t, c.fatal, err != nil, "%v", err)
+			assert.True(t, released, "the fill's hold let go")
+			assert.Nil(t, finished.release, "no walk took the fill's lines")
+			assert.Empty(t, f.out, "no notice")
+		})
+	}
+}
+
+// A pause that finds a tailer ended by the cluster refusing the user's credentials
+// ends the tail, though letting the tailer go unhooks its end from the loop.
+func TestAPauseKeepsATailersFatalEnd(t *testing.T) {
+	t.Parallel()
+	web1 := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	done := make(chan struct{})
+	close(done)
+	h := &handle{t: &tailer{done: done, err: kubelet.ErrRevoked}}
+	f := &cursorTail{streams: map[logline.StreamKey]*tracked{web1: {st: stream{key: web1}, h: h}}, wanted: []logline.StreamKey{web1}}
+
+	assert.ErrorIs(t, f.dropStreams(), kubelet.ErrRevoked)
+}
+
+// A watch's end drops what its snapshots said: its replacement lists the mirror
+// anew, so a workload missing then is gone only once that one says so.
+func TestAWatchsEndDropsItsSnapshots(t *testing.T) {
+	t.Parallel()
+	ended := cluster.NewStream(t.Context(), func(context.Context, chan<- cluster.ClusterCachedDataObjectCollectionWatchFrame) error { return nil })
+	// Drained, so its Err is its end's.
+	for range ended.Frames {
+	}
+	f := &cursorTail{
+		s: &Service{retry: time.Hour}, w: &watches{stop: func() {}}, nodes: map[string]logline.Place{},
+		snapshot: true, listed: map[string]bool{"deployments": true},
+	}
+
+	require.NoError(t, f.watchEnded(ended))
+
+	assert.False(t, f.snapshot)
+	assert.Empty(t, f.listed)
 }
 
 // A dropped stream waits the retry, doubled for each drop in a row up to the cap;

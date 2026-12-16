@@ -13,9 +13,11 @@
 // limitations under the License.
 
 // A log window's title bar: the cluster's dot and name and the chat's title, then
-// *Show chat*. It has no menu, omnibox or history. macOS keeps its traffic lights,
-// which `window_manager.rs` centres in this bar's 40px; the frameless platforms get
-// `WindowControls` and no `AppMenu`, so `Ctrl+N`/`Ctrl+Q` do nothing here.
+// *Show chat*; an object's window names the object instead, and has no chat to show. Until
+// the host has said which, the bar names neither and offers nothing. It has no menu,
+// omnibox or history. macOS keeps its traffic lights, which `window_manager.rs` centres in
+// this bar's 40px; the frameless platforms get `WindowControls` and no `AppMenu`, so
+// `Ctrl+N`/`Ctrl+Q` do nothing here.
 import { Button } from '@kubetail/ui/elements/button';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -45,8 +47,12 @@ function ClusterName({ cluster }: { cluster: Cluster }) {
   );
 }
 
-export function LogsWindowBar({ cluster, chatTitle }: { cluster: Cluster | undefined; chatTitle: string }) {
+// A call's window passes `chatTitle`, an object's `objectName`; a window not yet known, neither.
+type LogsWindowBarProps = { cluster: Cluster | undefined; chatTitle?: string; objectName?: string };
+
+export function LogsWindowBar({ cluster, chatTitle, objectName }: LogsWindowBarProps) {
   const mac = isMacOS();
+  const chat = chatTitle !== undefined;
   return (
     // `deep`, as the app bar is: every pixel drags, and the button still clicks.
     <div
@@ -57,15 +63,24 @@ export function LogsWindowBar({ cluster, chatTitle }: { cluster: Cluster | undef
       {mac && <TrafficLightGutter />}
       <div className="ml-4 flex min-w-0 flex-1 items-center gap-2 text-sm">
         {cluster && <ClusterName cluster={cluster} />}
-        <span data-testid="logs-window-chat" className="truncate text-muted-foreground">
-          <VisibleText text={chatTitle} />
-        </span>
+        {chat && (
+          <span data-testid="logs-window-chat" className="truncate text-muted-foreground">
+            <VisibleText text={chatTitle} />
+          </span>
+        )}
+        {objectName !== undefined && (
+          <span data-testid="logs-window-object" className="truncate font-mono text-muted-foreground">
+            <VisibleText text={objectName} />
+          </span>
+        )}
       </div>
-      <div className="mr-3 flex items-center">
-        <Button variant="ghost" size="sm" data-tauri-drag-region="false" onClick={showChat}>
-          Show chat
-        </Button>
-      </div>
+      {chat && (
+        <div className="mr-3 flex items-center">
+          <Button variant="ghost" size="sm" data-tauri-drag-region="false" onClick={showChat}>
+            Show chat
+          </Button>
+        </div>
+      )}
       {!mac && <WindowControls />}
     </div>
   );

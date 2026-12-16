@@ -27,6 +27,8 @@ import type { ReactNode } from 'react';
 import type { ChatToolCall } from '@/lib/chats';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createLogViewportHandle } from '@/lib/log-viewport';
+import { logsSourceKind } from '@/lib/object-actions';
+import type { FocusedObject } from '@/lib/object-view';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
 export type LogsViewAction = NonNullable<NonNullable<ChatToolCall['action']>['logsView']>;
@@ -58,6 +60,29 @@ export function viewOfCall(call: Pick<ChatToolCall, 'action' | 'background'>): L
   if (call.action?.logsRead) return call.action.logsRead.viewAround;
   if (call.action?.logsWatch) return call.background?.viewAround ?? null;
   return null;
+}
+
+const TAIL: LogsViewAction['anchor'] = { kind: 'Tail', at: null };
+
+/**
+ * An object's logs: every container, from the newest line, following. A workload reads the
+ * pods it runs. The source is bound to the object's uid, so one recreated under its name
+ * reads as missing. Undefined for a kind no log view reads.
+ */
+export function objectLogsAction(
+  object: Pick<FocusedObject, 'apiVersion' | 'resource' | 'namespace' | 'name' | 'uid'>,
+): LogsViewAction | undefined {
+  const kind = logsSourceKind(object);
+  if (!kind) return undefined;
+  const { namespace, name, uid } = object;
+  return {
+    sources: [{ namespace, kind, name, containers: [], allContainers: true, previous: false, uid }],
+    filters: [],
+    grep: '',
+    anchor: TAIL,
+    pinToEnd: true,
+    resolvedAt: '',
+  };
 }
 
 // Where a view starts, in words. The moment is drawn as the backend stamped it.

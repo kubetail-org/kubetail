@@ -117,6 +117,38 @@ func TestATargetCarriesEachSourcesUID(t *testing.T) {
 	assert.Equal(t, []SourceState{Reading, Idle, Missing, Reading}, got.states)
 }
 
+// A source bound to a UID reads its object alone: under another UID, a pod or a
+// workload of its name reads as missing, and a workload's pods are not walked.
+func TestASourceBoundToAUIDReadsItsObjectAlone(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	bound := func(src ScopeSource, uid string) ScopeSource {
+		src.UID = uid
+		return src
+	}
+	web1 := ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}}
+	scope := Scope{Sources: []ScopeSource{
+		bound(webScope.Sources[0], "dep-web"),
+		bound(webScope.Sources[0], "dep-web-before"),
+		bound(web1, "uid-web-1"),
+		bound(web1, "uid-web-1-before"),
+	}}
+
+	got, err := resolveOf(t, f, scope)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dep-web", "", "uid-web-1", ""}, got.sourceUIDs)
+	assert.Equal(t, []SourceState{Reading, Missing, Reading, Missing}, got.states)
+	assert.Equal(t, []logline.StreamKey{
+		{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
+		{Namespace: "prod", PodName: "web-2", ContainerName: "app"},
+	}, keysOf(got))
+
+	other, err := resolveOf(t, f, Scope{Sources: []ScopeSource{bound(web1, "uid-web-1-before")}})
+	require.NoError(t, err)
+	assert.Empty(t, other.pods, "a pod of another UID is not the source's")
+}
+
 // AllContainers reads every container, and previous goes through.
 func TestAllContainersReadsEveryContainer(t *testing.T) {
 	t.Parallel()

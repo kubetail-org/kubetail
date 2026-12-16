@@ -14,6 +14,10 @@
 
 //! Log windows (`logs-N`) and the app windows that opened them.
 //!
+//! A log window shows one [`Source`]: a chat's tool call, or an object's logs.
+//! Only a call's window has a chat behind it, so only it shows its chat and
+//! pushes its viewport.
+//!
 //! [`LogWindows`] holds the pairing behind one lock: each app window's current
 //! page and the channel it subscribed with, and each log window's entry. Every frame
 //! is sent under that lock, with the change it reports. Its transitions return
@@ -33,7 +37,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use serde_json::Value;
 use tauri::ipc::Channel;
@@ -46,7 +50,7 @@ use crate::state::AppState;
 use crate::window_manager::{is_app_label, is_logs_label, on_blocking_pool};
 use crate::window_title;
 
-/// The most bytes a cluster, chat or call id holds.
+/// The most bytes a cluster, chat, call or object id holds.
 const MAX_ID_BYTES: usize = 256;
 
 /// The most bytes a grep holds.
@@ -59,13 +63,95 @@ const MAX_PUSH_BYTES: usize = 256 * 1024;
 const MAX_TITLE_PARTS: usize = 3;
 const MAX_TITLE_PART_BYTES: usize = 4 * 1024;
 
-/// The call a log window shows: one tool call of one chat on one cluster.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Call {
-    pub cluster_id: String,
-    pub chat_id: String,
-    pub call_id: String,
+/// What a log window shows, on one cluster: one tool call of one chat, or the
+/// logs of one object. An app window has at most one log window per source
+/// (`Source::same`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Source {
+    Call {
+        cluster_id: String,
+        chat_id: String,
+        call_id: String,
+    },
+    Object {
+        cluster_id: String,
+        api_version: String,
+        resource: String,
+        kind: String,
+        namespace: String,
+        name: String,
+        uid: String,
+    },
+}
+
+impl Source {
+    /// Refuses a source with a string over its bound: an id at `MAX_ID_BYTES`,
+    /// an object's names at a title part's. Refuses an object with no uid too:
+    /// Local-Server reads an empty uid as any object of its name, and `same`
+    /// would make every such object one window.
+    fn check(&self) -> Result<()> {
+        if matches!(self, Source::Object { uid, .. } if uid.is_empty()) {
+            return Err(AppError::Refused("an object with no uid"));
+        }
+        let (ids, names) = match self {
+            Source::Call {
+                cluster_id,
+                chat_id,
+                call_id,
+            } => (vec![cluster_id, chat_id, call_id], vec![]),
+            Source::Object {
+                cluster_id,
+                api_version,
+                resource,
+                kind,
+                namespace,
+                name,
+                uid,
+            } => (
+                vec![cluster_id, uid],
+                vec![api_version, resource, kind, namespace, name],
+            ),
+        };
+        for id in ids {
+            check_len(id, MAX_ID_BYTES, "an id over its bound")?;
+        }
+        for name in names {
+            check_len(name, MAX_TITLE_PART_BYTES, "a name over its bound")?;
+        }
+        Ok(())
+    }
+
+    /// Whether `self` and `other` name one source: a call by its ids, an object
+    /// by its cluster and uid alone, so no other field the page sent can open a
+    /// second window on it.
+    fn same(&self, other: &Source) -> bool {
+        match (self, other) {
+            (
+                Source::Object {
+                    cluster_id, uid, ..
+                },
+                Source::Object {
+                    cluster_id: other_cluster,
+                    uid: other_uid,
+                    ..
+                },
+            ) => cluster_id == other_cluster && uid == other_uid,
+            _ => self == other,
+        }
+    }
+
+    /// The chat behind a call's window. An object's window has none.
+    fn chat_id(&self) -> Option<&str> {
+        match self {
+            Source::Call { chat_id, .. } => Some(chat_id),
+            Source::Object { .. } => None,
+        }
+    }
 }
 
 /// A log window's push, serialized once and kept as it is forwarded.
@@ -82,7 +168,7 @@ struct Push<'a> {
 pub struct WindowInfo {
     label: String,
     #[serde(flatten)]
-    call: Call,
+    source: Source,
     focus_seq: u64,
     push: Option<Arc<RawValue>>,
 }
@@ -129,13 +215,13 @@ pub struct Subscribed {
 #[derive(Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct View {
-    chat_id: String,
-    call_id: String,
+    #[serde(flatten)]
+    source: Source,
     grep: Option<String>,
     generation: u64,
 }
 
-/// A build's outcome, as every open on that call hears it.
+/// A build's outcome, as every open on that source hears it.
 #[derive(Clone, Debug)]
 pub enum Outcome {
     Pending,
@@ -147,11 +233,11 @@ pub enum Outcome {
 /// What an open does after [`LogWindows::reserve`].
 #[derive(Debug)]
 pub enum Reserved {
-    /// The call's window is live: surface it.
+    /// The source's window is live: surface it.
     Surface(String),
-    /// The call's window is building: wait for that build.
+    /// The source's window is building: wait for that build.
     Wait(watch::Receiver<Outcome>),
-    /// The call has no window: build this one.
+    /// The source has no window: build this one.
     Build(String),
 }
 
@@ -165,7 +251,7 @@ enum State {
 struct Entry {
     app: String,
     state: State,
-    call: Call,
+    source: Source,
     grep: Option<String>,
     generation: u64,
     focus_seq: u64,
@@ -199,7 +285,7 @@ impl Entry {
     fn info(&self, label: &str) -> WindowInfo {
         WindowInfo {
             label: label.to_string(),
-            call: self.call.clone(),
+            source: self.source.clone(),
             focus_seq: self.focus_seq,
             push: self.push.clone(),
         }
@@ -253,11 +339,11 @@ impl Registry {
             .ok_or(AppError::Refused("no such log window"))
     }
 
-    /// App window `app`'s entry on `call_id`, with its label.
-    fn on_call(&self, app: &str, call_id: &str) -> Option<(&String, &Entry)> {
+    /// App window `app`'s entry on `source`, with its label.
+    fn on_source(&self, app: &str, source: &Source) -> Option<(&String, &Entry)> {
         self.entries
             .iter()
-            .find(|(_, entry)| entry.app == app && entry.call.call_id == call_id)
+            .find(|(_, entry)| entry.app == app && entry.source.same(source))
     }
 
     /// Removes `label`'s entry. A building one is cancelled; a live one is
@@ -361,23 +447,21 @@ impl LogWindows {
         Ok(page)
     }
 
-    /// Reserves the log window for `call`, as app window `app`'s page `page`
+    /// Reserves the log window for `source`, as app window `app`'s page `page`
     /// asks. `mint` names a new window.
     pub fn reserve(
         &self,
         app: &str,
         page: u64,
-        call: Call,
+        source: Source,
         grep: Option<String>,
         mint: impl FnOnce() -> String,
     ) -> Result<Reserved> {
-        for id in [&call.cluster_id, &call.chat_id, &call.call_id] {
-            check_len(id, MAX_ID_BYTES, "an id over its bound")?;
-        }
+        source.check()?;
         check_grep(grep.as_deref())?;
         let mut registry = self.lock();
         registry.check_page(app, page)?;
-        if let Some((label, entry)) = registry.on_call(app, &call.call_id) {
+        if let Some((label, entry)) = registry.on_source(app, &source) {
             return Ok(match &entry.state {
                 State::Live => Reserved::Surface(label.clone()),
                 State::Building(outcome) => Reserved::Wait(outcome.subscribe()),
@@ -389,7 +473,7 @@ impl LogWindows {
         let entry = Entry {
             app: app.to_string(),
             state: State::Building(outcome),
-            call,
+            source,
             grep,
             generation: 0,
             focus_seq,
@@ -493,12 +577,13 @@ impl LogWindows {
         registry.send_if_live(label, frame);
     }
 
-    /// The live log window of app window `app`'s on `call_id`, for its page
-    /// `page` to surface. A building one surfaces when it is built.
-    pub fn focus_target(&self, app: &str, page: u64, call_id: &str) -> Result<Option<String>> {
+    /// The live log window of app window `app`'s on `source`, as an open names
+    /// it, for its page `page` to surface. A building one surfaces when it is
+    /// built.
+    pub fn focus_target(&self, app: &str, page: u64, source: &Source) -> Result<Option<String>> {
         let registry = self.lock();
         registry.check_page(app, page)?;
-        let target = registry.on_call(app, call_id);
+        let target = registry.on_source(app, source);
         Ok(target
             .filter(|(_, entry)| entry.live())
             .map(|(label, _)| label.clone()))
@@ -510,15 +595,16 @@ impl LogWindows {
         let registry = self.lock();
         let entry = registry.entry(label)?;
         Ok(View {
-            chat_id: entry.call.chat_id.clone(),
-            call_id: entry.call.call_id.clone(),
+            source: entry.source.clone(),
             grep: entry.grep.clone(),
             generation: entry.generation,
         })
     }
 
     /// Keeps log window `label`'s push, made by its page load `generation`,
-    /// and forwards it once the window is live. `viewport` stays opaque.
+    /// and forwards it once the window is live. `viewport` stays opaque. An
+    /// object's window is refused: no chat reads its push, so no send can
+    /// carry its lines.
     pub fn viewport(
         &self,
         label: &str,
@@ -537,6 +623,9 @@ impl LogWindows {
         }
         let mut registry = self.lock();
         let entry = registry.entry_mut(label)?;
+        if entry.source.chat_id().is_none() {
+            return Err(AppError::Refused("a push from a log window no chat reads"));
+        }
         if entry.generation != generation {
             return Err(AppError::Refused("a push from an earlier page load"));
         }
@@ -566,11 +655,17 @@ impl LogWindows {
     }
 
     /// Asks log window `label`'s app window to show its chat. Returns the app
-    /// window's label, for the wiring to surface.
+    /// window's label, for the wiring to surface. An object's window has no
+    /// chat, and is refused.
     pub fn show_chat(&self, label: &str) -> Result<String> {
         let registry = self.lock();
         let entry = registry.entry(label)?;
-        let (app, chat_id) = (entry.app.clone(), entry.call.chat_id.clone());
+        let chat_id = entry
+            .source
+            .chat_id()
+            .ok_or(AppError::Refused("a log window with no chat"))?
+            .to_string();
+        let app = entry.app.clone();
         registry.send_if_live(label, Frame::ShowChat { chat_id });
         Ok(app)
     }
@@ -589,19 +684,22 @@ pub async fn wait(mut outcome: watch::Receiver<Outcome>) -> Result<String> {
     }
 }
 
-/// Opens or surfaces app window `caller`'s log window on `call`, as its page
+/// Opens or surfaces app window `caller`'s log window on `source`, as its page
 /// `page` asks. Returns the label once the window exists.
 pub async fn open<R: Runtime>(
     app: AppHandle<R>,
     caller: &str,
     page: u64,
-    call: Call,
+    source: Source,
     grep: Option<String>,
 ) -> Result<String> {
     let state = app.state::<AppState>();
     let manager = &state.window_manager;
     let mint = || manager.next_logs_label();
-    match state.log_windows.reserve(caller, page, call, grep, mint)? {
+    match state
+        .log_windows
+        .reserve(caller, page, source, grep, mint)?
+    {
         Reserved::Surface(label) => match manager.surface_window(&app, &label)? {
             true => Ok(label),
             // Destroyed before it could be shown.
@@ -687,7 +785,7 @@ fn destroy_window<R: Runtime>(window: &WebviewWindow<R>) {
 /// `page`, for other modules' tests.
 #[cfg(test)]
 pub fn live_for_test(windows: &LogWindows, page: u64, label: &str) {
-    let call = Call {
+    let call = Source::Call {
         cluster_id: "c".into(),
         chat_id: "chat".into(),
         call_id: "a".into(),
@@ -726,11 +824,24 @@ mod tests {
         std::mem::take(&mut *frames.lock().unwrap())
     }
 
-    fn call(id: &str) -> Call {
-        Call {
+    fn call(id: &str) -> Source {
+        Source::Call {
             cluster_id: "c".into(),
             chat_id: "chat".into(),
             call_id: id.into(),
+        }
+    }
+
+    /// Pod `shop/web` on cluster `c`, with `uid`.
+    fn object(uid: &str) -> Source {
+        Source::Object {
+            cluster_id: "c".into(),
+            api_version: "v1".into(),
+            resource: "pods".into(),
+            kind: "Pod".into(),
+            namespace: "shop".into(),
+            name: "web".into(),
+            uid: uid.into(),
         }
     }
 
@@ -857,7 +968,7 @@ mod tests {
 
             let reserved = windows.reserve("main", page, call("b"), None, || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{end}");
-            let focus = windows.focus_target("main", page, "a");
+            let focus = windows.focus_target("main", page, &call("a"));
             assert!(matches!(focus, Err(AppError::Refused(_))), "{end}");
             let closed = windows.close_all("main", page);
             assert!(matches!(closed, Err(AppError::Refused(_))), "{end}");
@@ -901,7 +1012,7 @@ mod tests {
         let reserved = windows.reserve("logs-1", 1, call("a"), None, || mint.next());
         assert!(matches!(reserved, Err(AppError::Refused(_))));
         assert!(windows.close_all("logs-1", 1).is_err());
-        assert!(windows.focus_target("logs-1", 1, "a").is_err());
+        assert!(windows.focus_target("logs-1", 1, &call("a")).is_err());
 
         let (channel, _) = recorder();
         assert_eq!(
@@ -920,6 +1031,43 @@ mod tests {
         let page = windows.subscribe("main", failing).unwrap();
 
         live(&windows, page, "a", &mut Mint(0));
+    }
+
+    /// A page that ended opens no window on an object.
+    #[test]
+    fn page_an_ended_page_cannot_open_an_object_window() {
+        for end in ["destroy", "reload"] {
+            let (windows, page, frames) = subscribed();
+            let mut mint = Mint(0);
+            if end == "reload" {
+                windows.page_started("main");
+            } else {
+                windows.destroyed("main");
+            }
+
+            let reserved = windows.reserve("main", page, object("u"), None, || mint.next());
+
+            assert!(matches!(reserved, Err(AppError::Refused(_))), "{end}");
+            assert_eq!(mint.0, 0, "{end}: no label minted");
+            assert!(take(&frames).is_empty(), "{end}");
+        }
+    }
+
+    /// A log window, its own label or any other, opens no window on an object.
+    #[test]
+    fn page_a_log_window_cannot_open_an_object_window() {
+        let (windows, page, frames) = subscribed();
+        let mut mint = Mint(0);
+        let label = live(&windows, page, "a", &mut mint);
+        take(&frames);
+
+        for caller in [label.as_str(), "logs-9"] {
+            let reserved = windows.reserve(caller, page, object("u"), None, || mint.next());
+            assert!(matches!(reserved, Err(AppError::Refused(_))), "{caller}");
+        }
+
+        assert_eq!(mint.0, 1, "no label minted");
+        assert!(take(&frames).is_empty());
     }
 
     /// An app window's focus and a missing label's removal change nothing.
@@ -960,7 +1108,7 @@ mod tests {
 
         let push = json!({"generation": 1, "grep": "err", "viewport": {"n": 1}});
         let opened = json!({"opened": {"window": {
-            "label": "logs-1", "clusterId": "c", "chatId": "chat", "callId": "a",
+            "label": "logs-1", "type": "call", "clusterId": "c", "chatId": "chat", "callId": "a",
             "focusSeq": 2, "push": push,
         }}});
         assert_eq!(take(&snapshot), [opened]);
@@ -1045,10 +1193,35 @@ mod tests {
             Reserved::Build(_)
         ));
         assert_eq!(
-            windows.focus_target("main", page, "a").unwrap(),
+            windows.focus_target("main", page, &call("a")).unwrap(),
             Some(label)
         );
-        assert_eq!(windows.focus_target("main", page, "z").unwrap(), None);
+        assert_eq!(
+            windows.focus_target("main", page, &call("z")).unwrap(),
+            None
+        );
+    }
+
+    /// A focus names a call's window as an open does: one call id in two chats
+    /// is two windows, and each focus surfaces its own.
+    #[test]
+    fn build_a_focus_names_a_call_by_its_chat_too() {
+        let (windows, page, _) = subscribed();
+        let mut mint = Mint(0);
+        let in_chat = |chat: &str| Source::Call {
+            cluster_id: "c".into(),
+            chat_id: chat.into(),
+            call_id: "a".into(),
+        };
+        for chat in ["one", "two"] {
+            let reserved = windows.reserve("main", page, in_chat(chat), None, || mint.next());
+            assert!(matches!(reserved, Ok(Reserved::Build(_))), "{chat}");
+            assert!(windows.built(&format!("logs-{}", mint.0)));
+        }
+
+        let focus = |chat: &str| windows.focus_target("main", page, &in_chat(chat)).unwrap();
+        assert_eq!(focus("one").as_deref(), Some("logs-1"));
+        assert_eq!(focus("two").as_deref(), Some("logs-2"));
     }
 
     /// An app window's page reload during a build keeps the entry, and the new
@@ -1217,6 +1390,131 @@ mod tests {
         assert_eq!(take(&frames), [json!({"closed": {"label": live}})]);
     }
 
+    // An object's window.
+
+    /// An object has at most one window: a second open waits on its build,
+    /// then surfaces it, as a focus on it does. Another object, or a call,
+    /// builds its own.
+    #[test]
+    fn object_one_object_has_at_most_one_window() {
+        let (windows, page, frames) = subscribed();
+        let mut mint = Mint(0);
+        let open = |source: Source, mint: &mut Mint| {
+            windows
+                .reserve("main", page, source, None, || mint.next())
+                .unwrap()
+        };
+
+        let first = open(object("u"), &mut mint);
+        assert!(matches!(first, Reserved::Build(ref l) if l == "logs-1"));
+        assert!(matches!(open(object("u"), &mut mint), Reserved::Wait(_)));
+        assert!(windows.built("logs-1"));
+        let again = open(object("u"), &mut mint);
+        assert!(matches!(again, Reserved::Surface(ref l) if l == "logs-1"));
+        let focus = windows.focus_target("main", page, &object("u")).unwrap();
+        assert_eq!(focus.as_deref(), Some("logs-1"));
+
+        // The uid names the object, whatever else the page sends.
+        let mut renamed = object("u");
+        if let Source::Object { kind, name, .. } = &mut renamed {
+            *kind = "Deployment".into();
+            *name = "other".into();
+        }
+        assert!(matches!(open(renamed, &mut mint), Reserved::Surface(ref l) if l == "logs-1"));
+
+        let other = open(object("v"), &mut mint);
+        assert!(matches!(other, Reserved::Build(ref l) if l == "logs-2"));
+        assert!(matches!(open(call("u"), &mut mint), Reserved::Build(_)));
+        assert_eq!(mint.0, 3);
+
+        let opened = json!({"opened": {"window": {
+            "label": "logs-1", "type": "object", "clusterId": "c", "apiVersion": "v1",
+            "resource": "pods", "kind": "Pod", "namespace": "shop", "name": "web", "uid": "u",
+            "focusSeq": 1, "push": null,
+        }}});
+        assert_eq!(take(&frames), [opened]);
+    }
+
+    /// `view` answers an object's window with the object.
+    #[test]
+    fn object_view_answers_the_object() {
+        let (windows, page, _) = subscribed();
+        let reserved = windows.reserve("main", page, object("u"), None, || "logs-1".into());
+        assert!(matches!(reserved, Ok(Reserved::Build(_))));
+        assert!(windows.built("logs-1"));
+
+        let view = serde_json::to_value(windows.view("logs-1").unwrap()).unwrap();
+
+        assert_eq!(
+            view,
+            json!({
+                "type": "object", "clusterId": "c", "apiVersion": "v1", "resource": "pods",
+                "kind": "Pod", "namespace": "shop", "name": "web", "uid": "u",
+                "grep": null, "generation": 0,
+            })
+        );
+    }
+
+    /// An object's window has no chat: it cannot ask for one, and its push is
+    /// refused, so no chat's send can carry its lines. It still titles itself.
+    #[test]
+    fn object_a_window_on_an_object_reaches_no_chat() {
+        let (windows, page, frames) = subscribed();
+        let reserved = windows.reserve("main", page, object("u"), None, || "logs-1".into());
+        assert!(matches!(reserved, Ok(Reserved::Build(_))));
+        assert!(windows.built("logs-1"));
+        take(&frames);
+
+        let shown = windows.show_chat("logs-1");
+        assert!(matches!(shown, Err(AppError::Refused(_))));
+        let pushed = windows.viewport("logs-1", 0, None, json!(1));
+        assert!(matches!(pushed, Err(AppError::Refused(_))));
+
+        assert!(take(&frames).is_empty());
+        assert!(windows.title("logs-1", &["Pod web in shop".into()]).is_ok());
+    }
+
+    /// Each string of an object is bounded: its ids as a call's, its names as
+    /// a title part.
+    #[test]
+    fn object_every_bound_is_refused() {
+        let (windows, page, _) = subscribed();
+        let mut mint = Mint(0);
+        let pod = serde_json::to_value(object("u")).unwrap();
+        for (field, max) in [
+            ("clusterId", super::MAX_ID_BYTES),
+            ("uid", super::MAX_ID_BYTES),
+            ("apiVersion", super::MAX_TITLE_PART_BYTES),
+            ("resource", super::MAX_TITLE_PART_BYTES),
+            ("kind", super::MAX_TITLE_PART_BYTES),
+            ("namespace", super::MAX_TITLE_PART_BYTES),
+            ("name", super::MAX_TITLE_PART_BYTES),
+        ] {
+            for (len, refused) in [(max, false), (max + 1, true)] {
+                let mut pod = pod.clone();
+                pod[field] = json!("x".repeat(len));
+                let source: Source = serde_json::from_value(pod).unwrap();
+
+                let reserved = windows.reserve("main", page, source, None, || mint.next());
+
+                assert_eq!(reserved.is_err(), refused, "{field}, {len} bytes");
+            }
+        }
+    }
+
+    /// An object with no uid is refused before a label is minted: Local-Server
+    /// reads an empty uid as any object of its name.
+    #[test]
+    fn object_with_no_uid_is_refused() {
+        let (windows, page, _) = subscribed();
+        let mut mint = Mint(0);
+
+        let reserved = windows.reserve("main", page, object(""), None, || mint.next());
+
+        assert!(matches!(reserved, Err(AppError::Refused(_))));
+        assert_eq!(mint.0, 0);
+    }
+
     // The log window's own calls.
 
     /// A log window's page load steps its generation, clears its push and
@@ -1241,10 +1539,7 @@ mod tests {
         assert_eq!(view, windows.view(&label).unwrap());
         assert_eq!(view.generation, 1);
         assert_eq!(view.grep.as_deref(), Some("x"), "the grep last pushed");
-        assert_eq!(
-            (view.chat_id.as_str(), view.call_id.as_str()),
-            ("chat", "a")
-        );
+        assert_eq!(view.source, call("a"));
     }
 
     /// A push is kept and forwarded; one from an earlier page load is refused.
@@ -1312,7 +1607,10 @@ mod tests {
         assert_eq!(frames.len(), 3, "opened, viewport, showChat");
         assert_eq!(frames[2], json!({"showChat": {"chatId": "chat"}}));
         assert!(take(&other_frames).is_empty());
-        assert_eq!(windows.focus_target("window-1", 2, "a").unwrap(), None);
+        assert_eq!(
+            windows.focus_target("window-1", 2, &call("a")).unwrap(),
+            None
+        );
     }
 
     /// An app window is refused every log-window call, and changes nothing.
@@ -1342,17 +1640,19 @@ mod tests {
         for (what, call, grep) in [
             (
                 "cluster",
-                Call {
+                Source::Call {
                     cluster_id: long_id.clone(),
-                    ..call("a")
+                    chat_id: "chat".into(),
+                    call_id: "a".into(),
                 },
                 None,
             ),
             (
                 "chat",
-                Call {
+                Source::Call {
+                    cluster_id: "c".into(),
                     chat_id: long_id.clone(),
-                    ..call("a")
+                    call_id: "a".into(),
                 },
                 None,
             ),

@@ -32,6 +32,13 @@ describe('actionsColumn', () => {
     expect(onAction).toHaveBeenCalledWith('logs', object);
   });
 
+  it('draws each row’s disabled actions disabled', async () => {
+    const user = userEvent.setup();
+    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, vi.fn(), vi.fn(), ['logs']).cell(object)}</>);
+    await user.click(screen.getByRole('button', { name: 'Actions for web-1' }));
+    expect(await screen.findByRole('menuitem', { name: 'View logs' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
   it('is the menu and the chevron in one pinned column, 74px wide', () => {
     const column = actionsColumn({ apiVersion: 'v1', resource: 'pods' }, vi.fn(), vi.fn());
     expect(column).toMatchObject({ pinned: true, width: 74 });
