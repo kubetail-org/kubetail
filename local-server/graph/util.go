@@ -553,6 +553,36 @@ func snapshotOf(in *model.LogsViewSnapshotInput) *chat.Snapshot {
 	}
 }
 
+// dashboardOf is the wire's dashboard context as the chat service takes it; nil
+// for none. A null string is the empty one, which the service reads as unset.
+func dashboardOf(in *model.DashboardContextInput) *chat.DashboardContext {
+	if in == nil {
+		return nil
+	}
+	out := &chat.DashboardContext{}
+	if v := in.View; v != nil {
+		out.View = &chat.DashboardView{
+			Page: chat.DashboardPage(v.Page), APIVersion: deref(v.APIVersion), Resource: deref(v.Resource),
+			Namespace: deref(v.Namespace), Filter: v.Filter,
+		}
+		if v.Status != nil {
+			out.View.Status = chat.DashboardStatusTab(*v.Status)
+		}
+	}
+	if o := in.Object; o != nil {
+		out.Object = &chat.DashboardObjectRef{APIVersion: o.APIVersion, Resource: o.Resource, UID: o.UID}
+	}
+	return out
+}
+
+// deref is *s, or the empty string for nil.
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
 // sandboxDefaultAnswer is a read or a write of a sandbox default as the wire
 // spells it: its refusal, else the scope's default.
 func sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxDefault, error) {

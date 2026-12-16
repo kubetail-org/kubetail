@@ -1596,7 +1596,7 @@ func TestAMessagesOverrideRunsThatTurnAloneOutside(t *testing.T) {
 	first := sendAndSettle(t, s, nil, "1", "first", "hi")
 
 	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
-	overridden, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("overridden"), "hi", nil)
+	overridden, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("overridden"), "hi", nil, nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, overridden.ChatID, overridden.ID)
 	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
@@ -1618,11 +1618,11 @@ func TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("1"), "hi", nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
 	assert.ErrorIs(t, err, ErrBadRequest, "no sandbox")
 
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkThisTurn: true, SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("2"), "hi", nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkThisTurn: true, SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
 	assert.ErrorIs(t, err, ErrBadRequest, "with network")
 	list, err := s.List(t.Context())
 	require.NoError(t, err)
@@ -1733,7 +1733,7 @@ func TestASendThatCannotReadTheToolSettingsIsRefused(t *testing.T) {
 	_, err := s.db.Write.Exec(`DROP TABLE settings`)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
 	assert.ErrorContains(t, err, "disabled tools")
 	assert.Empty(t, fakeOf(s).Requests(), "no model asked")
 }

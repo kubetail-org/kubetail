@@ -85,7 +85,7 @@ func (b *builder) buildAgent(context.Context) error {
 	}
 	rt.add("tool settings", lifecycle.CloseFunc(rt.ToolSettings.Close))
 
-	rt.Chat, err = chat.New(db, p.ChatsDir, p.MonitorDir, rt.LLM, clustercard.New(rt.Cluster), rt.Memory, rt.Tools, rt.Catalog, rt.SandboxState, rt.Settings, rt.FolderGrants, rt.CloudTargets)
+	rt.Chat, err = chat.New(db, p.ChatsDir, p.MonitorDir, rt.LLM, clustercard.New(rt.Cluster), dashboardObjects{rt.Cluster}, rt.Memory, rt.Tools, rt.Catalog, rt.SandboxState, rt.Settings, rt.FolderGrants, rt.CloudTargets)
 	if err != nil {
 		return err
 	}

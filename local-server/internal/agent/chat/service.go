@@ -57,7 +57,8 @@ var (
 	// ErrBadRequest is a request key or a deleted chat's id that is not a UUID,
 	// an empty message, a mode that is neither constant, a model the llm service
 	// does not hold or an effort it does not list, a title that is empty or
-	// too long, or a resend from an answer.
+	// too long, a resend from an answer, or a snapshot or dashboard context the
+	// service cannot vouch for.
 	ErrBadRequest = errors.New("chat: bad request")
 	// ErrTurnInFlight is a send into a chat whose turn is still running.
 	ErrTurnInFlight = errors.New("chat: a turn is already in flight")
@@ -149,10 +150,19 @@ type GrantChangeNotifications = *conflate.Receiver[string, struct{}]
 // cluster, the one section of a question's context block today. The text is what
 // goes on the wire: equal text on consecutive questions is one card.
 type ClusterCards interface {
-	ClusterCard(ctx context.Context, clusterID apimeta.ClusterID) string
-	// ClusterCardAt is the card read at serverUID's server, and false when the
-	// cluster's record names another.
+	// ClusterCardAt is the card read at serverUID's server ("" for whichever the
+	// record names), and false when the cluster's record names another.
 	ClusterCardAt(ctx context.Context, clusterID apimeta.ClusterID, serverUID string) (string, bool)
+}
+
+// DashboardObjects reads what a dashboard send names from the chat's cluster's
+// active cache, so the View section says what the cache holds, never what the
+// webview spelled.
+type DashboardObjects interface {
+	// Read is what the cache holds of d's KIND page kind and open object, on one
+	// snapshot. A cache that cannot answer, a gone cluster's included, reads
+	// nothing.
+	Read(ctx context.Context, clusterID apimeta.ClusterID, d DashboardContext) (DashboardReading, error)
 }
 
 // ToolLists is the tools a turn on each target is offered, by name, and which
@@ -187,8 +197,9 @@ type Service interface {
 	// cluster it was made with. model and effort are what this turn runs on.
 	// requestID is the client's key for this send, a UUID it minted; a repeat
 	// returns the first attempt's message and starts nothing. snap is what the
-	// user's open log view showed, nil with none; a replay ignores it.
-	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot) (ChatMessage, error)
+	// user's open log view showed, nil with none, and dash what the user's
+	// dashboard showed, nil with none; a replay ignores both.
+	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext) (ChatMessage, error)
 	// Resend asks the chat again from its question from: it deletes that question
 	// and every message after it, with their runs, once the tasks those runs
 	// started have stopped, and files content in their place as Send does.
@@ -259,8 +270,10 @@ type service struct {
 	store        *sqlstmt.Set[stmtID]
 	llmSvc       *llm.Service
 	clusterCards ClusterCards
-	memories     Memories
-	lists        ToolLists
+	// dashboardObjects reads the kind and the object a dashboard send names.
+	dashboardObjects DashboardObjects
+	memories         Memories
+	lists            ToolLists
 	// sandboxState is whether sandboxed Bash is offered, which the switch needs.
 	sandboxState sandbox.State
 	// settings holds the modes and the always rules each session decides by.
@@ -339,6 +352,10 @@ type service struct {
 	now                func() time.Time
 	clusterCardTimeout time.Duration
 
+	// dashboardReadTimeout bounds a dashboard send's reads of the cache, set by
+	// newService.
+	dashboardReadTimeout time.Duration
+
 	// Hooks a test sets to see or step into a moment; nil in production.
 	onSwept       chan struct{} // receives after every sweep
 	onRecorded    func()        // runs once a task's rows land, before it starts
@@ -349,19 +366,19 @@ type service struct {
 
 // New builds the service over the app's DB, the directory each chat's files go
 // under and the one each cluster's monitor's go under, the providers a send can
-// name, the card source, the memories each chat's cluster sees, the box: the
-// tools every turn is offered from, which read every stored call, the lists
-// that pick a turn's tools from it, whether the machine offers sandboxed Bash,
-// the user's settings a session's modes and rules come from, the folder grants
-// its runs read, and the cloud targets the build has. Nothing runs until
-// Start.
-func New(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, grants *foldergrants.Service, cloudTargets []permissions.Target) (Service, error) {
-	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, memories, box, lists, sandboxState, settingsSvc, grants, cloudTargets)
+// name, the card source, the reader of what a dashboard send names, the memories
+// each chat's cluster sees, the box: the tools every turn is offered from, which
+// read every stored call, the lists that pick a turn's tools from it, whether
+// the machine offers sandboxed Bash, the user's settings a session's modes and
+// rules come from, the folder grants its runs read, and the cloud targets the
+// build has. Nothing runs until Start.
+func New(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, dashboardObjects DashboardObjects, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, grants *foldergrants.Service, cloudTargets []permissions.Target) (Service, error) {
+	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, dashboardObjects, memories, box, lists, sandboxState, settingsSvc, grants, cloudTargets)
 }
 
 // newService is New returning the concrete type, for tests. A nil memories sends
 // no memory section.
-func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, grants *foldergrants.Service, cloudTargets []permissions.Target) (*service, error) {
+func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, dashboardObjects DashboardObjects, memories Memories, box tools.Box, lists ToolLists, sandboxState sandbox.State, settingsSvc *settings.Service, grants *foldergrants.Service, cloudTargets []permissions.Target) (*service, error) {
 	chatsRoot, err := rootdir.MakeRoot(chatsDir)
 	if err != nil {
 		return nil, fmt.Errorf("open the chats' directory: %w", err)
@@ -384,6 +401,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 		monitorRoot:        monitorRoot,
 		llmSvc:             llmSvc,
 		clusterCards:       clusterCards,
+		dashboardObjects:   dashboardObjects,
 		memories:           memories,
 		tools:              box,
 		lists:              lists,
@@ -410,6 +428,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 	// Built here rather than in Start, whose ctx bounds startup alone: a watch can
 	// reach the service before Start.
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+	s.dashboardReadTimeout = dashboardReadTimeout
 	s.deleteWrite = s.deleteRow
 	s.settleWrite = s.settleRow
 	s.finishWrite = s.finishRow
@@ -515,18 +534,18 @@ func (s *service) notify(key string) { s.db.Notify(key) }
 // Send saves the question and starts its answer. The key is looked up before every
 // other check, so a retry of the send that started the running turn is answered
 // rather than refused as a second one; on a hit the key is the whole identity.
-func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot) (ChatMessage, error) {
+func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext) (ChatMessage, error) {
 	if err := s.enter(); err != nil {
 		return ChatMessage{}, err
 	}
 	defer s.wg.Done()
-	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, snap, nil)
+	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, snap, dash, nil)
 }
 
 // send is Send's body, whose caller has entered the service's WaitGroup. A
 // non-nil rewind is a resend's hold on the chat: the transaction deletes the
 // chat's messages from its seq on before it writes the turn.
-func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, rewind *rewindHold) (ChatMessage, error) {
+func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext, rewind *rewindHold) (ChatMessage, error) {
 	if appdb.ValidateUUID(requestID) != nil {
 		return ChatMessage{}, ErrBadRequest
 	}
@@ -570,9 +589,9 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if err != nil {
 		return ChatMessage{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
 	}
-	// The chat's stored cluster, never the send's argument, which only a create
-	// files under.
-	runCluster, err := s.sendCluster(ctx, chatID, clusterID)
+	// The chat's stored cluster and mode, never the send's arguments, which only
+	// a create files under.
+	runCluster, runMode, err := s.sendChat(ctx, chatID, mode, clusterID)
 	if err != nil {
 		return ChatMessage{}, err
 	}
@@ -583,9 +602,30 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 			return ChatMessage{}, err
 		}
 	}
+	// A dashboard context may ride a create, which a snapshot may not: a
+	// dashboard chat starts from the page it is asked about.
+	if dash != nil && dash.check(runMode) != nil {
+		return ChatMessage{}, ErrBadRequest
+	}
+	var reading DashboardReading
+	if dash != nil {
+		if reading, err = readDashboard(ctx, s.dashboardObjects, runCluster, *dash, s.dashboardReadTimeout); err != nil {
+			return ChatMessage{}, err
+		}
+	}
 	// Rendered outside the transaction, since its reads are another store's, and
-	// compared inside it, beside the rows.
-	contextText := s.contextText(ctx, runCluster)
+	// compared inside it, beside the rows. Read at the server the dashboard was
+	// read at, so the two describe one cluster: when the identity moved between
+	// them, the dashboard reading is dropped.
+	contextText, ok := s.contextText(ctx, runCluster, reading.ServerUID)
+	if !ok {
+		reading = DashboardReading{}
+		contextText, _ = s.contextText(ctx, runCluster, "")
+	}
+	var dashboard map[string]any
+	if dash != nil {
+		dashboard = dashboardPart(*dash, reading)
+	}
 	// Where the turn's commands run as the sender saw it: the transaction
 	// refuses a switch or a default that differs, so it is the turn's too.
 	outside := switches.SandboxDisabled || switches.SandboxDisabledThisTurn
@@ -631,19 +671,16 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 				return err
 			}
 		}
-		var (
-			toolUseID string
-			view      tools.LogsViewAction
-		)
+		var logs *logView
 		if snap != nil {
-			var ok bool
-			toolUseID, view, ok, err = viewCall(ctx, st, s.tools, *chatID, snap.CallID)
+			toolUseID, view, ok, err := viewCall(ctx, st, s.tools, *chatID, snap.CallID)
 			if err != nil {
 				return err
 			}
 			if !ok {
 				return ErrBadRequest
 			}
+			logs = &logView{toolUseID: toolUseID, action: view, snap: *snap}
 		}
 		// Read in the transaction that pins them to the turn, so the turn runs
 		// where and with what the sender saw, whichever window switched meanwhile.
@@ -688,8 +725,8 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		// The chat's id is known only now: a new chat has none when the card is
 		// rendered.
 		block := s.withWorkspace(contextText, id)
-		if snap != nil {
-			block = withView(block, toolUseID, view, *snap)
+		if logs != nil || dashboard != nil {
+			block = withView(block, logs, dashboard)
 		}
 		question, err := questionBlocks(ctx, st, id, s.withSandbox(block, sandboxState{
 			outside: outside, networkEnabled: c.NetworkEnabled, networkThisTurn: switches.NetworkThisTurn, folders: folders, cloudTargetsOn: cloudOn,
@@ -727,27 +764,33 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	return assistant, nil
 }
 
-// sendCluster is the cluster a send is under: the chat's stored cluster, or
-// for a create clusterID, the send's argument. A chat that is gone is
-// ErrChatGone here as it is inside the transaction.
-func (s *service) sendCluster(ctx context.Context, chatID *ChatID, clusterID apimeta.ClusterID) (apimeta.ClusterID, error) {
+// sendChat is the cluster a send is under and its chat's mode: the chat's
+// stored ones, or for a create clusterID and mode, the send's arguments. A chat
+// that is gone is ErrChatGone here as it is inside the transaction.
+func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID) (apimeta.ClusterID, Mode, error) {
 	if chatID == nil {
-		return clusterID, nil
+		return clusterID, mode, nil
 	}
 	c, err := s.storedChat(ctx, *chatID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	return c.ClusterID, nil
+	return c.ClusterID, c.Mode, nil
 }
 
 // contextText is the context for the cluster the send is under — the card, then
-// the memory section, to which the send appends the workspace. The timeout is
-// the render's alone: the rows go on the send's own context.
-func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID) string {
+// the memory section, to which the send appends the workspace — read at
+// serverUID's server ("" for whichever the record names), and false when the
+// record names another. The timeout is the render's alone: the rows go on the
+// send's own context.
+func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID, serverUID string) (string, bool) {
 	ctx, cancel := context.WithTimeout(ctx, s.clusterCardTimeout)
 	defer cancel()
-	return s.withMemory(ctx, s.clusterCards.ClusterCard(ctx, clusterID), clusterID)
+	card, ok := s.clusterCards.ClusterCardAt(ctx, clusterID, serverUID)
+	if !ok {
+		return "", false
+	}
+	return s.withMemory(ctx, card, clusterID), true
 }
 
 // questionBlocks is the question as stored: the context block ahead of the text

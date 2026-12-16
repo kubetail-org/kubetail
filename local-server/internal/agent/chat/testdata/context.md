@@ -20,7 +20,7 @@
 ## View
 
 ```json
-{"call":"toolu_01AbC","selected":[{"at":"2026-03-15T09:14:20.004Z","message":"panic: assignment to entry in nil map","stream":"payments/webapp-7d9f-x2k/app"}],"shown":{"atEnd":true,"from":"2026-03-15T09:14:02.118Z","lines":38,"paused":false,"pinned":true,"to":"2026-03-15T09:14:31.902Z"},"view":{"anchor":"tail","grep":"error","pinToEnd":true,"sources":[{"kind":"deployment","name":"webapp","namespace":"payments"}]}}
+{"call":"toolu_01AbC","dashboard":{"object":{"apiVersion":"v1","kind":"Pod","name":"webapp-7d9f-x2k","namespace":"payments","status":{"label":"CrashLoopBackOff","verdict":"failing"},"uid":"3f1c2b9e-7a4d-4e8f-9b6a-1c2d3e4f5a6b"},"view":{"filter":"webapp","kind":{"apiVersion":"v1","kind":"Pod","resource":"pods"},"namespace":"payments","page":"kind","status":"failing"}},"selected":[{"at":"2026-03-15T09:14:20.004Z","message":"panic: assignment to entry in nil map","stream":"payments/webapp-7d9f-x2k/app"}],"shown":{"atEnd":true,"from":"2026-03-15T09:14:02.118Z","lines":38,"paused":false,"pinned":true,"to":"2026-03-15T09:14:31.902Z"},"view":{"anchor":"tail","grep":"error","pinToEnd":true,"sources":[{"kind":"deployment","name":"webapp","namespace":"payments"}]}}
 ```
 
 ## Sandbox

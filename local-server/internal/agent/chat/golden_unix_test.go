@@ -40,7 +40,8 @@ import (
 // A question's context block, pinned as the model reads it in testdata/context.md:
 // the card, the instructions and memories, the workspace, the view and the sandbox, in that order, in
 // its tags, then the question. The sample is one cluster with a cache, two memories,
-// a tail with one selected line and two granted folders. `make generate-local-server-prompts` rewrites it, beside the system prompt's goldens
+// a tail with one selected line, a dashboard's failing pods with one open, and two
+// granted folders. `make generate-local-server-prompts` rewrites it, beside the system prompt's goldens
 // in internal/app. Unix alone, since the paths it names are Unix paths.
 func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 	t.Parallel()
@@ -58,14 +59,23 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 	block := s.withMemory(t.Context(), clustercard.Render(sampleFacts()), "cluster-1")
 	from := time.Date(2026, 3, 15, 9, 14, 2, 118_000_000, time.UTC)
 	to := time.Date(2026, 3, 15, 9, 14, 31, 902_000_000, time.UTC)
-	block = withView(s.withWorkspace(block, chatID), "toolu_01AbC", tailWebapp(), Snapshot{
+	block = withView(s.withWorkspace(block, chatID), &logView{toolUseID: "toolu_01AbC", action: tailWebapp(), snap: Snapshot{
 		CallID: "c", From: &from, To: &to, Lines: 38, AtEnd: true, PinnedToEnd: true,
 		Selected: []SelectedLine{{
 			Timestamp: time.Date(2026, 3, 15, 9, 14, 20, 4_000_000, time.UTC), Namespace: "payments",
 			PodName: "webapp-7d9f-x2k", ContainerName: "app", Message: "panic: assignment to entry in nil map",
 		}},
 		SelectedCount: 1,
-	})
+	}}, dashboardPart(DashboardContext{
+		View:   &DashboardView{Page: DashboardPageKind, APIVersion: "v1", Resource: "pods", Namespace: "payments", Status: DashboardStatusFailing, Filter: "webapp"},
+		Object: &DashboardObjectRef{APIVersion: "v1", Resource: "pods", UID: "3f1c2b9e-7a4d-4e8f-9b6a-1c2d3e4f5a6b"},
+	}, DashboardReading{
+		Kind: DashboardKind{APIVersion: "v1", Resource: "pods", Kind: "Pod"}, KindRead: DashboardFound,
+		Object: DashboardObject{
+			APIVersion: "v1", Kind: "Pod", Namespace: "payments", Name: "webapp-7d9f-x2k", StatusLabel: "CrashLoopBackOff", StatusVerdict: "failing",
+		},
+		ObjectRead: DashboardFound,
+	}))
 	block = s.withSandbox(block, sandboxState{
 		networkThisTurn: true,
 		folders:         []session.Folder{{Path: "/home/ana/src/payments", Access: foldercheck.Write}, {Path: "/home/ana/notes"}},

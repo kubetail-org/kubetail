@@ -1542,7 +1542,7 @@ func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (
 	grants, err := foldergrants.New(db, svc, state.Available)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, grants.Close()) })
-	chatSvc, err := chat.New(db, filepath.Join(t.TempDir(), "chats"), filepath.Join(t.TempDir(), "monitor"), llmSvc, clustercard.New(newFakeClusterService(nil)), nil, box, cat, state, svc, grants, nil)
+	chatSvc, err := chat.New(db, filepath.Join(t.TempDir(), "chats"), filepath.Join(t.TempDir(), "monitor"), llmSvc, clustercard.New(newFakeClusterService(nil)), nil, nil, box, cat, state, svc, grants, nil)
 	require.NoError(t, err)
 	stop, err := chatSvc.Start(t.Context())
 	require.NoError(t, err)
@@ -1694,6 +1694,51 @@ func TestChatSendHandsItsSnapshotToTheService(t *testing.T) {
 
 	send("")
 	assert.Nil(t, testutil.Recv(t, rec.snaps, "the send without one"))
+}
+
+// chatSend hands the service the dashboard context it was sent, every page and
+// tab by its own value, a null string as the empty one, and nil for a send with
+// none.
+func TestChatSendHandsItsDashboardContextToTheService(t *testing.T) {
+	rec := recordingChat{dashboards: make(chan *chat.DashboardContext, 1)}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: rec}))
+	defer srv.Close()
+	send := func(dashboard string) *chat.DashboardContext {
+		mutate(t, srv, `mutation { chatSend(mode: Dashboard, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",
+			requestID: "`+appdb.NewID()+`", content: "what's this?"`+dashboard+`) { id } }`)
+		return testutil.Recv(t, rec.dashboards, "the send")
+	}
+
+	assert.Equal(t, &chat.DashboardContext{
+		View:   &chat.DashboardView{Page: chat.DashboardPageKind, APIVersion: "apps/v1", Resource: "deployments", Namespace: "payments", Status: chat.DashboardStatusFailing, Filter: "web"},
+		Object: &chat.DashboardObjectRef{APIVersion: "v1", Resource: "pods", UID: "3f1c2b9e-7a4d"},
+	}, send(`, dashboard: {view: {page: KIND, apiVersion: "apps/v1", resource: "deployments", namespace: "payments", status: FAILING, filter: "web"},
+		object: {apiVersion: "v1", resource: "pods", uid: "3f1c2b9e-7a4d"}}`))
+	assert.Equal(t, &chat.DashboardContext{View: &chat.DashboardView{Page: chat.DashboardPageOverview}},
+		send(`, dashboard: {view: {page: OVERVIEW, filter: ""}}`), "nulls are empty")
+	assert.Equal(t, &chat.DashboardContext{Object: &chat.DashboardObjectRef{APIVersion: "v1", Resource: "events", UID: "e"}},
+		send(`, dashboard: {object: {apiVersion: "v1", resource: "events", uid: "e"}}`), "the view chip removed")
+	assert.Nil(t, send(""))
+
+	for page, want := range map[string]chat.DashboardPage{"OVERVIEW": chat.DashboardPageOverview, "EVENTS": chat.DashboardPageEvents, "KIND": chat.DashboardPageKind} {
+		assert.Equal(t, want, send(`, dashboard: {view: {page: `+page+`, filter: ""}}`).View.Page, page)
+	}
+	for tab, want := range map[string]chat.DashboardStatusTab{
+		"ALL": chat.DashboardStatusAll, "OK": chat.DashboardStatusOK, "FAILING": chat.DashboardStatusFailing,
+		"PENDING": chat.DashboardStatusPending, "PAUSED": chat.DashboardStatusPaused,
+	} {
+		assert.Equal(t, want, send(`, dashboard: {view: {page: KIND, status: `+tab+`, filter: ""}}`).View.Status, tab)
+	}
+}
+
+// A dashboard context on a chat-mode send is the service's refusal, which reaches
+// the client as a validation error.
+func TestChatSendRefusesADashboardContextOutsideDashboardMode(t *testing.T) {
+	srv := newChatServer(t)
+
+	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\", dashboard: {view: {page: OVERVIEW, filter: \"\"}}) { id } }"}`)
+
+	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`)
 }
 
 // chatFrames opens a subscription over the chat server and returns its events.
