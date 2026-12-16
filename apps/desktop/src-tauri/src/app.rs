@@ -101,10 +101,14 @@ impl Monitors for AppMonitors {
 }
 // coverage:ignore-stop
 
+/// The Windows and Linux tray's logo: the heptagon mark in colour, which the dot
+/// is drawn into.
+#[cfg(not(target_os = "macos"))]
+const TRAY_ICON: tauri::image::Image<'static> = tauri::include_image!("icons/tray-color.png");
+
 // coverage:ignore-start needs a real window system's tray
 /// Builds and installs the system tray icon and menu. Menu callbacks can't
-/// return errors, so failures are logged. Off macOS, panics if the app has no
-/// default window icon.
+/// return errors, so failures are logged.
 fn build_tray(app: &AppHandle) -> crate::error::Result<()> {
     use tauri::tray::{TrayIconBuilder, TrayIconId};
     use tray::account_menu::ACCOUNT_SETTINGS_ID;
@@ -126,11 +130,7 @@ fn build_tray(app: &AppHandle) -> crate::error::Result<()> {
         .icon_as_template(true);
 
     #[cfg(not(target_os = "macos"))]
-    let builder = builder.icon(
-        app.default_window_icon()
-            .expect("missing default icon")
-            .clone(),
-    );
+    let builder = builder.icon(TRAY_ICON);
 
     builder
         .on_menu_event(|app, event| match event.id.as_ref() {
@@ -204,8 +204,8 @@ fn relabel_tray(app: &AppHandle, line: &str) {
 
 // coverage:ignore-start needs a real window system's tray
 /// Draws the tray icon with `dot`, or none, and answers whether it drew: a
-/// layer over the template icon on macOS, the default icon with the dot drawn
-/// in elsewhere. Each call hops to the main thread inside Tauri.
+/// layer over the template icon on macOS, `TRAY_ICON` with the dot drawn in
+/// elsewhere. Each call hops to the main thread inside Tauri.
 fn redraw_tray_icon(app: &AppHandle, dot: Option<tray::dot::Dot>) -> bool {
     let Some(tray) = app.tray_by_id(tray::TRAY_ID) else {
         return false;
@@ -216,15 +216,12 @@ fn redraw_tray_icon(app: &AppHandle, dot: Option<tray::dot::Dot>) -> bool {
         tray.with_inner_tray_icon(move |inner| tray::macos::show_dot(inner.ns_status_item(), dot));
 
     #[cfg(not(target_os = "macos"))]
-    let drawn = match app.default_window_icon() {
-        Some(icon) => tray
-            .set_icon(Some(match dot {
-                Some(dot) => tray::icon::with_dot(icon, dot),
-                None => icon.clone(),
-            }))
-            .map(|()| true),
-        None => Ok(false),
-    };
+    let drawn = tray
+        .set_icon(Some(match dot {
+            Some(dot) => tray::icon::with_dot(&TRAY_ICON, dot),
+            None => TRAY_ICON,
+        }))
+        .map(|()| true);
 
     drawn.unwrap_or_else(|err| {
         tracing::error!(%err, "failed to draw the tray icon's dot");
