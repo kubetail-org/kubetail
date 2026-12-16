@@ -387,6 +387,20 @@ describe('RightSidebar', () => {
     expect(screen.getByTestId('dashboard-chat')).toBeInTheDocument();
   });
 
+  // The dashboard's chat sits on the page's own surface, with a rule on its inner edge;
+  // chat mode's panel keeps its card.
+  it('draws the dashboard’s chat on the background, edged on its inner side', () => {
+    const view = renderPanel({ mode: 'dashboard' });
+    clickToggle();
+    expect(panel()).toHaveClass('border-l', 'bg-background');
+    view.unmount();
+
+    renderPanel({ mode: 'chat' });
+    clickToggle();
+    expect(panel()).toHaveClass('bg-card');
+    expect(panel()).not.toHaveClass('border-l');
+  });
+
   // The scroller is inside the panel now, and a scroller inside a scroller gives two
   // scrollbars that fight.
   it('does not scroll itself', () => {

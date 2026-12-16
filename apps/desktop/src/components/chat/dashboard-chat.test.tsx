@@ -14,7 +14,6 @@
 
 import { createRoute } from '@tanstack/react-router';
 import { act, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { renderWithRouter } from '@/test-utils';
@@ -30,10 +29,11 @@ vi.mock('@/layouts/app-layout', async () => {
   return { AppLayout: () => <Outlet /> };
 });
 
-// Both panes have suites of their own; here they report what they were handed.
-const { paneProps, navFocusFallback } = vi.hoisted(() => ({
+// The panes and the strip have suites of their own; here they report what they were handed.
+const { paneProps, tabsState, activeCluster } = vi.hoisted(() => ({
   paneProps: { current: null as Record<string, unknown> | null },
-  navFocusFallback: { current: undefined } as { current: unknown },
+  tabsState: { active: undefined as string | undefined, markDeleted: vi.fn(), newChat: vi.fn() },
+  activeCluster: { current: undefined } as { current: unknown },
 }));
 vi.mock('@/components/chat/chat-pane', () => ({
   ChatPane: (props: Record<string, unknown>) => {
@@ -46,18 +46,19 @@ vi.mock('@/components/chat/chat-pane', () => ({
     return <div data-testid="pane">{empty as React.ReactNode}</div>;
   },
 }));
-vi.mock('@/components/chat/chat-nav', () => ({
-  ChatNav: ({ mode, focusFallback }: { mode: string; focusFallback?: unknown }) => {
-    navFocusFallback.current = focusFallback;
-    return <div data-testid="chat-nav">{mode}</div>;
-  },
+vi.mock('./chat-tabs', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./chat-tabs')>()),
+  ChatTabs: () => <div data-testid="chat-tabs" />,
 }));
+vi.mock('@/lib/dashboard-chat-tabs', () => ({ useDashboardChatTabs: () => tabsState }));
+vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: activeCluster.current }) }));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;
 };
 const { Route: appRoute } = await import('@/routes/_app');
 const { DashboardChat } = await import('./dashboard-chat');
+const { PANEL_ID, SELECTED_TAB_ID } = await import('./chat-tabs');
 
 function render(path = '/dashboard') {
   const dashboard = createRoute({
@@ -70,61 +71,83 @@ function render(path = '/dashboard') {
 
 const search = (router: { state: { location: { search: Record<string, unknown> } } }) => router.state.location.search;
 
+const cluster = (name: string) => ({ id: 'cl1', spec: { name, source: { kubeconfig: null } } });
+
 beforeEach(() => {
   paneProps.current = null;
+  tabsState.active = undefined;
+  activeCluster.current = cluster('kind-kubetail');
   vi.clearAllMocks();
 });
 
 describe('DashboardChat', () => {
-  // The composer is what starts a chat, so it is there beside the list rather than
-  // behind a button.
-  it('shows the recent list over an unstarted chat while nothing is selected', async () => {
+  it('draws the tab strip over the pane', async () => {
+    await render();
+    expect(screen.getByTestId('chat-tabs')).toBeInTheDocument();
+    expect(screen.getByTestId('pane')).toBeInTheDocument();
+  });
+
+  it('draws the pane as the selected tab’s panel', async () => {
+    await render();
+    const panel = screen.getByRole('tabpanel');
+    expect(panel).toHaveAttribute('id', PANEL_ID);
+    expect(panel).toHaveAttribute('aria-labelledby', SELECTED_TAB_ID);
+    expect(panel).toContainElement(screen.getByTestId('pane'));
+  });
+
+  it('starts a chat in a one-line box with its own prompt while no tab is active', async () => {
     await render();
 
-    expect(screen.getByTestId('chat-nav')).toHaveTextContent('dashboard');
-    expect(paneProps.current).toMatchObject({ mode: 'dashboard' });
+    expect(paneProps.current).toMatchObject({ mode: 'dashboard', placeholder: 'How can I help?', oneLine: true });
     expect(paneProps.current).not.toHaveProperty('chatID');
+    expect(screen.getByRole('heading')).toHaveTextContent('Ask about kind-kubetail');
+    expect(screen.getByText('To ask about a pod, node or event, pick Ask about in its menu.')).toBeInTheDocument();
   });
 
-  // The list's last row going leaves it nothing to hold focus, so focus goes to the composer.
-  it('hands the list the composer’s box to fall back on for focus', async () => {
+  it('asks about your cluster while the window has none', async () => {
+    activeCluster.current = undefined;
     await render();
-    expect(navFocusFallback.current).toBeDefined();
-    expect(paneProps.current?.inputRef).toBe(navFocusFallback.current);
+    expect(screen.getByRole('heading')).toHaveTextContent('Ask about your cluster');
   });
 
-  it('opens the chat the param names, and drops the list', async () => {
+  // The cluster's name is the cluster's text: an invisible character in it is spelled.
+  it('draws the cluster’s name through VisibleText, truncated on its line', async () => {
+    activeCluster.current = cluster('prod\u200b');
+    await render();
+    const name = screen.getByTitle('An invisible character').parentElement!;
+    expect(name).toHaveClass('truncate');
+    expect(screen.getByText('Ask about')).toHaveClass('shrink-0');
+  });
+
+  it('opens the active tab’s chat, whose composer says Reply', async () => {
+    tabsState.active = 'c1';
     await render('/dashboard?chat=c1');
 
-    expect(paneProps.current).toMatchObject({ chatID: 'c1', mode: 'dashboard' });
-    expect(screen.queryByTestId('chat-nav')).not.toBeInTheDocument();
+    expect(paneProps.current).toMatchObject({ chatID: 'c1', mode: 'dashboard', placeholder: 'Reply' });
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
-  it('returns to the list, keeping the rest of the window’s scope', async () => {
-    const { router } = await render('/dashboard?chat=c1&resource=pods');
-    await userEvent.click(screen.getByRole('button', { name: 'Chats' }));
-
-    expect(search(router)).toEqual({ resource: 'pods' });
-    expect(screen.getByTestId('chat-nav')).toBeInTheDocument();
+  it('starts a new chat when the open chat turns out to be gone', async () => {
+    tabsState.active = 'c1';
+    await render('/dashboard?chat=c1');
+    (paneProps.current!.onGone as () => void)();
+    expect(tabsState.newChat).toHaveBeenCalled();
   });
 
-  it('selects the chat the first send created, leaving Back where it was', async () => {
-    const { router } = await render();
+  it('selects the chat the first send created, keeping the window’s scope and leaving Back where it was', async () => {
+    const { router } = await render('/dashboard?resource=pods');
     await act(async () => {
       (paneProps.current!.onCreated as (id: string) => void)('c9');
     });
 
-    expect(search(router)).toMatchObject({ chat: 'c9' });
+    expect(search(router)).toMatchObject({ chat: 'c9', resource: 'pods' });
     expect(router.history.length).toBe(1);
   });
 
-  it('returns to the list when the open chat turns out to be gone', async () => {
-    const { router } = await render('/dashboard?chat=c1');
-    await act(async () => {
-      (paneProps.current!.onGone as () => void)();
-    });
-
-    expect(search(router).chat).toBeUndefined();
-    expect(screen.getByTestId('chat-nav')).toBeInTheDocument();
+  it('tells the tabs when the open chat turns out to be deleted', async () => {
+    tabsState.active = 'c1';
+    await render('/dashboard?chat=c1');
+    (paneProps.current!.onDeleted as () => void)();
+    expect(tabsState.markDeleted).toHaveBeenCalledWith('c1');
   });
 });

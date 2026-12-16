@@ -1,10 +1,12 @@
 # src/components/chat — the chat
 
-The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-grants.tsx`, `sandbox.tsx`, `held-still.ts` and `visible-text.ts`. Memory is in the cluster guide ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)); where a log card's view goes is in the logs guide ([`../logs/CLAUDE.md`](../logs/CLAUDE.md)).
+The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-grants.tsx`, `sandbox.tsx`, `held-still.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in the cluster guide ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)); where a log card's view goes is in the logs guide ([`../logs/CLAUDE.md`](../logs/CLAUDE.md)).
 
 ## Panes
 
-`ChatPane` (one chat) and `NewChatPane` (a chat not yet started) are mounted by chat mode's page and the dashboard's right sidebar. **Neither navigates**: they report `onCreated(id)` / `onGone()`, and the home decides — `chat.tsx` goes to `/chat/$chatId` with `replace: true`, `chat-id.tsx` back to `/chat`, `DashboardChat` writes or clears its `chat` param. → [ADR: the answer is a record](../../../../../local-server/docs/adr/2026-09-10-the-answer-is-a-record.md).
+`ChatPane` (one chat) and `NewChatPane` (a chat not yet started) are mounted by chat mode's page and the dashboard's right sidebar. **Neither navigates**: they report `onCreated(id)` / `onGone()` / `onDeleted()`, and the home decides — `chat.tsx` goes to `/chat/$chatId` with `replace: true`, `chat-id.tsx` back to `/chat`, `DashboardChat` writes or clears its `chat` param. → [ADR: the answer is a record](../../../../../local-server/docs/adr/2026-09-10-the-answer-is-a-record.md).
+
+**The dashboard's chat is tabs** (`ChatTabs`); only the active one, the `chat` param, is mounted. The set is per-window chrome in `sessionStorage` (`useDashboardChatTabs`). → [ADR](../../../docs/adr/2026-12-16-keep-the-dashboard-chats-open-tabs-per-window-outside-the-url.md)
 
 ## Reads
 
@@ -100,4 +102,4 @@ The security records of the tools whose requests this draws: [bash offered to ev
 
 ## The chat list
 
-`ChatNav` takes `mode`, deciding which chats it lists and where a row points (`/chat/$chatId`, or the dashboard's `chat` param). Rename (`ChatRenameBox`) and Delete (`ChatDeleteDialog`) are shared with `ChatHeader`. `Chat.awaitingApproval` draws a *Waiting on you* dot.
+`ChatNav` takes `mode`, deciding which chats it lists and where a row points (`/chat/$chatId`, or the dashboard's `chat` param, behind the strip's History). Rename (`ChatRenameBox`) and Delete (`ChatDeleteDialog`) are shared with `ChatHeader`. `Chat.awaitingApproval` draws a *Waiting on you* dot.

@@ -593,6 +593,31 @@ describe('ChatComposer', () => {
     expect(picker()).toBeInTheDocument();
   });
 
+  // The dashboard's sidebar names its own prompt; the placeholders that say why nothing
+  // can be sent keep their place over it.
+  it('says the caller’s placeholder while no other applies', () => {
+    const view = renderComposer({ chatID: null, placeholder: 'How can I help?' });
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'How can I help?');
+
+    view.rerender({ clusterID: undefined });
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Pick a cluster to start a chat');
+  });
+
+  it('draws a new chat’s box one line high when asked, with the add-context button before the text', () => {
+    const view = renderComposer({ chatID: null });
+    const addContextFirst = () =>
+      Boolean(
+        screen.getByRole('button', { name: 'Add context' }).compareDocumentPosition(screen.getByRole('textbox')) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+    expect(addContextFirst()).toBe(false);
+    expect(screen.getByRole('textbox')).toHaveClass('min-h-15');
+
+    view.rerender({ oneLine: true });
+    expect(addContextFirst()).toBe(true);
+    expect(screen.getByRole('textbox')).toHaveClass('min-h-12');
+  });
+
   // The chat's own cluster is what a send into it carries, so it goes out whatever
   // the window is on.
   it('sends into an open chat with no active cluster', async () => {

@@ -16,7 +16,8 @@
 // dashboard. Each pane is a column whose last item is the composer, so the space
 // above it is what scrolls. Neither navigates — the two homes answer "a chat was
 // created" and "this chat is gone" differently, so they say so and the home decides.
-import type { ReactNode, Ref } from 'react';
+import { useEffect } from 'react';
+import type { ReactNode } from 'react';
 
 import { ChatComposer } from '@/components/chat/chat-composer';
 import { ChatHeader } from '@/components/chat/chat-header';
@@ -44,12 +45,14 @@ type NewChatPaneProps = {
   centered?: boolean;
   /** The first send created this chat. */
   onCreated: (chatID: string) => void;
-  /** The composer's message box. */
-  inputRef?: Ref<HTMLTextAreaElement>;
+  /** What the composer's box says while no other placeholder applies. */
+  placeholder?: string;
+  /** Draw the composer's box one line high, as an open chat's is. */
+  oneLine?: boolean;
 };
 
 /** A chat that has not started. Nothing is written until the first send creates it. */
-export function NewChatPane({ mode, empty, centered = false, onCreated, inputRef }: NewChatPaneProps) {
+export function NewChatPane({ mode, empty, centered = false, onCreated, placeholder, oneLine }: NewChatPaneProps) {
   // The chat is filed under the window's cluster, so the composer waits on the
   // clusters watch: no snapshot yet means no answer to whether there is one.
   const { clusterID, phase } = useActiveCluster();
@@ -74,7 +77,8 @@ export function NewChatPane({ mode, empty, centered = false, onCreated, inputRef
       switching={defaultChanging}
       networkAvailable={sandbox.networkAvailable}
       networkReason={sandbox.networkReason}
-      inputRef={inputRef}
+      placeholder={placeholder}
+      oneLine={oneLine}
     />
   );
 
@@ -91,7 +95,7 @@ export function NewChatPane({ mode, empty, centered = false, onCreated, inputRef
     <div className="flex min-h-0 flex-1 flex-col">
       {/* A flex container, so an `empty` that scrolls can shrink into it. */}
       <div className="flex min-h-0 flex-1 flex-col">{empty}</div>
-      {composer}
+      <div className="px-3 pt-2 pb-3">{composer}</div>
     </div>
   );
 }
@@ -101,13 +105,26 @@ type ChatPaneProps = {
   mode: AppMode;
   /** The chat is gone and the window should leave it. */
   onGone: () => void;
+  /** The pane's list, opened after the chat was named, lacks it: it was deleted. */
+  onDeleted?: () => void;
+  /** What the composer's box says while no other placeholder applies. */
+  placeholder?: string;
 };
 
 /** One chat: its transcript over its composer. */
-export function ChatPane({ chatID, mode, onGone }: ChatPaneProps) {
+export function ChatPane({ chatID, mode, onGone, onDeleted, placeholder }: ChatPaneProps) {
   // Keyed on the id so the watches, the scroll position and the composer start
   // fresh when one pane moves from chat to chat.
-  return <OpenChat key={chatID} chatID={chatID} mode={mode} onGone={onGone} />;
+  return (
+    <OpenChat
+      key={chatID}
+      chatID={chatID}
+      mode={mode}
+      onGone={onGone}
+      onDeleted={onDeleted}
+      placeholder={placeholder}
+    />
+  );
 }
 
 // A chat of another cluster. It is still there, so the way out is to follow it — the
@@ -142,10 +159,10 @@ function firstWaitingEarlier(messages: ChatMessage[]): string | undefined {
   return message && waitingRequestsOf(message.toolCalls)[0]?.approval.id;
 }
 
-function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
+function OpenChat({ chatID, mode, onGone, onDeleted, placeholder }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
-  const { chats, phase: listPhase } = useChats();
+  const { chats, phase: listPhase, dropped: listDropped } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
   const { clusterID, phase: clusterPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
@@ -172,7 +189,13 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
 
   // Absence is gated on the list's Bookmark: before it, an id the map does not hold
   // is one the snapshot has yet to reach.
-  if (hasSnapshot(listPhase) && !chat) {
+  const deleted = hasSnapshot(listPhase) && !chat;
+  // The dashboard's tabs forget a chat on this report, so only a whole list makes it.
+  useEffect(() => {
+    if (deleted && !listDropped) onDeleted?.();
+  }, [deleted, listDropped, onDeleted]);
+
+  if (deleted) {
     const leave = () => {
       // The draft was typed as deliberately as any; it goes where the window goes.
       moveDraft(null);
@@ -223,6 +246,7 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
           networkReason={sandbox.networkReason}
           networkEnabled={chat?.networkEnabled}
           switching={switching}
+          placeholder={placeholder}
           onSwitchSandbox={sandboxSwitch.setSandboxDisabled}
           onSwitchNetwork={networkSwitch.setNetworkEnabled}
           onShowWaiting={

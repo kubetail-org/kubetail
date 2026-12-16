@@ -18,8 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import type { Ref } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
 import { ModelPicker } from '@/components/primitives/model-picker';
@@ -112,8 +111,10 @@ type ChatComposerProps = {
   /** The open chat's sandbox switch. */
   onSwitchSandbox?: (disabled: boolean) => void;
   onSwitchNetwork?: (enabled: boolean) => void;
-  /** The message box, for a caller that hands it focus. */
-  inputRef?: Ref<HTMLTextAreaElement>;
+  /** What the box says while no other placeholder applies. */
+  placeholder?: string;
+  /** Draw a new chat's box one line high, as an open chat's is. */
+  oneLine?: boolean;
 };
 
 const noop = () => {};
@@ -156,7 +157,8 @@ export function ChatComposer({
   switching = false,
   onSwitchSandbox = noop,
   onSwitchNetwork = noop,
-  inputRef,
+  placeholder: prompt = 'Ask about your cluster…',
+  oneLine = false,
 }: ChatComposerProps) {
   const { models, snapshotComplete } = useModels();
   const openUsage = useOpenChatGPTUsage();
@@ -190,7 +192,6 @@ export function ChatComposer({
   } = useChatOutbox(mode, chatID, clusterID, seed);
   // Text joined onto the draft from outside asks for the box, the caret after the text.
   const box = useRef<HTMLTextAreaElement>(null);
-  useImperativeHandle(inputRef, () => box.current!, []);
   useEffect(() => {
     if (!focusRequested) return;
     const el = box.current!;
@@ -284,6 +285,7 @@ export function ChatComposer({
   // Drawn only while network is on, so a chat that has it can still turn it off.
   const showNetwork = inSandbox && shownNetwork === true;
   const openChat = chatID !== null;
+  const compact = openChat || oneLine;
   // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
   const unfiled = !openChat && clusterID === undefined;
   // `streaming` is checked here as well as behind the Cancel button, so Enter refuses
@@ -302,7 +304,7 @@ export function ChatComposer({
     draft.trim() !== '';
   // All only once the watch they wait on has answered: a window at startup has not
   // failed to pick anything, and a catalog still in flight is not an empty one.
-  let placeholder = 'Ask about your cluster…';
+  let placeholder = prompt;
   if (snapshotComplete && models.length === 0) placeholder = 'Connect ChatGPT, or set an API key and restart Kubetail';
   else if (snapshotComplete && providerGone)
     placeholder =
@@ -418,11 +420,11 @@ export function ChatComposer({
         </p>
       )}
       <div className="flex flex-col gap-1">
-        {/* A new chat's box is tall with Send under the text; an open chat's is one line with Send beside it. */}
+        {/* A new chat's box is tall with Send under the text, unless asked for one line; an open chat's is one line with Send beside it. */}
         <div
-          className={`flex rounded-[10px] border bg-background shadow-sm focus-within:border-ring dark:bg-card ${openChat ? 'items-end' : 'flex-col'}`}
+          className={`flex rounded-[10px] border bg-background shadow-sm focus-within:border-ring dark:bg-card ${compact ? 'items-end' : 'flex-col'}`}
         >
-          {openChat && (
+          {compact && (
             <div className="shrink-0 p-1.5">
               <ContextPopover />
             </div>
@@ -435,7 +437,7 @@ export function ChatComposer({
             readOnly={send.status === 'sending' || send.status === 'held' || unfiled}
             placeholder={placeholder}
             rows={1}
-            className={`max-h-60 w-full resize-none bg-transparent px-3.5 text-sm/5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${openChat ? 'min-h-12 py-3.5' : 'min-h-15 pt-3.5 pb-1'}`}
+            className={`max-h-60 w-full resize-none bg-transparent px-3.5 text-sm/5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5' : 'min-h-15 pt-3.5 pb-1'}`}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               // Enter while an IME is composing confirms the character, not the message.
@@ -444,8 +446,8 @@ export function ChatComposer({
               onSend();
             }}
           />
-          <div className={`flex shrink-0 gap-2 ${openChat ? 'justify-end p-1.5' : 'justify-between px-2.5 pb-2.5'}`}>
-            {!openChat && <ContextPopover />}
+          <div className={`flex shrink-0 gap-2 ${compact ? 'justify-end p-1.5' : 'justify-between px-2.5 pb-2.5'}`}>
+            {!compact && <ContextPopover />}
             {action}
           </div>
         </div>

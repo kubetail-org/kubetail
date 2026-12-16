@@ -32,10 +32,19 @@ export const DASHBOARD_CHAT_TABS_STORAGE_KEY = storageKey('dashboard-chat-tabs')
 
 export type DashboardChatTab = { chat: Chat };
 
+export type ActiveAbsence = 'loading' | 'deleted' | 'elsewhere';
+
 type DashboardChatTabsContextValue = {
   tabs: DashboardChatTab[];
   active: string | undefined;
+  /** The active chat while its tab would draw it: a dashboard chat of the window's cluster. */
+  activeChat: Chat | undefined;
+  /** Why an active id has no `activeChat`: the list has yet to deliver it, it was deleted,
+   * or it is another cluster's or mode's. */
+  activeAbsence: ActiveAbsence | undefined;
   open: (id: string) => void;
+  /** The active chat's pane found it deleted, which the set's own list can lag behind. */
+  markDeleted: (id: string) => void;
   close: (id: string) => void;
   newChat: () => void;
 };
@@ -65,8 +74,10 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   // whenever it names one: closing the active tab drops its id before the navigation
   // away from it lands, and must not add it back.
   const [seen, setSeen] = useState<string | undefined>(undefined);
-  // Ids the param moved to before the list held them: a chat just created reaches the
-  // URL before its Added frame, and its tab must outlive a switch away in between.
+  // Ids the param moved to before the list held them: the list is open for the window's
+  // life, so its Bookmark can predate a chat just created here or in another window. A
+  // tab waiting must outlive a switch away. The wait ends when the list holds the id, or
+  // when the chat's pane, whose list postdates the move, finds it deleted.
   const [awaiting, setAwaiting] = useState<ReadonlySet<string>>(() => new Set());
 
   const known = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
@@ -83,11 +94,16 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
     nextAwaiting = new Set([...nextAwaiting].filter((id) => !known.has(id)));
   }
   // Absence says a chat is gone only in a whole list: after its Bookmark, with no change
-  // dropped. The active chat stays; its pane says when it is gone.
+  // dropped.
+  const whole = hasSnapshot(phase) && !dropped;
+  // The active chat stays; its pane says when it is gone.
   const kept = (id: string) => id === active || known.has(id) || nextAwaiting.has(id);
-  if (hasSnapshot(phase) && !dropped && !next.every(kept)) next = next.filter(kept);
+  if (whole && !next.every(kept)) next = next.filter(kept);
   if (next !== ids) setIDs(next);
   if (nextAwaiting !== awaiting) setAwaiting(nextAwaiting);
+  // Before the clusters watch first answers, every chat looks like another cluster's. A
+  // window it answers with no cluster has every chat in another.
+  const scoped = scope !== undefined || hasSnapshot(clusterPhase);
 
   useEffect(() => {
     try {
@@ -98,10 +114,11 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   }, [ids]);
 
   const value = useMemo(() => {
+    const drawn = (chat: Chat | undefined) => chat?.mode === chatModeOf('dashboard') && chat.clusterID === scope;
     // Tabs of another cluster stay in the set, hidden, until the window is back on it.
     const tabs = ids.flatMap((id) => {
       const chat = known.get(id);
-      return chat && chat.mode === chatModeOf('dashboard') && chat.clusterID === scope ? [{ chat }] : [];
+      return chat && drawn(chat) ? [{ chat }] : [];
     });
     const select = (chat: string | undefined) => {
       if (chat === active) return;
@@ -111,12 +128,33 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
       setIDs((prev) => prev.filter((other) => other !== id));
       setAwaiting((prev) => new Set([...prev].filter((other) => other !== id)));
       if (id !== active) return;
+      // An active chat with no tab is drawn after the tabs, so its neighbour is the last.
       const at = tabs.findIndex((tab) => tab.chat.id === id);
-      const neighbour = at === -1 ? undefined : (tabs[at + 1] ?? tabs[at - 1]);
+      const neighbour = at === -1 ? tabs.at(-1) : (tabs[at + 1] ?? tabs[at - 1]);
       select(neighbour?.chat.id);
     };
-    return { tabs, active, open: select, close, newChat: () => select(undefined) };
-  }, [ids, known, scope, active, navigate]);
+    const listedChat = active === undefined ? undefined : known.get(active);
+    const activeChat = drawn(listedChat) ? listedChat : undefined;
+    // An active id the list lacks waits from the move that named it, so one that no
+    // longer waits was found deleted: by its pane, or by the list after holding it.
+    let activeAbsence: ActiveAbsence | undefined;
+    if (active !== undefined && !activeChat) {
+      if (listedChat) activeAbsence = scoped ? 'elsewhere' : 'loading';
+      else activeAbsence = awaiting.has(active) ? 'loading' : 'deleted';
+    }
+    const markDeleted = (id: string) =>
+      setAwaiting((prev) => (prev.has(id) ? new Set([...prev].filter((other) => other !== id)) : prev));
+    return {
+      tabs,
+      active,
+      activeChat,
+      activeAbsence,
+      open: select,
+      markDeleted,
+      close,
+      newChat: () => select(undefined),
+    };
+  }, [ids, known, scope, scoped, active, awaiting, navigate]);
 
   return <DashboardChatTabsContext.Provider value={value}>{children}</DashboardChatTabsContext.Provider>;
 }

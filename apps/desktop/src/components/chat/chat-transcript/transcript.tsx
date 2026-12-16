@@ -128,7 +128,7 @@ const COLUMN: Record<AppMode, string> = {
 };
 const FOOTER: Record<AppMode, string> = {
   chat: 'mx-auto w-full max-w-162 bg-background pb-2',
-  dashboard: 'bg-card',
+  dashboard: 'bg-background px-3 pt-2 pb-3',
 };
 
 // Every message with something to say about itself: its text, the notices it

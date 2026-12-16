@@ -164,6 +164,7 @@ const onCreated = vi.fn();
 type Watches = {
   chats?: ReturnType<typeof chat>[];
   listPhase?: string;
+  listDropped?: boolean;
   messages?: ReturnType<typeof message>[];
   messagesPhase?: string;
   revision?: number | null;
@@ -172,11 +173,12 @@ type Watches = {
 function setWatches({
   chats = [chat('c1')],
   listPhase = 'live',
+  listDropped = false,
   messages = [message()],
   messagesPhase = 'live',
   revision = 1,
 }: Watches) {
-  useChatsMock.mockReturnValue({ chats, phase: listPhase });
+  useChatsMock.mockReturnValue({ chats, phase: listPhase, dropped: listDropped });
   useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase, revision });
 }
 
@@ -261,6 +263,15 @@ describe('NewChatPane', () => {
     expect(slotParent()).not.toBe(composerParent());
     view.rerender(pane(true));
     expect(slotParent()).toBe(composerParent());
+  });
+
+  it('hands the composer its caller’s placeholder and one-line box', () => {
+    render(
+      <ChatOutboxProvider>
+        <NewChatPane mode="dashboard" empty={null} onCreated={onCreated} placeholder="How can I help?" oneLine />
+      </ChatOutboxProvider>,
+    );
+    expect(props('composer')).toMatchObject({ placeholder: 'How can I help?', oneLine: true });
   });
 
   // The clusters watch is what it waits on: with no snapshot yet there is no answer
@@ -593,6 +604,38 @@ describe('ChatPane', () => {
   it('draws no title bar over another mode’s chat', () => {
     renderPanes().open('c1', { chats: [{ ...chat('c1'), mode: 'Dashboard' }] });
     expect(screen.queryByTestId('chat-header')).not.toBeInTheDocument();
+  });
+
+  it('hands the open chat’s composer its caller’s placeholder', () => {
+    setWatches({});
+    render(
+      <ChatOutboxProvider>
+        <ChatPane chatID="c1" mode="dashboard" onGone={() => onGone()} placeholder="Reply" />
+      </ChatOutboxProvider>,
+    );
+    expect(props('composer').placeholder).toBe('Reply');
+  });
+
+  it('reports a deletion once its list has been listed without the chat', () => {
+    const onDeleted = vi.fn();
+    // A fresh element each time, so the pane re-reads its mocked watches.
+    const pane = () => (
+      <ChatOutboxProvider>
+        <ChatPane chatID="c1" mode="dashboard" onGone={() => onGone()} onDeleted={() => onDeleted()} />
+      </ChatOutboxProvider>
+    );
+    setWatches({ chats: [], listPhase: 'connecting', messages: [] });
+    const view = render(pane());
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    // A dropped change may be the chat's own row.
+    setWatches({ chats: [], listDropped: true, messages: [] });
+    view.rerender(pane());
+    expect(onDeleted).not.toHaveBeenCalled();
+
+    setWatches({ chats: [], messages: [] });
+    view.rerender(pane());
+    expect(onDeleted).toHaveBeenCalled();
   });
 
   it('draws no title bar in the dashboard’s panel', () => {

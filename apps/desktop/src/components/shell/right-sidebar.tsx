@@ -17,9 +17,9 @@
 // the app bar asks for it.
 //
 // What it holds follows the mode, since the two have nothing in common: the dashboard
-// gets a chat of its own; chat mode the focused log view, or a placeholder while none is
-// set. The panel does not scroll — its contents own a scroller each, and one inside
-// another gives two scrollbars that fight.
+// gets its chat alone, a tab per chat open in the window; chat mode the focused log view,
+// or a placeholder while none is set. The panel does not scroll — its contents own a
+// scroller each, and one inside another gives two scrollbars that fight.
 import type { RefObject } from 'react';
 import { useCallback, useRef } from 'react';
 
@@ -123,7 +123,7 @@ export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) 
       ref={asideRef}
       data-testid="right-sidebar"
       aria-label={onDashboard ? 'Dashboard details' : 'Chat details'}
-      className="relative flex flex-col overflow-hidden bg-card"
+      className={`relative flex flex-col overflow-hidden ${onDashboard ? 'border-l bg-background' : 'bg-card'}`}
       style={{ width, minWidth: WIDTH[mode].min }}
     >
       {onDashboard ? <DashboardChat /> : <ChatPanel />}

@@ -12,51 +12,72 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Chat in the dashboard's right sidebar. Which chat it is on is window state, so it
-// rides in the `chat` search param (docs/adr/2026-08-09-url-params-as-window-state.md):
-// every window's panel can be on a different one, and a reload lands back on it.
-//
-// Two states, one scroller each: the recent list over an unstarted chat, or the open
-// chat with a way back to the list. The composer is always there, since typing is
-// how a chat starts here.
-import { Button } from '@kubetail/ui/elements/button';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useRef } from 'react';
+// Chat in the dashboard's right sidebar: the tab strip, then the active chat, or a chat
+// not yet started. The active chat is window state, the `chat` search param
+// (docs/adr/2026-08-09-url-params-as-window-state.md); the set of tabs is the window's
+// chrome (docs/adr/2026-12-16-keep-the-dashboard-chats-open-tabs-per-window-outside-the-url.md).
+// Only the active chat is mounted. The composer is always there, since typing is how a
+// chat starts here.
 
-import { ChatNav } from '@/components/chat/chat-nav';
+import { useNavigate } from '@tanstack/react-router';
+
 import { ChatPane, NewChatPane } from '@/components/chat/chat-pane';
+import { VisibleText } from '@/components/primitives/visible-text';
+import { useActiveCluster } from '@/lib/active-cluster';
+import { displayName } from '@/lib/clusters';
+import { useDashboardChatTabs } from '@/lib/dashboard-chat-tabs';
+
+import { ChatTabs, PANEL_ID, SELECTED_TAB_ID } from './chat-tabs';
+
+// What fills a chat not yet started. The cluster's name is the cluster's text.
+function FirstOpen() {
+  const { cluster } = useActiveCluster();
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-8 text-center">
+      <h2 className="flex max-w-full text-[15px]/[22px] font-medium text-foreground">
+        <span className="shrink-0 whitespace-pre">Ask about </span>
+        {cluster ? (
+          <span className="truncate">
+            <VisibleText text={displayName(cluster)} />
+          </span>
+        ) : (
+          'your cluster'
+        )}
+      </h2>
+      <p className="text-[13px]/5 text-muted-foreground">
+        To ask about a pod, node or event, pick Ask about in its menu.
+      </p>
+    </div>
+  );
+}
 
 export function DashboardChat() {
-  const { chat } = useSearch({ strict: false });
+  const { active, markDeleted, newChat } = useDashboardChatTabs();
   const navigate = useNavigate();
-  const composerInput = useRef<HTMLTextAreaElement>(null);
-  const select = (next: string | undefined, replace = false) =>
-    navigate({ to: '.', search: (prev) => ({ ...prev, chat: next }), replace });
-
-  if (!chat) {
-    return (
-      <NewChatPane
-        mode="dashboard"
-        empty={
-          <div className="min-h-0 flex-1 overflow-y-auto p-2">
-            <ChatNav mode="dashboard" focusFallback={composerInput} />
-          </div>
-        }
-        // Replace, so Back returns to whatever came before the list.
-        onCreated={(id) => select(id, true)}
-        inputRef={composerInput}
-      />
-    );
-  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="shrink-0 p-2">
-        <Button type="button" variant="ghost" size="sm" onClick={() => select(undefined)}>
-          Chats
-        </Button>
+      <ChatTabs />
+      <div role="tabpanel" id={PANEL_ID} aria-labelledby={SELECTED_TAB_ID} className="flex min-h-0 flex-1 flex-col">
+        {active ? (
+          <ChatPane
+            chatID={active}
+            mode="dashboard"
+            placeholder="Reply"
+            onGone={newChat}
+            onDeleted={() => markDeleted(active)}
+          />
+        ) : (
+          <NewChatPane
+            mode="dashboard"
+            empty={<FirstOpen />}
+            placeholder="How can I help?"
+            oneLine
+            // Replace, so Back returns to whatever came before the new chat.
+            onCreated={(chat) => navigate({ to: '.', search: (prev) => ({ ...prev, chat }), replace: true })}
+          />
+        )}
       </div>
-      <ChatPane chatID={chat} mode="dashboard" onGone={() => select(undefined)} />
     </div>
   );
 }
