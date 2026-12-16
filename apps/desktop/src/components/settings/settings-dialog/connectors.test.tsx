@@ -54,7 +54,8 @@ vi.mock('@/lib/connectors', () => ({
   OPENROUTER_ID: 'openrouter',
   useConnectors: () => ({ connectors: state.connectors, snapshotComplete: state.snapshotComplete }),
 }));
-vi.mock('@/lib/provider-credentials', () => ({
+vi.mock('@/lib/provider-credentials', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/provider-credentials')>()),
   useProviderCredentials: () => ({
     snapshotComplete: state.keysLoaded,
     credentials: [

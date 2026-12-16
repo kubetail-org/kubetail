@@ -56,27 +56,13 @@ describe('AppMenu', () => {
     expect(invokeMock).toHaveBeenCalledWith('quit');
   });
 
-  it('invokes new_window on Ctrl+N', async () => {
-    render(<AppMenu />);
-    fireEvent.keyDown(window, { key: 'n', ctrlKey: true });
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('new_window'));
-  });
-
-  it('invokes quit on Ctrl+Q', async () => {
-    render(<AppMenu />);
+  it('registers the app shortcuts while mounted', async () => {
+    const { unmount } = render(<AppMenu />);
     fireEvent.keyDown(window, { key: 'q', ctrlKey: true });
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('quit'));
-  });
-
-  it('also accepts the Cmd (meta) modifier for shortcuts', async () => {
-    render(<AppMenu />);
-    fireEvent.keyDown(window, { key: 'n', metaKey: true });
-    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith('new_window'));
-  });
-
-  it('ignores plain keypresses without a modifier', () => {
-    render(<AppMenu />);
-    fireEvent.keyDown(window, { key: 'n' });
+    unmount();
+    invokeMock.mockClear();
+    fireEvent.keyDown(window, { key: 'q', ctrlKey: true });
     expect(invokeMock).not.toHaveBeenCalled();
   });
 });

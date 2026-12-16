@@ -18,8 +18,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { renderWithRouter } from '@/test-utils';
 
-// The real root mounts the whole provider stack, and the layout the window shell;
-// this suite is about where `/` sends the window.
+// The real root mounts the whole provider stack, the layout the window shell and the
+// gate the onboarding screen; this suite is about where `/` sends the window.
 vi.mock('@/routes/__root', async () => {
   const { createRootRoute, Outlet } = await import('@tanstack/react-router');
   return { Route: createRootRoute({ component: () => <Outlet /> }) };
@@ -28,6 +28,9 @@ vi.mock('@/layouts/app-layout', async () => {
   const { Outlet } = await import('@tanstack/react-router');
   return { AppLayout: () => <Outlet /> };
 });
+vi.mock('@/components/shell/onboarding', () => ({
+  OnboardingGate: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;

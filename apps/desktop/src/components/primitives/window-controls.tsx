@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Minimize/maximize/close for the frameless Linux/Windows window — no OS caption
-// buttons there. `AppBar` mounts them only off macOS, which draws its own.
+// buttons there. `AppBar` and the onboarding screen mount them only off macOS,
+// which draws its own.
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Minus, Square, X } from 'lucide-react';
 

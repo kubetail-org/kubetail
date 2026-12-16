@@ -27,7 +27,10 @@ vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
   useModels: () => catalog.current,
 }));
-vi.mock('@/lib/provider-credentials', () => ({ useProviderCredentials: () => keys.current }));
+vi.mock('@/lib/provider-credentials', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/provider-credentials')>()),
+  useProviderCredentials: () => keys.current,
+}));
 
 const { SelectSettingsTab } = await import('@/lib/settings-tab');
 const { keyFailureText, ProvidersSettings } = await import('./providers');

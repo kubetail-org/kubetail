@@ -28,6 +28,9 @@ vi.mock('@/layouts/app-layout', async () => {
   const { Outlet } = await import('@tanstack/react-router');
   return { AppLayout: () => <Outlet /> };
 });
+vi.mock('@/components/shell/onboarding', () => ({
+  OnboardingGate: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 // The panes and the strip have suites of their own; here they report what they were handed.
 const { paneProps, tabsState, activeCluster } = vi.hoisted(() => ({

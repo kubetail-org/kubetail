@@ -27,6 +27,8 @@ import { listen } from '@tauri-apps/api/event';
 export type DesktopSettings = {
   schemaVersion?: number;
   colorSchemePreference?: string;
+  // Set once the first-launch onboarding is finished or skipped.
+  onboardingCompleted?: boolean;
 };
 
 // Only present fields are written; the host merges. Mirrors the host's `DesktopSettingsPatch`.
@@ -47,10 +49,13 @@ export function readInjectedDesktopSettings(): DesktopSettings {
   return window.__KUBETAIL_DESKTOP_SETTINGS__ ?? {};
 }
 
-// Fire-and-forget: callers apply optimistically; a failed write costs durability
-// across restart, not the current session.
-export function updateDesktopSettings(patch: DesktopSettingsPatch): void {
-  invoke('update_desktop_settings', { patch }).catch(() => {});
+// Callers apply optimistically; a failed write costs durability across restart,
+// not the current session. Resolves to whether the write landed, and never rejects.
+export function updateDesktopSettings(patch: DesktopSettingsPatch): Promise<boolean> {
+  return invoke('update_desktop_settings', { patch }).then(
+    () => true,
+    () => false,
+  );
 }
 
 // Subscribe to the host's post-write broadcast. The returned unsubscribe is safe
