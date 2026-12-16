@@ -4,7 +4,7 @@ The app bar, both sidebars, the window frame and its controls, the startup gate 
 
 ## Startup
 
-**`ReadyGate` draws `AppMark`** at 48px, centred, in every state, with a 56px `data-tauri-drag-region` strip over its top edge so the window drags before the app bar mounts. `index.html` carries a static copy of the mark and the strip inside `#root`, so first paint and React's first commit show the same thing in the same place — keep them matching. The icons come from `src-icons/` (`apps/desktop/CLAUDE.md`).
+**`ReadyGate` draws `AppMark`** at 80px, centred, in every state, with a 56px `data-tauri-drag-region` strip over its top edge so the window drags before the app bar mounts. `index.html` carries a static copy of the mark and the strip inside `#root`, so first paint and React's first commit show the same thing in the same place — keep them matching. The icons come from `src-icons/` (`apps/desktop/CLAUDE.md`).
 
 ## Window layout
 

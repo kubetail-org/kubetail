@@ -78,7 +78,7 @@ export function ReadyGate({ children }: { children: React.ReactNode }) {
     >
       {/* The app bar's 56px, so the macOS traffic lights sit in it */}
       <div data-testid="drag-strip" data-tauri-drag-region="deep" className="absolute inset-x-0 top-0 h-14" />
-      <AppMark size={48} />
+      <AppMark size={80} />
       {state.status === 'pending' ? (
         <span className="sr-only">Starting…</span>
       ) : (

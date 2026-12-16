@@ -23,7 +23,7 @@
     <style>
       /* The mark before the bundle paints: index.css is not on the page yet, so
          this shows the scheme's icon by the .dark class the script above sets.
-         Shape matches AppMark at 48px (size-12), centred the way ReadyGate
+         Shape matches AppMark at 80px (size-20), centred the way ReadyGate
          centres it — at 100svh, since --app-min-h arrives with the CSS. React's
          first commit replaces it. */
       #root:has(> .boot-mark) {
@@ -33,8 +33,8 @@
         justify-content: center;
       }
       .boot-mark {
-        width: 3rem;
-        height: 3rem;
+        width: 5rem;
+        height: 5rem;
       }
       .boot-mark img {
         display: block;
@@ -58,7 +58,7 @@
   </head>
 
   <body>
-    <div id="root"><div class="boot-drag" data-tauri-drag-region="deep"></div><div class="boot-mark" aria-hidden="true"><img class="light-only" src="/src/assets/icons/app-light.svg" width="48" height="48" alt="" /><img class="dark-only" src="/src/assets/icons/app-dark.svg" width="48" height="48" alt="" /></div></div>
+    <div id="root"><div class="boot-drag" data-tauri-drag-region="deep"></div><div class="boot-mark" aria-hidden="true"><img class="light-only" src="/src/assets/icons/app-light.svg" width="80" height="80" alt="" /><img class="dark-only" src="/src/assets/icons/app-dark.svg" width="80" height="80" alt="" /></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
