@@ -459,8 +459,15 @@ const reduceChatMessages = collectionWatchReducer(
 // (the sidebar's list when the card reopens, a chat another window is streaming),
 // and a shared stream never replays the snapshot that opened it.
 
+type ChatList = {
+  chats: Chat[];
+  phase: SubscriptionPhase;
+  /** A change arrived with no chat, so a chat missing from `chats` may still exist. */
+  dropped: boolean;
+};
+
 /** The recent list, newest first. */
-export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
+export function useChats(): ChatList {
   const { data, connected, error } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
     unshared: true,
   });
@@ -485,7 +492,11 @@ export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
     [items],
   );
 
-  return { chats, phase: subscriptionPhase(!!data?.snapshotComplete, connected, error) };
+  return {
+    chats,
+    phase: subscriptionPhase(!!data?.snapshotComplete, connected, error),
+    dropped: !!data?.dropped,
+  };
 }
 
 /**

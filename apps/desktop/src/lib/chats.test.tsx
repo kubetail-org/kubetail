@@ -199,6 +199,19 @@ describe('useChats', () => {
     expect(result.current.chats).toEqual([]);
   });
 
+  // The Bookmark still closes the snapshot, but a missing chat may be the one dropped.
+  it('says a change was dropped, through the Bookmark after it', () => {
+    const { result, rerender } = renderChats();
+    pushChats({ type: 'Added', chat: chat('a', '2026-09-01T10:00:00Z') }, { type: 'Bookmark', chat: null });
+    rerender();
+    expect(result.current.dropped).toBe(false);
+
+    pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
+    rerender();
+    expect(result.current.phase).toBe('live');
+    expect(result.current.dropped).toBe(true);
+  });
+
   // The list is unscoped and the mode rides on every row; filtering is the caller's.
   it('carries a chat mode through the fold', () => {
     const { result, rerender } = renderChats();

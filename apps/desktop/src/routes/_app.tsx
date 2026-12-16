@@ -38,7 +38,7 @@ export const Route = createRoute({
     // The dashboard's namespace scope. Absent is every namespace.
     ...(typeof search.namespace === 'string' && search.namespace.length > 0 ? { namespace: search.namespace } : {}),
     // Which chat the dashboard's right-sidebar panel is on. Absent is its recent
-    // list; it rides into /chat URLs, where nothing reads it.
+    // list; it rides into /chat URLs, where only the dashboard chat's tabs read it.
     ...(typeof search.chat === 'string' && search.chat.length > 0 ? { chat: search.chat } : {}),
   }),
   search: { middlewares: [retainSearchParams(['kubeContext', 'resource', 'namespace', 'chat'])] },
