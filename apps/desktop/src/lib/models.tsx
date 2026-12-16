@@ -105,6 +105,16 @@ export function modelOf(models: Model[], ref: ModelRef | null): Model | null {
 }
 
 /**
+ * A model's name in the picker and its button. Anthropic's every model starts with
+ * `Claude `, which says nothing beside the provider's mark.
+ */
+export function shortLabel(model: Model): string {
+  const prefix = 'Claude ';
+  if (model.provider.id === 'anthropic' && model.label.startsWith(prefix)) return model.label.slice(prefix.length);
+  return model.label;
+}
+
+/**
  * Whether the catalog runs a pick: it offers the model, and the model lists the
  * effort, or takes none when it lists no levels, as the Local Server checks a send.
  */

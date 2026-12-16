@@ -36,7 +36,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
 }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
-const { ModelsProvider, catalogRuns, modelOf, providersOf, seedPick, useModels } = await import('./models');
+const { ModelsProvider, catalogRuns, modelOf, providersOf, seedPick, shortLabel, useModels } = await import('./models');
 
 const wrapper = ({ children }: { children: ReactNode }) => <ModelsProvider>{children}</ModelsProvider>;
 
@@ -204,5 +204,13 @@ describe('providersOf', () => {
     const haiku = { ...opus, id: 'claude-haiku-5' };
     expect(providersOf([opus, fake, haiku])).toEqual([opus.provider, fake.provider]);
     expect(providersOf([])).toEqual([]);
+  });
+});
+
+describe('shortLabel', () => {
+  it("drops the Claude prefix from Anthropic's models alone", () => {
+    expect(shortLabel({ ...opus, label: 'Claude Opus 5.5' })).toBe('Opus 5.5');
+    expect(shortLabel(opus)).toBe('Opus 5');
+    expect(shortLabel({ ...fake, label: 'Claude Fake' })).toBe('Claude Fake');
   });
 });
