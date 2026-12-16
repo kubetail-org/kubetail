@@ -216,17 +216,37 @@ const type = (text: string) => fireEvent.change(box(), { target: { value: text }
 
 const picker = () => screen.getByRole('button', { name: /^Model:/ });
 
-// Opens the model picker's popup, waiting for it to portal in.
+// Opens the model picker's menu, waiting for it to portal in.
 async function openPicker(user: ReturnType<typeof userEvent.setup>) {
   await user.click(picker());
-  return screen.findByRole('dialog');
+  return screen.findByRole('menu');
 }
 
-// Picks a model or an effort level from the popup, then closes it.
+const pickerModels = () => within(screen.getByRole('group', { name: 'Model' })).getAllByRole('menuitemradio');
+
+// jsdom lays nothing out, so a pointer leaving a row for its submenu closes the submenu:
+// click a submenu's item without moving the pointer there.
+const clickInSubmenu = (item: HTMLElement) => userEvent.setup({ skipHover: true }).click(item);
+
+// Shows another provider's models in the open menu.
+async function browse(user: ReturnType<typeof userEvent.setup>, provider: string) {
+  await user.click(screen.getByRole('menuitem', { name: /^Provider:/ }));
+  await clickInSubmenu(await screen.findByRole('menuitemradio', { name: provider }));
+}
+
+// Clicks a model or an effort level in the open menu, which closes it.
+async function clickOption(user: ReturnType<typeof userEvent.setup>, group: 'Model' | 'Effort', name: string) {
+  const options = await screen.findByRole('group', { name: group });
+  const option = within(options).getByRole('menuitemradio', { name });
+  await (group === 'Effort' ? clickInSubmenu(option) : user.click(option));
+  await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+}
+
+// Picks a model, or an effort level from its submenu.
 async function pickOption(user: ReturnType<typeof userEvent.setup>, group: 'Model' | 'Effort', name: string) {
   await openPicker(user);
-  await user.click(within(screen.getByRole('radiogroup', { name: group })).getByRole('radio', { name }));
-  await user.keyboard('{Escape}');
+  if (group === 'Effort') await user.click(screen.getByRole('menuitem', { name: /^Effort:/ }));
+  await clickOption(user, group, name);
 }
 
 const click = (name: string) =>
@@ -951,11 +971,10 @@ describe('ChatComposer', () => {
     catalog.current = { fetching: false, data: { models: [fake, plain, opus] } };
     renderComposer();
 
-    const popup = await openPicker(user);
-    const models = () => within(screen.getByRole('radiogroup', { name: 'Model' })).getAllByRole('radio');
-    expect(models().map((m) => m.textContent)).toEqual(['Fake model', 'Plain model']);
-    await user.click(within(popup).getByRole('button', { name: 'Anthropic' }));
-    expect(models().map((m) => m.textContent)).toEqual(['Opus 5']);
+    await openPicker(user);
+    expect(pickerModels().map((m) => m.textContent)).toEqual(['Fake model', 'Plain model']);
+    await browse(user, 'Anthropic');
+    expect(pickerModels().map((m) => m.textContent)).toEqual(['Opus 5']);
   });
 
   // No action in a session stores a pick the list lacks, so the state is set
@@ -1059,12 +1078,9 @@ describe('the ChatGPT plan', () => {
   // Disconnected, the plan lists no models: the pick stays, so a send never moves
   // to another provider unasked, and it is the pick again once the plan returns.
   const pickSol = async (user: ReturnType<typeof userEvent.setup>) => {
-    const popup = await openPicker(user);
-    await user.click(within(popup).getByRole('button', { name: 'ChatGPT plan' }));
-    await user.click(
-      within(screen.getByRole('radiogroup', { name: 'Model' })).getByRole('radio', { name: 'GPT-6.1 Sol' }),
-    );
-    await user.keyboard('{Escape}');
+    await openPicker(user);
+    await browse(user, 'ChatGPT plan');
+    await clickOption(user, 'Model', 'GPT-6.1 Sol');
   };
 
   it('keeps its pick while the plan lists nothing, and Send shut', async () => {
@@ -1107,10 +1123,9 @@ describe('the ChatGPT plan', () => {
     catalog.current = { fetching: false, data: { models: [fake, opus] } };
     const view = renderComposer();
     const user = userEvent.setup();
-    const popup = await openPicker(user);
-    await user.click(within(popup).getByRole('button', { name: 'Anthropic' }));
-    await user.click(within(screen.getByRole('radiogroup', { name: 'Model' })).getByRole('radio', { name: 'Opus 5' }));
-    await user.keyboard('{Escape}');
+    await openPicker(user);
+    await browse(user, 'Anthropic');
+    await clickOption(user, 'Model', 'Opus 5');
     catalog.current = { fetching: false, data: { models: [fake] } };
     view.rerender({ replaced: true });
 

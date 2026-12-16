@@ -62,6 +62,14 @@ const withTriage = (t: Partial<IncidentTriage>): Incident => incidentRecord({ tr
 
 const action = () => screen.queryByRole('button', { name: /Triage/ });
 
+// Picks the other provider's model in the model picker.
+async function pickGPT() {
+  await userEvent.click(screen.getByRole('button', { name: /^Model:/ }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: /^Provider:/ }));
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'openai' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: 'gpt' }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   state.models = [model('anthropic', 'claude'), model('openai', 'gpt')];
@@ -118,9 +126,7 @@ describe('IncidentTriageSection', () => {
   it('unticks the box for another pick', async () => {
     render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     await userEvent.click(screen.getByRole('checkbox', { name: 'Always triage new incidents with this model' }));
-    await userEvent.click(screen.getByRole('button', { name: /^Model:/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'openai' }));
-    await userEvent.click(screen.getByRole('radio', { name: 'gpt' }));
+    await pickGPT();
 
     expect(screen.getByRole('checkbox')).not.toBeChecked();
     await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
@@ -196,9 +202,7 @@ describe('IncidentTriageSection', () => {
 
   it('is disabled once the picked model’s provider signs out', async () => {
     const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    await userEvent.click(screen.getByRole('button', { name: /^Model:/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'openai' }));
-    await userEvent.click(screen.getByRole('radio', { name: 'gpt' }));
+    await pickGPT();
 
     state.models = [model('anthropic', 'claude')];
     view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);

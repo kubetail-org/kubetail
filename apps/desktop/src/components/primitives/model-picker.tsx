@@ -12,28 +12,65 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's model and effort: one button naming both, opening one menu with a tab
-// per provider, the tab's models and the picked model's effort levels.
-import { Radio } from '@base-ui/react/radio';
-import { RadioGroup } from '@base-ui/react/radio-group';
+// The composer's model and effort: one button naming both, opening a menu of the
+// browsed provider's models, with Provider and Effort rows that open submenus.
+import { Menu } from '@base-ui/react/menu';
 import { Button } from '@kubetail/ui/elements/button';
-import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
-import { Check } from 'lucide-react';
-import { useState } from 'react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuTrigger,
+} from '@kubetail/ui/elements/dropdown-menu';
+import { Check, ChevronRight } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 
-import { SectionHeading } from '@/components/primitives/section-heading';
-import { type Model, type ModelPick, providersOf } from '@/lib/models';
+import { VisibleText } from '@/components/primitives/visible-text';
+import { type Model, type ModelPick, providersOf, shortLabel } from '@/lib/models';
+import { visibleTitle } from '@/lib/visible-text';
 
-// A segmented control, for the provider tabs and the effort levels.
-const TRACK = 'flex w-full items-center rounded-lg bg-muted p-[3px] text-muted-foreground';
-const SEGMENT =
-  'flex h-7 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-[13px] font-medium transition-colors hover:text-foreground ' +
-  'aria-checked:bg-background aria-checked:text-foreground aria-checked:shadow-sm ' +
-  'aria-pressed:bg-background aria-pressed:text-foreground aria-pressed:shadow-sm';
+// The rows are Base UI's own items: the library's paint every descendant in its
+// accent colour on focus, which would recolour the provider marks. A checked row
+// is already muted, so keyboard focus takes a ring to show where Enter acts. A
+// row keeps its height when a long catalog fills the popup: the list scrolls.
+const ROW =
+  'flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-sm leading-5 text-foreground outline-none select-none ' +
+  'data-checked:bg-muted data-checked:font-medium data-highlighted:bg-muted data-popup-open:bg-muted ' +
+  'focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset';
+
+// The popup's surface, which its submenus share.
+const SURFACE = 'rounded-xl border bg-background shadow-lg ring-0 dark:bg-card';
+
+// A row's submenu, its first item level with the row.
+function RowSubmenu({ children }: { children: ReactNode }) {
+  return (
+    <DropdownMenuSubContent side="right" sideOffset={-4} alignOffset={-4} className={`${SURFACE} min-w-32`}>
+      {children}
+    </DropdownMenuSubContent>
+  );
+}
+
+// The library's separator bleeds into its popup's padding; this one stays inside.
+const RowSeparator = () => <DropdownMenuSeparator className="mx-0 shrink-0" />;
+
+// A row's check, on the right; an unchecked row keeps no room for it.
+function RowCheck() {
+  return (
+    <Menu.RadioItemIndicator className="ml-auto flex shrink-0">
+      <Check className="size-4 text-foreground" aria-hidden />
+    </Menu.RadioItemIndicator>
+  );
+}
+
+const RowChevron = () => <ChevronRight className="size-3.5 shrink-0 text-foreground" aria-hidden />;
 
 // The provider's mark: its initial, on its brand colour where there is one.
 const PROVIDER_MARKS: Record<string, string> = {
   anthropic: 'bg-[#d97757] text-neutral-900',
+  gemini: 'bg-[#4c8bf5] text-white',
   openai: 'bg-foreground text-background',
 };
 
@@ -62,28 +99,47 @@ type ModelPickerProps = {
 };
 
 export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) {
-  // The tab shown, apart from the pick: browsing another provider changes nothing
-  // until a model is picked there.
+  // The provider browsed, apart from the pick: browsing another provider changes
+  // nothing until a model is picked there.
   const providers = providersOf(models);
-  const firstTab = picked?.provider.id ?? providers[0]?.id;
-  const [tab, setTab] = useState(firstTab);
+  const pickedProviderID = picked?.provider.id ?? providers[0]?.id;
+  const [browsedID, setBrowsedID] = useState(pickedProviderID);
+  // The catalog can drop the browsed provider while the menu is open (ChatGPT
+  // disconnecting): browse the pick's provider, else the first, until reopened.
+  const browsed =
+    providers.find((p) => p.id === browsedID) ?? providers.find((p) => p.id === pickedProviderID) ?? providers[0];
   const hasEffort = picked !== null && picked.efforts.length > 0;
-  let name = `Model: ${pick.model.id}, unavailable`;
-  if (picked) name = hasEffort ? `Model: ${picked.label}, effort: ${pick.effort}` : `Model: ${picked.label}`;
+  const label = picked ? shortLabel(picked) : '';
+  // An aria-label replaces the drawn text, so it spells what VisibleText spells.
+  let name = `Model: ${visibleTitle(pick.model.id)}, unavailable`;
+  if (picked) {
+    name = hasEffort ? `Model: ${visibleTitle(label)}, effort: ${pick.effort}` : `Model: ${visibleTitle(label)}`;
+  }
 
   // Another model may not have the level this one is at, so the pick moves to the
   // new model's default rather than to a name it happens to share. The group calls
-  // this only for a different model, so the picked one keeps its effort.
+  // this for the picked model too, which keeps its effort.
+  const pickedKey = keyOf(pick.model.providerID, pick.model.id);
   const selectModel = (key: string) => {
+    if (key === pickedKey) return;
     const next = models.find((m) => keyOf(m.provider.id, m.id) === key);
     /* v8 ignore next -- the group offers only the catalog's keys */
     if (!next) return;
     onPick({ model: { providerID: next.provider.id, id: next.id }, effort: next.defaultEffort });
   };
 
+  const providerRow = browsed && (
+    <>
+      <ProviderMark id={browsed.id} label={browsed.label} />
+      <span className="min-w-0 flex-1 truncate">
+        <VisibleText text={browsed.label} />
+      </span>
+    </>
+  );
+
   return (
-    <Popover onOpenChange={(open) => open && setTab(firstTab)}>
-      <PopoverTrigger
+    <DropdownMenu onOpenChange={(open) => open && setBrowsedID(pickedProviderID)}>
+      <DropdownMenuTrigger
         render={
           <Button
             type="button"
@@ -97,94 +153,127 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
         {picked ? (
           <>
             <ProviderMark id={picked.provider.id} label={picked.provider.label} />
-            <span className="truncate">{picked.label}</span>
+            <span className="truncate">
+              <VisibleText text={label} />
+            </span>
             {hasEffort && <span className="shrink-0 capitalize">{pick.effort}</span>}
           </>
         ) : (
           <>
-            <span className="truncate">{pick.model.id}</span>
+            <span className="truncate">
+              <VisibleText text={pick.model.id} />
+            </span>
             <span className="shrink-0">unavailable</span>
           </>
         )}
-      </PopoverTrigger>
-      <PopoverContent
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
         align="end"
         sideOffset={6}
-        className="flex w-105 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl bg-background p-0 shadow-lg dark:bg-card"
-        style={{ maxHeight: 'var(--available-height)' }}
+        className={`${SURFACE} flex w-50 max-w-[calc(100vw-2rem)] flex-col overflow-hidden p-0`}
       >
         {/* A catalog can outgrow the window: the model list alone shrinks and scrolls,
-            so the tabs, the effort and the footer stay in reach. */}
+            so the Provider and Effort rows and the footer stay in reach. */}
         <div className="flex min-h-0 flex-col p-1">
-          {/* One provider needs no tabs. */}
-          {providers.length > 1 && (
-            <>
-              <div role="group" aria-label="Provider" className={TRACK}>
-                {providers.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    aria-pressed={p.id === tab}
-                    className={SEGMENT}
-                    onClick={() => setTab(p.id)}
-                  >
-                    <ProviderMark id={p.id} label={p.label} />
-                    <span className="truncate">{p.label}</span>
-                  </button>
-                ))}
-              </div>
-              <div className="my-1 h-px bg-border" />
-            </>
+          {/* One provider has nothing to switch to, so its row is a label, not an item. */}
+          {browsed && providers.length > 1 ? (
+            <DropdownMenuSub>
+              <Menu.SubmenuTrigger
+                className={ROW}
+                aria-label={`Provider: ${visibleTitle(browsed.label)}`}
+                label={visibleTitle(browsed.label)}
+              >
+                {providerRow}
+                <RowChevron />
+              </Menu.SubmenuTrigger>
+              <RowSubmenu>
+                <DropdownMenuRadioGroup aria-label="Provider" value={browsed.id} onValueChange={setBrowsedID}>
+                  {providers.map((p) => (
+                    // Typeahead would read the mark's initial ahead of the name.
+                    <Menu.RadioItem
+                      key={p.id}
+                      value={p.id}
+                      label={visibleTitle(p.label)}
+                      closeOnClick={false}
+                      className={ROW}
+                    >
+                      <ProviderMark id={p.id} label={p.label} />
+                      <span className="min-w-0 truncate">
+                        <VisibleText text={p.label} />
+                      </span>
+                      <RowCheck />
+                    </Menu.RadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </RowSubmenu>
+            </DropdownMenuSub>
+          ) : (
+            <div className={ROW}>
+              <span className="sr-only">Provider:</span>
+              {providerRow}
+            </div>
           )}
-          <SectionHeading label="Model" />
-          <RadioGroup
+          <RowSeparator />
+          <DropdownMenuRadioGroup
             aria-label="Model"
             className="min-h-0 overflow-y-auto"
-            value={keyOf(pick.model.providerID, pick.model.id)}
+            value={pickedKey}
             onValueChange={(key: string) => selectModel(key)}
           >
             {models
-              .filter((m) => m.provider.id === tab)
+              .filter((m) => m.provider.id === browsed?.id)
               .map((m) => (
-                <Radio.Root
+                // The label keeps typeahead on a renamed model's new name: Base UI reads
+                // an item's text once, and a rename keeps the row mounted.
+                <Menu.RadioItem
                   key={m.id}
                   value={keyOf(m.provider.id, m.id)}
-                  className="group flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-foreground hover:bg-muted data-checked:bg-muted data-checked:font-medium"
+                  label={visibleTitle(shortLabel(m))}
+                  closeOnClick
+                  className={ROW}
                 >
-                  <span className="flex size-4 shrink-0 items-center justify-center">
-                    <Check className="hidden size-4 group-data-checked:block" aria-hidden />
+                  <span className="min-w-0 truncate">
+                    <VisibleText text={shortLabel(m)} />
                   </span>
-                  <span className="truncate">{m.label}</span>
-                </Radio.Root>
+                  <RowCheck />
+                </Menu.RadioItem>
               ))}
-          </RadioGroup>
+          </DropdownMenuRadioGroup>
           {/* A model with no such knob has nothing to show here. */}
           {hasEffort && (
             <>
-              <div className="my-1 h-px bg-border" />
-              <SectionHeading label="Effort" />
-              <RadioGroup
-                aria-label="Effort"
-                className={`${TRACK} mb-1`}
-                value={pick.effort}
-                onValueChange={(effort: string) => onPick({ model: pick.model, effort })}
-              >
-                {picked?.efforts.map((e) => (
-                  <Radio.Root key={e} value={e} className={`${SEGMENT} capitalize`}>
-                    {e}
-                  </Radio.Root>
-                ))}
-              </RadioGroup>
+              <RowSeparator />
+              <DropdownMenuSub>
+                <Menu.SubmenuTrigger className={ROW} aria-label={`Effort: ${pick.effort}`}>
+                  <span className="flex-1">Effort</span>
+                  <span className="text-[13px] text-muted-foreground capitalize">{pick.effort}</span>
+                  <RowChevron />
+                </Menu.SubmenuTrigger>
+                <RowSubmenu>
+                  <DropdownMenuRadioGroup
+                    aria-label="Effort"
+                    value={pick.effort}
+                    onValueChange={(effort: string) => onPick({ model: pick.model, effort })}
+                  >
+                    {picked.efforts.map((e) => (
+                      <Menu.RadioItem key={e} value={e} closeOnClick className={ROW}>
+                        <span className="capitalize">{e}</span>
+                        <RowCheck />
+                      </Menu.RadioItem>
+                    ))}
+                  </DropdownMenuRadioGroup>
+                </RowSubmenu>
+              </DropdownMenuSub>
             </>
           )}
         </div>
         {/* Nothing manages providers yet, so the link leads nowhere. */}
-        <footer className="flex items-center border-t bg-muted/50 px-3 py-2">
-          <Button type="button" variant="link" size="xs" className="h-auto px-0 text-foreground">
+        <footer className="flex items-center border-t bg-muted px-3 py-2">
+          <Button type="button" variant="link" size="xs" className="h-auto px-0 text-xs font-medium text-foreground">
             Manage providers
           </Button>
         </footer>
-      </PopoverContent>
-    </Popover>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
