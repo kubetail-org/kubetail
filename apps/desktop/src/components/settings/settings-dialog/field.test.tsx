@@ -46,6 +46,29 @@ describe('Select', () => {
     expect(screen.getByRole('combobox')).toHaveValue('b');
   });
 
+  it('disables an option unless it is the value, and leaves it for another', async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(
+      <Select
+        aria-label="Pick"
+        options={[
+          ...OPTIONS,
+          { value: 'c', label: 'Later', disabled: true },
+          { value: 'd', label: 'Never', disabled: true },
+        ]}
+        value="c"
+        onChange={onChange}
+      />,
+    );
+    const select = screen.getByRole('combobox', { name: 'Pick' });
+    expect(select).toHaveDisplayValue('Later');
+    expect(within(select).getByRole('option', { name: 'Later' })).toBeEnabled();
+    expect(within(select).getByRole('option', { name: 'Never' })).toBeDisabled();
+    await user.selectOptions(select, 'a');
+    expect(onChange).toHaveBeenCalledWith('a');
+  });
+
   it('spells an option out', () => {
     render(<Select aria-label="Pick" options={OPTIONS} />);
     expect(within(screen.getByRole('combobox')).getAllByRole('option')[1]).toHaveTextContent('prod\\u{202E}ue');
