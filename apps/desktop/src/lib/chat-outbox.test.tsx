@@ -19,6 +19,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogsViewSnapshotInput } from '@/gql/graphql';
 
 import type { Switches } from './chat-outbox';
+import type { DashboardSend } from './dashboard-view';
 import type { ModelPick } from './models';
 
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
@@ -75,6 +76,16 @@ const SNAPSHOT: LogsViewSnapshotInput = {
   paused: false,
   selected: [],
   selectedCount: 0,
+};
+
+/** A dashboard with a pod open, and the chips that name it. */
+const DASHBOARD: DashboardSend = {
+  input: {
+    view: { page: 'KIND', apiVersion: 'v1', resource: 'pods', namespace: null, status: 'ALL', filter: '' },
+    object: { apiVersion: 'v1', resource: 'pods', uid: 'a1b2' },
+  },
+  view: { label: 'Pods · All namespaces' },
+  object: { kind: 'Pod', name: 'web-1' },
 };
 
 const submit = (result: { current: ReturnType<typeof useChatOutbox> }) =>
@@ -203,6 +214,7 @@ describe('a send', () => {
       content: 'hello',
       snapshot: null,
       permissionMode: null,
+      dashboard: null,
     });
   });
 
@@ -432,6 +444,137 @@ describe('a send', () => {
       await result.current.retry();
     });
     expect(sendMock.mock.calls[1][0].snapshot).toBe(SNAPSHOT);
+  });
+
+  it('keeps the dashboard context a send carries while it is in flight', async () => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const { result } = renderOutbox(null, 'dashboard');
+    act(() => result.current.setDraft("what's wrong with it?"));
+    let done!: Promise<unknown>;
+    act(() => {
+      done = result.current.submit(OFF, null, DASHBOARD);
+    });
+    expect(result.current.send).toMatchObject({ status: 'sending', dashboard: DASHBOARD });
+    await act(async () => {
+      resolve(accepted());
+      await done;
+    });
+  });
+
+  // The chips the draft left out stay out of the chat it creates, and not the next new one's.
+  it('hands the removed chips to the chat a create makes', async () => {
+    sendMock.mockResolvedValue(accepted());
+    const removed = { views: ['the view'], objects: ['the pod'] };
+    const { result, rerender } = renderOutbox(null, 'dashboard');
+    act(() => result.current.setRemovedChips(removed));
+    act(() => result.current.setDraft("what's wrong with it?"));
+    await act(async () => {
+      await result.current.submit(OFF, null, DASHBOARD);
+    });
+    expect(result.current.removedChips).toEqual({ views: [], objects: [] });
+
+    rerender(['dashboard', 'c1', '1', seeded]);
+    expect(result.current.removedChips).toEqual(removed);
+  });
+
+  // A lost create's Retry can answer with a chat the user has opened and removed chips in since.
+  it("joins the draft's removed chips onto the created chat's own", async () => {
+    sendMock.mockResolvedValue(accepted());
+    const { result, rerender } = renderOutbox('c1', 'dashboard');
+    act(() => result.current.setRemovedChips({ views: [], objects: ['the pod'] }));
+    rerender(['dashboard', null, '1', seeded]);
+    act(() => result.current.setRemovedChips({ views: ['the view'], objects: ['the pod', 'another pod'] }));
+    act(() => result.current.setDraft("what's wrong with it?"));
+    await act(async () => {
+      await result.current.submit(OFF, null, DASHBOARD);
+    });
+
+    rerender(['dashboard', 'c1', '1', seeded]);
+    expect(result.current.removedChips).toEqual({ views: ['the view'], objects: ['the pod', 'another pod'] });
+  });
+
+  it('settles a create into nothing once its entry has moved away', async () => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const removed = { views: ['the view'], objects: [] };
+    const { result, rerender } = renderOutbox(null, 'dashboard');
+    act(() => result.current.setRemovedChips(removed));
+    act(() => result.current.setDraft("what's wrong with it?"));
+    let sending!: Promise<unknown>;
+    act(() => {
+      sending = result.current.submit(OFF, null, DASHBOARD);
+    });
+    act(() => result.current.moveDraft('c9'));
+    let created;
+    await act(async () => {
+      resolve(accepted());
+      created = await sending;
+    });
+
+    expect(created).toEqual({ chatID: 'c1', clusterID: '1' });
+    expect(result.current.draft).toBe('');
+    expect(result.current.send).toEqual({ status: 'idle' });
+    rerender(['dashboard', 'c1', '1', seeded]);
+    expect(result.current.removedChips).toEqual({ views: [], objects: [] });
+    rerender(['dashboard', 'c9', '1', seeded]);
+    expect(result.current.draft).toBe("what's wrong with it?");
+    expect(result.current.removedChips).toEqual(removed);
+  });
+
+  it("joins a deleted chat's removed chips, with its draft, onto the new chat's", () => {
+    const { result, rerender } = renderOutbox(null, 'dashboard');
+    act(() => result.current.setRemovedChips({ views: [], objects: ['a pod'] }));
+    rerender(['dashboard', 'c1', '1', seeded]);
+    act(() => {
+      result.current.setDraft("what's wrong with it?");
+      result.current.setRemovedChips({ views: [], objects: ['the pod'] });
+    });
+    act(() => result.current.moveDraft(null));
+
+    rerender(['dashboard', null, '1', seeded]);
+    expect(result.current.draft).toBe("what's wrong with it?");
+    expect(result.current.removedChips).toEqual({ views: [], objects: ['a pod', 'the pod'] });
+  });
+
+  // The chips a waiting draft keeps are its user's, for that draft.
+  it("leaves the new chat's chips alone when a deleted chat moves no text", () => {
+    const { result, rerender } = renderOutbox('c1', 'dashboard');
+    act(() => result.current.setRemovedChips({ views: [], objects: ['the pod'] }));
+    act(() => result.current.moveDraft(null));
+
+    rerender(['dashboard', null, '1', seeded]);
+    expect(result.current.removedChips).toEqual({ views: [], objects: [] });
+  });
+
+  it('keeps the dashboard context it is handed while held, retries with it, and Ask again sends none', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox(null, 'dashboard');
+    act(() => result.current.setDraft("what's wrong with it?"));
+    await act(async () => {
+      await result.current.submit(OFF, null, DASHBOARD);
+    });
+    expect(sendMock.mock.calls[0][0].dashboard).toBe(DASHBOARD.input);
+    expect(result.current.send).toMatchObject({ status: 'held', dashboard: DASHBOARD });
+
+    sendMock.mockResolvedValue(accepted());
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(sendMock.mock.calls[1][0].dashboard).toBe(DASHBOARD.input);
+
+    await act(async () => {
+      await result.current.askAgain("what's wrong with it?", seeded, OFF);
+    });
+    expect(sendMock.mock.calls[2][0].dashboard).toBeNull();
   });
 
   // Committed-but-lost is answered by the request id alone, so the retry goes back
@@ -808,6 +951,7 @@ describe('a send', () => {
       content: 'what is a pod?',
       snapshot: null,
       permissionMode: null,
+      dashboard: null,
     });
     // What submit sends is the draft; what this sends came off the failed row, so
     // clearing would take a follow-up the user typed and never sent.

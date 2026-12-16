@@ -85,6 +85,7 @@ const { ChatOutboxProvider, useAppendChatDraft, useChatOutbox } = await import('
 const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
+const { DashboardViewProvider, useShowDashboardObject, useShowDashboardPage } = await import('@/lib/dashboard-view');
 const { ChatComposer } = await import('./composer');
 
 const accepted = () => ({
@@ -1663,5 +1664,170 @@ describe('ChatComposer, the permission mode', () => {
     await click('Send');
     expect(modeButton()).toBeDisabled();
     expect(modeButton()).toHaveTextContent('Read-only');
+  });
+});
+
+// What the dashboard shows rides a dashboard send, as its chips above the box say.
+describe('the dashboard', () => {
+  const PODS = { page: 'KIND' as const, label: 'Pods', apiVersion: 'v1', resource: 'pods', served: true };
+  const POD = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'a1b2-c3', name: 'web-1' };
+  const VIEW = { page: 'KIND', apiVersion: 'v1', resource: 'pods', namespace: 'shop', status: null, filter: '' };
+  const OBJECT = { apiVersion: 'v1', resource: 'pods', uid: 'a1b2-c3' };
+  const WEB_2 = { ...POD, uid: 'd4', name: 'web-2' };
+
+  // The page the routes would write, with a pod open.
+  function Shown({ object = POD }: { object?: typeof POD }) {
+    useShowDashboardPage(PODS, 'shop');
+    useShowDashboardObject(object);
+    return null;
+  }
+
+  // An open chat is a dashboard chat unless `props` say otherwise.
+  const dashboardTree = (props: Props & { replaced?: boolean } = {}, object = POD) => (
+    <DashboardViewProvider>
+      <Shown object={object} />
+      <Harness mode="dashboard" belongsTo="Dashboard" {...props} />
+    </DashboardViewProvider>
+  );
+
+  const renderDashboard = (props: Props = {}) => render(dashboardTree(props));
+
+  const sent = async () => {
+    type('what is this?');
+    await click('Send');
+    return sendMock.mock.calls[0][0];
+  };
+
+  it.each([
+    ['a create', { chatID: null }],
+    ['an open chat', { chatID: 'c1' }],
+  ])('rides %s with the view and the open object', async (_, props) => {
+    renderDashboard(props);
+    expect(screen.getByText('Pods · shop')).toBeInTheDocument();
+    expect(screen.getByText('Pod · web-1')).toBeInTheDocument();
+    expect((await sent()).dashboard).toEqual({ view: VIEW, object: OBJECT });
+  });
+
+  it('sends the object alone once the view is removed', async () => {
+    renderDashboard();
+    fireEvent.click(button("Don't send the view"));
+    expect(screen.queryByText('Pods · shop')).toBeNull();
+    expect((await sent()).dashboard).toEqual({ view: null, object: OBJECT });
+  });
+
+  it('sends none with both removed', async () => {
+    renderDashboard();
+    fireEvent.click(button("Don't send the view"));
+    fireEvent.click(button("Don't send Pod web-1"));
+    expect((await sent()).dashboard).toBeNull();
+  });
+
+  it('sends the view alone once the object is removed', async () => {
+    renderDashboard();
+    fireEvent.click(button("Don't send Pod web-1"));
+    expect((await sent()).dashboard).toEqual({ view: VIEW, object: null });
+  });
+
+  // Retry resends what the held send carried, so its chips are drawn as it left, fixed.
+  it("draws a held send's chips as it left, with no ×", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderDashboard();
+    fireEvent.click(button("Don't send the view"));
+    await sent();
+    expect(screen.getByTestId('send-status')).toHaveTextContent('held');
+
+    view.rerender(dashboardTree({}, WEB_2));
+    expect(screen.getByText('Pod · web-1')).toBeInTheDocument();
+    expect(screen.queryByText('Pod · web-2')).toBeNull();
+    expect(screen.queryByText('Pods · shop')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Don't send/ })).toBeNull();
+
+    sendMock.mockResolvedValue(accepted());
+    await click('Retry');
+    expect(sendMock.mock.calls[1][0].dashboard).toEqual({ view: null, object: OBJECT });
+  });
+
+  it('draws the chips a send carries, with no ×, while it is in flight', async () => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const view = renderDashboard();
+    fireEvent.click(button("Don't send the view"));
+    await sent();
+
+    view.rerender(dashboardTree({}, WEB_2));
+    expect(screen.getByText('Pod · web-1')).toBeInTheDocument();
+    expect(screen.queryByText('Pod · web-2')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Don't send/ })).toBeNull();
+
+    await act(async () => {
+      resolve(accepted());
+    });
+    expect(screen.getByText('Pod · web-2')).toBeInTheDocument();
+  });
+
+  // Retry resends what the held send carries, whatever the composer now knows of the chat.
+  it("draws a held send's chips while the list has yet to say the chat's mode", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderDashboard();
+    await sent();
+    view.rerender(dashboardTree({ belongsTo: undefined }));
+    expect(screen.getByText('Pods · shop')).toBeInTheDocument();
+    expect(screen.getByText('Pod · web-1')).toBeInTheDocument();
+  });
+
+  // The removals are the chat's, kept with its draft above the composer.
+  it('keeps a removed chip out once the composer is drawn again', async () => {
+    const view = renderDashboard();
+    fireEvent.click(button("Don't send Pod web-1"));
+    view.rerender(dashboardTree({ replaced: true }));
+    expect(screen.queryByText('Pod · web-1')).toBeNull();
+    expect((await sent()).dashboard).toEqual({ view: VIEW, object: null });
+  });
+
+  it.each([
+    ['chat', { chatID: 'c1' }, { chatID: 'c2' }],
+    ['new chat’s cluster', { chatID: null, clusterID: '1' }, { chatID: null, clusterID: '2' }],
+  ])("keeps each %s's removed chips its own", (_, first, second) => {
+    const view = renderDashboard(first);
+    fireEvent.click(button("Don't send the view"));
+    view.rerender(dashboardTree(second));
+    expect(screen.getByText('Pods · shop')).toBeInTheDocument();
+    view.rerender(dashboardTree(first));
+    expect(screen.queryByText('Pods · shop')).toBeNull();
+  });
+
+  // Local-Server refuses a dashboard context into a chat of chat mode, which a link can
+  // open in the sidebar.
+  it('draws no chip, and sends none, into an open chat of chat mode', async () => {
+    renderDashboard({ belongsTo: 'Chat' });
+    expect(screen.queryByText('Pods · shop')).toBeNull();
+    expect(screen.queryByText('Pod · web-1')).toBeNull();
+    expect((await sent()).dashboard).toBeNull();
+  });
+
+  it('draws no chip into an open chat the list has yet to deliver', () => {
+    renderDashboard({ belongsTo: undefined });
+    expect(screen.queryByText('Pods · shop')).toBeNull();
+  });
+
+  it('gives the box focus when a chip goes', () => {
+    renderDashboard();
+    fireEvent.click(button("Don't send the view"));
+    expect(box()).toHaveFocus();
+  });
+
+  it('draws no chip, and sends none, in chat mode', async () => {
+    render(
+      <DashboardViewProvider>
+        <Shown />
+        <Harness />
+      </DashboardViewProvider>,
+    );
+    expect(screen.queryByText('Pods · shop')).toBeNull();
+    expect((await sent()).dashboard).toBeNull();
   });
 });

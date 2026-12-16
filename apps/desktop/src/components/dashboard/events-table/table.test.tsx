@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
+import { DashboardViewProvider, useDashboardView } from '@/lib/dashboard-view';
 import { expectCodeText, stubLayout } from '@/test-utils';
 
 import { EventsTable } from './table';
@@ -526,5 +527,32 @@ describe('EventsTable', () => {
         expect(pane().style.width).toBe('408px');
       });
     });
+  });
+});
+
+// The filter rides a dashboard chat's send only while the table draws it.
+describe("EventsTable's filter in a dashboard chat's send", () => {
+  function Controls() {
+    return <output data-testid="controls">{JSON.stringify(useDashboardView().controls)}</output>;
+  }
+  const shown = () => JSON.parse(screen.getByTestId('controls').textContent);
+  const tree = (rows: ReturnType<typeof live>) => (
+    <DashboardViewProvider>
+      <Page {...rows} />
+      <Controls />
+    </DashboardViewProvider>
+  );
+
+  it('shows it over rows, and none in place of the rows', () => {
+    const view = render(tree(live(evt())));
+    fireEvent.change(screen.getByRole('searchbox', { name: /^Filter/ }), { target: { value: 'oom' } });
+    expect(shown()).toEqual({ status: null, filter: 'oom' });
+
+    view.rerender(tree(live()));
+    expect(screen.getByText('No events.')).toBeInTheDocument();
+    expect(shown()).toEqual({ status: null, filter: '' });
+
+    view.rerender(tree(live(evt())));
+    expect(shown()).toEqual({ status: null, filter: 'oom' });
   });
 });

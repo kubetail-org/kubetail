@@ -236,6 +236,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
         <ChatComposer
           chatID={chatID}
           mode={mode}
+          belongsTo={chat?.mode}
           clusterID={chat?.clusterID}
           phase={phase}
           messages={messages}

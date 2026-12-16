@@ -18,6 +18,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
+import { DashboardViewProvider, useDashboardView } from '@/lib/dashboard-view';
 import type { ObjectIncidents } from '@/lib/object-incidents';
 import { expectCodeText, incidentRecord, stubLayout } from '@/test-utils';
 
@@ -808,5 +809,41 @@ describe('ObjectsTable', () => {
         expect(screen.getByRole('separator', { name: 'Resize widgets list' }).parentElement!.style.width).toBe('408px');
       });
     });
+  });
+});
+
+// The tab and filter ride a dashboard chat's send only while the table draws them.
+describe("ObjectsTable's controls in a dashboard chat's send", () => {
+  function Controls() {
+    return <output data-testid="controls">{JSON.stringify(useDashboardView().controls)}</output>;
+  }
+  const shown = () => JSON.parse(screen.getByTestId('controls').textContent);
+  const tree = (rows: Pick<ObjectsTableProps, 'objects' | 'active' | 'phase'>) => (
+    <DashboardViewProvider>
+      <ObjectsTable {...PODS} {...rows} />
+      <Controls />
+    </DashboardViewProvider>
+  );
+
+  it('shows them over rows, and none in place of the rows', () => {
+    const view = render(tree(live(obj())));
+    fireEvent.change(screen.getByRole('searchbox', { name: /^Filter/ }), { target: { value: 'web' } });
+    expect(shown()).toEqual({ status: 'ALL', filter: 'web' });
+
+    view.rerender(tree(live()));
+    expect(screen.getByText('No pod objects.')).toBeInTheDocument();
+    expect(shown()).toEqual({ status: null, filter: '' });
+
+    view.rerender(tree({ objects: [], active: true, phase: 'connecting' }));
+    expect(shown()).toEqual({ status: null, filter: '' });
+
+    view.rerender(tree({ ...live(obj()), phase: 'connecting' }));
+    expect(shown()).toEqual({ status: null, filter: '' });
+
+    view.rerender(tree({ ...live(obj()), active: false }));
+    expect(shown()).toEqual({ status: null, filter: '' });
+
+    view.rerender(tree(live(obj())));
+    expect(shown()).toEqual({ status: 'ALL', filter: 'web' });
   });
 });

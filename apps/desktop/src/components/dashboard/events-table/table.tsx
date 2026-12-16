@@ -31,6 +31,7 @@ import { SearchBox } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { lastSeenSortValue } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
+import { useShowDashboardControls } from '@/lib/dashboard-view';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { sortRows } from '@/lib/sort-rows';
@@ -85,6 +86,10 @@ export function EventsTable({ events, active, phase, namespace, openUid, onOpen 
 
   // The search narrows the rows first; the tabs count and bucket what it leaves.
   const [query, setQuery] = useState('');
+  // The filter rides a dashboard chat's send while the table draws it: not in place of
+  // its rows, as the returns below the hooks do. The type tabs are the Events page's own.
+  const controlsDrawn = active && hasSnapshot(phase) && (events.length > 0 || openUid !== undefined);
+  useShowDashboardControls(null, controlsDrawn ? query : '');
   const matched = useMemo(() => events.filter((e) => matchesEvent(e, query)), [events, query]);
   const counts = useMemo(() => tabCounts(matched), [matched]);
   const [tab, setTab] = useState<EventTab>('all');
