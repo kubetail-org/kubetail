@@ -17,13 +17,9 @@ import { describe, expect, it } from 'vitest';
 import { logsSourceKind, rowMenuItems } from './object-actions';
 
 describe('rowMenuItems', () => {
-  it('gives every kind YAML, events and Copy name', () => {
-    expect(rowMenuItems({ apiVersion: 'v1', resource: 'configmaps' })).toEqual(['yaml', 'events', 'copy-name']);
-    expect(rowMenuItems({ apiVersion: 'example.com/v1', resource: 'widgets' })).toEqual([
-      'yaml',
-      'events',
-      'copy-name',
-    ]);
+  it('gives every kind YAML, Copy name and Ask', () => {
+    expect(rowMenuItems({ apiVersion: 'v1', resource: 'configmaps' })).toEqual(['yaml', 'copy-name', 'ask']);
+    expect(rowMenuItems({ apiVersion: 'example.com/v1', resource: 'widgets' })).toEqual(['yaml', 'copy-name', 'ask']);
   });
 
   it.each([
@@ -35,12 +31,12 @@ describe('rowMenuItems', () => {
     ['batch/v1', 'jobs'],
     ['batch/v1', 'cronjobs'],
   ])('adds logs for %s %s', (apiVersion, resource) => {
-    expect(rowMenuItems({ apiVersion, resource })).toEqual(['yaml', 'events', 'logs', 'copy-name']);
+    expect(rowMenuItems({ apiVersion, resource })).toEqual(['yaml', 'logs', 'copy-name', 'ask']);
   });
 
   // A CRD reusing a built-in's plural is not that kind.
   it('matches the API group as well as the plural', () => {
-    expect(rowMenuItems({ apiVersion: 'example.com/v1', resource: 'pods' })).toEqual(['yaml', 'events', 'copy-name']);
+    expect(rowMenuItems({ apiVersion: 'example.com/v1', resource: 'pods' })).toEqual(['yaml', 'copy-name', 'ask']);
   });
 });
 

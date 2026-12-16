@@ -23,10 +23,6 @@ import { expectCodeText, stubLayout } from '@/test-utils';
 import { EventsTable } from './table';
 import type { EventsTableProps } from './table';
 
-// The table never focuses an object: the right sidebar is the kind pages' alone.
-const { focusObject } = vi.hoisted(() => ({ focusObject: vi.fn() }));
-vi.mock('@/lib/object-view', () => ({ useObjectView: () => ({ set: focusObject }) }));
-
 const NOW = Date.parse('2026-07-20T10:00:00Z');
 
 function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent {
@@ -77,7 +73,6 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   localStorage.clear();
-  focusObject.mockClear();
 });
 
 describe('EventsTable', () => {
@@ -327,7 +322,7 @@ describe('EventsTable', () => {
     const detail = () => screen.queryByRole('region', { name: 'Event' });
     const heading = () => within(detail()!).getByRole('heading', { level: 2 });
 
-    it('opens from a row’s chevron, never the right sidebar, and the list replaces the table', () => {
+    it('opens from a row’s chevron, and the list replaces the table', () => {
       render(
         <Page
           {...live(
@@ -339,7 +334,6 @@ describe('EventsTable', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Open web' }));
       expect(detail()).toBeInTheDocument();
       expect(heading()).toHaveTextContent('web.1');
-      expect(focusObject).not.toHaveBeenCalled();
       // No header, no picker, no sort control beside the detail.
       expect(screen.queryByRole('button', { name: 'Columns' })).not.toBeInTheDocument();
       expect(screen.queryAllByRole('columnheader')).toHaveLength(0);

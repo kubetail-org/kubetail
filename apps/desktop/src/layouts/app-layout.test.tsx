@@ -90,7 +90,7 @@ vi.mock('@/components/chat/chat-nav', () => ({
   ChatNav: () => <nav aria-label="Chats" />,
 }));
 // The layout mounts the chat outbox, whose send wants a client. Nothing here sends.
-// The focused object is bound to the active cluster.
+// The log windows are bound to the active cluster.
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: 'c1' }) }));
 const { fixWindowContext } = vi.hoisted(() => ({ fixWindowContext: vi.fn() }));
 vi.mock('@/lib/active-kube-context', () => ({ useFixWindowContext: fixWindowContext }));

@@ -78,6 +78,7 @@ export type ObjectsTableProps = {
 };
 
 const NO_COLUMNS: readonly PrinterColumn[] = [];
+const NO_ACTIONS: readonly ObjectAction[] = [];
 
 const rowKey = (o: ClusterCachedDataObject) => o.uid;
 
@@ -182,7 +183,7 @@ export function ObjectsTable({
   phase,
   namespace,
   onAction,
-  disabledActions,
+  disabledActions = NO_ACTIONS,
   openUid,
   onOpen,
   incidentsOf,
@@ -209,8 +210,11 @@ export function ObjectsTable({
   const open = useCallback((o: ClusterCachedDataObject) => onOpen(o.uid), [onOpen]);
   // The actions stay out of the picker: always drawn, always last.
   const columns = useMemo(
-    () => [...allColumns.filter((c) => isShown(c, choices.shown)), actionsColumn(gvr, onAction, open, disabledActions)],
-    [allColumns, choices.shown, gvr, onAction, open, disabledActions],
+    () => [
+      ...allColumns.filter((c) => isShown(c, choices.shown)),
+      actionsColumn(gvr, kind, onAction, disabledActions, open),
+    ],
+    [allColumns, choices.shown, gvr, kind, onAction, disabledActions, open],
   );
   const namespaceShown = showNamespace && isShown(NAMESPACE_COLUMN, choices.shown);
 

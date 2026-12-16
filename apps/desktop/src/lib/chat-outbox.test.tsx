@@ -159,6 +159,18 @@ describe('useAppendChatDraft', () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
+  it('asks for the box until it takes focus', () => {
+    const { result } = renderBoth();
+    expect(result.current.outbox.focusRequested).toBe(false);
+    act(() => result.current.append('chat', '1', ''));
+    expect(result.current.outbox.focusRequested).toBe(false);
+    act(() => result.current.append('chat', '1', 'first'));
+    expect(result.current.outbox.focusRequested).toBe(true);
+    act(() => result.current.outbox.clearFocusRequest());
+    expect(result.current.outbox.focusRequested).toBe(false);
+    expect(result.current.outbox.draft).toBe('first');
+  });
+
   it('leaves the other mode’s draft, and another cluster’s, alone', () => {
     const { result } = renderBoth();
     act(() => result.current.append('dashboard', '1', 'elsewhere'));

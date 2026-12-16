@@ -103,7 +103,7 @@ vi.mock('@/components/dashboard/objects-table/table', () => ({
       <button type="button" onClick={() => onOpen(undefined)}>
         close object
       </button>
-      {['yaml', 'events', 'logs'].map((action) => (
+      {['yaml', 'logs', 'ask'].map((action) => (
         <button
           key={action}
           type="button"
@@ -133,10 +133,12 @@ vi.mock('@/components/dashboard/object-yaml-dialog', () => ({
 const { objectIncidents } = vi.hoisted(() => ({ objectIncidents: () => [] }));
 vi.mock('@/lib/object-incidents', () => ({ useObjectIncidents: () => objectIncidents }));
 
-const { focusObject } = vi.hoisted(() => ({ focusObject: vi.fn() }));
-vi.mock('@/lib/object-view', () => ({ useObjectView: () => ({ set: focusObject }) }));
-const { openObject, logWindows } = vi.hoisted(() => ({ openObject: vi.fn(), logWindows: { ready: true } }));
-vi.mock('@/lib/log-windows', () => ({ useLogWindows: () => ({ ready: logWindows.ready, openObject }) }));
+const { askAbout, ready } = vi.hoisted(() => ({ askAbout: vi.fn(), ready: { logs: true, ask: true } }));
+vi.mock('@/components/dashboard/ask-about-object', () => ({
+  useAskAboutObject: () => ({ ask: askAbout, canAsk: ready.ask }),
+}));
+const { openObject } = vi.hoisted(() => ({ openObject: vi.fn() }));
+vi.mock('@/lib/log-windows', () => ({ useLogWindows: () => ({ ready: ready.logs, openObject }) }));
 // Whether the window is on no cluster while contexts are listed.
 const { kubeContext } = vi.hoisted(() => ({ kubeContext: { noneSelected: false } }));
 vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: () => kubeContext }));
@@ -216,9 +218,10 @@ const event = (uid: string, involvedNamespace: string) => ({ uid, involvedNamesp
 beforeEach(() => {
   kubeContext.noneSelected = false;
   activeCache.active = true;
-  focusObject.mockClear();
+  askAbout.mockClear();
+  ready.logs = true;
+  ready.ask = true;
   openObject.mockClear();
-  logWindows.ready = true;
   useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: true, phase: 'live' });
   useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: true, phase: 'live' });
 });
@@ -247,13 +250,25 @@ describe('dashboard route', () => {
     expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
   });
 
-  it('focuses a row’s object on its events tab', async () => {
+  it('asks about a row’s object in a new chat', async () => {
     await render('/dashboard?resource=deployments', [KIND]);
-    fireEvent.click(screen.getByRole('button', { name: 'events' }));
-    expect(focusObject).toHaveBeenCalledWith(
-      { apiVersion: 'apps/v1', resource: 'deployments', kind: 'Deployment', uid: 'u1', namespace: 'shop', name: 'web' },
-      'events',
-    );
+    fireEvent.click(screen.getByRole('button', { name: 'ask' }));
+    expect(askAbout).toHaveBeenCalledWith({
+      apiVersion: 'apps/v1',
+      resource: 'deployments',
+      kind: 'Deployment',
+      uid: 'u1',
+      namespace: 'shop',
+      name: 'web',
+    });
+    expect(openObject).not.toHaveBeenCalled();
+  });
+
+  it('hands the table the actions that cannot run yet', async () => {
+    ready.logs = false;
+    ready.ask = false;
+    await render('/dashboard?resource=deployments', [KIND]);
+    expect(propsOf('objects-table').disabledActions).toEqual(['logs', 'ask']);
   });
 
   it('opens a row’s object’s logs in a log window', async () => {
@@ -267,18 +282,6 @@ describe('dashboard route', () => {
       namespace: 'shop',
       name: 'web',
     });
-    expect(focusObject).not.toHaveBeenCalled();
-  });
-
-  it('disables Logs until a log window can open', async () => {
-    logWindows.ready = false;
-    await render('/dashboard?resource=deployments', [KIND]);
-    expect(propsOf('objects-table').disabledActions).toEqual(['logs']);
-  });
-
-  it('disables nothing once a log window can open', async () => {
-    await render('/dashboard?resource=deployments', [KIND]);
-    expect(propsOf('objects-table').disabledActions).toBeUndefined();
   });
 
   it('shows the generic table for a discovered kind, told what it is listing', async () => {
@@ -542,7 +545,6 @@ describe('dashboard route', () => {
 
     expect(router.state.location.href).toBe(href);
     expect(router.history.length).toBe(entries);
-    expect(focusObject).not.toHaveBeenCalled();
   });
 
   it('closes the open event when the namespace scope changes', async () => {
@@ -602,12 +604,11 @@ describe('dashboard route', () => {
   describe('the YAML dialog', () => {
     const dialog = () => screen.queryByTestId('yaml-dialog');
 
-    it('opens on a View YAML, focusing nothing, and closes', async () => {
+    it('opens on a View YAML, and closes', async () => {
       await render('/dashboard?resource=deployments', [KIND]);
       expect(dialog()).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'yaml' }));
       expect(dialog()).toHaveAttribute('data-object', 'shop/web');
-      expect(focusObject).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole('button', { name: 'close yaml' }));
       expect(dialog()).not.toBeInTheDocument();
     });
@@ -657,7 +658,6 @@ describe('dashboard route', () => {
 
       expect(router.state.location.href).toBe(href);
       expect(router.history.length).toBe(entries);
-      expect(focusObject).not.toHaveBeenCalled();
     });
 
     it('opens nothing for a uid the rows lack', async () => {

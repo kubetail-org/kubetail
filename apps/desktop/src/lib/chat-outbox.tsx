@@ -18,7 +18,7 @@
 // new chat's route, and a chat deleted elsewhere takes its pane down — and a send
 // must settle into its entry whatever became of the box that started it.
 import type { ReactNode } from 'react';
-import { createContext, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
@@ -156,20 +156,32 @@ export type Refusal =
 
 /**
  * `thisTurn` changes the next send's turn: the entry's, so it survives the
- * composer unmounting, and cleared once a send is accepted.
+ * composer unmounting, and cleared once a send is accepted. `focus` asks the
+ * chat's box for focus, from text joined onto its draft before the box was drawn.
  */
-type Entry = { draft: string; send: Send; pick: ModelPick | null; refusal: Refusal | null; thisTurn: ThisTurn };
+type Entry = {
+  draft: string;
+  send: Send;
+  pick: ModelPick | null;
+  refusal: Refusal | null;
+  thisTurn: ThisTurn;
+  focus: boolean;
+};
 
-const EMPTY: Entry = { draft: '', send: IDLE, pick: null, refusal: null, thisTurn: null };
+const EMPTY: Entry = { draft: '', send: IDLE, pick: null, refusal: null, thisTurn: null, focus: false };
 
 type Entries = Record<string, Entry>;
 
 const joined = (draft: string, text: string) => (draft && text ? `${draft}\n\n${text}` : draft || text);
 
-/** Joins `text` onto the draft waiting under `key`. */
-function joinDraft(entries: Entries, key: string, text: string): Entries {
+/** Joins `text` onto the draft waiting under `key`, with `focus` asking for its box. */
+function joinDraft(entries: Entries, key: string, text: string, focus = false): Entries {
   if (!text) return entries;
-  return { ...entries, [key]: { ...(entries[key] ?? EMPTY), draft: joined(entries[key]?.draft ?? '', text) } };
+  const entry = entries[key] ?? EMPTY;
+  return {
+    ...entries,
+    [key]: { ...entry, draft: joined(entry.draft, text), focus: entry.focus || focus },
+  };
 }
 
 /**
@@ -210,15 +222,18 @@ export function ChatOutboxProvider({ children }: { children: ReactNode }) {
 
 /**
  * Joins text onto the draft of the chat not yet started on a cluster, from outside
- * its composer, leaving its send alone. The text only waits in the box: nothing
- * sends it but the user's press.
+ * its composer, leaving its send alone, and asks for its box, so the user carries on
+ * typing there. The text only waits in the box: nothing sends it but the user's press.
  */
 export function useAppendChatDraft() {
   const ctx = useContext(ChatOutboxContext);
   if (!ctx) throw new Error('useAppendChatDraft must be used within a ChatOutboxProvider');
   const { setEntries } = ctx;
-  return (mode: AppMode, clusterID: string, text: string) =>
-    setEntries((current) => joinDraft(current, outboxKey(mode, null, clusterID), text));
+  return useCallback(
+    (mode: AppMode, clusterID: string, text: string) =>
+      setEntries((current) => joinDraft(current, outboxKey(mode, null, clusterID), text, true)),
+    [setEntries],
+  );
 }
 
 /** The chat a send created, with the cluster it was filed under. */
@@ -381,6 +396,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     networkThisTurn: thisTurn === 'network',
     sandboxDisabledThisTurn: thisTurn === 'outside',
     setDraft: (draft: string) => patch({ draft }),
+    /** Whether text joined from outside waits for the box to take focus. */
+    focusRequested: entry.focus,
+    /** The box took focus. */
+    clearFocusRequest: () => patch({ focus: false }),
     setPick: (next: ModelPick) => patch({ pick: next }),
     // Turning one on takes the other's place; turning one off leaves the other.
     setNetworkThisTurn: (on: boolean) => setThisTurn('network', on),

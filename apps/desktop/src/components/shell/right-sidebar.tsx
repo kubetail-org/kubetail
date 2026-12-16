@@ -17,20 +17,18 @@
 // the app bar asks for it.
 //
 // What it holds follows the mode, since the two have nothing in common: the dashboard
-// gets the focused object, else a chat of its own; chat mode the focused log view, or a
-// placeholder while none is set. The panel does not scroll — its contents own a scroller
-// each, and one inside another gives two scrollbars that fight.
+// gets a chat of its own; chat mode the focused log view, or a placeholder while none is
+// set. The panel does not scroll — its contents own a scroller each, and one inside
+// another gives two scrollbars that fight.
 import type { RefObject } from 'react';
 import { useCallback, useRef } from 'react';
 
 import { DashboardChat } from '@/components/chat/dashboard-chat';
-import { ObjectPanel } from '@/components/dashboard/object-panel';
 import { LogsViewPanel } from '@/components/logs/log-panel';
 import { ResizeHandle } from '@/components/primitives/resize-handle';
 import type { AppMode } from '@/lib/app-mode';
 import { useLogWindows } from '@/lib/log-windows';
 import { useLogsView } from '@/lib/logs-view';
-import { useObjectView } from '@/lib/object-view';
 import { type WidthBounds, usePersistedWidth } from '@/lib/persisted-width';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
@@ -100,13 +98,6 @@ function ChatPanel() {
   return <Placeholder title="Conversation" detail="What the chat is working from will appear here." />;
 }
 
-// Closing the object brings the chat back; the toggle collapses either.
-function DashboardPanel() {
-  const { object, tab, setTab, clear } = useObjectView();
-  if (object) return <ObjectPanel key={object.uid} object={object} tab={tab} onTab={setTab} onClose={clear} />;
-  return <DashboardChat />;
-}
-
 export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) {
   const { mode, open } = useRightSidebar();
   const [width, setWidth] = usePersistedWidth(widthKey(mode), WIDTH[mode]);
@@ -135,7 +126,7 @@ export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) 
       className="relative flex flex-col overflow-hidden bg-card"
       style={{ width, minWidth: WIDTH[mode].min }}
     >
-      {onDashboard ? <DashboardPanel /> : <ChatPanel />}
+      {onDashboard ? <DashboardChat /> : <ChatPanel />}
       <ResizeHandle edge="left" bounds={bounds} onResize={setWidth} label="Resize right sidebar" />
     </aside>
   );

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The events about an open object, newest first, five until the user asks for all, filtered
-// from the detail's events watch as the object panel's Events tab filters its own.
+// from the detail's events watch.
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { useMemo, useState } from 'react';
 

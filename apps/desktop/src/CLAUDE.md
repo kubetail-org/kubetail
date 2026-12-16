@@ -25,7 +25,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 | Guide | Covers |
 | --- | --- |
 | [`components/chat/CLAUDE.md`](components/chat/CLAUDE.md) | the chat: reads, outbox, composer, tool calls, approval requests, transcript, list |
-| [`components/dashboard/CLAUDE.md`](components/dashboard/CLAUDE.md) | the resource nav, the cached-data watches, pages, tables, the object panel |
+| [`components/dashboard/CLAUDE.md`](components/dashboard/CLAUDE.md) | the resource nav, the cached-data watches, pages, tables, the YAML dialog |
 | [`components/logs/CLAUDE.md`](components/logs/CLAUDE.md) | the focused log view, log windows, `LogViewer`, `src/lib/log-viewer/` |
 | [`components/monitoring/CLAUDE.md`](components/monitoring/CLAUDE.md) | the Incidents dialog, the target status lines, the monitoring reads |
 | [`components/shell/CLAUDE.md`](components/shell/CLAUDE.md) | the startup gate, the app bar, both sidebars, the window frame |
@@ -55,7 +55,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 
 `kubeContext`, `resource`, `namespace` and `chat` are search params on `_app`, kept across mode switches via `retainSearchParams`: per-window, deep-linkable, history-pushing. → [ADR: URL params as window state](../docs/adr/2026-08-09-url-params-as-window-state.md). `useActiveKubeContext` (`src/lib/active-kube-context.tsx`) falls back to `KubeConfig.defaultContext`; `setContext` writes the param, never the kubeconfig, and `useFixWindowContext` fixes it there. `chat` is the dashboard panel's open chat, read by `DashboardChat` alone. `namespace` is the dashboard's namespace scope, absent for every namespace, read and written only through `useNamespaceScope` (`src/lib/namespace-scope.ts`); the omnibox's cluster switch clears it with `chat`. **The cluster is the window's one high-level scope**; everything else follows from it. → [ADR: the cluster is the app's scope](../docs/adr/2026-09-11-the-cluster-is-the-apps-scope.md), [ADR: the namespace scope is a search param](../docs/adr/2026-11-12-the-namespace-scope-is-a-search-param.md). **Links writing one param must spread the previous search** (`(prev) => ({ ...prev, resource })`).
 
-**Chrome stays out of the URL**, so Back and Forward leave it alone: sidebar widths and open flags, the focused log view (`useLogsView`), the focused object (`useObjectView`).
+**Chrome stays out of the URL**, so Back and Forward leave it alone: sidebar widths and open flags, the focused log view (`useLogsView`).
 
 **The layout bounds the scroll, and the window never scrolls.** `html` is `overflow: clip` (`index.css`), so a wheel outside every scroller moves nothing. The chain is `h-(--app-min-h) min-h-0` on the `SidebarProvider` column, `min-h-0 flex-1 overflow-clip` on the content row, the inset box, `min-h-0 flex-1 overflow-hidden` on `<main>` (all in `app-layout.tsx`), `flex min-h-0 flex-1 flex-col` on the route's `<section>`, then the table's `flex-1 overflow-auto`. Traps:
 

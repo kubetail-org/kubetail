@@ -18,7 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { Ref } from 'react';
 import { useMutation } from 'urql';
 
@@ -179,6 +179,8 @@ export function ChatComposer({
     pick,
     sandboxDisabledThisTurn,
     setDraft,
+    focusRequested,
+    clearFocusRequest,
     setPick,
     setSandboxDisabledThisTurn,
     submit,
@@ -186,6 +188,16 @@ export function ChatComposer({
     discard,
     settle,
   } = useChatOutbox(mode, chatID, clusterID, seed);
+  // Text joined onto the draft from outside asks for the box, the caret after the text.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useImperativeHandle(inputRef, () => box.current!, []);
+  useEffect(() => {
+    if (!focusRequested) return;
+    const el = box.current!;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    clearFocusRequest();
+  }, [focusRequested, clearFocusRequest]);
   const picked = modelOf(models, pick?.model ?? null);
   // A pick whose provider still lists models, but not this one, moves to the seed:
   // a model can leave the catalog, and the outbox outlives the composer. A pick
@@ -416,7 +428,7 @@ export function ChatComposer({
             </div>
           )}
           <textarea
-            ref={inputRef}
+            ref={box}
             {...PROSE_TEXT}
             value={draft}
             // What is in flight is what the box shows, so it must not change under it.

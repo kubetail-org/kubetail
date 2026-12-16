@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useEffect, useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
@@ -102,6 +103,30 @@ const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
 async function pick(name: string) {
   await userEvent.click(picker());
   await userEvent.click(await screen.findByRole('option', { name }));
+}
+
+// The window around the inbox: the bell that opens it, and the new chat's box, which takes
+// focus once Investigate asks for it, as `ChatComposer` does.
+const chatBox: { ask?: () => void } = {};
+function WindowWithInbox() {
+  const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    chatBox.ask = () => setAsked(true);
+  }, []);
+  useEffect(() => {
+    if (asked) box.current!.focus();
+  }, [asked]);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Bell
+      </button>
+      <textarea ref={box} aria-label="Message" />
+      <NotificationsDialog open={open} onOpenChange={setOpen} />
+    </>
+  );
 }
 
 beforeEach(() => {
@@ -461,6 +486,31 @@ describe('NotificationsDialog', () => {
     await userEvent.click(row('Nowhere'));
     const button = within(pane()!).getByRole('button', { name: 'Investigate in chat' });
     expect(button).toHaveAccessibleDescription('No cluster to investigate on');
+  });
+
+  // The dialog's close would return focus to the bell, taking it from the box.
+  it('leaves focus in the new chat’s box after Investigate in chat', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.notifications = [notificationRecord({ id: 'on-prod', title: 'On prod', clusterID: 'id-prod' })];
+    investigate.mockImplementationOnce(() => chatBox.ask!());
+    render(<WindowWithInbox />);
+    const bell = screen.getByRole('button', { name: 'Bell' });
+    await userEvent.click(bell);
+    await userEvent.click(row('On prod'));
+    await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => {});
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus();
+  });
+
+  it('returns focus to what opened it on another close', async () => {
+    render(<WindowWithInbox />);
+    const bell = screen.getByRole('button', { name: 'Bell' });
+    await userEvent.click(bell);
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => {});
+    expect(bell).toHaveFocus();
   });
 
   it.each([

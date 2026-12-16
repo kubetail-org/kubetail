@@ -91,6 +91,7 @@ function show(props: Props = {}) {
     object: POD,
     settled: true,
     onAction,
+    disabledActions: [],
     onClose,
     ...props,
   };
@@ -178,16 +179,14 @@ describe('ObjectDetail', () => {
     expect(onAction).toHaveBeenCalledWith('logs', POD);
   });
 
-  it('draws Logs and the menu’s disabled actions disabled', async () => {
-    vi.useRealTimers();
-    const user = userEvent.setup();
-    const { onAction } = show({ disabledActions: ['logs', 'yaml'] });
-    const logs = screen.getByRole('button', { name: 'Logs for worker-r7tnv' });
-    expect(logs).toBeDisabled();
-    fireEvent.click(logs);
-    await user.click(screen.getByRole('button', { name: 'Actions for worker-r7tnv' }));
-    expect(await screen.findByRole('menuitem', { name: 'View YAML' })).toHaveAttribute('aria-disabled', 'true');
-    expect(onAction).not.toHaveBeenCalled();
+  it('disables the Logs button and the menu’s Ask while they cannot run', async () => {
+    show({ disabledActions: ['logs', 'ask'] });
+    expect(screen.getByRole('button', { name: 'Logs for worker-r7tnv' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for worker-r7tnv' }));
+    expect(await screen.findByRole('menuitem', { name: 'Ask about this pod' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
   });
 
   it('offers no logs for a kind a log view cannot follow', () => {
@@ -205,12 +204,18 @@ describe('ObjectDetail', () => {
   });
 
   // The page shows its events and has a Logs button, so the menu offers neither.
-  it('offers YAML and Copy name in its menu', async () => {
+  it('offers YAML, Copy name and Ask in its menu', async () => {
     vi.useRealTimers();
     const user = userEvent.setup();
-    show();
+    const { onAction } = show();
     await user.click(screen.getByRole('button', { name: 'Actions for worker-r7tnv' }));
-    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['View YAML', 'Copy name']);
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual([
+      'View YAML',
+      'Copy name',
+      'Ask about this pod',
+    ]);
+    await user.click(screen.getByRole('menuitem', { name: 'Ask about this pod' }));
+    expect(onAction).toHaveBeenCalledWith('ask', POD);
   });
 
   it('closes on Escape from inside it, and on its X', () => {

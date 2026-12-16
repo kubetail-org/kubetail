@@ -12,20 +12,49 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ObjectRef } from '@/lib/object-actions';
 import type { Overview } from '@/lib/overview';
 
-const { overview } = vi.hoisted(() => {
+const POD_REF = vi.hoisted(() => ({
+  apiVersion: 'v1',
+  resource: 'pods',
+  kind: 'Pod',
+  uid: 'u-db-0',
+  namespace: 'shop',
+  name: 'db-0',
+}));
+
+const { overview, cluster } = vi.hoisted(() => {
   const current: Overview = { active: true, syncing: false };
-  return { overview: { current } };
+  const active: { clusterID: string | undefined } = { clusterID: 'c1' };
+  return { overview: { current }, cluster: active };
 });
 vi.mock('@/lib/overview', () => ({ useOverview: () => overview.current }));
+vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: cluster.clusterID }) }));
+vi.mock('@/components/dashboard/object-yaml-dialog', () => ({
+  ObjectYamlDialog: ({ object, onClose }: { object?: ObjectRef; onClose: () => void }) =>
+    object ? (
+      <div data-testid="yaml-dialog" data-object={`${object.namespace}/${object.name}`}>
+        <button type="button" onClick={onClose}>
+          close yaml
+        </button>
+      </div>
+    ) : null,
+}));
 // Each section is covered by its own suite; this one checks what each is handed.
 vi.mock('./tiles', () => ({ Tiles: (props: object) => <div data-testid="tiles">{JSON.stringify(props)}</div> }));
 vi.mock('./needs-attention', () => ({
-  NeedsAttention: (props: object) => <div data-testid="needs-attention">{JSON.stringify(props)}</div>,
+  NeedsAttention: ({ onViewYaml, ...props }: { onViewYaml: (object: ObjectRef) => void }) => (
+    <div>
+      <div data-testid="needs-attention">{JSON.stringify(props)}</div>
+      <button type="button" onClick={() => onViewYaml(POD_REF)}>
+        view yaml
+      </button>
+    </div>
+  ),
 }));
 vi.mock('./namespaces', () => ({
   Namespaces: (props: object) => <div data-testid="namespaces">{JSON.stringify(props)}</div>,
@@ -37,6 +66,27 @@ vi.mock('./recent-warnings', () => ({
 const { OverviewPage } = await import('./page');
 
 const propsOf = (testId: string) => JSON.parse(screen.getByTestId(testId).textContent ?? '{}');
+
+const LIVE: Overview = { active: true, syncing: false };
+const RECONNECTING: Overview = { active: false, syncing: false };
+
+// Draws the page, and returns a step to the next overview and cluster the window is on.
+function renderThrough(first: [Overview, string | undefined]) {
+  const show = ([next, clusterID]: [Overview, string | undefined]) => {
+    overview.current = next;
+    cluster.clusterID = clusterID;
+  };
+  show(first);
+  const { rerender } = render(<OverviewPage />);
+  return (next: [Overview, string | undefined]) => {
+    show(next);
+    rerender(<OverviewPage />);
+  };
+}
+
+beforeEach(() => {
+  cluster.clusterID = 'c1';
+});
 
 describe('OverviewPage', () => {
   it('hands each section its part of the overview', () => {
@@ -85,5 +135,32 @@ describe('OverviewPage', () => {
     render(<OverviewPage />);
     expect(screen.getByText(/no synced cache for this cluster yet/i)).toBeInTheDocument();
     expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
+  });
+
+  it('opens a problem pod’s YAML in a dialog, and closes it', () => {
+    renderThrough([LIVE, 'c1']);
+    fireEvent.click(screen.getByRole('button', { name: 'view yaml' }));
+    expect(screen.getByTestId('yaml-dialog')).toHaveAttribute('data-object', 'shop/db-0');
+    fireEvent.click(screen.getByRole('button', { name: 'close yaml' }));
+    expect(screen.queryByTestId('yaml-dialog')).not.toBeInTheDocument();
+  });
+
+  // A reconnect masks the cluster until its snapshot lands, and the sections with it.
+  it('keeps the YAML open through a reconnect to the same cluster', () => {
+    const move = renderThrough([LIVE, 'c1']);
+    fireEvent.click(screen.getByRole('button', { name: 'view yaml' }));
+    move([RECONNECTING, undefined]);
+    expect(screen.queryByTestId('needs-attention')).not.toBeInTheDocument();
+    expect(screen.getByTestId('yaml-dialog')).toBeInTheDocument();
+    move([LIVE, 'c1']);
+    expect(screen.getByTestId('yaml-dialog')).toHaveAttribute('data-object', 'shop/db-0');
+  });
+
+  // In another cluster its watch would call the pod gone, or show a namesake.
+  it('closes the YAML once the window is on another cluster', () => {
+    const move = renderThrough([LIVE, 'c1']);
+    fireEvent.click(screen.getByRole('button', { name: 'view yaml' }));
+    move([LIVE, 'c2']);
+    expect(screen.queryByTestId('yaml-dialog')).not.toBeInTheDocument();
   });
 });

@@ -49,7 +49,6 @@ const ClusterCachedDataOverviewStateWatchDocument = graphql(`
           firstSeenAt
           clusterAt
         }
-        staticPodUID
       }
       namespaceCount
       workloadCount
