@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The Settings dialog's Connectors tab: every service Kubetail can sign in to,
-// in one alphabetical list, each connected or not.
+// The Settings dialog's Connectors tab: the services Kubetail can sign in to, by
+// name, then under Coming soon the planned ones, which have no action.
 import { Button } from '@kubetail/ui/elements/button';
 import {
   DropdownMenu,
@@ -23,7 +23,7 @@ import {
   DropdownMenuTrigger,
 } from '@kubetail/ui/elements/dropdown-menu';
 import { Ellipsis, ExternalLink } from 'lucide-react';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -53,25 +53,34 @@ export function ConnectorsSettings() {
   const { connectors, snapshotComplete } = useConnectors();
   const keys = useProviderCredentials();
   const confirm = useFirstConnectionConfirm(connectors.find((c) => c.chatgpt)?.chatgpt?.connection);
+  const plannedHeadingID = useId();
   // OpenRouter's signed-out detail names the key that signs, so it waits for the credentials too.
   if (!snapshotComplete || !keys.snapshotComplete) return null;
   const openRouterKey = keys.credentials.find((c) => c.id === OPENROUTER_ID);
+  const sorted = connectors.toSorted((a, b) => a.name.localeCompare(b.name));
+  const available = sorted.filter((c) => !c.planned);
+  const planned = sorted.filter((c) => c.planned);
+  const row = (c: Connector) => {
+    if (c.chatgpt) return <ChatGPTRow key={c.id} connector={c} {...c.chatgpt} onConnect={confirm.sent} />;
+    if (c.openrouter) return <OpenRouterRow key={c.id} connector={c} credential={openRouterKey} {...c.openrouter} />;
+    if (c.github) return <GitHubRow key={c.id} connector={c} {...c.github} />;
+    if (c.aws) return <AWSRow key={c.id} connector={c} {...c.aws} />;
+    if (c.google) return <GoogleRow key={c.id} connector={c} {...c.google} />;
+    return <TextRow key={c.id} connector={c} />;
+  };
   return (
     <Intro lede="Accounts Kubetail signs in to. Model providers and tools use their credentials.">
-      <ul className="divide-y rounded-lg border">
-        {connectors
-          .toSorted((a, b) => a.name.localeCompare(b.name))
-          .map((c) => {
-            if (c.chatgpt) return <ChatGPTRow key={c.id} connector={c} {...c.chatgpt} onConnect={confirm.sent} />;
-            if (c.openrouter) {
-              return <OpenRouterRow key={c.id} connector={c} credential={openRouterKey} {...c.openrouter} />;
-            }
-            if (c.github) return <GitHubRow key={c.id} connector={c} {...c.github} />;
-            if (c.aws) return <AWSRow key={c.id} connector={c} {...c.aws} />;
-            if (c.google) return <GoogleRow key={c.id} connector={c} {...c.google} />;
-            return <ConnectorRow key={c.id} connector={c} />;
-          })}
-      </ul>
+      <ul className="divide-y rounded-lg border">{available.map(row)}</ul>
+      {planned.length > 0 && (
+        <>
+          <h3 id={plannedHeadingID} className="pt-4 text-xs font-medium text-muted-foreground">
+            Coming soon
+          </h3>
+          <ul aria-labelledby={plannedHeadingID} className="divide-y rounded-lg border">
+            {planned.map(row)}
+          </ul>
+        </>
+      )}
       <Dialog
         open={confirm.open}
         onOpenChange={(open) => !open && confirm.dismiss()}
@@ -157,45 +166,12 @@ function RowText({ name, detail }: { name: string; detail: ReactNode }) {
   );
 }
 
-// A placeholder: no backend yet, so every action is disabled.
-function ConnectorRow({ connector }: { connector: Connector }) {
+// A planned connector's row: no action.
+function TextRow({ connector }: { connector: Connector }) {
   return (
     <li className="flex items-center gap-3 px-4 py-2.5">
       <RowText name={connector.name} detail={connector.detail} />
-      {connector.connected ? (
-        <RowMenu connector={connector} />
-      ) : (
-        <Button variant="outline" size="sm" disabled>
-          Coming soon
-        </Button>
-      )}
     </li>
-  );
-}
-
-function RowMenu({ connector }: { connector: Connector }) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        render={<Button variant="ghost" size="icon" className="size-7 rounded-md" />}
-        aria-label={`Actions for ${connector.name}`}
-      >
-        <Ellipsis className="size-4" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {connector.manageLabel && (
-          <DropdownMenuItem disabled>
-            {connector.manageLabel}
-            <ExternalLink className="ml-auto" />
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem disabled>Reconnect</DropdownMenuItem>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem variant="destructive" disabled>
-          Disconnect
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 

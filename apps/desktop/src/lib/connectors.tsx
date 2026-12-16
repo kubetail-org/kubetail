@@ -15,7 +15,7 @@
 // The services Kubetail signs in to, whose credentials providers and tools use.
 // ChatGPT, OpenRouter, AWS, GitHub and Google are real: each entry folds its
 // connection's watch, and the Local Server runs the sign-in and opens the browser
-// itself. The rest are placeholders.
+// itself. The rest are planned: listed, with no backend yet.
 import { useCallback, useMemo } from 'react';
 import { useMutation } from 'urql';
 
@@ -102,8 +102,8 @@ export type Connector = {
   // The second line: the account, profile or what the service offers.
   detail: string;
   connected: boolean;
-  // The label of the item that opens the service's own settings, if it has one.
-  manageLabel?: string;
+  // No backend yet: the tab draws it under Coming soon, with no action.
+  planned?: true;
   // A real connector's own: its connection and actions. Absent on every other entry.
   chatgpt?: { connection: ChatGPTConnection; actions: ChatGPTActions };
   openrouter?: { connection: OpenRouterConnection; actions: OpenRouterActions };
@@ -118,32 +118,62 @@ export type Connectors = {
   snapshotComplete: boolean;
 };
 
-// The connectors Kubetail plans to ship; the tab sorts them by name. Each but ChatGPT,
-// OpenRouter, AWS, GitHub and Google is a placeholder until its backend exists.
-const PLANNED: Connector[] = [
+// Every connector the tab lists, which sorts them by name. An entry drops `planned`
+// when its backend ships.
+const CONNECTORS: Connector[] = [
   { id: GITHUB_ID, name: 'GitHub', detail: 'Repositories for git and gh in the sandbox', connected: false },
   { id: AWS_ID, name: 'AWS', detail: 'Cloud resources and Bedrock models', connected: false },
   { id: GOOGLE_ID, name: 'Google', detail: 'Gemini models on Vertex AI', connected: false },
-  { id: 'azure', name: 'Azure', detail: 'Cloud resources and Foundry models', connected: false },
+  { id: 'azure', name: 'Azure', detail: 'Cloud resources and Foundry models', connected: false, planned: true },
   { id: CHATGPT_ID, name: 'ChatGPT', detail: 'OpenAI models on your ChatGPT plan', connected: false },
   { id: OPENROUTER_ID, name: 'OpenRouter', detail: 'Many providers on one account', connected: false },
-  { id: 'gitlab', name: 'GitLab', detail: 'Code, pipelines and the container registry', connected: false },
-  { id: 'atlassian', name: 'Atlassian', detail: 'Jira issues, Confluence pages and Opsgenie alerts', connected: false },
-  { id: 'linear', name: 'Linear', detail: 'Issues and projects', connected: false },
-  { id: 'datadog', name: 'Datadog', detail: 'Metrics, logs, traces and monitors', connected: false },
-  { id: 'grafana', name: 'Grafana', detail: 'Dashboards, alerts, Loki logs and Mimir metrics', connected: false },
-  { id: 'victoriametrics', name: 'VictoriaMetrics', detail: 'Metrics and logs', connected: false },
-  { id: 'clickhouse', name: 'ClickHouse', detail: 'Queries over your ClickHouse Cloud data', connected: false },
-  { id: 'newrelic', name: 'New Relic', detail: 'Metrics, logs, traces and alerts', connected: false },
-  { id: 'honeycomb', name: 'Honeycomb', detail: 'Traces and events', connected: false },
-  { id: 'elastic', name: 'Elastic', detail: 'Logs and search over Elastic Cloud', connected: false },
-  { id: 'splunk', name: 'Splunk', detail: 'Logs and Observability Cloud', connected: false },
-  { id: 'sentry', name: 'Sentry', detail: 'Errors and releases', connected: false },
-  { id: 'pagerduty', name: 'PagerDuty', detail: 'Incidents and on-call schedules', connected: false },
-  { id: 'slack', name: 'Slack', detail: 'Channels and incident threads', connected: false },
-  { id: 'cloudflare', name: 'Cloudflare', detail: 'DNS, tunnels and edge config', connected: false },
-  { id: 'digitalocean', name: 'DigitalOcean', detail: 'Cloud resources and DOKS clusters', connected: false },
-  { id: 'dockerhub', name: 'Docker Hub', detail: 'Images and tags', connected: false },
+  {
+    id: 'gitlab',
+    name: 'GitLab',
+    detail: 'Code, pipelines and the container registry',
+    connected: false,
+    planned: true,
+  },
+  {
+    id: 'atlassian',
+    name: 'Atlassian',
+    detail: 'Jira issues, Confluence pages and Opsgenie alerts',
+    connected: false,
+    planned: true,
+  },
+  { id: 'linear', name: 'Linear', detail: 'Issues and projects', connected: false, planned: true },
+  { id: 'datadog', name: 'Datadog', detail: 'Metrics, logs, traces and monitors', connected: false, planned: true },
+  {
+    id: 'grafana',
+    name: 'Grafana',
+    detail: 'Dashboards, alerts, Loki logs and Mimir metrics',
+    connected: false,
+    planned: true,
+  },
+  { id: 'victoriametrics', name: 'VictoriaMetrics', detail: 'Metrics and logs', connected: false, planned: true },
+  {
+    id: 'clickhouse',
+    name: 'ClickHouse',
+    detail: 'Queries over your ClickHouse Cloud data',
+    connected: false,
+    planned: true,
+  },
+  { id: 'newrelic', name: 'New Relic', detail: 'Metrics, logs, traces and alerts', connected: false, planned: true },
+  { id: 'honeycomb', name: 'Honeycomb', detail: 'Traces and events', connected: false, planned: true },
+  { id: 'elastic', name: 'Elastic', detail: 'Logs and search over Elastic Cloud', connected: false, planned: true },
+  { id: 'splunk', name: 'Splunk', detail: 'Logs and Observability Cloud', connected: false, planned: true },
+  { id: 'sentry', name: 'Sentry', detail: 'Errors and releases', connected: false, planned: true },
+  { id: 'pagerduty', name: 'PagerDuty', detail: 'Incidents and on-call schedules', connected: false, planned: true },
+  { id: 'slack', name: 'Slack', detail: 'Channels and incident threads', connected: false, planned: true },
+  { id: 'cloudflare', name: 'Cloudflare', detail: 'DNS, tunnels and edge config', connected: false, planned: true },
+  {
+    id: 'digitalocean',
+    name: 'DigitalOcean',
+    detail: 'Cloud resources and DOKS clusters',
+    connected: false,
+    planned: true,
+  },
+  { id: 'dockerhub', name: 'Docker Hub', detail: 'Images and tags', connected: false, planned: true },
 ];
 
 const ChatGPTConnectionStateWatchDocument = graphql(`
@@ -348,8 +378,10 @@ export function useConnectors(): Connectors {
   const gitHubActions = useGitHubActions();
   const googleActions = useGoogleActions();
   return useMemo(() => {
-    if (!chatGPT || !openRouter || !aws || !gitHub || !google) return { connectors: PLANNED, snapshotComplete: false };
-    const connectors = PLANNED.map((c): Connector => {
+    if (!chatGPT || !openRouter || !aws || !gitHub || !google) {
+      return { connectors: CONNECTORS, snapshotComplete: false };
+    }
+    const connectors = CONNECTORS.map((c): Connector => {
       switch (c.id) {
         case CHATGPT_ID: {
           const connected = chatGPT.phase === 'Connected';

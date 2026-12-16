@@ -87,7 +87,7 @@ beforeEach(() => {
 });
 
 describe('ConnectorsSettings', () => {
-  it('lists every service in one list under its lede, by name over its detail', () => {
+  it('lists the available services by name over their detail, under its lede', () => {
     state.connectors = [
       connector('GitHub', true),
       connector('OpenRouter', false),
@@ -100,12 +100,38 @@ describe('ConnectorsSettings', () => {
       screen.getByText('Accounts Kubetail signs in to. Model providers and tools use their credentials.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading')).toBeNull();
+    expect(screen.getAllByRole('list')).toHaveLength(1);
     expect(screen.getAllByRole('listitem').map((r) => r.textContent)).toEqual([
       'AWSAWS detail',
       'GitHubGitHub detail',
-      'GoogleGoogle detailComing soon',
-      'OpenRouterOpenRouter detailComing soon',
+      'GoogleGoogle detail',
+      'OpenRouterOpenRouter detail',
     ]);
+  });
+
+  it('lists the planned services after the available ones, under Coming soon by name', () => {
+    state.connectors = [
+      connector('Slack', false, { planned: true }),
+      connector('GitHub', true),
+      connector('Atlassian', false, { planned: true }),
+      connector('AWS', false),
+      connector('Docker Hub', false, { planned: true }),
+    ];
+    render(<ConnectorsSettings />);
+
+    const [available, planned] = screen.getAllByRole('list');
+    expect(
+      within(available)
+        .getAllByRole('listitem')
+        .map((r) => r.textContent),
+    ).toEqual(['AWSAWS detail', 'GitHubGitHub detail']);
+    expect(screen.getByRole('heading', { name: 'Coming soon' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Coming soon' })).toBe(planned);
+    expect(
+      within(planned)
+        .getAllByRole('listitem')
+        .map((r) => r.textContent),
+    ).toEqual(['AtlassianAtlassian detail', 'Docker HubDocker Hub detail', 'SlackSlack detail']);
   });
 
   it('spells out control characters in the name and the detail', () => {
@@ -117,39 +143,11 @@ describe('ConnectorsSettings', () => {
     for (const raw of ['\u001b', '\u202e']) expect(row.textContent).not.toContain(raw);
   });
 
-  it('offers a disabled Coming soon on an available service alone', () => {
+  it('draws a planned row with no action', () => {
+    state.connectors = [connector('Slack', false, { planned: true })];
     render(<ConnectorsSettings />);
 
-    const row = (name: string) => screen.getByText(name).closest('li')!;
-    expect(within(row('Google')).getByRole('button', { name: 'Coming soon' })).toBeDisabled();
-    expect(within(row('GitHub')).queryByRole('button', { name: 'Coming soon' })).toBeNull();
-  });
-
-  describe('row menu', () => {
-    async function openMenu(name: string) {
-      await userEvent.setup().click(screen.getByRole('button', { name: `Actions for ${name}` }));
-      return screen.findByRole('menu');
-    }
-
-    it('lists Manage, Reconnect and Disconnect, each disabled', async () => {
-      state.connectors = [connector('Claude', true, { manageLabel: 'Manage on Claude' })];
-      render(<ConnectorsSettings />);
-
-      const menu = await openMenu('Claude');
-      const items = within(menu).getAllByRole('menuitem');
-      expect(items.map((i) => i.textContent)).toEqual(['Manage on Claude', 'Reconnect', 'Disconnect']);
-      for (const item of items) expect(item).toHaveAttribute('aria-disabled', 'true');
-      expect(within(menu).getByRole('separator')).toBeInTheDocument();
-      expect(items[2]).toHaveAttribute('data-variant', 'destructive');
-    });
-
-    it('leaves out Manage for a service with no manage label', async () => {
-      state.connectors = [connector('GitHub', true)];
-      render(<ConnectorsSettings />);
-
-      const items = within(await openMenu('GitHub')).getAllByRole('menuitem');
-      expect(items.map((i) => i.textContent)).toEqual(['Reconnect', 'Disconnect']);
-    });
+    expect(within(screen.getByRole('list', { name: 'Coming soon' })).queryAllByRole('button')).toEqual([]);
   });
 });
 
