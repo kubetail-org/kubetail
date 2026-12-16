@@ -97,7 +97,8 @@ check() {
 @test "fails when the signature does not verify" {
   COSIGN_STATUS=1 check dashboard
   [ "$status" -eq 1 ]
-  ! grep -q "gh attestation" "$CALLS"
+  run grep -q "gh attestation" "$CALLS"
+  [ "$status" -ne 0 ]
 }
 
 @test "fails when the attestation does not verify" {

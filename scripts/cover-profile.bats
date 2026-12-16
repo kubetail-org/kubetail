@@ -86,21 +86,24 @@ EOF
   FAKE_GOOS=darwin run bash "$script" local-server "$out" darwin
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/b$" "$GO_LOG"
-  ! grep -q -- "-tags debug" "$GO_LOG"
+  run grep -q -- "-tags debug" "$GO_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "the server's other legs list its packages as the release builds them" {
   CGO_ENABLED=0 FAKE_GOOS=darwin run bash "$script" local-server "$out" darwin
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=1$" "$GO_LOG")" -eq 2 ]
-  ! grep -q "^list under CGO_ENABLED=[^1]" "$GO_LOG"
+  run grep -q "^list under CGO_ENABLED=[^1]" "$GO_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "every server leg but macOS's builds without cgo" {
   CGO_ENABLED=1 FAKE_GOOS=windows run bash "$script" local-server "$out" windows
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=0$" "$GO_LOG")" -eq 2 ]
-  ! grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
+  run grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
+  [ "$status" -ne 0 ]
 }
 
 @test "the server's other legs run a package whose tests alone split by OS" {
