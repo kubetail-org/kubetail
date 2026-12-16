@@ -47,7 +47,7 @@ image() {
   image dashboard
   grep -qF -- "--file $root/dashboard/Dockerfile" "$CALLS"
   run grep -qF -- --build-arg "$CALLS"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "fails on an unknown component" {

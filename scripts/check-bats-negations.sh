@@ -5,7 +5,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-if git ls-files -z -- '*.bats' | xargs -0 grep -nE '^[[:space:]]*!([[:space:]]|$)' >&2; then
+# git grep exits 1 when nothing matches and above 1 when the scan fails.
+status=0
+git grep -nE '^[[:space:]]*!([[:space:]]|$)' -- '*.bats' >&2 || status=$?
+case $status in
+0)
   echo "A bats line that starts with ! asserts nothing unless it is the last line of its test. Use \`run <command>\` and check \"\$status\" instead." >&2
   exit 1
-fi
+  ;;
+1) ;;
+*) exit "$status" ;;
+esac

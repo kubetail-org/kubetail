@@ -98,7 +98,7 @@ check() {
   COSIGN_STATUS=1 check dashboard
   [ "$status" -eq 1 ]
   run grep -q "gh attestation" "$CALLS"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "fails when the attestation does not verify" {

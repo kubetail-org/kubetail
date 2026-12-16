@@ -87,7 +87,7 @@ EOF
   [ "$status" -eq 0 ]
   grep -q -- "-coverprofile=.*/untagged.out example.com/b$" "$GO_LOG"
   run grep -q -- "-tags debug" "$GO_LOG"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "the server's other legs list its packages as the release builds them" {
@@ -95,7 +95,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=1$" "$GO_LOG")" -eq 2 ]
   run grep -q "^list under CGO_ENABLED=[^1]" "$GO_LOG"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "every server leg but macOS's builds without cgo" {
@@ -103,7 +103,7 @@ EOF
   [ "$status" -eq 0 ]
   [ "$(grep -c "^list under CGO_ENABLED=0$" "$GO_LOG")" -eq 2 ]
   run grep -q "^list under CGO_ENABLED=[^0]" "$GO_LOG"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "the server's other legs run a package whose tests alone split by OS" {

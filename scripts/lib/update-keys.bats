@@ -97,14 +97,14 @@ setup() {
   update_keys_pair "$dir/update-keys.json" 1 "$dir" >/dev/null
   update_keys_pair "$dir/update-keys.json" 2 "$dir" >/dev/null
   run update_keys_share "$dir/pair-1" "$dir/pair-2"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
   run update_keys_same "$dir/pair-1" "$dir/pair-2"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
   update_keys_same "$dir/pair-1" "$dir/pair-1"
   cp "$dir/pair-1.ecdsa_p384.pem" "$dir/pair-2.ecdsa_p384.pem"
   update_keys_share "$dir/pair-1" "$dir/pair-2"
   run update_keys_same "$dir/pair-1" "$dir/pair-2"
-  [ "$status" -ne 0 ]
+  [ "$status" -eq 1 ]
 }
 
 @test "update_keys_throwaway_pair makes a pair of the list's algorithms" {

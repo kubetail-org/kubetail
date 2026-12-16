@@ -42,6 +42,26 @@ check() {
   [ "$status" -eq 1 ]
 }
 
+@test "a violation fails even when a tracked bats file is missing" {
+  printf '@test "e" {\n  ! false\n}\n' >"$repo/scripts/e.bats"
+  git -C "$repo" add scripts/e.bats
+  rm "$repo/scripts/a.bats"
+  check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"scripts/e.bats:2:  ! false"* ]]
+}
+
+@test "a ! after an operator or inside a test command passes" {
+  printf '@test "f" {\n  if ready && ! disabled; then :; fi\n  [ ! -e x ] && [[ a != b ]]\n}\n' >"$repo/scripts/f.bats"
+  git -C "$repo" add scripts/f.bats
+  check
+  [ "$status" -eq 0 ]
+}
+
+@test "fails when the scan fails" {
+  GIT_DIR="$repo/missing" check
+  [ "$status" -gt 1 ]
+}
 @test "an untracked bats file is not checked" {
   printf '@test "d" {\n  ! false\n}\n' >"$repo/scripts/d.bats"
   check
