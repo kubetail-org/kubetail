@@ -24,7 +24,7 @@ const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
 vi.mock('urql', () => ({ useMutation: () => [{}, sendMock] }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
-const { ChatOutboxProvider, outboxKey, useChatOutbox } = await import('./chat-outbox');
+const { ChatOutboxProvider, outboxKey, useAppendChatDraft, useChatOutbox } = await import('./chat-outbox');
 
 const accepted = () => ({
   data: { chatSend: { id: 'm2', chatID: 'c1', seq: 2, commitRevision: 2, status: 'Streaming' } },
@@ -137,6 +137,32 @@ describe('the draft', () => {
 
     rerender(['chat', null, '1', seeded]);
     expect(result.current.draft).toBe('what is a pod');
+  });
+});
+
+describe('useAppendChatDraft', () => {
+  // The composer and an outside caller over the one provider.
+  const renderBoth = () =>
+    renderHook(() => ({ outbox: useChatOutbox('chat', null, '1', seeded), append: useAppendChatDraft() }), {
+      wrapper,
+    });
+
+  it('joins text onto the draft waiting under its key, and sends nothing', () => {
+    const { result } = renderBoth();
+    act(() => result.current.append('chat', null, 'first'));
+    expect(result.current.outbox.draft).toBe('first');
+
+    act(() => result.current.outbox.setDraft('typed'));
+    act(() => result.current.append('chat', null, 'second'));
+    expect(result.current.outbox.draft).toBe('typed\n\nsecond');
+    expect(result.current.outbox.send).toEqual({ status: 'idle' });
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves the other mode’s draft alone', () => {
+    const { result } = renderBoth();
+    act(() => result.current.append('dashboard', null, 'elsewhere'));
+    expect(result.current.outbox.draft).toBe('');
   });
 });
 
@@ -1088,5 +1114,6 @@ describe('a send', () => {
 
   it('refuses to work outside its provider', () => {
     expect(() => renderHook(() => useChatOutbox('chat', 'c1', '1'))).toThrow(/ChatOutboxProvider/);
+    expect(() => renderHook(() => useAppendChatDraft())).toThrow(/ChatOutboxProvider/);
   });
 });

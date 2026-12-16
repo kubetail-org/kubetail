@@ -20,8 +20,12 @@
 // the unread line counts its alone. The clusters are held through a reconnect, so only
 // a cluster gone from a settled list drops the pick.
 // An OS notification's press, or a popup row's, opens it with that notification
-// selected, or none. Mark all as read marks every cluster's, so it shows under every
-// cluster alone.
+// selected, or none. Investigate in chat closes it on a new chat on the notification's
+// cluster, once its kube context is one the window can switch to and the new chat has
+// no send unsettled. It never waits on the incidents: a read that retries or stalls
+// would hold it for good, so a draft made before the incident lands leaves out its
+// resource, and the pane says so.
+// Mark all as read marks every cluster's, so it shows under every cluster alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
 import { X } from 'lucide-react';
@@ -46,6 +50,7 @@ import {
 } from '@/lib/notifications';
 
 import { NotificationDetails } from './details';
+import { investigationDraft, useInvestigateInChat } from './investigate';
 import { NotificationList, shownNotifications, useInboxSelection } from './list';
 import { UnreadToggles } from './unread-toggles';
 
@@ -59,9 +64,10 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const { marking, errors, markRead } = useNotificationMarkRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [picked, setPicked] = useState(EVERY);
-  const { clusters } = useClusters();
+  const { clusters, phase: clustersPhase } = useClusters();
   const settledClusters = useLastSettled(clusters, clusters !== null);
   const clusterNames = useMemo(() => new Map(settledClusters?.map((c) => [c.id, displayName(c)])), [settledClusters]);
+  const { reachable, newChatIdle, investigate } = useInvestigateInChat();
   // A picked cluster that is gone filters nothing.
   const cluster = clusterNames.has(picked) ? picked : EVERY;
   const unread = useMemo(
@@ -101,6 +107,18 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   // Undefined for none or while the incidents load, null once they land without it.
   const incident =
     incidentID === null || incidents === null ? undefined : (incidents.find((i) => i.id === incidentID) ?? null);
+  const selectedCluster =
+    selected?.clusterID == null ? undefined : settledClusters?.find((c) => c.id === selected.clusterID);
+  const selectedClusterName = selectedCluster && displayName(selectedCluster);
+  const kubeContext = selectedCluster?.spec.source.kubeconfig?.context;
+  const selectedContext = kubeContext && reachable(kubeContext) ? kubeContext : undefined;
+  const investigateHold = holdOf({
+    // The kube contexts come from the live list, not the settled one drawn through a reconnect.
+    clusterLoading: selected?.clusterID != null && clusters === null,
+    clustersFailed: clustersPhase === 'failed',
+    reachable: selectedContext !== undefined,
+    newChatIdle,
+  });
 
   return (
     <PanelDialog
@@ -175,12 +193,20 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
           >
             <NotificationDetails
               notification={selected}
-              clusterName={selected.clusterID === null ? undefined : clusterNames.get(selected.clusterID)}
+              clusterName={selectedClusterName}
               incident={incident}
+              incidentLoading={incidentID !== null && incident === undefined}
               marking={marking.has(selected.id)}
               error={errors.get(selected.id)}
               onMarkRead={() => void markRead(selected.id)}
               onOpenIncident={() => incidentID !== null && openDialog('incidents', incidentID)}
+              investigateHold={investigateHold}
+              onInvestigate={() => {
+                /* v8 ignore next -- the button is disabled without a context; this narrows its type */
+                if (!selectedContext) return;
+                onOpenChange(false);
+                investigate(selectedContext, investigationDraft(selected, selectedClusterName, incident));
+              }}
             />
           </section>
         ) : (
@@ -191,4 +217,22 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
       </div>
     </PanelDialog>
   );
+}
+
+/** Why Investigate in chat waits, or null. */
+function holdOf({
+  clusterLoading,
+  clustersFailed,
+  reachable,
+  newChatIdle,
+}: {
+  clusterLoading: boolean;
+  clustersFailed: boolean;
+  reachable: boolean;
+  newChatIdle: boolean;
+}): string | null {
+  if (clusterLoading) return clustersFailed ? 'Its cluster could not be loaded' : 'Loading its cluster…';
+  if (!reachable) return 'No cluster to investigate on';
+  if (!newChatIdle) return 'Finish the new chat’s message first';
+  return null;
 }
