@@ -222,11 +222,11 @@ importers:
         specifier: ^5.3.0
         version: 5.3.0
       '@hookform/resolvers':
-        specifier: ^7.0.10
-        version: 7.0.10(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
+        specifier: ^7.0.12
+        version: 7.0.12(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
       '@kubetail/ui':
         specifier: ^3.1.1
-        version: 3.1.1(@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(lucide-react@1.87.0(@types/react@19.3.3)(react@19.3.1))(react-day-picker@9.14.0(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
+        version: 3.1.1(@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(lucide-react@1.88.0(@types/react@19.3.3)(react@19.3.1))(react-day-picker@9.14.0(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)
       '@tanstack/react-table':
         specifier: ^9.3.1
         version: 9.3.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -243,8 +243,8 @@ importers:
         specifier: ^3.2.0
         version: 3.2.0(date-fns@4.4.0)
       fancy-ansi:
-        specifier: ^0.2.3
-        version: 0.2.3(@types/react@19.3.3)(react@19.3.1)(tailwindcss@4.3.5)
+        specifier: ^0.3.0
+        version: 0.3.0(@types/react@19.3.3)(react@19.3.1)(tailwindcss@4.3.5)
       fast-deep-equal:
         specifier: ^3.1.3
         version: 3.1.3
@@ -261,8 +261,8 @@ importers:
         specifier: ^1.1.0
         version: 1.1.0(jotai@3.1.0(@types/react@19.3.3)(react@19.3.1))
       lucide-react:
-        specifier: ^1.87.0
-        version: 1.87.0(@types/react@19.3.3)(react@19.3.1)
+        specifier: ^1.88.0
+        version: 1.88.0(@types/react@19.3.3)(react@19.3.1)
       numeral:
         specifier: ^2.0.6
         version: 2.0.6
@@ -279,8 +279,8 @@ importers:
         specifier: ^6.1.6
         version: 6.1.6(@types/react@19.3.3)(react@19.3.1)
       react-hook-form:
-        specifier: ^7.92.0
-        version: 7.92.0(@types/react@19.3.3)(react@19.3.1)
+        specifier: ^7.93.0
+        version: 7.93.0(@types/react@19.3.3)(react@19.3.1)
       react-hot-toast:
         specifier: ^2.6.1
         version: 2.6.1(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -889,8 +889,8 @@ packages:
     peerDependencies:
       graphql: ^0.8.0 || ^0.9.0 || ^0.10.0 || ^0.11.0 || ^0.12.0 || ^0.13.0 || ^14.0.0 || ^15.0.0 || ^16.0.0 || ^17.0.0
 
-  '@hookform/resolvers@7.0.10':
-    resolution: {integrity: sha512-3SXIeYbLXTCSdYak7+YOxt7iu74fEkGH2IiDv+eJsFESghUzl07ntvGRV9AdFh+BGDPXfUaJYp7gnIVlYY9uag==}
+  '@hookform/resolvers@7.0.12':
+    resolution: {integrity: sha512-2sEml326+/Ha5OuiqXQOfpTxIAx2Y+FDhvgoI9cbiNjb6aWqBkj0KWnhP0DHuj5VoG/WXtNabWjykknfLCIy5Q==}
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
       '@vinejs/vine': ^2.0.0 || ^3.0.0 || ^4.0.0
@@ -2333,8 +2333,8 @@ packages:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
 
-  fancy-ansi@0.2.3:
-    resolution: {integrity: sha512-eBrLTtvThjfK5xb8t9Rb/QW9H53skMCmtgj0rkTN+G+at8Rs63W175sG2nWh6yUWCNvNlUi8/Cwtnzc6F2ls2g==}
+  fancy-ansi@0.3.0:
+    resolution: {integrity: sha512-aYAp60uim0pKhkslP3zWD4AiHib8Y7JJXorvLon1jBDumpltNuk9iFOtwFjTo29LO7hRKZocxFwdHo0qRJsvMQ==}
     peerDependencies:
       '@types/react': '*'
       react: ^18 || ^19
@@ -2719,8 +2719,8 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
-  lucide-react@1.87.0:
-    resolution: {integrity: sha512-SknCZh7z3kMrElgPqccejETuS8GQwm69UoISu9XyeyXZIXdVUmrBukvbfAsy81JwrrojoiyZmnYRo/uzABIpFw==}
+  lucide-react@1.88.0:
+    resolution: {integrity: sha512-kXYtoW6WrOopqyMdqOogyUb1LgTQp2RkXtvq3OyQz2owX895fkxaVwQO/eS63ToBCqrUa/BXyd4XM47dzLVs5Q==}
     peerDependencies:
       '@types/react': '*'
       react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -2933,8 +2933,8 @@ packages:
       '@types/react':
         optional: true
 
-  react-hook-form@7.92.0:
-    resolution: {integrity: sha512-O5ILyY5fYHN7N13Pfxpe55KboyNFsJdM03BHpshQkClJd8raugiAUGY7VjifITrfhVxyx81ko25azXCoayhf1w==}
+  react-hook-form@7.93.0:
+    resolution: {integrity: sha512-2SOCGeOwo6l9e9ztFj43WaqfxHYmum0hPtESqbfLxMJVdcDtHk6SU0Jp5ErBDNYilCO6hRJeMu79cqZuMQAhsA==}
     engines: {node: '>=18.0.0'}
     peerDependencies:
       '@types/react': '*'
@@ -4167,10 +4167,10 @@ snapshots:
     dependencies:
       graphql: 17.1.0
 
-  '@hookform/resolvers@7.0.10(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
+  '@hookform/resolvers@7.0.12(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       '@standard-schema/utils': 0.3.0
-      react-hook-form: 7.92.0(@types/react@19.3.3)(react@19.3.1)
+      react-hook-form: 7.93.0(@types/react@19.3.3)(react@19.3.1)
     optionalDependencies:
       valibot: 1.5.0(typescript@7.0.2)
       zod: 4.6.7
@@ -4320,7 +4320,7 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  '@kubetail/ui@3.1.1(@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(lucide-react@1.87.0(@types/react@19.3.3)(react@19.3.1))(react-day-picker@9.14.0(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)':
+  '@kubetail/ui@3.1.1(@base-ui/react@1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react@19.3.3)(lucide-react@1.88.0(@types/react@19.3.3)(react@19.3.1))(react-day-picker@9.14.0(react@19.3.1))(react-dom@19.3.1(react@19.3.1))(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(react@19.3.1)(tailwindcss@4.3.5)':
     dependencies:
       '@base-ui/react': 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority: 0.7.1
@@ -4331,9 +4331,9 @@ snapshots:
       tailwindcss: 4.3.5
     optionalDependencies:
       '@types/react': 19.3.3
-      lucide-react: 1.87.0(@types/react@19.3.3)(react@19.3.1)
+      lucide-react: 1.88.0(@types/react@19.3.3)(react@19.3.1)
       react-day-picker: 9.14.0(react@19.3.1)
-      react-hook-form: 7.92.0(@types/react@19.3.3)(react@19.3.1)
+      react-hook-form: 7.93.0(@types/react@19.3.3)(react@19.3.1)
 
   '@oxc-project/types@0.160.0': {}
 
@@ -5184,7 +5184,7 @@ snapshots:
 
   expect-type@1.4.0: {}
 
-  fancy-ansi@0.2.3(@types/react@19.3.3)(react@19.3.1)(tailwindcss@4.3.5):
+  fancy-ansi@0.3.0(@types/react@19.3.3)(react@19.3.1)(tailwindcss@4.3.5):
     dependencies:
       escape-html: 1.0.3
     optionalDependencies:
@@ -5521,7 +5521,7 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
-  lucide-react@1.87.0(@types/react@19.3.3)(react@19.3.1):
+  lucide-react@1.88.0(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
@@ -5736,7 +5736,7 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  react-hook-form@7.92.0(@types/react@19.3.3)(react@19.3.1):
+  react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1):
     dependencies:
       react: 19.3.1
     optionalDependencies:
