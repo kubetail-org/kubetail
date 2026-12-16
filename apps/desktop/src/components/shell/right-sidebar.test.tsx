@@ -28,6 +28,9 @@ import { fakeLogWindows, stubResizeObserver } from '@/test-utils';
 vi.mock('@/components/chat/dashboard-chat', () => ({
   DashboardChat: () => <div data-testid="dashboard-chat" />,
 }));
+vi.mock('@/components/chat/context-panel', () => ({
+  ContextPanel: () => <div data-testid="context-panel" />,
+}));
 vi.mock('@/components/logs/log-viewer', () => ({
   LogViewer: ({ query, onGrepApplied }: { query: { grep: string }; onGrepApplied: (grep: string) => void }) => (
     <div data-testid="log-viewer" data-grep={query.grep}>
@@ -327,11 +330,11 @@ describe('RightSidebar', () => {
     expect(panelWidth()).toBe('500px');
   });
 
-  it('shows the chat’s panel in chat mode', () => {
+  it('shows the chat’s context in chat mode while no log view is focused', () => {
     renderPanel();
     clickToggle();
     expect(screen.getByRole('complementary', { name: 'Chat details' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Conversation' })).toBeInTheDocument();
+    expect(screen.getByTestId('context-panel')).toBeInTheDocument();
   });
 
   it('draws the focused log view in chat mode, and its close collapses the sidebar around it', () => {
@@ -339,7 +342,7 @@ describe('RightSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
     // Setting the view opens the panel by itself.
     expect(screen.getByRole('heading', { name: /Logs: Deployment webapp in prod/ })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Conversation' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('context-panel')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Close log view' }));
     expect(panel()).not.toBeInTheDocument();

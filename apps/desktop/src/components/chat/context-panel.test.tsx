@@ -1,0 +1,157 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+// The seams: the route's params, the window's cluster and its watch's phase, the cluster the
+// pane draws the routed chat in, the memories watch (recording which cluster it was asked
+// for) and the dialog host.
+const { state, openDialog } = vi.hoisted(() => ({
+  state: {
+    params: { chatId: undefined as string | undefined },
+    activeID: undefined as string | undefined,
+    clusterPhase: 'live',
+    drawnIn: null as string | null,
+    memories: [] as unknown[],
+    phase: 'live',
+    watched: [] as (string | undefined)[],
+  },
+  openDialog: vi.fn(),
+}));
+vi.mock('@tanstack/react-router', () => ({ useParams: () => state.params }));
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => ({ clusterID: state.activeID, phase: state.clusterPhase }),
+}));
+vi.mock('@/lib/routed-chat', () => ({
+  useRoutedChatCluster: (chatID: string | undefined) => (chatID === state.params.chatId ? state.drawnIn : null),
+}));
+vi.mock('@/lib/dialog', () => ({ useDialog: () => ({ openDialog }) }));
+vi.mock('@/lib/memories', () => ({
+  useMemories: (clusterID: string | undefined) => {
+    state.watched.push(clusterID);
+    return { memories: state.memories, phase: state.phase };
+  },
+}));
+
+const { ContextPanel } = await import('./context-panel');
+
+const memoryRow = () => screen.getByRole('button', { name: /^Memory/ });
+const workspaceRow = () => screen.getByText('Workspace').closest('li');
+const lastWatched = () => state.watched.at(-1);
+
+beforeEach(() => {
+  state.params = { chatId: 'chat-1' };
+  state.activeID = 'cluster-a';
+  state.clusterPhase = 'live';
+  state.drawnIn = 'cluster-a';
+  state.memories = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }];
+  state.phase = 'live';
+  state.watched = [];
+  openDialog.mockClear();
+});
+
+describe('ContextPanel', () => {
+  it('lists the instructions, the memories and the workspace under its heading', () => {
+    render(<ContextPanel />);
+    expect(screen.getByRole('region', { name: 'Context' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Instructions' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Memory 3' })).toBeInTheDocument();
+    expect(workspaceRow()).toHaveTextContent('Workspace This chat');
+  });
+
+  it('opens Settings › Memory on the chat’s cluster from Instructions and from Memory', () => {
+    render(<ContextPanel />);
+    fireEvent.click(screen.getByRole('button', { name: 'Instructions' }));
+    fireEvent.click(memoryRow());
+    expect(openDialog.mock.calls).toEqual([
+      ['settings', { tab: 'Memory', clusterId: 'cluster-a' }],
+      ['settings', { tab: 'Memory', clusterId: 'cluster-a' }],
+    ]);
+  });
+
+  it('draws the workspace as a line, not a control', () => {
+    render(<ContextPanel />);
+    expect(screen.queryByRole('button', { name: /Workspace/ })).not.toBeInTheDocument();
+  });
+
+  it('counts the memories of the window’s cluster, the one chat mode draws the chat in', () => {
+    render(<ContextPanel />);
+    expect(lastWatched()).toBe('cluster-a');
+  });
+
+  it.each(['connecting', 'failed'])('hides the count until the memories watch’s first snapshot (%s)', (phase) => {
+    state.phase = phase;
+    render(<ContextPanel />);
+    expect(memoryRow()).toHaveAccessibleName('Memory');
+  });
+
+  it('keeps the last count while the memories watch reconnects', () => {
+    state.phase = 'reconnecting';
+    render(<ContextPanel />);
+    expect(memoryRow()).toHaveAccessibleName('Memory 3');
+  });
+
+  // On /chat, with no cluster in the window: every cluster's Settings opens only once
+  // the clusters snapshot says there is none.
+  it('on a new chat in a window with no cluster, opens every cluster’s Settings after a complete snapshot', () => {
+    state.params = { chatId: undefined };
+    state.activeID = undefined;
+    render(<ContextPanel />);
+    fireEvent.click(memoryRow());
+    expect(openDialog).toHaveBeenCalledWith('settings', 'Memory');
+  });
+
+  it.each(['connecting', 'failed'])('on a new chat, opens nothing until the clusters snapshot (%s)', (clusterPhase) => {
+    state.params = { chatId: undefined };
+    state.activeID = undefined;
+    state.clusterPhase = clusterPhase;
+    render(<ContextPanel />);
+    expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
+  });
+
+  it('shows nothing of a chat its pane does not draw', () => {
+    state.drawnIn = null;
+    render(<ContextPanel />);
+    expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Memory').closest('li')).toHaveTextContent(/^Memory\s*$/);
+    expect(workspaceRow()).toHaveTextContent(/^Workspace\s*$/);
+  });
+
+  // The pane's report lands a commit after the window's cluster moves: until it does, it
+  // names the cluster the window left.
+  it.each([
+    ['resets', undefined, 'connecting'],
+    ['moves to another cluster', 'cluster-b', 'live'],
+  ])('opens nothing on a stale report while the window’s cluster %s', (_, activeID, clusterPhase) => {
+    state.activeID = activeID;
+    state.clusterPhase = clusterPhase;
+    render(<ContextPanel />);
+    expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
+  });
+
+  it('on a chat not yet started, reads the window’s cluster and names the workspace a new chat', () => {
+    state.params = { chatId: undefined };
+    render(<ContextPanel />);
+    expect(lastWatched()).toBe('cluster-a');
+    expect(workspaceRow()).toHaveTextContent('Workspace New chat');
+  });
+
+  it('opens the add-context popup from Add', async () => {
+    render(<ContextPanel />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add context' }));
+    expect(await screen.findByText('Context sources are coming soon.')).toBeInTheDocument();
+  });
+});

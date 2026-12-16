@@ -46,6 +46,7 @@ import { LogsViewProvider } from '@/lib/logs-view';
 import { NotificationsProvider } from '@/lib/notifications';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 import { RightSidebarProvider } from '@/lib/right-sidebar';
+import { RoutedChatProvider } from '@/lib/routed-chat';
 
 export function AppLayout() {
   // Each mode's nav mounts only in that mode. This layout stays mounted across
@@ -109,17 +110,20 @@ export function AppLayout() {
                       nearer positioned ancestor anchors here, past `main`'s clip, and the
                       children clip to the rounded corners. `@container`: the left sidebar caps
                       its width by the box's (`leftSidebarRoom`). */}
-                            <div className="@container relative mx-2 mb-2 flex min-h-0 flex-1 overflow-clip rounded-xl border border-border shadow-[0_1px_1px_rgb(0_0_0/0.1),0_1px_1.5px_rgb(0_0_0/0.1)]">
-                              <LeftSidebar nav={onDashboard ? <DashboardResourceNav /> : <ChatNav mode="chat" />} />
-                              <main
-                                ref={pageRef}
-                                className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
-                                style={{ minWidth: pageMinWidth }}
-                              >
-                                <Outlet />
-                              </main>
-                              <RightSidebar page={pageRef} />
-                            </div>
+                            {/* The chat pane reports to the right sidebar's Context panel. */}
+                            <RoutedChatProvider>
+                              <div className="@container relative mx-2 mb-2 flex min-h-0 flex-1 overflow-clip rounded-xl border border-border shadow-[0_1px_1px_rgb(0_0_0/0.1),0_1px_1.5px_rgb(0_0_0/0.1)]">
+                                <LeftSidebar nav={onDashboard ? <DashboardResourceNav /> : <ChatNav mode="chat" />} />
+                                <main
+                                  ref={pageRef}
+                                  className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background"
+                                  style={{ minWidth: pageMinWidth }}
+                                >
+                                  <Outlet />
+                                </main>
+                                <RightSidebar page={pageRef} />
+                              </div>
+                            </RoutedChatProvider>
                           </SidebarProvider>
                         </ClusterNamespacesProvider>
                       </ClusterCachedDataKindsProvider>

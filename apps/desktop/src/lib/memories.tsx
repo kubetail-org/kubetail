@@ -57,9 +57,12 @@ export function useMemories(clusterID: string | undefined): {
   memories: Memory[];
   phase: SubscriptionPhase;
 } {
+  // Unshared: the Context panel and Settings › Memory can watch one cluster at once, and
+  // the one mounting second would join the running stream after its snapshot.
   const { data, connected, error } = useFoldedSubscription(
     { query: MemoryCollectionWatchDocument, variables: { clusterID: clusterID ?? '' }, pause: !clusterID },
     reduceMemories,
+    { unshared: true },
   );
 
   const items = data?.items;

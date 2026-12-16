@@ -89,6 +89,11 @@ vi.mock('@/lib/log-windows', async (importOriginal) => {
 vi.mock('@/components/chat/chat-nav', () => ({
   ChatNav: () => <nav aria-label="Chats" />,
 }));
+// Chat mode's right sidebar holds the chat's context, which watches memories and opens
+// Settings; this test only places the panel.
+vi.mock('@/components/chat/context-panel', () => ({
+  ContextPanel: () => <section aria-label="Context" />,
+}));
 // The layout mounts the chat outbox, whose send wants a client. Nothing here sends.
 // The log windows are bound to the active cluster.
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: 'c1' }) }));
