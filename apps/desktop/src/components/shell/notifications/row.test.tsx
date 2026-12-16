@@ -20,49 +20,92 @@ import type { Notification } from '@/lib/notifications';
 import { notificationRecord } from '@/test-utils';
 
 import { NotificationRow } from './row';
+import type { NotificationRowVariant } from './row';
 
-function draw(notification: Notification, over: { error?: string; marking?: boolean; clusterName?: string } = {}) {
-  const onMarkRead = vi.fn();
-  const { container } = render(
+function draw(
+  notification: Notification,
+  over: { variant?: NotificationRowVariant; clusterName?: string; selected?: boolean; busy?: boolean } = {},
+) {
+  const onPress = vi.fn();
+  const { container, unmount } = render(
     <NotificationRow
       notification={notification}
       clusterName={over.clusterName}
-      incidentState={undefined}
-      expanded={false}
-      waiting={false}
-      marking={over.marking ?? false}
-      error={over.error}
-      onPress={() => {}}
-      onMarkRead={onMarkRead}
+      variant={over.variant ?? 'inbox'}
+      selected={over.selected}
+      busy={over.busy}
+      onPress={onPress}
     />,
   );
-  return { container, onMarkRead };
+  return { container, unmount, onPress };
 }
 
+const row = () => screen.getByRole('button');
+const read = { readAt: '2026-11-02T00:00:00Z' };
+// `createdAt` is days past, so the age reads in days.
+const ageText = /\d+d/;
+
 describe('NotificationRow', () => {
-  it('says an unread row is unread, by weight and in words, and offers Mark as read', async () => {
-    const { onMarkRead } = draw(notificationRecord());
-    expect(screen.getByText('Unread')).toBeInTheDocument();
-    expect(screen.getByText('Crash loop').closest('span.font-semibold')).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
-    expect(onMarkRead).toHaveBeenCalledTimes(1);
+  it('sets an unread title in a heavier weight, says Unread to a screen reader and dots it in the inbox', () => {
+    const { container } = draw(notificationRecord());
+    expect(screen.getByText('Crash loop').closest('span.font-medium')).not.toBeNull();
+    expect(screen.getByText('Unread')).toHaveClass('sr-only');
+    expect(container.querySelector('span.bg-info')).not.toBeNull();
   });
 
-  it('draws a read row without the word or the button', () => {
-    draw(notificationRecord({ readAt: '2026-11-02T00:00:00Z' }));
+  it('draws a read row muted, with no Unread and no dot', () => {
+    const { container } = draw(notificationRecord(read));
+    expect(screen.getByText('Crash loop').closest('span.text-muted-foreground')).not.toBeNull();
     expect(screen.queryByText('Unread')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Mark as read' })).not.toBeInTheDocument();
+    expect(container.querySelector('span.bg-info')).toBeNull();
+  });
+
+  it('marks the selected inbox row current and fills it', () => {
+    draw(notificationRecord(read), { selected: true });
+    expect(row()).toHaveAttribute('aria-current', 'true');
+    expect(row()).toHaveClass('bg-secondary');
+  });
+
+  it('leaves an unselected inbox row unmarked and unfilled, unread or not', () => {
+    draw(notificationRecord());
+    expect(row()).not.toHaveAttribute('aria-current');
+    expect(row()).not.toHaveClass('bg-secondary');
+  });
+
+  it('says its cluster’s name and age on the inbox row’s last line, or the age alone', () => {
+    const { container, unmount } = draw(notificationRecord(), { clusterName: 'prod' });
+    const meta = container.querySelector('span.text-\\[11px\\]')!;
+    expect(meta).toHaveTextContent(/^prod · \d+d$/);
+    unmount();
+    const bare = draw(notificationRecord()).container.querySelector('span.text-\\[11px\\]')!;
+    expect(bare).toHaveTextContent(/^\d+d$/);
+  });
+
+  it('fills an unread popup row, with no unread dot, and sets its age on the title line', () => {
+    const { container } = draw(notificationRecord(), { variant: 'popup', clusterName: 'prod' });
+    expect(row()).toHaveClass('bg-secondary');
+    expect(container.querySelector('span.bg-info')).toBeNull();
+    expect(screen.getByText('Unread')).toHaveClass('sr-only');
+    const titleLine = screen.getByText('Crash loop').closest('span.flex')!;
+    expect(titleLine).toHaveTextContent(ageText);
+    expect(screen.getByText('prod')).toHaveClass('truncate');
+  });
+
+  it('leaves a read popup row unfilled, and draws no cluster line without a cluster', () => {
+    const { container } = draw(notificationRecord(read), { variant: 'popup' });
+    expect(row()).not.toHaveClass('bg-secondary');
+    expect(container.querySelectorAll('span.text-\\[11px\\]')).toHaveLength(1);
   });
 
   it('names its cluster, drawn as text', () => {
     const { container } = draw(notificationRecord(), { clusterName: 'prod‮' });
-    expect(screen.getByRole('button', { name: /prod/ })).toBeInTheDocument();
+    expect(row()).toHaveAccessibleName(/prod/);
     expect(container.querySelectorAll('mark')).toHaveLength(1);
   });
 
   it('names its severity in words, beside the dot', () => {
     draw(notificationRecord({ severity: 'Warning' }));
-    expect(screen.getByRole('button', { name: /^Warning/ })).toBeInTheDocument();
+    expect(row()).toHaveAccessibleName(/^Warning/);
   });
 
   it('spells out a control or reordering character in the title and body', () => {
@@ -70,9 +113,10 @@ describe('NotificationRow', () => {
     expect(container.querySelectorAll('mark')).toHaveLength(2);
   });
 
-  it('holds Mark as read while one is in flight, and draws a refusal', () => {
-    draw(notificationRecord(), { marking: true, error: 'no such notification' });
-    expect(screen.getByRole('button', { name: 'Mark as read' })).toBeDisabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('no such notification');
+  it('says it is busy while its press waits, and reports a press', async () => {
+    const { onPress } = draw(notificationRecord(), { busy: true });
+    expect(row()).toHaveAttribute('aria-busy', 'true');
+    await userEvent.click(row());
+    expect(onPress).toHaveBeenCalledTimes(1);
   });
 });

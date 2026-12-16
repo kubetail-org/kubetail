@@ -12,18 +12,20 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The inbox: every retained notification, or the unread alone, of every cluster or
-// one. The filters are the dialog's own state and start on All and every cluster;
-// opening the dialog marks nothing. A cluster is picked by its id and named by its
-// current name, so a rename keeps what the filter shows, and the unread summary counts
-// its alone. The clusters are held through a reconnect, so only a cluster gone from a
-// settled list drops the pick.
-// An OS notification's press opens it with its details open, or none. Mark all as
-// read marks every cluster's, so it shows under every cluster alone.
+// The inbox: a list of every retained notification, or the unread alone, of every
+// cluster or one, and the selected one's details beside it. A press on a row selects
+// it; the details mark it read once drawn. The filters are the dialog's own state and
+// start on All and every cluster; opening the dialog marks nothing. A cluster is picked
+// by its id and named by its current name, so a rename keeps what the filter shows, and
+// the unread line counts its alone. The clusters are held through a reconnect, so only
+// a cluster gone from a settled list drops the pick.
+// An OS notification's press, or a popup row's, opens it with that notification
+// selected, or none. Mark all as read marks every cluster's, so it shows under every
+// cluster alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
 import { X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { DialogClose, DialogTitle, PanelDialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -31,26 +33,31 @@ import { EVERY } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
 import { type AppDialogProps, useDialog } from '@/lib/dialog';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
+import { useIncidents } from '@/lib/incidents';
 import {
   countUnread,
-  summaryLine,
+  incidentIDOf,
+  unreadLine,
   useNotificationMarkAllRead,
+  useNotificationMarkRead,
   useNotifications,
   usePressedNotificationDetails,
   useUnreadNotifications,
 } from '@/lib/notifications';
 
-import { NotificationList } from './list';
+import { NotificationDetails } from './details';
+import { NotificationList, shownNotifications, useInboxSelection } from './list';
+import { UnreadToggles } from './unread-toggles';
 
-const FILTERS = ['All', 'Unread'] as const;
-type Filter = (typeof FILTERS)[number];
+const DETAIL_PANE = 'flex min-w-0 flex-1 flex-col overflow-y-auto px-7 py-6';
 
 export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
-  const { openDialog } = useDialog();
   const notifications = useNotifications();
   const allUnread = useUnreadNotifications();
+  const incidents = useIncidents();
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
-  const [filter, setFilter] = useState<Filter>('All');
+  const { marking, errors, markRead } = useNotificationMarkRead();
+  const [unreadOnly, setUnreadOnly] = useState(false);
   const [picked, setPicked] = useState(EVERY);
   const { clusters } = useClusters();
   const settledClusters = useLastSettled(clusters, clusters !== null);
@@ -64,18 +71,53 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
         : countUnread(notifications.filter((n) => n.clusterID === cluster)),
     [cluster, notifications, allUnread],
   );
+  const { openDialog } = useDialog();
   const { details, releaseDetails } = usePressedNotificationDetails();
   useEffect(() => releaseDetails, [releaseDetails]);
+
+  const clusterID = cluster === EVERY ? null : cluster;
+  const { selectedID, select } = useInboxSelection(unreadOnly, clusterID, details);
+  // The pane is blank while the list is: loading, or empty.
+  const listEmpty = !notifications || shownNotifications(notifications, unreadOnly, clusterID, selectedID).length === 0;
+  const selected = selectedID === null ? undefined : notifications?.find((n) => n.id === selectedID);
+  // Each selection opens at its top; an update to it keeps the reader's place. The pane
+  // stays mounted, so focus in it survives a new selection.
+  const detailPane = useRef<HTMLElement>(null);
+  // Whether focus is in the pane. A blur to nowhere keeps it: an engine that blurs a
+  // control as it removes it gives no new target, and leaving the window moves no focus.
+  const paneFocused = useRef(false);
+  useEffect(() => {
+    const pane = detailPane.current;
+    if (!pane) {
+      paneFocused.current = false;
+      return;
+    }
+    pane.scrollTop = 0;
+    // A new selection can remove the focused control, such as the incident badge.
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (paneFocused.current && lost) pane.focus({ preventScroll: true });
+  }, [selectedID]);
+  const incidentID = selected ? incidentIDOf(selected) : null;
+  // Undefined for none or while the incidents load, null once they land without it.
+  const incident =
+    incidentID === null || incidents === null ? undefined : (incidents.find((i) => i.id === incidentID) ?? null);
 
   return (
     <PanelDialog
       open={open}
       onOpenChange={onOpenChange}
-      className="h-160 w-180 flex-col bg-popover shadow-2xl sm:max-w-[calc(100%-2rem)]"
+      className="h-160 w-240 flex-col bg-popover shadow-2xl sm:max-w-[calc(100%-2rem)]"
     >
-      <div className="flex flex-wrap items-center gap-3 border-b py-3 pr-4 pl-6">
+      <div className="flex items-center gap-2 pt-4 pr-4 pb-2 pl-6">
         <DialogTitle className="text-base font-medium text-popover-foreground">Notifications</DialogTitle>
-        <p className="flex-1 text-sm text-muted-foreground">{unread && summaryLine(unread)}</p>
+        <p className="text-[13px] text-muted-foreground">{unread && unreadLine(unread)}</p>
+        <div className="flex-1" />
+        <DialogClose aria-label="Close" render={<Button variant="ghost" size="icon-sm" />}>
+          <X className="size-4" />
+        </DialogClose>
+      </div>
+      <div className="flex items-center gap-2 border-b border-input px-6 pb-3">
+        <UnreadToggles unreadOnly={unreadOnly} onChange={setUnreadOnly} />
         <Select value={cluster} onValueChange={(next) => setPicked(next as string)}>
           <SelectTrigger size="sm" aria-label="Cluster" className="w-44">
             <SelectValue>
@@ -91,43 +133,61 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
             ))}
           </SelectContent>
         </Select>
-        <div role="group" aria-label="Show" className="flex gap-1">
-          {FILTERS.map((f) => (
-            <Button
-              key={f}
-              variant={filter === f ? 'secondary' : 'ghost'}
-              size="sm"
-              aria-pressed={filter === f}
-              onClick={() => setFilter(f)}
-            >
-              {f}
-            </Button>
-          ))}
-        </div>
+        <div className="flex-1" />
         {cluster === EVERY && (
           <Button variant="outline" size="sm" disabled={!unread?.total || sending} onClick={() => void markAllRead()}>
             Mark all as read
           </Button>
         )}
-        <DialogClose aria-label="Close" render={<Button variant="ghost" size="icon" className="size-7 rounded-md" />}>
-          <X className="size-4" />
-        </DialogClose>
       </div>
       {error && (
-        <p role="alert" className="px-6 pt-3 text-xs text-destructive">
+        <p role="alert" className="border-b border-input px-6 py-2 text-xs text-destructive">
           <VisibleText text={error} />
         </p>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-4">
+      <div className="flex min-h-0 flex-1">
         <NotificationList
-          pressedDetails={details}
+          variant="inbox"
+          className="w-85 shrink-0 overflow-y-auto border-r border-input"
           notifications={notifications}
-          unreadOnly={filter === 'Unread'}
-          clusterID={cluster === EVERY ? null : cluster}
+          unreadOnly={unreadOnly}
+          clusterID={clusterID}
           clusterNames={clusterNames}
-          empty={filter === 'Unread' ? 'No unread notifications' : 'No notifications'}
-          onOpenIncident={(incidentID) => openDialog('incidents', incidentID)}
+          selectedID={selectedID}
+          onPress={(n) => select(n.id)}
+          scrollTo={details}
         />
+        {selected ? (
+          // A tab stop, since the pane may hold no control to scroll by.
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- its focus handlers only track where focus is
+          <section
+            ref={detailPane}
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable so the arrow and page keys reach the scroller
+            tabIndex={0}
+            aria-label="Notification details"
+            onFocus={() => {
+              paneFocused.current = true;
+            }}
+            onBlur={(event) => {
+              if (event.relatedTarget !== null) paneFocused.current = false;
+            }}
+            className={`${DETAIL_PANE} outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset`}
+          >
+            <NotificationDetails
+              notification={selected}
+              clusterName={selected.clusterID === null ? undefined : clusterNames.get(selected.clusterID)}
+              incident={incident}
+              marking={marking.has(selected.id)}
+              error={errors.get(selected.id)}
+              onMarkRead={() => void markRead(selected.id)}
+              onOpenIncident={() => incidentID !== null && openDialog('incidents', incidentID)}
+            />
+          </section>
+        ) : (
+          <div className={DETAIL_PANE}>
+            {!listEmpty && <p className="m-auto text-sm text-muted-foreground">None selected</p>}
+          </div>
+        )}
       </div>
     </PanelDialog>
   );

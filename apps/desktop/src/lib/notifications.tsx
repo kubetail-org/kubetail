@@ -158,7 +158,7 @@ const SEVERITY_KEY: Record<NotificationSeverity, 'critical' | 'warning' | 'info'
   Info: 'info',
 };
 
-/** The unread summary, as the bell's label and the inbox say it: `4 unread · 1 critical · 3 info`. */
+/** The unread summary, as the bell's label says it: `4 unread · 1 critical · 3 info`. */
 export function summaryLine(unread: UnreadNotifications): string {
   if (unread.total === 0) return 'No unread notifications';
   const parts = [`${unread.total} unread`];
@@ -167,6 +167,11 @@ export function summaryLine(unread: UnreadNotifications): string {
     if (unread[key] > 0) parts.push(`${unread[key]} ${key}`);
   }
   return parts.join(' · ');
+}
+
+/** The unread count alone, as the inbox's header says it: `4 unread`. */
+export function unreadLine(unread: UnreadNotifications): string {
+  return unread.total === 0 ? 'No unread notifications' : `${unread.total} unread`;
 }
 
 /** The unread among `notifications`, in all and by severity. */
@@ -305,22 +310,28 @@ type PressContextValue = {
   // The details the inbox opens, a new object for each press, until the inbox unmounts.
   details: PressedDetails | null;
   releaseDetails: () => void;
+  // Opens the inbox on a notification's details, as a press does.
+  openDetails: (notificationID: string) => void;
 };
 const PressContext = createContext<PressContextValue | null>(null);
 
 // Takes each OS notification press and follows it once the lists it needs land: the
 // Incidents dialog, whose detail marks the notification read, or the inbox, holding
-// its details open or none.
+// its details open or none. The popup's row opens its details in the inbox the same way.
 function usePressState(notifications: Notification[] | null): PressContextValue {
   const [press, setPress] = useState<Press | null>(null);
-  const [decided, setDecided] = useState<{ press: Press; outcome: PressOutcome; released: boolean } | null>(null);
+  const [decided, setDecided] = useState<{ press: Press; outcome: PressOutcome } | null>(null);
+  const [details, setDetails] = useState<PressedDetails | null>(null);
   useOSNotificationPresses(setPress);
   const incidents = useIncidents();
 
   // Decided in the render the lists it needs land in.
   if (press && decided?.press !== press) {
     const outcome = decidePress(press, notifications, incidents);
-    if (outcome) setDecided({ press, outcome, released: false });
+    if (outcome) {
+      setDecided({ press, outcome });
+      setDetails(outcome.kind === 'details' ? outcome : null);
+    }
   }
 
   const dialogHost = useDialogHost();
@@ -333,9 +344,18 @@ function usePressState(notifications: Notification[] | null): PressContextValue 
     else dialogHost?.openDialog('notifications');
   }, [outcome, dialogHost]);
 
-  const details = outcome?.kind === 'details' && !decided?.released ? outcome : null;
-  const releaseDetails = useCallback(() => setDecided((d) => d && { ...d, released: true }), []);
-  return useMemo(() => ({ outcome, details, releaseDetails }), [outcome, details, releaseDetails]);
+  const releaseDetails = useCallback(() => setDetails(null), []);
+  const openDetails = useCallback(
+    (notificationID: string) => {
+      setDetails({ kind: 'details', notificationID });
+      dialogHost?.openDialog('notifications');
+    },
+    [dialogHost],
+  );
+  return useMemo(
+    () => ({ outcome, details, releaseDetails, openDetails }),
+    [outcome, details, releaseDetails, openDetails],
+  );
 }
 
 function usePressContext(): PressContextValue {
@@ -356,6 +376,11 @@ export function useOSNotificationPress(): PressOutcome | null {
 export function usePressedNotificationDetails(): Pick<PressContextValue, 'details' | 'releaseDetails'> {
   const { details, releaseDetails } = usePressContext();
   return { details, releaseDetails };
+}
+
+/** Opens the inbox with a notification's details, as the popup's row does. */
+export function useOpenNotificationDetails(): (notificationID: string) => void {
+  return usePressContext().openDetails;
 }
 
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {

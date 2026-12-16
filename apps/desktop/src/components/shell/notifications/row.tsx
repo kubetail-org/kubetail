@@ -12,84 +12,82 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A notification's row: its severity, title, body and time, its cluster's name,
-// and its incident's state. An unread row is set in a heavier weight and says
-// Unread, so read and unread differ by more than color.
-import { Button } from '@kubetail/ui/elements/button';
+// A notification's row: its severity, title, body, cluster's name and age. The inbox's
+// marks the selected row and dots an unread one; the popup's fills an unread one and
+// sets its age on the title line. An unread row is set in a heavier weight and says
+// Unread to a screen reader, so read and unread differ by more than color.
 import { cn } from '@kubetail/ui/lib/utils';
 
 import { RelativeTime } from '@/components/primitives/relative-time';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { LIST_ROW_CLASS } from '@/lib/control-style';
+import { humanMinutes } from '@/lib/human-duration';
 import { NOTIFICATION_SEVERITY_DOT, NOTIFICATION_SEVERITY_LABEL } from '@/lib/notifications';
 import type { Notification } from '@/lib/notifications';
+
+export type NotificationRowVariant = 'inbox' | 'popup';
+
+const ROW_CLASS =
+  'flex w-full items-start gap-2.5 border-b border-input py-2.5 text-left outline-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
 export function NotificationRow({
   notification,
   clusterName,
-  incidentState,
-  expanded,
-  waiting,
-  marking,
-  error,
+  variant,
+  selected = false,
+  busy = false,
   onPress,
-  onMarkRead,
 }: {
   notification: Notification;
   // Its cluster's current name; undefined for none, or one the app does not know.
   clusterName: string | undefined;
-  // Its incident's state; undefined for none, or one the lists lack or still load.
-  incidentState: string | undefined;
-  expanded: boolean;
-  waiting: boolean;
-  marking: boolean;
-  error: string | undefined;
+  variant: NotificationRowVariant;
+  // The inbox's row drawn in the detail pane.
+  selected?: boolean;
+  // A press waiting for the incidents before it decides.
+  busy?: boolean;
   onPress: () => void;
-  onMarkRead: () => void;
 }) {
   const unread = notification.readAt === null;
+  const inbox = variant === 'inbox';
+  const age = <RelativeTime ms={Date.parse(notification.createdAt)} format={humanMinutes} />;
   return (
-    <div className="flex flex-col">
-      <div className="flex items-start gap-1">
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-busy={waiting}
-          onClick={onPress}
-          className={cn(LIST_ROW_CLASS, 'min-w-0 flex-1 gap-0.5')}
-        >
-          <span className="flex items-center gap-2">
-            <span
-              aria-hidden
-              className={cn('size-2 shrink-0 rounded-full', NOTIFICATION_SEVERITY_DOT[notification.severity])}
-            />
-            <span className="sr-only">{NOTIFICATION_SEVERITY_LABEL[notification.severity]}</span>
-            <span className={cn('truncate', unread ? 'font-semibold' : 'text-muted-foreground')}>
-              <VisibleText text={notification.title} />
-            </span>
-            {unread && <span className="ml-auto shrink-0 text-xs font-medium">Unread</span>}
+    <button
+      type="button"
+      aria-current={selected ? 'true' : undefined}
+      aria-busy={busy}
+      onClick={onPress}
+      className={cn(ROW_CLASS, inbox ? 'pr-4 pl-5' : 'px-4', (inbox ? selected : unread) && 'bg-secondary')}
+    >
+      <span
+        aria-hidden
+        className={cn('mt-1.25 size-2 shrink-0 rounded-full', NOTIFICATION_SEVERITY_DOT[notification.severity])}
+      />
+      <span className="sr-only">{NOTIFICATION_SEVERITY_LABEL[notification.severity]}</span>
+      <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span className="flex items-center gap-2">
+          <span
+            className={cn(
+              'min-w-0 flex-1 truncate text-[13px]',
+              unread ? 'font-medium text-popover-foreground' : 'text-muted-foreground',
+            )}
+          >
+            <VisibleText text={notification.title} />
           </span>
-          <span className="truncate text-xs text-muted-foreground">
-            <VisibleText text={notification.body} />
-          </span>
-          <span className="flex gap-2 text-xs text-muted-foreground">
-            <RelativeTime ms={Date.parse(notification.createdAt)} />
+          {unread && <span className="sr-only">Unread</span>}
+          {inbox && unread && <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-info" />}
+          {!inbox && <span className="shrink-0 text-[11px] text-muted-foreground">{age}</span>}
+        </span>
+        <span className="truncate text-xs text-muted-foreground">
+          <VisibleText text={notification.body} />
+        </span>
+        {(inbox || clusterName) && (
+          <span className="truncate text-[11px] text-muted-foreground">
             {clusterName && <VisibleText text={clusterName} />}
-            {incidentState && <span>{incidentState}</span>}
-            {waiting && <span>Opening…</span>}
+            {inbox && clusterName && ' · '}
+            {inbox && age}
           </span>
-        </button>
-        {unread && (
-          <Button type="button" variant="ghost" size="sm" disabled={marking} onClick={onMarkRead}>
-            Mark as read
-          </Button>
         )}
-      </div>
-      {error && (
-        <p role="alert" className="px-2 text-xs text-destructive">
-          <VisibleText text={error} />
-        </p>
-      )}
-    </div>
+      </span>
+    </button>
   );
 }
