@@ -14,11 +14,15 @@
 
 // A chat that has not started. Nothing is written until the first send, which
 // creates the chat and moves the window to its route — so a stray visit leaves no
-// empty row in the sidebar.
+// empty row in the sidebar. Under the composer, a glance at the cluster, whose Ask
+// joins a question onto the draft, keeping what was typed, and sends nothing.
 import { createRoute, useNavigate } from '@tanstack/react-router';
 
 import { CenteredColumn } from '@/components/chat/centered-column';
 import { NewChatPane } from '@/components/chat/chat-pane';
+import { OverviewGlance } from '@/components/dashboard/overview';
+import { useActiveCluster } from '@/lib/active-cluster';
+import { useAppendChatDraft, useChatOutbox } from '@/lib/chat-outbox';
 import { Route as appRoute } from '@/routes/_app';
 
 export const Route = createRoute({
@@ -29,16 +33,35 @@ export const Route = createRoute({
 
 function Chat() {
   const navigate = useNavigate();
+  const appendDraft = useAppendChatDraft();
+  const { clusterID } = useActiveCluster();
+  // A send in flight or held owns the draft. Text joined onto it then is all that stays
+  // for the next new chat once the send lands, and Retry resends only what it held.
+  const newChatIdle = useChatOutbox('chat', null, clusterID).send.status === 'idle';
 
   return (
-    <CenteredColumn>
-      <NewChatPane
-        mode="chat"
-        centered
-        empty={<h1 className="text-center text-2xl">Ask about your cluster.</h1>}
-        // Replace, so Back returns to whatever came before the empty page.
-        onCreated={(chatId) => navigate({ to: '/chat/$chatId', params: { chatId }, replace: true })}
-      />
-    </CenteredColumn>
+    // The page scrolls as a whole when it is taller than the window.
+    <div className="flex-1 overflow-y-auto">
+      <CenteredColumn>
+        <NewChatPane
+          mode="chat"
+          stacked
+          empty={
+            <h1 className="text-center text-[28px]/9.5 font-normal text-foreground">Ask your cluster anything.</h1>
+          }
+          below={
+            // The outbox asks for the box, which takes focus once it holds the question.
+            <OverviewGlance
+              canAsk={clusterID !== undefined && newChatIdle}
+              onAsk={(draft) => {
+                if (clusterID !== undefined) appendDraft('chat', clusterID, draft);
+              }}
+            />
+          }
+          // Replace, so Back returns to whatever came before the empty page.
+          onCreated={(chatId) => navigate({ to: '/chat/$chatId', params: { chatId }, replace: true })}
+        />
+      </CenteredColumn>
+    </div>
   );
 }

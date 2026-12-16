@@ -83,7 +83,7 @@ function Code({ className, children, ...p }: ComponentProps<'code'>) {
     [lang, children, ready],
   );
   return (
-    <code className={`rounded bg-muted px-1 py-0.5 font-mono text-xs ${className ?? ''}`} {...p}>
+    <code className={`rounded bg-muted px-1 py-0.5 font-mono text-[0.875em] ${className ?? ''}`} {...p}>
       {body}
     </code>
   );
@@ -116,7 +116,7 @@ function CodeBlock({ node, children, ...p }: ComponentProps<'pre'> & ExtraProps)
           <VisibleText text={lang} />
         </p>
       )}
-      <pre className="overflow-x-auto [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[13px]/5" {...p}>
+      <pre className="overflow-x-auto [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[0.875em]/[1.5]" {...p}>
         {children}
       </pre>
       <CopyButton
@@ -128,16 +128,17 @@ function CodeBlock({ node, children, ...p }: ComponentProps<'pre'> & ExtraProps)
   );
 }
 
+// Sizes are in em, so headings and code keep their proportions to the text they sit in.
 const components = {
   a: Link,
   p: (p: ComponentProps<'p'>) => <p className="my-2 first:mt-0 last:mb-0" {...p} />,
   h1: ({ children, ...p }: ComponentProps<'h1'>) => (
-    <h1 className="mt-4 mb-2 text-base font-semibold first:mt-0" {...p}>
+    <h1 className="mt-4 mb-2 text-[1.125em] font-semibold first:mt-0" {...p}>
       {children}
     </h1>
   ),
   h2: ({ children, ...p }: ComponentProps<'h2'>) => (
-    <h2 className="mt-4 mb-2 text-base font-semibold first:mt-0" {...p}>
+    <h2 className="mt-4 mb-2 text-[1.125em] font-semibold first:mt-0" {...p}>
       {children}
     </h2>
   ),

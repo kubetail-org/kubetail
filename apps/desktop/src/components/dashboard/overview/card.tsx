@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // The frame each of the Overview's tables sits in: a titled header, a row of column headers,
-// the first few rows, and a link to the page with the rest.
+// the first few rows, and a link to the page with the rest. A compact card, as a new chat's
+// glance draws, is the header and the rows alone, its column headers left to screen readers.
 import { cn } from '@kubetail/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
@@ -40,7 +41,8 @@ type OverviewCardProps<T> = {
   rowKey: (row: T) => string;
   empty: string;
   // The footer's link, shown when there are more than the rows, or `always`.
-  link: { label: string; resource: DashboardResource; always?: boolean };
+  link?: { label: string; resource: DashboardResource; always?: boolean };
+  compact?: boolean;
 };
 
 export function OverviewCard<T>({
@@ -53,15 +55,25 @@ export function OverviewCard<T>({
   rowKey,
   empty,
   link,
+  compact = false,
 }: OverviewCardProps<T>) {
-  const row = cn('grid items-center gap-3 border-t border-border px-3 py-2.5', grid);
+  // With no column headers drawn above it, the first row sits under the card's header and its border.
+  const rule = (index: number) => (compact && index === 0 ? '' : 'border-t border-border');
+  const row = (index: number) => cn('grid items-center gap-3 px-3', compact ? 'py-2' : 'py-2.5', rule(index), grid);
   return (
     <section
       aria-label={title}
       className="@container flex min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-background text-xs/4.5"
     >
       <header className="flex h-10 items-center justify-between gap-3 border-b border-border bg-card px-3 py-2.5">
-        <h2 className="truncate text-[13px]/[19px] font-semibold text-foreground">{title}</h2>
+        <h2
+          className={cn(
+            'truncate font-semibold',
+            compact ? 'text-xs/4.5 text-muted-foreground' : 'text-[13px]/[19px] text-foreground',
+          )}
+        >
+          {title}
+        </h2>
         {rows !== undefined && <span className="shrink-0 truncate text-muted-foreground">{count}</span>}
       </header>
       {rows === undefined ? (
@@ -72,7 +84,11 @@ export function OverviewCard<T>({
         <div role="table" aria-label={title}>
           <div
             role="row"
-            className={cn('grid h-8.5 items-center gap-3 px-3 py-2 font-medium text-muted-foreground', grid)}
+            className={cn(
+              'grid h-8.5 items-center gap-3 px-3 py-2 font-medium text-muted-foreground',
+              compact && 'sr-only',
+              grid,
+            )}
           >
             {columns.map((c) => (
               <div key={c.key} role="columnheader" className={cn('truncate', c.className)}>
@@ -81,14 +97,14 @@ export function OverviewCard<T>({
             ))}
           </div>
           {rows.length === 0 ? (
-            <div role="row" className="border-t border-border px-3 py-2.5">
+            <div role="row" className={cn('px-3 py-2.5', rule(0))}>
               <div role="cell" className="truncate text-muted-foreground">
                 {empty}
               </div>
             </div>
           ) : (
-            rows.map((r) => (
-              <div key={rowKey(r)} role="row" className={row}>
+            rows.map((r, i) => (
+              <div key={rowKey(r)} role="row" className={row(i)}>
                 {columns.map((c) => (
                   <div key={c.key} role="cell" className={cn('min-w-0 truncate', c.className)}>
                     {c.cell(r)}
@@ -99,7 +115,7 @@ export function OverviewCard<T>({
           )}
         </div>
       )}
-      {rows !== undefined && (link.always || total > rows.length) && (
+      {link && rows !== undefined && (link.always || total > rows.length) && (
         <Link
           to="/dashboard"
           search={(prev) => ({ ...prev, resource: link.resource })}

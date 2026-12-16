@@ -74,9 +74,9 @@ export type ClusterCachedDataOverview =
   ClusterCachedDataOverviewStateWatchSubscription['clusterCachedDataOverviewStateWatch'];
 
 // The active cache's overview in `namespace`, '' for every namespace: undefined until its first
-// value, and while the cluster has no active cache. The Overview page is its only consumer, so
-// the subscription is shared; a second consumer that can mount late would move it into a
-// provider.
+// value, and while the cluster has no active cache. The subscription is shared, which holds while
+// its readers never mount together: the Overview page and /chat's glance are different routes. A
+// reader that can mount beside another, late, would miss the snapshot and needs a provider.
 export function useClusterCachedDataOverviewStateWatch(namespace: string): ClusterCachedDataOverview | undefined {
   const { clusterID, cacheID, active } = useActiveCluster();
   const { data } = useFoldedSubscription<ClusterCachedDataOverviewStateWatchSubscription, ClusterCachedDataOverview>(

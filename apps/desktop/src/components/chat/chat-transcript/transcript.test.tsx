@@ -551,6 +551,16 @@ describe('ChatTranscript', () => {
     expect(screen.getByText('the answer')).toBeInTheDocument();
   });
 
+  it('draws the question and the answer at 16/26, and the work around them as it was', () => {
+    draw([
+      msg({ id: 'm1', role: 'User', content: [{ type: 'text', text: 'why?' }] }),
+      msg({ id: 'm2', seq: 2, thinking: 'the pod question', finishedAt: '2026-11-15T10:00:05Z' }),
+    ]);
+    expect(screen.getByText('why?')).toHaveClass('text-base/6.5');
+    expect(screen.getByText('the answer').closest('.text-base\\/6\\.5')).not.toBeNull();
+    expect(screen.getByText('Worked for 5s').closest('.text-base\\/6\\.5')).toBeNull();
+  });
+
   it('skips a complete message with nothing to say about itself, whatever its role', () => {
     draw([
       msg({

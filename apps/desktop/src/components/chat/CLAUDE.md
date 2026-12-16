@@ -102,4 +102,4 @@ The security records of the tools whose requests this draws: [bash offered to ev
 
 ## The chat list
 
-`ChatNav` takes `mode`, deciding which chats it lists and where a row points (`/chat/$chatId`, or the dashboard's `chat` param, behind the strip's History). Rename (`ChatRenameBox`) and Delete (`ChatDeleteDialog`) are shared with `ChatHeader`. `Chat.awaitingApproval` draws a *Waiting on you* dot.
+`ChatNav` takes `mode`, deciding which chats it lists and where a row points (`/chat/$chatId`, or the dashboard's `chat` param, behind the strip's History). On `/chat` it lists a *New chat* row first, active, with no actions: no stored chat, so no `data-row-link`. Rename (`ChatRenameBox`) and Delete (`ChatDeleteDialog`) are shared with `ChatHeader`. `Chat.awaitingApproval` draws a *Waiting on you* dot.

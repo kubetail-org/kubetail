@@ -29,7 +29,7 @@ vi.mock('@/components/dashboard/ask-about-object', () => ({
   useAskAboutObject: () => ({ ask: askAbout, canAsk: ready.ask }),
 }));
 
-const { NeedsAttention } = await import('./needs-attention');
+const { CompactNeedsAttention, NeedsAttention } = await import('./needs-attention');
 const { bodyRows, renderOnDashboard } = await import('./testutil');
 
 function problem(name: string, label = 'CrashLoopBackOff', verdict: 'failing' | 'pending' = 'failing'): ProblemPod {
@@ -156,6 +156,64 @@ describe('NeedsAttention', () => {
 
   it('waits for the pods behind a spinner', async () => {
     await renderOnDashboard(<NeedsAttention onViewYaml={onViewYaml} />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+  });
+});
+
+describe('CompactNeedsAttention', () => {
+  const onAsk = vi.fn();
+  const compactRows = () => within(screen.getByRole('table', { name: 'Needs attention' })).getAllByRole('row');
+
+  it('draws three rows at most, with no visible column headers or footer link, counting every pod', async () => {
+    await renderOnDashboard(
+      <CompactNeedsAttention
+        problems={{ count: 5, rows: ['a', 'b', 'c', 'd'].map((n) => problem(n)) }}
+        onAsk={onAsk}
+        canAsk
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Needs attention' })).toHaveTextContent(/^Needs attention5/);
+    const [headers, ...podRows] = compactRows();
+    expect(headers).toHaveClass('sr-only');
+    expect(podRows).toHaveLength(3);
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('draws each pod over its namespace, its problem and a since a narrow window or card hides', async () => {
+    await renderOnDashboard(<CompactNeedsAttention {...all([problem('db-0')])} onAsk={onAsk} canAsk />);
+    const cells = within(compactRows()[1]).getAllByRole('cell');
+    expect(cells.map((c) => c.textContent)).toEqual(['db-0Pod · shop', 'CrashLoopBackOff', '4h', 'Ask']);
+    expect(cells[2]).toHaveClass('hidden', 'min-[960px]:@lg:block');
+    expect(screen.getByRole('columnheader', { name: 'Since' })).toHaveClass('hidden', 'min-[960px]:@lg:block');
+    expect(within(cells[0]).getByText('db-0')).toHaveClass('font-mono', 'text-foreground');
+  });
+
+  it('asks about a pod in place of its menu', async () => {
+    const user = userEvent.setup();
+    await renderOnDashboard(
+      <CompactNeedsAttention {...all([problem('db-0'), problem('db-1')])} onAsk={onAsk} canAsk />,
+    );
+    expect(screen.queryByRole('button', { name: 'Actions for db-0' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Ask about shop/db-1' }));
+    expect(onAsk).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'db-1', namespace: 'shop' }));
+  });
+
+  it('draws Ask disabled while it cannot run', async () => {
+    await renderOnDashboard(<CompactNeedsAttention {...all([problem('db-0')])} onAsk={onAsk} canAsk={false} />);
+    expect(screen.getByRole('button', { name: 'Ask about shop/db-0' })).toBeDisabled();
+  });
+
+  it('says when nothing needs attention', async () => {
+    await renderOnDashboard(<CompactNeedsAttention {...all([])} onAsk={onAsk} canAsk />);
+    expect(
+      compactRows()
+        .slice(1)
+        .map((r) => r.textContent),
+    ).toEqual(['Nothing needs attention']);
+  });
+
+  it('waits for the pods behind a spinner', async () => {
+    await renderOnDashboard(<CompactNeedsAttention onAsk={onAsk} canAsk />);
     expect(screen.getByText('Loading…')).toBeInTheDocument();
   });
 });

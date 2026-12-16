@@ -41,18 +41,21 @@ type NewChatPaneProps = {
   mode: AppMode;
   /** What fills the space above the composer. */
   empty: ReactNode;
-  /** Draw `empty` and the composer as one group in the middle of the pane. */
-  centered?: boolean;
+  /**
+   * Draw `empty`, the composer and `below` as one stack from the top, which the
+   * caller scrolls as a whole.
+   */
+  stacked?: boolean;
+  /** What a stacked pane draws under the composer. */
+  below?: ReactNode;
   /** The first send created this chat. */
   onCreated: (chatID: string) => void;
-  /** What the composer's box says while no other placeholder applies. */
-  placeholder?: string;
   /** Draw the composer's box one line high, as an open chat's is. */
   oneLine?: boolean;
 };
 
 /** A chat that has not started. Nothing is written until the first send creates it. */
-export function NewChatPane({ mode, empty, centered = false, onCreated, placeholder, oneLine }: NewChatPaneProps) {
+export function NewChatPane({ mode, empty, stacked = false, below, onCreated, oneLine }: NewChatPaneProps) {
   // The chat is filed under the window's cluster, so the composer waits on the
   // clusters watch: no snapshot yet means no answer to whether there is one.
   const { clusterID, phase } = useActiveCluster();
@@ -77,17 +80,16 @@ export function NewChatPane({ mode, empty, centered = false, onCreated, placehol
       switching={defaultChanging}
       networkAvailable={sandbox.networkAvailable}
       networkReason={sandbox.networkReason}
-      placeholder={placeholder}
       oneLine={oneLine}
     />
   );
 
-  if (centered) {
-    // Sits a little above the middle, where the eye starts.
+  if (stacked) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col justify-center gap-6 pb-30">
+      <div className="flex flex-col gap-5 pt-7.5 pb-4">
         {empty}
         {composer}
+        {below}
       </div>
     );
   }
@@ -107,24 +109,13 @@ type ChatPaneProps = {
   onGone: () => void;
   /** The pane's list, opened after the chat was named, lacks it: it was deleted. */
   onDeleted?: () => void;
-  /** What the composer's box says while no other placeholder applies. */
-  placeholder?: string;
 };
 
 /** One chat: its transcript over its composer. */
-export function ChatPane({ chatID, mode, onGone, onDeleted, placeholder }: ChatPaneProps) {
+export function ChatPane({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // Keyed on the id so the watches, the scroll position and the composer start
   // fresh when one pane moves from chat to chat.
-  return (
-    <OpenChat
-      key={chatID}
-      chatID={chatID}
-      mode={mode}
-      onGone={onGone}
-      onDeleted={onDeleted}
-      placeholder={placeholder}
-    />
-  );
+  return <OpenChat key={chatID} chatID={chatID} mode={mode} onGone={onGone} onDeleted={onDeleted} />;
 }
 
 // A chat of another cluster. It is still there, so the way out is to follow it — the
@@ -159,7 +150,7 @@ function firstWaitingEarlier(messages: ChatMessage[]): string | undefined {
   return message && waitingRequestsOf(message.toolCalls)[0]?.approval.id;
 }
 
-function OpenChat({ chatID, mode, onGone, onDeleted, placeholder }: ChatPaneProps) {
+function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
   const { chats, phase: listPhase, dropped: listDropped } = useChats();
@@ -246,7 +237,6 @@ function OpenChat({ chatID, mode, onGone, onDeleted, placeholder }: ChatPaneProp
           networkReason={sandbox.networkReason}
           networkEnabled={chat?.networkEnabled}
           switching={switching}
-          placeholder={placeholder}
           onSwitchSandbox={sandboxSwitch.setSandboxDisabled}
           onSwitchNetwork={networkSwitch.setNetworkEnabled}
           onShowWaiting={

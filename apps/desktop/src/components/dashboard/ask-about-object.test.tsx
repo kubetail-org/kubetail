@@ -33,7 +33,7 @@ const { active } = vi.hoisted(() => {
 });
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: active.clusterID }) }));
 
-const { askDraft, useAskAboutObject } = await import('./ask-about-object');
+const { askDraft, useAskAboutObject, whyDraft } = await import('./ask-about-object');
 
 const POD = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u1', namespace: 'shop', name: 'web-1' };
 const NODE = { apiVersion: 'v1', resource: 'nodes', kind: 'Node', uid: 'n1', namespace: '', name: 'node-3' };
@@ -81,6 +81,20 @@ describe('askDraft', () => {
     expect(askDraft({ ...POD, kind: 'Wid​get', name: 'web‮' })).toBe('About Wid\\u{200B}get shop/web\\u{202E}: ');
     expect(askDraft({ ...WIDGET, apiVersion: 'exa​mple.com/v1' })).toBe(
       'About Widget (widgets.exa\\u{200B}mple.com) shop/web: ',
+    );
+  });
+});
+
+describe('whyDraft', () => {
+  const pod = { name: 'web-1', namespace: 'shop', status: { label: 'CrashLoopBackOff', verdict: 'failing' as const } };
+
+  it('asks why the pod is in its state', () => {
+    expect(whyDraft(pod)).toBe('Why is pod web-1 in shop CrashLoopBackOff?');
+  });
+
+  it('spells out an invisible or reordering character in the cluster’s words', () => {
+    expect(whyDraft({ ...pod, name: 'web\u202e', status: { ...pod.status, label: 'Err\u200bor' } })).toBe(
+      'Why is pod web\\u{202E} in shop Err\\u{200B}or?',
     );
   });
 });

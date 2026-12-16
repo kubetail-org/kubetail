@@ -62,7 +62,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 - `min-h-0` goes on every *plain* flex item between frame and scroller, never on the scroller itself.
 - It must stay beside `h-` on the provider: only `min-h-*` displaces the library's hardcoded `min-h-svh` via tailwind-merge, and on Linux `--app-min-h` (100% of the `WindowFrame` inset) is shorter than `100svh`.
 - That percentage is definite only while every DOM ancestor is — one wrapper `<div>` between `WindowFrame` and the provider breaks it.
-- Any other scrolling route under `_app` needs `min-h-0` on its own chain (`chat.tsx` via `CenteredColumn`).
+- Any other scrolling route under `_app` needs `min-h-0` on its own chain, or is the scroller itself (`chat.tsx`).
 - Tests that render rows call `stubLayout()` from `@/test-utils`; jsdom has no layout, so a virtualized table renders none.
 
 ## Theming & storage

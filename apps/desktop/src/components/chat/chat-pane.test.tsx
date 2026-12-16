@@ -249,29 +249,37 @@ describe('NewChatPane', () => {
     expect(screen.queryByTestId('chat-header')).not.toBeInTheDocument();
   });
 
-  it('draws the empty slot and the composer as one group when centred', () => {
-    const pane = (centered: boolean) => (
+  it('draws the empty slot, the composer and what is below as one stack when stacked', () => {
+    const pane = (stacked: boolean) => (
       <ChatOutboxProvider>
-        <NewChatPane mode="chat" centered={centered} empty={<p>Ask about your cluster.</p>} onCreated={onCreated} />
+        <NewChatPane
+          mode="chat"
+          stacked={stacked}
+          empty={<p>Ask about your cluster.</p>}
+          below={<p>The glance</p>}
+          onCreated={onCreated}
+        />
       </ChatOutboxProvider>
     );
     const slotParent = () => screen.getByText('Ask about your cluster.').parentElement;
     const composerParent = () => screen.getByTestId('composer').parentElement;
 
-    // At the bottom, the slot fills the space above the composer.
+    // At the bottom, the slot fills the space above the composer, and nothing is below it.
     const view = render(pane(false));
     expect(slotParent()).not.toBe(composerParent());
+    expect(screen.queryByText('The glance')).not.toBeInTheDocument();
     view.rerender(pane(true));
     expect(slotParent()).toBe(composerParent());
+    expect(screen.getByText('The glance').parentElement).toBe(composerParent());
   });
 
-  it('hands the composer its caller’s placeholder and one-line box', () => {
+  it('hands the composer its caller’s one-line box', () => {
     render(
       <ChatOutboxProvider>
-        <NewChatPane mode="dashboard" empty={null} onCreated={onCreated} placeholder="How can I help?" oneLine />
+        <NewChatPane mode="dashboard" empty={null} onCreated={onCreated} oneLine />
       </ChatOutboxProvider>,
     );
-    expect(props('composer')).toMatchObject({ placeholder: 'How can I help?', oneLine: true });
+    expect(props('composer')).toMatchObject({ oneLine: true });
   });
 
   // The clusters watch is what it waits on: with no snapshot yet there is no answer
@@ -604,16 +612,6 @@ describe('ChatPane', () => {
   it('draws no title bar over another mode’s chat', () => {
     renderPanes().open('c1', { chats: [{ ...chat('c1'), mode: 'Dashboard' }] });
     expect(screen.queryByTestId('chat-header')).not.toBeInTheDocument();
-  });
-
-  it('hands the open chat’s composer its caller’s placeholder', () => {
-    setWatches({});
-    render(
-      <ChatOutboxProvider>
-        <ChatPane chatID="c1" mode="dashboard" onGone={() => onGone()} placeholder="Reply" />
-      </ChatOutboxProvider>,
-    );
-    expect(props('composer').placeholder).toBe('Reply');
   });
 
   it('reports a deletion once its list has been listed without the chat', () => {

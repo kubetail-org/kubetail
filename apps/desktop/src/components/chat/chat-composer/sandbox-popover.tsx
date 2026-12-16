@@ -19,10 +19,23 @@
 // the sandbox in its own dialog.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
-import { ShieldCheck, ShieldOff } from 'lucide-react';
+import { BadgeCheck, Container } from 'lucide-react';
 
 import { MessageSandboxSwitch } from './message-sandbox-switch';
 import { SandboxSwitch } from './sandbox-switch';
+
+// A container, sealed with a check while the next message runs in the sandbox.
+function SandboxIcon({ inside }: { inside: boolean }) {
+  return (
+    <span className="relative size-4 shrink-0" aria-hidden>
+      <Container className="size-4" />
+      {inside && (
+        // The seal's outline in the background's colour is the ring that parts it from the container.
+        <BadgeCheck className="absolute -right-1 -bottom-1 size-2.5 fill-success text-background" />
+      )}
+    </span>
+  );
+}
 
 type SandboxPopoverProps = {
   /**
@@ -49,7 +62,6 @@ export function SandboxPopover({
   onThisMessage,
   held = false,
 }: SandboxPopoverProps) {
-  const outside = sandboxDisabled === true || thisMessage;
   let label = 'Sandbox';
   if (sandboxDisabled === true) label = 'Outside the sandbox';
   else if (thisMessage) label = 'Outside for this message';
@@ -70,16 +82,13 @@ export function SandboxPopover({
             type="button"
             variant="ghost"
             size="sm"
-            className="shrink-0 gap-1.5 px-2.5 text-sm font-normal text-muted-foreground"
+            className="shrink-0 gap-1.5 px-1.75 text-sm font-normal text-muted-foreground"
           />
         }
         disabled={sandboxDisabled === undefined}
       >
-        {outside ? (
-          <ShieldOff className="size-4" aria-hidden />
-        ) : (
-          <ShieldCheck className="size-4 text-success" aria-hidden />
-        )}
+        {/* Sealed only once the switch is known to keep the message inside. */}
+        <SandboxIcon inside={sandboxDisabled === false && !thisMessage} />
         {label}
       </PopoverTrigger>
       <PopoverContent align="start" sideOffset={8} className="flex w-80 flex-col items-start gap-2">

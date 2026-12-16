@@ -60,18 +60,11 @@ export function DashboardChat() {
       <ChatTabs />
       <div role="tabpanel" id={PANEL_ID} aria-labelledby={SELECTED_TAB_ID} className="flex min-h-0 flex-1 flex-col">
         {active ? (
-          <ChatPane
-            chatID={active}
-            mode="dashboard"
-            placeholder="Reply"
-            onGone={newChat}
-            onDeleted={() => markDeleted(active)}
-          />
+          <ChatPane chatID={active} mode="dashboard" onGone={newChat} onDeleted={() => markDeleted(active)} />
         ) : (
           <NewChatPane
             mode="dashboard"
             empty={<FirstOpen />}
-            placeholder="How can I help?"
             oneLine
             // Replace, so Back returns to whatever came before the new chat.
             onCreated={(chat) => navigate({ to: '.', search: (prev) => ({ ...prev, chat }), replace: true })}
