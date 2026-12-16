@@ -105,9 +105,9 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
   const pickedProviderID = picked?.provider.id ?? providers[0]?.id;
   const [browsedID, setBrowsedID] = useState(pickedProviderID);
   // The catalog can drop the browsed provider while the menu is open (ChatGPT
-  // disconnecting): browse the pick's provider, else the first, until reopened.
-  const browsed =
-    providers.find((p) => p.id === browsedID) ?? providers.find((p) => p.id === pickedProviderID) ?? providers[0];
+  // disconnecting): browse pickedProviderID, the pick's or else the first, until
+  // reopened.
+  const browsed = providers.find((p) => p.id === browsedID) ?? providers.find((p) => p.id === pickedProviderID);
   const hasEffort = picked !== null && picked.efforts.length > 0;
   const label = picked ? shortLabel(picked) : '';
   // An aria-label replaces the drawn text, so it spells what VisibleText spells.
