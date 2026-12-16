@@ -31,7 +31,7 @@ import { useChatOutbox } from '@/lib/chat-outbox';
 import { inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
-import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
+import { CHATGPT_ID } from '@/lib/connectors';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
@@ -161,7 +161,6 @@ export function ChatComposer({
   oneLine = false,
 }: ChatComposerProps) {
   const { models, snapshotComplete } = useModels();
-  const openUsage = useOpenChatGPTUsage();
   // Seeded only once both things it depends on have answered: before the messages
   // watch's Bookmark the last answer is whichever row arrived first, and before the
   // catalog there is nothing to check a pick against.
@@ -476,16 +475,6 @@ export function ChatComposer({
             {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-1">
-            {/* The plan is in use whenever the pick is ChatGPT's: said beside the
-                closed selector, so nothing has to be opened to see it. */}
-            {picked?.provider.id === CHATGPT_ID && (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                Using ChatGPT plan
-                <Button type="button" variant="link" size="xs" className="h-auto px-0" onClick={openUsage}>
-                  Manage usage
-                </Button>
-              </span>
-            )}
             {pick && models.length > 0 && !unfiled && (
               <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />
             )}

@@ -12,15 +12,64 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ChatGPTConnection, Connector, Connectors } from '@/lib/connectors';
 import type { Catalog, Model } from '@/lib/models';
 import type { ModelProviderCredentialState, ProviderCredentials } from '@/lib/provider-credentials';
 
-const { catalog, keys } = vi.hoisted(() => ({
+import type { ConnectDialogProps } from './connect-dialog';
+
+const { catalog, keys, connectors, connectProps } = vi.hoisted(() => ({
+  // Each provider dialog's props, in the order drawn.
+  connectProps: [] as ConnectDialogProps[],
   catalog: { current: undefined as unknown as Catalog },
   keys: { current: undefined as unknown as ProviderCredentials },
+  connectors: { current: undefined as unknown as Connectors },
+}));
+vi.mock('@/lib/connectors', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/connectors')>()),
+  useConnectors: () => connectors.current,
+}));
+// The dialogs' own suites cover them: here, which one a press opens.
+vi.mock('./connect-dialog', () => ({
+  GOOGLE_PROVIDER_IDS: ['google', 'gemini'],
+  ConnectDialog: (props: ConnectDialogProps) => {
+    connectProps.push(props);
+    const { providerID, open, onClose, onChatGPTSent } = props;
+    return (
+      open && (
+        <div role="dialog" aria-label={`Connect ${providerID}`}>
+          <button type="button" onClick={onChatGPTSent}>
+            Send ChatGPT
+          </button>
+          <button type="button" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      )
+    );
+  },
+}));
+vi.mock('./all-providers-dialog', () => ({
+  AllProvidersDialog: ({
+    open,
+    checking,
+    onOpenProvider,
+  }: {
+    open: boolean;
+    checking: (ids: string[]) => boolean;
+    onOpenProvider: (id: string) => void;
+  }) =>
+    open && (
+      <div role="dialog" aria-label="All providers" data-google-checking={checking(['google', 'gemini'])}>
+        <button type="button" onClick={() => onOpenProvider('mistral')}>
+          Mistral
+        </button>
+      </div>
+    ),
 }));
 vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
@@ -67,12 +116,50 @@ function credentials(sources: Record<string, ModelProviderCredentialState['sourc
   };
 }
 
+// Serves the connectors' watches: each sign-in connector in its phase, by id.
+function signIns(phases: Record<'chatgpt' | 'google' | 'openrouter', string>, snapshotComplete = true) {
+  const entry = (phase: string) => ({ connection: { phase }, actions: {} });
+  connectors.current = {
+    snapshotComplete,
+    connectors: [
+      { id: 'chatgpt', name: 'ChatGPT', detail: '', connected: false, chatgpt: entry(phases.chatgpt) },
+      { id: 'google', name: 'Google', detail: '', connected: false, google: entry(phases.google) },
+      {
+        id: 'openrouter',
+        name: 'OpenRouter',
+        detail: '',
+        connected: false,
+        openrouter: entry(phases.openrouter),
+      },
+      { id: 'github', name: 'GitHub', detail: '', connected: false },
+    ] as unknown as Connector[],
+  };
+}
+
+const SIGNED_OUT = { chatgpt: 'SignedOut', google: 'SignedOut', openrouter: 'SignedOut' };
+
 const tile = (name: string) => screen.getByText(name).closest('button')!;
 
 beforeEach(() => {
+  connectProps.length = 0;
   serve([]);
   credentials();
+  signIns(SIGNED_OUT);
+  localStorage.clear();
+  sessionStorage.clear();
 });
+
+function chatgpt(phase: ChatGPTConnection['phase']): Connector {
+  const connection: ChatGPTConnection = {
+    phase,
+    email: null,
+    failure: null,
+    registered: false,
+    revocationUnconfirmed: false,
+  };
+  const actions = { connect: vi.fn(), cancel: vi.fn(), disconnect: vi.fn(), openUsage: vi.fn() };
+  return { id: 'chatgpt', name: 'ChatGPT', detail: '', connected: false, chatgpt: { connection, actions } };
+}
 
 describe('ProviderTiles', () => {
   it('draws the six tiles, each saying how it connects', () => {
@@ -99,6 +186,7 @@ describe('ProviderTiles', () => {
         .queryAllByRole('button')
         .map((t) => t.textContent);
     serve([], false);
+    credentials({}, false);
     const { rerender } = render(<ProviderTiles />);
     const grid = screen.getByTestId('provider-tiles');
     expect(grid).toHaveClass('h-40.5', 'grid-rows-2');
@@ -108,7 +196,6 @@ describe('ProviderTiles', () => {
 
     // Ollama takes no credential, so the catalog alone settles it.
     serve([]);
-    credentials({}, false);
     rerender(<ProviderTiles />);
     expect(drawn()).toEqual(['OllamaRuns on your machine', 'All providersOpenAI, Bedrock and 8 more']);
     expect(grid.children[0]).toHaveAttribute('data-testid', 'provider-tile-pending');
@@ -218,5 +305,101 @@ describe('ProviderTiles', () => {
     render(<ProviderTiles />);
     expect(tile('ChatGPT')).toHaveTextContent('ChatGPTConnected');
     expect(tile('ChatGPT')).toBeEnabled();
+  });
+
+  it.each([
+    ['ChatGPT', 'chatgpt'],
+    ['Anthropic', 'anthropic'],
+    ['Google', 'google'],
+    ['OpenRouter', 'openrouter'],
+    ['Ollama', 'ollama'],
+  ])('opens the %s dialog on a press, and closes it', async (name, providerID) => {
+    const user = userEvent.setup();
+    render(<ProviderTiles />);
+
+    await user.click(tile(name));
+    const dialog = screen.getByRole('dialog', { name: `Connect ${providerID}` });
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens every provider from All providers, and a row its own dialog', async () => {
+    const user = userEvent.setup();
+    render(<ProviderTiles />);
+
+    await user.click(tile('All providers'));
+    await user.click(within(screen.getByRole('dialog', { name: 'All providers' })).getByRole('button'));
+
+    expect(screen.queryByRole('dialog', { name: 'All providers' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Connect mistral' })).toBeInTheDocument();
+  });
+
+  it("holds All providers' Google row by the rule the Google tile follows", async () => {
+    const user = userEvent.setup();
+    credentials({ google: 'Restoring' });
+    const { rerender } = render(<ProviderTiles />);
+    expect(tile('Google')).toBeDisabled();
+    await user.click(tile('All providers'));
+    expect(screen.getByRole('dialog', { name: 'All providers' })).toHaveAttribute('data-google-checking', 'true');
+
+    serve(['gemini']);
+    rerender(<ProviderTiles />);
+    expect(tile('Google')).toBeEnabled();
+    expect(screen.getByRole('dialog', { name: 'All providers' })).toHaveAttribute('data-google-checking', 'false');
+  });
+
+  it('draws what each watch last held while it reconnects', async () => {
+    const user = userEvent.setup();
+    serve(['anthropic']);
+    credentials({ anthropic: 'SavedKey', openrouter: 'None' });
+    signIns({ ...SIGNED_OUT, google: 'Connected' });
+    const { rerender } = render(<ProviderTiles />);
+    await user.click(tile('Anthropic'));
+
+    serve([], false);
+    credentials({}, false);
+    // A reconnecting connectors watch names its connectors with no connection.
+    connectors.current = { snapshotComplete: false, connectors: [] };
+    rerender(<ProviderTiles />);
+    expect(tile('Anthropic')).toHaveTextContent('Connected');
+    const dialog = connectProps.at(-1)!;
+    expect(dialog.served.has('anthropic')).toBe(true);
+    expect(dialog.keys.credentials.map((c) => c.id)).toEqual(['anthropic', 'openrouter']);
+    expect(dialog.connectors.find((c) => c.google)?.google?.connection.phase).toBe('Connected');
+    // Actions wait on the live watches.
+    expect(dialog.keys.snapshotComplete).toBe(false);
+    expect(dialog.connectorsSnapshotComplete).toBe(false);
+  });
+
+  it("leaves a newer dialog open when an earlier opening's save answers late", async () => {
+    const user = userEvent.setup();
+    render(<ProviderTiles />);
+    await user.click(tile('Anthropic'));
+    const lateClose = connectProps.at(-1)!.onClose;
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+
+    await user.click(tile('Google'));
+    act(() => lateClose());
+    expect(screen.getByRole('dialog', { name: 'Connect google' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    await user.click(tile('All providers'));
+    act(() => lateClose());
+    expect(screen.getByRole('dialog', { name: 'All providers' })).toBeInTheDocument();
+  });
+
+  it('confirms the ChatGPT plan once a sign-in sent here connects', async () => {
+    const user = userEvent.setup();
+    connectors.current = { snapshotComplete: true, connectors: [chatgpt('SignedOut')] };
+    const { rerender } = render(<ProviderTiles />);
+    await user.click(tile('ChatGPT'));
+    await user.click(screen.getByRole('button', { name: 'Send ChatGPT' }));
+
+    connectors.current = { snapshotComplete: true, connectors: [chatgpt('Connected')] };
+    rerender(<ProviderTiles />);
+
+    expect(await screen.findByRole('dialog', { name: "You're using your ChatGPT plan" })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Got it' }));
+    expect(localStorage.getItem('kubetail:chatgpt-plan-confirmed')).not.toBeNull();
   });
 });

@@ -23,17 +23,20 @@ import {
   DropdownMenuTrigger,
 } from '@kubetail/ui/elements/dropdown-menu';
 import { Ellipsis, ExternalLink } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
+import { ChatGPTPlanDialog } from '@/components/settings/chatgpt-plan-dialog';
+import { useFirstConnectionConfirm } from '@/lib/chatgpt-plan-confirm';
 import {
   type AWSActions,
   type AWSConnection,
   type ChatGPTActions,
   type ChatGPTConnection,
   type Connector,
-  type ConnectorFailure,
+  failureText,
+  GOOGLE_SCOPE_NOT_GRANTED,
   type GitHubActions,
   type GitHubConnection,
   type GoogleActions,
@@ -48,7 +51,6 @@ import {
   type ModelProviderCredentialState,
   useProviderCredentials,
 } from '@/lib/provider-credentials';
-import { storageKey } from '@/lib/storage-key';
 
 import { Intro } from './group';
 import { keyFailureText } from './providers';
@@ -85,75 +87,9 @@ export function ConnectorsSettings() {
           </ul>
         </>
       )}
-      <Dialog
-        open={confirm.open}
-        onOpenChange={(open) => !open && confirm.dismiss()}
-        title="You're using your ChatGPT plan"
-      >
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-muted-foreground">
-            Requests Kubetail sends on ChatGPT models use your plan. You can manage usage in ChatGPT&apos;s settings.
-          </p>
-          <Button className="self-end" onClick={confirm.dismiss}>
-            Got it
-          </Button>
-        </div>
-      </Dialog>
+      <ChatGPTPlanDialog open={confirm.open} onDismiss={confirm.dismiss} />
     </Intro>
   );
-}
-
-// planConfirmedKey marks the plan's confirmation as seen, once for every window.
-// planPendingKey marks a sign-in this window started and has not confirmed: the
-// window's own, kept while the tab is hidden and its pane unmounted.
-const planConfirmedKey = storageKey('chatgpt-plan-confirmed');
-const planPendingKey = storageKey('chatgpt-plan-pending');
-
-// Storage that refuses reads as unset, so a refused confirmed key shows the
-// confirmation again; a refused write is dropped.
-function isSet(storage: () => Storage, key: string): boolean {
-  try {
-    return storage().getItem(key) !== null;
-  } catch {
-    return false;
-  }
-}
-
-function setFlag(storage: () => Storage, key: string, on: boolean) {
-  try {
-    if (on) storage().setItem(key, '1');
-    else storage().removeItem(key);
-  } catch {
-    // Refused: the flag lasts as long as this pane's state.
-  }
-}
-
-const local = () => localStorage;
-const session = () => sessionStorage;
-
-/**
- * The first connection's confirmation, shown only in the window that started it,
- * until the user dismisses it once. The confirmed key is read as the phase
- * reaches Connected, never at mount: another window may have set it since.
- */
-function useFirstConnectionConfirm(connection: ChatGPTConnection | undefined) {
-  const [sentHere, setSentHere] = useState(() => isSet(session, planPendingKey));
-  // Each frame is a new object and a click sends none, so a frame saying the
-  // attempt is over, or the one the pane mounts onto, ends what this window sent.
-  const [seen, setSeen] = useState<ChatGPTConnection>();
-  if (connection !== seen) {
-    setSeen(connection);
-    if (connection?.phase === 'SignedOut' || connection?.phase === 'Failed') setSentHere(false);
-  }
-  useEffect(() => setFlag(session, planPendingKey, sentHere), [sentHere]);
-  return {
-    open: sentHere && connection?.phase === 'Connected' && !isSet(local, planConfirmedKey),
-    dismiss: () => {
-      setFlag(local, planConfirmedKey, true);
-      setSentHere(false);
-    },
-    sent: () => setSentHere(true),
-  };
 }
 
 // A string detail may be an account's, so it is spelled out; an element is the pane's own.
@@ -178,21 +114,6 @@ function TextRow({ connector }: { connector: Connector }) {
     </li>
   );
 }
-
-// failureText is one line saying why a connector's last attempt, session or key
-// ended. name is the service's.
-const failureText: Record<ConnectorFailure, (name: string) => string> = {
-  Declined: (name) => `You declined on ${name}’s page.`,
-  ScopeNotGranted: () => 'The sign-in did not allow use of your plan.',
-  AccountMismatch: () => 'That is not the account this computer connected. Use a different account to change it.',
-  TimedOut: () => 'The sign-in timed out.',
-  Unavailable: (name) => `${name} could not be reached.`,
-  Refused: (name) => `${name} refused the sign-in.`,
-  NotSaved: () => 'This computer could not save the sign-in.',
-  NotDeleted: () => 'Kubetail could not remove the key from this machine.',
-  SessionEnded: (name) => `${name} ended the session. Connect again.`,
-  KeyRejected: (name) => `${name} no longer accepts the key. Connect again.`,
-};
 
 function ChatGPTRow({
   connector,
@@ -597,7 +518,7 @@ function googleDetail({ phase, project, failure }: GoogleConnection, { name, det
     case 'Connected':
       return project ? `${detail} · ${project}` : detail;
     case 'Failed':
-      if (failure === 'ScopeNotGranted') return 'The sign-in did not allow access to Google Cloud.';
+      if (failure === 'ScopeNotGranted') return GOOGLE_SCOPE_NOT_GRANTED;
       return failure ? failureText[failure](name) : detail;
     case 'Restoring':
       return CHECKING_KEYCHAIN;

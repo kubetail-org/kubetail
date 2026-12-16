@@ -129,10 +129,11 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 
 ### CRED-15
 
-- **Where:** `local-server/internal/services/providercredentials`, `local-server/graph/`, `src/lib/provider-credentials.tsx`, `src-tauri/src/services/server/graphql/query.rs`
-- **Records:** [saved provider keys](../security/2026-11-20-saved-provider-keys.md)
+- **Where:** `local-server/internal/services/providercredentials`, `local-server/graph/`, `src/lib/provider-credentials.tsx`, `src/components/settings/provider-setup-form.tsx`, `src/components/shell/onboarding/connect-dialog.tsx`, `src-tauri/src/services/server/graphql/query.rs`
+- **Records:** [saved provider keys](../security/2026-11-20-saved-provider-keys.md), [provider keys saved from onboarding](../security/2026-12-16-provider-keys-saved-from-onboarding.md)
 - `TestNoSavedKeyLeavesTheKeyring`, `TestProviderKeySaveReturnsAndLogsNoKey`, `TestTheAccountNames` — a saved key stays in the keyring and memory, and no log line, file, `app.db` row or GraphQL field holds one.
 - `puts no saved key on the error bus or in the error log when a save fails` — the webview's test.
+- `saves a key through the hook, then clears the box and closes`, `saves an Anthropic key through the form, which shows its placeholder and keeps no key` — the key lives in the one form, Settings' or onboarding's, until it is saved.
 - `a_query_logs_no_body`, `a_timed_out_query_logs_no_body` — the host's tests.
 
 ### CRED-16
