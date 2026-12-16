@@ -18,6 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogsViewSnapshotInput } from '@/gql/graphql';
 
+import type { Switches } from './chat-outbox';
 import type { ModelPick } from './models';
 
 const { sendMock } = vi.hoisted(() => ({ sendMock: vi.fn() }));
@@ -61,7 +62,7 @@ const renderOutbox = (
   );
 
 /** The switches as a chat that has not started shows them: sandboxed, with no network. */
-const OFF = { sandboxDisabled: false, networkEnabled: false };
+const OFF: Switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
 
 /** A view of the chat with nothing on screen. */
 const SNAPSHOT: LogsViewSnapshotInput = {
@@ -201,6 +202,7 @@ describe('a send', () => {
       requestID: expect.any(String),
       content: 'hello',
       snapshot: null,
+      permissionMode: null,
     });
   });
 
@@ -273,6 +275,25 @@ describe('a send', () => {
     expect(result.current.networkThisTurn).toBe(true);
     expect(result.current.refusal).toEqual({ kind: 'network-changed' });
     expect(result.current.draft).toBe('hello');
+  });
+
+  it('remembers a permission mode that changed, keeping the draft', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_PERMISSION_MODE_CHANGED'));
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+
+    expect(result.current.refusal).toEqual({ kind: 'permission-mode-changed' });
+    expect(result.current.draft).toBe('hello');
+  });
+
+  it("sends the chat's permission mode it is handed", async () => {
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    await act(async () => {
+      await result.current.submit({ ...OFF, permissionMode: 'ReadOnly' });
+    });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ permissionMode: 'ReadOnly' });
   });
 
   it('holds the draft read-only while in flight', async () => {
@@ -786,6 +807,7 @@ describe('a send', () => {
       requestID: expect.any(String),
       content: 'what is a pod?',
       snapshot: null,
+      permissionMode: null,
     });
     // What submit sends is the draft; what this sends came off the failed row, so
     // clearing would take a follow-up the user typed and never sent.
@@ -1147,5 +1169,52 @@ describe('a send', () => {
   it('refuses to work outside its provider', () => {
     expect(() => renderHook(() => useChatOutbox('chat', 'c1', '1'))).toThrow(/ChatOutboxProvider/);
     expect(() => renderHook(() => useAppendChatDraft())).toThrow(/ChatOutboxProvider/);
+  });
+});
+
+// A chat not yet started holds the mode the user picked for it until its first
+// send creates the chat with it.
+describe("a new chat's permission mode", () => {
+  it('follows the cluster until the user picks one', () => {
+    const { result } = renderOutbox(null);
+    expect(result.current.permissionMode).toBeNull();
+    act(() => result.current.setPermissionMode('ReadOnly'));
+    expect(result.current.permissionMode).toBe('ReadOnly');
+  });
+
+  it('is a pick on the cluster it was made on', () => {
+    const { result, rerender } = renderOutbox(null);
+    act(() => result.current.setPermissionMode('ReadOnly'));
+    rerender(['chat', null, '2', seeded]);
+    expect(result.current.permissionMode).toBeNull();
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.permissionMode).toBe('ReadOnly');
+  });
+
+  it('goes with the send that creates the chat', async () => {
+    const { result } = renderOutbox(null);
+    act(() => result.current.setPermissionMode('ReadOnly'));
+    act(() => result.current.setDraft('hello'));
+    await act(async () => {
+      await result.current.submit({ ...OFF, permissionMode: result.current.permissionMode });
+    });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, permissionMode: 'ReadOnly' });
+    expect(result.current.permissionMode).toBeNull();
+  });
+
+  it('stays when the send is refused', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_VALIDATION_ERROR'));
+    const { result } = renderOutbox(null);
+    act(() => result.current.setPermissionMode('ReadOnly'));
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+    expect(result.current.permissionMode).toBe('ReadOnly');
+  });
+
+  it('is picked only on a cluster', () => {
+    // renderOutbox takes an explicit undefined cluster for its default.
+    const { result } = renderHook(() => useChatOutbox('chat', null), { wrapper });
+    act(() => result.current.setPermissionMode('ReadOnly'));
+    expect(result.current.permissionMode).toBeNull();
   });
 });

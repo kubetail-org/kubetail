@@ -202,7 +202,9 @@ describe('PermissionSettings', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     const card = screen.getByRole('group', { name: 'Default mode' });
-    expect(card).toHaveTextContent('Reads run. You approve every change, and every request to show Secret data.');
+    expect(card).toHaveTextContent(
+      'Reads run. Changes and showing Secret data ask you first, unless a rule allows them.',
+    );
     expect(card).not.toHaveTextContent('Every change to the cluster is refused.');
     expect(
       within(screen.getByRole('tablist', { name: 'Default mode' }))

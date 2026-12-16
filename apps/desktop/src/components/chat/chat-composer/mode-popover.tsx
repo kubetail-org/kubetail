@@ -1,0 +1,136 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// The composer's permission-mode button. It names the mode the chat's actions
+// are decided under: the stricter of the chat's own and its cluster's, as the
+// Local Server decides them. Its popup sets the chat's own, which can only
+// tighten the cluster's: a mode looser than the cluster allows is drawn
+// disabled, and Auto is not offered yet. Nothing here picks a mode but the
+// user's click on its row.
+import { Button } from '@kubetail/ui/elements/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
+import { Check } from 'lucide-react';
+import { useState } from 'react';
+
+import { VisibleText } from '@/components/primitives/visible-text';
+import type { PermissionMode } from '@/gql/graphql';
+import { displayName, useClusters } from '@/lib/clusters';
+import { looser, MODES, stricter } from '@/lib/permission-modes';
+import { usePermissionSettings } from '@/lib/permission-settings';
+
+const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
+
+type ClusterMode = {
+  /** The mode Settings › Permissions gives the cluster, undefined until the Local Server says. */
+  clusterMode: PermissionMode | undefined;
+  /** Why the settings could not be read, while they cannot. */
+  readError: string | null;
+  retry: () => void;
+};
+
+export function useClusterMode(clusterID: string | undefined): ClusterMode {
+  const { settings, readError, retry } = usePermissionSettings(null);
+  const kube = settings?.targets.find((t) => t.target === 'Kubernetes');
+  const clusterMode =
+    !kube || clusterID === undefined
+      ? undefined
+      : (kube.accounts.find((a) => a.clusterID === clusterID)?.mode ?? kube.defaultMode);
+  return { clusterMode, readError, retry };
+}
+
+type ModePopoverProps = {
+  /** The cluster the chat is filed under. */
+  clusterID: string | undefined;
+  /** The cluster's mode (`useClusterMode`), undefined until the Local Server says. */
+  clusterMode: PermissionMode | undefined;
+  /**
+   * The chat's own mode, or the one a chat not yet started is created with:
+   * null while it follows its cluster, undefined until its watch delivers it.
+   */
+  mode: PermissionMode | null | undefined;
+  /** A set or a send is in flight, or a held send's mode is drawn: nothing here changes it. */
+  disabled?: boolean;
+  onPick: (mode: PermissionMode) => void;
+};
+
+export function ModePopover({ clusterID, clusterMode, mode, disabled = false, onPick }: ModePopoverProps) {
+  const [open, setOpen] = useState(false);
+  const { clusters } = useClusters();
+  const cluster = clusters?.find((c) => c.id === clusterID);
+  if (clusterMode === undefined || mode === undefined) return null;
+  const shown = mode === null ? clusterMode : stricter(mode, clusterMode);
+  const name = cluster && <VisibleText text={displayName(cluster)} />;
+  // The ticked row is the mode in effect, so a click on it changes nothing: on
+  // a chat that follows its cluster it would pin the cluster's mode, which then
+  // caps every account the chat acts on.
+  const pick = (value: PermissionMode) => {
+    setOpen(false);
+    if (value !== shown) onPick(value);
+  };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0 pr-1.75 pl-1.5 text-sm font-normal text-muted-foreground"
+            aria-label={`Permission mode: ${labelOf(shown)}`}
+          />
+        }
+        disabled={disabled}
+      >
+        {labelOf(shown)}
+      </PopoverTrigger>
+      <PopoverContent align="end" side="top" sideOffset={8} className="flex w-80 flex-col gap-2">
+        <p className="text-sm font-medium">Permission mode</p>
+        <p className="text-xs text-muted-foreground">
+          For this chat only. {name ?? 'Its cluster'} allows up to {labelOf(clusterMode)}; Settings › Permissions
+          changes it.
+        </p>
+        <ul className="flex flex-col gap-0.5">
+          {MODES.map(({ value, label, line, disabled: comingSoon }) => {
+            const notAllowed = !comingSoon && looser(value, clusterMode);
+            const picked = value === shown;
+            return (
+              <li key={value}>
+                <button
+                  type="button"
+                  aria-pressed={picked}
+                  disabled={comingSoon || notAllowed}
+                  className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left enabled:hover:bg-accent enabled:hover:text-accent-foreground disabled:opacity-50 ${picked ? 'bg-border' : ''}`}
+                  onClick={() => pick(value)}
+                >
+                  <span className="mt-0.5 flex size-4 shrink-0">
+                    {picked && <Check className="size-4" aria-hidden />}
+                  </span>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="flex items-baseline gap-2 text-sm font-medium">
+                      {label}
+                      {comingSoon && <span className="text-xs font-normal text-muted-foreground">Coming soon</span>}
+                    </span>
+                    <span className="text-xs text-muted-foreground">
+                      {notAllowed ? <>Not allowed on {name ?? 'its cluster'}.</> : line}
+                    </span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}

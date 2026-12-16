@@ -94,7 +94,7 @@ describe('useChats', () => {
   it("selects each chat's switches and revision", () => {
     renderChats();
     expect(print(lastArgs!.query!)).toMatch(
-      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+revision\s+\}/,
+      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+permissionMode\s+revision\s+\}/,
     );
   });
 

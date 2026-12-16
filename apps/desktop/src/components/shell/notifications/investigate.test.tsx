@@ -37,7 +37,7 @@ const { investigationDraft, useInvestigateInChat } = await import('./investigate
 const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{children}</ChatOutboxProvider>;
 // The hook and the new chat's composer, on cluster 1, over the one outbox.
 const seed = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
-const OFF = { sandboxDisabled: false, networkEnabled: false };
+const OFF = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
 const renderInvestigate = () =>
   renderHook(() => ({ ...useInvestigateInChat('1'), newChat: useChatOutbox('chat', null, '1', seed) }), { wrapper });
 // What the press wrote into the URL, over a window on `prev`.

@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A switch in flight: a chat's sandbox and network switches, and the sandbox
-// default a new chat starts with. A send says which switches its sender saw and
-// Local-Server refuses one that differs, so Send and Ask again hold off from the
-// press until the watch shows the chat at the revision the mutation committed,
+// A switch in flight: a chat's sandbox and network switches and its permission
+// mode, and the sandbox default a new chat starts with. A send says which
+// switches its sender saw and Local-Server refuses one that differs, so Send
+// and Ask again hold off from the press until the watch shows the chat at the revision the mutation committed,
 // or a later one: the mutation's answer and the watch's frame are separate
 // streams, and a send between them would pass the old value. A later revision
 // may hold another window's switch over this one's.

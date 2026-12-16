@@ -477,3 +477,4 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 - `TestAChatsPermissionModeThatCannotBeReadIsReadOnly` — a failed read of the chat, or a chat that is gone, is read-only.
 - `TestSetPermissionModeRefusesAModeLooserThanTheAccount`, `TestASendThatCreatesAChatStartsItUnderItsMode`, `TestChatPermissionModeSetServesTheChat` — a mode looser than the account is refused.
 - `TestChatSend_RefusesAStalePermissionMode` — a send naming another mode than the chat's is refused.
+- `mode-popover.test.tsx`, `permission-mode-switch.test.tsx`, `chat-outbox.test.tsx`, `composer.test.tsx` — the composer sets a chat's mode only on the user's click on a row other than the one in effect, offers none looser than the cluster's and never `Auto`, and a send names the mode it drew.

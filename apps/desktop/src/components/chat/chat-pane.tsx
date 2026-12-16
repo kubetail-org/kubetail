@@ -33,6 +33,7 @@ import { useClusters } from '@/lib/clusters';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { useNetworkSwitch } from '@/lib/network-switch';
+import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
 import { useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
@@ -167,10 +168,11 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
   const chat = chats.find((c) => c.id === chatID);
   // Held here, since the composer's Send and the transcript's Ask again both wait
-  // for either switch in flight.
+  // for any switch in flight, the permission mode's included.
   const sandboxSwitch = useSandboxSwitch(chatID, chat?.revision);
   const networkSwitch = useNetworkSwitch(chatID, chat?.revision);
-  const switching = sandboxSwitch.switching || networkSwitch.switching;
+  const modeSwitch = usePermissionModeSwitch(chatID, chat?.revision);
+  const switching = sandboxSwitch.switching || networkSwitch.switching || modeSwitch.switching;
   const waiting = firstWaitingEarlier(messages);
   // The title bar's chat: one the chat list would list, in scope and of this mode, since a
   // link can name any chat's id. `useChats` holds the chat through a reconnect, and the
@@ -224,6 +226,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
       sandboxAvailable={sandbox.available}
       sandboxDisabled={chat?.sandboxDisabled}
       networkEnabled={chat?.networkEnabled}
+      permissionMode={chat?.permissionMode}
       switching={switching}
       footer={
         // The chat's own cluster, so a send into it needs no active one.
@@ -240,9 +243,11 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           networkAvailable={sandbox.networkAvailable}
           networkReason={sandbox.networkReason}
           networkEnabled={chat?.networkEnabled}
+          permissionMode={chat?.permissionMode}
           switching={switching}
           onSwitchSandbox={sandboxSwitch.setSandboxDisabled}
           onSwitchNetwork={networkSwitch.setNetworkEnabled}
+          onSwitchPermissionMode={modeSwitch.setPermissionMode}
           onShowWaiting={
             waiting
               ? () => document.getElementById(approvalAnchor(waiting))?.scrollIntoView({ block: 'center' })
