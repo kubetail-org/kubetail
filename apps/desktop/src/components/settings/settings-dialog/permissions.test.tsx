@@ -197,12 +197,51 @@ describe('PermissionSettings', () => {
         'Modes and rules decide what sandboxed commands may change. A chat switched outside the sandbox asks for every command.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: 'Ask', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     const card = screen.getByRole('group', { name: 'Default mode' });
-    expect(card).toHaveTextContent('Every change to the cluster, and showing Secret data, asks you first.');
+    expect(card).toHaveTextContent('Reads run. You approve every change, and every request to show Secret data.');
     expect(card).not.toHaveTextContent('Every change to the cluster is refused.');
-    await user.click(screen.getByRole('tab', { name: 'Auto' }));
-    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'Kubernetes', mode: 'Auto' });
+    expect(
+      within(screen.getByRole('tablist', { name: 'Default mode' }))
+        .getAllByRole('tab')
+        .map((t) => t.textContent),
+    ).toEqual(['Read-only', 'Manual', 'Auto', 'Custom']);
+    await user.click(screen.getByRole('tab', { name: 'Read-only' }));
+    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'Kubernetes', mode: 'ReadOnly' });
+  });
+
+  it('offers Auto and Custom as coming soon, and sends nothing for them', async () => {
+    const user = userEvent.setup();
+    render(<PermissionSettings />);
+    const tabs = [screen.getByRole('tab', { name: 'Auto' }), screen.getByRole('tab', { name: 'Custom' })];
+    for (const tab of tabs) {
+      expect(tab).toHaveAttribute('aria-disabled', 'true');
+      expect(tab).toHaveAccessibleDescription('Coming soon');
+    }
+    await user.click(tabs[0]);
+    await user.click(tabs[1]);
+    expect(mutateMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
+  });
+
+  it('draws a stored default Auto as chosen, and leaves it for Manual', async () => {
+    const user = userEvent.setup();
+    const answer = settings();
+    settingsState.current = {
+      ...answer,
+      targets: answer.targets.map((t) => (t.target === 'Kubernetes' ? { ...t, defaultMode: 'Auto' } : t)),
+    };
+    render(<PermissionSettings />);
+    const auto = screen.getByRole('tab', { name: 'Auto', selected: true });
+    expect(auto).not.toHaveAttribute('aria-disabled', 'true');
+    expect(auto).not.toHaveAccessibleDescription();
+    expect(screen.getByRole('tab', { name: 'Custom' })).toHaveAccessibleDescription('Coming soon');
+    expect(screen.getByRole('group', { name: 'Default mode' })).toHaveTextContent(
+      'Changes run and Secret data is shown without asking, except what always asks.',
+    );
+    expect(mutateMock).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('tab', { name: 'Manual' }));
+    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'Kubernetes', mode: 'Ask' });
   });
 
   it("draws each cluster's mode by its name off the clusters watch, and where it comes from", () => {
@@ -220,7 +259,7 @@ describe('PermissionSettings', () => {
   it('draws a mode only once the clusters watch delivers its cluster', () => {
     clustersState.current = null;
     const { unmount } = render(<PermissionSettings />);
-    expect(screen.getByRole('tab', { name: 'Ask', selected: true })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     expect(rules()).toHaveTextContent(allow.line);
     expect(within(screen.getByRole('group', { name: 'Clusters' })).queryAllByRole('listitem')).toHaveLength(0);
     unmount();
@@ -236,8 +275,12 @@ describe('PermissionSettings', () => {
     clustersState.current = [cluster('c1', 'prod-a', 'Prod'), cluster('c2', 'prod-b', 'Prod')];
     render(<PermissionSettings />);
     expect(row('Prod (prod-a)')).toHaveTextContent('prod-a · Default mode');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Mode of Prod (prod-b)' }), 'Auto');
-    expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', { target: 'Kubernetes', account: 'c2', mode: 'Auto' });
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Mode of Prod (prod-b)' }), 'ReadOnly');
+    expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', {
+      target: 'Kubernetes',
+      account: 'c2',
+      mode: 'ReadOnly',
+    });
   });
 
   it('says why the permissions could not be read, and asks again', async () => {
@@ -287,10 +330,32 @@ describe('PermissionSettings', () => {
     const user = userEvent.setup();
     render(<PermissionSettings />);
 
-    await user.selectOptions(within(row('dev-eks')).getByRole('combobox'), 'Auto');
-    expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', { target: 'Kubernetes', account: 'c1', mode: 'Auto' });
+    await user.selectOptions(within(row('dev-eks')).getByRole('combobox'), 'ReadOnly');
+    expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', {
+      target: 'Kubernetes',
+      account: 'c1',
+      mode: 'ReadOnly',
+    });
     await user.click(within(row('Production (prod-eu)')).getByRole('button', { name: 'Clear' }));
     expect(mutateMock).toHaveBeenCalledWith('permissionModeClear', { target: 'Kubernetes', account: 'c2' });
+  });
+
+  it('labels Ask as Manual in every select, and offers Auto disabled unless it is stored', () => {
+    render(<PermissionSettings />);
+    const selects: [HTMLElement, boolean][] = [
+      [within(row('dev-eks')).getByRole('combobox'), true],
+      [screen.getByRole('combobox', { name: 'Default mode of AWS' }), true],
+      [screen.getByRole('combobox', { name: 'Mode of 123456789012' }), false],
+      [within(screen.getByRole('form', { name: 'Add an account to AWS' })).getByLabelText('Mode'), true],
+    ];
+    for (const [select, autoDisabled] of selects) {
+      const options = within(select).getAllByRole<HTMLOptionElement>('option');
+      expect(options.map((o) => [o.textContent, o.disabled])).toEqual([
+        ['Read-only', false],
+        ['Manual', false],
+        ['Auto', autoDisabled],
+      ]);
+    }
   });
 
   it('offers Clear for a mode of its own alone', () => {
@@ -418,7 +483,7 @@ describe('PermissionSettings', () => {
   const nudge = async (user: ReturnType<typeof userEvent.setup>) => {
     const message = `refused ${++nudges}`;
     mutateMock.mockResolvedValueOnce({ error: { graphQLErrors: [{ message }] } });
-    await user.click(screen.getByRole('tab', { name: 'Auto' }));
+    await user.click(screen.getByRole('tab', { name: 'Read-only' }));
     await screen.findByText(message);
   };
 
@@ -511,13 +576,14 @@ describe('PermissionSettings', () => {
 
     const form = within(aws).getByRole('form', { name: 'Add an account to AWS' });
     expect(within(form).getByRole('button', { name: 'Add account' })).toBeDisabled();
+    expect(within(form).getByLabelText('Mode')).toHaveValue('Ask');
     await user.type(within(form).getByLabelText('Account'), ' 210987654321 ');
-    await user.selectOptions(within(form).getByLabelText('Mode'), 'Auto');
+    await user.selectOptions(within(form).getByLabelText('Mode'), 'ReadOnly');
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
     expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', {
       target: 'AWS',
       account: '210987654321',
-      mode: 'Auto',
+      mode: 'ReadOnly',
     });
     expect(within(form).getByLabelText('Account')).toHaveValue('');
   });
@@ -526,7 +592,10 @@ describe('PermissionSettings', () => {
     const user = userEvent.setup();
     render(<PermissionSettings />);
     const aws = screen.getByRole('group', { name: 'AWS' });
-    await user.selectOptions(within(aws).getByRole('combobox', { name: 'Mode of 123456789012' }), 'ReadOnly');
+    const select = within(aws).getByRole('combobox', { name: 'Mode of 123456789012' });
+    // A stored Auto is the select's value, and is left like any mode.
+    expect(select).toHaveDisplayValue('Auto');
+    await user.selectOptions(select, 'ReadOnly');
     expect(mutateMock).toHaveBeenCalledWith('permissionModeSet', {
       target: 'AWS',
       account: '123456789012',

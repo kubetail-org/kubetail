@@ -43,29 +43,36 @@ import { PermissionModeInfo } from './permission-mode-info';
 import type { AccountOption } from './permission-rule-form';
 import { PermissionRules } from './permission-rules';
 
-// Each mode with what it asks, in the picker's order.
-const MODES: { value: PermissionMode; label: string; line: string }[] = [
+// Each mode with what it asks, in the picker's order. Auto is not yet offered:
+// one already stored is drawn and can be left, never picked.
+const MODES: { value: PermissionMode; label: string; line: string; disabled?: boolean }[] = [
   {
     value: 'ReadOnly',
     label: 'Read-only',
     line: 'Every change to the cluster is refused. Showing Secret data asks you first.',
   },
-  { value: 'Ask', label: 'Ask', line: 'Every change to the cluster, and showing Secret data, asks you first.' },
+  {
+    value: 'Ask',
+    label: 'Manual',
+    line: 'Reads run. You approve every change, and every request to show Secret data.',
+  },
   {
     value: 'Auto',
     label: 'Auto',
     line: 'Changes run and Secret data is shown without asking, except what always asks.',
+    disabled: true,
   },
 ];
+
+// A mode the default-mode control shows as coming soon. It has no
+// PermissionMode, and its trigger is disabled, so its value is never sent.
+const CUSTOM = { value: 'Custom', label: 'Custom' };
 
 // Where a cluster's mode comes from.
 const SOURCES: Record<PermissionModeSource, string> = {
   Entry: 'Set for this cluster',
   Default: 'Default mode',
 };
-
-// Each mode by name alone, for a cloud platform's pickers.
-const MODE_NAMES = MODES.map(({ value, label }) => ({ value, label }));
 
 export function PermissionSettings() {
   const { available } = useSandbox();
@@ -191,6 +198,8 @@ function DefaultModePicker({
   onSet: Permissions['setDefaultMode'];
 }) {
   const current = MODES.find((m) => m.value === modes.defaultMode);
+  const captionID = useId();
+  const comingSoon = [...MODES.filter((m) => m.disabled), CUSTOM];
   return (
     <Group
       title="Default mode"
@@ -207,11 +216,37 @@ function DefaultModePicker({
         </div>
         <Tabs value={modes.defaultMode} onValueChange={(mode) => onSet('Kubernetes', mode as PermissionMode)}>
           <TabsList aria-label="Default mode">
-            {MODES.map(({ value, label }) => (
+            {MODES.filter((m) => !m.disabled).map(({ value, label }) => (
               <TabsTrigger key={value} value={value}>
                 {label}
               </TabsTrigger>
             ))}
+            {/* The caption hangs in the card's padding, so the card keeps its height: 5px
+                below the triggers is 2px below the track's 3px inset. A screen reader
+                hears it as the disabled triggers' description. */}
+            <div className="relative flex h-full">
+              {comingSoon.map(({ value, label }) => {
+                // A stored Auto is in effect, so it draws as an active choice.
+                const stored = value === modes.defaultMode;
+                return (
+                  <TabsTrigger
+                    key={value}
+                    value={value}
+                    disabled={!stored}
+                    aria-describedby={stored ? undefined : captionID}
+                  >
+                    {label}
+                  </TabsTrigger>
+                );
+              })}
+              <span
+                id={captionID}
+                aria-hidden
+                className="absolute inset-x-0 top-[calc(100%+5px)] text-center text-[10px] font-medium text-foreground/60"
+              >
+                Coming soon
+              </span>
+            </div>
           </TabsList>
         </Tabs>
       </div>
@@ -244,7 +279,7 @@ function CloudModes({ modes, permissions, off }: { modes: TargetModes; permissio
           <Select
             className="w-36"
             aria-label={`Default mode of ${name}`}
-            options={MODE_NAMES}
+            options={MODES}
             value={modes.defaultMode}
             onChange={(value) => permissions.setDefaultMode(modes.target, value)}
           />
@@ -265,7 +300,7 @@ function CloudModes({ modes, permissions, off }: { modes: TargetModes; permissio
             <Select
               className="w-36"
               aria-label={`Mode of ${a.name}`}
-              options={MODE_NAMES}
+              options={MODES}
               value={a.mode}
               onChange={(value) => permissions.setMode(modes.target, a.account, value)}
             />
@@ -281,7 +316,7 @@ function CloudModes({ modes, permissions, off }: { modes: TargetModes; permissio
               {(id) => <Input id={id} value={account} onChange={(e) => setAccount(e.target.value)} />}
             </Field>
             <Field label="Mode">
-              {(id) => <Select id={id} className="w-36" options={MODE_NAMES} value={mode} onChange={setMode} />}
+              {(id) => <Select id={id} className="w-36" options={MODES} value={mode} onChange={setMode} />}
             </Field>
             <Button type="submit" size="sm" disabled={account.trim() === ''}>
               Add account
