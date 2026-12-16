@@ -144,6 +144,11 @@ type Chat struct {
 	// NetworkEnabled is the user's other switch: the chat's sandboxed commands
 	// reach the internet.
 	NetworkEnabled bool
+	// PermissionMode is the user's mode for this chat alone, "" while it
+	// follows its cluster. Its actions are decided under the stricter of it and
+	// their account's mode, so it never loosens the account's. One Kubetail
+	// cannot use reads as read-only.
+	PermissionMode permissions.Mode
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	// AwaitingApproval is whether any run of the chat waits on the user. Every
@@ -390,7 +395,7 @@ type SandboxAction struct {
 	Write *ClusterWrite `json:"write,omitempty"`
 	Cloud *CloudRequest `json:"cloud,omitempty"`
 	// Reason is the mode or rule that decided an action nobody was asked
-	// about; nil for one the user answered.
+	// about, or refused one the user approved; nil for one the user decided.
 	Reason *string `json:"reason"`
 }
 

@@ -63,6 +63,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [KUBE-57](cluster-proxy.md#kube-57), residual. A connection vouches for the server a probe last reached over it, as it does for a chat.
 - [KUBE-58](cluster-proxy.md#kube-58), residual. The model can still act on what a fenced cluster value says; the read-only session (KUBE-37) bounds what it can do.
 - [KUBE-59](cluster-proxy.md#kube-59), residual. A model's `DISMISS` silences an incident's alert: a misled model hides it from the notifications, though not from the bell.
+- [KUBE-60](cluster-proxy.md#kube-60), residual. A refusal names the account's mode, not the chat's.
 
 ## Commands and the approval request
 

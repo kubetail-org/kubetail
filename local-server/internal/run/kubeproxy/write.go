@@ -189,6 +189,10 @@ func (g *Grant) serveWrite(w http.ResponseWriter, r *http.Request, p apiPath) {
 		writeStatus(w, http.StatusForbidden, string(refusedUnrecorded))
 		return
 	}
+	if !answer.Approved && answer.Reason != "" {
+		writeStatus(w, http.StatusForbidden, "kubetail: "+act.Summary+" is not allowed: "+answer.Reason)
+		return
+	}
 	if !answer.Approved {
 		writeStatus(w, http.StatusForbidden, string(refusedDenied))
 		return

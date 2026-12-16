@@ -134,7 +134,7 @@ func count(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: t
 
 func insertChat(ctx context.Context, st stmts, c Chat) error {
 	_, err := st.Exec(ctx, stmtInsertChat,
-		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.SandboxDisabled, millis(c.CreatedAt), millis(c.UpdatedAt))
+		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.SandboxDisabled, nullString(string(c.PermissionMode)), millis(c.CreatedAt), millis(c.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert chat: %w", err)
 	}
@@ -184,6 +184,19 @@ func setNetworkEnabled(ctx context.Context, st stmts, id ChatID, enabled bool) (
 	}
 	if err != nil {
 		return Chat{}, false, fmt.Errorf("set network enabled: %w", err)
+	}
+	return c, true, nil
+}
+
+// setPermissionMode writes a chat's permission mode, "" to follow its cluster,
+// and returns the row it wrote. No row means no chat.
+func setPermissionMode(ctx context.Context, st stmts, id ChatID, mode permissions.Mode) (Chat, bool, error) {
+	c, err := scanChat(st.QueryRow(ctx, stmtSetPermissionMode, nullString(string(mode)), string(id)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Chat{}, false, nil
+	}
+	if err != nil {
+		return Chat{}, false, fmt.Errorf("set permission mode: %w", err)
 	}
 	return c, true, nil
 }
@@ -243,13 +256,28 @@ func deleteChat(ctx context.Context, st stmts, id ChatID) (bool, error) {
 func scanChat(s scanner) (Chat, error) {
 	var (
 		c                    Chat
+		mode                 sql.NullString
 		createdAt, updatedAt int64
 	)
-	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
+	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
 		return Chat{}, err
 	}
+	c.PermissionMode = storedPermissionMode(mode)
 	c.CreatedAt, c.UpdatedAt = fromMillis(createdAt), fromMillis(updatedAt)
 	return c, nil
+}
+
+// storedPermissionMode is a chat's stored mode: "" for NULL, which follows the
+// cluster, and read-only for any value Kubetail cannot use, the empty string
+// included, so a bad value never loosens a decision.
+func storedPermissionMode(stored sql.NullString) permissions.Mode {
+	if !stored.Valid {
+		return ""
+	}
+	if mode := permissions.Mode(stored.String); slices.Contains(permissions.Modes, mode) {
+		return mode
+	}
+	return permissions.ModeReadOnly
 }
 
 // --- messages, agent_runs and llm_calls ---
@@ -407,8 +435,8 @@ type approval struct {
 	// Duration is how long an approval holds, what the user chose; "" unless
 	// approved.
 	Duration permissions.Duration
-	// Reason is the mode or rule that decided a write nobody was asked about;
-	// "" for one the user answered.
+	// Reason is the mode or rule that decided a write nobody was asked about,
+	// or refused one the user approved; "" for one the user decided.
 	Reason string
 }
 

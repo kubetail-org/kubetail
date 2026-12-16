@@ -151,8 +151,18 @@ const (
 	ModeAuto     Mode = "auto"
 )
 
-// Modes is every mode.
+// Modes is every mode, strictest first: Stricter reads the order.
 var Modes = []Mode{ModeReadOnly, ModeAsk, ModeAuto}
+
+// Stricter is the stricter of a and b. A mode Kubetail cannot use is
+// read-only, so a bad value never loosens the other.
+func Stricter(a, b Mode) Mode {
+	i, j := slices.Index(Modes, a), slices.Index(Modes, b)
+	if i < 0 || j < 0 {
+		return ModeReadOnly
+	}
+	return Modes[min(i, j)]
+}
 
 // Rule is one line of policy. Principal and Target are a name or "*".
 // Service and Operation are patterns (Match); Scope and Resource are path
@@ -293,10 +303,12 @@ const (
 )
 
 // Answer is the user's decision on an action that asked: approved or not, and
-// for how long.
+// for how long. Reason is why the policy refused an action the user approved,
+// once a mode or rule tightened while it waited; "" when the user decided.
 type Answer struct {
 	Approved bool
 	Duration Duration
+	Reason   string
 }
 
 // Verdict is what the policy says of an action before anyone is asked.

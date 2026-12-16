@@ -145,7 +145,8 @@ The migrations are the only schema authority.
 
 **A send is one transaction** (`writeTurnRows`): `checkChat` refuses a switch that differs from the
 row, or for a create from the default it resolves (`ErrChatSandboxChanged`,
-`ErrChatNetworkChanged`), then the turn is reserved and the question, run and answer inserted, in
+`ErrChatNetworkChanged`), and a send's mode that differs (`ErrChatPermissionModeChanged`; a
+resend names none), then the turn is reserved and the question, run and answer inserted, in
 that order. **A send is idempotent on its `requestID`** (`seenBefore`,
 one joined statement, run first and again in the transaction). On a hit the key is the whole
 identity; a retry after the chat's delete is a fresh send, after a resend's `ErrTurnRewound`.
@@ -276,13 +277,18 @@ ask](../../../apps/desktop/docs/security/2026-09-29-cluster-writes-ask.md).
 **A decision claims its waiter first** (`service.Approve`, `waiter.decide`): a call's own approval,
 and an action whose `Grantable` is false, take `Once` and `Deny` alone; a grantable one, any
 duration. A `Chat` or `Always` rule is written **before the decision is delivered**, outside
-`turnsMu`; a failed write puts the waiter back. An `Always` rule goes to `settings.AddRule`.
+`turnsMu`, in the transaction that decides the answer again under the policy as it stands
+(`confirmAnswer`); a failed write puts the waiter back. An `Always` rule goes to
+`settings.AddRuleOn`. Only a grantable ask keeps a multi-use answer's duration: one the policy now
+refuses is `refused` with its reason, and one it now allows holds once. Neither writes a rule.
 
 - A chat's rules are read on every decision (`settings.ScanRules`); `agent/chat` writes no row
   whose `chat_id` is NULL. Each write or removal notifies `grants/<chatID>` after its commit.
-- **A session's policy is read live** (`sessionFor`): the account's mode (a failed read is
-  read-only), then the chat's and the always rules (a failed read is `permissions.Unread`). The
-  boundary limits the monitor.
+- **A session's policy is read live, in one snapshot** (`policyFor`): the stricter of the chat's
+  `permission_mode` and the account's mode (a failed read of either is read-only), then the chat's
+  and the always rules (a failed read is `permissions.Unread`). A chat's mode looser than its
+  cluster's account is refused when set. Only NULL follows the cluster. The boundary limits the
+  monitor.
 - **A session's folders are `foldergrants`' `ForRun`**, read live; a failed read is an error,
   which fails the run, the file tool or the send. `agent/chat` names no `folder_grants` row.
 

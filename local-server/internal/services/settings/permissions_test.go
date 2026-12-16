@@ -256,6 +256,39 @@ func TestAlwaysRulesAreAddedOnceAndRemoved(t *testing.T) {
 	assert.ErrorIs(t, s.RemoveRule(ctx, deny.ID), ErrNoRule)
 }
 
+// AddRuleOn writes in its caller's transaction, which commits or drops it, and
+// answers whether it wrote: a rule already held writes nothing, and a rule
+// Kubetail cannot apply is refused.
+func TestAddRuleOnWritesInItsCallersTransaction(t *testing.T) {
+	t.Parallel()
+	s, db := storeWithClusters(t)
+	ctx := t.Context()
+
+	tx, err := db.Write.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	added, wrote, err := s.AddRuleOn(ctx, tx, rule("dev/team-a"))
+	require.NoError(t, err)
+	assert.True(t, wrote)
+	require.NoError(t, tx.Rollback())
+	assert.Empty(t, rules(t, s), "a rollback drops it")
+
+	tx, err = db.Write.BeginTx(ctx, nil)
+	require.NoError(t, err)
+	_, _, err = s.AddRuleOn(ctx, tx, rule("dev/team-a"))
+	require.NoError(t, err)
+	held, wrote, err := s.AddRuleOn(ctx, tx, rule("dev/team-a"))
+	require.NoError(t, err)
+	assert.False(t, wrote, "the rule already held")
+	bogus := rule("dev/team-b")
+	bogus.Effect = "maybe"
+	_, _, err = s.AddRuleOn(ctx, tx, bogus)
+	var refusal RuleRefusal
+	assert.ErrorAs(t, err, &refusal)
+	require.NoError(t, tx.Commit())
+	assert.Equal(t, []permissions.Rule{held}, rules(t, s))
+	assert.NotEqual(t, added.ID, held.ID, "the rolled-back id is gone")
+}
+
 // stamps is the created_at and updated_at of the always rule id.
 func stamps(t *testing.T, db *appdb.DB, id string) (created, updated int64) {
 	t.Helper()

@@ -26,6 +26,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
@@ -341,6 +342,22 @@ func TestAResendWhileASwitchIsSetStopsNoTask(t *testing.T) {
 	got := resend(t, s, chatID, question.ID, "3", "never mind")
 	assert.Equal(t, []bool{true}, ft.stopsSeen())
 	awaitSettled(t, s, chatID, got.ID)
+}
+
+// A resend names no permission mode: the chat's is read at each decision, so
+// one the chat holds refuses nothing.
+func TestAResendIntoAChatWithAPermissionModeRuns(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
+	require.NoError(t, err)
+	question := transcriptOf(t, s, first.ChatID)[0]
+
+	got := resend(t, s, first.ChatID, question.ID, "2", "hello")
+
+	assert.Equal(t, StatusComplete, awaitSettled(t, s, first.ChatID, got.ID).Status)
 }
 
 func TestARefusedResendStopsNoTask(t *testing.T) {

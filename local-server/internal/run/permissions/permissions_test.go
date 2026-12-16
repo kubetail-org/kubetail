@@ -85,6 +85,22 @@ func TestTargetsAreNamed(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// The stricter of two modes is the one earlier in Modes, and a mode Kubetail
+// cannot use on either side is read-only: neither loosens the other.
+func TestStricterNeverLoosensEitherMode(t *testing.T) {
+	t.Parallel()
+	assert.Equal(t, []Mode{ModeReadOnly, ModeAsk, ModeAuto}, Modes)
+	for i, a := range Modes {
+		for j, b := range Modes {
+			assert.Equal(t, Modes[min(i, j)], Stricter(a, b), "%s and %s", a, b)
+		}
+	}
+	for _, bad := range []Mode{"", "manual", "Auto"} {
+		assert.Equal(t, ModeReadOnly, Stricter(bad, ModeAuto), "%q", bad)
+		assert.Equal(t, ModeReadOnly, Stricter(ModeAuto, bad), "%q", bad)
+	}
+}
+
 func TestARuleMatchesByLevelPrincipalTargetAndPatterns(t *testing.T) {
 	t.Parallel()
 	act := patch(Write)

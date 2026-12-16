@@ -1986,6 +1986,8 @@ func TestChatRefusalsCarryTheirCode(t *testing.T) {
 		{chat.ErrChatSandboxChanged, "KUBETAIL_CHAT_SANDBOX_CHANGED"},
 		{chat.ErrGrantGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrChatNetworkChanged, "KUBETAIL_CHAT_NETWORK_CHANGED"},
+		{chat.ErrChatPermissionModeChanged, "KUBETAIL_CHAT_PERMISSION_MODE_CHANGED"},
+		{chat.ErrPermissionModeNotAllowed, "KUBETAIL_VALIDATION_ERROR"},
 		{chat.ErrMessageGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrTurnRewound, "KUBETAIL_RECORD_NOT_FOUND"},
 	} {
@@ -2774,6 +2776,29 @@ func TestChatNetworkEnabledSetServesTheSwitchedChat(t *testing.T) {
 	none := newSandboxedChatServer(t, sandbox.State{Available: true, NetworkReason: "pasta not found"})
 	raw = postGQL(t, none.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandboxDisabled: false, networkEnabled: false, networkThisTurn: true, sandboxDisabledThisTurn: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`)
+}
+
+// The permission mode set answers the chat it committed, null once cleared,
+// and refuses a mode looser than the cluster's account; a send carries the mode
+// its sender saw, and one that creates a chat starts it under its mode.
+func TestChatPermissionModeSetServesTheChat(t *testing.T) {
+	srv := newChatServer(t)
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false,
+		providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi", permissionMode: ReadOnly) { chatID } }`)
+	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
+
+	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(chatID: \"`+chatID+`\", mode: Chat, clusterID: \"1\", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"and?\") { id } }"}`)
+	assert.Contains(t, string(raw), `"code":"KUBETAIL_CHAT_PERMISSION_MODE_CHANGED"`)
+
+	data := mutate(t, srv, `mutation { chatPermissionModeSet(chatID: "`+chatID+`", mode: Ask) { id permissionMode } }`)
+	assert.Equal(t, map[string]any{"id": chatID, "permissionMode": "Ask"}, data["chatPermissionModeSet"])
+	data = mutate(t, srv, `mutation { chatPermissionModeSet(chatID: "`+chatID+`", mode: null) { id permissionMode } }`)
+	assert.Equal(t, map[string]any{"id": chatID, "permissionMode": nil}, data["chatPermissionModeSet"])
+
+	raw = postGQL(t, srv.URL, `{"query":"mutation { chatPermissionModeSet(chatID: \"`+chatID+`\", mode: Auto) { id } }"}`)
+	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`, "the account is at Ask")
+	raw = postGQL(t, srv.URL, `{"query":"mutation { chatPermissionModeSet(chatID: \"`+appdb.NewID()+`\", mode: ReadOnly) { id } }"}`)
+	assert.Contains(t, string(raw), `"code":"KUBETAIL_RECORD_NOT_FOUND"`)
 }
 
 // The switch answers the chat it committed, and is refused on a machine with no

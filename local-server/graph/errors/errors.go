@@ -22,19 +22,20 @@ import (
 
 // Custom GraphQL errors, each carrying a stable `code` extension.
 var (
-	ErrValidationError    = NewError("KUBETAIL_VALIDATION_ERROR", "Validation error")
-	ErrRecordNotFound     = NewError("KUBETAIL_RECORD_NOT_FOUND", "Record not found")
-	ErrUnauthenticated    = NewError("KUBETAIL_UNAUTHENTICATED", "Authentication required")
-	ErrForbidden          = NewError("KUBETAIL_FORBIDDEN", "Forbidden")
-	ErrConflict           = NewError("KUBETAIL_CONFLICT", "Conflict")
-	ErrWatchError         = NewError("KUBETAIL_WATCH_ERROR", "Watch error")
-	ErrServiceUnavailable = NewError("KUBETAIL_SERVICE_UNAVAILABLE", "Service unavailable")
-	ErrChatContextFull    = NewError("KUBETAIL_CHAT_CONTEXT_FULL", "Chat is longer than the model can read")
-	ErrChatSandboxChanged = NewError("KUBETAIL_CHAT_SANDBOX_CHANGED", "Chat's sandbox switch changed")
-	ErrChatNetworkChanged = NewError("KUBETAIL_CHAT_NETWORK_CHANGED", "Chat's network switch changed")
-	ErrMemoryNameTaken    = NewError("KUBETAIL_MEMORY_NAME_TAKEN", "Memory name taken")
-	ErrMemoryFull         = NewError("KUBETAIL_MEMORY_FULL", "Not enough room for this memory")
-	ErrMemorySecret       = NewError("KUBETAIL_MEMORY_SECRET", "Memory holds a credential")
+	ErrValidationError           = NewError("KUBETAIL_VALIDATION_ERROR", "Validation error")
+	ErrRecordNotFound            = NewError("KUBETAIL_RECORD_NOT_FOUND", "Record not found")
+	ErrUnauthenticated           = NewError("KUBETAIL_UNAUTHENTICATED", "Authentication required")
+	ErrForbidden                 = NewError("KUBETAIL_FORBIDDEN", "Forbidden")
+	ErrConflict                  = NewError("KUBETAIL_CONFLICT", "Conflict")
+	ErrWatchError                = NewError("KUBETAIL_WATCH_ERROR", "Watch error")
+	ErrServiceUnavailable        = NewError("KUBETAIL_SERVICE_UNAVAILABLE", "Service unavailable")
+	ErrChatContextFull           = NewError("KUBETAIL_CHAT_CONTEXT_FULL", "Chat is longer than the model can read")
+	ErrChatSandboxChanged        = NewError("KUBETAIL_CHAT_SANDBOX_CHANGED", "Chat's sandbox switch changed")
+	ErrChatNetworkChanged        = NewError("KUBETAIL_CHAT_NETWORK_CHANGED", "Chat's network switch changed")
+	ErrChatPermissionModeChanged = NewError("KUBETAIL_CHAT_PERMISSION_MODE_CHANGED", "Chat's permission mode changed")
+	ErrMemoryNameTaken           = NewError("KUBETAIL_MEMORY_NAME_TAKEN", "Memory name taken")
+	ErrMemoryFull                = NewError("KUBETAIL_MEMORY_FULL", "Not enough room for this memory")
+	ErrMemorySecret              = NewError("KUBETAIL_MEMORY_SECRET", "Memory holds a credential")
 	// ErrSavedUnread is a write that committed whose answer could not be read
 	// after: the change took, so the client treats it as taken.
 	ErrSavedUnread = NewError("KUBETAIL_SAVED_UNREAD", "Saved, but not read back")

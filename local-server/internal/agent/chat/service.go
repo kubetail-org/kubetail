@@ -82,6 +82,12 @@ var (
 	// ErrChatNetworkChanged is a send whose sender saw the chat's network switch
 	// the other way.
 	ErrChatNetworkChanged = errors.New("chat: the chat's network switch changed")
+	// ErrChatPermissionModeChanged is a send whose sender saw the chat's
+	// permission mode as another.
+	ErrChatPermissionModeChanged = errors.New("chat: the chat's permission mode changed")
+	// ErrPermissionModeNotAllowed is a chat's permission mode looser than its
+	// cluster's account allows.
+	ErrPermissionModeNotAllowed = errors.New("chat: the cluster does not allow this permission mode")
 	// ErrNoSandbox is a monitor run on a machine where no sandbox confines one.
 	ErrNoSandbox = errors.New("chat: no sandbox confines a monitor run")
 	// ErrMonitoringOff is a monitor run its caller's admit refused.
@@ -160,12 +166,15 @@ type ToolLists interface {
 // NetworkEnabled are the chat's switches as the sender saw them: a created
 // chat's sandbox default and no network. NetworkThisTurn gives this turn's
 // commands the internet and SandboxDisabledThisTurn runs them outside the
-// sandbox, the two never together.
+// sandbox, the two never together. PermissionMode is the chat's mode as the
+// sender saw it, "" for one that follows its cluster, and the mode a created
+// chat starts with; a resend names none.
 type SendSwitches struct {
 	SandboxDisabled         bool
 	NetworkEnabled          bool
 	NetworkThisTurn         bool
 	SandboxDisabledThisTurn bool
+	PermissionMode          permissions.Mode
 }
 
 // Service is what the GraphQL layer calls.
@@ -203,6 +212,12 @@ type Service interface {
 	// it on where network is unavailable or while the chat is outside the
 	// sandbox.
 	SetNetworkEnabled(ctx context.Context, chatID ChatID, enabled bool) (Chat, error)
+	// SetPermissionMode sets the chat's own permission mode, "" to follow its
+	// cluster, from its next decision, a running turn's included. It is not
+	// activity, so UpdatedAt stays. ErrPermissionModeNotAllowed for a mode
+	// looser than the chat's cluster's account allows, ErrBadRequest for one
+	// Kubetail lacks.
+	SetPermissionMode(ctx context.Context, chatID ChatID, mode permissions.Mode) (Chat, error)
 	// Delete removes a chat, its messages and its directory. Deleting one already gone
 	// is not an error; an id that is not a UUID is ErrBadRequest.
 	Delete(ctx context.Context, chatID ChatID) error
@@ -286,9 +301,12 @@ type service struct {
 	switching map[ChatID]int
 	// pending is the waiter of each command put to the user, under turnsMu too.
 	pending map[ApprovalID]*waiter
-	// ruleWrite writes the rule a Chat or Always answer adds: writeRule, or a
+	// betweenPolicyReads, when set, runs in readPolicy between the account's
+	// mode and the chat's: a test's writes there show what one snapshot holds.
+	betweenPolicyReads func()
+	// confirm confirms an approving answer to an action: confirmAnswer, or a
 	// test's stand-in.
-	ruleWrite func(ctx context.Context, chatID ChatID, rule permissions.Rule, d ApprovalDecision) error
+	confirm func(ctx context.Context, w *waiter, d ApprovalDecision, out decision) (decision, error)
 	// tasks is every background task that holds a slot, by chat, under turnsMu too.
 	tasks map[ChatID]map[TaskID]*task
 	// monitors is the one monitor run per cluster, under turnsMu too.
@@ -395,7 +413,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 	s.deleteWrite = s.deleteRow
 	s.settleWrite = s.settleRow
 	s.finishWrite = s.finishRow
-	s.ruleWrite = s.writeRule
+	s.confirm = s.confirmAnswer
 	return s, nil
 }
 
@@ -558,6 +576,13 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if err != nil {
 		return ChatMessage{}, err
 	}
+	// A create's mode is checked as a set checks it, outside the transaction,
+	// since the account's mode is the settings store's read.
+	if chatID == nil {
+		if err := s.checkPermissionMode(ctx, runCluster, switches.PermissionMode); err != nil {
+			return ChatMessage{}, err
+		}
+	}
 	// Rendered outside the transaction, since its reads are another store's, and
 	// compared inside it, beside the rows.
 	contextText := s.contextText(ctx, runCluster)
@@ -634,6 +659,11 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if c.NetworkEnabled != switches.NetworkEnabled {
 			return ErrChatNetworkChanged
 		}
+		// A resend names no mode: the mode is read at each decision, so nothing
+		// it pins to the turn depends on one.
+		if chatID != nil && rewind == nil && c.PermissionMode != switches.PermissionMode {
+			return ErrChatPermissionModeChanged
+		}
 		off, err := disabledTools(ctx, st)
 		if err != nil {
 			return err
@@ -644,7 +674,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 				return err
 			}
 		}
-		id, err := s.resolveChat(ctx, st, chatID, mode, clusterID, c.SandboxDisabled, content, at)
+		id, err := s.resolveChat(ctx, st, chatID, mode, clusterID, c.SandboxDisabled, switches.PermissionMode, content, at)
 		if err != nil {
 			return err
 		}
@@ -795,12 +825,13 @@ func (s *service) sandboxDefault(ctx context.Context, st stmts, cluster apimeta.
 	return settings.ScanSandboxDefault(rows, cluster)
 }
 
-// resolveChat creates the chat a nil chatID asks for, with no network and
-// sandboxDisabled as its switch, else touches the one named: the list sorts by
-// updated_at, which moves when an answer starts.
-func (s *service) resolveChat(ctx context.Context, st stmts, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, content string, at time.Time) (ChatID, error) {
+// resolveChat creates the chat a nil chatID asks for, with no network,
+// sandboxDisabled as its switch and permissionMode as its mode, else touches
+// the one named: the list sorts by updated_at, which moves when an answer
+// starts.
+func (s *service) resolveChat(ctx context.Context, st stmts, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, permissionMode permissions.Mode, content string, at time.Time) (ChatID, error) {
 	if chatID == nil {
-		c := Chat{ID: newChatID(), Title: titleFrom(content), Mode: mode, ClusterID: clusterID, SandboxDisabled: sandboxDisabled, CreatedAt: at, UpdatedAt: at}
+		c := Chat{ID: newChatID(), Title: titleFrom(content), Mode: mode, ClusterID: clusterID, SandboxDisabled: sandboxDisabled, PermissionMode: permissionMode, CreatedAt: at, UpdatedAt: at}
 		return c.ID, insertChat(ctx, st, c)
 	}
 	return *chatID, touchChat(ctx, st, *chatID, at)
