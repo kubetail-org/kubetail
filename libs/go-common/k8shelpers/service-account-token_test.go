@@ -16,9 +16,13 @@ package k8shelpers
 
 import (
 	"context"
+	"strconv"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	authv1 "k8s.io/api/authentication/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -53,6 +57,42 @@ func TestServiceAccountToken_refreshToken_Success(t *testing.T) {
 	token, err := sat.Token(context.Background())
 	assert.Nil(t, err)
 	assert.Equal(t, "mock-token", token)
+}
+
+func TestServiceAccountToken_startBackgroundRefresh_RefreshesExpiredToken(t *testing.T) {
+	clientset := fake.NewClientset()
+
+	var calls atomic.Int32
+	tokens := make(chan string, 2)
+	clientset.Fake.PrependReactor("create", "serviceaccounts", func(action k8stesting.Action) (handled bool, ret runtime.Object, err error) {
+		token := "token-" + strconv.Itoa(int(calls.Add(1)))
+		select {
+		case tokens <- token:
+		default:
+		}
+		tokenResponse := &authv1.TokenRequest{
+			Status: authv1.TokenRequestStatus{
+				Token:               token,
+				ExpirationTimestamp: metav1.Now(),
+			},
+		}
+		return true, tokenResponse, nil
+	})
+
+	shutdownCh := make(chan struct{})
+	defer close(shutdownCh)
+
+	_, err := NewServiceAccountToken(context.Background(), clientset, "", "", shutdownCh)
+	require.NoError(t, err)
+	assert.Equal(t, "token-1", <-tokens)
+
+	// The token has already expired, so the background refresh requests another at once
+	select {
+	case token := <-tokens:
+		assert.Equal(t, "token-2", token)
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for the background refresh")
+	}
 }
 
 func TestServiceAccountToken_refreshToken_Failure(t *testing.T) {
