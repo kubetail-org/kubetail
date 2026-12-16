@@ -101,7 +101,8 @@ function show(props: Props = {}) {
 
 const detail = () => screen.getByRole('region', { name: 'Pod' });
 const heading = () => screen.getByRole('heading', { level: 2 });
-const subtitle = () => heading().parentElement!.nextElementSibling!;
+const subtitleRow = () => heading().parentElement!.nextElementSibling as HTMLElement;
+const subtitle = () => subtitleRow().querySelector('p')!;
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -114,22 +115,27 @@ afterEach(() => {
 });
 
 describe('ObjectDetail', () => {
-  it('heads the object with its name, its status and what it is', () => {
+  it('heads the object with its name, then its status and what it is', () => {
     show({ statusOf: () => ({ label: 'Running', verdict: 'ok' }) });
     expect(heading()).toHaveTextContent('worker-r7tnv');
     expect(heading()).toHaveAttribute('title', 'worker-r7tnv');
     expect(heading()).toHaveClass('font-mono');
-    expect(within(detail()).getByText('Running').closest('[data-tone]')).toHaveAttribute('data-tone', 'ok');
+    const pill = within(subtitleRow()).getByText('Running').closest('[data-tone]');
+    expect(pill).toHaveAttribute('data-tone', 'ok');
+    // The pill leads the subtitle line and keeps its width; the text truncates.
+    expect(subtitleRow().firstElementChild).toBe(pill);
+    expect(pill).toHaveClass('shrink-0');
     expect(subtitle()).toHaveTextContent('Pod · deploy/worker · created 2h ago');
+    expect(subtitle()).toHaveClass('min-w-0', 'truncate');
   });
 
-  it('marks an open incident beside the status, and none on an object without one', () => {
+  it('marks an open incident beside the name, and none on an object without one', () => {
     const { rerender } = show({
       statusOf: () => ({ label: 'Running', verdict: 'ok' }),
       incidentsOf: () => [incidentRecord()],
     });
     const marker = within(detail()).getByRole('button', { name: 'Open incident: Crash loop' });
-    expect(marker.previousElementSibling).toHaveAttribute('data-tone', 'ok');
+    expect(marker.previousElementSibling).toBe(heading());
     rerender({ incidentsOf: () => [] });
     expect(within(detail()).queryByRole('button', { name: /^Open incident/ })).not.toBeInTheDocument();
   });
@@ -146,6 +152,7 @@ describe('ObjectDetail', () => {
       object: { ...POD, rawJSON: {}, creationTimestamp: null },
     });
     expect(within(detail()).queryByText('Running')).not.toBeInTheDocument();
+    expect(subtitleRow().children).toHaveLength(1);
     expect(subtitle().textContent).toBe('Pod');
   });
 
@@ -181,6 +188,15 @@ describe('ObjectDetail', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for worker-r7tnv' }));
     await user.click(await screen.findByRole('menuitem', { name: 'View YAML' }));
     expect(onAction).toHaveBeenCalledWith('yaml', POD);
+  });
+
+  // The page shows its events and has a Logs button, so the menu offers neither.
+  it('offers YAML and Copy name in its menu', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    show();
+    await user.click(screen.getByRole('button', { name: 'Actions for worker-r7tnv' }));
+    expect((await screen.findAllByRole('menuitem')).map((i) => i.textContent)).toEqual(['View YAML', 'Copy name']);
   });
 
   it('closes on Escape from inside it, and on its X', () => {

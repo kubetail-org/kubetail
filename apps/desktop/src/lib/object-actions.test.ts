@@ -14,12 +14,16 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { actionsForKind, logsSourceKind } from './object-actions';
+import { logsSourceKind, rowMenuItems } from './object-actions';
 
-describe('actionsForKind', () => {
-  it('gives every kind YAML and events', () => {
-    expect(actionsForKind({ apiVersion: 'v1', resource: 'configmaps' })).toEqual(['yaml', 'events']);
-    expect(actionsForKind({ apiVersion: 'example.com/v1', resource: 'widgets' })).toEqual(['yaml', 'events']);
+describe('rowMenuItems', () => {
+  it('gives every kind YAML, events and Copy name', () => {
+    expect(rowMenuItems({ apiVersion: 'v1', resource: 'configmaps' })).toEqual(['yaml', 'events', 'copy-name']);
+    expect(rowMenuItems({ apiVersion: 'example.com/v1', resource: 'widgets' })).toEqual([
+      'yaml',
+      'events',
+      'copy-name',
+    ]);
   });
 
   it.each([
@@ -31,12 +35,12 @@ describe('actionsForKind', () => {
     ['batch/v1', 'jobs'],
     ['batch/v1', 'cronjobs'],
   ])('adds logs for %s %s', (apiVersion, resource) => {
-    expect(actionsForKind({ apiVersion, resource })).toEqual(['yaml', 'events', 'logs']);
+    expect(rowMenuItems({ apiVersion, resource })).toEqual(['yaml', 'events', 'logs', 'copy-name']);
   });
 
   // A CRD reusing a built-in's plural is not that kind.
   it('matches the API group as well as the plural', () => {
-    expect(actionsForKind({ apiVersion: 'example.com/v1', resource: 'pods' })).toEqual(['yaml', 'events']);
+    expect(rowMenuItems({ apiVersion: 'example.com/v1', resource: 'pods' })).toEqual(['yaml', 'events', 'copy-name']);
   });
 });
 

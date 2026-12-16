@@ -48,13 +48,13 @@ All three cached-data hooks resolve the cluster/cache through `useActiveCluster(
 
 ## The open object
 
-**A kind page's open object is `Dashboard` state too**, so the breadcrumb can name it. A new kind, cache or namespace scope closes it; a tab, search or sort does not. `KindPage` holds its rows through a replay likewise.
+**A kind page's open object is `Dashboard` state too**, so the breadcrumb can name it. A new kind, cache or namespace scope closes it; a tab, search or sort does not. `KindPage` holds its rows through a replay likewise. **The page's *View YAML* opens `ObjectYamlDialog`**, closed likewise.
 
 ## The object panel
 
 **The focused object is `useObjectView`** (`src/lib/object-view.tsx`): chrome, not persisted. `set` opens the right sidebar. The object is bound to the cluster it was focused in: `ObjectViewProvider` drops it once the active cluster is another, however the window got there. `ObjectPanel` is keyed on the uid and mounts the open tab alone.
 
-- **YAML**: the last body seen is held through a reconnect and, once the object is gone after a `Bookmark`, marked *Deleted*.
+- **YAML** (`useObjectYaml`, the dialog's too): the last body seen is held through a reconnect and, once the object is gone after a `Bookmark`, marked *Deleted*.
 - **Events** draw through `VisibleText`.
 - **Logs**, for a log kind alone: `LogViewer` over a `LogsViewAction` the tab builds, with no chat behind it. The grep the toolbar applies lasts the mount, and its viewport handle goes unread: the dashboard chat sends no snapshot.
 - **YAML and Events each hold an `unshared` watch of their own**, so they stay live whatever page the window shows.

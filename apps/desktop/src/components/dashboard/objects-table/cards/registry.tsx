@@ -34,26 +34,32 @@ export type ObjectCardsProps = {
   events: EventsWatch;
 };
 
-// The cards a kind draws in place of the generic Details card.
-const KINDS = new Map<string, (object: ClusterCachedDataObject) => ReactNode>([
+// A kind's own cards: its details card, in place of the generic one, and the cards that
+// follow Events.
+type KindCards = {
+  details: (object: ClusterCachedDataObject) => ReactNode;
+  rest: (object: ClusterCachedDataObject) => ReactNode;
+};
+
+const KINDS = new Map<string, KindCards>([
   [
     'v1/pods',
-    (object) => (
-      <>
-        <PodDetailsCard object={object} />
-        <ContainersCard object={object} />
-        <ResourcesCard object={object} />
-      </>
-    ),
+    {
+      details: (object) => <PodDetailsCard object={object} />,
+      rest: (object) => (
+        <>
+          <ContainersCard object={object} />
+          <ResourcesCard object={object} />
+        </>
+      ),
+    },
   ],
   [
     'v1/nodes',
-    (object) => (
-      <>
-        <NodeDetailsCard object={object} />
-        <CapacityCard object={object} />
-      </>
-    ),
+    {
+      details: (object) => <NodeDetailsCard object={object} />,
+      rest: (object) => <CapacityCard object={object} />,
+    },
   ],
 ]);
 
@@ -61,9 +67,10 @@ export function ObjectCards({ gvr, object, namespaced, events }: ObjectCardsProp
   const kindCards = KINDS.get(gvrKey(gvr));
   return (
     <>
-      {kindCards ? kindCards(object) : <DetailsCard object={object} namespaced={namespaced} />}
-      <ConditionsCard object={object} />
+      {kindCards ? kindCards.details(object) : <DetailsCard object={object} namespaced={namespaced} />}
       <EventsCard gvr={gvr} object={object} {...events} />
+      {kindCards?.rest(object)}
+      <ConditionsCard object={object} />
       <LabelsCard object={object} />
     </>
   );

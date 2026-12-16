@@ -28,7 +28,7 @@ import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects'
 import { useHeldRow } from '@/lib/graphql/use-held-row';
 import type { GVR } from '@/lib/gvr';
 import type { Incident } from '@/lib/incidents';
-import { logsSourceKind } from '@/lib/object-actions';
+import { HEADER_MENU_ITEMS, logsSourceKind } from '@/lib/object-actions';
 import type { ObjectAction } from '@/lib/object-actions';
 import type { ObjectIncidents } from '@/lib/object-incidents';
 import { ownerOf } from '@/lib/object-owner';
@@ -127,24 +127,27 @@ function Title({
         <h2 className="truncate font-mono text-base/5.5 font-medium text-foreground" title={visibleTitle(object.name)}>
           <VisibleText text={object.name} />
         </h2>
-        {status && <StatusPill label={status.label} verdict={status.verdict} />}
         {incidents && <IncidentMarker incidents={incidents} />}
       </div>
-      <p className="mt-0.5 truncate text-xs/4.5 text-muted-foreground">
-        <VisibleText text={kind} />
-        {owner && (
-          <>
-            {' · '}
-            <VisibleText text={owner} />
-          </>
-        )}
-        {!Number.isNaN(created) && (
-          <>
-            {' · created '}
-            <Age ms={created} className="" /> ago
-          </>
-        )}
-      </p>
+      {/* The subtitle truncates before the pill does. */}
+      <div className="mt-0.5 flex h-5 min-w-0 items-center gap-2">
+        {status && <StatusPill label={status.label} verdict={status.verdict} />}
+        <p className="min-w-0 truncate text-xs/4.5 text-muted-foreground">
+          <VisibleText text={kind} />
+          {owner && (
+            <>
+              {' · '}
+              <VisibleText text={owner} />
+            </>
+          )}
+          {!Number.isNaN(created) && (
+            <>
+              {' · created '}
+              <Age ms={created} className="" /> ago
+            </>
+          )}
+        </p>
+      </div>
     </>
   );
 }
@@ -171,7 +174,7 @@ function Actions({
           <ScrollText className="size-4" aria-hidden />
         </Button>
       )}
-      <ActionsMenu gvr={gvr} name={object.name} onAction={(action) => onAction(action, object)} />
+      <ActionsMenu items={HEADER_MENU_ITEMS} name={object.name} onAction={(action) => onAction(action, object)} />
       <div aria-hidden className="h-4.5 w-px bg-border" />
     </>
   );

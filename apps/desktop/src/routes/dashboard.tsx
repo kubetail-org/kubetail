@@ -18,6 +18,7 @@ import { useCallback, useMemo, useState } from 'react';
 
 import { DashboardBreadcrumbBar } from '@/components/dashboard/breadcrumb-bar';
 import { EventsTable } from '@/components/dashboard/events-table';
+import { ObjectYamlDialog } from '@/components/dashboard/object-yaml-dialog';
 import { ObjectsTable } from '@/components/dashboard/objects-table';
 import { OverviewPage } from '@/components/dashboard/overview';
 import { PageHeader } from '@/components/dashboard/page-header';
@@ -42,6 +43,7 @@ import { useNamespaceScope } from '@/lib/namespace-scope';
 import type { ObjectAction } from '@/lib/object-actions';
 import { useObjectIncidents } from '@/lib/object-incidents';
 import { useObjectView } from '@/lib/object-view';
+import type { FocusedObject } from '@/lib/object-view';
 import { Route as appRoute } from '@/routes/_app';
 
 // The focused kind lives in the `resource` search param, declared on `_app` so it
@@ -150,25 +152,30 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
   const scope = namespaced ? namespace : undefined;
   const shown = useMemo(() => inScope(objects, scope, (o) => o.namespace), [objects, scope]);
 
+  // The object whose YAML shows, for the header's and the rows' View YAML alike. The page is
+  // keyed on its kind and cache, so either changing closes it; a new namespace scope closes it
+  // here, as it closes the open object.
+  const [yamlOf, setYamlOf] = useState<{ object: FocusedObject; namespace: string | undefined }>();
+  if (yamlOf && yamlOf.namespace !== namespace) setYamlOf(undefined);
+
   const { set: focusObject } = useObjectView();
   const onAction = useCallback(
     (action: ObjectAction, o: ClusterCachedDataObject) => {
       const { uid, namespace: ns, name } = o;
       const staticPodUID = staticPodUIDOf(kind, o.rawJSON);
-      focusObject(
-        {
-          apiVersion: kind.apiVersion,
-          resource: kind.resource,
-          kind: kind.kind,
-          uid,
-          namespace: ns,
-          name,
-          staticPodUID,
-        },
-        action,
-      );
+      const object = {
+        apiVersion: kind.apiVersion,
+        resource: kind.resource,
+        kind: kind.kind,
+        uid,
+        namespace: ns,
+        name,
+        staticPodUID,
+      };
+      if (action === 'yaml') setYamlOf({ object, namespace });
+      else focusObject(object, action);
     },
-    [focusObject, kind],
+    [focusObject, kind, namespace],
   );
   // The press names the object by uid; the breadcrumb, outside the page, needs its name too.
   const onOpenUid = useCallback((uid: string | undefined) => onOpen(shown.find((o) => o.uid === uid)), [onOpen, shown]);
@@ -199,6 +206,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         onOpen={onOpenUid}
         incidentsOf={incidentsOf}
       />
+      <ObjectYamlDialog object={yamlOf?.object} onClose={() => setYamlOf(undefined)} />
     </>
   );
 }

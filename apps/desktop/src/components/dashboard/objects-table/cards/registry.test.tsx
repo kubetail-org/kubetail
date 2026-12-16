@@ -33,7 +33,7 @@ describe('ObjectCards', () => {
         events={EVENTS}
       />,
     );
-    expect(titles()).toEqual(['Details', 'Containers', 'Resources', 'Conditions', 'Events', 'Labels']);
+    expect(titles()).toEqual(['Details', 'Events', 'Containers', 'Resources', 'Conditions', 'Labels']);
   });
 
   it('gives a node its own cards, in order', () => {
@@ -45,7 +45,7 @@ describe('ObjectCards', () => {
         events={EVENTS}
       />,
     );
-    expect(titles()).toEqual(['Details', 'Capacity', 'Conditions', 'Events', 'Labels']);
+    expect(titles()).toEqual(['Details', 'Events', 'Capacity', 'Conditions', 'Labels']);
   });
 
   it('gives any other kind the generic cards, Conditions only where it keeps them', () => {
@@ -53,6 +53,6 @@ describe('ObjectCards', () => {
     const { rerender } = render(<ObjectCards gvr={gvr} object={objectWith({})} namespaced events={EVENTS} />);
     expect(titles()).toEqual(['Details', 'Events', 'Labels']);
     rerender(<ObjectCards gvr={gvr} object={objectWith(CONDITIONS)} namespaced events={EVENTS} />);
-    expect(titles()).toEqual(['Details', 'Conditions', 'Events', 'Labels']);
+    expect(titles()).toEqual(['Details', 'Events', 'Conditions', 'Labels']);
   });
 });

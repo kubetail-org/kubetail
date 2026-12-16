@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// An object's row menu: its kind's actions behind a ghost icon button.
+// An object's menu of actions behind a ghost icon button. Copy name is the menu's own; it
+// hands every other item to `onAction`.
 import { Button } from '@kubetail/ui/elements/button';
 import {
   DropdownMenu,
@@ -20,28 +21,28 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@kubetail/ui/elements/dropdown-menu';
-import { FileCode, List, MoreHorizontal, ScrollText } from 'lucide-react';
+import { Copy, FileCode, List, MoreHorizontal, ScrollText } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
-import type { GVR } from '@/lib/gvr';
-import { actionsForKind } from '@/lib/object-actions';
-import type { ObjectAction } from '@/lib/object-actions';
+import { copyToClipboard } from '@/lib/clipboard';
+import type { ObjectAction, ObjectMenuItem } from '@/lib/object-actions';
 import { visibleTitle } from '@/lib/visible-text';
 
-const ACTION: Record<ObjectAction, { label: string; icon: LucideIcon }> = {
+const ITEM: Record<ObjectMenuItem, { label: string; icon: LucideIcon }> = {
   yaml: { label: 'View YAML', icon: FileCode },
   events: { label: 'View events', icon: List },
   logs: { label: 'View logs', icon: ScrollText },
+  'copy-name': { label: 'Copy name', icon: Copy },
 };
 
 type ActionsMenuProps = {
-  gvr: GVR;
-  // The object's name, for the trigger's label.
+  items: readonly ObjectMenuItem[];
+  // The object's name, for the trigger's label and Copy name.
   name: string;
   onAction: (action: ObjectAction) => void;
 };
 
-export function ActionsMenu({ gvr, name, onAction }: ActionsMenuProps) {
+export function ActionsMenu({ items, name, onAction }: ActionsMenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -50,11 +51,14 @@ export function ActionsMenu({ gvr, name, onAction }: ActionsMenuProps) {
       >
         <MoreHorizontal className="size-4" aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" sideOffset={4}>
-        {actionsForKind(gvr).map((action) => {
-          const { label, icon: Icon } = ACTION[action];
+      <DropdownMenuContent align="end" sideOffset={6} className="w-50">
+        {items.map((item) => {
+          const { label, icon: Icon } = ITEM[item];
           return (
-            <DropdownMenuItem key={action} onClick={() => onAction(action)}>
+            <DropdownMenuItem
+              key={item}
+              onClick={() => (item === 'copy-name' ? copyToClipboard(name) : onAction(item))}
+            >
               <Icon className="size-4" aria-hidden />
               {label}
             </DropdownMenuItem>

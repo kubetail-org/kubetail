@@ -18,33 +18,19 @@
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { Copy } from 'lucide-react';
-import { useMemo, useState } from 'react';
 
 import { HighlightedText } from '@/components/primitives/highlighted-text';
 import { copyToClipboard } from '@/lib/clipboard';
-import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
-import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import type { FocusedObject } from '@/lib/object-view';
-import { objectYaml } from '@/lib/object-yaml';
+import { useObjectYaml } from '@/lib/object-yaml';
 
 import { ObjectPanelNote } from './note';
 
 export function ObjectYamlView({ object }: { object: FocusedObject }) {
-  // Its own connection: the kind's page may already hold the same watch, and a second
-  // shared consumer would never see the snapshot.
-  const { objects, active, phase } = useClusterCachedDataObjects(object, { unshared: true });
-  const current = objects.find((o) => o.uid === object.uid);
-  // The last body seen: held through a reconnect, and once the object is gone. The
-  // sidebar keys the panel on the uid, so it never holds another object's.
-  const [held, setHeld] = useState<ClusterCachedDataObject>();
-  if (current && current !== held) setHeld(current);
-  const shown = current ?? held;
-  const deleted = phase === 'live' && !current;
-  const yaml = useMemo(() => (shown ? objectYaml(shown.rawJSON) : ''), [shown]);
-
-  if (!active) return <ObjectPanelNote>No synced cache for this cluster.</ObjectPanelNote>;
-  if (!shown) {
-    if (phase === 'live') return <ObjectPanelNote>This object is no longer in the cluster.</ObjectPanelNote>;
+  const { state, yaml } = useObjectYaml(object);
+  if (state === 'no-cache') return <ObjectPanelNote>No synced cache for this cluster.</ObjectPanelNote>;
+  if (yaml === undefined) {
+    if (state === 'missing') return <ObjectPanelNote>This object is no longer in the cluster.</ObjectPanelNote>;
     return (
       <ObjectPanelNote>
         <Spinner size="sm" />
@@ -56,7 +42,7 @@ export function ObjectYamlView({ object }: { object: FocusedObject }) {
     <>
       <div className="flex items-center gap-2 border-b py-1 pr-2 pl-4 text-xs text-muted-foreground">
         <span className="min-w-0 flex-1 truncate">
-          {deleted ? (
+          {state === 'deleted' ? (
             <span className="text-destructive">Deleted · its last version</span>
           ) : (
             'As cached: managed fields left out, Secret values redacted'
