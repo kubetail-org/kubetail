@@ -16,49 +16,136 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Incident } from '@/lib/incidents';
 import type { Notification } from '@/lib/notifications';
-import { notificationRecord } from '@/test-utils';
+import { incidentRecord, notificationRecord } from '@/test-utils';
 
 import { NotificationDetails } from './details';
 
 const onMarkRead = vi.fn();
-const details = (notification: Notification, over: { incidentGone?: boolean; marking?: boolean } = {}) => (
+const onOpenIncident = vi.fn();
+type Over = { clusterName?: string; incident?: Incident | null; marking?: boolean; error?: string };
+const details = (notification: Notification, over: Over = {}) => (
   <NotificationDetails
     notification={notification}
-    incidentGone={over.incidentGone ?? false}
+    clusterName={over.clusterName}
+    incident={over.incident}
     marking={over.marking ?? false}
+    error={over.error}
     onMarkRead={onMarkRead}
+    onOpenIncident={onOpenIncident}
   />
 );
+const fact = (label: string) => screen.queryByText(label, { selector: 'dt' })?.nextElementSibling ?? null;
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
 describe('NotificationDetails', () => {
-  it('draws its severity, category, title, whole body and time, and marks it read once drawn', () => {
+  it('draws its severity, title, whole body and facts, and marks it read once drawn', () => {
     const body = `${'Deployment default/web on prod '.repeat(20)}\nsecond line`;
-    const { rerender } = render(details(notificationRecord({ body })));
-    expect(screen.getByText('Critical · Monitoring · Incident alerted')).toBeInTheDocument();
-    expect(screen.getByText('Crash loop')).toBeInTheDocument();
+    const { rerender } = render(details(notificationRecord({ body }), { clusterName: 'prod' }));
+    expect(screen.getByText('Critical')).toHaveClass('text-destructive');
+    expect(screen.getByRole('heading', { name: 'Crash loop' })).toBeInTheDocument();
     expect(screen.getByText(/second line/)).toHaveClass('whitespace-pre-wrap');
-    expect(screen.getByText(new Date('2026-11-01T00:00:00Z').toLocaleString())).toBeInTheDocument();
+    // A long URL or digest breaks rather than widen the pane.
+    expect(screen.getByRole('heading', { name: 'Crash loop' }).parentElement).toHaveClass('wrap-anywhere');
+    expect(fact('Cluster')).toHaveTextContent('prod');
+    expect(fact('Source')).toHaveTextContent('Monitoring');
+    expect(fact('Started')).toHaveTextContent(
+      new Date('2026-11-01T00:00:00Z').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+    );
     expect(onMarkRead).toHaveBeenCalledTimes(1);
 
     rerender(details(notificationRecord({ body }), { marking: true }));
     expect(onMarkRead).toHaveBeenCalledTimes(1);
   });
 
-  it('marks nothing for a read notification and offers no action', () => {
-    render(details(notificationRecord({ readAt: '2026-11-02T00:00:00Z' })));
-    expect(onMarkRead).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  it.each([
+    { severity: 'Critical', variant: 'destructive', mark: 'text-destructive' },
+    { severity: 'Warning', variant: 'warning', mark: 'text-warning' },
+    { severity: 'Info', variant: 'secondary', mark: 'bg-secondary' },
+  ] as const)('draws a $severity badge on its $variant variant', ({ severity, mark }) => {
+    render(details(notificationRecord({ severity })));
+    expect(screen.getByText(severity)).toHaveClass(mark);
   });
 
-  it('offers Mark as read on an unread one, and says when its incident is no longer kept', async () => {
-    render(details(notificationRecord(), { incidentGone: true }));
+  it('marks it read again once another notification is drawn', () => {
+    const { rerender } = render(details(notificationRecord({ id: 'a' })));
+    rerender(details(notificationRecord({ id: 'b' })));
+    expect(onMarkRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('draws the incident’s state, resource and last seen for an incident the lists hold', () => {
+    const incident = incidentRecord({
+      open: false,
+      lastSeenAt: '2026-11-02T00:00:00Z',
+      lastEndReason: 'Resolved',
+      subjectLabel: 'Node node-3',
+    });
+    render(details(notificationRecord(), { incident }));
+    expect(screen.getByText('Incident resolved')).toBeInTheDocument();
+    expect(fact('Resource')).toHaveTextContent('Node node-3');
+    expect(fact('Last seen')).toHaveTextContent(/^\d+d ago$/);
+  });
+
+  it('says an open incident is open, and leaves out a last seen it lacks', () => {
+    render(details(notificationRecord(), { incident: incidentRecord() }));
+    expect(screen.getByText('Incident open')).toBeInTheDocument();
+    expect(fact('Last seen')).toBeNull();
+  });
+
+  it('opens the incident from its badge', async () => {
+    render(details(notificationRecord(), { incident: incidentRecord() }));
+    await userEvent.click(screen.getByRole('button', { name: 'Incident open' }));
+    expect(onOpenIncident).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    { name: 'no incident or while the incidents load', incident: undefined },
+    { name: 'an incident the lists lack', incident: null },
+  ])('leaves out the incident’s badge and facts for $name', ({ incident }) => {
+    render(details(notificationRecord({ destination: null }), { incident }));
+    expect(screen.queryByText(/^Incident /)).not.toBeInTheDocument();
+    expect(fact('Resource')).toBeNull();
+    expect(fact('Last seen')).toBeNull();
+    expect(fact('Cluster')).toBeNull();
+  });
+
+  it('says when its incident is no longer kept, and nothing while the incidents load', () => {
+    const { rerender } = render(details(notificationRecord(), { incident: null }));
     expect(screen.getByText('Its incident is no longer kept.')).toBeInTheDocument();
+    rerender(details(notificationRecord(), { incident: undefined }));
+    expect(screen.queryByText('Its incident is no longer kept.')).not.toBeInTheDocument();
+  });
+
+  it('marks nothing for a read notification and offers no action', () => {
+    render(details(notificationRecord({ readAt: '2026-11-02T00:00:00Z' }), { error: 'refused' }));
+    expect(onMarkRead).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('offers Mark as read on an unread one', async () => {
+    render(details(notificationRecord()));
     await userEvent.click(screen.getByRole('button', { name: 'Mark as read' }));
     expect(onMarkRead).toHaveBeenCalledTimes(2);
+  });
+
+  it('holds Mark as read while one is in flight, and draws a refusal', () => {
+    render(details(notificationRecord(), { marking: true, error: 'no such notification' }));
+    expect(screen.getByRole('button', { name: 'Mark as read' })).toBeDisabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('no such notification');
+  });
+
+  it('spells out a control or reordering character in what it draws', () => {
+    const { container } = render(
+      details(notificationRecord({ title: 'web‮', body: 'on\u0007prod' }), {
+        clusterName: 'prod‮',
+        incident: incidentRecord({ subjectLabel: 'Node‮' }),
+      }),
+    );
+    expect(container.querySelectorAll('mark')).toHaveLength(4);
   });
 });

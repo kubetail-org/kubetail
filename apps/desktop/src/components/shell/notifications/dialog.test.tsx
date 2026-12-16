@@ -12,152 +12,341 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
-import type { Notification, UnreadNotifications } from '@/lib/notifications';
-import { clusterRecord, notificationRecord } from '@/test-utils';
+import type { Incident } from '@/lib/incidents';
+import type { Notification, PressedDetails, UnreadNotifications } from '@/lib/notifications';
+import { clusterRecord, incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
-// The list has its own suite; here it only has to say what it was given.
-const { state, listProps, openDialog, markAllRead, releaseDetails } = vi.hoisted(() => ({
+const { state, markRead, markAllRead, releaseDetails, openDialog } = vi.hoisted(() => ({
   state: {
     notifications: null as Notification[] | null,
     unread: null as UnreadNotifications | null,
+    incidents: null as Incident[] | null,
     allError: null as string | null,
-    details: null as { kind: 'details'; notificationID: string } | null,
+    marking: new Set<string>(),
+    errors: new Map<string, string>(),
+    details: null as PressedDetails | null,
     clusters: null as Cluster[] | null,
   },
-  listProps: { current: null as Record<string, unknown> | null },
-  openDialog: vi.fn(),
+  markRead: vi.fn(),
   markAllRead: vi.fn(),
   releaseDetails: vi.fn(),
-}));
-vi.mock('./list', () => ({
-  NotificationList: (props: { notifications: Notification[] | null; empty: string }) => {
-    listProps.current = props;
-    return <p data-testid="list">{props.notifications?.map((n) => n.id).join(',') ?? 'loading'}</p>;
-  },
-}));
-vi.mock('@/lib/notifications', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/notifications')>()),
-  useNotifications: () => state.notifications,
-  useUnreadNotifications: () => state.unread,
-  useNotificationMarkAllRead: () => ({ sending: false, error: state.allError, markAllRead }),
-  usePressedNotificationDetails: () => ({ details: state.details, releaseDetails }),
-}));
-vi.mock('@/lib/clusters', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  openDialog: vi.fn(),
 }));
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),
   useDialog: () => ({ openDialog }),
 }));
+vi.mock('@/lib/notifications', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/notifications')>()),
+  useNotifications: () => state.notifications,
+  useUnreadNotifications: () => state.unread,
+  useNotificationMarkRead: () => ({ marking: state.marking, errors: state.errors, markRead }),
+  useNotificationMarkAllRead: () => ({ sending: false, error: state.allError, markAllRead }),
+  usePressedNotificationDetails: () => ({ details: state.details, releaseDetails }),
+}));
+vi.mock('@/lib/incidents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/incidents')>()),
+  useIncidents: () => state.incidents,
+}));
+vi.mock('@/lib/clusters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clusters')>()),
+  useClusters: () => ({ clusters: state.clusters, connected: true }),
+}));
 
 const { NotificationsDialog } = await import('./dialog');
 
+// jsdom lays nothing out, so it has no scrollIntoView.
+Element.prototype.scrollIntoView = vi.fn();
+
 const onOpenChange = vi.fn();
-const renderDialog = () => render(<NotificationsDialog open onOpenChange={onOpenChange} />);
+// A new element each time: a rerender with the same one leaves the dialog as it was.
+const dialogElement = () => <NotificationsDialog open onOpenChange={onOpenChange} />;
+const renderDialog = () => render(dialogElement());
 const dialog = () => screen.getByRole('dialog', { name: 'Notifications' });
 const filter = (name: string) => within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name });
+const row = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
+const pane = () => screen.queryByRole('region', { name: 'Notification details' });
+const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
+async function pick(name: string) {
+  await userEvent.click(picker());
+  await userEvent.click(await screen.findByRole('option', { name }));
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
   state.notifications = [
-    notificationRecord({ id: 'unread' }),
-    notificationRecord({ id: 'read', readAt: '2026-11-02T00:00:00Z' }),
+    notificationRecord({ id: 'unread', title: 'Crash loop', destination: incidentDestination('i1') }),
+    notificationRecord({ id: 'read', title: 'Image pull', destination: null, readAt: '2026-11-02T00:00:00Z' }),
   ];
   state.unread = { total: 1, critical: 1, warning: 0, info: 0 };
+  state.incidents = [incidentRecord({ id: 'i1', subjectLabel: 'Node node-3' })];
   state.allError = null;
+  state.marking = new Set();
+  state.errors = new Map();
   state.details = null;
   state.clusters = null;
 });
 
 describe('NotificationsDialog', () => {
-  it('starts on All, with the summary, and marks nothing as it opens', () => {
+  it('starts on All, says the unread count alone, selects nothing and marks nothing as it opens', () => {
     renderDialog();
-    expect(dialog()).toBeInTheDocument();
+    expect(dialog()).toHaveClass('w-240', 'h-160');
     expect(filter('All')).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('list')).toHaveTextContent('unread,read');
-    expect(screen.getByText('1 unread · 1 critical')).toBeInTheDocument();
-    expect(listProps.current).toMatchObject({ unreadOnly: false, empty: 'No notifications' });
+    expect(row('Crash loop')).toBeInTheDocument();
+    expect(row('Image pull')).toBeInTheDocument();
+    expect(screen.getByText('1 unread')).toBeInTheDocument();
+    expect(screen.getByText('None selected')).toBeInTheDocument();
+    expect(pane()).not.toBeInTheDocument();
+    expect(markRead).not.toHaveBeenCalled();
     expect(markAllRead).not.toHaveBeenCalled();
   });
 
-  it('has the list keep the unread alone under Unread, and say when none is left', async () => {
+  it('opens each selection at its top, and keeps the place through an update to it', async () => {
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    pane()!.scrollTop = 300;
+    state.notifications = state.notifications!.map((n) => ({ ...n, body: 'updated' }));
+    rerender(dialogElement());
+    expect(pane()!.scrollTop).toBe(300);
+
+    await userEvent.click(row('Image pull'));
+    expect(pane()!.scrollTop).toBe(0);
+  });
+
+  // An OS press selects with focus left where it was: in the pane, it stays there.
+  it('keeps focus in the pane when an OS press selects another', async () => {
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    pane()!.focus();
+    pane()!.scrollTop = 300;
+
+    state.details = { kind: 'details', notificationID: 'read' };
+    rerender(dialogElement());
+    expect(within(pane()!).getByRole('heading', { name: 'Image pull' })).toBeInTheDocument();
+    expect(pane()).toHaveFocus();
+    expect(pane()!.scrollTop).toBe(0);
+  });
+
+  it('keeps focus in the pane when an OS press removes its focused control', async () => {
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    within(pane()!).getByRole('button', { name: 'Incident open' }).focus();
+
+    state.details = { kind: 'details', notificationID: 'read' };
+    rerender(dialogElement());
+    expect(within(pane()!).queryByRole('button', { name: 'Incident open' })).not.toBeInTheDocument();
+    expect(pane()).toHaveFocus();
+  });
+
+  // Some engines blur a control as they remove it, with nowhere for focus to go.
+  it('keeps focus in the pane when the removed control blurs to nowhere', async () => {
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    const badge = within(pane()!).getByRole('button', { name: 'Incident open' });
+    badge.focus();
+    fireEvent.blur(badge, { relatedTarget: null });
+
+    state.details = { kind: 'details', notificationID: 'read' };
+    rerender(dialogElement());
+    expect(pane()).toHaveFocus();
+  });
+
+  it('leaves focus outside the pane where it is when an OS press selects another', async () => {
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    within(pane()!).getByRole('button', { name: 'Incident open' }).focus();
+    row('Image pull').focus();
+
+    state.details = { kind: 'details', notificationID: 'read' };
+    rerender(dialogElement());
+    expect(row('Image pull')).toHaveFocus();
+  });
+
+  // With no control left in it, the pane is the keyboard's way to scroll a long body.
+  it('makes the pane a tab stop with a focus ring', async () => {
+    renderDialog();
+    await userEvent.click(row('Image pull'));
+    expect(pane()).toHaveAttribute('tabindex', '0');
+    expect(pane()).toHaveClass('overflow-y-auto', 'focus-visible:ring-2');
+    pane()!.focus();
+    expect(pane()).toHaveFocus();
+  });
+
+  it('says when nothing is unread', () => {
+    state.unread = { total: 0, critical: 0, warning: 0, info: 0 };
+    renderDialog();
+    expect(screen.getByText('No unread notifications')).toBeInTheDocument();
+  });
+
+  it('draws the toggles before the cluster picker', () => {
+    renderDialog();
+    expect(
+      screen.getByRole('group', { name: 'Show' }).compareDocumentPosition(picker()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('selects a pressed row, draws it in the pane and marks it read, and keeps it on a second press', async () => {
+    renderDialog();
+    await userEvent.click(row('Crash loop'));
+    expect(row('Crash loop')).toHaveAttribute('aria-current', 'true');
+    expect(within(pane()!).getByRole('heading', { name: 'Crash loop' })).toBeInTheDocument();
+    expect(within(pane()!).getByText('Incident open')).toBeInTheDocument();
+    expect(within(pane()!).getByText('Node node-3')).toBeInTheDocument();
+    expect(markRead).toHaveBeenCalledWith('unread');
+    expect(screen.queryByText('None selected')).not.toBeInTheDocument();
+
+    await userEvent.click(row('Crash loop'));
+    expect(row('Crash loop')).toHaveAttribute('aria-current', 'true');
+    expect(markRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('selects without waiting for the incidents, and fills in the incident once they land', async () => {
+    state.incidents = null;
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    expect(pane()).toBeInTheDocument();
+    expect(within(pane()!).queryByText('Incident open')).not.toBeInTheDocument();
+    expect(within(pane()!).queryByText('Its incident is no longer kept.')).not.toBeInTheDocument();
+
+    state.incidents = [incidentRecord({ id: 'i1' })];
+    rerender(dialogElement());
+    expect(within(pane()!).getByText('Incident open')).toBeInTheDocument();
+  });
+
+  it('opens the selected notification’s incident from its badge', async () => {
+    renderDialog();
+    await userEvent.click(row('Crash loop'));
+    await userEvent.click(within(pane()!).getByRole('button', { name: 'Incident open' }));
+    expect(openDialog).toHaveBeenCalledWith('incidents', 'i1');
+  });
+
+  it('says when the selected notification’s incident is no longer kept', async () => {
+    state.incidents = [];
+    renderDialog();
+    await userEvent.click(row('Crash loop'));
+    expect(within(pane()!).getByText('Its incident is no longer kept.')).toBeInTheDocument();
+  });
+
+  it('draws the selected notification’s refused mark-read and its send in flight', async () => {
+    state.errors = new Map([['unread', 'refused']]);
+    state.marking = new Set(['unread']);
+    renderDialog();
+    await userEvent.click(row('Crash loop'));
+    expect(within(pane()!).getByRole('alert')).toHaveTextContent('refused');
+    expect(within(pane()!).getByRole('button', { name: 'Mark as read' })).toBeDisabled();
+  });
+
+  it('keeps the unread alone under Unread', async () => {
     renderDialog();
     await userEvent.click(filter('Unread'));
     expect(filter('Unread')).toHaveAttribute('aria-pressed', 'true');
-    expect(listProps.current).toMatchObject({ unreadOnly: true, empty: 'No unread notifications' });
+    expect(row('Crash loop')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Image pull/ })).not.toBeInTheDocument();
+    expect(screen.getByText('None selected')).toBeInTheDocument();
+  });
+
+  it('says No unread notifications on an empty Unread tab and leaves the pane blank', async () => {
+    state.notifications = [notificationRecord({ id: 'read', readAt: '2026-11-02T00:00:00Z' })];
+    state.unread = { total: 0, critical: 0, warning: 0, info: 0 };
+    renderDialog();
+    await userEvent.click(filter('Unread'));
+    const empty = screen.getAllByText('No unread notifications');
+    // The header's line and the list's.
+    expect(empty).toHaveLength(2);
+    expect(screen.queryByText('None selected')).not.toBeInTheDocument();
+    expect(pane()).not.toBeInTheDocument();
+  });
+
+  it('says No notifications with none at all, and Loading… before they land', () => {
+    state.notifications = [];
+    const { unmount } = renderDialog();
+    expect(screen.getByText('No notifications')).toBeInTheDocument();
+    expect(screen.queryByText('None selected')).not.toBeInTheDocument();
+    unmount();
+
+    state.notifications = null;
+    state.unread = null;
+    renderDialog();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText('None selected')).not.toBeInTheDocument();
+  });
+
+  it('keeps the selected row once it is read under Unread, and clears it on a switch of filter', async () => {
+    const { rerender } = renderDialog();
+    await userEvent.click(filter('Unread'));
+    await userEvent.click(row('Crash loop'));
+    state.notifications = state.notifications!.map((n) => ({ ...n, readAt: '2026-11-03T00:00:00Z' }));
+    rerender(dialogElement());
+    expect(row('Crash loop')).toHaveAttribute('aria-current', 'true');
+
+    await userEvent.click(filter('All'));
+    expect(row('Crash loop')).not.toHaveAttribute('aria-current');
+    expect(pane()).not.toBeInTheDocument();
   });
 
   it('filters by a cluster’s id, named by its current name, and back to every cluster', async () => {
     state.clusters = [clusterRecord({ context: 'prod' })];
+    state.notifications = [
+      notificationRecord({ id: 'on-prod', title: 'On prod', clusterID: 'id-prod', destination: null }),
+      notificationRecord({ id: 'elsewhere', title: 'Elsewhere', destination: null }),
+    ];
     const { rerender } = renderDialog();
-    const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
     expect(picker()).toHaveTextContent('All clusters');
-    expect(listProps.current).toMatchObject({ clusterID: null });
-    expect((listProps.current!.clusterNames as Map<string, string>).get('id-prod')).toBe('prod');
+    expect(row('On prod')).toHaveTextContent('prod');
+    expect(row('Elsewhere')).toBeInTheDocument();
 
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'prod' }));
-    expect(listProps.current).toMatchObject({ clusterID: 'id-prod' });
+    await pick('prod');
     expect(picker()).toHaveTextContent('prod');
+    expect(screen.queryByRole('button', { name: /Elsewhere/ })).not.toBeInTheDocument();
 
     state.clusters = [{ ...state.clusters[0], spec: { ...state.clusters[0].spec, name: 'production' } }];
-    rerender(<NotificationsDialog open onOpenChange={onOpenChange} />);
-    expect(listProps.current).toMatchObject({ clusterID: 'id-prod' });
+    rerender(dialogElement());
     expect(picker()).toHaveTextContent('production');
+    expect(row('On prod')).toHaveTextContent('production');
 
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'All clusters' }));
-    expect(listProps.current).toMatchObject({ clusterID: null });
+    await pick('All clusters');
+    expect(row('Elsewhere')).toBeInTheDocument();
+  });
+
+  it('names the selected notification’s cluster in the pane', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.notifications = [notificationRecord({ id: 'on-prod', title: 'On prod', clusterID: 'id-prod' })];
+    renderDialog();
+    await userEvent.click(row('On prod'));
+    const cluster = within(pane()!).getByText('Cluster', { selector: 'dt' });
+    expect(cluster.nextElementSibling).toHaveTextContent('prod');
   });
 
   it('offers Mark all as read under every cluster alone, since it marks every cluster’s', async () => {
     state.clusters = [clusterRecord({ context: 'prod' })];
     renderDialog();
-    const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
     expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
-
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'prod' }));
+    await pick('prod');
     expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument();
-
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'All clusters' }));
+    await pick('All clusters');
     expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
   });
 
-  it('shows every cluster once the picked one is gone', async () => {
+  it('shows every cluster once the picked one is gone, and keeps it while the clusters reconnect', async () => {
     state.clusters = [clusterRecord({ context: 'prod' })];
     const { rerender } = renderDialog();
-    const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'prod' }));
-
-    state.clusters = [];
-    rerender(<NotificationsDialog open onOpenChange={onOpenChange} />);
-    expect(picker()).toHaveTextContent('All clusters');
-    expect(listProps.current).toMatchObject({ clusterID: null });
-  });
-
-  it('keeps the picked cluster while the clusters reconnect', async () => {
-    state.clusters = [clusterRecord({ context: 'prod' })];
-    const { rerender } = renderDialog();
-    const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'prod' }));
+    await pick('prod');
 
     state.clusters = null;
-    rerender(<NotificationsDialog open onOpenChange={onOpenChange} />);
+    rerender(dialogElement());
     expect(picker()).toHaveTextContent('prod');
-    expect(listProps.current).toMatchObject({ clusterID: 'id-prod' });
+
+    state.clusters = [];
+    rerender(dialogElement());
+    expect(picker()).toHaveTextContent('All clusters');
   });
 
-  it('counts the picked cluster’s unread alone in the summary', async () => {
+  it('counts the picked cluster’s unread alone', async () => {
     state.clusters = [clusterRecord({ context: 'prod' }), clusterRecord({ context: 'dev' })];
     state.notifications = [
       notificationRecord({ id: 'on-prod', severity: 'Critical', clusterID: 'id-prod' }),
@@ -166,35 +355,23 @@ describe('NotificationsDialog', () => {
     ];
     state.unread = { total: 2, critical: 1, warning: 1, info: 0 };
     renderDialog();
-    const picker = () => screen.getByRole('combobox', { name: 'Cluster' });
-    expect(screen.getByText('2 unread · 1 critical · 1 warning')).toBeInTheDocument();
-
-    await userEvent.click(picker());
-    await userEvent.click(await screen.findByRole('option', { name: 'dev' }));
-    expect(screen.getByText('1 unread · 1 warning')).toBeInTheDocument();
+    expect(screen.getByText('2 unread')).toBeInTheDocument();
+    await pick('dev');
+    expect(screen.getByText('1 unread')).toBeInTheDocument();
   });
 
-  it('passes on loading before the notifications land, under either filter', async () => {
-    state.notifications = null;
-    state.unread = null;
-    renderDialog();
-    await userEvent.click(filter('Unread'));
-    expect(screen.getByTestId('list')).toHaveTextContent('loading');
-  });
-
-  it('opens the details a press asked for, and lets them go as it unmounts', () => {
-    state.details = { kind: 'details', notificationID: 'unread' };
+  it('selects the notification a press asked for, past both filters, and lets the press go as it unmounts', async () => {
+    state.details = { kind: 'details', notificationID: 'read' };
     const { unmount } = renderDialog();
-    expect(listProps.current).toMatchObject({ pressedDetails: state.details });
+    expect(row('Image pull')).toHaveAttribute('aria-current', 'true');
+    expect(within(pane()!).getByRole('heading', { name: 'Image pull' })).toBeInTheDocument();
+    expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+
+    await userEvent.click(filter('Unread'));
+    expect(pane()).not.toBeInTheDocument();
     expect(releaseDetails).not.toHaveBeenCalled();
     unmount();
     expect(releaseDetails).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens the Incidents dialog on an incident the list follows', () => {
-    renderDialog();
-    (listProps.current!.onOpenIncident as (id: string) => void)('i1');
-    expect(openDialog).toHaveBeenCalledWith('incidents', 'i1');
   });
 
   it('marks all as read, holds it with nothing unread, and draws a refusal', async () => {
@@ -216,8 +393,9 @@ describe('NotificationsDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('scrolls the list inside the dialog', () => {
+  it('scrolls the list and the pane each on its own', () => {
     renderDialog();
-    expect(screen.getByTestId('list').parentElement).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto');
+    expect(screen.getByRole('list', { name: 'Notifications' }).parentElement).toHaveClass('w-85', 'overflow-y-auto');
+    expect(screen.getByText('None selected').parentElement).toHaveClass('overflow-y-auto');
   });
 });

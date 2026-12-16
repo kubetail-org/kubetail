@@ -14,5 +14,7 @@
 
 // The notification list the bell's popup and the inbox both draw, and the inbox.
 export { NotificationsDialog } from './dialog';
-export { NotificationList } from './list';
+export { useFollowNotification } from './follow';
+export { NotificationList, shownNotifications } from './list';
 export type { NotificationListProps } from './list';
+export { UnreadToggles } from './unread-toggles';

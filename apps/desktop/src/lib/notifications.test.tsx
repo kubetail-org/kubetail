@@ -65,11 +65,13 @@ const {
   loudestUnread,
   countUnread,
   summaryLine,
+  unreadLine,
   useMarkIncidentNotificationsRead,
   useNotificationMarkAllRead,
   useNotificationMarkRead,
   useNotifications,
   useNotificationSettings,
+  useOpenNotificationDetails,
   useOSNotificationPress,
   usePressedNotificationDetails,
   useUnreadNotifications,
@@ -187,6 +189,13 @@ describe('summaryLine', () => {
     expect(summaryLine({ total: 4, critical: 1, warning: 0, info: 3 })).toBe('4 unread · 1 critical · 3 info');
     expect(summaryLine({ total: 2, critical: 0, warning: 2, info: 0 })).toBe('2 unread · 2 warning');
     expect(summaryLine({ total: 0, critical: 0, warning: 0, info: 0 })).toBe('No unread notifications');
+  });
+});
+
+describe('unreadLine', () => {
+  it('names the unread total alone, and says when there are none', () => {
+    expect(unreadLine({ total: 4, critical: 1, warning: 0, info: 3 })).toBe('4 unread');
+    expect(unreadLine({ total: 0, critical: 0, warning: 0, info: 0 })).toBe('No unread notifications');
   });
 });
 
@@ -373,6 +382,28 @@ describe('an OS notification press', () => {
 
     unmount();
     expect(unlisten).toHaveBeenCalled();
+  });
+
+  it('opens the inbox on the details the popup asks for, as a press does, and lets them go', () => {
+    const { result } = renderHook(
+      () => ({
+        outcome: useOSNotificationPress(),
+        openDetails: useOpenNotificationDetails(),
+        ...usePressedNotificationDetails(),
+      }),
+      { wrapper },
+    );
+    act(() => result.current.openDetails('n1'));
+    expect(result.current.details).toEqual({ kind: 'details', notificationID: 'n1' });
+    expect(openDialog).toHaveBeenCalledWith('notifications');
+    expect(result.current.outcome).toBeNull();
+
+    const first = result.current.details;
+    act(() => result.current.openDetails('n1'));
+    expect(result.current.details).not.toBe(first);
+
+    act(() => result.current.releaseDetails());
+    expect(result.current.details).toBeNull();
   });
 
   it('drops a listen that lands after the provider unmounts, and takes nothing', async () => {
