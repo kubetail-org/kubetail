@@ -410,6 +410,18 @@ func (r *mutationResolver) ModelProviderEnabledSet(ctx context.Context, provider
 	return true, nil
 }
 
+// ModelProviderKeysOpen is the resolver for the modelProviderKeysOpen field.
+func (r *mutationResolver) ModelProviderKeysOpen(ctx context.Context, providerID string) (bool, error) {
+	url, ok := providercredentials.KeysURL(providerID)
+	if !ok {
+		return false, gqlerrors.Clone(gqlerrors.ErrValidationError)
+	}
+	if err := r.OpenURL(url); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // ClusterEnabledSet is the resolver for the clusterEnabledSet field. The change
 // reaches the webview through the cluster watch.
 func (r *mutationResolver) ClusterEnabledSet(ctx context.Context, id apimeta.ClusterID, enabled bool) (*cluster.Cluster, error) {

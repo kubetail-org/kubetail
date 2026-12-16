@@ -23,6 +23,7 @@
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { Tabs, TabsList, TabsTrigger } from '@kubetail/ui/elements/tabs';
+import { ExternalLink } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
@@ -84,10 +85,45 @@ export function signInName(providerID: string): string | undefined {
   return SIGN_IN[providerID]?.name;
 }
 
-// What a provider's key box shows beyond the key itself.
-const KEY_EXTRAS: Record<string, { keyPlaceholder?: string }> = {
-  anthropic: { keyPlaceholder: 'sk-ant-…' },
+// What a provider's key box shows beyond the key itself: a placeholder, and the
+// name of the link to its key page, which Local-Server opens at its own address.
+const KEY_EXTRAS: Record<string, { keyPlaceholder: string; keysLink: string }> = {
+  anthropic: { keyPlaceholder: 'sk-ant-…', keysLink: 'Get a key from the Anthropic Console' },
 };
+
+// Onboarding draws no connection banner, so a page that fails to open says so here.
+// The link waits for its open to settle before it takes another; the hook behind
+// onOpen joins an open a closed dialog left in flight.
+function KeysLink({ label, onOpen }: { label: string; onOpen: () => Promise<boolean> }) {
+  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="flex flex-col items-start">
+      <Button
+        type="button"
+        variant="link"
+        size="xs"
+        className="h-auto gap-1 px-0 text-xs font-normal text-muted-foreground"
+        disabled={opening}
+        onClick={async () => {
+          setOpening(true);
+          setFailed(false);
+          const opened = await onOpen();
+          setOpening(false);
+          setFailed(!opened);
+        }}
+      >
+        {label}
+        <ExternalLink className="size-3" aria-hidden />
+      </Button>
+      {failed && (
+        <p role="alert" className="text-xs text-destructive">
+          Kubetail could not open the page.
+        </p>
+      )}
+    </div>
+  );
+}
 
 type Phase = ChatGPTConnection['phase'];
 
@@ -144,6 +180,8 @@ export type ConnectDialogProps = {
   served: Set<string>;
   // ChatGPT's sign-in was sent from here: its plan is confirmed once it connects.
   onChatGPTSent: () => void;
+  // Opens the page where the user makes a provider's key, and says whether it opened.
+  onOpenKeys: (providerID: string) => Promise<boolean>;
 };
 
 export function ConnectDialog({
@@ -155,6 +193,7 @@ export function ConnectDialog({
   connectorsSnapshotComplete,
   served,
   onChatGPTSent,
+  onOpenKeys,
 }: ConnectDialogProps) {
   const credentialOf = (id: string) => keys.credentials.find((c) => c.id === id);
   const signIn = SIGN_IN[providerID];
@@ -207,6 +246,7 @@ export function ConnectDialog({
     );
   } else {
     const label = <VisibleText text={credential?.label ?? providerID} />;
+    const keyExtras = KEY_EXTRAS[providerID];
     title = <>Connect {label}</>;
     description = <>Paste an API key from your {label} account.</>;
     if (served.has(providerID)) body = <ConnectedBody onDone={onClose} />;
@@ -221,7 +261,8 @@ export function ConnectDialog({
           // As in Settings: a provider that takes no key gets a box that saves nothing.
           onSaveKey={credential?.keyVariable ? saveKeyOf(keys, providerID) : undefined}
           onClose={onClose}
-          {...KEY_EXTRAS[providerID]}
+          keyPlaceholder={keyExtras?.keyPlaceholder}
+          keyHelp={keyExtras && <KeysLink label={keyExtras.keysLink} onOpen={() => onOpenKeys(providerID)} />}
         />
       );
   }
@@ -359,12 +400,14 @@ function KeyFields({
   onSaveKey,
   onClose,
   keyPlaceholder,
+  keyHelp,
 }: {
   keys: ProviderCredentials;
   credential: ModelProviderCredentialState | undefined;
   onSaveKey?: (key: string) => Promise<SaveKeyResult>;
   onClose: () => void;
   keyPlaceholder?: string;
+  keyHelp?: ReactNode;
 }) {
   const checking = !keys.snapshotComplete || credential?.source === 'Restoring';
   return (
@@ -376,6 +419,7 @@ function KeyFields({
         onSaveKey={checking ? undefined : onSaveKey}
         onClose={onClose}
         keyPlaceholder={keyPlaceholder}
+        keyHelp={keyHelp}
       />
     </div>
   );

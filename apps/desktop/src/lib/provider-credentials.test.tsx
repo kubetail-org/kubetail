@@ -38,7 +38,7 @@ vi.mock('@/gql', () => ({
 }));
 vi.mock('urql', () => ({ useClient: () => client }));
 
-const { useProviderCredentials } = await import('./provider-credentials');
+const { useOpenModelProviderKeys, useProviderCredentials } = await import('./provider-credentials');
 
 function credential(c: Partial<ModelProviderCredentialState> = {}): ModelProviderCredentialState {
   return {
@@ -117,5 +117,55 @@ describe('useProviderCredentials', () => {
     );
     answers('KUBETAIL_VALIDATION_ERROR');
     await expect(result.current.setEnabled('groq', true)).resolves.toBe(false);
+  });
+});
+
+describe('useOpenModelProviderKeys', () => {
+  it('opens a key page through Local-Server, naming only the provider', async () => {
+    const { result } = renderHook(() => useOpenModelProviderKeys());
+    answers();
+    await expect(result.current('anthropic')).resolves.toBe(true);
+    expect(client.mutation).toHaveBeenCalledExactlyOnceWith(
+      { name: 'ModelProviderKeysOpen' },
+      { providerID: 'anthropic' },
+    );
+  });
+
+  it('says when the page did not open', async () => {
+    const { result } = renderHook(() => useOpenModelProviderKeys());
+    answers('');
+    await expect(result.current('anthropic')).resolves.toBe(false);
+  });
+
+  it('takes a rejected open as one that did not open, and opens again after it', async () => {
+    const { result } = renderHook(() => useOpenModelProviderKeys());
+    client.mutation.mockReturnValueOnce({ toPromise: () => Promise.reject(new Error('open failed')) });
+    await expect(result.current('anthropic')).resolves.toBe(false);
+
+    answers();
+    await expect(result.current('anthropic')).resolves.toBe(true);
+    expect(client.mutation).toHaveBeenCalledTimes(2);
+  });
+
+  it('joins an open still in flight, and opens again once it settles', async () => {
+    const { result } = renderHook(() => useOpenModelProviderKeys());
+    let settle!: (answer: { error?: unknown }) => void;
+    client.mutation.mockReturnValueOnce({
+      toPromise: () =>
+        new Promise((resolve) => {
+          settle = resolve;
+        }),
+    });
+
+    const first = result.current('anthropic');
+    const second = result.current('anthropic');
+    expect(client.mutation).toHaveBeenCalledOnce();
+    settle({});
+    await expect(first).resolves.toBe(true);
+    await expect(second).resolves.toBe(true);
+
+    answers();
+    await expect(result.current('anthropic')).resolves.toBe(true);
+    expect(client.mutation).toHaveBeenCalledTimes(2);
   });
 });

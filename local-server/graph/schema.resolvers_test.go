@@ -4775,6 +4775,36 @@ func TestProviderKeyRefusals(t *testing.T) {
 	}
 }
 
+// A provider's key page opens at Local-Server's constant. A provider with no
+// page is refused and opens nothing; a browser that cannot open is an error with
+// no validation code.
+func TestModelProviderKeysOpen(t *testing.T) {
+	var opened []string
+	var openErr error
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		OpenURL: func(u string) error { opened = append(opened, u); return openErr },
+		LLMSvc:  llm.New(),
+	}))
+	t.Cleanup(srv.Close)
+
+	data, errs := mutation(t, srv.URL, `mutation { modelProviderKeysOpen(providerID: "anthropic") }`)
+	require.Empty(t, errs)
+	assert.Equal(t, true, data["modelProviderKeysOpen"])
+	assert.Equal(t, []string{providercredentials.AnthropicKeysURL}, opened)
+
+	for _, id := range []string{"openai", "https://example.com", ""} {
+		_, errs = mutation(t, srv.URL, `mutation { modelProviderKeysOpen(providerID: "`+id+`") }`)
+		require.Len(t, errs, 1, id)
+		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", errs[0].Extensions["code"], id)
+	}
+	assert.Len(t, opened, 1)
+
+	openErr = errors.New("no browser")
+	_, errs = mutation(t, srv.URL, `mutation { modelProviderKeysOpen(providerID: "anthropic") }`)
+	require.Len(t, errs, 1)
+	assert.Nil(t, errs[0].Extensions["code"])
+}
+
 // While the keyring is unread, every provider is Restoring, one with an
 // environment key says so, and a Save or Delete is a validation error.
 func TestProviderKeysWhileRestoring(t *testing.T) {

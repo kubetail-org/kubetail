@@ -954,6 +954,7 @@ type ComplexityRoot struct {
 		ModelProviderEnabledSet         func(childComplexity int, providerID string, enabled bool) int
 		ModelProviderKeyDelete          func(childComplexity int, providerID string) int
 		ModelProviderKeySave            func(childComplexity int, providerID string, key string) int
+		ModelProviderKeysOpen           func(childComplexity int, providerID string) int
 		MonitorTargetEnabledSet         func(childComplexity int, id monitor.MonitorTargetID, enabled bool) int
 		MonitoringTriageModelSet        func(childComplexity int, model *model.MonitoringTriageModelInput) int
 		NotificationMarkAllRead         func(childComplexity int) int
@@ -1420,6 +1421,7 @@ type MutationResolver interface {
 	ModelProviderKeySave(ctx context.Context, providerID string, key string) (bool, error)
 	ModelProviderKeyDelete(ctx context.Context, providerID string) (bool, error)
 	ModelProviderEnabledSet(ctx context.Context, providerID string, enabled bool) (bool, error)
+	ModelProviderKeysOpen(ctx context.Context, providerID string) (bool, error)
 	ClusterEnabledSet(ctx context.Context, id apimeta.ClusterID, enabled bool) (*cluster.Cluster, error)
 	ClusterSyncEnabledSet(ctx context.Context, id apimeta.ClusterID, syncEnabled bool) (*cluster.Cluster, error)
 	ClusterDefaultSet(ctx context.Context, id apimeta.ClusterID, isDefault bool) (*cluster.Cluster, error)
@@ -5240,6 +5242,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ModelProviderKeySave(childComplexity, args["providerID"].(string), args["key"].(string)), true
+	case "Mutation.modelProviderKeysOpen":
+		if e.ComplexityRoot.Mutation.ModelProviderKeysOpen == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_modelProviderKeysOpen_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ModelProviderKeysOpen(childComplexity, args["providerID"].(string)), true
 	case "Mutation.monitorTargetEnabledSet":
 		if e.ComplexityRoot.Mutation.MonitorTargetEnabledSet == nil {
 			break
@@ -10294,6 +10307,20 @@ func (ec *executionContext) field_Mutation_modelProviderKeySave_args(ctx context
 		return nil, err
 	}
 	args["key"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_modelProviderKeysOpen_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["providerID"] = arg0
 	return args, nil
 }
 
@@ -24018,6 +24045,50 @@ func (ec *executionContext) fieldContext_Mutation_modelProviderEnabledSet(ctx co
 	}()
 	ctx = graphql.WithFieldContext(ctx, fc)
 	if fc.Args, err = ec.field_Mutation_modelProviderEnabledSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_modelProviderKeysOpen(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_modelProviderKeysOpen(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ModelProviderKeysOpen(ctx, fc.Args["providerID"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_modelProviderKeysOpen(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_modelProviderKeysOpen_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
 		ec.Error(ctx, err)
 		return fc, err
 	}
@@ -40369,6 +40440,13 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 		case "modelProviderEnabledSet":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_modelProviderEnabledSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "modelProviderKeysOpen":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_modelProviderKeysOpen(ctx, field)
 			})
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
