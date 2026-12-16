@@ -100,7 +100,7 @@ beforeEach(() => {
 });
 
 describe('useConnectors', () => {
-  it('lists the planned connectors and has not loaded before the first frame', () => {
+  it('lists every connector, the planned ones marked, and has not loaded before the first frame', () => {
     const { result } = renderHook(() => useConnectors());
 
     expect(result.current.snapshotComplete).toBe(false);
@@ -108,31 +108,68 @@ describe('useConnectors', () => {
       { id: 'github', name: 'GitHub', detail: 'Repositories for git and gh in the sandbox', connected: false },
       { id: 'aws', name: 'AWS', detail: 'Cloud resources and Bedrock models', connected: false },
       { id: 'google', name: 'Google', detail: 'Gemini models on Vertex AI', connected: false },
-      { id: 'azure', name: 'Azure', detail: 'Cloud resources and Foundry models', connected: false },
+      { id: 'azure', name: 'Azure', detail: 'Cloud resources and Foundry models', connected: false, planned: true },
       { id: 'chatgpt', name: 'ChatGPT', detail: 'OpenAI models on your ChatGPT plan', connected: false },
       { id: 'openrouter', name: 'OpenRouter', detail: 'Many providers on one account', connected: false },
-      { id: 'gitlab', name: 'GitLab', detail: 'Code, pipelines and the container registry', connected: false },
+      {
+        id: 'gitlab',
+        name: 'GitLab',
+        detail: 'Code, pipelines and the container registry',
+        connected: false,
+        planned: true,
+      },
       {
         id: 'atlassian',
         name: 'Atlassian',
         detail: 'Jira issues, Confluence pages and Opsgenie alerts',
         connected: false,
+        planned: true,
       },
-      { id: 'linear', name: 'Linear', detail: 'Issues and projects', connected: false },
-      { id: 'datadog', name: 'Datadog', detail: 'Metrics, logs, traces and monitors', connected: false },
-      { id: 'grafana', name: 'Grafana', detail: 'Dashboards, alerts, Loki logs and Mimir metrics', connected: false },
-      { id: 'victoriametrics', name: 'VictoriaMetrics', detail: 'Metrics and logs', connected: false },
-      { id: 'clickhouse', name: 'ClickHouse', detail: 'Queries over your ClickHouse Cloud data', connected: false },
-      { id: 'newrelic', name: 'New Relic', detail: 'Metrics, logs, traces and alerts', connected: false },
-      { id: 'honeycomb', name: 'Honeycomb', detail: 'Traces and events', connected: false },
-      { id: 'elastic', name: 'Elastic', detail: 'Logs and search over Elastic Cloud', connected: false },
-      { id: 'splunk', name: 'Splunk', detail: 'Logs and Observability Cloud', connected: false },
-      { id: 'sentry', name: 'Sentry', detail: 'Errors and releases', connected: false },
-      { id: 'pagerduty', name: 'PagerDuty', detail: 'Incidents and on-call schedules', connected: false },
-      { id: 'slack', name: 'Slack', detail: 'Channels and incident threads', connected: false },
-      { id: 'cloudflare', name: 'Cloudflare', detail: 'DNS, tunnels and edge config', connected: false },
-      { id: 'digitalocean', name: 'DigitalOcean', detail: 'Cloud resources and DOKS clusters', connected: false },
-      { id: 'dockerhub', name: 'Docker Hub', detail: 'Images and tags', connected: false },
+      { id: 'linear', name: 'Linear', detail: 'Issues and projects', connected: false, planned: true },
+      { id: 'datadog', name: 'Datadog', detail: 'Metrics, logs, traces and monitors', connected: false, planned: true },
+      {
+        id: 'grafana',
+        name: 'Grafana',
+        detail: 'Dashboards, alerts, Loki logs and Mimir metrics',
+        connected: false,
+        planned: true,
+      },
+      { id: 'victoriametrics', name: 'VictoriaMetrics', detail: 'Metrics and logs', connected: false, planned: true },
+      {
+        id: 'clickhouse',
+        name: 'ClickHouse',
+        detail: 'Queries over your ClickHouse Cloud data',
+        connected: false,
+        planned: true,
+      },
+      {
+        id: 'newrelic',
+        name: 'New Relic',
+        detail: 'Metrics, logs, traces and alerts',
+        connected: false,
+        planned: true,
+      },
+      { id: 'honeycomb', name: 'Honeycomb', detail: 'Traces and events', connected: false, planned: true },
+      { id: 'elastic', name: 'Elastic', detail: 'Logs and search over Elastic Cloud', connected: false, planned: true },
+      { id: 'splunk', name: 'Splunk', detail: 'Logs and Observability Cloud', connected: false, planned: true },
+      { id: 'sentry', name: 'Sentry', detail: 'Errors and releases', connected: false, planned: true },
+      {
+        id: 'pagerduty',
+        name: 'PagerDuty',
+        detail: 'Incidents and on-call schedules',
+        connected: false,
+        planned: true,
+      },
+      { id: 'slack', name: 'Slack', detail: 'Channels and incident threads', connected: false, planned: true },
+      { id: 'cloudflare', name: 'Cloudflare', detail: 'DNS, tunnels and edge config', connected: false, planned: true },
+      {
+        id: 'digitalocean',
+        name: 'DigitalOcean',
+        detail: 'Cloud resources and DOKS clusters',
+        connected: false,
+        planned: true,
+      },
+      { id: 'dockerhub', name: 'Docker Hub', detail: 'Images and tags', connected: false, planned: true },
     ]);
     expect(watch.options).toEqual({ unshared: true });
   });
