@@ -46,7 +46,8 @@ image() {
   grep -qF -- "--file $root/cluster/agent/Dockerfile" "$CALLS"
   image dashboard
   grep -qF -- "--file $root/dashboard/Dockerfile" "$CALLS"
-  ! grep -qF -- --build-arg "$CALLS"
+  run grep -qF -- --build-arg "$CALLS"
+  [ "$status" -eq 1 ]
 }
 
 @test "fails on an unknown component" {

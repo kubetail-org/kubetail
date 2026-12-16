@@ -41,7 +41,8 @@ statement_verifies() {
     [ "$status" -eq 0 ]
   done
   statement_verifies SHA256SUMS SHA256SUMS
-  ! grep -q 'SUMS' "$assets/SHA256SUMS" "$assets/SHA512SUMS"
+  run grep -q 'SUMS' "$assets/SHA256SUMS" "$assets/SHA512SUMS"
+  [ "$status" -eq 1 ]
 }
 
 @test "the lists are what sha256sum and sha512sum check" {
