@@ -31,6 +31,7 @@ import { CLOUD_PLATFORM_NAMES } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
+import { MODES } from '@/lib/permission-modes';
 import { usePermissionSettings } from '@/lib/permission-settings';
 import type { AccountMode, PermissionSettings as Permissions, TargetModes } from '@/lib/permission-settings';
 import { useSandbox } from '@/lib/sandbox';
@@ -42,27 +43,6 @@ import { ChatGrants, RanWithoutAsking } from './permission-activity';
 import { PermissionModeInfo } from './permission-mode-info';
 import type { AccountOption } from './permission-rule-form';
 import { PermissionRules } from './permission-rules';
-
-// Each mode with what it asks, in the picker's order. Auto is not yet offered:
-// one already stored is drawn and can be left, never picked.
-const MODES: { value: PermissionMode; label: string; line: string; disabled?: boolean }[] = [
-  {
-    value: 'ReadOnly',
-    label: 'Read-only',
-    line: 'Every change to the cluster is refused. Showing Secret data asks you first.',
-  },
-  {
-    value: 'Ask',
-    label: 'Manual',
-    line: 'Reads run. You approve every change, and every request to show Secret data.',
-  },
-  {
-    value: 'Auto',
-    label: 'Auto',
-    line: 'Changes run and Secret data is shown without asking, except what always asks.',
-    disabled: true,
-  },
-];
 
 // A mode the default-mode control shows as coming soon. It has no
 // PermissionMode, and its trigger is disabled, so its value is never sent.

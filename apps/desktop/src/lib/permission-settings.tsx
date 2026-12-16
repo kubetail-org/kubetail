@@ -14,7 +14,7 @@
 
 // The permission modes and rules: the one reader of the `permissionSettingsGet`
 // and `permissionRuleList` queries and the six mutations over modes and always
-// rules, for the Settings section.
+// rules, for the Settings section and the composer's permission-mode menu.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from 'urql';
 import type { CombinedError } from 'urql';

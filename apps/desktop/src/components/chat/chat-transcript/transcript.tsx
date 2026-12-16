@@ -36,7 +36,7 @@ import { Markdown } from '@/components/primitives/markdown';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { FolderGrantForm } from '@/components/settings/folder-grant-form';
 import { graphql } from '@/gql';
-import type { ApprovalDecision, ApprovalDuration } from '@/gql/graphql';
+import type { ApprovalDecision, ApprovalDuration, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { useChatOutbox } from '@/lib/chat-outbox';
@@ -112,6 +112,8 @@ type ChatTranscriptProps = {
   sandboxDisabled?: boolean;
   /** The chat's network switch, which Ask again sends the same way. */
   networkEnabled?: boolean;
+  /** The chat's own permission mode, null while it follows its cluster, which Ask again sends the same way. */
+  permissionMode?: PermissionMode | null;
   /** One of the chat's switches is in flight, which Ask again waits for. */
   switching?: boolean;
   /** Held at the bottom of the visible part as the messages scroll under it: the composer. */
@@ -1682,6 +1684,7 @@ export function ChatTranscript({
   sandboxAvailable,
   sandboxDisabled,
   networkEnabled,
+  permissionMode,
   switching = false,
   footer,
 }: ChatTranscriptProps) {
@@ -1745,13 +1748,18 @@ export function ChatTranscript({
   const question = failed ? questionBefore(messages, messages.indexOf(last)) : null;
   // What Ask again, Reload and Edit each wait for: the entry's one send, and the
   // switches a send names.
-  const canAsk = send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
+  const canAsk =
+    send.status === 'idle' &&
+    !switching &&
+    sandboxDisabled !== undefined &&
+    networkEnabled !== undefined &&
+    permissionMode !== undefined;
   // A question is asked again on what its answer ran on, which the catalog may no
   // longer offer: a provider disconnected, a model withdrawn.
   const runs = (pick: ModelPick) => catalogRuns(models, pick);
   const onAskAgain =
     failed && question !== null && canAsk && runs(pickOf(last)!)
-      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled })
+      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode })
       : undefined;
 
   // Reload and Edit also wait for no turn running: one turn per chat. The dialog
@@ -1778,7 +1786,8 @@ export function ChatTranscript({
   const confirmRewind = async (content: string) => {
     if (!rewind || !asking || !canRewind || unavailable !== null) return;
     setRefused(false);
-    const outcome = await resend(rewind.fromID, content, asking.pick, { sandboxDisabled, networkEnabled }, rewind.edit);
+    const switches = { sandboxDisabled, networkEnabled, permissionMode };
+    const outcome = await resend(rewind.fromID, content, asking.pick, switches, rewind.edit);
     // A held send is the outbox's now, behind Retry.
     if (outcome.status === 'refused') setRefused(true);
     else setRewinding(null);

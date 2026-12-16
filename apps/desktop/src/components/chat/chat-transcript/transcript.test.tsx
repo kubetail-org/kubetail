@@ -16,6 +16,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { PermissionMode } from '@/gql/graphql';
 import type { ChatClusterRequest, ChatMessage, ChatSandboxAction, ChatToolCall } from '@/lib/chats';
 import type { FetchQuery } from '@/lib/log-viewer';
 import { fakeLogWindows } from '@/test-utils';
@@ -142,6 +143,7 @@ const draw = (
     sandboxAvailable?: boolean;
     sandboxDisabled?: boolean;
     networkEnabled?: boolean;
+    permissionMode?: PermissionMode | null;
     switching?: boolean;
     mode?: 'chat' | 'dashboard';
   } = {
@@ -160,6 +162,7 @@ const draw = (
         sandboxAvailable={'sandboxAvailable' in props ? props.sandboxAvailable : false}
         sandboxDisabled={'sandboxDisabled' in props ? props.sandboxDisabled : false}
         networkEnabled={'networkEnabled' in props ? props.networkEnabled : false}
+        permissionMode={'permissionMode' in props ? props.permissionMode : null}
         switching={props.switching}
       />,
       props.mode ?? 'chat',
@@ -1048,6 +1051,7 @@ describe('ChatTranscript', () => {
             clusterID="1"
             sandboxDisabled={false}
             networkEnabled={false}
+            permissionMode={null}
           />,
         ),
       );
@@ -1068,7 +1072,12 @@ describe('ChatTranscript', () => {
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
       unmount();
 
-      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { networkEnabled: undefined }]) {
+      for (const props of [
+        { switching: true },
+        { sandboxDisabled: undefined },
+        { networkEnabled: undefined },
+        { permissionMode: undefined },
+      ]) {
         const view = draw(turns, { sandboxAvailable: true, ...props });
         for (const button of reloads()) expect(button).toBeDisabled();
         view.unmount();
@@ -1122,6 +1131,7 @@ describe('ChatTranscript', () => {
             clusterID="1"
             sandboxDisabled={false}
             networkEnabled={false}
+            permissionMode={null}
           />,
         );
       const view = draw(turns);
@@ -1170,6 +1180,7 @@ describe('ChatTranscript', () => {
             clusterID="1"
             sandboxDisabled={false}
             networkEnabled={false}
+            permissionMode={null}
           />,
         ),
       );
@@ -1217,6 +1228,7 @@ describe('ChatTranscript', () => {
           clusterID="1"
           sandboxDisabled={false}
           networkEnabled={false}
+          permissionMode={null}
           footer={<Composer />}
         />,
       );
@@ -1273,6 +1285,7 @@ describe('ChatTranscript', () => {
             clusterID="1"
             sandboxDisabled={false}
             networkEnabled={false}
+            permissionMode={null}
           />,
         );
       const view = draw(turns);
@@ -1304,6 +1317,7 @@ describe('ChatTranscript', () => {
             clusterID="1"
             sandboxDisabled={false}
             networkEnabled={false}
+            permissionMode={null}
           />,
         ),
       );
@@ -1352,6 +1366,19 @@ describe('ChatTranscript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
       expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ networkEnabled: true, networkThisTurn: false }));
+    });
+
+    it('asks again with the permission mode the chat has', async () => {
+      draw(failed, { sandboxAvailable: true, permissionMode: 'ReadOnly' });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
+      });
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'ReadOnly' }));
+    });
+
+    it('is not offered before the list delivers the permission mode', () => {
+      draw(failed, { sandboxAvailable: true, permissionMode: undefined });
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
     it('is not offered before the list delivers the network switch', () => {

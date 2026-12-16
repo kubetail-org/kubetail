@@ -22,7 +22,7 @@ import { createContext, useCallback, useContext, useMemo, useState } from 'react
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
-import type { LogsViewSnapshotInput } from '@/gql/graphql';
+import type { LogsViewSnapshotInput, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf } from '@/lib/chats';
 import type { ModelPick, ModelRef } from '@/lib/models';
@@ -42,6 +42,7 @@ const ChatSendMutation = graphql(`
     $requestID: String!
     $content: String!
     $snapshot: LogsViewSnapshotInput
+    $permissionMode: PermissionMode
   ) {
     chatSend(
       chatID: $chatID
@@ -57,6 +58,7 @@ const ChatSendMutation = graphql(`
       requestID: $requestID
       content: $content
       snapshot: $snapshot
+      permissionMode: $permissionMode
     ) {
       id
       chatID
@@ -99,8 +101,13 @@ const ChatResendMutation = graphql(`
   }
 `);
 
-/** A chat's two switches as the sender sees them, which Local-Server checks a send against. */
-export type Switches = { sandboxDisabled: boolean; networkEnabled: boolean };
+/**
+ * A chat's two switches and its permission mode as the sender sees them, which
+ * Local-Server checks a send against. The mode is null while the chat follows
+ * its cluster; for a chat the send creates it is the mode it starts with. A
+ * resend names no mode.
+ */
+export type Switches = { sandboxDisabled: boolean; networkEnabled: boolean; permissionMode: PermissionMode | null };
 
 /**
  * What changes one message's turn alone: the internet for its sandboxed
@@ -152,23 +159,38 @@ const IDLE: Send = { status: 'idle' };
 export type Refusal =
   | { kind: 'context-full'; model: ModelRef }
   | { kind: 'sandbox-changed' }
-  | { kind: 'network-changed' };
+  | { kind: 'network-changed' }
+  | { kind: 'permission-mode-changed' };
+
+/** The permission mode the user picked for a chat not yet started, on the cluster it was picked for. */
+type PermissionModePick = { clusterID: string; mode: PermissionMode };
 
 /**
  * `thisTurn` changes the next send's turn: the entry's, so it survives the
- * composer unmounting, and cleared once a send is accepted. `focus` asks the
- * chat's box for focus, from text joined onto its draft before the box was drawn.
+ * composer unmounting, and cleared once a send is accepted. `permissionMode` is
+ * the pick for a chat not yet started, which rides its first send and goes with it.
+ * `focus` asks the chat's box for focus, from text joined onto its draft before
+ * the box was drawn.
  */
 type Entry = {
   draft: string;
   send: Send;
   pick: ModelPick | null;
+  permissionMode: PermissionModePick | null;
   refusal: Refusal | null;
   thisTurn: ThisTurn;
   focus: boolean;
 };
 
-const EMPTY: Entry = { draft: '', send: IDLE, pick: null, refusal: null, thisTurn: null, focus: false };
+const EMPTY: Entry = {
+  draft: '',
+  send: IDLE,
+  pick: null,
+  permissionMode: null,
+  refusal: null,
+  thisTurn: null,
+  focus: false,
+};
 
 type Entries = Record<string, Entry>;
 
@@ -329,6 +351,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             networkThisTurn: thisTurn === 'network',
             sandboxDisabledThisTurn: thisTurn === 'outside',
             snapshot,
+            permissionMode: switches.permissionMode,
             ...turn,
           }).then((r) => ({ error: r.error, message: r.data?.chatSend }));
 
@@ -348,6 +371,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       if (code === 'KUBETAIL_CHAT_CONTEXT_FULL') refusal = { kind: 'context-full', model: pick.model };
       else if (code === 'KUBETAIL_CHAT_SANDBOX_CHANGED') refusal = { kind: 'sandbox-changed' };
       else if (code === 'KUBETAIL_CHAT_NETWORK_CHANGED') refusal = { kind: 'network-changed' };
+      else if (code === 'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED') refusal = { kind: 'permission-mode-changed' };
       // A first resend's dialog still holds the edit. A held one's closed, so its
       // text joins the draft, where the user will look.
       land((current) => ({
@@ -357,8 +381,11 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       }));
       return REFUSED;
     }
-    // Only the text sent leaves the draft: one moved onto it meanwhile stays.
-    const sent = (current: Entry) => (own ? { draft: unsent(current.draft, content), thisTurn: null } : {});
+    // Only the text sent leaves the draft: one moved onto it meanwhile stays. A
+    // new chat's mode is the created chat's now, so the next starts following
+    // its cluster.
+    const sent = (current: Entry) =>
+      own ? { draft: unsent(current.draft, content), thisTurn: null, permissionMode: null } : {};
     if (chatID) {
       // Send stays closed until the row reaches the watch; before that the last
       // message on screen is still the one from before this send.
@@ -401,6 +428,17 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     /** The box took focus. */
     clearFocusRequest: () => patch({ focus: false }),
     setPick: (next: ModelPick) => patch({ pick: next }),
+    /**
+     * The permission mode a chat not yet started is created with: the user's pick
+     * while the window is on the cluster it was picked for, else null, following
+     * the cluster.
+     */
+    permissionMode:
+      entry.permissionMode !== null && entry.permissionMode.clusterID === clusterID ? entry.permissionMode.mode : null,
+    /** Picks the permission mode a chat not yet started is created with, on the window's cluster. */
+    setPermissionMode: (picked: PermissionMode) => {
+      if (clusterID) patch({ permissionMode: { clusterID, mode: picked } });
+    },
     // Turning one on takes the other's place; turning one off leaves the other.
     setNetworkThisTurn: (on: boolean) => setThisTurn('network', on),
     setSandboxDisabledThisTurn: (on: boolean) => setThisTurn('outside', on),

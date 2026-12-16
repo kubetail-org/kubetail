@@ -26,6 +26,7 @@ import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { graphql } from '@/gql';
+import type { PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import type { Created } from '@/lib/chat-outbox';
 import { useChatOutbox } from '@/lib/chat-outbox';
@@ -40,9 +41,11 @@ import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
 import { modelOf, seedPick, useModels } from '@/lib/models';
+import { stricter } from '@/lib/permission-modes';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
 import { ChatGrants } from './grants';
+import { ModePopover, useClusterMode } from './mode-popover';
 import { NetworkSwitch } from './network-switch';
 import { SandboxPopover } from './sandbox-popover';
 
@@ -106,11 +109,19 @@ type ChatComposerProps = {
   networkReason?: string;
   /** The open chat's network switch. Undefined until the list watch delivers the chat. */
   networkEnabled?: boolean;
+  /**
+   * The open chat's own permission mode, null while it follows its cluster.
+   * Undefined until the list watch delivers the chat. A chat not yet started
+   * holds its mode in the outbox entry.
+   */
+  permissionMode?: PermissionMode | null;
   /** A switch or a default is in flight. Send waits for it rather than send a value about to change. */
   switching?: boolean;
   /** The open chat's sandbox switch. */
   onSwitchSandbox?: (disabled: boolean) => void;
   onSwitchNetwork?: (enabled: boolean) => void;
+  /** Sets the open chat's own permission mode. */
+  onSwitchPermissionMode?: (mode: PermissionMode) => void;
   /** Draw a new chat's box one line high, as an open chat's is. */
   oneLine?: boolean;
 };
@@ -152,9 +163,11 @@ export function ChatComposer({
   networkAvailable,
   networkReason = '',
   networkEnabled,
+  permissionMode,
   switching = false,
   onSwitchSandbox = noop,
   onSwitchNetwork = noop,
+  onSwitchPermissionMode = noop,
   oneLine = false,
 }: ChatComposerProps) {
   const { models, snapshotComplete } = useModels();
@@ -176,6 +189,8 @@ export function ChatComposer({
     refusal,
     pick,
     sandboxDisabledThisTurn,
+    permissionMode: newChatMode,
+    setPermissionMode: setNewChatMode,
     setDraft,
     focusRequested,
     clearFocusRequest,
@@ -270,13 +285,29 @@ export function ChatComposer({
   const last = messages.at(-1);
   const streaming = last !== undefined && inFlight(last.status);
   const settled = send.status === 'idle';
+  // A held send's mode is drawn against the cluster it is retried under.
+  const {
+    clusterMode,
+    readError: clusterModeReadError,
+    retry: retryClusterMode,
+  } = useClusterMode(send.status === 'held' ? send.clusterID : clusterID);
   // What a send says the user saw. A chat that has not started has no row: it
-  // starts with the default `sandboxDisabled` names, and no network.
+  // starts with the default `sandboxDisabled` names, no network, and the mode
+  // picked for it, if any, as the menu draws it: no looser than its cluster's,
+  // which can have tightened since the pick. A pick waits for the cluster's.
   const shownNetwork = chatID === null ? false : networkEnabled;
+  let chatMode = permissionMode;
+  if (chatID === null) {
+    if (newChatMode === null) chatMode = null;
+    else chatMode = clusterMode === undefined ? undefined : stricter(newChatMode, clusterMode);
+  }
   // The network switch changes nothing outside the sandbox.
   // A held send is drawn as it left, since Retry resends it so, whatever the
   // chat's switch says by now.
   const shownSandboxDisabled = send.status === 'held' ? send.switches.sandboxDisabled : sandboxDisabled;
+  // A resend names no mode, so Retry of a held Edit or Reload runs under the
+  // chat's mode as it is then.
+  const shownMode = send.status === 'held' && send.fromID === null ? send.switches.permissionMode : chatMode;
   const inSandbox = sandboxAvailable === true && shownSandboxDisabled !== true && !sandboxDisabledThisTurn;
   // Drawn only while network is on, so a chat that has it can still turn it off.
   const showNetwork = inSandbox && shownNetwork === true;
@@ -297,6 +328,7 @@ export function ChatComposer({
     !switching &&
     sandboxDisabled !== undefined &&
     shownNetwork !== undefined &&
+    chatMode !== undefined &&
     draft.trim() !== '';
   // All only once the watch they wait on has answered: a window at startup has not
   // failed to pick anything, and a catalog still in flight is not an empty one.
@@ -315,14 +347,14 @@ export function ChatComposer({
   };
 
   const onSend = () => {
-    if (canSend && sandboxDisabled !== undefined && shownNetwork !== undefined) {
+    if (canSend && sandboxDisabled !== undefined && shownNetwork !== undefined && chatMode !== undefined) {
       // Read at the press: the sidebar's handle as its viewer wrote it, a window's
       // mirror as its last push left it.
       const shown = viewport.get();
       const snapshot = shownView
         ? snapshotOf(shownView, shown.selection === removed ? { ...shown, selection: [], selectedCount: 0 } : shown)
         : null;
-      void follow(submit({ sandboxDisabled, networkEnabled: shownNetwork }, snapshot));
+      void follow(submit({ sandboxDisabled, networkEnabled: shownNetwork, permissionMode: chatMode }, snapshot));
     }
   };
 
@@ -390,6 +422,18 @@ export function ChatComposer({
       )}
       {refusal?.kind === 'network-changed' && (
         <p className="text-xs text-destructive">This chat&apos;s network switch changed. Check it, then send again.</p>
+      )}
+      {refusal?.kind === 'permission-mode-changed' && (
+        <p className="text-xs text-destructive">This chat&apos;s permission mode changed. Check it, then send again.</p>
+      )}
+      {/* A pick for a new chat waits on its cluster's mode, so Send does too. */}
+      {sandboxAvailable === true && clusterMode === undefined && clusterModeReadError !== null && (
+        <p className="flex items-center gap-2 text-xs text-destructive">
+          <span>The cluster&apos;s permission mode could not be read.</span>
+          <Button type="button" size="xs" variant="outline" onClick={retryClusterMode}>
+            Try again
+          </Button>
+        </p>
       )}
       {shownView && (
         <p className="flex w-fit items-center gap-1 rounded-full border px-2 text-xs text-muted-foreground">
@@ -477,6 +521,18 @@ export function ChatComposer({
           <div className="ml-auto flex min-w-0 items-center gap-1">
             {pick && models.length > 0 && !unfiled && (
               <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />
+            )}
+            {/* Modes decide only what sandboxed commands send, as Settings › Permissions says. */}
+            {inSandbox && !unfiled && (
+              <ModePopover
+                clusterID={send.status === 'held' ? send.clusterID : clusterID}
+                clusterMode={clusterMode}
+                mode={shownMode}
+                // A pick made while a new chat's first send is out would be
+                // cleared by its answer, so the menu waits for it.
+                disabled={send.status === 'held' || send.status === 'sending' || (openChat && switching)}
+                onPick={openChat ? onSwitchPermissionMode : setNewChatMode}
+              />
             )}
           </div>
         </div>
