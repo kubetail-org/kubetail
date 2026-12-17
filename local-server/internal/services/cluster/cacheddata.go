@@ -246,7 +246,7 @@ func (a cachedDataAPI) readKinds(ctx context.Context, clusterID ClusterID, cache
 	// Claims rather than borrowing an open file: nothing holds a cache open while it is
 	// idle, so a paused one would otherwise read empty over rows still on disk. Never an
 	// OpenOrCreate, which would resurrect a cache mid-teardown.
-	store, ok, err := a.s.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	switch {
 	case err != nil && !cacheGone(err):
 		return nil, fmt.Errorf("open cache %d: %w", cacheID, err)
@@ -320,7 +320,7 @@ func (a cachedDataAPI) ListObjects(ctx context.Context, clusterID ClusterID, cac
 	}
 	// Claims the file the way ListKinds does: a paused cache holds its rows with nothing
 	// keeping it open.
-	store, ok, err := a.s.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	switch {
 	case err != nil && !cacheGone(err):
 		return nil, false, fmt.Errorf("open cache %d: %w", cacheID, err)
@@ -647,7 +647,7 @@ func (a cachedDataAPI) openQueried(ctx context.Context, clusterID ClusterID, cac
 	if err != nil || !live {
 		return nil, false, err
 	}
-	store, ok, err := a.s.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	switch {
 	case err != nil && !cacheGone(err):
 		return nil, false, fmt.Errorf("open cache %d: %w", cacheID, err)

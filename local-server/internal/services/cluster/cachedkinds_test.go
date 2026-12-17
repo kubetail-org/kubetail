@@ -283,7 +283,7 @@ func TestClearKindRowsClearsOnlyThatKind(t *testing.T) {
 
 	ctx := context.Background()
 	stores := newFakeKubestore(t)
-	store, _, err := stores.OpenExisting(1)
+	store, _, err := stores.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	require.NoError(t, store.SetCookie(ctx, "apps/v1", "deployments", "10"))
 	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "20"))
@@ -291,7 +291,7 @@ func TestClearKindRowsClearsOnlyThatKind(t *testing.T) {
 
 	require.NoError(t, clearKindRows(ctx, stores, 1, deploymentsSpec))
 
-	store, _, err = stores.OpenExisting(1)
+	store, _, err = stores.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	defer store.Release()
 	_, ok, err := store.Cookie(ctx, "apps/v1", "deployments")
@@ -309,7 +309,7 @@ func TestClearKindRowsTakesTheKindsDeletedObjects(t *testing.T) {
 
 	ctx := context.Background()
 	stores := newFakeKubestore(t)
-	store, _, err := stores.OpenExisting(1)
+	store, _, err := stores.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	defer store.Release()
 	for _, k := range []kubestore.Kind{
@@ -433,7 +433,7 @@ func TestKindPassStopsAPausedKindWithoutClearingItsRows(t *testing.T) {
 	reconcileKind(t, d, kind)
 
 	ctx := context.Background()
-	store, _, err := d.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, _, err := d.kubestoreMgr.OpenExisting(t.Context(), int64(cacheID))
 	require.NoError(t, err)
 	require.NoError(t, store.SetCookie(ctx, "apps/v1", "deployments", "10"))
 	store.Release()
@@ -441,7 +441,7 @@ func TestKindPassStopsAPausedKindWithoutClearingItsRows(t *testing.T) {
 	reconcileKind(t, d, pausedKind(t, d, kind))
 
 	assert.Empty(t, syncFake(d).armedKinds(int64(cacheID)), "the worker is joined")
-	store, _, err = d.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, _, err = d.kubestoreMgr.OpenExisting(t.Context(), int64(cacheID))
 	require.NoError(t, err)
 	defer store.Release()
 	_, ok, err := store.Cookie(ctx, "apps/v1", "deployments")
@@ -468,7 +468,7 @@ func TestKindPassForgetsTheSyncBeforeItClearsTheRows(t *testing.T) {
 	reconcileKind(t, d, kind)
 
 	ctx := context.Background()
-	store, _, err := d.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, _, err := d.kubestoreMgr.OpenExisting(t.Context(), int64(cacheID))
 	require.NoError(t, err)
 	require.NoError(t, store.SetCookie(ctx, "apps/v1", "deployments", "10"))
 	store.Release()
@@ -479,7 +479,7 @@ func TestKindPassForgetsTheSyncBeforeItClearsTheRows(t *testing.T) {
 	reconcileKind(t, d, obj)
 
 	assert.Empty(t, syncFake(d).armedKinds(int64(cacheID)), "nothing syncs the kind that is going")
-	store, _, err = d.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, _, err = d.kubestoreMgr.OpenExisting(t.Context(), int64(cacheID))
 	require.NoError(t, err)
 	defer store.Release()
 	_, ok, err := store.Cookie(ctx, "apps/v1", "deployments")

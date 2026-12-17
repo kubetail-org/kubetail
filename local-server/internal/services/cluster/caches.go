@@ -759,7 +759,7 @@ func (a cachesAPI) readSyncState(ctx context.Context, cacheID ClusterCacheID) (C
 // readObjectCountsByKind is every mirrored kind's row count in one read. A cache with no file
 // has none, which is a paused cache or one nothing has swept — not an error.
 func (a cachesAPI) readObjectCountsByKind(ctx context.Context, cacheID ClusterCacheID) (map[KindRef]int, error) {
-	store, ok, err := a.s.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	if err != nil {
 		return nil, fmt.Errorf("open cluster cache %d: %w", cacheID, err)
 	}
@@ -1285,7 +1285,7 @@ func (c *clusterCacheController) pruneKinds(
 // hash come out of one read transaction, so a stale hash can never pass its
 // check beside a clear's empty table.
 func (c *clusterCacheController) readKindCatalog(ctx context.Context, cacheID int64) (rows []kubestore.KindCatalogRow, everSwept bool, err error) {
-	store, ok, err := c.kubestoreMgr.OpenExisting(cacheID)
+	store, ok, err := c.kubestoreMgr.OpenExisting(ctx, cacheID)
 	if err != nil {
 		return nil, false, fmt.Errorf("open cluster cache %d: %w", cacheID, err)
 	}

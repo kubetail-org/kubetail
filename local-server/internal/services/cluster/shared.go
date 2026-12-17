@@ -104,7 +104,7 @@ type kubeconnService interface {
 // own. ListenForCacheOpenChanges is the read side's other half: a watch that found no file
 // waits on it rather than polling, since nothing else would tell it the cache came up.
 type kubestoreManager interface {
-	OpenExisting(cacheID int64) (*kubestore.Store, bool, error)
+	OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error)
 	ListenForChanges(cacheID int64, keys ...string) (kubestore.ChangeNotifications, bool)
 	ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications
 	Removed(cacheID int64) bool

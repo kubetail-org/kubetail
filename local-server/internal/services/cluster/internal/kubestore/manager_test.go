@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -173,7 +174,7 @@ func TestOpenExistingClaimsACacheThatHasAFile(t *testing.T) {
 	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "1"))
 	store.Release()
 
-	reopened, ok, err := m.OpenExisting(1)
+	reopened, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.NoError(t, reopened.ClearKind(ctx, podKind))
@@ -285,7 +286,7 @@ func TestOpenAfterRemoveIsRefused(t *testing.T) {
 	assert.ErrorIs(t, err, ErrRemoved)
 	// The file went with the cache, so there is nothing to claim — and finding that out
 	// must not put one back.
-	_, ok, err := m.OpenExisting(1)
+	_, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	assert.False(t, ok)
 
@@ -410,7 +411,7 @@ func TestManagerClearKindOnARetiredCacheIsAnError(t *testing.T) {
 	assert.ErrorIs(t, store.ClearKind(ctx, podKind), ErrClosed, "a claim on a retired entry")
 	// The file is still on disk (this clear's unlink is stubbed out), so the refusal has
 	// to come from the tombstone rather than from the file being absent.
-	_, _, err = m.OpenExisting(1)
+	_, _, err = m.OpenExisting(t.Context(), 1)
 	assert.ErrorIs(t, err, ErrRemoved)
 }
 
@@ -471,7 +472,7 @@ func TestOpenExistingCreatesNothingForACacheWithNoFile(t *testing.T) {
 	m := NewManager(dir, Retention{})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 
-	store, ok, err := m.OpenExisting(1)
+	store, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	require.False(t, ok)
 	require.Nil(t, store)
@@ -694,7 +695,7 @@ func TestAClaimTakenBeforeAClearDoesNotFollowTheSwap(t *testing.T) {
 	defer writer.Release()
 	require.NoError(t, writer.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 
-	bound, ok, err := m.OpenExisting(1)
+	bound, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer bound.Release()
@@ -722,7 +723,7 @@ func TestAFreshClaimAfterAClearReadsTheNewFile(t *testing.T) {
 	require.NoError(t, writer.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
 	require.NoError(t, m.Clear(1))
 
-	bound, ok, err := m.OpenExisting(1)
+	bound, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer bound.Release()
@@ -747,7 +748,7 @@ func TestOpenExistingReadsACacheNobodyHoldsOpen(t *testing.T) {
 	writer.Release()
 	require.False(t, cacheIsOpen(m, 1), "the last release left the file open")
 
-	store, ok, err := m.OpenExisting(1)
+	store, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer store.Release()
@@ -810,7 +811,7 @@ func TestClearWakesAReaderWaitingForTheFirstFileAndIsCounted(t *testing.T) {
 	testutil.Recv(t, opened.Chan(), "the clear's signal")
 	assert.Equal(t, before+1, m.Clears(1))
 	assert.Zero(t, m.Clears(2), "another cache")
-	_, ok, err := m.OpenExisting(1)
+	_, ok, err := m.OpenExisting(t.Context(), 1)
 	require.NoError(t, err)
 	assert.False(t, ok, "a clear makes no file")
 }
@@ -912,6 +913,106 @@ func TestOpenReportsAStatementItCannotPrepare(t *testing.T) {
 	assert.ErrorContains(t, err, "prepare")
 }
 
+// A reader with a deadline is not held past it by a clear: its wait for the lock ends with
+// its context, and it leaves no claim behind. In a bubble, so the deadline passes only once
+// the reader is blocked.
+func TestOpenExistingEndsItsWaitForAClearWithItsContext(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		deleting := make(chan struct{})
+		release := make(chan struct{})
+		m := newManagerWithOptions(t.TempDir(), withDeleteFiles(func(path string) error {
+			close(deleting)
+			<-release
+			return deleteStoreFiles(path)
+		}))
+		t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+		writer, err := m.OpenOrCreate(1)
+		require.NoError(t, err)
+		t.Cleanup(writer.Release)
+		// Registered after the writer's release, so it runs first: a failure here must not
+		// leave the clear holding the lock the release waits on.
+		finishClear := sync.OnceFunc(func() { close(release) })
+		t.Cleanup(finishClear)
+
+		cleared := make(chan error, 1)
+		go func() { cleared <- m.Clear(1) }()
+		<-deleting
+
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		_, _, err = m.OpenExisting(ctx, 1)
+		assert.ErrorIs(t, err, context.DeadlineExceeded)
+
+		finishClear()
+		require.NoError(t, <-cleared)
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		assert.Equal(t, 1, m.entries[1].refs, "only the writer's claim is left")
+	})
+}
+
+// A ctx that ends while OpenExisting opens the file gets its error, and the claim the open
+// made is given back: the file it opened is closed, as a last release closes it.
+func TestOpenExistingGivesBackAClaimItsContextOutlived(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	seed := NewManager(dir, Retention{})
+	_, err := seed.OpenOrCreate(1)
+	require.NoError(t, err)
+	require.NoError(t, seed.Close())
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var opened *file
+	closed := make(chan *file, 1)
+	m := newManagerWithOptions(dir,
+		withOpenFile(func(m *Manager, cacheID int64) (*file, error) {
+			f, err := m.openStoreFile(cacheID)
+			opened = f
+			cancel()
+			return f, err
+		}),
+		withCloseFile(func(f *file) error {
+			closed <- f
+			return f.close()
+		}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	store, ok, err := m.OpenExisting(ctx, 1)
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.Nil(t, store)
+	assert.False(t, ok)
+	require.NotNil(t, opened)
+	assert.Same(t, opened, testutil.Recv(t, closed, "the opened file to close"))
+	assert.NotContains(t, m.entries, int64(1))
+}
+
+// A failed open whose caller gave up meanwhile answers both: the caller acts on its own
+// context's error.
+func TestOpenExistingKeepsItsContextsErrorBesideAFailedOpen(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	errOpen := errors.New("open failed")
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.db"), nil, 0o600))
+	m := newManagerWithOptions(dir, withOpenFile(func(*Manager, int64) (*file, error) {
+		cancel()
+		return nil, errOpen
+	}))
+
+	_, _, err := m.OpenExisting(ctx, 1)
+
+	assert.ErrorIs(t, err, errOpen)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 // A stat that fails for a reason other than absence is a fault, not an absent cache:
 // answering "no such cache" would have the caller create one where it cannot.
 func TestOpenExistingReportsAPathItCannotStat(t *testing.T) {
@@ -919,7 +1020,7 @@ func TestOpenExistingReportsAPathItCannotStat(t *testing.T) {
 
 	m := NewManager(unstattableDir(t), Retention{})
 
-	_, _, err := m.OpenExisting(1)
+	_, _, err := m.OpenExisting(t.Context(), 1)
 
 	assert.ErrorContains(t, err, "open cache 1")
 }

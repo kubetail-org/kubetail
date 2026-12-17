@@ -229,7 +229,7 @@ func (s *overviewSource) read(ctx context.Context) (ClusterCachedDataOverview, e
 			s.opens = s.stores.ListenForCacheOpenChanges(int64(s.cacheID))
 		}
 		// A clear after the bind closes the bound file, as for any bound source.
-		store, sub, cleared, err := bindUncleared(s.stores, int64(s.cacheID), s.clears, kubestore.OverviewKeys...)
+		store, sub, cleared, err := bindUncleared(ctx, s.stores, int64(s.cacheID), s.clears, kubestore.OverviewKeys...)
 		if cleared {
 			return ClusterCachedDataOverview{}, errStateWatchSourceClosed
 		}

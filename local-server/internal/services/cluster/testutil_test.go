@@ -275,7 +275,7 @@ type fakeKubestore struct {
 // OpenExisting records the claim and hands back a real store, standing in for a cache
 // whose file exists. What the caller then does to a kind is kubestore's own business,
 // and its own tests'.
-func (f *fakeKubestore) OpenExisting(cacheID int64) (*kubestore.Store, bool, error) {
+func (f *fakeKubestore) OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error) {
 	if f.onOpen != nil {
 		f.onOpen(cacheID)
 	}

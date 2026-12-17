@@ -232,11 +232,7 @@ func TestTheLastReleaseClosesTheFileUnderTheLock(t *testing.T) {
 	var m *Manager
 	underLock := make(chan bool, 1)
 	m = newManagerWithOptions(t.TempDir(), withCloseFile(func(f *file) error {
-		held := !m.mu.TryLock()
-		if !held {
-			m.mu.Unlock()
-		}
-		underLock <- held
+		underLock <- len(m.mu) == 1
 		return f.close()
 	}))
 	t.Cleanup(func() { require.NoError(t, m.Close()) })

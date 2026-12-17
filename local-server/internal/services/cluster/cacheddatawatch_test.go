@@ -329,7 +329,9 @@ type brokenStores struct {
 	err error
 }
 
-func (b brokenStores) OpenExisting(int64) (*kubestore.Store, bool, error) { return nil, false, b.err }
+func (b brokenStores) OpenExisting(context.Context, int64) (*kubestore.Store, bool, error) {
+	return nil, false, b.err
+}
 
 func (b brokenStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications {
 	return b.m.ListenForCacheOpenChanges(cacheID)
@@ -475,11 +477,11 @@ type clearOnListenStores struct {
 	cleared atomic.Bool
 }
 
-func (c *clearOnListenStores) OpenExisting(cacheID int64) (*kubestore.Store, bool, error) {
+func (c *clearOnListenStores) OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error) {
 	if c.cleared.Load() {
 		return nil, false, c.err
 	}
-	return c.Manager.OpenExisting(cacheID)
+	return c.Manager.OpenExisting(ctx, cacheID)
 }
 
 func (c *clearOnListenStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications {
@@ -926,7 +928,9 @@ type goneStores struct {
 	store *kubestore.Store
 }
 
-func (g goneStores) OpenExisting(int64) (*kubestore.Store, bool, error) { return g.store, true, nil }
+func (g goneStores) OpenExisting(context.Context, int64) (*kubestore.Store, bool, error) {
+	return g.store, true, nil
+}
 
 func (g goneStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications {
 	return g.m.ListenForCacheOpenChanges(cacheID)
@@ -973,7 +977,7 @@ type lateBreakStores struct {
 	seen int
 }
 
-func (l *lateBreakStores) OpenExisting(int64) (*kubestore.Store, bool, error) {
+func (l *lateBreakStores) OpenExisting(context.Context, int64) (*kubestore.Store, bool, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.seen++

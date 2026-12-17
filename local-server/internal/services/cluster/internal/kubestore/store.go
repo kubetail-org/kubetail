@@ -340,6 +340,11 @@ func newFile(
 func (s *Store) Release() {
 	s.m.mu.Lock()
 	defer s.m.mu.Unlock()
+	s.releaseLocked()
+}
+
+// releaseLocked is Release, for a caller holding the manager's lock.
+func (s *Store) releaseLocked() {
 	s.e.refs--
 	if s.e.refs > 0 {
 		return
