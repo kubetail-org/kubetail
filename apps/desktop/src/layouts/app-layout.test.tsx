@@ -123,6 +123,12 @@ vi.mock('@/lib/notifications', () => ({
     <div data-testid="notifications">{children}</div>
   ),
 }));
+// The tabs' provider subscribes; its own suite covers it.
+vi.mock('@/lib/dashboard-chat-tabs', () => ({
+  DashboardChatTabsProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="dashboard-chat-tabs">{children}</div>
+  ),
+}));
 vi.mock('@/components/shell/app-bar/notification-button', () => ({
   NotificationButton: () => <button type="button" aria-label="Notifications" />,
 }));
@@ -404,6 +410,13 @@ describe('AppLayout', () => {
     const panel = screen.getByTestId('right-sidebar');
     expect(Array.from(row.children).indexOf(panel)).toBe(row.children.length - 1);
     expect(pageOf(container).contains(panel)).toBe(false);
+  });
+
+  it('holds the dashboard chat tabs above the row, whether or not the right sidebar is open', async () => {
+    // Mounted with the sidebar closed: a navigation then still opens its chat's tab.
+    const { container } = await renderWithRouter(buildTree(), '/chat');
+    expect(screen.queryByTestId('right-sidebar')).not.toBeInTheDocument();
+    expect(screen.getByTestId('dashboard-chat-tabs').contains(contentRowOf(container))).toBe(true);
   });
 
   it("fixes the window's cluster in its param", async () => {
