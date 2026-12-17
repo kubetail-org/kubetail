@@ -51,11 +51,13 @@ The path is relative to the file that holds the link, so a nested guide climbs t
 
 Superseding is a normal change. Write a new ADR, flip the old one's status, and **repoint every `CLAUDE.md` link in the same commit**. A guide that links a superseded ADR is the one way this system rots.
 
-**A later ADR may replace part of an accepted one.** The newer names what it replaces. The older keeps its status, since the rest of it is still in force, and gains an `amended_by` pointer, a list when there are several. Adding the pointer is a metadata edit, like flipping a status; the decision itself is never rewritten. When the whole decision goes, supersede it.
+**A later ADR may replace part of an accepted one.** The newer names what it replaces. The older keeps its status, since the rest of it is still in force, and gains an `amended_by` pointer, a list when there are several. Adding the pointer is a metadata edit, like flipping a status; the decision itself is never rewritten. A rename is not an amendment. When the whole decision goes, supersede it.
+
+**A renamed path or name is edited in place.** A path, identifier, product or component name, job or target name, or link the code has moved away from is updated in the ADR, as are a typo and a factual error. Anything that changes what was decided, its scope or why gets a new ADR, including a deliberate change of term when the term was the decision.
 
 ## Exemption from "describe the present"
 
-The root `CLAUDE.md` asks code comments and docs to describe only the current code. **`docs/adr/` is the one exemption.** ADRs are an append-only record: what we rejected, what we replaced and what we believed at the time is what they are for. Edit an accepted ADR only to fix an error or flip its status. A path or name the code has moved away from is updated in place; that is a fix. A decision that changed gets a new ADR.
+The root `CLAUDE.md` asks code comments and docs to describe only the current code. **`docs/adr/` is the one exemption.** ADRs are an append-only record: what we rejected, what we replaced and what we believed at the time is what they are for. Edit an accepted ADR only as *Status* allows. A decision that changed gets a new ADR.
 
 ## Index
 
