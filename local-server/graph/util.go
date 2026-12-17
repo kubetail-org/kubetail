@@ -912,20 +912,23 @@ func (r *Resolver) permissionsAfter(ctx context.Context, err error) (*model.Perm
 
 // ruleLine is rule in the user's words. A Kubernetes rule naming a cluster
 // names it by the record's kube-context, or by its id once the record has
-// none or is gone; any other rule names its account by the account itself.
-func (r *Resolver) ruleLine(ctx context.Context, rule permissions.Rule) (string, error) {
+// none, is gone or cannot be read; any other rule names its account by the
+// account itself. It never fails: a line is resolved as a watch's frame is
+// written, where a failure would null the frame and the client would keep the
+// last one as current.
+func (r *Resolver) ruleLine(ctx context.Context, rule permissions.Rule) string {
 	account, literal := rule.Account()
 	if rule.Target != string(permissions.Kubernetes) || !literal {
-		return rule.Line(""), nil
+		return rule.Line("")
 	}
 	c, err := r.ClusterSvc.Clusters().Get(ctx, apimeta.ClusterID(account))
 	if err != nil {
-		return "", err
+		slog.Warn("read a rule's cluster for its line", "cluster", account, "err", err)
 	}
 	if c != nil && c.KubeContext() != "" {
 		account = c.KubeContext()
 	}
-	return rule.Line(account), nil
+	return rule.Line(account)
 }
 
 // ruleOf is a rule input as the settings write it: a null principal or

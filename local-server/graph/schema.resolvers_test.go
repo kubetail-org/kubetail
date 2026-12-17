@@ -3023,6 +3023,90 @@ func TestAPermissionChangeThatTookSaysSoWhenTheAnswerFails(t *testing.T) {
 	assert.Len(t, rules, 1, "the rule took")
 }
 
+// The watch sends the settings on subscribe, then again after each write that
+// changes them, from any client: a mode's, or a cluster's that takes its
+// account away.
+func TestPermissionSettingsStateWatchFollowsEachChange(t *testing.T) {
+	db := appdbtest.Open(t)
+	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('1', 'kubeconfig', 'prod', 0, 0), ('2', 'kubeconfig', 'staging', 0, 0)`)
+	require.NoError(t, err)
+	cfg, err := settings.Open(db)
+	require.NoError(t, err)
+	svc := newFakeClusterService(clusterFixtures())
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: svc, Settings: settings.NewService(cfg, nil, nil, nil, ""),
+	}))
+	t.Cleanup(srv.Close)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { permissionSettingsStateWatch { targets { defaultMode accounts { account mode } } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	assert.Contains(t, nextSSE(t, events).data, `{"account":"1","mode":"Ask"}`)
+
+	mutate(t, srv, `mutation { permissionModeSet(target: Kubernetes, account: "1", mode: ReadOnly) { rules { id } } }`)
+	assert.Contains(t, nextSSE(t, events).data, `{"account":"1","mode":"ReadOnly"}`)
+
+	// A notice that leaves the settings as they were sends nothing. The next
+	// reread starting means the first has been read and compared; the wait
+	// after is bounded because the frame must not come.
+	lists := svc.holdLists()
+	db.Notify(appdb.KeyClusters)
+	close(testutil.Recv(t, lists, "the reread"))
+	db.Notify(appdb.KeyClusters)
+	next := testutil.Recv(t, lists, "the next reread")
+	testutil.NoRecv(t, events, 200*time.Millisecond, "a frame for settings that did not change")
+
+	// The held reread reads the cluster's removal whole.
+	require.NoError(t, svc.Clusters().Delete(t.Context(), "1"))
+	_, err = db.Write.Exec(`DELETE FROM clusters WHERE id = '1'`)
+	require.NoError(t, err)
+	close(next)
+	frame := nextSSE(t, events).data
+	assert.NotContains(t, frame, `"account":"1"`)
+	assert.Contains(t, frame, `{"account":"2","mode":"Ask"}`)
+}
+
+// Settings that cannot be read fail the watch with its reason, never a
+// default.
+func TestPermissionSettingsStateWatchReportsAStoreItCannotRead(t *testing.T) {
+	cfg, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: newFakeClusterService(clusterFixtures()), Settings: settings.NewService(cfg, nil, nil, nil, ""),
+	}))
+	t.Cleanup(srv.Close)
+	require.NoError(t, cfg.Close())
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { permissionSettingsStateWatch { rules { id } } }`)
+	defer resp.Body.Close()
+	assert.Contains(t, nextSSE(t, sseEvents(t, resp)).data, `"subscriptionFailed":"stream"`)
+}
+
+// A rule whose cluster cannot be read names it by its id: its line never
+// fails, which would null the watch's frame and leave the client the last one.
+func TestARuleWhoseClusterCannotBeReadIsNamedByItsID(t *testing.T) {
+	db := appdbtest.Open(t)
+	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('1', 'kubeconfig', 'prod', 0, 0)`)
+	require.NoError(t, err)
+	cfg, err := settings.Open(db)
+	require.NoError(t, err)
+	svc := newFakeClusterService(clusterFixtures())
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ClusterSvc: svc, Settings: settings.NewService(cfg, nil, nil, nil, "")}))
+	t.Cleanup(srv.Close)
+	mutate(t, srv, `mutation { permissionRuleAdd(input: {effect: Deny, accessLevel: Write, target: Kubernetes, scope: "1"}) { rules { id } } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { permissionSettingsStateWatch { rules { line } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	assert.Contains(t, nextSSE(t, events).data, `in prod`)
+
+	svc.mu.Lock()
+	svc.getErr = errors.New("store closed")
+	svc.mu.Unlock()
+	mutate(t, srv, `mutation { permissionModeSet(target: Kubernetes, account: "1", mode: ReadOnly) { rules { id } } }`)
+	frame := nextSSE(t, events).data
+	assert.NotContains(t, frame, `"errors"`)
+	assert.Contains(t, frame, `in 1`)
+}
+
 // The list holds, in order, the always rules that can apply to the cluster's
 // actions: its own, every cluster's and every target's, never another
 // cluster's or a cloud platform's.
@@ -3150,18 +3234,18 @@ func TestAClusterWriteCarriesItsAction(t *testing.T) {
 	}}}, writes)
 }
 
-// A rule's line names its cluster off the cluster service, so a read that
-// fails fails the line, and a rule naming no cluster reads none.
-func TestARulesLineFailsWithItsClustersRead(t *testing.T) {
-	wantErr := errors.New("store closed")
-	rules := (&graph.Resolver{ClusterSvc: errClusterService{err: wantErr}}).PermissionRule()
+// A rule's line names its cluster off the cluster service, by its id when the
+// read fails, and a rule naming no cluster reads none.
+func TestARulesLineNamesItsClusterByIDWhenItCannotBeRead(t *testing.T) {
+	rules := (&graph.Resolver{ClusterSvc: errClusterService{err: errors.New("store closed")}}).PermissionRule()
 	rule := func(effect permissions.Effect, target, scope string) *permissions.Rule {
 		return &permissions.Rule{Effect: effect, AccessLevel: permissions.Write, Principal: "*", Target: target, Scope: scope, Service: "*", Operation: "*", Resource: "*"}
 	}
 
-	_, err := rules.Line(t.Context(), rule(permissions.Allow, "kubernetes", "1/**"))
-	assert.ErrorIs(t, err, wantErr)
-	line, err := rules.Line(t.Context(), rule(permissions.Deny, "*", "*"))
+	line, err := rules.Line(t.Context(), rule(permissions.Allow, "kubernetes", "1/**"))
+	require.NoError(t, err)
+	assert.Contains(t, line, "in 1")
+	line, err = rules.Line(t.Context(), rule(permissions.Deny, "*", "*"))
 	require.NoError(t, err)
 	assert.Equal(t, "Deny writes everywhere", line)
 	line, err = rules.Line(t.Context(), rule(permissions.Allow, "aws", "123456789012/eu-west-1"))

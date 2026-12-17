@@ -12,31 +12,32 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Four seams: the sandbox query, the clusters watch, the cloud platforms
-// offered, and urql, whose queries answer from state, each with its own
-// reexecute, and whose mutations are one mock, told apart by the operation
-// they send.
+// Five seams: the sandbox query, the clusters watch, the cloud platforms
+// offered, the settings watch, and urql, whose rule list answers from state,
+// with its own reexecute, and whose mutations are one mock, told apart by the
+// operation they send.
 const {
   sandboxState,
   clustersState,
   settingsState,
-  queryErrorState,
+  watchErrorState,
   mutateMock,
   queryArgs,
-  reexecuteMock,
-  settingsFetchingState,
+  reopenMock,
+  watchConnectedState,
   ruleListState,
   ruleListErrorState,
   ruleListAnsweredFor,
+  ruleListFetchingState,
   ruleListReexecuteMock,
   platformsState,
 } = vi.hoisted(() => {
   const sandbox: { current: { available: boolean | undefined } } = { current: { available: true } };
-  const queryError: { current: unknown } = { current: undefined };
+  const watchError: { current: unknown } = { current: undefined };
   const ruleListError: { current: unknown } = { current: undefined };
   const clusters: { current: unknown[] | null } = { current: null };
   const settingsValue: { current: unknown } = { current: undefined };
@@ -45,14 +46,15 @@ const {
     sandboxState: sandbox,
     clustersState: clusters,
     settingsState: settingsValue,
-    queryErrorState: queryError,
+    watchErrorState: watchError,
     mutateMock: vi.fn(),
     queryArgs: args,
-    reexecuteMock: vi.fn(),
-    settingsFetchingState: { current: false },
+    reopenMock: vi.fn(),
+    watchConnectedState: { current: true },
     ruleListState: { current: undefined as unknown[] | undefined },
     ruleListErrorState: ruleListError,
     ruleListAnsweredFor: { current: undefined as string | undefined },
+    ruleListFetchingState: { current: false },
     ruleListReexecuteMock: vi.fn(),
     platformsState: { current: ['AWS'] as string[] | undefined },
   };
@@ -68,19 +70,27 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
     phase: clustersState.current === null ? 'connecting' : 'live',
   }),
 }));
+vi.mock('@/lib/graphql/use-folded-subscription', () => ({
+  perFrame: () => () => undefined,
+  useFoldedSubscription: () => ({
+    data: settingsState.current,
+    connected: watchConnectedState.current,
+    error: watchErrorState.current,
+    reopen: reopenMock,
+  }),
+}));
 vi.mock('urql', () => ({
-  useQuery: (args: { query: unknown; variables?: { clusterID: string }; pause?: boolean }) => {
+  useQuery: (args: { variables?: { clusterID: string }; pause?: boolean }) => {
     queryArgs.push(args);
-    if (JSON.stringify(args.query).includes('permissionRuleList')) {
-      if (args.pause) return [{}, ruleListReexecuteMock];
-      const data = ruleListState.current && { permissionRuleList: ruleListState.current };
-      // urql answers with the operation it last sent, which can name another cluster.
-      const clusterID = ruleListAnsweredFor.current ?? args.variables!.clusterID;
-      const operation = { variables: { clusterID } };
-      return [{ data, error: ruleListErrorState.current, operation }, ruleListReexecuteMock];
-    }
-    const data = settingsState.current ? { permissionSettingsGet: settingsState.current } : undefined;
-    return [{ data, error: queryErrorState.current, fetching: settingsFetchingState.current }, reexecuteMock];
+    if (args.pause) return [{}, ruleListReexecuteMock];
+    const data = ruleListState.current && { permissionRuleList: ruleListState.current };
+    // urql answers with the operation it last sent, which can name another cluster.
+    const clusterID = ruleListAnsweredFor.current ?? args.variables!.clusterID;
+    const operation = { variables: { clusterID } };
+    return [
+      { data, error: ruleListErrorState.current, operation, fetching: ruleListFetchingState.current },
+      ruleListReexecuteMock,
+    ];
   },
   useMutation: (doc: unknown) => {
     const name = /permission[A-Za-z]*/.exec(JSON.stringify(doc))![0];
@@ -153,11 +163,12 @@ beforeEach(() => {
   sandboxState.current = { available: true };
   platformsState.current = ['AWS'];
   settingsState.current = settings();
-  queryErrorState.current = undefined;
-  settingsFetchingState.current = false;
+  watchErrorState.current = undefined;
+  watchConnectedState.current = true;
   ruleListState.current = undefined;
   ruleListErrorState.current = undefined;
   ruleListAnsweredFor.current = undefined;
+  ruleListFetchingState.current = false;
   clustersState.current = [cluster('c1', 'dev-eks'), cluster('c2', 'prod-eu', 'Production')];
   mutateMock.mockResolvedValue({ data: {} });
 });
@@ -180,17 +191,6 @@ describe('PermissionSettings', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  // Another window can change the settings, and the clusters watch can learn a
-  // context, so what was read when Settings last opened is not trusted.
-  it('asks the server again on opening, and when its window regains focus', () => {
-    render(<PermissionSettings />);
-    const settingsQuery = queryArgs.find((a) => JSON.stringify(a).includes('permissionSettings'));
-    expect(settingsQuery).toMatchObject({ requestPolicy: 'cache-and-network' });
-
-    window.dispatchEvent(new Event('focus'));
-    expect(reexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
-  });
-
   it('sets the default mode, and says what a mode governs', async () => {
     const user = userEvent.setup();
     render(<PermissionSettings />);
@@ -202,7 +202,9 @@ describe('PermissionSettings', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     const card = screen.getByRole('group', { name: 'Default mode' });
-    expect(card).toHaveTextContent('Reads run. You approve every change, and every request to show Secret data.');
+    expect(card).toHaveTextContent(
+      'Reads run. Changes and showing Secret data ask you first, unless a rule allows them.',
+    );
     expect(card).not.toHaveTextContent('Every change to the cluster is refused.');
     expect(
       within(screen.getByRole('tablist', { name: 'Default mode' }))
@@ -289,13 +291,37 @@ describe('PermissionSettings', () => {
   it('says why the permissions could not be read, and asks again', async () => {
     const user = userEvent.setup();
     settingsState.current = undefined;
-    queryErrorState.current = { graphQLErrors: [{ message: 'no such table: permission_rules' }] };
+    watchErrorState.current = { graphQLErrors: [{ message: 'no such table: permission_rules' }] };
     render(<PermissionSettings />);
     expect(screen.getByRole('alert')).toHaveTextContent(
       'Kubetail could not read the permissions: no such table: permission_rules',
     );
     await user.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(reexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
+    expect(reopenMock).toHaveBeenCalledOnce();
+  });
+
+  // The form stays, so a draft survives, and the alert says it can be old.
+  it('says the settings shown may be out of date while they cannot be read', async () => {
+    const user = userEvent.setup();
+    watchConnectedState.current = false;
+    watchErrorState.current = { graphQLErrors: [], message: 'connection closed' };
+    render(<PermissionSettings />);
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Kubetail could not read the permissions, so what is shown may be out of date: connection closed',
+    );
+    expect(rules()).toHaveTextContent(allow.line);
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(reopenMock).toHaveBeenCalledOnce();
+  });
+
+  // A reconnect, or Try again, ends the error before the next frame lands.
+  it('says the settings shown may be out of date until the next frame lands', () => {
+    watchConnectedState.current = false;
+    render(<PermissionSettings />);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Reading the permissions again, so what is shown may be out of date.',
+    );
+    expect(rules()).toHaveTextContent(allow.line);
   });
 
   it('draws nothing while the permissions are read', () => {
@@ -398,52 +424,13 @@ describe('PermissionSettings', () => {
     expect(rules()).not.toHaveTextContent(allow.line);
     expect(rules()).toHaveTextContent(deny.line);
 
-    // Every rule, drawn again, is read again: it can be older than the list.
-    reexecuteMock.mockClear();
     await user.selectOptions(showing, '');
     expect(rules()).toHaveTextContent(allow.line);
-    expect(reexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
-  });
-
-  // Another window can change the rules.
-  it("asks for the cluster's rules again when its window regains focus", async () => {
-    const user = userEvent.setup();
-    ruleListState.current = [allow];
-    render(<PermissionSettings />);
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Showing' }), 'c1');
-    window.dispatchEvent(new Event('focus'));
-    expect(ruleListReexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
-  });
-
-  // A rule change re-asks what is shown when its answer lands; the hook's own
-  // test pins which cluster's list that reaches.
-  it("asks again for every rule and the picked cluster's once a rule change lands", async () => {
-    const user = userEvent.setup();
-    ruleListState.current = [allow];
-    let land!: (answer: unknown) => void;
-    mutateMock.mockReturnValueOnce(
-      new Promise((resolve) => {
-        land = resolve;
-      }),
-    );
-    render(<PermissionSettings />);
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Showing' }), 'c1');
-    await user.click(actions());
-    await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Showing' }), 'c2');
-    reexecuteMock.mockClear();
-    expect(ruleListReexecuteMock).not.toHaveBeenCalled();
-
-    land({ data: {} });
-    await waitFor(() => expect(ruleListReexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' }));
-    expect(reexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
   it("asks for no cluster's rules while it shows every rule", () => {
     render(<PermissionSettings />);
     expect(queryArgs.at(-1)).toMatchObject({ pause: true });
-    window.dispatchEvent(new Event('focus'));
-    expect(ruleListReexecuteMock).not.toHaveBeenCalled();
   });
 
   // Nothing is said of a cluster's rules before its list is read.
@@ -465,6 +452,9 @@ describe('PermissionSettings', () => {
       'Kubetail could not read the rules of this cluster: no such table: permission_rules',
     );
     expect(rules()).not.toHaveTextContent('No rules');
+
+    await user.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Try again' }));
+    expect(ruleListReexecuteMock).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
   // Until the picked cluster's answer arrives, the last cluster's answer and
@@ -489,6 +479,26 @@ describe('PermissionSettings', () => {
     await user.click(screen.getByRole('tab', { name: 'Read-only' }));
     await screen.findByText(message);
   };
+
+  // A change of the settings reads the list again, and the one held can be
+  // older than it.
+  it('says the cluster has no rules only once its list is read', async () => {
+    const user = userEvent.setup();
+    ruleListState.current = [];
+    ruleListFetchingState.current = true;
+    const view = render(<PermissionSettings />);
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Showing' }), 'c2');
+    expect(rules()).not.toHaveTextContent('No rules');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      "Reading this cluster's rules again, so what is shown may be out of date.",
+    );
+
+    ruleListFetchingState.current = false;
+    view.rerender(<PermissionSettings />);
+    await nudge(user);
+    expect(rules()).toHaveTextContent('No rules can apply to this cluster.');
+    expect(screen.queryByRole('status')).toBeNull();
+  });
 
   // A cluster the filter no longer offers has no rules to show.
   it('shows every rule once the cluster picked leaves the clusters watch', async () => {
@@ -537,12 +547,12 @@ describe('PermissionSettings', () => {
   // Rules read again can differ from those held, so their absence waits.
   it('says there are no rules only once they are read', () => {
     settingsState.current = settings({ rules: [] });
-    settingsFetchingState.current = true;
+    watchConnectedState.current = false;
     const { unmount } = render(<PermissionSettings />);
     expect(rules()).not.toHaveTextContent('No rules');
     unmount();
 
-    settingsFetchingState.current = false;
+    watchConnectedState.current = true;
     render(<PermissionSettings />);
     expect(rules()).toHaveTextContent('No rules yet.');
   });

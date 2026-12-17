@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The permission modes and rules: the one reader of the `permissionSettingsGet`
-// and `permissionRuleList` queries and the six mutations over modes and always
-// rules, for the Settings section.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+// The permission modes and rules: the one reader of the
+// `permissionSettingsStateWatch` and the `permissionRuleList` query, and the six
+// mutations over modes and always rules, for the Settings section, and of the
+// modes alone for the composer's permission-mode menu.
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery } from 'urql';
 import type { CombinedError } from 'urql';
 
@@ -25,14 +26,35 @@ import type {
   PermissionEffect,
   PermissionMode,
   PermissionPrincipal,
-  PermissionSettingsGetQuery,
+  PermissionModesStateWatchSubscription,
+  PermissionSettingsStateWatchSubscription,
   PermissionTarget,
 } from '@/gql/graphql';
 import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
+import { stateWatchReducer } from '@/lib/graphql/state-watch';
+import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useLastSettled } from '@/lib/graphql/use-last-settled';
 
-const PermissionSettingsGetDocument = graphql(`
-  query PermissionSettingsGet {
-    permissionSettingsGet {
+// The modes alone: the composer needs no rule, and each rule's line costs
+// Local-Server a lookup per frame.
+const PermissionModesStateWatchDocument = graphql(`
+  subscription PermissionModesStateWatch {
+    permissionSettingsStateWatch {
+      targets {
+        target
+        defaultMode
+        accounts {
+          clusterID
+          mode
+        }
+      }
+    }
+  }
+`);
+
+const PermissionSettingsStateWatchDocument = graphql(`
+  subscription PermissionSettingsStateWatch {
+    permissionSettingsStateWatch {
       targets {
         target
         defaultMode
@@ -130,12 +152,21 @@ const RuleRemoveMutation = graphql(`
   }
 `);
 
-// Fired when a permission mutation's answer lands. Every mounted hook hears
-// it, a pane opened while the mutation was out included, and reads again what
-// it shows.
-const permissionsChanged = new EventTarget();
+// A number for each settings snapshot, in the order they arrive; 0 for none.
+const frameNumbers = new WeakMap<object, number>();
+let lastFrameNumber = 0;
+function frameNumber(settings: object | undefined): number {
+  if (settings === undefined) return 0;
+  let n = frameNumbers.get(settings);
+  if (n === undefined) {
+    lastFrameNumber += 1;
+    n = lastFrameNumber;
+    frameNumbers.set(settings, n);
+  }
+  return n;
+}
 
-export type PermissionSettingsValue = PermissionSettingsGetQuery['permissionSettingsGet'];
+export type PermissionSettingsValue = PermissionSettingsStateWatchSubscription['permissionSettingsStateWatch'];
 
 export type TargetModes = PermissionSettingsValue['targets'][number];
 
@@ -157,8 +188,35 @@ export type RuleInput = {
   resource: string;
 };
 
+export type PermissionModes = {
+  /** Each target's modes; undefined while the watch is not live, since a change made meanwhile would not be in it. */
+  targets: PermissionModesStateWatchSubscription['permissionSettingsStateWatch']['targets'] | undefined;
+  /** Why the modes could not be read, while they cannot. */
+  readError: string | null;
+  /** Opens the watch again. */
+  retry: () => void;
+};
+
+/** The modes as they are now, for a view that must not draw one out of date. */
+export function usePermissionModes(): PermissionModes {
+  // Unshared: each composer mounts late into another's stream.
+  const { data, connected, error, reopen } = useFoldedSubscription<
+    PermissionModesStateWatchSubscription,
+    PermissionModesStateWatchSubscription['permissionSettingsStateWatch']
+  >(
+    { query: PermissionModesStateWatchDocument },
+    stateWatchReducer((next) => next.permissionSettingsStateWatch),
+    { unshared: true },
+  );
+  return { targets: connected ? data?.targets : undefined, readError: refusalOf(error), retry: reopen };
+}
+
 export type PermissionSettings = {
-  /** Undefined until Local-Server has answered. */
+  /**
+   * Undefined until Local-Server has answered. While `readingSettings`, the
+   * last snapshot, held across a reconnect so a form drawn from it keeps its
+   * draft.
+   */
   settings: PermissionSettingsValue | undefined;
   /**
    * The rules to draw: every rule, or those Local-Server says can apply to the
@@ -167,11 +225,21 @@ export type PermissionSettings = {
   rules: Rule[] | undefined;
   /** Why the rules of the cluster could not be read, while they cannot. */
   ruleListError: string | null;
+  /**
+   * Whether the cluster's rules are being read, again or for the first time:
+   * any `rules` held meanwhile can be older than `settings`.
+   */
+  readingRules: boolean;
+  /** Asks Local-Server for the cluster's rules again. */
+  retryRuleList: () => void;
   /** Why the settings could not be read, while they cannot. */
   readError: string | null;
-  /** Whether the settings are being read, again or for the first time. */
+  /**
+   * Whether the watch is not live: not yet answered, or reconnecting. Any
+   * `settings` held meanwhile can be out of date.
+   */
   readingSettings: boolean;
-  /** Asks Local-Server for the settings again. */
+  /** Opens the watch again. */
   retry: () => void;
   /** The last mutation's refusal, until the next mutation. */
   error: string | null;
@@ -188,38 +256,34 @@ export type PermissionSettings = {
 
 /** clusterID, when set, keeps the rules to those that can apply to the cluster. */
 export function usePermissionSettings(clusterID: string | null): PermissionSettings {
-  // Asked again on every opening and whenever the window regains focus: another
-  // window can change the settings, and the clusters watch can learn a cluster,
-  // and neither reaches this window's cache.
-  const [{ data, error: queryError, fetching: readingSettings }, reexecute] = useQuery({
-    query: PermissionSettingsGetDocument,
-    requestPolicy: 'cache-and-network',
-  });
-  const [{ data: listData, error: listError, operation: listOperation }, reexecuteList] = useQuery({
+  // Unshared: the composer and Settings each mount late into the other's stream.
+  const {
+    data,
+    connected,
+    error: watchError,
+    reopen,
+  } = useFoldedSubscription<PermissionSettingsStateWatchSubscription, PermissionSettingsValue>(
+    { query: PermissionSettingsStateWatchDocument },
+    stateWatchReducer((next) => next.permissionSettingsStateWatch),
+    { unshared: true },
+  );
+  const settings = useLastSettled(data, data !== undefined);
+  // Each frame is a change of the modes, the rules or the clusters, so it
+  // asks for the cluster's rules again. A new context runs the query again in
+  // the same render, and the list held reads as stale until the answer lands.
+  // Keyed on the held snapshot, a reconnect asks once, when its frame lands.
+  // It holds the snapshot's number, not the snapshot: urql's cache keeps an
+  // answer's context.
+  const frame = useMemo(() => ({ frame: frameNumber(settings) }), [settings]);
+  const [{ data: listData, error: listError, operation: listOperation, fetching, stale }, reexecuteList] = useQuery({
     query: PermissionRuleListDocument,
     variables: { clusterID: clusterID ?? '' },
     pause: clusterID === null,
     requestPolicy: 'cache-and-network',
+    context: frame,
   });
-  const refresh = useCallback(() => {
-    reexecute({ requestPolicy: 'network-only' });
-    if (clusterID !== null) reexecuteList({ requestPolicy: 'network-only' });
-  }, [reexecute, clusterID, reexecuteList]);
-  useEffect(() => {
-    window.addEventListener('focus', refresh);
-    return () => window.removeEventListener('focus', refresh);
-  }, [refresh]);
-  useEffect(() => {
-    permissionsChanged.addEventListener('change', refresh);
-    return () => permissionsChanged.removeEventListener('change', refresh);
-  }, [refresh]);
-  // Every rule, drawn again, can be older than the cluster's list just shown.
-  const shownCluster = useRef(clusterID);
-  useEffect(() => {
-    if (shownCluster.current === clusterID) return;
-    shownCluster.current = clusterID;
-    if (clusterID === null) reexecute({ requestPolicy: 'network-only' });
-  }, [clusterID, reexecute]);
+  const readingRules = clusterID !== null && (fetching || stale);
+  const retryRuleList = useCallback(() => reexecuteList({ requestPolicy: 'network-only' }), [reexecuteList]);
   const [error, setError] = useState<string | null>(null);
   const [, setDefaultMode] = useMutation(DefaultModeSetMutation);
   const [, setMode] = useMutation(ModeSetMutation);
@@ -228,8 +292,8 @@ export function usePermissionSettings(clusterID: string | null): PermissionSetti
   const [, updateRule] = useMutation(RuleUpdateMutation);
   const [, removeRule] = useMutation(RuleRemoveMutation);
 
-  const settings = data?.permissionSettingsGet;
-  const readError = refusalOf(queryError);
+  const readError = refusalOf(watchError);
+  const readingSettings = !connected || data === undefined;
   // urql keeps the last answer while the next cluster's is asked, so an answer
   // counts only for the cluster it names.
   const answered = clusterID !== null && listOperation?.variables.clusterID === clusterID;
@@ -237,13 +301,11 @@ export function usePermissionSettings(clusterID: string | null): PermissionSetti
   let rules: Rule[] | undefined = settings?.rules;
   if (clusterID !== null) rules = answered && !listError ? listData?.permissionRuleList : undefined;
   return useMemo(() => {
-    // Every answer re-asks what each mounted hook shows, since a change can take though its
-    // answer could not be read, and urql's cache knows no list it has not
-    // answered yet. A refusal is drawn until the next mutation; a change that
-    // took though its answer could not be read is taken, and says so.
+    // The watch brings what a change left. A refusal is drawn until the next
+    // mutation; a change that took though its answer could not be read is
+    // taken, and says so.
     const run = async (mutation: Promise<{ error?: CombinedError }>) => {
       const answer = await mutation;
-      permissionsChanged.dispatchEvent(new Event('change'));
       const refusal = refusalOf(answer.error);
       setError(refusal);
       return refusal === null || savedUnread(answer.error);
@@ -252,9 +314,11 @@ export function usePermissionSettings(clusterID: string | null): PermissionSetti
       settings,
       rules,
       ruleListError,
+      readingRules,
+      retryRuleList,
       readError,
       readingSettings,
-      retry: refresh,
+      retry: reopen,
       error,
       setDefaultMode: (target, mode) => run(setDefaultMode({ target, mode })),
       setMode: (target, account, mode) => run(setMode({ target, account, mode })),
@@ -267,9 +331,11 @@ export function usePermissionSettings(clusterID: string | null): PermissionSetti
     settings,
     rules,
     ruleListError,
+    readingRules,
+    retryRuleList,
     readError,
     readingSettings,
-    refresh,
+    reopen,
     error,
     setDefaultMode,
     setMode,

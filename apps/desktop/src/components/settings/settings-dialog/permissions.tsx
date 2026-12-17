@@ -31,6 +31,7 @@ import { CLOUD_PLATFORM_NAMES } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
+import { MODES } from '@/lib/permission-modes';
 import { usePermissionSettings } from '@/lib/permission-settings';
 import type { AccountMode, PermissionSettings as Permissions, TargetModes } from '@/lib/permission-settings';
 import { useSandbox } from '@/lib/sandbox';
@@ -42,27 +43,6 @@ import { ChatGrants, RanWithoutAsking } from './permission-activity';
 import { PermissionModeInfo } from './permission-mode-info';
 import type { AccountOption } from './permission-rule-form';
 import { PermissionRules } from './permission-rules';
-
-// Each mode with what it asks, in the picker's order. Auto is not yet offered:
-// one already stored is drawn and can be left, never picked.
-const MODES: { value: PermissionMode; label: string; line: string; disabled?: boolean }[] = [
-  {
-    value: 'ReadOnly',
-    label: 'Read-only',
-    line: 'Every change to the cluster is refused. Showing Secret data asks you first.',
-  },
-  {
-    value: 'Ask',
-    label: 'Manual',
-    line: 'Reads run. You approve every change, and every request to show Secret data.',
-  },
-  {
-    value: 'Auto',
-    label: 'Auto',
-    line: 'Changes run and Secret data is shown without asking, except what always asks.',
-    disabled: true,
-  },
-];
 
 // A mode the default-mode control shows as coming soon. It has no
 // PermissionMode, and its trigger is disabled, so its value is never sent.
@@ -98,19 +78,26 @@ function PermissionPane() {
   const permissions = usePermissionSettings(picked || null);
   const { platforms } = useSandboxCloudAccess();
   const { settings, error, readError, retry } = permissions;
-  if (!settings) {
-    if (!readError) return null;
-    return (
-      <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
-        <span>
-          Kubetail could not read the permissions: <VisibleText text={readError} />
-        </span>
-        <Button type="button" variant="outline" size="sm" onClick={retry}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
+  // Drawn above a held snapshot too: it says the form may be out of date.
+  const readFailure = readError && (
+    <div role="alert" className="flex items-center gap-3 text-sm text-destructive">
+      <span>
+        Kubetail could not read the permissions{settings && ', so what is shown may be out of date'}:{' '}
+        <VisibleText text={readError} />
+      </span>
+      <Button type="button" variant="outline" size="sm" onClick={retry}>
+        Try again
+      </Button>
+    </div>
+  );
+  if (!settings) return readFailure || null;
+  // A snapshot held while the watch reconnects, or after Try again, is the
+  // last one: say so until the next frame lands.
+  const refreshing = !readFailure && permissions.readingSettings && (
+    <p role="status" className="text-sm text-muted-foreground">
+      Reading the permissions again, so what is shown may be out of date.
+    </p>
+  );
   const kube = settings.targets.find((t) => t.target === 'Kubernetes');
   // Every cloud platform the build offers has a section, switched on or not, so
   // its modes and rules can be set before a run reaches it.
@@ -131,14 +118,17 @@ function PermissionPane() {
   };
   for (const t of clouds) accounts[t.target] = t.accounts.map((a) => ({ value: a.account, label: a.name }));
   const targets = [...(kube ? ['Kubernetes' as const] : []), ...clouds.map((t) => t.target)];
-  // Nothing is said of rules not yet read: a cluster's before its list
-  // answers, every rule while they are read again.
+  // Nothing is said of rules not yet read: a cluster's while its list is read,
+  // every rule while they are read again.
   let empty: string | null | undefined;
-  if (permissions.rules === undefined || (!picked && permissions.readingSettings)) empty = null;
+  if (permissions.rules === undefined || (picked ? permissions.readingRules : permissions.readingSettings))
+    empty = null;
   else if (picked) empty = 'No rules can apply to this cluster.';
 
   return (
     <>
+      {readFailure}
+      {refreshing}
       <div className="flex flex-col gap-1 text-sm">
         <p className="text-muted-foreground">
           Modes and rules decide what sandboxed commands may change. A chat switched outside the sandbox asks for every
@@ -168,7 +158,19 @@ function PermissionPane() {
         />
       ))}
 
-      <ShowingFilter clusters={offered} value={picked} onChange={setPicked} error={permissions.ruleListError} />
+      <ShowingFilter
+        clusters={offered}
+        value={picked}
+        onChange={setPicked}
+        error={permissions.ruleListError}
+        onRetry={permissions.retryRuleList}
+      />
+      {/* Rows held while the list is read again can be gone, or lack one added since. */}
+      {picked && permissions.readingRules && permissions.rules !== undefined && (
+        <p role="status" className="text-sm text-muted-foreground">
+          Reading this cluster&apos;s rules again, so what is shown may be out of date.
+        </p>
+      )}
 
       <PermissionRules
         rules={permissions.rules ?? []}
@@ -405,11 +407,13 @@ function ShowingFilter({
   value,
   onChange,
   error,
+  onRetry,
 }: {
   clusters: Cluster[];
   value: string;
   onChange: (clusterID: string) => void;
   error: string | null;
+  onRetry: () => void;
 }) {
   const id = useId();
   return (
@@ -430,9 +434,14 @@ function ShowingFilter({
         />
       </div>
       {error && (
-        <p role="alert" className="text-destructive">
-          Kubetail could not read the rules of this cluster: <VisibleText text={error} />
-        </p>
+        <div role="alert" className="flex items-center gap-3 text-destructive">
+          <span>
+            Kubetail could not read the rules of this cluster: <VisibleText text={error} />
+          </span>
+          <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+            Try again
+          </Button>
+        </div>
       )}
     </div>
   );

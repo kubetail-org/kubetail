@@ -44,6 +44,7 @@ const ChatCollectionWatchDocument = graphql(`
         awaitingApproval
         sandboxDisabled
         networkEnabled
+        permissionMode
         revision
       }
     }

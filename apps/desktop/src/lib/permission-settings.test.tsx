@@ -15,16 +15,36 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { Client, cacheExchange, fetchExchange, Provider } from 'urql';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { usePermissionSettings, type RuleInput } from './permission-settings';
+import type { RuleInput } from './permission-settings';
 
-// The hook over a real urql Client, cache and fetchExchange, as the app runs
-// it; Local-Server is a fetch that holds each request until the test answers
-// it, so a test orders the answers.
+// The watch is a value each test sets, then rerenders to deliver, folded by
+// the hook's own reducer; the rule list and the mutations go over a real urql
+// Client, cache and fetchExchange, as the app runs them, to a Local-Server
+// that holds each request until the test answers it, so a test orders the
+// answers.
+const { watch } = vi.hoisted(() => ({
+  watch: {} as { data?: unknown; connected: boolean; error?: unknown; reopen: () => void; options?: unknown },
+}));
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
+  useFoldedSubscription: (_args: unknown, reduce: (prev: unknown, frames: unknown[]) => unknown, options: unknown) => {
+    watch.options = options;
+    const frame = { permissionSettingsStateWatch: watch.data };
+    return {
+      data: watch.data === undefined ? undefined : reduce(undefined, [frame]),
+      connected: watch.connected,
+      error: watch.error,
+      reopen: watch.reopen,
+    };
+  },
+}));
+
+const { usePermissionModes, usePermissionSettings } = await import('./permission-settings');
 
 type Body = { data?: unknown; errors?: unknown[] };
-type Request = { query: string; variables: { clusterID?: string }; answer: (body: Body) => void };
+type Request = { query: string; answer: (body: Body) => void };
 
 const rule = (id: string, line: string) => ({
   __typename: 'PermissionRule',
@@ -40,15 +60,10 @@ const rule = (id: string, line: string) => ({
   line,
 });
 
-const settingsOf = (rules: unknown[]) => ({
-  data: {
-    permissionSettingsGet: { __typename: 'PermissionSettings', targets: [], rules, alwaysAsks: [], accessControl: [] },
-  },
-});
+// A frame of the watch: each is a fresh object, as each folds from a fresh frame.
+const settingsOf = (rules: unknown[]) => ({ targets: [], rules, alwaysAsks: [], accessControl: [] });
 
 const listOf = (rules: unknown[]) => ({ data: { permissionRuleList: rules } });
-
-const removed = { data: { permissionRuleRemove: { __typename: 'PermissionSettings', alwaysAsks: [] } } };
 
 const edit: RuleInput = {
   effect: 'Ask',
@@ -61,14 +76,20 @@ const edit: RuleInput = {
   resource: '*',
 };
 
+beforeEach(() => {
+  watch.data = undefined;
+  watch.connected = true;
+  watch.error = undefined;
+  watch.reopen = vi.fn();
+});
+
 function setup() {
   const sent: Request[] = [];
   const fetch = (_url: RequestInfo | URL, init?: RequestInit) =>
     new Promise<Response>((resolve) => {
-      const { query, variables } = JSON.parse(init?.body as string);
+      const { query } = JSON.parse(init?.body as string);
       sent.push({
         query,
-        variables: variables ?? {},
         answer: (body) =>
           resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })),
       });
@@ -89,16 +110,9 @@ function setup() {
   // urql can send one query twice, so a test answers every request of a field
   // still pending, and names the ones sent after a point by sentCount().
   const answered = new Set<Request>();
-  type Window = { clusterID?: string; sentFrom?: number; sentBefore?: number };
-  const pending = (field: string, { clusterID, sentFrom = 0, sentBefore = Infinity }: Window = {}) =>
-    sent.filter(
-      (r, i) =>
-        i >= sentFrom &&
-        i < sentBefore &&
-        !answered.has(r) &&
-        r.query.includes(field) &&
-        (clusterID === undefined || r.variables.clusterID === clusterID),
-    );
+  type Window = { sentFrom?: number; sentBefore?: number };
+  const pending = (field: string, { sentFrom = 0, sentBefore = Infinity }: Window = {}) =>
+    sent.filter((r, i) => i >= sentFrom && i < sentBefore && !answered.has(r) && r.query.includes(field));
   // Answers each pending request of field in the window, once one is sent.
   const answer = async (field: string, body: Body, window: Window = {}) => {
     await waitFor(() => expect(pending(field, window)).not.toHaveLength(0));
@@ -114,82 +128,162 @@ function setup() {
 }
 
 describe('usePermissionSettings', () => {
-  // The cluster's first read is answered after the removal, holding the rule
-  // removed; the removal's answer reads the list again.
-  it("reads the picked cluster's rules again when a change lands while its first read is out", async () => {
-    const { mount, pending, answer, sentCount } = setup();
+  it('holds what the watch last sent, read as current only while it is live', () => {
+    const { mount } = setup();
     const hook = mount(null);
-    await answer('permissionSettingsGet', settingsOf([rule('r1', 'Deny writes in c1')]));
+    expect(hook.result.current.settings).toBeUndefined();
+    expect(hook.result.current.readingSettings).toBe(true);
+    expect(watch.options).toEqual({ unshared: true });
 
-    let removing!: Promise<void>;
-    act(() => {
-      removing = Promise.resolve(hook.result.current.removeRule('r1'));
-    });
-    hook.rerender({ clusterID: 'c1' });
-    await waitFor(() => expect(pending('permissionRuleList', { clusterID: 'c1' })).not.toHaveLength(0));
-    const landed = sentCount();
-    await answer('permissionRuleRemove', removed);
-    await act(() => removing);
-    await answer('permissionRuleList', listOf([rule('r1', 'Deny writes in c1')]), { sentBefore: landed });
-    await answer('permissionRuleList', listOf([]), { clusterID: 'c1', sentFrom: landed });
+    watch.data = settingsOf([rule('r1', 'Deny writes in c1')]);
+    hook.rerender({ clusterID: null });
+    expect(hook.result.current.rules?.map((r) => r.line)).toEqual(['Deny writes in c1']);
+    expect(hook.result.current.readingSettings).toBe(false);
 
-    await waitFor(() => expect(hook.result.current.rules).toEqual([]));
+    watch.connected = false;
+    hook.rerender({ clusterID: null });
+    expect(hook.result.current.settings).toBe(watch.data);
+    expect(hook.result.current.readingSettings).toBe(true);
   });
 
-  // The same, the answers the other way round: the read sent first is torn
-  // down when the next is sent, so its late answer is dropped.
+  // A reconnect masks the watch until its next frame; a form drawn from the
+  // settings keeps its draft meanwhile.
+  it('holds the last settings across a reconnect, read as not current', () => {
+    const { mount } = setup();
+    const held = settingsOf([rule('r1', 'Deny writes in c1')]);
+    watch.data = held;
+    const hook = mount(null);
+    watch.data = undefined;
+    hook.rerender({ clusterID: null });
+
+    expect(hook.result.current.settings).toBe(held);
+    expect(hook.result.current.readingSettings).toBe(true);
+  });
+
+  it("asks for the cluster's rules again on retry", async () => {
+    const { mount, answer, sentCount } = setup();
+    watch.data = settingsOf([]);
+    const hook = mount('c1');
+    await answer('permissionRuleList', { errors: [{ message: 'store closed' }] });
+    await waitFor(() => expect(hook.result.current.ruleListError).toBe('store closed'));
+
+    const retried = sentCount();
+    act(() => hook.result.current.retryRuleList());
+    await answer('permissionRuleList', listOf([]), { sentFrom: retried });
+
+    await waitFor(() => expect(hook.result.current.rules).toEqual([]));
+    expect(hook.result.current.ruleListError).toBeNull();
+  });
+
+  it('says why the watch fails, and opens it again on retry', () => {
+    const { mount } = setup();
+    const hook = mount(null);
+    watch.error = { graphQLErrors: [{ message: 'store closed' }], message: '[GraphQL] store closed' };
+    hook.rerender({ clusterID: null });
+    expect(hook.result.current.readError).toBe('store closed');
+
+    hook.result.current.retry();
+    expect(watch.reopen).toHaveBeenCalledOnce();
+  });
+
+  // A change made in any window, this one's included, sends a frame.
+  it("reads the picked cluster's rules again on each frame", async () => {
+    const { mount, answer, sentCount } = setup();
+    watch.data = settingsOf([rule('r1', 'Deny writes in c1')]);
+    const hook = mount('c1');
+    await answer('permissionRuleList', listOf([rule('r1', 'Deny writes in c1')]));
+    await waitFor(() => expect(hook.result.current.rules).toHaveLength(1));
+
+    const changed = sentCount();
+    watch.data = settingsOf([]);
+    hook.rerender({ clusterID: 'c1' });
+    // The list held is older than the frame from the render that brings it
+    // until the read answers.
+    expect(hook.result.current.readingRules).toBe(true);
+    expect(hook.result.current.rules).toHaveLength(1);
+    await answer('permissionRuleList', listOf([]), { sentFrom: changed });
+
+    await waitFor(() => expect(hook.result.current.rules).toEqual([]));
+    expect(hook.result.current.readingRules).toBe(false);
+  });
+
+  // A reconnect masks the watch until its next frame: the list is asked for
+  // once, when that frame lands.
+  it("reads the cluster's rules once across a reconnect", async () => {
+    const { mount, pending, answer, sentCount } = setup();
+    watch.data = settingsOf([]);
+    const hook = mount('c1');
+    await answer('permissionRuleList', listOf([]));
+    await waitFor(() => expect(hook.result.current.readingRules).toBe(false));
+
+    const dropped = sentCount();
+    watch.data = undefined;
+    hook.rerender({ clusterID: 'c1' });
+    expect(hook.result.current.readingRules).toBe(false);
+    watch.data = settingsOf([]);
+    hook.rerender({ clusterID: 'c1' });
+
+    await waitFor(() => expect(pending('permissionRuleList', { sentFrom: dropped })).toHaveLength(1));
+    expect(sentCount()).toBe(dropped + 1);
+  });
+
+  // A cluster picked again answers from urql's cache first, which can be
+  // older than the settings.
+  it('reads a cluster picked again as stale until its answer lands', async () => {
+    const { mount, answer, sentCount } = setup();
+    watch.data = settingsOf([]);
+    const hook = mount('c1');
+    await answer('permissionRuleList', listOf([rule('r1', 'Deny writes in c1')]));
+    await waitFor(() => expect(hook.result.current.readingRules).toBe(false));
+    hook.rerender({ clusterID: 'c2' });
+    await answer('permissionRuleList', listOf([]));
+    await waitFor(() => expect(hook.result.current.readingRules).toBe(false));
+
+    const back = sentCount();
+    hook.rerender({ clusterID: 'c1' });
+    expect(hook.result.current.rules).toHaveLength(1);
+    expect(hook.result.current.readingRules).toBe(true);
+    await answer('permissionRuleList', listOf([]), { sentFrom: back });
+
+    await waitFor(() => expect(hook.result.current.rules).toEqual([]));
+    expect(hook.result.current.readingRules).toBe(false);
+  });
+
+  // The read sent first is torn down when the next is sent, so its late
+  // answer is dropped.
   it('keeps the fresh read when the stale one answers last', async () => {
     const { mount, pending, answer, sentCount } = setup();
-    const hook = mount(null);
-    await answer('permissionSettingsGet', settingsOf([rule('r1', 'Deny writes in c1')]));
+    watch.data = settingsOf([rule('r1', 'Deny writes in c1')]);
+    const hook = mount('c1');
+    await waitFor(() => expect(pending('permissionRuleList')).not.toHaveLength(0));
 
-    let removing!: Promise<void>;
-    act(() => {
-      removing = Promise.resolve(hook.result.current.removeRule('r1'));
-    });
+    const changed = sentCount();
+    watch.data = settingsOf([]);
     hook.rerender({ clusterID: 'c1' });
-    await waitFor(() => expect(pending('permissionRuleList', { clusterID: 'c1' })).not.toHaveLength(0));
-    const landed = sentCount();
-    await answer('permissionRuleRemove', removed);
-    await act(() => removing);
-    await answer('permissionRuleList', listOf([]), { clusterID: 'c1', sentFrom: landed });
+    await answer('permissionRuleList', listOf([]), { sentFrom: changed });
     await waitFor(() => expect(hook.result.current.rules).toEqual([]));
-    await answer('permissionRuleList', listOf([rule('r1', 'Deny writes in c1')]), { sentBefore: landed });
+    await answer('permissionRuleList', listOf([rule('r1', 'Deny writes in c1')]), { sentBefore: changed });
 
     expect(hook.result.current.rules).toEqual([]);
   });
 
-  // The pane that sent the removal unmounted; the one opened after it hears
-  // the answer and reads its cluster's rules again.
-  it('reads again in a pane opened while a change was out', async () => {
-    const { mount, pending, answer, sentCount } = setup();
-    const first = mount(null);
-    await answer('permissionSettingsGet', settingsOf([rule('r1', 'Deny writes in c1')]));
-    let removing!: Promise<void>;
-    act(() => {
-      removing = Promise.resolve(first.result.current.removeRule('r1'));
-    });
-    first.unmount();
+  // With no cluster picked the frame holds every rule, so nothing is read.
+  it('reads no list on a frame with no cluster picked', async () => {
+    const { mount, sentCount } = setup();
+    watch.data = settingsOf([]);
+    const hook = mount(null);
+    watch.data = settingsOf([rule('r1', 'Deny writes in c1')]);
+    hook.rerender({ clusterID: null });
 
-    const second = mount('c1');
-    await waitFor(() => expect(pending('permissionRuleList', { clusterID: 'c1' })).not.toHaveLength(0));
-    const landed = sentCount();
-    await answer('permissionRuleRemove', removed);
-    await act(() => removing);
-    await answer('permissionRuleList', listOf([rule('r1', 'Deny writes in c1')]), { sentBefore: landed });
-    await answer('permissionRuleList', listOf([]), { clusterID: 'c1', sentFrom: landed });
-
-    await waitFor(() => expect(second.result.current.rules).toEqual([]));
+    expect(hook.result.current.rules).toHaveLength(1);
+    expect(sentCount()).toBe(0);
   });
 
-  // A change that took though its answer could not be read carries no type
-  // for urql's cache to know it by.
-  it('reads every rule again when an edit took though its answer could not be read', async () => {
-    const { mount, answer, sentCount } = setup();
+  it('takes an edit that took though its answer could not be read, and draws a refusal', async () => {
+    const { mount, answer } = setup();
+    watch.data = settingsOf([rule('r1', 'Deny writes in c1')]);
     const hook = mount(null);
-    await answer('permissionSettingsGet', settingsOf([rule('r1', 'Deny writes in c1')]));
 
-    const landed = sentCount();
     let took: boolean | undefined;
     await act(async () => {
       const editing = hook.result.current.updateRule('r1', edit);
@@ -199,30 +293,39 @@ describe('usePermissionSettings', () => {
       took = await editing;
     });
     expect(took).toBe(true);
-    await answer('permissionSettingsGet', settingsOf([rule('r1', 'Ask for writes in c1')]), { sentFrom: landed });
 
-    await waitFor(() => expect(hook.result.current.rules?.map((r) => r.line)).toEqual(['Ask for writes in c1']));
+    await act(async () => {
+      const adding = hook.result.current.addRule(edit);
+      await answer('permissionRuleAdd', {
+        errors: [{ message: 'That rule is already held', extensions: { code: 'KUBETAIL_VALIDATION_ERROR' } }],
+      });
+      took = await adding;
+    });
+    expect(took).toBe(false);
+    expect(hook.result.current.error).toBe('That rule is already held');
+  });
+});
+
+describe('usePermissionModes', () => {
+  const modes = { targets: [{ target: 'Kubernetes', defaultMode: 'Ask', accounts: [] }] };
+
+  it('holds the modes only while the watch is live', () => {
+    watch.data = modes;
+    const { result, rerender } = renderHook(() => usePermissionModes());
+    expect(result.current.targets).toBe(modes.targets);
+    expect(watch.options).toEqual({ unshared: true });
+
+    watch.connected = false;
+    rerender();
+    expect(result.current.targets).toBeUndefined();
   });
 
-  // Another window added r2 after the settings were read; the cluster's list
-  // shows it, and so does every rule once the filter leaves the cluster. Until
-  // that read answers, the hook says it is reading.
-  it('reads every rule again when the filter returns to every cluster', async () => {
-    const { mount, answer, sentCount } = setup();
-    const hook = mount(null);
-    await answer('permissionSettingsGet', settingsOf([rule('r1', 'Deny writes in c1')]));
-    expect(hook.result.current.readingSettings).toBe(false);
+  it('says why the watch fails, and opens it again on retry', () => {
+    watch.error = { graphQLErrors: [{ message: 'store closed' }], message: '[GraphQL] store closed' };
+    const { result } = renderHook(() => usePermissionModes());
+    expect(result.current.readError).toBe('store closed');
 
-    hook.rerender({ clusterID: 'c1' });
-    const both = [rule('r1', 'Deny writes in c1'), rule('r2', 'Ask for writes in c1')];
-    await answer('permissionRuleList', listOf(both), { clusterID: 'c1' });
-    await waitFor(() => expect(hook.result.current.rules).toHaveLength(2));
-
-    const left = sentCount();
-    hook.rerender({ clusterID: null });
-    await waitFor(() => expect(hook.result.current.readingSettings).toBe(true));
-    await answer('permissionSettingsGet', settingsOf(both), { sentFrom: left });
-    await waitFor(() => expect(hook.result.current.rules).toHaveLength(2));
-    expect(hook.result.current.readingSettings).toBe(false);
+    result.current.retry();
+    expect(watch.reopen).toHaveBeenCalledOnce();
   });
 });

@@ -70,6 +70,9 @@ type fakeClusterService struct {
 	deleteErr error
 	// When set, List fails with it.
 	listErr error
+	// When set, List hands it a channel as it starts and waits for the test
+	// to close it. Guarded by mu: holdLists sets it while a server runs.
+	lists chan chan struct{}
 	// When set, Get fails with it.
 	getErr      error
 	syncEvents  map[cluster.ClusterCachedKindID][]cluster.Event
@@ -205,7 +208,33 @@ func (f *fakeClusterService) cacheSnapshot() []cluster.ClusterCache {
 	return append([]cluster.ClusterCache(nil), f.caches...)
 }
 
-func (f fakeClusters) List(context.Context) ([]*cluster.Cluster, error) {
+// holdLists makes each List wait on the test: it sends a channel on the one
+// returned, and reads on once the test closes it, or gives up when its caller
+// leaves, so a test that fails while one waits strands nothing.
+func (f *fakeClusterService) holdLists() <-chan chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lists = make(chan chan struct{})
+	return f.lists
+}
+
+func (f fakeClusters) List(ctx context.Context) ([]*cluster.Cluster, error) {
+	f.s.mu.Lock()
+	lists := f.s.lists
+	f.s.mu.Unlock()
+	if lists != nil {
+		release := make(chan struct{})
+		select {
+		case lists <- release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 	if f.s.listErr != nil {
 		return nil, f.s.listErr
 	}

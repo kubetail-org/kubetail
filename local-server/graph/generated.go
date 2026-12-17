@@ -1251,6 +1251,7 @@ type ComplexityRoot struct {
 		NotificationSettingsStateWatch         func(childComplexity int) int
 		ObjectEventFeed                        func(childComplexity int, id apimeta.ObjectID, category *string) int
 		OpenRouterConnectionStateWatch         func(childComplexity int) int
+		PermissionSettingsStateWatch           func(childComplexity int) int
 		SandboxConsoleStateWatch               func(childComplexity int) int
 		SandboxDefaultStateWatch               func(childComplexity int, clusterID *apimeta.ClusterID) int
 		SandboxExecutablesStateWatch           func(childComplexity int) int
@@ -1560,6 +1561,7 @@ type SubscriptionResolver interface {
 	NotificationSettingsStateWatch(ctx context.Context) (<-chan *settings.NotificationSettings, error)
 	MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
+	PermissionSettingsStateWatch(ctx context.Context) (<-chan *model.PermissionSettings, error)
 	SandboxExecutablesStateWatch(ctx context.Context) (<-chan *model.SandboxExecutablesReport, error)
 	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) (<-chan *model.FolderGrants, error)
 	FolderBoundariesStateWatch(ctx context.Context) (<-chan *model.FolderBoundaries, error)
@@ -6725,6 +6727,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.OpenRouterConnectionStateWatch(childComplexity), true
+	case "Subscription.permissionSettingsStateWatch":
+		if e.ComplexityRoot.Subscription.PermissionSettingsStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.PermissionSettingsStateWatch(childComplexity), true
 	case "Subscription.sandboxConsoleStateWatch":
 		if e.ComplexityRoot.Subscription.SandboxConsoleStateWatch == nil {
 			break
@@ -31484,6 +31492,38 @@ func (ec *executionContext) fieldContext_Subscription_logsTail(ctx context.Conte
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_permissionSettingsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_permissionSettingsStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().PermissionSettingsStateWatch(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.PermissionSettings) graphql.Marshaler {
+			return ec.marshalNPermissionSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐPermissionSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_permissionSettingsStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_PermissionSettings(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_sandboxExecutablesStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -42779,6 +42819,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_memoryCollectionWatch(ctx, fields[0])
 	case "logsTail":
 		return ec._Subscription_logsTail(ctx, fields[0])
+	case "permissionSettingsStateWatch":
+		return ec._Subscription_permissionSettingsStateWatch(ctx, fields[0])
 	case "sandboxExecutablesStateWatch":
 		return ec._Subscription_sandboxExecutablesStateWatch(ctx, fields[0])
 	case "folderGrantsStateWatch":

@@ -2158,7 +2158,7 @@ type PermissionRule {
   service: String!
   operation: String!
   resource: String!
-  "The rule in the user's words, naming a cluster by its kube-context."
+  "The rule in the user's words, naming a cluster by its kube-context, or by its id when it has none or cannot be read. Never fails."
   line: String!
 }
 
@@ -3308,6 +3308,10 @@ type Subscription {
   naming the last line held of each stream.
   """
   logsTail(id: ClusterID!, request: LogsTailInput!): LogsTailFrame!
+
+  # --- Permissions ---
+  "A state watch of the permission modes and rules, as Settings shows them: the value on subscribe, then a fresh value on each write of a mode, an always rule or a cluster that changes it. A read that fails ends the watch with its reason."
+  permissionSettingsStateWatch: PermissionSettings!
 
   # --- Sandbox ---
   "A state watch of the executable probe: whether one runs, and the report as the last one left it, a fresh value on each start, each end and each change to the registered executables. A read of the registered executables that fails ends the watch with its reason."
