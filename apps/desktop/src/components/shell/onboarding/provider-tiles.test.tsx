@@ -78,6 +78,7 @@ vi.mock('@/lib/models', async (importOriginal) => ({
 vi.mock('@/lib/provider-credentials', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/provider-credentials')>()),
   useProviderCredentials: () => keys.current,
+  useOpenModelProviderKeys: () => vi.fn(),
 }));
 
 const { ProviderTiles } = await import('./provider-tiles');

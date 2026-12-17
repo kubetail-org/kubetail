@@ -13,10 +13,10 @@
 // limitations under the License.
 
 // Where each provider's credential comes from, the two mutations that
-// save and remove a key, and the provider's switch. A key passes through here
-// once, in a mutation's variables, and is never kept: no operation result is
-// held in React state.
-import { useCallback, useMemo } from 'react';
+// save and remove a key, the provider's switch and its key page. A key passes
+// through here once, in a mutation's variables, and is never kept: no operation
+// result is held in React state.
+import { useCallback, useMemo, useRef } from 'react';
 import { type CombinedError, useClient } from 'urql';
 
 import { graphql } from '@/gql';
@@ -80,6 +80,12 @@ const ModelProviderEnabledSetDocument = graphql(`
   }
 `);
 
+const ModelProviderKeysOpenDocument = graphql(`
+  mutation ModelProviderKeysOpen($providerID: String!) {
+    modelProviderKeysOpen(providerID: $providerID)
+  }
+`);
+
 const NO_CREDENTIALS: ModelProviderCredentialState[] = [];
 
 export function useProviderCredentials(): ProviderCredentials {
@@ -131,6 +137,35 @@ export function useProviderCredentials(): ProviderCredentials {
       setEnabled,
     }),
     [data, saveKey, deleteKey, setEnabled],
+  );
+}
+
+/**
+ * Opens the page where the user makes a provider's API key in the browser, and
+ * says whether it opened. Local-Server holds each address and refuses a provider
+ * with none. A call while the provider's page is opening joins that open, so a
+ * dialog closed and reopened meanwhile cannot open a second tab.
+ */
+export function useOpenModelProviderKeys(): (providerID: string) => Promise<boolean> {
+  const client = useClient();
+  const opening = useRef(new Map<string, Promise<boolean>>());
+  return useCallback(
+    (providerID: string) => {
+      let open = opening.current.get(providerID);
+      if (!open) {
+        open = client
+          .mutation(ModelProviderKeysOpenDocument, { providerID })
+          .toPromise()
+          .then(
+            ({ error }) => !error,
+            () => false,
+          )
+          .finally(() => opening.current.delete(providerID));
+        opening.current.set(providerID, open);
+      }
+      return open;
+    },
+    [client],
   );
 }
 

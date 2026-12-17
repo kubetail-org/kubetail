@@ -27,7 +27,7 @@ import { useFirstConnectionConfirm } from '@/lib/chatgpt-plan-confirm';
 import { CHATGPT_ID, GOOGLE_ID, OPENROUTER_ID, useConnectors } from '@/lib/connectors';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { providersOf, useModels } from '@/lib/models';
-import { CHECKING_KEYCHAIN, useProviderCredentials } from '@/lib/provider-credentials';
+import { CHECKING_KEYCHAIN, useOpenModelProviderKeys, useProviderCredentials } from '@/lib/provider-credentials';
 
 import { AllProvidersDialog } from './all-providers-dialog';
 import { ConnectDialog, GOOGLE_PROVIDER_IDS } from './connect-dialog';
@@ -62,6 +62,7 @@ type TileState = 'connected' | 'key-found' | 'checking' | 'not-connected';
 export function ProviderTiles() {
   const catalog = useModels();
   const liveKeys = useProviderCredentials();
+  const openKeys = useOpenModelProviderKeys();
   const liveConnectors = useConnectors();
   // A reconnect masks a watch until its next snapshot. The grid and an open dialog
   // draw what each watch last held, so neither empties nor drops a draft; a save
@@ -149,6 +150,7 @@ export function ProviderTiles() {
           connectorsSnapshotComplete={liveConnectors.snapshotComplete}
           served={served}
           onChatGPTSent={confirm.sent}
+          onOpenKeys={openKeys}
         />
       )}
       <AllProvidersDialog

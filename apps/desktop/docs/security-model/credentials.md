@@ -43,6 +43,7 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 | CRED-33 | A provider the user disabled signs no request, one under a binding made before the disable included, and keeps its credentials. | **Enforced** | A request already sent when the provider is disabled runs to its end, and its turn can run the tools the reply asks for. |
 | CRED-34 | On macOS each credential is a Keychain item that trusts the signed server, identifier `kubetail-local-server`: another program asking for it, `security` included, is shown a prompt. | **Built**, not yet checked end to end | Enforced once the hand check on a signed, notarized build is recorded. A build without a Team ID is signed ad hoc, so each upgrade prompts once per item. An item an earlier build stored trusts `kubetail-server` and is not read. |
 | CRED-35 | On Linux (Secret Service) and Windows (Credential Manager) every process of the user reads every keyring item. | **By decision** | Neither offers a per-app item. |
+| CRED-36 | The webview opens no provider's key page by address: it names the provider, and Local-Server opens a constant address or refuses it. | **Enforced** | — |
 
 ## Evidence
 
@@ -274,3 +275,11 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 
 - **Where:** `local-server/internal/lib/oskeyring/gokeyring.go`
 - **Records:** [ADR: a macOS credential is bound to the signed Local-Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)
+
+### CRED-36
+
+- **Where:** `local-server/graph/schema.resolvers.go`, `local-server/internal/services/providercredentials/keyspage.go`, `src/lib/provider-credentials.tsx`
+- **Records:** [a provider's key page opens from Local-Server](../security/2026-12-16-a-providers-key-page-opens-from-local-server.md)
+- `TestModelProviderKeysOpen`, `TestKeysURL` — the page is a constant, and a provider with none is refused and opens nothing.
+- `opens a key page through Local-Server, naming only the provider` — the webview's hook sends the provider id alone.
+- Note: no mutation takes an address.

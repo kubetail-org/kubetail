@@ -19,7 +19,7 @@
 // signed by its connector alone.
 //
 // Files: this one (Service, New, state, the watches), keyring.go (the entry),
-// save.go (Save, Delete), sign.go (the signers).
+// save.go (Save, Delete), sign.go (the signers), keyspage.go (KeysURL).
 package providercredentials
 
 import (

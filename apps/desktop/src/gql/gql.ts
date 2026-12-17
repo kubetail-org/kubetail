@@ -122,6 +122,7 @@ type Documents = {
     "\n  mutation ModelProviderKeySave($providerID: String!, $key: String!) {\n    modelProviderKeySave(providerID: $providerID, key: $key)\n  }\n": typeof types.ModelProviderKeySaveDocument,
     "\n  mutation ModelProviderKeyDelete($providerID: String!) {\n    modelProviderKeyDelete(providerID: $providerID)\n  }\n": typeof types.ModelProviderKeyDeleteDocument,
     "\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n": typeof types.ModelProviderEnabledSetDocument,
+    "\n  mutation ModelProviderKeysOpen($providerID: String!) {\n    modelProviderKeysOpen(providerID: $providerID)\n  }\n": typeof types.ModelProviderKeysOpenDocument,
     "\n  query SandboxCloudAccessGet {\n    sandboxCloudAccessGet {\n      target\n      on\n    }\n  }\n": typeof types.SandboxCloudAccessGetDocument,
     "\n  subscription SandboxConsoleStateWatch {\n    sandboxConsoleStateWatch {\n      run {\n        number\n        command\n        clusterID\n        network\n        running\n        output\n        discarded\n        exitCode\n        notice\n        durationMs\n      }\n    }\n  }\n": typeof types.SandboxConsoleStateWatchDocument,
     "\n  mutation SandboxConsoleRun($command: String!, $clusterID: ClusterID, $network: Boolean!) {\n    sandboxConsoleRun(command: $command, clusterID: $clusterID, network: $network)\n  }\n": typeof types.SandboxConsoleRunDocument,
@@ -251,6 +252,7 @@ const documents: Documents = {
     "\n  mutation ModelProviderKeySave($providerID: String!, $key: String!) {\n    modelProviderKeySave(providerID: $providerID, key: $key)\n  }\n": types.ModelProviderKeySaveDocument,
     "\n  mutation ModelProviderKeyDelete($providerID: String!) {\n    modelProviderKeyDelete(providerID: $providerID)\n  }\n": types.ModelProviderKeyDeleteDocument,
     "\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n": types.ModelProviderEnabledSetDocument,
+    "\n  mutation ModelProviderKeysOpen($providerID: String!) {\n    modelProviderKeysOpen(providerID: $providerID)\n  }\n": types.ModelProviderKeysOpenDocument,
     "\n  query SandboxCloudAccessGet {\n    sandboxCloudAccessGet {\n      target\n      on\n    }\n  }\n": types.SandboxCloudAccessGetDocument,
     "\n  subscription SandboxConsoleStateWatch {\n    sandboxConsoleStateWatch {\n      run {\n        number\n        command\n        clusterID\n        network\n        running\n        output\n        discarded\n        exitCode\n        notice\n        durationMs\n      }\n    }\n  }\n": types.SandboxConsoleStateWatchDocument,
     "\n  mutation SandboxConsoleRun($command: String!, $clusterID: ClusterID, $network: Boolean!) {\n    sandboxConsoleRun(command: $command, clusterID: $clusterID, network: $network)\n  }\n": types.SandboxConsoleRunDocument,
@@ -718,6 +720,10 @@ export function graphql(source: "\n  mutation ModelProviderKeyDelete($providerID
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n"): (typeof documents)["\n  mutation ModelProviderEnabledSet($providerID: String!, $enabled: Boolean!) {\n    modelProviderEnabledSet(providerID: $providerID, enabled: $enabled)\n  }\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n  mutation ModelProviderKeysOpen($providerID: String!) {\n    modelProviderKeysOpen(providerID: $providerID)\n  }\n"): (typeof documents)["\n  mutation ModelProviderKeysOpen($providerID: String!) {\n    modelProviderKeysOpen(providerID: $providerID)\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

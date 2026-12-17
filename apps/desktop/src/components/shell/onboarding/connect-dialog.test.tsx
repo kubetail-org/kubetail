@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -113,6 +113,7 @@ function props(p: Partial<ConnectDialogProps> = {}): ConnectDialogProps {
     connectorsSnapshotComplete: true,
     served: new Set(),
     onChatGPTSent: vi.fn(),
+    onOpenKeys: vi.fn(() => Promise.resolve(true)),
     ...p,
   };
 }
@@ -479,6 +480,69 @@ describe('ConnectDialog', () => {
       expect(screen.getByText('Checking your keychain…')).toBeInTheDocument();
       expect(screen.getByLabelText('API key', { selector: 'input' })).toHaveValue(KEY);
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    });
+
+    it('opens the Anthropic Console through Local-Server, naming only the provider', async () => {
+      const user = userEvent.setup();
+      const p = props({ providerID: 'anthropic' });
+      render(<ConnectDialog {...p} />);
+
+      await user.click(
+        within(dialog('Connect Anthropic')).getByRole('button', { name: 'Get a key from the Anthropic Console' }),
+      );
+
+      expect(p.onOpenKeys).toHaveBeenCalledExactlyOnceWith('anthropic');
+      expect(p.onClose).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('says when the Anthropic Console did not open, keeping the key typed so far', async () => {
+      const user = userEvent.setup();
+      const p = props({ providerID: 'anthropic', onOpenKeys: vi.fn(() => Promise.resolve(false)) });
+      render(<ConnectDialog {...p} />);
+      await user.type(screen.getByLabelText('API key', { selector: 'input' }), KEY);
+
+      await user.click(
+        within(dialog('Connect Anthropic')).getByRole('button', { name: 'Get a key from the Anthropic Console' }),
+      );
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Kubetail could not open the page.');
+      expect(screen.getByLabelText('API key', { selector: 'input' })).toHaveValue(KEY);
+      expect(p.onClose).not.toHaveBeenCalled();
+    });
+
+    it('takes one Anthropic Console open at a time, and a retry after a failure', async () => {
+      const user = userEvent.setup();
+      const opens: ((opened: boolean) => void)[] = [];
+      const p = props({
+        providerID: 'anthropic',
+        onOpenKeys: vi.fn(
+          () =>
+            new Promise<boolean>((resolve) => {
+              opens.push(resolve);
+            }),
+        ),
+      });
+      render(<ConnectDialog {...p} />);
+      const link = within(dialog('Connect Anthropic')).getByRole('button', {
+        name: 'Get a key from the Anthropic Console',
+      });
+
+      await user.click(link);
+      expect(link).toBeDisabled();
+      await user.click(link);
+      expect(p.onOpenKeys).toHaveBeenCalledOnce();
+
+      await act(async () => opens[0](false));
+      expect(screen.getByRole('alert')).toHaveTextContent('Kubetail could not open the page.');
+      expect(link).toBeEnabled();
+
+      await user.click(link);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => opens[1](true));
+      expect(p.onOpenKeys).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(link).toBeEnabled();
     });
 
     it('keeps the key in the form and says why when a save fails', async () => {
