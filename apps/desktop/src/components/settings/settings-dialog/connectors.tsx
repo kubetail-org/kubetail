@@ -43,11 +43,15 @@ import {
   OPENROUTER_ID,
   useConnectors,
 } from '@/lib/connectors';
-import { type ModelProviderCredentialState, useProviderCredentials } from '@/lib/provider-credentials';
+import {
+  CHECKING_KEYCHAIN,
+  type ModelProviderCredentialState,
+  useProviderCredentials,
+} from '@/lib/provider-credentials';
 import { storageKey } from '@/lib/storage-key';
 
 import { Intro } from './group';
-import { CHECKING_KEYCHAIN, keyFailureText } from './providers';
+import { keyFailureText } from './providers';
 
 export function ConnectorsSettings() {
   const { connectors, snapshotComplete } = useConnectors();

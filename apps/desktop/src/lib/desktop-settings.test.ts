@@ -74,16 +74,20 @@ describe('updateDesktopSettings', () => {
   it('sends the patch for the host to merge', () => {
     invokeMock.mockReset();
     invokeMock.mockResolvedValue(undefined);
-    updateDesktopSettings({ colorSchemePreference: 'light' });
+    void updateDesktopSettings({ colorSchemePreference: 'light' });
     expect(invokeMock).toHaveBeenCalledWith('update_desktop_settings', { patch: { colorSchemePreference: 'light' } });
   });
 
-  it('swallows a failed write, which costs durability and not the session', async () => {
+  it('resolves true once the write lands', async () => {
+    invokeMock.mockReset();
+    invokeMock.mockResolvedValue(undefined);
+    await expect(updateDesktopSettings({ colorSchemePreference: 'light' })).resolves.toBe(true);
+  });
+
+  it('resolves false for a failed write, which costs durability and not the session', async () => {
     invokeMock.mockReset();
     invokeMock.mockRejectedValue(new Error('no host'));
-    expect(() => updateDesktopSettings({ colorSchemePreference: 'light' })).not.toThrow();
-    // An unhandled rejection would fail the suite.
-    await Promise.resolve();
+    await expect(updateDesktopSettings({ colorSchemePreference: 'light' })).resolves.toBe(false);
   });
 });
 

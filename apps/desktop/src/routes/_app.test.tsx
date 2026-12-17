@@ -20,8 +20,8 @@ import { renderWithRouter } from '@/test-utils';
 
 // Mocks ---------------------------------------------------------------
 
-// The real root mounts the whole provider stack, and the layout the window shell;
-// this suite is about the search params the layout route owns.
+// The real root mounts the whole provider stack, the layout the window shell and
+// the gate the onboarding screen; this suite is about what the layout route owns.
 vi.mock('@/routes/__root', async () => {
   const { createRootRoute, Outlet } = await import('@tanstack/react-router');
   return { Route: createRootRoute({ component: () => <Outlet /> }) };
@@ -30,6 +30,9 @@ vi.mock('@/layouts/app-layout', async () => {
   const { Outlet } = await import('@tanstack/react-router');
   return { AppLayout: () => <Outlet /> };
 });
+vi.mock('@/components/shell/onboarding', () => ({
+  OnboardingGate: ({ children }: { children: React.ReactNode }) => <div data-testid="onboarding-gate">{children}</div>,
+}));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;
@@ -51,6 +54,12 @@ function buildTree() {
 // Tests ---------------------------------------------------------------
 
 describe('the app layout route', () => {
+  // A log window's page nests under `_logs`, so it never shows onboarding.
+  it('draws the layout behind the onboarding gate', async () => {
+    await renderWithRouter(buildTree(), '/chat');
+    expect(screen.getByTestId('onboarding-gate')).toContainElement(screen.getByText('chat-page'));
+  });
+
   it('carries the window’s scope across a mode switch', async () => {
     const { router } = await renderWithRouter(buildTree(), '/dashboard?kubeContext=prod&resource=pods');
 

@@ -449,6 +449,7 @@ mod tests {
         let main = window(&app, "main");
         let patch = desktop_settings::DesktopSettingsPatch {
             color_scheme_preference: Some(desktop_settings::ColorSchemePreference::Dark),
+            ..desktop_settings::DesktopSettingsPatch::default()
         };
         let written =
             desktop_settings::update(&desktop_settings::location(app.handle()).unwrap(), patch)

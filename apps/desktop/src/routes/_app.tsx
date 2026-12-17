@@ -13,13 +13,15 @@
 // limitations under the License.
 
 // Pathless layout route: wraps chat/dashboard in `AppLayout` so they share the
-// sidebar (a log window's page nests under `_logs` instead). Owns the
+// sidebar (a log window's page nests under `_logs` instead), behind the
+// first-launch onboarding, which only app windows show. Owns the
 // window's search params — `kubeContext` and the dashboard's `resource`, `namespace`
 // and `chat` — and `retainSearchParams` carries them across the mode switch, so coming
 // back to the dashboard returns to the resource you left.
 // See docs/adr/2026-08-09-url-params-as-window-state.md
 import { createRoute, retainSearchParams } from '@tanstack/react-router';
 
+import { OnboardingGate } from '@/components/shell/onboarding';
 import { AppLayout } from '@/layouts/app-layout';
 import type { DashboardResource } from '@/lib/dashboard-resources';
 import { Route as rootRoute } from '@/routes/__root';
@@ -42,5 +44,13 @@ export const Route = createRoute({
     ...(typeof search.chat === 'string' && search.chat.length > 0 ? { chat: search.chat } : {}),
   }),
   search: { middlewares: [retainSearchParams(['kubeContext', 'resource', 'namespace', 'chat'])] },
-  component: AppLayout,
+  component: AppRoute,
 });
+
+function AppRoute() {
+  return (
+    <OnboardingGate>
+      <AppLayout />
+    </OnboardingGate>
+  );
+}

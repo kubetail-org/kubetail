@@ -100,7 +100,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setPreference: (next) => {
         // Optimistic: apply locally now, persist in the background.
         setPreferenceState(next);
-        updateDesktopSettings({ colorSchemePreference: next });
+        void updateDesktopSettings({ colorSchemePreference: next });
       },
     }),
     [preference],

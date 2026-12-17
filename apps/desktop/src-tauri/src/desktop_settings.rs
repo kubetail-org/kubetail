@@ -103,6 +103,10 @@ pub struct DesktopSettings {
     pub schema_version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color_scheme_preference: Option<ColorSchemePreference>,
+    /// Set once the user has finished or skipped the first-launch onboarding
+    /// screen; until then a main window shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub onboarding_completed: Option<bool>,
 }
 
 impl Default for DesktopSettings {
@@ -110,6 +114,7 @@ impl Default for DesktopSettings {
         Self {
             schema_version: CURRENT_SCHEMA_VERSION,
             color_scheme_preference: None,
+            onboarding_completed: None,
         }
     }
 }
@@ -120,6 +125,7 @@ impl Default for DesktopSettings {
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSettingsPatch {
     pub color_scheme_preference: Option<ColorSchemePreference>,
+    pub onboarding_completed: Option<bool>,
 }
 
 /// Read the settings file; missing or corrupt → defaults (a corrupt file must never
@@ -140,6 +146,9 @@ pub fn update(location: &Location, patch: DesktopSettingsPatch) -> Result<Deskto
     let mut file = read(path);
     if let Some(preference) = patch.color_scheme_preference {
         file.color_scheme_preference = Some(preference);
+    }
+    if let Some(completed) = patch.onboarding_completed {
+        file.onboarding_completed = Some(completed);
     }
     file.schema_version = CURRENT_SCHEMA_VERSION;
 
@@ -268,6 +277,7 @@ mod tests {
         assert_eq!(file, DesktopSettings::default());
         assert_eq!(file.schema_version, CURRENT_SCHEMA_VERSION);
         assert_eq!(file.color_scheme_preference, None);
+        assert_eq!(file.onboarding_completed, None);
     }
 
     #[test]
@@ -302,6 +312,7 @@ mod tests {
             &at(&path),
             DesktopSettingsPatch {
                 color_scheme_preference: Some(ColorSchemePreference::Dark),
+                ..DesktopSettingsPatch::default()
             },
         )
         .unwrap();
@@ -320,12 +331,71 @@ mod tests {
             &at(&path),
             DesktopSettingsPatch {
                 color_scheme_preference: Some(ColorSchemePreference::Light),
+                ..DesktopSettingsPatch::default()
             },
         )
         .unwrap();
         let updated = update(&at(&path), DesktopSettingsPatch::default()).unwrap();
         assert_eq!(
             updated.color_scheme_preference,
+            Some(ColorSchemePreference::Light)
+        );
+    }
+
+    #[test]
+    fn onboarding_completed_round_trips() {
+        let path = temp_path();
+        let updated = update(
+            &at(&path),
+            DesktopSettingsPatch {
+                onboarding_completed: Some(true),
+                ..DesktopSettingsPatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(updated.onboarding_completed, Some(true));
+        assert_eq!(read(&path), updated);
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains(r#""onboardingCompleted": true"#));
+    }
+
+    /// Each field patches alone: finishing onboarding keeps the color scheme,
+    /// and a later color scheme change keeps onboarding finished.
+    #[test]
+    fn a_patch_leaves_the_other_fields_alone() {
+        let path = temp_path();
+        update(
+            &at(&path),
+            DesktopSettingsPatch {
+                color_scheme_preference: Some(ColorSchemePreference::Dark),
+                ..DesktopSettingsPatch::default()
+            },
+        )
+        .unwrap();
+        let finished = update(
+            &at(&path),
+            DesktopSettingsPatch {
+                onboarding_completed: Some(true),
+                ..DesktopSettingsPatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            finished.color_scheme_preference,
+            Some(ColorSchemePreference::Dark)
+        );
+        let recolored = update(
+            &at(&path),
+            DesktopSettingsPatch {
+                color_scheme_preference: Some(ColorSchemePreference::Light),
+                ..DesktopSettingsPatch::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(recolored.onboarding_completed, Some(true));
+        assert_eq!(
+            recolored.color_scheme_preference,
             Some(ColorSchemePreference::Light)
         );
     }
@@ -455,10 +525,19 @@ mod tests {
     }
 
     #[test]
+    fn patch_deserializes_onboarding_completed() {
+        let patch: DesktopSettingsPatch =
+            serde_json::from_str(r#"{"onboardingCompleted":true}"#).expect("patch should parse");
+        assert_eq!(patch.onboarding_completed, Some(true));
+        assert_eq!(patch.color_scheme_preference, None);
+    }
+
+    #[test]
     fn init_script_exposes_the_file_as_a_global() {
         let file = DesktopSettings {
             schema_version: 1,
             color_scheme_preference: Some(ColorSchemePreference::Dark),
+            onboarding_completed: None,
         };
         assert_eq!(
             init_script(&file),
@@ -468,6 +547,16 @@ mod tests {
              } catch (e) {} \
              return {\"schemaVersion\":1,\"colorSchemePreference\":\"dark\"}; })();"
         );
+    }
+
+    #[test]
+    fn init_script_exposes_onboarding_completed() {
+        let file = DesktopSettings {
+            onboarding_completed: Some(true),
+            ..DesktopSettings::default()
+        };
+        assert!(init_script(&file)
+            .ends_with(r#"return {"schemaVersion":1,"onboardingCompleted":true}; })();"#));
     }
 
     #[test]

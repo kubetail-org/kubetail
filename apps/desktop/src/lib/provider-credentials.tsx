@@ -29,6 +29,9 @@ export type { ModelProviderCredentialSource };
 export type ModelProviderCredentialState =
   ModelProviderCredentialsStateWatchSubscription['modelProviderCredentialsStateWatch'][number];
 
+/** A credential's line until the launch has read the keyring. */
+export const CHECKING_KEYCHAIN = 'Checking your keychain…';
+
 /** A save's outcome: Local-Server's refusal by its code, or any other failure. */
 export type SaveKeyResult = 'saved' | 'bad-key' | 'not-saved' | 'failed';
 

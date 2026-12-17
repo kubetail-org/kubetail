@@ -14,8 +14,8 @@
 
 // The brand menu standing in for the menu bar on the frameless platforms. `AppBar`
 // mounts it only off macOS, which keeps its native global menu (`src-tauri/app_menu.rs`).
-// Owns the app-wide actions and their shortcuts, since with no native menu nothing
-// else registers them.
+// Registers the app-wide shortcuts while mounted, since with no native menu nothing
+// else does.
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,42 +24,13 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from '@kubetail/ui/elements/dropdown-menu';
-import { invoke } from '@tauri-apps/api/core';
 import { ChevronDown } from 'lucide-react';
-import { useEffect } from 'react';
 
 import { AppMark } from '@/components/primitives/app-mark';
-
-/** Host commands the menu drives. Keep in sync with `commands.rs`. */
-const NEW_WINDOW_CMD = 'new_window';
-const QUIT_CMD = 'quit';
-
-function newWindow() {
-  invoke(NEW_WINDOW_CMD).catch(() => {});
-}
-
-function quit() {
-  invoke(QUIT_CMD).catch(() => {});
-}
+import { newWindow, quit, useAppShortcuts } from '@/lib/app-shortcuts';
 
 export function AppMenu() {
-  // No native menu here, so this menu owns the accelerators. Window-scoped,
-  // matching the macOS menu's CmdOrCtrl semantics.
-  useEffect(() => {
-    function onKeyDown(e: KeyboardEvent) {
-      if (!e.ctrlKey && !e.metaKey) return;
-      const key = e.key.toLowerCase();
-      if (key === 'n') {
-        e.preventDefault();
-        newWindow();
-      } else if (key === 'q') {
-        e.preventDefault();
-        quit();
-      }
-    }
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  useAppShortcuts();
 
   return (
     <DropdownMenu>
