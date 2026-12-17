@@ -14,6 +14,13 @@
 
 // Dashboard → Overview: the tiles, then *Needs attention*, then the namespaces beside the
 // recent warnings. Every number is `useOverview`'s; the sections wait for its first value.
+// A problem pod's YAML dialog is the page's, so it stays open while a reconnect hides the
+// sections.
+import { useState } from 'react';
+
+import { ObjectYamlDialog } from '@/components/dashboard/object-yaml-dialog';
+import { useActiveCluster } from '@/lib/active-cluster';
+import type { ObjectRef } from '@/lib/object-actions';
 import { useOverview } from '@/lib/overview';
 
 import { Namespaces } from './namespaces';
@@ -23,11 +30,20 @@ import { Tiles } from './tiles';
 
 export function OverviewPage() {
   const { active, syncing, nodes, pods, problems, namespaces, warnings } = useOverview();
+  // The pod whose YAML shows, bound to the cluster it was opened in: in another, its watch
+  // would call it gone or show a namesake. An undefined ID is no cluster resolved yet.
+  const { clusterID } = useActiveCluster();
+  const [yamlOf, setYamlOf] = useState<{ object: ObjectRef; clusterID: string | undefined }>();
+  if (yamlOf && clusterID !== undefined && yamlOf.clusterID !== clusterID) setYamlOf(undefined);
+  const yamlDialog = <ObjectYamlDialog object={yamlOf?.object} onClose={() => setYamlOf(undefined)} />;
   if (!active) {
     return (
-      <p className="text-sm text-muted-foreground">
-        No synced cache for this cluster yet — the overview appears once syncing has started.
-      </p>
+      <>
+        <p className="text-sm text-muted-foreground">
+          No synced cache for this cluster yet — the overview appears once syncing has started.
+        </p>
+        {yamlDialog}
+      </>
     );
   }
   return (
@@ -38,12 +54,17 @@ export function OverviewPage() {
       <div className="flex flex-col gap-3">
         {syncing && <p className="text-xs/4.5 text-muted-foreground">Still syncing — counts may be incomplete.</p>}
         <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} />
-        <NeedsAttention problems={problems} syncing={syncing} />
+        <NeedsAttention
+          problems={problems}
+          syncing={syncing}
+          onViewYaml={(object) => setYamlOf({ object, clusterID })}
+        />
         <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
           <Namespaces namespaces={namespaces} />
           <RecentWarnings warnings={warnings} syncing={syncing} />
         </div>
       </div>
+      {yamlDialog}
     </div>
   );
 }

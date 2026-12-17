@@ -26,21 +26,25 @@ describe('actionsColumn', () => {
   it('hands the menu’s action on with the row', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
-    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, onAction, vi.fn()).cell(object)}</>);
+    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, 'Pod', onAction, [], vi.fn()).cell(object)}</>);
     await user.click(screen.getByRole('button', { name: 'Actions for web-1' }));
     await user.click(await screen.findByRole('menuitem', { name: 'View logs' }));
     expect(onAction).toHaveBeenCalledWith('logs', object);
   });
 
-  it('draws each row’s disabled actions disabled', async () => {
+  it('draws an action that cannot run yet disabled', async () => {
     const user = userEvent.setup();
-    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, vi.fn(), vi.fn(), ['logs']).cell(object)}</>);
+    const onAction = vi.fn();
+    render(
+      <>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, 'Pod', onAction, ['logs'], vi.fn()).cell(object)}</>,
+    );
     await user.click(screen.getByRole('button', { name: 'Actions for web-1' }));
     expect(await screen.findByRole('menuitem', { name: 'View logs' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'View YAML' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('is the menu and the chevron in one pinned column, 74px wide', () => {
-    const column = actionsColumn({ apiVersion: 'v1', resource: 'pods' }, vi.fn(), vi.fn());
+    const column = actionsColumn({ apiVersion: 'v1', resource: 'pods' }, 'Pod', vi.fn(), [], vi.fn());
     expect(column).toMatchObject({ pinned: true, width: 74 });
   });
 
@@ -48,7 +52,7 @@ describe('actionsColumn', () => {
     const user = userEvent.setup();
     const onAction = vi.fn();
     const onOpen = vi.fn();
-    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, onAction, onOpen).cell(object)}</>);
+    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, 'Pod', onAction, [], onOpen).cell(object)}</>);
     await user.click(screen.getByRole('button', { name: 'Open web-1' }));
     expect(onOpen).toHaveBeenCalledWith(object);
     expect(onAction).not.toHaveBeenCalled();
@@ -57,7 +61,7 @@ describe('actionsColumn', () => {
   // The button spells a name as its Name cell does, so two rows told apart there sound apart.
   it('names the chevron by the name as the row spells it', () => {
     const spelled = { ...object, name: 'web\u200b1' };
-    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, vi.fn(), vi.fn()).cell(spelled)}</>);
+    render(<>{actionsColumn({ apiVersion: 'v1', resource: 'pods' }, 'Pod', vi.fn(), [], vi.fn()).cell(spelled)}</>);
     expect(screen.getByRole('button', { name: 'Open web\\u{200B}1' })).toBeInTheDocument();
   });
 });

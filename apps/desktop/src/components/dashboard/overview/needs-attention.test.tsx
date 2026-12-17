@@ -14,12 +14,20 @@
 
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ProblemPod } from '@/lib/overview';
 
-const { focusObject } = vi.hoisted(() => ({ focusObject: vi.fn() }));
-vi.mock('@/lib/object-view', () => ({ useObjectView: () => ({ set: focusObject }) }));
+const { openObject, askAbout, onViewYaml, ready } = vi.hoisted(() => ({
+  openObject: vi.fn(),
+  onViewYaml: vi.fn(),
+  askAbout: vi.fn(),
+  ready: { logs: true, ask: true },
+}));
+vi.mock('@/lib/log-windows', () => ({ useLogWindows: () => ({ ready: ready.logs, openObject }) }));
+vi.mock('@/components/dashboard/ask-about-object', () => ({
+  useAskAboutObject: () => ({ ask: askAbout, canAsk: ready.ask }),
+}));
 
 const { NeedsAttention } = await import('./needs-attention');
 const { bodyRows, renderOnDashboard } = await import('./testutil');
@@ -38,9 +46,16 @@ function problem(name: string, label = 'CrashLoopBackOff', verdict: 'failing' | 
 }
 
 // `rows` as all there are.
-const all = (rows: ProblemPod[]) => ({ problems: { count: rows.length, rows } });
+const all = (rows: ProblemPod[]) => ({ problems: { count: rows.length, rows }, onViewYaml });
 
 const rows = () => bodyRows('Needs attention');
+const POD_REF = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u-db-0', namespace: 'shop', name: 'db-0' };
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  ready.logs = true;
+  ready.ask = true;
+});
 
 describe('NeedsAttention', () => {
   it('draws each pod with its owner, namespace, problem and since', async () => {
@@ -85,33 +100,44 @@ describe('NeedsAttention', () => {
     expect(since(1)).toBeNull();
   });
 
-  it('opens a row’s actions menu onto the pod', async () => {
+  it('opens a row’s logs in a log window, and asks about it in a new chat', async () => {
     const user = userEvent.setup();
-    const pod = problem('db-0');
-    await renderOnDashboard(<NeedsAttention {...all([pod])} />);
-    await user.click(screen.getByRole('button', { name: 'Actions for db-0' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'View logs' }));
-    expect(focusObject).toHaveBeenCalledWith(
-      { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u-db-0', namespace: 'shop', name: 'db-0' },
-      'logs',
-    );
+    await renderOnDashboard(<NeedsAttention {...all([problem('db-0')])} />);
+    const pick = async (item: string) => {
+      await user.click(screen.getByRole('button', { name: 'Actions for db-0' }));
+      await user.click(await screen.findByRole('menuitem', { name: item }));
+    };
+    await pick('View logs');
+    expect(openObject).toHaveBeenCalledWith(POD_REF);
+    await pick('Ask about this pod');
+    expect(askAbout).toHaveBeenCalledWith(POD_REF);
   });
 
-  it('focuses a mirror Pod with its static Pod’s uid, which its kubelet events name', async () => {
+  // Until the log windows' host answers, a press would open nothing.
+  it('disables View logs until the log windows are ready, and Ask while the new chat cannot take it', async () => {
+    ready.logs = false;
+    ready.ask = false;
     const user = userEvent.setup();
-    const pod = { ...problem('etcd-0'), staticPodUID: 'hash-1' };
-    await renderOnDashboard(<NeedsAttention {...all([pod])} />);
-    await user.click(screen.getByRole('button', { name: 'Actions for etcd-0' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'View logs' }));
-    expect(focusObject).toHaveBeenCalledWith(
-      expect.objectContaining({ uid: 'u-etcd-0', staticPodUID: 'hash-1' }),
-      'logs',
-    );
+    await renderOnDashboard(<NeedsAttention {...all([problem('db-0')])} />);
+    await user.click(screen.getByRole('button', { name: 'Actions for db-0' }));
+    expect(await screen.findByRole('menuitem', { name: 'View logs' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Ask about this pod' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'View YAML' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('hands a row’s View YAML to the page', async () => {
+    const user = userEvent.setup();
+    await renderOnDashboard(<NeedsAttention {...all([problem('db-0')])} />);
+    await user.click(screen.getByRole('button', { name: 'Actions for db-0' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'View YAML' }));
+    expect(onViewYaml).toHaveBeenCalledWith(POD_REF);
   });
 
   // The rows are the first few: the count is every problem pod's.
   it('counts every problem pod, and opens the Pods page when it shows only some', async () => {
-    await renderOnDashboard(<NeedsAttention problems={{ count: 5, rows: ['a', 'b', 'c'].map((n) => problem(n)) }} />);
+    await renderOnDashboard(
+      <NeedsAttention problems={{ count: 5, rows: ['a', 'b', 'c'].map((n) => problem(n)) }} onViewYaml={onViewYaml} />,
+    );
     expect(screen.getByRole('region', { name: 'Needs attention' })).toHaveTextContent(/^Needs attention5/);
     expect(rows()).toHaveLength(3);
     expect(screen.getByRole('link', { name: 'Open Pods' })).toHaveAttribute('href', '/dashboard?resource=pods');
@@ -129,7 +155,7 @@ describe('NeedsAttention', () => {
   });
 
   it('waits for the pods behind a spinner', async () => {
-    await renderOnDashboard(<NeedsAttention />);
+    await renderOnDashboard(<NeedsAttention onViewYaml={onViewYaml} />);
     expect(screen.getByText('Loading…')).toBeInTheDocument();
   });
 });

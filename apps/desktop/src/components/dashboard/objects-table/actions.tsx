@@ -24,9 +24,10 @@ import type { ObjectAction } from '@/lib/object-actions';
 
 export function actionsColumn(
   gvr: GVR,
+  kind: string,
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void,
+  disabled: readonly ObjectAction[],
   onOpen: (object: ClusterCachedDataObject) => void,
-  disabledActions?: readonly ObjectAction[],
 ): VirtualColumn<ClusterCachedDataObject> {
   return chevronColumn({
     nameOf: (o) => o.name,
@@ -36,9 +37,10 @@ export function actionsColumn(
       cell: (o) => (
         <ActionsMenu
           items={rowMenuItems(gvr)}
+          kind={kind}
           name={o.name}
+          disabled={disabled}
           onAction={(action) => onAction(action, o)}
-          disabled={disabledActions}
         />
       ),
     },

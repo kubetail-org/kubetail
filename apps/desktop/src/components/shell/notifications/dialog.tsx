@@ -21,10 +21,10 @@
 // a cluster gone from a settled list drops the pick.
 // An OS notification's press, or a popup row's, opens it with that notification
 // selected, or none. Investigate in chat closes it on a new chat on the notification's
-// cluster, once its kube context is one the window can switch to and the new chat has
-// no send unsettled. It never waits on the incidents: a read that retries or stalls
-// would hold it for good, so a draft made before the incident lands leaves out its
-// resource, and the pane says so.
+// cluster, focus in its box, once its kube context is one the window can switch to and
+// the new chat has no send unsettled. It never waits on the incidents: a read that retries
+// or stalls would hold it for good, so a draft made before the incident lands leaves out
+// its resource, and the pane says so.
 // Mark all as read marks every cluster's, so it shows under every cluster alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
@@ -67,6 +67,10 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const { clusters, phase: clustersPhase } = useClusters();
   const settledClusters = useLastSettled(clusters, clusters !== null);
   const clusterNames = useMemo(() => new Map(settledClusters?.map((c) => [c.id, displayName(c)])), [settledClusters]);
+  // Investigate hands focus to the new chat's box, so the close returns none to the bell.
+  // A reopen during the exit animation returns it again.
+  const [handedOff, setHandedOff] = useState(false);
+  if (open && handedOff) setHandedOff(false);
   // A picked cluster that is gone filters nothing.
   const cluster = clusterNames.has(picked) ? picked : EVERY;
   const unread = useMemo(
@@ -124,6 +128,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
     <PanelDialog
       open={open}
       onOpenChange={onOpenChange}
+      returnFocus={handedOff ? false : undefined}
       className="h-160 w-240 flex-col bg-popover shadow-2xl sm:max-w-[calc(100%-2rem)]"
     >
       <div className="flex items-center gap-2 pt-4 pr-4 pb-2 pl-6">
@@ -204,6 +209,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
               onInvestigate={() => {
                 /* v8 ignore next -- the button is disabled without a context; this narrows its type */
                 if (!selectedContext) return;
+                setHandedOff(true);
                 onOpenChange(false);
                 investigate(selectedContext, investigationDraft(selected, selectedClusterName, incident));
               }}

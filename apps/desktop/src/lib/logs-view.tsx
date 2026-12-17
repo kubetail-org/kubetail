@@ -28,7 +28,7 @@ import type { ChatToolCall } from '@/lib/chats';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import { logsSourceKind } from '@/lib/object-actions';
-import type { FocusedObject } from '@/lib/object-view';
+import type { ObjectRef } from '@/lib/object-actions';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
 export type LogsViewAction = NonNullable<NonNullable<ChatToolCall['action']>['logsView']>;
@@ -70,7 +70,7 @@ const TAIL: LogsViewAction['anchor'] = { kind: 'Tail', at: null };
  * reads as missing. Undefined for a kind no log view reads.
  */
 export function objectLogsAction(
-  object: Pick<FocusedObject, 'apiVersion' | 'resource' | 'namespace' | 'name' | 'uid'>,
+  object: Pick<ObjectRef, 'apiVersion' | 'resource' | 'namespace' | 'name' | 'uid'>,
 ): LogsViewAction | undefined {
   const kind = logsSourceKind(object);
   if (!kind) return undefined;

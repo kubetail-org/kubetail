@@ -28,7 +28,7 @@ import { createMirror } from '@/lib/log-window-push';
 import type { ViewportMirror, ViewportPush } from '@/lib/log-window-push';
 import { useLogsView } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
-import type { FocusedObject } from '@/lib/object-view';
+import type { ObjectRef } from '@/lib/object-actions';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
 /** A chat's tool call, as a log window shows it. */
@@ -77,7 +77,7 @@ type LogWindowsContextValue = {
   /** Moves a view into a window of its own, or surfaces the one it has. */
   open: (view: LogsView) => void;
   /** Opens an object's logs in a window on the app window's cluster, or surfaces the one it has. */
-  openObject: (object: FocusedObject) => void;
+  openObject: (object: ObjectRef) => void;
   /** Surfaces the window on a chat's call. */
   focus: (chatId: string, callId: string) => void;
   /** A chat's window focused last, and its mirror, if it has one. */
@@ -216,7 +216,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
   );
 
   const openObject = useCallback(
-    (object: FocusedObject) => {
+    (object: ObjectRef) => {
       const clusterId = clusterID;
       if (page === null || clusterId === undefined) return;
       const { apiVersion, resource, kind, namespace, name, uid } = object;

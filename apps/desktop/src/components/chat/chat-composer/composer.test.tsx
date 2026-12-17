@@ -64,7 +64,7 @@ vi.mock('@/gql', () => ({
   graphql: (source: string) => ({ kind: source.includes('chatCancel') ? 'cancel' : 'send' }),
 }));
 
-const { ChatOutboxProvider, useChatOutbox } = await import('@/lib/chat-outbox');
+const { ChatOutboxProvider, useAppendChatDraft, useChatOutbox } = await import('@/lib/chat-outbox');
 const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
@@ -183,10 +183,21 @@ function Harness({ replaced = false, ...props }: Props & { replaced?: boolean })
             </Profiler>
             {/* The entry the composer writes into, which the transcript's Ask again reads. */}
             <SendStatus chatID={props.chatID ?? 'c1'} />
+            <AppendDraft />
           </ChatOutboxProvider>
         </LogWindowsContext.Provider>
       </LogsViewProvider>
     </RightSidebarProvider>
+  );
+}
+
+// Text joined onto cluster 1's new-chat draft from outside the box, as an object's Ask does.
+function AppendDraft() {
+  const append = useAppendChatDraft();
+  return (
+    <button type="button" onClick={() => append('chat', '1', 'About Pod shop/web-1: ')}>
+      Append draft
+    </button>
   );
 }
 
@@ -432,6 +443,17 @@ describe('ChatComposer', () => {
       content: 'hello',
     });
     expect(box()).toHaveValue('');
+  });
+
+  it('takes focus for text joined from outside, the caret after it', async () => {
+    renderComposer({ chatID: null });
+    type('typed');
+    await click('Append draft');
+    const text = 'typed\n\nAbout Pod shop/web-1: ';
+    expect(box()).toHaveValue(text);
+    expect(box()).toHaveFocus();
+    expect((box() as HTMLTextAreaElement).selectionStart).toBe(text.length);
+    expect(sendMock).not.toHaveBeenCalled();
   });
 
   it('does not send an empty message', async () => {

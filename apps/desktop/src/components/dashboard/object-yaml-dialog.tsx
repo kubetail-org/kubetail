@@ -25,7 +25,7 @@ import { DialogClose, DialogDescription, DialogTitle, PanelDialog } from '@/comp
 import { HighlightedText } from '@/components/primitives/highlighted-text';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { copyToClipboard } from '@/lib/clipboard';
-import type { FocusedObject } from '@/lib/object-view';
+import type { ObjectRef } from '@/lib/object-actions';
 import { useObjectYaml } from '@/lib/object-yaml';
 import type { ObjectYaml } from '@/lib/object-yaml';
 import { visibleTitle } from '@/lib/visible-text';
@@ -39,7 +39,7 @@ const YAML_COLOURS =
 
 type ObjectYamlDialogProps = {
   // The object whose YAML shows; none closes the dialog.
-  object: FocusedObject | undefined;
+  object: ObjectRef | undefined;
   onClose: () => void;
 };
 
@@ -59,7 +59,7 @@ export function ObjectYamlDialog({ object, onClose }: ObjectYamlDialogProps) {
   );
 }
 
-function Body({ object }: { object: FocusedObject }) {
+function Body({ object }: { object: ObjectRef }) {
   const body = useObjectYaml(object);
   const { yaml } = body;
   return (

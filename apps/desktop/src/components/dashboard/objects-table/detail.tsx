@@ -57,7 +57,7 @@ type ObjectDetailProps = {
   incidentsOf?: ObjectIncidents;
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void;
   // The actions that cannot run yet, drawn disabled.
-  disabledActions?: readonly ObjectAction[];
+  disabledActions: readonly ObjectAction[];
   onClose: () => void;
   className?: string;
 };
@@ -100,7 +100,10 @@ function OpenObject({
         )
       }
       // An object gone may come back under the same name as another, which a log view would follow.
-      actions={shown && !gone && <Actions gvr={gvr} object={shown} onAction={onAction} disabled={disabledActions} />}
+      actions={
+        shown &&
+        !gone && <Actions gvr={gvr} kind={kind} object={shown} disabled={disabledActions} onAction={onAction} />
+      }
       closeLabel={shown ? `Close ${visibleTitle(shown.name)}` : 'Close'}
       note={gone ? 'This object no longer exists.' : undefined}
       onClose={onClose}
@@ -157,14 +160,16 @@ function Title({
 
 function Actions({
   gvr,
+  kind,
   object,
-  onAction,
   disabled,
+  onAction,
 }: {
   gvr: GVR;
+  kind: string;
   object: ClusterCachedDataObject;
+  disabled: readonly ObjectAction[];
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void;
-  disabled?: readonly ObjectAction[];
 }) {
   return (
     <>
@@ -174,7 +179,7 @@ function Actions({
           variant="outline"
           size="sm"
           aria-label={`Logs for ${visibleTitle(object.name)}`}
-          disabled={disabled?.includes('logs')}
+          disabled={disabled.includes('logs')}
           onClick={() => onAction('logs', object)}
         >
           Logs
@@ -183,9 +188,10 @@ function Actions({
       )}
       <ActionsMenu
         items={HEADER_MENU_ITEMS}
+        kind={kind}
         name={object.name}
-        onAction={(action) => onAction(action, object)}
         disabled={disabled}
+        onAction={(action) => onAction(action, object)}
       />
       <div aria-hidden className="h-4.5 w-px bg-border" />
     </>

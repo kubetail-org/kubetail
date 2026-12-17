@@ -100,11 +100,22 @@ export function Dialog({ open, onOpenChange, title, description, className, chil
   );
 }
 
-// Children must draw a `DialogTitle`: it names the dialog.
-export function PanelDialog({ open, onOpenChange, className, children }: PanelDialogProps) {
+// Children must draw a `DialogTitle`: it names the dialog. `returnFocus={false}` closes it
+// without returning focus to what held it before, for a close that hands focus on.
+export function PanelDialog({
+  open,
+  onOpenChange,
+  className,
+  returnFocus,
+  children,
+}: PanelDialogProps & { returnFocus?: false }) {
   return (
     <Root open={open} onOpenChange={onOpenChange}>
-      <DialogContent showCloseButton={false} className={cn('flex max-h-[85vh] gap-0 overflow-hidden p-0', className)}>
+      <DialogContent
+        showCloseButton={false}
+        finalFocus={returnFocus}
+        className={cn('flex max-h-[85vh] gap-0 overflow-hidden p-0', className)}
+      >
         {children}
       </DialogContent>
     </Root>

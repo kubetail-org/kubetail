@@ -16,6 +16,7 @@ import { Spinner } from '@kubetail/ui/elements/spinner';
 import { createRoute } from '@tanstack/react-router';
 import { useCallback, useMemo, useState } from 'react';
 
+import { useAskAboutObject } from '@/components/dashboard/ask-about-object';
 import { DashboardBreadcrumbBar } from '@/components/dashboard/breadcrumb-bar';
 import { EventsTable } from '@/components/dashboard/events-table';
 import { ObjectYamlDialog } from '@/components/dashboard/object-yaml-dialog';
@@ -24,7 +25,7 @@ import { OverviewPage } from '@/components/dashboard/overview';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useActiveKubeContext } from '@/lib/active-kube-context';
-import { staticPodUIDOf, useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
+import { useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import { useClusterCachedDataKinds } from '@/lib/cluster-cached-data-kinds';
 import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
@@ -41,10 +42,9 @@ import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { gvrKey } from '@/lib/gvr';
 import { useLogWindows } from '@/lib/log-windows';
 import { useNamespaceScope } from '@/lib/namespace-scope';
-import type { ObjectAction } from '@/lib/object-actions';
+import { disabledActions } from '@/lib/object-actions';
+import type { ObjectAction, ObjectRef } from '@/lib/object-actions';
 import { useObjectIncidents } from '@/lib/object-incidents';
-import { useObjectView } from '@/lib/object-view';
-import type { FocusedObject } from '@/lib/object-view';
 import { Route as appRoute } from '@/routes/_app';
 
 // The focused kind lives in the `resource` search param, declared on `_app` so it
@@ -90,9 +90,9 @@ function Dashboard() {
   // Without one, `kinds` was just searched for the id, so neither searches it again.
   const label = dashboardResourceLabel(kind ? [kind] : [], resolved);
 
-  // The open object is a selection inside the page, as the focused object is, so it stays out
-  // of the URL and Back leaves the page rather than stepping through the objects viewed. A
-  // new kind, cache or namespace scope closes it.
+  // The open object is a selection inside the page, so it stays out of the URL and Back leaves
+  // the page rather than stepping through the objects viewed. A new kind, cache or namespace
+  // scope closes it.
   const { namespace } = useNamespaceScope();
   const pageKey = kind ? `${cacheID}/${gvrKey(kind)}` : undefined;
   const openScope = `${pageKey ?? ''}|${namespace ?? ''}`;
@@ -138,8 +138,6 @@ type KindPageProps = {
   onOpen: (object: ClusterCachedDataObject | undefined) => void;
 };
 
-const LOGS_PENDING: readonly ObjectAction[] = ['logs'];
-
 // A kind's page, over its objects watch. The watch is cluster-wide; the scope filters it
 // here, a namespaced kind's alone.
 function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
@@ -158,16 +156,15 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
   // The object whose YAML shows, for the header's and the rows' View YAML alike. The page is
   // keyed on its kind and cache, so either changing closes it; a new namespace scope closes it
   // here, as it closes the open object.
-  const [yamlOf, setYamlOf] = useState<{ object: FocusedObject; namespace: string | undefined }>();
+  const [yamlOf, setYamlOf] = useState<{ object: ObjectRef; namespace: string | undefined }>();
   if (yamlOf && yamlOf.namespace !== namespace) setYamlOf(undefined);
 
-  const { set: focusObject } = useObjectView();
   // A log window opens only once the host's pair is known, so Logs waits for it.
   const { ready: logsReady, openObject } = useLogWindows();
+  const { ask, canAsk } = useAskAboutObject();
+  const disabled = useMemo(() => disabledActions({ logs: logsReady, ask: canAsk }), [logsReady, canAsk]);
   const onAction = useCallback(
-    (action: ObjectAction, o: ClusterCachedDataObject) => {
-      const { uid, namespace: ns, name } = o;
-      const staticPodUID = staticPodUIDOf(kind, o.rawJSON);
+    (action: ObjectAction, { uid, namespace: ns, name }: ClusterCachedDataObject) => {
       const object = {
         apiVersion: kind.apiVersion,
         resource: kind.resource,
@@ -175,13 +172,12 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         uid,
         namespace: ns,
         name,
-        staticPodUID,
       };
       if (action === 'yaml') setYamlOf({ object, namespace });
       else if (action === 'logs') openObject(object);
-      else focusObject(object, action);
+      else ask(object);
     },
-    [focusObject, openObject, kind, namespace],
+    [openObject, ask, kind, namespace],
   );
   // The press names the object by uid; the breadcrumb, outside the page, needs its name too.
   const onOpenUid = useCallback((uid: string | undefined) => onOpen(shown.find((o) => o.uid === uid)), [onOpen, shown]);
@@ -208,7 +204,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         phase={phase}
         namespace={scope}
         onAction={onAction}
-        disabledActions={logsReady ? undefined : LOGS_PENDING}
+        disabledActions={disabled}
         openUid={openUid}
         onOpen={onOpenUid}
         incidentsOf={incidentsOf}
@@ -230,9 +226,9 @@ function EventsPage() {
   const phase = useLastSettled(watch.phase, settled);
   const shown = useMemo(() => inScope(events, namespace, (e) => e.involvedNamespace), [events, namespace]);
 
-  // The open event is a selection inside the page, as the focused object is, so it stays out
-  // of the URL and Back leaves the page rather than stepping through the events viewed. A new
-  // namespace scope closes it.
+  // The open event is a selection inside the page, as a kind page's open object is, so it stays
+  // out of the URL and Back leaves the page rather than stepping through the events viewed. A
+  // new namespace scope closes it.
   const [openUid, setOpenUid] = useState<string>();
   const [openScope, setOpenScope] = useState(namespace);
   if (openScope !== namespace) {

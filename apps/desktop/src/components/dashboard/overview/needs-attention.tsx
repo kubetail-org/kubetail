@@ -13,16 +13,18 @@
 // limitations under the License.
 
 // The problem pods: failing before pending, the longest-standing first. Each row's menu is
-// the Pods table's. In a narrow card the Namespace and Since columns give way, so the
-// problem and the menu stay in view, and the namespace joins the owner line.
+// the Pods table's, its YAML in the page's dialog and its logs in a log window. In a narrow
+// card the Namespace and Since columns give way, so the problem and the menu stay in view,
+// and the namespace joins the owner line.
 import { ActionsMenu } from '@/components/dashboard/actions-menu';
+import { useAskAboutObject } from '@/components/dashboard/ask-about-object';
 import { StatusPill } from '@/components/dashboard/status-pill';
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { PODS_GVR } from '@/lib/gvr';
-import { rowMenuItems } from '@/lib/object-actions';
-import type { ObjectAction } from '@/lib/object-actions';
-import { useObjectView } from '@/lib/object-view';
+import { useLogWindows } from '@/lib/log-windows';
+import { disabledActions, rowMenuItems } from '@/lib/object-actions';
+import type { ObjectAction, ObjectRef } from '@/lib/object-actions';
 import { podOwnerLine } from '@/lib/overview';
 import type { Overview, ProblemPod } from '@/lib/overview';
 import { visibleTitle } from '@/lib/visible-text';
@@ -35,7 +37,10 @@ import type { CardColumn } from './card';
 const WIDE_ONLY = 'hidden @xl:block';
 const WIDE_HIDDEN = '@xl:hidden';
 
-function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): CardColumn<ProblemPod>[] {
+function columns(
+  onAction: (action: ObjectAction, pod: ProblemPod) => void,
+  disabled: readonly ObjectAction[],
+): CardColumn<ProblemPod>[] {
   return [
     {
       key: 'object',
@@ -90,25 +95,40 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
       key: 'actions',
       header: '',
       cell: (pod) => (
-        <ActionsMenu items={rowMenuItems(PODS_GVR)} name={pod.name} onAction={(action) => onAction(action, pod)} />
+        <ActionsMenu
+          items={rowMenuItems(PODS_GVR)}
+          kind="Pod"
+          name={pod.name}
+          disabled={disabled}
+          onAction={(action) => onAction(action, pod)}
+        />
       ),
     },
   ];
 }
 
-type NeedsAttentionProps = { problems?: Overview['problems']; syncing?: boolean };
+type NeedsAttentionProps = {
+  problems?: Overview['problems'];
+  syncing?: boolean;
+  onViewYaml: (object: ObjectRef) => void;
+};
 
-export function NeedsAttention({ problems, syncing = false }: NeedsAttentionProps) {
+export function NeedsAttention({ problems, syncing = false, onViewYaml }: NeedsAttentionProps) {
   const total = problems?.count ?? 0;
-  const { set: focusObject } = useObjectView();
-  const onAction = (action: ObjectAction, { uid, namespace, name, staticPodUID }: ProblemPod) =>
-    focusObject({ ...PODS_GVR, kind: 'Pod', uid, namespace, name, staticPodUID }, action);
+  const { ready: logsReady, openObject } = useLogWindows();
+  const { ask, canAsk } = useAskAboutObject();
+  const onAction = (action: ObjectAction, { uid, namespace, name }: ProblemPod) => {
+    const object = { ...PODS_GVR, kind: 'Pod', uid, namespace, name };
+    if (action === 'yaml') onViewYaml(object);
+    else if (action === 'logs') openObject(object);
+    else ask(object);
+  };
   return (
     <OverviewCard
       title="Needs attention"
       count={total}
       grid="grid-cols-[minmax(0,1fr)_120px_28px] @xl:grid-cols-[minmax(0,1fr)_130px_170px_56px_28px]"
-      columns={columns(onAction)}
+      columns={columns(onAction, disabledActions({ logs: logsReady, ask: canAsk }))}
       rows={problems?.rows}
       total={total}
       rowKey={(p) => p.uid}

@@ -54,7 +54,6 @@ const OVERVIEW: ClusterCachedDataOverview = {
         firstSeenAt: '2026-11-30T11:00:00Z',
         clusterAt: '2026-11-30T10:00:00Z',
       },
-      staticPodUID: 'static-1',
     },
     {
       uid: 'p2',
@@ -68,7 +67,6 @@ const OVERVIEW: ClusterCachedDataOverview = {
         firstSeenAt: '2026-11-30T11:30:00Z',
         clusterAt: '2026-11-30T12:00:00Z',
       },
-      staticPodUID: null,
     },
   ],
   namespaceCount: 5,
@@ -123,7 +121,6 @@ describe('useOverview', () => {
             // The cluster's time is the earlier.
             sinceMs: Date.parse('2026-11-30T10:00:00Z'),
             sinceSeen: false,
-            staticPodUID: 'static-1',
           },
           {
             uid: 'p2',
@@ -135,7 +132,6 @@ describe('useOverview', () => {
             // The cache saw the verdict before the time the cluster put on it.
             sinceMs: Date.parse('2026-11-30T11:30:00Z'),
             sinceSeen: true,
-            staticPodUID: undefined,
           },
         ],
       },

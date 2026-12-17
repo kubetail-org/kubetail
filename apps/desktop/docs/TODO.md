@@ -723,33 +723,34 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   column picker (`objects-table/columns/pods.tsx`). The same lookup draws a pod's node name in red while that
   node is not Ready, as the mockup's Pods frame does. The cache already holds the nodes.
 
-- **The object panel watches whole streams for one object.** Its YAML tab holds an `unshared`
-  `clusterCachedDataObjectCollectionWatch` of the object's kind, and its Events tab an `unshared`
-  `clusterCachedDataEventCollectionWatch` of the whole cache, each beside the page's own. **Shape:** watches
-  scoped to one object (by `uid`, or namespace and name), which the pod detail page (dashboard
-  spec, step 4) wants too.
+- **The YAML dialog and the Events card watch whole streams for one object.** The dialog holds an
+  `unshared` `clusterCachedDataObjectCollectionWatch` of the object's kind, and the open object's
+  detail an `unshared` `clusterCachedDataEventCollectionWatch` of the whole cache, each beside the
+  page's own. **Shape:** watches scoped to one object (by `uid`, or namespace and name), which the
+  pod detail page (dashboard spec, step 4) wants too.
 - **Other events splits a mirror Pod's or a Node's events in two.** The Events page's detail
   knows an object only by the open event's reference, so a mirror Pod's kubelet events (naming
   its static Pod's uid) list apart from those naming its own uid, and a Node's kubelet events
   (naming the node's name as the uid) apart from those naming its API uid. The object's Events
-  card and Events tab show both. **Shape:** resolve the reference through a watch scoped to the
-  one object (above), or have the Local-Server record the alias.
+  card shows both. **Shape:** resolve the reference through a watch scoped to the one object
+  (above), or have Local-Server record the alias.
 - **A recreated Node takes its predecessor's kubelet events.** The kubelet names its Node with
   the node's name as the uid, so its events match any Node of that name
   (`isEventAbout`, `src/lib/cluster-cached-data-events.tsx`). **Shape:** leave out a kubelet
   event last seen before the Node's `creationTimestamp`.
-- **No way from an object's events to the Events page.** The object panel's Events tab lists the
+- **No way from an object's events to the Events page.** The object's Events card lists the
   object's events alone; the Events page has no filter to open it on. **Shape:** a filter on the
   Events page (by object, and text like the kind tables'), and *Open in Events* at the foot of the
-  tab.
-- **A dashboard log view cannot move to a window.** The object panel's Logs tab
-  (`object-panel/logs-view.tsx`) has no *Open in window*: a log window is keyed by a chat and its call
-  (`LogWindowsProvider`, the host's `log_windows.rs`), and this view has neither. **Shape:** a
-  window keyed by its view, so any view can open one. The pod detail page's Logs tab (dashboard
-  spec, step 4) will want the same.
-- **An object's Logs tab reads every container.** A pod with a Local-Server (`istio-proxy`) mixes its
-  lines in. **Shape:** a container picker in the tab, from the pod's spec, feeding the source's
+  card.
+- **An object's log window reads every container.** A pod with a sidecar (`istio-proxy`) mixes its
+  lines in. **Shape:** a container picker in the window, from the pod's spec, feeding the source's
   `containers`.
+- **Explore keying the Overview page on its cache.** `EventsPage` and `KindPage` are keyed on the
+  cache, so a cluster switch resets their state; `OverviewPage` instead tracks the cluster its
+  YAML dialog was opened in (`overview/page.tsx`), which keeps the dialog through a reconnect. A
+  key (`src/routes/dashboard.tsx`) would drop the tracking, but a reconnect or a cache swap on one
+  cluster would then remount the page, closing the dialog, losing its scroll and reopening its
+  watch.
 - **A table cell cannot be copied.** The kind tables draw names, IPs, images and labels the user
   wants on the clipboard, and a row selects no text usefully. **Shape:** a copy affordance on a
   cell's hover, writing the full value (not the truncated one) through `copyToClipboard`

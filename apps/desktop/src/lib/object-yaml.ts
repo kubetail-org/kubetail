@@ -19,7 +19,7 @@ import { stringify } from 'yaml';
 
 import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import type { FocusedObject } from '@/lib/object-view';
+import type { ObjectRef } from '@/lib/object-actions';
 
 // kubectl's order for the top-level keys; the rest keep the body's own.
 const LEADING = ['apiVersion', 'kind', 'metadata', 'spec', 'status'];
@@ -47,7 +47,7 @@ export type ObjectYaml = {
 // One object's body as YAML, live, on a connection of its own: its kind's page may already
 // hold the same watch, and a second shared consumer would never see the snapshot. The
 // caller keys it on the object's uid, so it never holds another object's body.
-export function useObjectYaml(object: FocusedObject): ObjectYaml {
+export function useObjectYaml(object: ObjectRef): ObjectYaml {
   const { objects, active, phase } = useClusterCachedDataObjects(object, { unshared: true });
   const current = objects.find((o) => o.uid === object.uid);
   const [held, setHeld] = useState<ClusterCachedDataObject>();

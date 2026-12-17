@@ -42,8 +42,6 @@ export type ProblemPod = {
   // for a pod with neither. sinceSeen says it is the first sight, which the problem may predate.
   sinceMs: number;
   sinceSeen: boolean;
-  // The static Pod a mirror Pod stands for.
-  staticPodUID?: string;
 };
 
 export type NamespaceRow = ClusterCachedDataOverview['namespaces'][number];
@@ -97,7 +95,6 @@ function problemPod(p: ClusterCachedDataOverview['problemPods'][number]): Proble
     ownerName: p.ownerName,
     status: { label: p.status.label, verdict: statusVerdict(p.status.verdict) },
     ...since(p.status),
-    staticPodUID: p.staticPodUID ?? undefined,
   };
 }
 
