@@ -20,8 +20,7 @@
 //
 // The mode decides two things at once, which is why it is one prop: which chats are
 // listed, and where a row points. In chat mode a chat is a route; on the dashboard it
-// is the panel's search param. No row is ever marked active on the dashboard — the
-// panel shows the list or the open chat, never both.
+// is the panel's search param, and the list sits behind the tab strip's History button.
 import { buttonVariants } from '@kubetail/ui/elements/button';
 import {
   DropdownMenu,
@@ -132,7 +131,7 @@ function ChatRow({ chat, onDashboard, actionsRef, onRename, onDelete }: ChatRowP
 
 type ChatNavProps = {
   mode: AppMode;
-  // Where focus goes when the list leaves nothing to hold it: the dashboard's composer.
+  // Where focus goes when the list leaves nothing to hold it: the dashboard's History popover.
   focusFallback?: RefObject<HTMLElement | null>;
 };
 

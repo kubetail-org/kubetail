@@ -3,6 +3,7 @@ title: Keep the dashboard chat's open tabs per window, outside the URL
 date: 2026-12-16
 scope: frontend
 status: Accepted
+amended_by: 2026-12-17-end-a-tabs-wait-when-its-pane-finds-the-chat-deleted.md
 ---
 
 # Keep the dashboard chat's open tabs per window, outside the URL

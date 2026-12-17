@@ -145,3 +145,4 @@ What differs here:
 | 2026-12-16 | [Keep the dashboard chat's open tabs per window, outside the URL](2026-12-16-keep-the-dashboard-chats-open-tabs-per-window-outside-the-url.md) | frontend | Accepted |
 | 2026-12-17 | [Say how a subscription failed, and give its readers one phase](2026-12-17-say-how-a-subscription-failed-and-give-its-readers-one-phase.md) | cross-cutting | Accepted |
 | 2026-12-17 | [Key a new chat's outbox entry by cluster](2026-12-17-key-a-new-chats-outbox-entry-by-cluster.md) | frontend | Accepted |
+| 2026-12-17 | [End a tab's wait when its pane finds the chat deleted](2026-12-17-end-a-tabs-wait-when-its-pane-finds-the-chat-deleted.md) | frontend | Accepted |

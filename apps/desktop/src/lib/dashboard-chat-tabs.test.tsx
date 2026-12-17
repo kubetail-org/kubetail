@@ -49,28 +49,33 @@ const chat = (id: string, clusterID = '1', mode = 'Dashboard') => ({
 
 // One reader of the set: the strip, the History popover and the pane each are one.
 function Readout({ name }: { name: string }) {
-  const { tabs, active } = useDashboardChatTabs();
+  const { tabs, active, activeChat, activeAbsence } = useDashboardChatTabs();
   return (
     <>
       <div data-testid={`tabs-${name}`}>{tabs.map((tab) => tab.chat.id).join(',')}</div>
       <div data-testid={`active-${name}`}>{active ?? '(new)'}</div>
+      <div data-testid={`active-chat-${name}`}>{activeChat?.title ?? '(none)'}</div>
+      <div data-testid={`active-absence-${name}`}>{activeAbsence ?? '(none)'}</div>
     </>
   );
 }
 
 function Probe() {
-  const { open, close, newChat } = useDashboardChatTabs();
+  const { open, markDeleted, close, newChat } = useDashboardChatTabs();
   return (
     <div>
       <Readout name="a" />
       <Readout name="b" />
-      {['c1', 'c2', 'c3', 'fresh'].map((id) => (
+      {['c1', 'c2', 'c3', 'fresh', 'gone'].map((id) => (
         <div key={id}>
           <button type="button" onClick={() => open(id)}>
             open-{id}
           </button>
           <button type="button" onClick={() => close(id)}>
             close-{id}
+          </button>
+          <button type="button" onClick={() => markDeleted(id)}>
+            deleted-{id}
           </button>
         </div>
       ))}
@@ -108,6 +113,8 @@ const store = (ids: unknown[]) => sessionStorage.setItem(DASHBOARD_CHAT_TABS_STO
 const stored = () => JSON.parse(sessionStorage.getItem(DASHBOARD_CHAT_TABS_STORAGE_KEY) ?? 'null') as unknown;
 const press = (name: string) => act(async () => screen.getByText(name).click());
 const searchOf = (router: AnyRouter) => router.state.location.search as Record<string, unknown>;
+
+const absence = () => screen.getByTestId('active-absence-a').textContent;
 
 function setChats(chats: ReturnType<typeof chat>[], phase = 'live', dropped = false) {
   useChatsMock.mockReturnValue({ chats, phase, dropped });
@@ -219,15 +226,63 @@ describe('useDashboardChatTabs', () => {
     expect(active()).toBe('(new)');
   });
 
-  it('closing the active chat whose tab is not drawn leaves the new chat', async () => {
-    setChats([chat('c1'), chat('c2', '2')]);
-    store(['c1']);
+  // The strip draws it after the tabs, so the last tab is its neighbour.
+  it('closing the active chat whose tab is not drawn activates the last tab', async () => {
+    setChats([chat('c1'), chat('c2'), chat('c3', '2')]);
+    store(['c1', 'c2']);
+    await renderWithRouter(buildTree(), '/dashboard?chat=c3');
+    expect(tabs()).toBe('c1,c2');
+    await press('close-c3');
+    expect(tabs()).toBe('c1,c2');
+    expect(active()).toBe('c2');
+    expect(stored()).toEqual(['c1', 'c2']);
+  });
+
+  it('closing the active chat whose tab is not drawn, with no tabs, leaves the new chat', async () => {
+    setChats([chat('c2', '2')]);
     await renderWithRouter(buildTree(), '/dashboard?chat=c2');
-    expect(tabs()).toBe('c1');
     await press('close-c2');
-    expect(tabs()).toBe('c1');
     expect(active()).toBe('(new)');
-    expect(stored()).toEqual(['c1']);
+    expect(stored()).toEqual([]);
+  });
+
+  // Deleted from another window: the tab says so when the pane does, after the list's Bookmark.
+  it('says the active chat is deleted once a listed snapshot lacks it', async () => {
+    setChats([], 'connecting');
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('loading');
+
+    setChats([chat('c1'), chat('c2')]);
+    await press('close-c3');
+    expect(absence()).toBe('(none)');
+
+    setChats([chat('c2')], 'live', true);
+    await press('close-c3');
+    expect(absence()).toBe('deleted');
+  });
+
+  // The URL names a chat deleted while the window was closed.
+  it('says a reloaded chat is deleted once its pane finds it so', async () => {
+    setChats([], 'connecting');
+    await renderWithRouter(buildTree(), '/dashboard?chat=gone');
+    expect(absence()).toBe('loading');
+
+    setChats([chat('c1')]);
+    await press('close-c3');
+    expect(absence()).toBe('loading');
+
+    await press('deleted-gone');
+    expect(absence()).toBe('deleted');
+  });
+
+  // The pane's own list answered; this one failed before its Bookmark.
+  it('takes the pane’s word on a deletion before its own list answers', async () => {
+    setChats([], 'failed');
+    await renderWithRouter(buildTree(), '/dashboard?chat=gone');
+    expect(absence()).toBe('loading');
+
+    await press('deleted-gone');
+    expect(absence()).toBe('deleted');
   });
 
   it('closing an inactive tab leaves the active chat alone', async () => {
@@ -296,8 +351,8 @@ describe('useDashboardChatTabs', () => {
   });
 
   it('keeps the tab of a chat that reaches the URL before the list, through a switch away', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/dashboard?chat=c1');
-    await act(async () => router.history.push('/dashboard?chat=fresh'));
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('open-fresh');
     await press('open-c1');
     expect(stored()).toEqual(['c1', 'fresh']);
 
@@ -308,8 +363,8 @@ describe('useDashboardChatTabs', () => {
   });
 
   it("keeps an inactive tab its list's snapshot predates", async () => {
-    const { router } = await renderWithRouter(buildTree(), '/dashboard?chat=c1');
-    await act(async () => router.history.push('/dashboard?chat=fresh'));
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('open-fresh');
     await press('open-c1');
     // The same list, whole and still without the chat, draws again.
     await press('open-c2');
@@ -320,8 +375,8 @@ describe('useDashboardChatTabs', () => {
     ['its snapshot still arriving', 'connecting', false],
     ['a change dropped', 'live', true],
   ])('keeps a waiting tab through a list with %s', async (_, phase, dropped) => {
-    const { router } = await renderWithRouter(buildTree(), '/dashboard?chat=c1');
-    await act(async () => router.history.push('/dashboard?chat=fresh'));
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('open-fresh');
     await press('open-c1');
 
     setChats([chat('c1')], phase, dropped);
@@ -331,8 +386,8 @@ describe('useDashboardChatTabs', () => {
 
   // Once the list has held a chat, its absence is a deletion again.
   it('drops the tab of a chat deleted after its wait ended', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/dashboard?chat=c1');
-    await act(async () => router.history.push('/dashboard?chat=fresh'));
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('open-fresh');
     await press('open-c1');
     expect(stored()).toEqual(['c1', 'fresh']);
 
@@ -347,12 +402,62 @@ describe('useDashboardChatTabs', () => {
   });
 
   it('closing a waiting tab takes it out of the set', async () => {
-    await renderWithRouter(buildTree(), '/dashboard?chat=fresh');
+    await renderWithRouter(buildTree(), '/dashboard');
+    await press('open-fresh');
     await press('close-fresh');
     expect(active()).toBe('(new)');
     expect(stored()).toEqual([]);
 
     await press('open-c1');
+    expect(stored()).toEqual(['c1']);
+  });
+
+  // Created here or in another window: the list's Bookmark predates the chat, and its
+  // Added frame lands after the URL.
+  it('says a chat the list lags behind is loading, not deleted, until the list holds it', async () => {
+    await renderWithRouter(buildTree(), '/dashboard');
+    await press('open-fresh');
+    expect(absence()).toBe('loading');
+
+    setChats([chat('c1'), chat('fresh')]);
+    await press('close-c3');
+    expect(absence()).toBe('(none)');
+  });
+
+  // A History row names a chat another window just created, before this list's Added.
+  it('keeps the tab of a chat the list lags behind through a switch away, until it lands', async () => {
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('open-fresh');
+    await press('open-c1');
+    expect(stored()).toEqual(['c1', 'fresh']);
+
+    setChats([chat('c1'), chat('fresh')]);
+    await press('new');
+    expect(tabs()).toBe('c1,fresh');
+  });
+
+  // Back to a chat deleted meanwhile, or one whose Added this list dropped before its deletion.
+  it('ends the wait when the pane finds the chat deleted, and drops its tab after a switch away', async () => {
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('open-gone');
+    expect(absence()).toBe('loading');
+
+    await press('deleted-gone');
+    expect(absence()).toBe('deleted');
+    await press('open-c1');
+    expect(stored()).toEqual(['c1']);
+
+    // Back to it waits again, until its pane says so again.
+    await press('open-gone');
+    expect(absence()).toBe('loading');
+    await press('deleted-gone');
+    expect(absence()).toBe('deleted');
+  });
+
+  it('ignores a deletion for an id that is not waiting', async () => {
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    await press('deleted-c2');
+    expect(absence()).toBe('(none)');
     expect(stored()).toEqual(['c1']);
   });
 
@@ -382,6 +487,45 @@ describe('useDashboardChatTabs', () => {
     useActiveClusterMock.mockReturnValue({ clusterID: '2', phase: 'live' });
     await renderWithRouter(buildTree(), '/dashboard');
     expect(tabs()).toBe('c2');
+  });
+
+  // A chat of another cluster or mode keeps its title and status out of the strip.
+  it('gives the active chat only while its tab would draw it', async () => {
+    setChats([chat('c1'), chat('c2', '2'), chat('c3', '1', 'Chat')]);
+    const { router } = await renderWithRouter(buildTree(), '/dashboard');
+    const activeChat = () => screen.getByTestId('active-chat-a').textContent;
+    expect(activeChat()).toBe('(none)');
+    expect(absence()).toBe('(none)');
+
+    await act(async () => router.history.push('/dashboard?chat=c1'));
+    expect(activeChat()).toBe('title c1');
+    expect(absence()).toBe('(none)');
+
+    await act(async () => router.history.push('/dashboard?chat=c2'));
+    expect(activeChat()).toBe('(none)');
+    expect(absence()).toBe('elsewhere');
+
+    await act(async () => router.history.push('/dashboard?chat=c3'));
+    expect(activeChat()).toBe('(none)');
+    expect(absence()).toBe('elsewhere');
+  });
+
+  // Before the clusters watch answers, every chat looks like another cluster's.
+  it('says a listed chat is loading until the clusters watch answers', async () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('loading');
+
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+    await press('close-c3');
+    expect(absence()).toBe('(none)');
+  });
+
+  // Its kube context removed, with no default: the pane says the chat is another cluster's.
+  it('says a listed chat is elsewhere in a window the clusters watch gives no cluster', async () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'live' });
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('elsewhere');
   });
 
   it('holds the cluster through a reconnect of the clusters watch', async () => {
