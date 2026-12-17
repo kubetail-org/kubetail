@@ -584,11 +584,10 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
 - **Mute a subject, and acknowledge an incident.** Both need a state the user writes beside the
   monitor's, and a rule for what alerts under it.
 
-- **Turn a triage's next steps into a chat draft.** The unstarted chat's draft is keyed
-  `new:<mode>`, not per cluster, and outlives a cluster switch, so a draft from an incident must
-  carry its cluster and Send must hold while the window is on another. The steps are text a model
-  wrote from cluster data: drawn through `VisibleText`, and a question only as the user's own
-  draft, never sent on a press.
+- **Turn a triage's next steps into a chat draft.** The unstarted chat's draft is keyed per
+  cluster, so a draft from an incident joins its cluster's (`useAppendChatDraft`). The steps are
+  text a model wrote from cluster data: drawn through `VisibleText`, and a question only as the
+  user's own draft, never sent on a press.
 
 - **Share folder grants with the monitor.** A monitor run has no folder grant. A switch of its own,
   apart from the target's, would let a triage read the folders the user granted.

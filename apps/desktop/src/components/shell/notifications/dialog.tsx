@@ -67,7 +67,6 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const { clusters, phase: clustersPhase } = useClusters();
   const settledClusters = useLastSettled(clusters, clusters !== null);
   const clusterNames = useMemo(() => new Map(settledClusters?.map((c) => [c.id, displayName(c)])), [settledClusters]);
-  const { reachable, newChatIdle, investigate } = useInvestigateInChat();
   // A picked cluster that is gone filters nothing.
   const cluster = clusterNames.has(picked) ? picked : EVERY;
   const unread = useMemo(
@@ -110,6 +109,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const selectedCluster =
     selected?.clusterID == null ? undefined : settledClusters?.find((c) => c.id === selected.clusterID);
   const selectedClusterName = selectedCluster && displayName(selectedCluster);
+  const { reachable, newChatIdle, investigate } = useInvestigateInChat(selectedCluster?.id);
   const kubeContext = selectedCluster?.spec.source.kubeconfig?.context;
   const selectedContext = kubeContext && reachable(kubeContext) ? kubeContext : undefined;
   const investigateHold = holdOf({

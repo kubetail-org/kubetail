@@ -44,7 +44,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   useFoldedSubscription: () => ({ data: undefined, connected: true }),
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt', useOpenChatGPTUsage: () => openUsage }));
-// The cluster a held send is retried under, named when the window has moved on.
+// The cluster a held send is retried under, named before the chat's own is known.
 vi.mock('@/lib/clusters', async (importOriginal) => {
   const { clusterRecord } = await import('@/test-utils');
   return {
@@ -553,13 +553,22 @@ describe('ChatComposer', () => {
   // the window is on one. The two reasons for the same disabled button are told apart
   // by the placeholder: at startup the clusters watch simply has not answered yet.
   it('cannot start a chat with no cluster, and says so once the clusters watch has answered', () => {
+    // An entry is kept under its cluster, so with none the box takes no text and no model is picked.
     const view = renderComposer({ chatID: null, clusterID: undefined, phase: 'connecting' });
-    expect(screen.getByPlaceholderText(PLACEHOLDER)).toBeInTheDocument();
+    expect(box()).toHaveAttribute('readonly');
+
+    view.rerender({ phase: 'reconnecting' });
+    expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
 
     view.rerender({ phase: 'live' });
     const empty = screen.getByPlaceholderText('Pick a cluster to start a chat');
-    fireEvent.change(empty, { target: { value: 'hello' } });
+    expect(empty).toHaveAttribute('readonly');
+    expect(screen.queryByRole('button', { name: /^Model:/ })).not.toBeInTheDocument();
     expect(button('Send')).toBeDisabled();
+
+    view.rerender({ clusterID: '1', phase: 'live' });
+    expect(box()).not.toHaveAttribute('readonly');
+    expect(picker()).toBeInTheDocument();
   });
 
   // The chat's own cluster is what a send into it carries, so it goes out whatever
@@ -766,9 +775,30 @@ describe('ChatComposer', () => {
     expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
   });
 
-  // The window can move to another cluster under a held create, which Retry
-  // still sends to the one it left from.
-  it('names the cluster a held send is retried on when the window has moved on', async () => {
+  // A reopened chat draws its composer before its row says which cluster it is on.
+  it('names the cluster a held send is retried on until the chat’s own is known', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer();
+    type('hello');
+    await click('Send');
+    expect(button('Retry')).toBeInTheDocument();
+
+    view.rerender({ clusterID: undefined });
+    expect(button('Retry on prod')).toBeInTheDocument();
+  });
+
+  it('names no cluster a held send is retried on once its record is gone', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer({ clusterID: 'gone' });
+    type('hello');
+    await click('Send');
+
+    view.rerender({ clusterID: undefined });
+    expect(button('Retry on its cluster')).toBeInTheDocument();
+  });
+
+  // A draft about one cluster is never in another's box, where Send would ask it there.
+  it('leaves a new chat’s draft and held send on the cluster they were written on', async () => {
     sendMock.mockResolvedValue(dropped());
     const view = renderComposer({ chatID: null });
     type('hello');
@@ -776,17 +806,12 @@ describe('ChatComposer', () => {
     expect(button('Retry')).toBeInTheDocument();
 
     view.rerender({ chatID: null, clusterID: '2' });
-    expect(button('Retry on prod')).toBeInTheDocument();
-  });
+    expect(box()).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
 
-  it('names no cluster a held send is retried on once its record is gone', async () => {
-    sendMock.mockResolvedValue(dropped());
-    const view = renderComposer({ chatID: null, clusterID: 'gone' });
-    type('hello');
-    await click('Send');
-
-    view.rerender({ chatID: null, clusterID: '2' });
-    expect(button('Retry on its cluster')).toBeInTheDocument();
+    view.rerender({ chatID: null, clusterID: '1' });
+    expect(box()).toHaveValue('hello');
+    expect(button('Retry')).toBeInTheDocument();
   });
 
   // The default says outside only on a machine with a sandbox, so it is drawn

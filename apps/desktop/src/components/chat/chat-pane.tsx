@@ -147,8 +147,9 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
   // second cold list beside the sidebar's.
   const { chats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
-  const { moveDraft } = useChatOutbox(mode, chatID);
   const { clusterID, phase: clusterPhase } = useActiveCluster();
+  const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
+  const { clusters } = useClusters();
   const sandbox = useSandbox();
   // The clusters watch is one more thing the pane waits on: the window's cluster is
   // what says whether this chat is in scope, and an unanswered watch names none.
@@ -180,7 +181,9 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat was deleted.</p>
-        <button type="button" className="text-sm underline" onClick={leave}>
+        {/* The draft moves to the window's cluster's new chat, so it waits for the
+            clusters to say which that is. With none, it stays readable in a box that takes no text. */}
+        <button type="button" className="text-sm underline" disabled={clusters === null} onClick={leave}>
           Start a new one
         </button>
       </div>

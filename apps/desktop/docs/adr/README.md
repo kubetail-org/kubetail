@@ -143,3 +143,4 @@ What differs here:
 | 2026-12-15 | [Count each kind's failing objects on read](2026-12-15-count-each-kinds-failing-objects-on-read.md) | cross-cutting | Accepted |
 | 2026-12-15 | [Name Local-Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md) | cross-cutting | Accepted |
 | 2026-12-17 | [Say how a subscription failed, and give its readers one phase](2026-12-17-say-how-a-subscription-failed-and-give-its-readers-one-phase.md) | cross-cutting | Accepted |
+| 2026-12-17 | [Key a new chat's outbox entry by cluster](2026-12-17-key-a-new-chats-outbox-entry-by-cluster.md) | frontend | Accepted |

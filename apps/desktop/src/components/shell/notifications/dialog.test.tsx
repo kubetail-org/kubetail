@@ -35,6 +35,8 @@ const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } 
     clusters: null as Cluster[] | null,
     // The kube contexts the window can switch to.
     reachable: [] as string[],
+    // The cluster the dialog asked to investigate on.
+    investigatedOn: undefined as string | undefined,
     // Whether the new chat has no send in flight or held.
     newChatIdle: true,
   },
@@ -73,11 +75,14 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 // The router and the outbox are the hook's own test's; the draft is the real one.
 vi.mock('./investigate', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./investigate')>()),
-  useInvestigateInChat: () => ({
-    reachable: (kubeContext: string) => state.reachable.includes(kubeContext),
-    newChatIdle: state.newChatIdle,
-    investigate,
-  }),
+  useInvestigateInChat: (clusterID: string | undefined) => {
+    state.investigatedOn = clusterID;
+    return {
+      reachable: (kubeContext: string) => state.reachable.includes(kubeContext),
+      newChatIdle: state.newChatIdle,
+      investigate,
+    };
+  },
 }));
 
 const { NotificationsDialog } = await import('./dialog');
@@ -361,6 +366,7 @@ describe('NotificationsDialog', () => {
     await userEvent.click(row('On prod'));
     await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(state.investigatedOn).toBe('id-prod');
     expect(investigate).toHaveBeenCalledWith(
       'prod',
       [
