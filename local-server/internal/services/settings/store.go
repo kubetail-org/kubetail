@@ -123,6 +123,10 @@ func requireKubeContext(ctx context.Context, st stmts, cluster apimeta.ClusterID
 	return nil
 }
 
+// SelectAlwaysRules reads the always rules in the order written, for
+// ScanRules. agent/chat reads it with a chat's own mode and rules.
+const SelectAlwaysRules = `SELECT ` + RuleColumns + ` FROM permission_rules WHERE chat_id IS NULL ORDER BY created_at, id`
+
 // selectRules is the always rules in the order written.
 func selectRules(ctx context.Context, st stmts) ([]permissions.Rule, error) {
 	rows, err := st.Query(ctx, stmtSelectRules)

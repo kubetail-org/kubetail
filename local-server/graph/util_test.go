@@ -42,7 +42,7 @@ import (
 // since its package cannot see the table. A new entry fails here until it has a case
 // there.
 func TestTheChatRefusalTableIsPinned(t *testing.T) {
-	if got := len(chatRefusals); got != 11 {
+	if got := len(chatRefusals); got != 13 {
 		t.Fatalf("chatRefusals has %d entries; give TestChatRefusalsCarryTheirCode a case for each, then pin the count", got)
 	}
 }

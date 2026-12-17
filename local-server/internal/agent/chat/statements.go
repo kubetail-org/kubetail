@@ -30,6 +30,7 @@ const (
 	stmtRenameChat
 	stmtSetSandboxDisabled
 	stmtSetNetworkEnabled
+	stmtSetPermissionMode
 	stmtDeleteChat
 	stmtSelectChat
 	stmtSelectChats
@@ -95,13 +96,16 @@ const (
 	stmtSelectChatRules
 	stmtInsertChatRule
 	stmtDeleteChatRule
+	stmtSelectAccountModes
+	stmtSelectAlwaysRules
 	numStmts int = iota
 )
 
 // chatColumns is the projection every chat read scans, in the
-// order scanChat scans it. title is nullable in the table and a string in Go.
-// The last is whether any run of the chat waits on the user.
-const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, created_at, updated_at,
+// order scanChat scans it. title is nullable in the table and a string in Go;
+// permission_mode is scanned as it is, since only NULL follows the cluster. The
+// last is whether any run of the chat waits on the user.
+const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, created_at, updated_at,
 	EXISTS (SELECT 1 FROM agent_runs w WHERE w.chat_id = chats.id AND w.status = 'waiting_approval')`
 
 // The insert projections, in the order the helpers bind them.
@@ -170,7 +174,7 @@ const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.tr
 // miss the transaction's own writes. statements_test.go refuses a write filed as a
 // read.
 var statements = []sqlstmt.Statement{
-	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_disabled, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`),
+	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_disabled, permission_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtTouchChat:  sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
 	// RETURNING, so the renamed row comes back from the write itself: a read beside it
 	// is a second statement a concurrent delete can land between.
@@ -178,6 +182,7 @@ var statements = []sqlstmt.Statement{
 	// Leaving the sandbox turns the network switch off: it is on only in the sandbox.
 	stmtSetSandboxDisabled: sqlstmt.OnWriter(`UPDATE chats SET is_sandbox_disabled = ?1, is_network_enabled = is_network_enabled AND NOT ?1 WHERE id = ?2 RETURNING ` + chatColumns),
 	stmtSetNetworkEnabled:  sqlstmt.OnWriter(`UPDATE chats SET is_network_enabled = ? WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetPermissionMode:  sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ? WHERE id = ? RETURNING ` + chatColumns),
 	// The messages and runs go with the chat: ON DELETE CASCADE, and
 	// foreign_keys(on) is in the writer's DSN. One statement, so the two tables'
 	// references to each other are checked once both are gone.
@@ -379,6 +384,11 @@ var statements = []sqlstmt.Statement{
 	stmtInsertChatRule: sqlstmt.OnWriter(`INSERT INTO permission_rules (` + settings.RuleColumns + `, chat_id, created_at, updated_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtDeleteChatRule: sqlstmt.OnWriter(`DELETE FROM permission_rules WHERE chat_id = ? AND id = ?`),
+	// The account's mode and the always rules (services/settings writes them).
+	// OnBoth, since a decision reads them with the chat's own mode and rules,
+	// and an answer in the transaction that writes its rule.
+	stmtSelectAccountModes: sqlstmt.OnBoth(settings.SelectAccountModes),
+	stmtSelectAlwaysRules:  sqlstmt.OnBoth(settings.SelectAlwaysRules),
 }
 
 // stmts issues the set's statements, on the pools or inside a transaction.

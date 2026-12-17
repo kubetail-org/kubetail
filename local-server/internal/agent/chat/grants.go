@@ -28,13 +28,65 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
 )
 
-// chatRules is the rules that last for chatID's life, read on every decision
-// and never cached, so one written while a command runs applies to its next
-// request. A read that fails may have hidden a deny, so it reads as
-// permissions.Unread: the chat's writes and data reads are refused until a
-// read succeeds.
-func (s *service) chatRules(ctx context.Context, chatID ChatID) []permissions.Rule {
-	rules, err := readRules(ctx, s.store.Stmts(), chatID)
+// policyFor is the policy chatID's action on target's account is decided
+// under, read in one snapshot and never cached, so a mode or rule written
+// while a command runs applies to its next request.
+func (s *service) policyFor(ctx context.Context, chatID ChatID, target permissions.Target, account string) permissions.Policy {
+	var p permissions.Policy
+	err := s.store.InReadTx(ctx, func(st stmts) error {
+		p = s.readPolicy(ctx, st, chatID, target, account)
+		return nil
+	})
+	if err != nil {
+		slog.Warn("chat policy not read", "chat", chatID, "err", err)
+		return permissions.Policy{Mode: permissions.ModeReadOnly, Rules: permissions.Unread()}
+	}
+	return p
+}
+
+// readPolicy is chatID's policy for target's account as st reads it: the
+// stricter of the chat's own mode and the account's, so the chat's can only
+// tighten, then the chat's rules ahead of the always rules. A mode that fails
+// to read, or a chat that is gone, is read-only; rules that fail to read may
+// have hidden a deny, so they read as permissions.Unread, which refuses the
+// chat's writes and data reads until a read succeeds.
+func (s *service) readPolicy(ctx context.Context, st stmts, chatID ChatID, target permissions.Target, account string) permissions.Policy {
+	mode := permissions.ModeReadOnly
+	rows, err := st.Query(ctx, stmtSelectAccountModes, settings.AccountModesArgs(target, account)...)
+	if err == nil {
+		var m settings.ModeState
+		if m, err = settings.ScanModeFor(rows, target, account); err == nil {
+			mode = m.Mode
+		}
+	}
+	if err != nil {
+		slog.Warn("approval mode not read", "target", target, "err", err)
+	}
+	if s.betweenPolicyReads != nil {
+		s.betweenPolicyReads()
+	}
+	c, ok, err := getChat(ctx, st, chatID)
+	switch {
+	case err != nil:
+		slog.Warn("chat permission mode not read", "chat", chatID, "err", err)
+		mode = permissions.ModeReadOnly
+	case !ok:
+		mode = permissions.ModeReadOnly
+	case c.PermissionMode != "":
+		mode = permissions.Stricter(c.PermissionMode, mode)
+	}
+	always, err := readAlwaysRules(ctx, st)
+	if err != nil {
+		slog.Warn("always rules not read", "err", err)
+		always = permissions.Unread()
+	}
+	return permissions.Policy{Mode: mode, Rules: append(decidingRules(ctx, st, chatID), always...)}
+}
+
+// decidingRules is chatID's rules as a decision reads them: permissions.Unread
+// when their read fails.
+func decidingRules(ctx context.Context, st stmts, chatID ChatID) []permissions.Rule {
+	rules, err := readRules(ctx, st, chatID)
 	if err != nil {
 		slog.Warn("chat rules not read", "chat", chatID, "err", err)
 		return permissions.Unread()
@@ -42,31 +94,69 @@ func (s *service) chatRules(ctx context.Context, chatID ChatID) []permissions.Ru
 	return rules
 }
 
-// alwaysRules is the always rules for a decision: permissions.Unread when
-// their read fails.
-func (s *service) alwaysRules(ctx context.Context) []permissions.Rule {
-	rules, err := s.settings.Rules(ctx)
-	if err != nil {
-		slog.Warn("always rules not read", "err", err)
-		return permissions.Unread()
+// checkPermissionMode refuses a chat's mode on clusterID that Kubetail lacks
+// (ErrBadRequest) or that is looser than the cluster's account allows
+// (ErrPermissionModeNotAllowed). "" follows the cluster and passes. The
+// account's mode can tighten after the check; a decision takes the stricter of
+// the two, so a stored mode never loosens it.
+func (s *service) checkPermissionMode(ctx context.Context, clusterID apimeta.ClusterID, mode permissions.Mode) error {
+	if mode == "" {
+		return nil
 	}
-	return rules
+	if !slices.Contains(permissions.Modes, mode) {
+		return ErrBadRequest
+	}
+	account, err := s.settings.ModeFor(ctx, permissions.Kubernetes, string(clusterID))
+	if err != nil {
+		return err
+	}
+	if permissions.Stricter(mode, account.Mode) != mode {
+		return ErrPermissionModeNotAllowed
+	}
+	return nil
 }
 
-// modeFor is the mode of target's account for a decision: read-only when its
-// read fails.
-func (s *service) modeFor(ctx context.Context, target permissions.Target, account string) permissions.Mode {
-	st, err := s.settings.ModeFor(ctx, target, account)
+// SetPermissionMode writes the chat's own mode, "" to follow its cluster, and
+// returns the record it committed.
+func (s *service) SetPermissionMode(ctx context.Context, chatID ChatID, mode permissions.Mode) (Chat, error) {
+	c, err := s.storedChat(ctx, chatID)
 	if err != nil {
-		slog.Warn("approval mode not read", "target", target, "err", err)
-		return permissions.ModeReadOnly
+		return Chat{}, err
 	}
-	return st.Mode
+	if err := s.checkPermissionMode(ctx, c.ClusterID, mode); err != nil {
+		return Chat{}, err
+	}
+	var set Chat
+	err = s.store.InTx(ctx, func(st stmts) error {
+		c, ok, err := setPermissionMode(ctx, st, chatID, mode)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return ErrChatGone
+		}
+		set = c
+		return nil
+	})
+	if err != nil {
+		return Chat{}, err
+	}
+	s.notify(chatsKey)
+	return set, nil
 }
 
 // readRules is chatID's rules in the order written.
 func readRules(ctx context.Context, st stmts, chatID ChatID) ([]permissions.Rule, error) {
 	rows, err := st.Query(ctx, stmtSelectChatRules, string(chatID))
+	if err != nil {
+		return nil, err
+	}
+	return settings.ScanRules(rows)
+}
+
+// readAlwaysRules is the always rules in the order written.
+func readAlwaysRules(ctx context.Context, st stmts) ([]permissions.Rule, error) {
+	rows, err := st.Query(ctx, stmtSelectAlwaysRules)
 	if err != nil {
 		return nil, err
 	}
@@ -87,27 +177,10 @@ func (s *service) ChatRules(ctx context.Context, chatID ChatID) ([]permissions.R
 // instead, unwritten and with no ping: a settings.RuleRefusal for a rule
 // Kubetail cannot apply. The lookup and the write are one transaction.
 func (s *service) addRule(ctx context.Context, chatID ChatID, rule permissions.Rule) (permissions.Rule, error) {
-	if err := settings.CheckRule(rule); err != nil {
-		return permissions.Rule{}, err
-	}
 	written := false
 	err := s.store.InTx(ctx, func(st stmts) error {
-		if err := requireChat(ctx, st, chatID); err != nil {
-			return err
-		}
-		held, err := readRules(ctx, st, chatID)
-		if err != nil {
-			return err
-		}
-		if i := slices.IndexFunc(held, rule.Same); i >= 0 {
-			rule = held[i]
-			return nil
-		}
-		rule.ID = appdb.NewID()
-		now := millis(normalizeTime(s.now()))
-		args := append(settings.RuleValues(rule), string(chatID), now, now)
-		_, err = st.Exec(ctx, stmtInsertChatRule, args...)
-		written = err == nil
+		var err error
+		rule, written, err = s.addRuleIn(ctx, st, chatID, rule)
 		return err
 	})
 	if err != nil {
@@ -117,6 +190,31 @@ func (s *service) addRule(ctx context.Context, chatID ChatID, rule permissions.R
 		s.notify(grantsKey(chatID))
 	}
 	return rule, nil
+}
+
+// addRuleIn is addRule's write in st, and whether it wrote: its caller
+// notifies grantsKey(chatID) once st commits, if it did.
+func (s *service) addRuleIn(ctx context.Context, st stmts, chatID ChatID, rule permissions.Rule) (permissions.Rule, bool, error) {
+	if err := settings.CheckRule(rule); err != nil {
+		return rule, false, err
+	}
+	if err := requireChat(ctx, st, chatID); err != nil {
+		return rule, false, err
+	}
+	held, err := readRules(ctx, st, chatID)
+	if err != nil {
+		return rule, false, err
+	}
+	if i := slices.IndexFunc(held, rule.Same); i >= 0 {
+		return held[i], false, nil
+	}
+	rule.ID = appdb.NewID()
+	now := millis(normalizeTime(s.now()))
+	args := append(settings.RuleValues(rule), string(chatID), now, now)
+	if _, err := st.Exec(ctx, stmtInsertChatRule, args...); err != nil {
+		return rule, false, err
+	}
+	return rule, true, nil
 }
 
 // RemoveChatRule removes chatID's rule id, and answers the rules left:
@@ -174,11 +272,10 @@ func (s *service) ListenForGrantChanges(chatID ChatID) GrantChangeNotifications 
 
 // sessionFor is a chat's session: its policy read live on every decision, so
 // a mode or rule changed in Settings applies to the next one, a running turn's
-// and a running subagent's included. The mode is the action's account's; the
-// chat's rules come before the always rules. Its network is the chat's switch,
-// read at each command the same way, else the turn's toggle. Its folders are
-// read live too, the chat's, then its cluster's, then every cluster's, and none
-// applies outside the sandbox. clusterID is the chat's stored cluster.
+// and a running subagent's included (policyFor). Its network is the chat's switch, read at each command the
+// same way, else the turn's toggle. Its folders are read live too, the chat's,
+// then its cluster's, then every cluster's, and none applies outside the
+// sandbox. clusterID is the chat's stored cluster.
 func (s *service) sessionFor(clusterID apimeta.ClusterID, chatID ChatID, outside, networkThisTurn bool) session.Session {
 	folders := func(ctx context.Context) ([]session.Folder, error) { return s.grants.ForRun(ctx, clusterID, chatID) }
 	if outside {
@@ -189,10 +286,7 @@ func (s *service) sessionFor(clusterID apimeta.ClusterID, chatID ChatID, outside
 		Outside: outside,
 		Folders: folders,
 		Policy: func(ctx context.Context, target permissions.Target, account string) permissions.Policy {
-			return permissions.Policy{
-				Mode:  s.modeFor(ctx, target, account),
-				Rules: append(s.chatRules(ctx, chatID), s.alwaysRules(ctx)...),
-			}
+			return s.policyFor(ctx, chatID, target, account)
 		},
 		Network: func(ctx context.Context) session.Network {
 			switch {

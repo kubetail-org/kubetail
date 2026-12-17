@@ -72,6 +72,11 @@ func (r *authStateResolver) Identity(ctx context.Context, obj *connectors.State)
 	return &oauth.Identity{UserID: obj.Subject, Email: obj.Email, Name: obj.Name}, nil
 }
 
+// PermissionMode is the resolver for the permissionMode field.
+func (r *chatResolver) PermissionMode(ctx context.Context, obj *chat.Chat) (*permissions.Mode, error) {
+	return nonZero(obj.PermissionMode), nil
+}
+
 // Email is the resolver for the email field.
 func (r *chatGPTConnectionResolver) Email(ctx context.Context, obj *connectors.State) (*string, error) {
 	if obj.Phase != connectors.Connected || obj.Email == "" {
@@ -480,12 +485,13 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, chat.SendSwitches{
 		SandboxDisabled:         sandboxDisabled,
 		NetworkEnabled:          networkEnabled,
 		NetworkThisTurn:         networkThisTurn,
 		SandboxDisabledThisTurn: sandboxDisabledThisTurn,
+		PermissionMode:          valueOf(permissionMode),
 	}, providerID, modelID, effort, requestID, content, snapshotOf(snapshot))
 	if err != nil {
 		return nil, chatErr(err)
@@ -552,6 +558,15 @@ func (r *mutationResolver) ChatSandboxDisabledSet(ctx context.Context, id apimet
 // ChatNetworkEnabledSet is the resolver for the chatNetworkEnabledSet field.
 func (r *mutationResolver) ChatNetworkEnabledSet(ctx context.Context, id apimeta.ChatID, enabled bool) (*chat.Chat, error) {
 	chat, err := r.ChatSvc.SetNetworkEnabled(ctx, id, enabled)
+	if err != nil {
+		return nil, chatErr(err)
+	}
+	return &chat, nil
+}
+
+// ChatPermissionModeSet is the resolver for the chatPermissionModeSet field.
+func (r *mutationResolver) ChatPermissionModeSet(ctx context.Context, chatID apimeta.ChatID, mode *permissions.Mode) (*chat.Chat, error) {
+	chat, err := r.ChatSvc.SetPermissionMode(ctx, chatID, valueOf(mode))
 	if err != nil {
 		return nil, chatErr(err)
 	}
@@ -1806,6 +1821,9 @@ func (r *Resolver) AWSConnection() AWSConnectionResolver { return &aWSConnection
 // AuthState returns AuthStateResolver implementation.
 func (r *Resolver) AuthState() AuthStateResolver { return &authStateResolver{r} }
 
+// Chat returns ChatResolver implementation.
+func (r *Resolver) Chat() ChatResolver { return &chatResolver{r} }
+
 // ChatGPTConnection returns ChatGPTConnectionResolver implementation.
 func (r *Resolver) ChatGPTConnection() ChatGPTConnectionResolver {
 	return &chatGPTConnectionResolver{r}
@@ -1903,6 +1921,7 @@ func (r *Resolver) ToolCall() ToolCallResolver { return &toolCallResolver{r} }
 type (
 	aWSConnectionResolver                struct{ *Resolver }
 	authStateResolver                    struct{ *Resolver }
+	chatResolver                         struct{ *Resolver }
 	chatGPTConnectionResolver            struct{ *Resolver }
 	chatMessageResolver                  struct{ *Resolver }
 	clusterResolver                      struct{ *Resolver }

@@ -36,6 +36,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/version"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
@@ -2937,6 +2938,60 @@ func TestASendWithAStaleNetworkSwitchIsRefused(t *testing.T) {
 
 	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("4"), "hi", nil)
 	assert.ErrorIs(t, err, ErrChatNetworkChanged, "a chat starts with no network")
+}
+
+// A send carries the permission mode its sender saw, "" for a chat that follows
+// its cluster: another window can set it in between, and a turn must not run
+// under a mode nobody saw. A replay is answered by its key alone.
+func TestChatSend_RefusesAStalePermissionMode(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := sendAndSettle(t, s, nil, "1", "1", "hi")
+	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
+	require.NoError(t, err)
+
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil)
+	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAsk}, "fake", "fake", "high", reqID("3"), "and?", nil)
+	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
+	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
+
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil)
+	require.NoError(t, err)
+	assert.Equal(t, first.ID, again.ID, "a replay ignores the mode")
+
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("4"), "and?", nil)
+	require.NoError(t, err)
+	awaitSettled(t, s, sent.ChatID, sent.ID)
+}
+
+// A send that creates a chat starts it under the mode it names, which is
+// refused, with nothing written, when it is looser than the cluster's account
+// allows or one Kubetail lacks.
+func TestASendThatCreatesAChatStartsItUnderItsMode(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	ctx := t.Context()
+
+	_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAuto}, "fake", "fake", "high", reqID("1"), "hi", nil)
+	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at ask")
+	_, err = s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: "manual"}, "fake", "fake", "high", reqID("2"), "hi", nil)
+	assert.ErrorIs(t, err, ErrBadRequest)
+	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
+
+	msg, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "hi", nil)
+	require.NoError(t, err)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+	created, _, err := s.Get(ctx, msg.ChatID)
+	require.NoError(t, err)
+	assert.Equal(t, permissions.ModeReadOnly, created.PermissionMode)
+
+	followed := sendAndSettle(t, s, nil, "1", "4", "hi")
+	plain, _, err := s.Get(ctx, followed.ChatID)
+	require.NoError(t, err)
+	assert.Empty(t, plain.PermissionMode, "a chat created with none follows its cluster")
 }
 
 // The network switch is on only in the sandbox: leaving it turns the switch

@@ -164,6 +164,8 @@ func (g *Grant) Decide(ctx context.Context, req Request, forward func() error) O
 			return refused(http.StatusForbidden, refusedUnanswered)
 		case err != nil:
 			return refused(http.StatusForbidden, refusedUnrecorded)
+		case !answer.Approved && answer.Reason != "":
+			return refused(http.StatusForbidden, "kubetail: "+req.Action.Summary+" is not allowed: "+answer.Reason)
 		case !answer.Approved:
 			return refused(http.StatusForbidden, refusedDenied)
 		}

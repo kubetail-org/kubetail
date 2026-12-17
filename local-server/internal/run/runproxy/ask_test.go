@@ -37,6 +37,7 @@ import (
 type answer struct {
 	approved bool
 	duration permissions.Duration
+	reason   string
 	err      error
 }
 
@@ -62,7 +63,7 @@ func (a *fakeAsker) Ask(ctx context.Context, r Request) (permissions.Answer, err
 	a.asked <- r
 	select {
 	case ans := <-a.answers:
-		return permissions.Answer{Approved: ans.approved, Duration: cmp.Or(ans.duration, permissions.DurationOnce)}, ans.err
+		return permissions.Answer{Approved: ans.approved, Duration: cmp.Or(ans.duration, permissions.DurationOnce), Reason: ans.reason}, ans.err
 	case <-ctx.Done():
 		return permissions.Answer{}, ctx.Err()
 	}
@@ -207,6 +208,17 @@ func TestADenialForwardsNothing(t *testing.T) {
 	out, forwarded := decideNow(t, g, change())
 	assert.False(t, forwarded)
 	assert.Equal(t, Outcome{Status: http.StatusForbidden, Message: refusedDenied}, out)
+}
+
+// An approval the policy refused once the mode or rules tightened while it
+// waited is refused with the policy's reason, not as the user's.
+func TestAnApprovalThePolicyRefusedNamesItsReason(t *testing.T) {
+	a := newFakeAsker()
+	g := newTestGrant(t, a, testLimits)
+	a.answers <- answer{approved: false, reason: "this account is read-only"}
+	out, forwarded := decideNow(t, g, change())
+	assert.False(t, forwarded)
+	assert.Equal(t, Outcome{Status: http.StatusForbidden, Message: "kubetail: AWS: call ec2:StartInstances is not allowed: this account is read-only"}, out)
 }
 
 func TestAFailedAnswerForwardsNothing(t *testing.T) {

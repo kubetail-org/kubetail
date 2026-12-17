@@ -75,7 +75,11 @@ CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_defaul
 -- is_network_enabled is the other: 1 gives the chat's sandboxed commands the internet. updated_at moves when a
 -- message is posted or a run settles, never on a reconcile or a switch. revision
 -- orders a read of the transcript against a commit: each transaction that inserts
--- or deletes a message row of the chat adds one to it, once.
+-- or deletes a message row of the chat adds one to it, once. permission_mode is the
+-- user's permission mode for the chat, by name, as permission_modes.mode spells it;
+-- NULL follows the chat's cluster. A chat's actions are decided under the stricter of
+-- this and their account's mode, so it only ever tightens. The schema enumerates
+-- nothing: a mode Kubetail cannot use reads as read-only.
 CREATE TABLE chats (
   id                  TEXT    PRIMARY KEY,
   cluster_id          TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
@@ -83,6 +87,7 @@ CREATE TABLE chats (
   title               TEXT,
   is_sandbox_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_sandbox_disabled IN (0, 1)),
   is_network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (is_network_enabled IN (0, 1)),
+  permission_mode     TEXT,
   revision            INTEGER NOT NULL DEFAULT 0,
   created_at          INTEGER NOT NULL,
   updated_at          INTEGER NOT NULL

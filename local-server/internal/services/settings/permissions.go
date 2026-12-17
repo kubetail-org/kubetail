@@ -16,6 +16,7 @@ package settings
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"slices"
@@ -87,11 +88,28 @@ func readMode(stored string) permissions.Mode {
 // read-only. A read that fails is an error, which a decision reads as
 // read-only.
 func (s *Store) ModeFor(ctx context.Context, target permissions.Target, account string) (ModeState, error) {
-	account = canonicalScope(string(target), account)
-	rows, err := s.stmts.Stmts().Query(ctx, stmtSelectAccountModes, string(target), account)
+	rows, err := s.stmts.Stmts().Query(ctx, stmtSelectAccountModes, AccountModesArgs(target, account)...)
 	if err != nil {
 		return ModeState{}, fmt.Errorf("select modes: %w", err)
 	}
+	return ScanModeFor(rows, target, account)
+}
+
+// SelectAccountModes reads an account's mode row and its target's default:
+// its arguments are AccountModesArgs, and ScanModeFor reads its rows.
+// agent/chat reads it in the transaction that reads a chat's own mode and
+// rules, so a decision sees one snapshot of them all.
+const SelectAccountModes = `SELECT account, mode FROM permission_modes WHERE target = ?1 AND account IN (?2, '*')`
+
+// AccountModesArgs is SelectAccountModes' arguments for target's account.
+func AccountModesArgs(target permissions.Target, account string) []any {
+	return []any{string(target), canonicalScope(string(target), account)}
+}
+
+// ScanModeFor is the mode of target's account as ModeFor answers it, from
+// SelectAccountModes' rows. It closes rows.
+func ScanModeFor(rows *sql.Rows, target permissions.Target, account string) (ModeState, error) {
+	account = canonicalScope(string(target), account)
 	found, err := scanAll(rows, func() (ModeRow, error) {
 		var r ModeRow
 		var mode string
@@ -211,38 +229,59 @@ func (s *Store) Rules(ctx context.Context) ([]permissions.Rule, error) {
 }
 
 // AddRule writes r as an always rule, under a fresh id when it has none and
-// its scope as canonicalScope spells it, and answers it as written: a RuleRefusal for a rule Kubetail cannot apply,
-// ErrClusterGone or ErrNoKubeContext for a Kubernetes rule naming a cluster
-// as SetMode refuses it, and the rule held already, unwritten, when the rules
-// hold the same one.
+// its scope as canonicalScope spells it, and answers it as written: a
+// RuleRefusal for a rule Kubetail cannot apply, ErrClusterGone or
+// ErrNoKubeContext for a Kubernetes rule naming a cluster as SetMode refuses
+// it, and the rule held already, unwritten, when the rules hold the same one.
 func (s *Store) AddRule(ctx context.Context, r permissions.Rule) (permissions.Rule, error) {
-	r.Scope = canonicalScope(r.Target, r.Scope)
-	if err := CheckRule(r); err != nil {
-		return permissions.Rule{}, err
-	}
 	err := s.write(ctx, appdb.KeyPermissions, func(st stmts) error {
-		if cluster, ok := ruleCluster(r); ok {
-			if err := requireKubeContext(ctx, st, cluster); err != nil {
-				return err
-			}
-		}
-		held, err := selectRuleRows(ctx, st)
-		if err != nil {
-			return err
-		}
-		if i := slices.IndexFunc(held, r.Same); i >= 0 {
-			r = held[i]
-			return errUnchanged
-		}
-		if r.ID == "" {
-			r.ID = appdb.NewID()
-		}
-		return insertRule(ctx, st, r, s.now().UnixMilli())
+		var err error
+		r, err = s.addRule(ctx, st, r)
+		return err
 	})
 	if err != nil {
 		return permissions.Rule{}, err
 	}
 	return r, nil
+}
+
+// AddRuleOn writes r as AddRule does, in tx, a write transaction of another
+// store over app.db, and answers whether it wrote it: its caller notifies
+// appdb.KeyPermissions once tx commits, if it did.
+func (s *Store) AddRuleOn(ctx context.Context, tx *sql.Tx, r permissions.Rule) (permissions.Rule, bool, error) {
+	r, err := s.addRule(ctx, s.stmts.On(tx), r)
+	if errors.Is(err, errUnchanged) {
+		return r, false, nil
+	}
+	if err != nil {
+		return permissions.Rule{}, false, err
+	}
+	return r, true, nil
+}
+
+// addRule is AddRule's write in st: errUnchanged, with the rule held, when the
+// rules hold the same one.
+func (s *Store) addRule(ctx context.Context, st stmts, r permissions.Rule) (permissions.Rule, error) {
+	r.Scope = canonicalScope(r.Target, r.Scope)
+	if err := CheckRule(r); err != nil {
+		return r, err
+	}
+	if cluster, ok := ruleCluster(r); ok {
+		if err := requireKubeContext(ctx, st, cluster); err != nil {
+			return r, err
+		}
+	}
+	held, err := selectRuleRows(ctx, st)
+	if err != nil {
+		return r, err
+	}
+	if i := slices.IndexFunc(held, r.Same); i >= 0 {
+		return held[i], errUnchanged
+	}
+	if r.ID == "" {
+		r.ID = appdb.NewID()
+	}
+	return r, insertRule(ctx, st, r, s.now().UnixMilli())
 }
 
 // ruleCluster is the cluster a Kubernetes rule names, false for a rule naming

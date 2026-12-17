@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1106,6 +1107,9 @@ func (w writerTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMessage
 	if err != nil {
 		return "unanswered", true
 	}
+	if answer.Reason != "" {
+		return fmt.Sprintf("%v: %s", answer.Approved, answer.Reason), false
+	}
 	return fmt.Sprintf("%v %s", answer.Approved, answer.Duration), false
 }
 
@@ -1699,7 +1703,9 @@ func TestOnceWritesTheDurationAndNoRule(t *testing.T) {
 
 	assert.Equal(t, "true once", toolCallsOf(t, msg)[0].Output)
 	assert.Equal(t, map[ApprovalStatus][]string{ApprovalApproved: {"once"}}, durations(t, s.db))
-	assert.Empty(t, s.chatRules(t.Context(), msg.ChatID))
+	chatRules, err := s.ChatRules(t.Context(), msg.ChatID)
+	require.NoError(t, err)
+	assert.Empty(t, chatRules)
 	assert.Empty(t, storedAlwaysRules(t, s))
 }
 
@@ -1776,7 +1782,7 @@ func TestAGrantableCloudActionTakesEveryDuration(t *testing.T) {
 
 	s := startWriter(t, writerTool{request: &awsStart})
 	s, msg := askWith(t, s, DecisionChat)
-	got := s.chatRules(t.Context(), msg.ChatID)
+	got := decidingRules(t.Context(), s.store.Stmts(), msg.ChatID)
 	require.Len(t, got, 1)
 	want.ID = got[0].ID
 	assert.Equal(t, want, got[0])
@@ -1791,7 +1797,9 @@ func TestAGrantableCloudActionTakesEveryDuration(t *testing.T) {
 	s = startWriter(t, writerTool{request: &awsStart})
 	s, msg = askWith(t, s, DecisionCommand)
 	assert.Equal(t, "true command", toolCallsOf(t, msg)[0].Output)
-	assert.Empty(t, s.chatRules(t.Context(), msg.ChatID))
+	chatRules, err := s.ChatRules(t.Context(), msg.ChatID)
+	require.NoError(t, err)
+	assert.Empty(t, chatRules)
 }
 
 // Command approves with command and writes no rule: the proxy keeps it for the
@@ -1803,7 +1811,9 @@ func TestCommandWritesNoRule(t *testing.T) {
 
 	assert.Equal(t, "true command", toolCallsOf(t, msg)[0].Output)
 	assert.Equal(t, map[ApprovalStatus][]string{ApprovalApproved: {"command"}}, durations(t, s.db))
-	assert.Empty(t, s.chatRules(t.Context(), msg.ChatID))
+	chatRules, err := s.ChatRules(t.Context(), msg.ChatID)
+	require.NoError(t, err)
+	assert.Empty(t, chatRules)
 	assert.Empty(t, storedAlwaysRules(t, s))
 }
 
@@ -1836,7 +1846,7 @@ func TestChatWritesAGrantBeforeTheDecisionLands(t *testing.T) {
 	assert.Equal(t, 1, testutil.Recv(t, seen, "the rows when the answer arrived"))
 	assert.Equal(t, "true chat", toolCallsOf(t, msg)[0].Output)
 	want := permissions.GrantRule(deleteX.Action)
-	got := s.chatRules(t.Context(), msg.ChatID)
+	got := decidingRules(t.Context(), s.store.Stmts(), msg.ChatID)
 	require.Len(t, got, 1)
 	want.ID = got[0].ID
 	assert.Equal(t, []permissions.Rule{want}, got)
@@ -1861,8 +1871,8 @@ func TestAlwaysWritesTheRuleIntoTheSettings(t *testing.T) {
 	assert.Equal(t, map[ApprovalStatus][]string{ApprovalApproved: {"always"}}, durations(t, s.db))
 }
 
-// The same answer twice on the same action leaves one rule, and both reach
-// their turn approved.
+// The same answer twice on the same action leaves one rule: the second finds
+// the action allowed by the first's rule, so it holds once and writes none.
 func TestARuleAlreadyHeldIsWrittenOnce(t *testing.T) {
 	t.Parallel()
 
@@ -1876,8 +1886,8 @@ func TestARuleAlreadyHeldIsWrittenOnce(t *testing.T) {
 		approveWrite(t, s, second, d)
 		settled := awaitSettled(t, s, second.ChatID, second.ID)
 
-		assert.Equal(t, "true "+string(d), toolCallsOf(t, settled)[0].Output)
-		assert.Len(t, s.chatRules(t.Context(), first.ChatID), map[ApprovalDecision]int{DecisionChat: 1, DecisionAlways: 0}[d], d)
+		assert.Equal(t, "true once", toolCallsOf(t, settled)[0].Output)
+		assert.Len(t, decidingRules(t.Context(), s.store.Stmts(), first.ChatID), map[ApprovalDecision]int{DecisionChat: 1, DecisionAlways: 0}[d], d)
 		assert.Len(t, storedAlwaysRules(t, s), map[ApprovalDecision]int{DecisionChat: 0, DecisionAlways: 1}[d], d)
 	}
 }
@@ -1921,13 +1931,20 @@ func TestAlwaysWaitsWhenItsRuleCannotBeWritten(t *testing.T) {
 	assert.Equal(t, "true once", toolCallsOf(t, settled)[0].Output)
 }
 
-// blockedRule makes s's rule writes wait for release and answer its error,
-// and tells entered each time one starts.
+// blockedRule makes s's Chat and Always answers wait for release before their
+// confirm, and answer its error, and tells entered each time one starts. Every
+// other answer is confirmed as ever.
 func blockedRule(s *service) (entered chan struct{}, release chan error) {
 	entered, release = make(chan struct{}, 4), make(chan error, 4)
-	s.ruleWrite = func(context.Context, ChatID, permissions.Rule, ApprovalDecision) error {
+	s.confirm = func(ctx context.Context, w *waiter, d ApprovalDecision, out decision) (decision, error) {
+		if d != DecisionChat && d != DecisionAlways {
+			return s.confirmAnswer(ctx, w, d, out)
+		}
 		entered <- struct{}{}
-		return <-release
+		if err := <-release; err != nil {
+			return decision{}, err
+		}
+		return s.confirmAnswer(ctx, w, d, out)
 	}
 	return entered, release
 }
@@ -2098,7 +2115,7 @@ func TestAChatAnswerWritesADataReadGrant(t *testing.T) {
 
 	s := startWriter(t, writerTool{request: &readDB})
 	s, msg := askWith(t, s, DecisionChat)
-	got := s.chatRules(t.Context(), msg.ChatID)
+	got := decidingRules(t.Context(), s.store.Stmts(), msg.ChatID)
 	require.Len(t, got, 1)
 	want.ID = got[0].ID
 	assert.Equal(t, want, got[0])
@@ -2109,4 +2126,75 @@ func TestAChatAnswerWritesADataReadGrant(t *testing.T) {
 	require.Len(t, rules, 1)
 	want.ID = rules[0].ID
 	assert.Equal(t, want, rules[0])
+}
+
+// The user's answer to a request is decided again under the policy as it
+// stands when it arrives. A mode set stricter, or a deny rule added, while the
+// request waited refuses what any answer approved; an ask rule added refuses
+// every answer but Once, naming the rule; an allow rule added, or the account
+// set to auto, holds every approving answer once. A refusal names the
+// policy's reason, and none of them writes a rule.
+func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
+	t.Parallel()
+
+	const (
+		refusesAll = iota
+		approvesOnceAlone
+		approvesAllOnce
+	)
+	addRule := func(effect permissions.Effect) func(*testing.T, *service, ChatID) {
+		return func(t *testing.T, s *service, _ ChatID) {
+			_, err := s.settings.AddRule(t.Context(), kubeRule("", effect))
+			require.NoError(t, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		tighten func(t *testing.T, s *service, chatID ChatID)
+		answers int
+		// reason is how a refusal's reason starts.
+		reason string
+	}{
+		"a stricter mode": {answers: refusesAll, reason: "this account is read-only", tighten: func(t *testing.T, s *service, chatID ChatID) {
+			_, err := s.SetPermissionMode(t.Context(), chatID, permissions.ModeReadOnly)
+			require.NoError(t, err)
+		}},
+		"a deny rule":   {answers: refusesAll, reason: "a rule denies it: ", tighten: addRule(permissions.Deny)},
+		"an ask rule":   {answers: approvesOnceAlone, reason: "it can now be approved only once: a rule asks for it: ", tighten: addRule(permissions.Ask)},
+		"an allow rule": {answers: approvesAllOnce, tighten: addRule(permissions.Allow)},
+		"auto mode": {answers: approvesAllOnce, tighten: func(t *testing.T, s *service, _ ChatID) {
+			require.NoError(t, s.settings.SetMode(t.Context(), permissions.Kubernetes, "1", permissions.ModeAuto))
+		}},
+	} {
+		for _, d := range []ApprovalDecision{DecisionOnce, DecisionCommand, DecisionChat, DecisionAlways} {
+			t.Run(name+"/"+string(d), func(t *testing.T) {
+				t.Parallel()
+
+				s := startWriter(t, writerTool{})
+				msg := send(t, s, nil, "1", "hi")
+				id := toolCallsOf(t, awaitWrite(t, s, msg, ApprovalPending))[0].SandboxActions[0].Approval.ID
+				tc.tighten(t, s, msg.ChatID)
+				tightened := storedAlwaysRules(t, s)
+				ok, err := s.Approve(t.Context(), id, d)
+				require.NoError(t, err)
+				require.True(t, ok)
+				settled := awaitSettled(t, s, msg.ChatID, msg.ID)
+
+				call := toolCallsOf(t, settled)[0]
+				action := call.SandboxActions[0]
+				assert.Zero(t, chatRuleRows(t, s.db), "no chat rule")
+				assert.Equal(t, tightened, storedAlwaysRules(t, s), "no always rule")
+				if tc.answers == approvesAllOnce || (tc.answers == approvesOnceAlone && d == DecisionOnce) {
+					assert.Equal(t, ApprovalApproved, action.Approval.Status)
+					require.NotNil(t, action.Approval.Duration)
+					assert.Equal(t, permissions.DurationOnce, *action.Approval.Duration, "recorded once")
+					assert.Equal(t, "true once", call.Output, "the proxy keeps no command rule")
+					return
+				}
+				assert.Equal(t, ApprovalRefused, action.Approval.Status)
+				require.NotNil(t, action.Reason, "the record says why")
+				assert.True(t, strings.HasPrefix(*action.Reason, tc.reason), "%q names why", *action.Reason)
+				assert.Equal(t, "false: "+*action.Reason, call.Output, "the command is told why")
+			})
+		}
+	}
 }

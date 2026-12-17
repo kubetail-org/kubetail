@@ -249,6 +249,24 @@ func TestADeniedWriteIsForbidden(t *testing.T) {
 	assert.Empty(t, api.requests())
 }
 
+// An approval the policy refused once the mode or rules tightened while it
+// waited answers 403 with the policy's reason, not as the user's, and the
+// cluster never sees it.
+func TestAnApprovalThePolicyRefusedNamesItsReason(t *testing.T) {
+	api := newAPIServer(t, func(http.ResponseWriter, *http.Request) {})
+	asker := make(fakeAsker, 1)
+	s := serveAsking(t, api.upstream(), asker)
+
+	done := s.sendAsync(t, s.writeRequest(t, "DELETE", "/api/v1/namespaces/web/pods/x", "", ""))
+	asked := asker.next(t)
+	asked.answer <- permissions.Answer{Reason: "this context is read-only"}
+	r := testutil.Recv(t, done, "the write to be answered")
+
+	require.NotNil(t, r.resp)
+	assertForbidden(t, r.resp, r.body, refusal("kubetail: "+asked.r.Action.Summary+" is not allowed: this context is read-only"))
+	assert.Empty(t, api.requests())
+}
+
 // errAsker fails every write it is asked with err.
 type errAsker struct{ err error }
 

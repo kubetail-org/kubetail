@@ -50,7 +50,7 @@ var statements = []sqlstmt.Statement{
 	stmtSelectClusterKubeContext: sqlstmt.OnBoth(`SELECT source = 'kubeconfig' AND ifnull(source_key, '') <> ''
 	FROM clusters WHERE id = ? AND delete_requested_at IS NULL`),
 	// OnBoth, since a rule's write reads the rules in its transaction.
-	stmtSelectRules: sqlstmt.OnBoth(`SELECT ` + RuleColumns + ` FROM permission_rules WHERE chat_id IS NULL ORDER BY created_at, id`),
+	stmtSelectRules: sqlstmt.OnBoth(SelectAlwaysRules),
 	stmtInsertRule: sqlstmt.OnWriter(`INSERT INTO permission_rules (chat_id, ` + RuleColumns + `, created_at, updated_at)
 	VALUES (NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	// An edit keeps the rule's id and created_at, so it keeps its place.
@@ -59,7 +59,7 @@ var statements = []sqlstmt.Statement{
 	stmtDeleteRule: sqlstmt.OnWriter(`DELETE FROM permission_rules WHERE chat_id IS NULL AND id = ?`),
 
 	// An account's row and its target's default: target, account.
-	stmtSelectAccountModes: sqlstmt.OnReader(`SELECT account, mode FROM permission_modes WHERE target = ?1 AND account IN (?2, '*')`),
+	stmtSelectAccountModes: sqlstmt.OnReader(SelectAccountModes),
 	stmtSelectModes:        sqlstmt.OnReader(`SELECT target, account, mode FROM permission_modes ORDER BY target, account`),
 	// A row's first write sets created_at; every write moves updated_at.
 	stmtUpsertMode: sqlstmt.OnWriter(`INSERT INTO permission_modes (target, account, mode, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?4)

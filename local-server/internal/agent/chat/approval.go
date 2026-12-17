@@ -22,6 +22,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
@@ -118,7 +119,7 @@ func (j *runJournal) waitDecision(ctx context.Context, w *waiter) (decision, err
 // once it has landed.
 func (j *runJournal) endApproval(ctx context.Context, a *approval, d decision) error {
 	ended := *a
-	ended.Status, ended.Duration, ended.DecidedAt = d.status, d.duration, nullMillis(normalizeTime(j.s.now()))
+	ended.Status, ended.Duration, ended.Reason, ended.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
 	wctx := context.WithoutCancel(ctx)
 	err := j.s.store.InTx(wctx, func(st stmts) error {
 		if err := upsertApproval(wctx, st, ended); err != nil {
@@ -220,7 +221,7 @@ func (j *runJournal) askAction(ctx context.Context, r tools.ActionRequest) (tool
 	if err := j.closeAction(ctx, a, d); err != nil {
 		return tools.Answer{}, err
 	}
-	return tools.Answer{Approved: d.status == ApprovalApproved, Duration: d.duration}, waitErr
+	return tools.Answer{Approved: d.status == ApprovalApproved, Duration: d.duration, Reason: d.reason}, waitErr
 }
 
 // openAction writes r pending under the open call and publishes the request,
@@ -256,7 +257,7 @@ func (j *runJournal) closeAction(ctx context.Context, a *approval, d decision) e
 	j.asking = false
 	err := j.endApproval(ctx, a, d)
 	if err != nil {
-		a.Status, a.Duration, a.DecidedAt = d.status, d.duration, nullMillis(normalizeTime(j.s.now()))
+		a.Status, a.Duration, a.Reason, a.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
 		j.publish(StatusStreaming)
 		j.s.notify(chatsKey)
 	}
@@ -283,11 +284,12 @@ const (
 	DecisionDeny    ApprovalDecision = "deny"
 )
 
-// decision is how a wait ended: the status the approval records, and for an
-// approval how long it holds.
+// decision is how a wait ended: the status the approval records, for an
+// approval how long it holds, and for an answer the policy refused, why.
 type decision struct {
 	status   ApprovalStatus
 	duration permissions.Duration
+	reason   string
 }
 
 // durationOf is how long each approving answer holds.
@@ -357,9 +359,10 @@ func (s *service) forget(w *waiter) {
 // across a restart. true says the decision reached a waiting turn, not that
 // it was recorded: a cancel ready in the same moment can still win the turn's
 // select. A decision the waiter does not take is ErrBadRequest, and the
-// waiter stays. A Chat or Always answer writes its rule once the waiter is
-// claimed; a write that fails puts the waiter back unless its turn stopped
-// waiting meanwhile, and answers the error, so the user can answer again.
+// waiter stays. An approving answer to an action is confirmed once the waiter
+// is claimed; a confirm that fails puts the waiter back unless its turn
+// stopped waiting meanwhile, and answers the error, so the user can answer
+// again.
 func (s *service) Approve(ctx context.Context, id ApprovalID, d ApprovalDecision) (bool, error) {
 	s.turnsMu.Lock()
 	w, ok := s.pending[id]
@@ -375,11 +378,9 @@ func (s *service) Approve(ctx context.Context, id ApprovalID, d ApprovalDecision
 	delete(s.pending, id)
 	s.turnsMu.Unlock()
 
-	// The rule lands before the decision, so the command's next write finds it,
-	// and never under turnsMu, which no file or database write may hold. A
-	// Command answer writes none: the proxy keeps the command's rule.
-	if d == DecisionChat || d == DecisionAlways {
-		if err := s.ruleWrite(ctx, w.chatID, permissions.GrantRule(w.request.Action), d); err != nil {
+	// Never under turnsMu, which no database write may hold.
+	if out.status == ApprovalApproved && w.request != nil {
+		if out, err = s.confirm(ctx, w, d, out); err != nil {
 			s.turnsMu.Lock()
 			if !w.forgotten {
 				s.pending[id] = w
@@ -392,13 +393,55 @@ func (s *service) Approve(ctx context.Context, id ApprovalID, d ApprovalDecision
 	return true, nil
 }
 
-// writeRule writes rule as chatID's for Chat, or as an always rule for Always,
-// unless the same rule is held there already.
-func (s *service) writeRule(ctx context.Context, chatID ChatID, rule permissions.Rule, d ApprovalDecision) error {
-	if d == DecisionChat {
-		_, err := s.addRule(ctx, chatID, rule)
+// confirmAnswer decides w's action again under the chat's policy as it
+// stands, since a mode or a rule may have tightened while the request waited,
+// and in the same transaction writes the rule a Chat or Always answer adds.
+// Only a grantable ask keeps a Command, Chat or Always answer's duration, as
+// at the card: an answer the policy now refuses is refused with its reason and
+// writes none, and so is one of those to an action that now asks every time;
+// one to an action the policy now allows holds once, so no rule outlives the
+// allow. The rule lands before the decision is delivered, so the command's
+// next write finds it. A Command answer writes none: the proxy keeps the
+// command's rule.
+func (s *service) confirmAnswer(ctx context.Context, w *waiter, d ApprovalDecision, out decision) (decision, error) {
+	act := w.request.Action
+	rule := permissions.GrantRule(act)
+	var refused bool
+	var reason string
+	var wroteChat, wroteAlways bool
+	err := s.store.InTx(ctx, func(st stmts) error {
+		v, why := s.readPolicy(ctx, st, w.chatID, act.Target, act.Account()).Authorize(act)
+		switch {
+		case v.Effect == permissions.Deny:
+			refused, reason = true, why
+			return nil
+		case v.Effect == permissions.Ask && !v.Grantable && d != DecisionOnce:
+			refused, reason = true, "it can now be approved only once: "+why
+			return nil
+		case v.Effect == permissions.Allow:
+			out.duration = permissions.DurationOnce
+			return nil
+		}
+		var err error
+		switch d {
+		case DecisionChat:
+			_, wroteChat, err = s.addRuleIn(ctx, st, w.chatID, rule)
+		case DecisionAlways:
+			_, wroteAlways, err = s.settings.AddRuleOn(ctx, st.Tx(), rule)
+		}
 		return err
+	})
+	if err != nil {
+		return decision{}, err
 	}
-	_, err := s.settings.AddRule(ctx, rule)
-	return err
+	if wroteChat {
+		s.notify(grantsKey(w.chatID))
+	}
+	if wroteAlways {
+		s.notify(appdb.KeyPermissions)
+	}
+	if refused {
+		return decision{status: ApprovalRefused, reason: reason}, nil
+	}
+	return out, nil
 }
