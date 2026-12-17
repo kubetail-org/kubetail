@@ -12,7 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The Overview's top row: four tiles, each a label, a figure and a line under it.
+// The Overview's top row: four tiles, each a label, a figure and a line under it. The compact
+// row a new chat's glance draws has smaller figures, and follows the window and its
+// container's width as that page's compact Needs attention does.
 import { cn } from '@kubetail/ui/lib/utils';
 import type { ReactNode } from 'react';
 
@@ -24,15 +26,28 @@ import { Loading } from './loading';
 const MUTED = 'text-muted-foreground';
 
 // Undefined data draws the spinner in place of the figure and its line.
-function Tile({ label, value, sub }: { label: string; value?: ReactNode; sub?: ReactNode }) {
+function Tile({ label, value, sub, compact }: { label: string; value?: ReactNode; sub?: ReactNode; compact: boolean }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-background px-3.5 py-3">
+    // Compact, 80px tall: 60px of text and 9px over and under it.
+    <div
+      className={cn(
+        'flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-background px-3.5',
+        compact ? 'py-2.25' : 'py-3',
+      )}
+    >
       <div className="truncate text-xs/4.5 font-medium text-muted-foreground">{label}</div>
       {value === undefined ? (
         <Loading />
       ) : (
         <>
-          <div className="truncate text-[22px] leading-none font-semibold text-foreground tabular-nums">{value}</div>
+          <div
+            className={cn(
+              'truncate leading-none font-semibold text-foreground tabular-nums',
+              compact ? 'text-base' : 'text-[22px]',
+            )}
+          >
+            {value}
+          </div>
           <div className="truncate text-xs/4.5">{sub}</div>
         </>
       )}
@@ -68,18 +83,40 @@ type TilesProps = {
   // The totals, never the rows the cards are given.
   namespaces?: Pick<NonNullable<Overview['namespaces']>, 'count' | 'workloads'>;
   warnings?: Pick<NonNullable<Overview['warnings']>, 'count'>;
+  compact?: boolean;
 };
 
-export function Tiles({ nodes, pods, namespaces, warnings }: TilesProps) {
+export function Tiles({ nodes, pods, namespaces, warnings, compact = false }: TilesProps) {
   return (
-    <div className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
-      <Tile label="Nodes ready" value={nodes && `${nodes.ready} / ${nodes.total}`} sub={nodes && nodesLine(nodes)} />
-      <Tile label="Pods running" value={pods && `${pods.running} / ${pods.total}`} sub={pods && podsLine(pods)} />
-      <Tile label="Namespaces" value={namespaces?.count} sub={namespaces && workloadsLine(namespaces.workloads)} />
+    <div
+      className={cn(
+        'grid gap-3',
+        compact ? 'grid-cols-2 min-[960px]:@lg:grid-cols-4' : 'grid-cols-1 @sm:grid-cols-2 @3xl:grid-cols-4',
+      )}
+    >
+      <Tile
+        label="Nodes ready"
+        value={nodes && `${nodes.ready} / ${nodes.total}`}
+        sub={nodes && nodesLine(nodes)}
+        compact={compact}
+      />
+      <Tile
+        label="Pods running"
+        value={pods && `${pods.running} / ${pods.total}`}
+        sub={pods && podsLine(pods)}
+        compact={compact}
+      />
+      <Tile
+        label="Namespaces"
+        value={namespaces?.count}
+        sub={namespaces && workloadsLine(namespaces.workloads)}
+        compact={compact}
+      />
       <Tile
         label="Warnings"
         value={warnings && <span className={cn(warnings.count > 0 && TONE.error.text)}>{warnings.count}</span>}
         sub={<span className={MUTED}>in the last hour</span>}
+        compact={compact}
       />
     </div>
   );

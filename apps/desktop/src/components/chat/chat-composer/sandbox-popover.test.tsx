@@ -40,9 +40,20 @@ describe('SandboxPopover', () => {
     expect(trigger()).toHaveTextContent('Outside for this message');
   });
 
-  it('is disabled until the value it names is known', () => {
+  it('draws a sealed container while the next message runs in the sandbox, and a bare one outside', () => {
+    const seal = () => trigger().querySelector('.lucide-badge-check');
+    const view = render(<SandboxPopover sandboxDisabled={false} thisMessage={false} onThisMessage={onThisMessage} />);
+    expect(trigger().querySelector('.lucide-container')).not.toBeNull();
+    expect(seal()).not.toBeNull();
+    view.rerender(<SandboxPopover sandboxDisabled={false} thisMessage onThisMessage={onThisMessage} />);
+    expect(trigger().querySelector('.lucide-container')).not.toBeNull();
+    expect(seal()).toBeNull();
+  });
+
+  it('is disabled, and unsealed, until the value it names is known', () => {
     render(<SandboxPopover sandboxDisabled={undefined} thisMessage={false} onThisMessage={onThisMessage} />);
     expect(trigger()).toBeDisabled();
+    expect(trigger().querySelector('.lucide-badge-check')).toBeNull();
   });
 
   // The open chat's switch is the only one in the composer, and leaving the

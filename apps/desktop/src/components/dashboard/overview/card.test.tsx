@@ -88,4 +88,29 @@ describe('OverviewCard', () => {
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
   });
+
+  it('draws its header and rows alone when compact, keeping the column headers for screen readers', async () => {
+    await renderOnDashboard(
+      <OverviewCard
+        title="Things"
+        count={5}
+        total={5}
+        grid="grid-cols-[minmax(0,1fr)_40px]"
+        columns={COLUMNS}
+        rows={['a', 'bb']}
+        rowKey={(r) => r}
+        empty="No things"
+        compact
+      />,
+    );
+    expect(screen.getByRole('heading', { name: 'Things' })).toHaveClass('text-muted-foreground');
+    const [headers, ...rows] = within(screen.getByRole('table', { name: 'Things' })).getAllByRole('row');
+    expect(headers).toHaveClass('sr-only');
+    expect(within(headers).getAllByRole('columnheader').length).toBe(COLUMNS.length);
+    expect(rows.map((r) => r.textContent)).toEqual(['a1', 'bb2']);
+    // The first row sits under the header's own border.
+    expect(rows[0]).not.toHaveClass('border-t');
+    expect(rows[1]).toHaveClass('border-t');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
 });

@@ -218,8 +218,8 @@ function renderComposer(props: Props & { replaced?: boolean } = {}) {
   };
 }
 
-const PLACEHOLDER = 'Ask about your cluster…';
-const box = () => screen.getByPlaceholderText(PLACEHOLDER);
+// An open chat's box, or a new chat's.
+const box = () => screen.getByPlaceholderText(/^(Reply|How can I help\?)$/);
 const button = (name: string) => screen.getByRole('button', { name });
 
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
@@ -304,6 +304,24 @@ describe('ChatComposer', () => {
     expect(screen.getByRole('button', { name: 'Add context' })).toBeInTheDocument();
     view.rerender({ chatID: 'c1' });
     expect(screen.getByRole('button', { name: 'Add context' })).toBeInTheDocument();
+  });
+
+  // A new chat's box is the page's centrepiece; an open chat's sits under the transcript.
+  it('asks a new chat how it can help, and an open one for a reply in larger type', () => {
+    const view = renderComposer({ chatID: null });
+    const fresh = screen.getByPlaceholderText('How can I help?');
+    expect(fresh).toHaveClass('text-sm/5');
+    expect(fresh.parentElement).toHaveClass('shadow-[0_8px_24px_rgb(0_0_0/0.08),0_1px_3px_rgb(0_0_0/0.06)]');
+
+    view.rerender({ chatID: 'c1' });
+    const open = screen.getByPlaceholderText('Reply');
+    expect(open).toHaveClass('text-base/5');
+    expect(open.parentElement).toHaveClass('shadow-sm');
+    // The dashboard's one-line new chat reads as its open chats do.
+    view.rerender({ chatID: null, oneLine: true });
+    const line = screen.getByPlaceholderText('How can I help?');
+    expect(line).toHaveClass('text-base/5');
+    expect(line.parentElement).toHaveClass('shadow-sm');
   });
 
   it('draws the sandbox button where there is a sandbox', () => {
@@ -592,10 +610,9 @@ describe('ChatComposer', () => {
     expect(picker()).toBeInTheDocument();
   });
 
-  // The dashboard's sidebar names its own prompt; the placeholders that say why nothing
-  // can be sent keep their place over it.
-  it('says the caller’s placeholder while no other applies', () => {
-    const view = renderComposer({ chatID: null, placeholder: 'How can I help?' });
+  // The placeholders that say why nothing can be sent keep their place over the prompt.
+  it('says how it can help while no other placeholder applies', () => {
+    const view = renderComposer({ chatID: null });
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'How can I help?');
 
     view.rerender({ clusterID: undefined });
@@ -610,7 +627,9 @@ describe('ChatComposer', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
     expect(addContextFirst()).toBe(false);
-    expect(screen.getByRole('textbox')).toHaveClass('min-h-15');
+    // 123px empty: an 84px text area over a 37px toolbar.
+    expect(screen.getByRole('textbox')).toHaveClass('min-h-21');
+    expect(screen.getByRole('button', { name: 'Add context' }).parentElement).toHaveClass('h-9.25');
 
     view.rerender({ oneLine: true });
     expect(addContextFirst()).toBe(true);

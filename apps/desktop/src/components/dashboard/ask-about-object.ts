@@ -18,6 +18,7 @@
 // the model as the user's own, and a textarea draws such a character as nothing. The line
 // does not name the cluster: it joins the new chat's draft on the cluster Ask ran on, which
 // no other cluster's composer reads.
+// A new chat's glance words its question about a problem pod the same way.
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback } from 'react';
 
@@ -25,6 +26,7 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import { useAppendChatDraft, useChatOutbox } from '@/lib/chat-outbox';
 import { apiGroupOf } from '@/lib/dashboard-resources';
 import type { ObjectRef } from '@/lib/object-actions';
+import type { ProblemPod } from '@/lib/overview';
 import { useRightSidebar } from '@/lib/right-sidebar';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -38,6 +40,11 @@ export function askDraft({ apiVersion, resource, kind, namespace, name }: Object
   const what = group.includes('.') ? `${kind} (${resource}.${group})` : kind;
   const path = namespace ? `${namespace}/${name}` : name;
   return `About ${visibleTitle(what)} ${visibleTitle(path)}: `;
+}
+
+/** A new chat's question about a problem pod: `Why is pod <name> in <namespace> <status>?` */
+export function whyDraft({ name, namespace, status }: Pick<ProblemPod, 'name' | 'namespace' | 'status'>): string {
+  return `Why is pod ${visibleTitle(name)} in ${visibleTitle(namespace)} ${visibleTitle(status.label)}?`;
 }
 
 /**

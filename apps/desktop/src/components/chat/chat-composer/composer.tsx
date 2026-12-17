@@ -111,8 +111,6 @@ type ChatComposerProps = {
   /** The open chat's sandbox switch. */
   onSwitchSandbox?: (disabled: boolean) => void;
   onSwitchNetwork?: (enabled: boolean) => void;
-  /** What the box says while no other placeholder applies. */
-  placeholder?: string;
   /** Draw a new chat's box one line high, as an open chat's is. */
   oneLine?: boolean;
 };
@@ -157,7 +155,6 @@ export function ChatComposer({
   switching = false,
   onSwitchSandbox = noop,
   onSwitchNetwork = noop,
-  placeholder: prompt = 'Ask about your cluster…',
   oneLine = false,
 }: ChatComposerProps) {
   const { models, snapshotComplete } = useModels();
@@ -303,7 +300,7 @@ export function ChatComposer({
     draft.trim() !== '';
   // All only once the watch they wait on has answered: a window at startup has not
   // failed to pick anything, and a catalog still in flight is not an empty one.
-  let placeholder = prompt;
+  let placeholder = openChat ? 'Reply' : 'How can I help?';
   if (snapshotComplete && models.length === 0) placeholder = 'Connect ChatGPT, or set an API key and restart Kubetail';
   else if (snapshotComplete && providerGone)
     placeholder =
@@ -419,9 +416,10 @@ export function ChatComposer({
         </p>
       )}
       <div className="flex flex-col gap-1">
-        {/* A new chat's box is tall with Send under the text, unless asked for one line; an open chat's is one line with Send beside it. */}
+        {/* A new chat's box is tall with Send under the text, unless asked for one line; an open chat's is one line with Send beside it.
+            Tall, it is 123px empty: an 84px text area over a 37px toolbar. */}
         <div
-          className={`flex rounded-[10px] border bg-background shadow-sm focus-within:border-ring dark:bg-card ${compact ? 'items-end' : 'flex-col'}`}
+          className={`flex rounded-[10px] border bg-background focus-within:border-ring dark:bg-card ${compact ? 'items-end shadow-sm' : 'flex-col shadow-[0_8px_24px_rgb(0_0_0/0.08),0_1px_3px_rgb(0_0_0/0.06)]'}`}
         >
           {compact && (
             <div className="shrink-0 p-1.5">
@@ -436,7 +434,7 @@ export function ChatComposer({
             readOnly={send.status === 'sending' || send.status === 'held' || unfiled}
             placeholder={placeholder}
             rows={1}
-            className={`max-h-60 w-full resize-none bg-transparent px-3.5 text-sm/5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5' : 'min-h-15 pt-3.5 pb-1'}`}
+            className={`max-h-60 w-full resize-none bg-transparent px-3.5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 text-base/5' : 'min-h-21 pt-3.5 pb-1 text-sm/5'}`}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               // Enter while an IME is composing confirms the character, not the message.
@@ -445,7 +443,9 @@ export function ChatComposer({
               onSend();
             }}
           />
-          <div className={`flex shrink-0 gap-2 ${compact ? 'justify-end p-1.5' : 'justify-between px-2.5 pb-2.5'}`}>
+          <div
+            className={`flex shrink-0 gap-2 ${compact ? 'justify-end p-1.5' : 'h-9.25 justify-between px-px pb-px'}`}
+          >
             {!compact && <ContextPopover />}
             {action}
           </div>

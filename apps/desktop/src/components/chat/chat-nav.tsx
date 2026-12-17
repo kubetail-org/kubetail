@@ -21,6 +21,10 @@
 // The mode decides two things at once, which is why it is one prop: which chats are
 // listed, and where a row points. In chat mode a chat is a route; on the dashboard it
 // is the panel's search param, and the list sits behind the tab strip's History button.
+//
+// On `/chat` the list opens with a *New chat* row, drawn active: the chat not yet
+// started. It is no stored chat, so it has no actions, and the first send's chat
+// takes its place.
 import { buttonVariants } from '@kubetail/ui/elements/button';
 import {
   DropdownMenu,
@@ -30,7 +34,7 @@ import {
 } from '@kubetail/ui/elements/dropdown-menu';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { cn } from '@kubetail/ui/lib/utils';
-import { Link } from '@tanstack/react-router';
+import { Link, useLocation } from '@tanstack/react-router';
 import { MessageCircle, MoreHorizontal, SquarePen } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { RefCallback, RefObject } from 'react';
@@ -70,6 +74,18 @@ function NoChats() {
       <p className="max-w-50 text-xs text-muted-foreground">
         Ask about your cluster with New chat. Your chats will show up here.
       </p>
+    </div>
+  );
+}
+
+// The chat not yet started, which the window is on: active, with nothing to link to. It
+// draws as current but leaves `aria-current` to the New chat link, the nav's one mark.
+function NewChatRow() {
+  return (
+    <div className={ROW}>
+      <div data-status="active" className={ROW_LINK}>
+        <span className="truncate">New chat</span>
+      </div>
     </div>
   );
 }
@@ -146,14 +162,15 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   // button, where the drawer's trap would otherwise lose it; a blur leaves it wherever
   // the user moved it.
   const refocus = useRef<string | null>(null);
-  // The list position of a row, or the search box, that left holding focus, read once the
-  // list has redrawn.
+  // The list position of a row that left holding focus, read once the list has redrawn.
   const orphanedFocus = useRef<number | null>(null);
   const navRef = useRef<HTMLElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const newChatRef = useRef<HTMLAnchorElement>(null);
 
   const onDashboard = mode === 'dashboard';
+  // Subscribed via `useLocation`, as the sidebar stays mounted across navigations.
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const newChatShown = !onDashboard && pathname === '/chat';
   // Both watches: the rows are filtered by the window's cluster, so a chats snapshot
   // that lands first has every row filtered out until the clusters watch names one.
   // The spinner gates on the unfiltered phases; the empty state then covers an empty
@@ -164,9 +181,6 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
   const chats = all.filter((chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scope);
   const needle = query.trim().toLowerCase();
-  // Chat mode's list has a search box over Recents; the heading then sits its 8px below
-  // it, as New chat sits above it.
-  const searchShown = !onDashboard && chats.length > 0;
   // A title matches as stored or as the row spells it, so text copied off a row finds it.
   const matches = (title: string) =>
     title.toLowerCase().includes(needle) || visibleTitle(chatTitleOf(title)).toLowerCase().includes(needle);
@@ -180,15 +194,14 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
 
   // A row that leaves the list holding focus (a rename or delete, here or in another window,
   // or a search no longer matching) drops it on the body, where the drawer's trap starts
-  // over. Focus goes to the row now in its place, the last row, the search box, New chat,
-  // or the caller's fallback.
+  // over. Focus goes to the row now in its place, the last row, the search box, or the
+  // caller's fallback.
   useLayoutEffect(() => {
     const index = orphanedFocus.current;
     orphanedFocus.current = null;
     if (index === null || (document.activeElement && document.activeElement !== document.body)) return;
     const links = navRef.current!.querySelectorAll<HTMLElement>('[data-row-link]');
-    const target =
-      links[Math.min(index, links.length - 1)] ?? searchRef.current ?? newChatRef.current ?? focusFallback?.current;
+    const target = links[Math.min(index, links.length - 1)] ?? searchRef.current ?? focusFallback?.current;
     target?.focus();
   });
 
@@ -197,11 +210,13 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
       {/* Writes nothing: the first send from `/chat` creates the chat, so a stray
           click leaves no empty row behind. The panel has no such link — typing in its
           composer is how a dashboard chat starts. `cn` merges away the button base's
-          `border-transparent`, which would otherwise win over the outline's color. */}
+          `border-transparent`, which would otherwise win over the outline's color.
+          Current only on `/chat` itself: under a prefix match it would be current beside
+          an open chat's row too. */}
       {!onDashboard && (
         <Link
-          ref={newChatRef}
           to="/chat"
+          activeOptions={{ exact: true }}
           className={cn(buttonVariants({ variant: 'outline' }), 'mb-2 w-full', SIDEBAR_CONTROL_CLASS)}
         >
           <SquarePen aria-hidden />
@@ -210,14 +225,8 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
       )}
 
       {/* Sticky, so the rows it filters scroll under it. */}
-      {searchShown && (
-        <div
-          className="sticky top-0 z-10 bg-sidebar pb-2"
-          // The last chat going takes the search box with it.
-          ref={(search) => () => {
-            if (search?.contains(document.activeElement)) orphanedFocus.current = 0;
-          }}
-        >
+      {!onDashboard && (
+        <div className="sticky top-0 z-10 bg-sidebar pb-2">
           <SearchBox
             ref={searchRef}
             aria-label="Search chats"
@@ -231,16 +240,11 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
         </div>
       )}
 
-      {connecting && chats.length === 0 && <Spinner size="sm" className="mt-2 self-center" />}
-
-      {!connecting && chats.length === 0 && (onDashboard ? <p className={NOTE}>No chats yet.</p> : <NoChats />)}
-
-      {chats.length > 0 &&
-        (shown.length > 0 ? (
-          <SectionHeading label="Recents" className={searchShown ? 'mt-0' : undefined} />
-        ) : (
-          <p className={NOTE}>No chats match.</p>
-        ))}
+      {/* Under chat mode's search box, the heading sits its 8px below it, as New chat sits above it. */}
+      {(newChatShown || shown.length > 0) && (
+        <SectionHeading label="Recents" className={onDashboard ? undefined : 'mt-0'} />
+      )}
+      {newChatShown && <NewChatRow />}
 
       {shown.map((chat, index) => (
         // One element per chat, holding its row or its rename box. The ref's cleanup runs
@@ -275,6 +279,15 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
           )}
         </div>
       ))}
+
+      {chats.length > 0 && shown.length === 0 && <p className={NOTE}>No chats match.</p>}
+
+      {connecting && chats.length === 0 && <Spinner size="sm" className="mt-2 self-center" />}
+
+      {/* On `/chat`, the New chat row stands in for the empty state. */}
+      {!connecting &&
+        chats.length === 0 &&
+        (onDashboard ? <p className={NOTE}>No chats yet.</p> : !newChatShown && <NoChats />)}
 
       <ChatDeleteDialog chat={confirmingChat} onClose={() => setConfirming(null)} />
     </nav>

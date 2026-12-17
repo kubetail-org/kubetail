@@ -37,15 +37,30 @@ vi.mock('@/gql', () => ({
 // The window's cluster: the list is the active cluster's chats and nobody else's.
 const { useActiveClusterMock } = vi.hoisted(() => ({ useActiveClusterMock: vi.fn() }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
+// The window's path: an open chat's, unless a test puts it on `/chat`.
+const { location } = vi.hoisted(() => ({ location: { pathname: '/chat/c1' } }));
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, params, search, children, ...rest }: Record<string, unknown> & { children: React.ReactNode }) => {
+  useLocation: ({ select }: { select: (l: typeof location) => unknown }) => select(location),
+  Link: ({
+    to,
+    params,
+    search,
+    activeOptions,
+    children,
+    ...rest
+  }: Record<string, unknown> & { children: React.ReactNode }) => {
     const path =
       typeof to === 'string' && params ? to.replace('$chatId', (params as { chatId: string }).chatId) : String(to);
     // A dashboard row writes its search with an updater, so call it the way the
     // router would — over a stand-in previous search — and put the result on the href.
     const next = typeof search === 'function' ? (search as (p: unknown) => Record<string, unknown>)(PREV_SEARCH) : null;
     return (
-      <a href={next ? `${path}?${new URLSearchParams(next as Record<string, string>)}` : path} {...rest}>
+      <a
+        href={next ? `${path}?${new URLSearchParams(next as Record<string, string>)}` : path}
+        // Says how the router would match it for its current mark.
+        data-exact={(activeOptions as { exact?: boolean } | undefined)?.exact}
+        {...rest}
+      >
         {children}
       </a>
     );
@@ -80,6 +95,7 @@ const menuFor = async (user: ReturnType<typeof userEvent.setup>, title: string) 
 
 beforeEach(() => {
   vi.clearAllMocks();
+  location.pathname = '/chat/c1';
   useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
   renameMock.mockResolvedValue({ data: { chatRename: chat('c1', 'renamed') } });
   deleteMock.mockResolvedValue({ data: { chatDelete: true } });
@@ -135,6 +151,8 @@ describe('ChatNav', () => {
   it('has 8px under the search box, as over it, before Recents', () => {
     renderNav([chat('c1', 'First chat')]);
     expect(screen.getByRole('link', { name: 'New chat' })).toHaveClass('mb-2');
+    // Current on `/chat` alone, never beside an open chat's row.
+    expect(screen.getByRole('link', { name: 'New chat' })).toHaveAttribute('data-exact', 'true');
     expect(screen.getByRole('searchbox', { name: 'Search chats' }).closest('.sticky')).toHaveClass('pb-2');
     expect(screen.getByRole('heading', { name: 'Recents' })).toHaveClass('mt-0');
   });
@@ -197,9 +215,45 @@ describe('ChatNav', () => {
     expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
   });
 
-  it('offers a search only in chat mode, and only with chats to search', () => {
+  describe('on a chat not yet started', () => {
+    beforeEach(() => {
+      location.pathname = '/chat';
+    });
+
+    it('lists it first under Recents, active and with no actions', () => {
+      renderNav([chat('c1', 'First chat')]);
+      const row = screen.getByText('New chat', { selector: 'span' }).parentElement!;
+      expect(row).toHaveAttribute('data-status', 'active');
+      // The router marks the New chat link current; the list adds no second mark.
+      expect(row.closest('nav')!.querySelectorAll('[aria-current]')).toHaveLength(0);
+      expect(row.closest('nav')!.textContent).toMatch(/Recents\s*New chat\s*First chat/);
+      expect(screen.queryByRole('button', { name: 'Actions for New chat' })).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button', { name: /^Actions for/ })).toHaveLength(1);
+    });
+
+    it('draws it in place of the empty state when the cluster has no chats', () => {
+      renderNav([], 'live');
+      expect(screen.getByText('New chat', { selector: 'span' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Recents' })).toBeInTheDocument();
+      expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
+    });
+
+    it('keeps it through a search that matches no chat', () => {
+      renderNav([chat('c1', 'First chat')]);
+      fireEvent.change(screen.getByRole('searchbox', { name: 'Search chats' }), { target: { value: 'nothing' } });
+      expect(screen.getByText('New chat', { selector: 'span' })).toBeInTheDocument();
+      expect(screen.getByText('No chats match.')).toBeInTheDocument();
+    });
+
+    it('draws no such row on the dashboard', () => {
+      renderNav([], 'live', 'dashboard');
+      expect(screen.queryByText('New chat', { selector: 'span' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('offers a search only in chat mode, with chats or none', () => {
     const { unmount } = renderNav([], 'live');
-    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'Search chats' })).toBeInTheDocument();
     unmount();
 
     renderNav([chat('c1', 'A dashboard chat', 'Dashboard')], 'live', 'dashboard');
@@ -511,13 +565,13 @@ describe('ChatNav', () => {
     expect(screen.getByRole('link', { name: 'Second chat' })).toHaveFocus();
   });
 
-  it('moves focus to New chat when the focused last chat leaves', () => {
+  it('moves focus to the search box when the focused last chat leaves', () => {
     const view = renderNav([chat('c1', 'First chat')]);
     screen.getByRole('link', { name: 'First chat' }).focus();
 
     useChatsMock.mockReturnValue({ chats: [], phase: 'live' });
     view.rerender(<ChatNav mode="chat" />);
-    expect(screen.getByRole('link', { name: 'New chat' })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Search chats' })).toHaveFocus();
   });
 
   it.each([
@@ -571,13 +625,13 @@ describe('ChatNav', () => {
     },
   );
 
-  it('moves focus to New chat when the last chat goes while the search box holds it', () => {
+  it('keeps the search box, and its focus, when the last chat goes', () => {
     const view = renderNav([chat('c1', 'First chat')]);
     screen.getByRole('searchbox', { name: 'Search chats' }).focus();
 
     useChatsMock.mockReturnValue({ chats: [], phase: 'live' });
     view.rerender(<ChatNav mode="chat" />);
-    expect(screen.getByRole('link', { name: 'New chat' })).toHaveFocus();
+    expect(screen.getByRole('searchbox', { name: 'Search chats' })).toHaveFocus();
   });
 
   it('moves focus to the caller’s fallback when the focused last row leaves the dashboard’s list', () => {

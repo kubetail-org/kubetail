@@ -13,3 +13,4 @@
 // limitations under the License.
 
 export { OverviewPage } from './page';
+export { OverviewGlance } from './glance';

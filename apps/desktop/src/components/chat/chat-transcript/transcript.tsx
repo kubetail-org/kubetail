@@ -1533,7 +1533,7 @@ function Message({
       <div
         className={
           mine
-            ? 'max-w-[80%] rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap'
+            ? 'max-w-[80%] rounded-lg bg-muted px-3 py-2 text-base/6.5 whitespace-pre-wrap'
             : 'w-full px-1 pt-2 text-sm *:last:mb-0'
         }
       >
@@ -1546,7 +1546,14 @@ function Message({
             finishedAt={message.finishedAt}
           />
         )}
-        {mine ? text : <Markdown text={text} />}
+        {/* The question and the answer read larger than the work, calls and requests around them. */}
+        {mine ? (
+          text
+        ) : (
+          <div className="text-base/6.5 *:last:mb-0">
+            <Markdown text={text} />
+          </div>
+        )}
         {working && (
           <span className="ml-1 inline-flex align-middle" role="status" aria-label="Answering">
             <Spinner size="sm" />

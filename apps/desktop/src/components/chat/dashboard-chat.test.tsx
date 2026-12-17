@@ -101,7 +101,7 @@ describe('DashboardChat', () => {
   it('starts a chat in a one-line box with its own prompt while no tab is active', async () => {
     await render();
 
-    expect(paneProps.current).toMatchObject({ mode: 'dashboard', placeholder: 'How can I help?', oneLine: true });
+    expect(paneProps.current).toMatchObject({ mode: 'dashboard', oneLine: true });
     expect(paneProps.current).not.toHaveProperty('chatID');
     expect(screen.getByRole('heading')).toHaveTextContent('Ask about kind-kubetail');
     expect(screen.getByText('To ask about a pod, node or event, pick Ask about in its menu.')).toBeInTheDocument();
@@ -126,7 +126,7 @@ describe('DashboardChat', () => {
     tabsState.active = 'c1';
     await render('/dashboard?chat=c1');
 
-    expect(paneProps.current).toMatchObject({ chatID: 'c1', mode: 'dashboard', placeholder: 'Reply' });
+    expect(paneProps.current).toMatchObject({ chatID: 'c1', mode: 'dashboard' });
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
   });
 
