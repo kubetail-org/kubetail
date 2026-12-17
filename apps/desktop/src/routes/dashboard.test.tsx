@@ -116,6 +116,19 @@ vi.mock('@/components/dashboard/objects-table/table', () => ({
   ),
 }));
 
+// The YAML dialog has its own suite; this stand-in names the object it is handed.
+type YamlDialogProps = { object?: { namespace: string; name: string }; onClose: () => void };
+vi.mock('@/components/dashboard/object-yaml-dialog', () => ({
+  ObjectYamlDialog: ({ object, onClose }: YamlDialogProps) =>
+    object ? (
+      <div data-testid="yaml-dialog" data-object={`${object.namespace}/${object.name}`}>
+        <button type="button" onClick={onClose}>
+          close yaml
+        </button>
+      </div>
+    ) : null,
+}));
+
 // The join of incidents onto objects, which the page hands the table.
 const { objectIncidents } = vi.hoisted(() => ({ objectIncidents: () => [] }));
 vi.mock('@/lib/object-incidents', () => ({ useObjectIncidents: () => objectIncidents }));
@@ -230,7 +243,7 @@ describe('dashboard route', () => {
     expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
   });
 
-  it.each(['yaml', 'events', 'logs'])('focuses a row’s object on its %s tab', async (action) => {
+  it.each(['events', 'logs'])('focuses a row’s object on its %s tab', async (action) => {
     await render('/dashboard?resource=deployments', [KIND]);
     fireEvent.click(screen.getByRole('button', { name: action }));
     expect(focusObject).toHaveBeenCalledWith(
@@ -555,6 +568,42 @@ describe('dashboard route', () => {
     await act(() => router.navigate({ to: '/dashboard', search: { resource: 'pods' } }));
     await act(() => router.navigate({ to: '/dashboard', search: { resource: 'events' } }));
     expect(propsOf('events-table').openUid).toBeUndefined();
+  });
+
+  describe('the YAML dialog', () => {
+    const dialog = () => screen.queryByTestId('yaml-dialog');
+
+    it('opens on a View YAML, focusing nothing, and closes', async () => {
+      await render('/dashboard?resource=deployments', [KIND]);
+      expect(dialog()).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'yaml' }));
+      expect(dialog()).toHaveAttribute('data-object', 'shop/web');
+      expect(focusObject).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'close yaml' }));
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('closes when the namespace scope changes', async () => {
+      const { router } = await render('/dashboard?resource=deployments', [KIND]);
+      fireEvent.click(screen.getByRole('button', { name: 'yaml' }));
+      await act(() => router.navigate({ to: '/dashboard', search: { resource: 'deployments', namespace: 'shop' } }));
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('closes on a new kind', async () => {
+      const pods = { ...KIND, apiVersion: 'v1', kind: 'Pod', resource: 'pods' };
+      const { router } = await render('/dashboard?resource=deployments', [KIND, pods]);
+      fireEvent.click(screen.getByRole('button', { name: 'yaml' }));
+      await act(() => router.navigate({ to: '/dashboard', search: { resource: 'pods' } }));
+      expect(dialog()).not.toBeInTheDocument();
+    });
+
+    it('closes when the cluster’s cache changes', async () => {
+      await render('/dashboard?resource=deployments', [KIND]);
+      fireEvent.click(screen.getByRole('button', { name: 'yaml' }));
+      emit({ kinds: [KIND], active: true, cacheID: 'cache-2', phase: 'live' });
+      expect(dialog()).not.toBeInTheDocument();
+    });
   });
 
   describe('the open object', () => {

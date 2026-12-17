@@ -19,6 +19,7 @@ import { chevronColumn } from '@/components/dashboard/chevron-column';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 import type { GVR } from '@/lib/gvr';
+import { rowMenuItems } from '@/lib/object-actions';
 import type { ObjectAction } from '@/lib/object-actions';
 
 export function actionsColumn(
@@ -31,7 +32,7 @@ export function actionsColumn(
     onOpen,
     before: {
       buttons: 1,
-      cell: (o) => <ActionsMenu gvr={gvr} name={o.name} onAction={(action) => onAction(action, o)} />,
+      cell: (o) => <ActionsMenu items={rowMenuItems(gvr)} name={o.name} onAction={(action) => onAction(action, o)} />,
     },
   });
 }

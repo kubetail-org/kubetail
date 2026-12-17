@@ -20,6 +20,7 @@ import { StatusPill } from '@/components/dashboard/status-pill';
 import { Elapsed } from '@/components/primitives/elapsed';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { PODS_GVR } from '@/lib/gvr';
+import { rowMenuItems } from '@/lib/object-actions';
 import type { ObjectAction } from '@/lib/object-actions';
 import { useObjectView } from '@/lib/object-view';
 import { podOwnerLine } from '@/lib/overview';
@@ -88,7 +89,9 @@ function columns(onAction: (action: ObjectAction, pod: ProblemPod) => void): Car
     {
       key: 'actions',
       header: '',
-      cell: (pod) => <ActionsMenu gvr={PODS_GVR} name={pod.name} onAction={(action) => onAction(action, pod)} />,
+      cell: (pod) => (
+        <ActionsMenu items={rowMenuItems(PODS_GVR)} name={pod.name} onAction={(action) => onAction(action, pod)} />
+      ),
     },
   ];
 }

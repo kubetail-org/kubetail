@@ -12,8 +12,14 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// An object's body as YAML, the way `kubectl get -o yaml` prints it.
+// An object's body as YAML, the way `kubectl get -o yaml` prints it, and the hook that
+// follows one object's body live.
+import { useMemo, useState } from 'react';
 import { stringify } from 'yaml';
+
+import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
+import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
+import type { FocusedObject } from '@/lib/object-view';
 
 // kubectl's order for the top-level keys; the rest keep the body's own.
 const LEADING = ['apiVersion', 'kind', 'metadata', 'spec', 'status'];
@@ -27,4 +33,30 @@ export function objectYaml(body: unknown): string {
   ]);
   // A long value stays on its line: folding it would change what the user copies.
   return stringify(ordered, { lineWidth: 0 });
+}
+
+// What `useObjectYaml` has for an object: the state of its watch, and the last body seen as
+// YAML, held through a reconnect and once the object is gone. `loading` and `reconnecting`
+// are a watch that is not live, without a body and with one; `missing` and `deleted` are a
+// live watch that lacks the object, likewise.
+export type ObjectYaml = {
+  state: 'no-cache' | 'loading' | 'reconnecting' | 'live' | 'missing' | 'deleted';
+  yaml: string | undefined;
+};
+
+// One object's body as YAML, live, on a connection of its own: its kind's page may already
+// hold the same watch, and a second shared consumer would never see the snapshot. The
+// caller keys it on the object's uid, so it never holds another object's body.
+export function useObjectYaml(object: FocusedObject): ObjectYaml {
+  const { objects, active, phase } = useClusterCachedDataObjects(object, { unshared: true });
+  const current = objects.find((o) => o.uid === object.uid);
+  const [held, setHeld] = useState<ClusterCachedDataObject>();
+  if (current && current !== held) setHeld(current);
+  const shown = current ?? held;
+  const yaml = useMemo(() => (shown ? objectYaml(shown.rawJSON) : undefined), [shown]);
+
+  if (!active) return { state: 'no-cache', yaml: undefined };
+  if (phase !== 'live') return { state: yaml === undefined ? 'loading' : 'reconnecting', yaml };
+  if (current) return { state: 'live', yaml };
+  return { state: yaml === undefined ? 'missing' : 'deleted', yaml };
 }

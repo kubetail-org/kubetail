@@ -12,9 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { describe, expect, it } from 'vitest';
+import { renderHook } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
-import { objectYaml } from './object-yaml';
+const { useObjectsMock } = vi.hoisted(() => ({ useObjectsMock: vi.fn() }));
+vi.mock('@/lib/cluster-cached-data-objects', () => ({ useClusterCachedDataObjects: useObjectsMock }));
+
+const { objectYaml, useObjectYaml } = await import('./object-yaml');
 
 describe('objectYaml', () => {
   it('leads with kubectl’s keys, the rest in the body’s order', () => {
@@ -33,5 +37,54 @@ describe('objectYaml', () => {
     expect(objectYaml(null)).toBe('null\n');
     expect(objectYaml(undefined)).toBe('null\n');
     expect(objectYaml(['a'])).toBe('- a\n');
+  });
+});
+
+describe('useObjectYaml', () => {
+  const POD = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u1', namespace: 'shop', name: 'web-1' };
+  const row = (phase: string, uid = 'u1') => ({ uid, name: 'web-1', rawJSON: { status: { phase } } });
+  const watch = (objects: unknown[], phase = 'live', active = true) =>
+    useObjectsMock.mockReturnValue({ objects, active, phase });
+  const RUNNING = 'status:\n  phase: Running\n';
+
+  it('watches the object’s kind on a connection of its own', () => {
+    watch([]);
+    renderHook(() => useObjectYaml(POD));
+    expect(useObjectsMock).toHaveBeenCalledWith(POD, { unshared: true });
+  });
+
+  it('follows the body live as it changes', () => {
+    watch([row('Pending')]);
+    const { result, rerender } = renderHook(() => useObjectYaml(POD));
+    expect(result.current).toEqual({ state: 'live', yaml: 'status:\n  phase: Pending\n' });
+    watch([row('Running')]);
+    rerender();
+    expect(result.current).toEqual({ state: 'live', yaml: RUNNING });
+  });
+
+  it('keeps the last body through a reconnect, and marks it deleted once the live watch lacks it', () => {
+    watch([row('Running')]);
+    const { result, rerender } = renderHook(() => useObjectYaml(POD));
+    watch([], 'reconnecting');
+    rerender();
+    expect(result.current).toEqual({ state: 'reconnecting', yaml: RUNNING });
+    watch([row('Running', 'other')]);
+    rerender();
+    expect(result.current).toEqual({ state: 'deleted', yaml: RUNNING });
+  });
+
+  it('waits for the snapshot, then says the object is missing from it', () => {
+    watch([], 'connecting');
+    const { result, rerender } = renderHook(() => useObjectYaml(POD));
+    expect(result.current).toEqual({ state: 'loading', yaml: undefined });
+    watch([row('Running', 'other')]);
+    rerender();
+    expect(result.current).toEqual({ state: 'missing', yaml: undefined });
+  });
+
+  it('says there is no cache without an active one', () => {
+    watch([row('Running')], 'live', false);
+    const { result } = renderHook(() => useObjectYaml(POD));
+    expect(result.current).toEqual({ state: 'no-cache', yaml: undefined });
   });
 });
