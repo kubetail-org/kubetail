@@ -11,6 +11,10 @@
 # bytes, which name OID 2.16.840.1.101.3.4.3.19, and is 2,614 bytes long.
 ML_DSA_87_SPKI_PREFIX=30820a32300b060960864801650304031303820a2100
 ML_DSA_87_SPKI_LENGTH=2614
+# Every ML-DSA-87 signature is 4,627 bytes long. sign-update-manifest.sh reads
+# it.
+# shellcheck disable=SC2034
+ML_DSA_87_SIGNATURE_LENGTH=4627
 
 # ml_dsa_require_openssl fails unless openssl is OpenSSL 3.5 or later, the
 # first to sign ML-DSA. macOS's LibreSSL fails.

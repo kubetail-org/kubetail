@@ -30,3 +30,19 @@ setup() {
   [ "$(jq -c . <<<"$output")" = \
     '{"payloadType":"t","payload":"aGVsbG8gd29ybGQ=","signatures":[{"keyid":"A","sig":"b25l"},{"keyid":"B","sig":"dHdv"}]}' ]
 }
+
+@test "dsse_envelope fails when openssl fails to encode the payload or a signature" {
+  printf 'hello world' >"$dir/payload"
+  printf 'one' >"$dir/a.sig"
+  printf 'two' >"$dir/b.sig"
+  # An openssl that fails on $FAIL_ON alone.
+  mkdir "$dir/bin"
+  printf '#!/bin/sh\n[ "$(cat)" != "$FAIL_ON" ]\n' >"$dir/bin/openssl"
+  chmod +x "$dir/bin/openssl"
+  PATH="$dir/bin:$PATH"
+  for input in two 'hello world'; do
+    FAIL_ON=$input run dsse_envelope t "$dir/payload" A "$dir/a.sig" B "$dir/b.sig"
+    [ "$status" -eq 1 ]
+    [ -z "$output" ]
+  done
+}

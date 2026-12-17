@@ -16,16 +16,19 @@ dsse_pae() {
 
 # dsse_envelope <payload type> <payload file> [<keyid> <signature file>]...
 # prints the envelope: the payload and each signature in standard base64, the
-# signatures in the order given.
+# signatures in the order given. Each is encoded in an assignment of its own,
+# so a failed openssl fails the envelope: the status of a $(...) inside an
+# argument is lost.
 dsse_envelope() {
-	_type=$1 _payload=$2
+	_type=$1
+	_payload=$(openssl base64 -A <"$2") || return
 	shift 2
 	_sigs='[]'
 	while [ $# -gt 0 ]; do
-		_sigs=$(printf %s "$_sigs" | jq -c --arg keyid "$1" --arg sig "$(openssl base64 -A <"$2")" \
-			'. + [{$keyid, $sig}]')
+		_sig=$(openssl base64 -A <"$2") || return
+		_sigs=$(printf %s "$_sigs" | jq -c --arg keyid "$1" --arg sig "$_sig" '. + [{$keyid, $sig}]') || return
 		shift 2
 	done
-	jq -n --arg payloadType "$_type" --arg payload "$(openssl base64 -A <"$_payload")" \
+	jq -n --arg payloadType "$_type" --arg payload "$_payload" \
 		--argjson signatures "$_sigs" '{payloadType: $payloadType, payload: $payload, signatures: $signatures}'
 }
