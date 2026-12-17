@@ -26,11 +26,10 @@ import { expectProseText, fakeLogWindows } from '@/test-utils';
 
 // One seam: urql's hooks. The outbox is the real one, since what the composer draws
 // is its entry, and so is the catalog it picks from.
-const { sendMock, cancelMock, catalog, reexecute, openUsage } = vi.hoisted(() => ({
+const { sendMock, cancelMock, catalog, reexecute } = vi.hoisted(() => ({
   sendMock: vi.fn(),
   cancelMock: vi.fn(),
   reexecute: vi.fn(),
-  openUsage: vi.fn(),
   catalog: { current: {} },
 }));
 
@@ -43,7 +42,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
   useFoldedSubscription: () => ({ data: undefined, connected: true }),
 }));
-vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt', useOpenChatGPTUsage: () => openUsage }));
+vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt' }));
 // The cluster a held send is retried under, named before the chat's own is known.
 vi.mock('@/lib/clusters', async (importOriginal) => {
   const { clusterRecord } = await import('@/test-utils');
@@ -1120,8 +1119,6 @@ describe('ChatComposer', () => {
   });
 });
 
-// A pick on the ChatGPT plan says so beside the closed selector, with the way to
-// its usage settings; any other pick says nothing.
 describe('the ChatGPT plan', () => {
   const sol = {
     provider: { id: 'chatgpt', label: 'ChatGPT plan' },
@@ -1130,22 +1127,6 @@ describe('the ChatGPT plan', () => {
     efforts: [],
     defaultEffort: '',
   };
-
-  it('is said beside the selector while its model is picked', async () => {
-    catalog.current = { fetching: false, data: { models: [sol, fake] } };
-    renderComposer();
-
-    expect(screen.getByText('Using ChatGPT plan')).toBeInTheDocument();
-    await userEvent.setup().click(button('Manage usage'));
-    expect(openUsage).toHaveBeenCalledOnce();
-  });
-
-  it('says nothing on another provider', () => {
-    catalog.current = { fetching: false, data: { models: [fake, sol] } };
-    renderComposer();
-
-    expect(screen.queryByText('Using ChatGPT plan')).toBeNull();
-  });
 
   // Disconnected, the plan lists no models: the pick stays, so a send never moves
   // to another provider unasked, and it is the pick again once the plan returns.

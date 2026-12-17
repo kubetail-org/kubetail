@@ -29,87 +29,21 @@ import { type ReactNode, useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { GOOGLE_ID, OPENROUTER_ID } from '@/lib/connectors';
-import { type Catalog, providersOf, useModels } from '@/lib/models';
+import { ProviderSetupForm } from '@/components/settings/provider-setup-form';
+import { type Catalog, useModels } from '@/lib/models';
 import {
   CHECKING_KEYCHAIN,
   type ModelProviderCredentialState,
   type ProviderCredentials,
   useProviderCredentials,
 } from '@/lib/provider-credentials';
+import { type CredentialSource, isConnector, type Provider, providersFrom } from '@/lib/provider-list';
 import { useSelectSettingsTab } from '@/lib/settings-tab';
 
 import { Intro } from './group';
-import { type CredentialSource, isConnector, ProviderSetupForm } from './provider-setup-form';
-
-type Provider = {
-  id: string;
-  label: string;
-  sources: CredentialSource[];
-  /** The provider's credential, from the state watch. */
-  credential?: ModelProviderCredentialState;
-  /** What a provider with no key lacks until it is set up. */
-  missing?: string;
-  /** Checking until the launch has read the keyring. A disabled provider serves no models. */
-  status: 'set-up' | 'not-set-up' | 'checking' | 'disabled';
-};
-
-type Entry = Omit<Provider, 'status'>;
 
 // The dialog a row's menu opens.
 type RowDialog = 'configure' | 'remove' | 'disable';
-
-// Placeholder: Bedrock and Foundry await the LLM rebuild.
-const PROVIDERS: Entry[] = [
-  { id: 'bedrock', label: 'Amazon Bedrock', sources: ['aws-connector', 'access-key'], missing: 'Needs credentials' },
-  { id: 'foundry', label: 'Microsoft Foundry', sources: ['azure-connector', 'api-key'], missing: 'Needs credentials' },
-];
-
-// The connector that signs a provider's own endpoint, by id.
-const CONNECTORS: Record<string, CredentialSource> = {
-  chatgpt: 'chatgpt-connector',
-  [GOOGLE_ID]: 'google-connector',
-  [OPENROUTER_ID]: 'openrouter-connector',
-};
-
-// Every provider, by name: those from the state watch, then PROVIDERS, set up while
-// the catalog serves them, then any other provider the catalog serves, with no
-// sources.
-function providersFrom(models: Catalog['models'], credentials: ModelProviderCredentialState[]): Provider[] {
-  const served = providersOf(models);
-  const reported = credentials.map((c): Provider => ({
-    id: c.id,
-    label: c.label,
-    sources: sourcesOf(c),
-    credential: c,
-    status: statusOf(c),
-  }));
-  const others = PROVIDERS.map((p): Provider => ({
-    ...p,
-    status: served.some((s) => s.id === p.id) ? 'set-up' : 'not-set-up',
-  }));
-  const known = new Set([...reported, ...others].map((p) => p.id));
-  const unknown = served
-    .filter((s) => !known.has(s.id))
-    .map(({ id, label }): Provider => ({ id, label, sources: [], status: 'set-up' }));
-  return [...reported, ...others, ...unknown].toSorted((a, b) => a.label.localeCompare(b.label));
-}
-
-// A provider with a host takes no credential: its one source is the host.
-function sourcesOf(c: ModelProviderCredentialState): CredentialSource[] {
-  if (c.host !== null) return ['host'];
-  const keys: CredentialSource[] = c.keyVariable === null ? [] : ['environment', 'api-key'];
-  const connector = CONNECTORS[c.id];
-  return connector ? [...keys, connector] : keys;
-}
-
-// A provider with a host needs no credential, so on is set up.
-function statusOf({ source, enabled, host }: ModelProviderCredentialState): Provider['status'] {
-  if (source === 'Restoring') return 'checking';
-  if (!enabled) return 'disabled';
-  if (host !== null) return 'set-up';
-  return source === 'None' ? 'not-set-up' : 'set-up';
-}
 
 export function ProvidersSettings() {
   return (

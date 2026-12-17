@@ -23,6 +23,7 @@ import { graphql } from '@/gql';
 import type {
   AwsConnectionStateWatchSubscription,
   ChatGptConnectionStateWatchSubscription,
+  ConnectorFailure,
   GitHubConnectionStateWatchSubscription,
   GoogleConnectionStateWatchSubscription,
   OpenRouterConnectionStateWatchSubscription,
@@ -31,7 +32,27 @@ import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
 /** Why a connector's last attempt, session or key ended: one enum for every connector. */
-export type { ConnectorFailure } from '@/gql/graphql';
+export type { ConnectorFailure };
+
+/**
+ * One line saying why a connector's last attempt, session or key ended. name is
+ * the service's. A `Record`, so a new failure fails the build.
+ */
+export const failureText: Record<ConnectorFailure, (name: string) => string> = {
+  Declined: (name) => `You declined on ${name}’s page.`,
+  ScopeNotGranted: () => 'The sign-in did not allow use of your plan.',
+  AccountMismatch: () => 'That is not the account this computer connected. Use a different account to change it.',
+  TimedOut: () => 'The sign-in timed out.',
+  Unavailable: (name) => `${name} could not be reached.`,
+  Refused: (name) => `${name} refused the sign-in.`,
+  NotSaved: () => 'This computer could not save the sign-in.',
+  NotDeleted: () => 'Kubetail could not remove the key from this machine.',
+  SessionEnded: (name) => `${name} ended the session. Connect again.`,
+  KeyRejected: (name) => `${name} no longer accepts the key. Connect again.`,
+};
+
+/** Google's `ScopeNotGranted`: its sign-in asks for Google Cloud, not a plan. */
+export const GOOGLE_SCOPE_NOT_GRANTED = 'The sign-in did not allow access to Google Cloud.';
 
 /** The ChatGPT plan's provider id, and its connector's: Local-Server's `catalog.ChatGPTID`. */
 export const CHATGPT_ID = 'chatgpt';

@@ -70,13 +70,12 @@ describe('ProviderSetupForm', () => {
     );
   });
 
-  it('describes a source that awaits its design, and draws no fields for it', () => {
+  it('draws a lone source with no choice, by its note, and no fields for one that awaits its design', () => {
     render(<ProviderSetupForm sources={['azure-connector']} onClose={vi.fn()} />);
 
-    expect(screen.getByRole('radio', { name: 'Azure connector' })).toHaveAccessibleDescription(
-      'Sign in with your Azure account.',
-    );
-    expect(screen.getByText('Coming soon')).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByText('Sign in with your Azure account. Coming soon.')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
@@ -93,14 +92,62 @@ describe('ProviderSetupForm', () => {
       />,
     );
 
-    expect(screen.getByRole('radio', { name: 'Host' })).toHaveAccessibleDescription(
-      'Kubetail sends your chats to http://gpu.lan:11434.',
-    );
+    expect(screen.getByText('Kubetail sends your chats to http://gpu.lan:11434.')).toBeInTheDocument();
     expect(screen.queryByText('Coming soon')).toBeNull();
     expect(screen.queryByRole('textbox')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("draws a lone saved key's box alone, saying so once a key is saved", () => {
+    const { rerender } = render(
+      <ProviderSetupForm sources={['api-key']} credential={credential()} onSaveKey={vi.fn()} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByLabelText('API key', { selector: 'input' })).toBeEnabled();
+    expect(screen.queryByText("A key Kubetail keeps in your system's password store.")).toBeNull();
+    // No placeholder and no help: no line under the box.
+    expect(screen.queryByText('Saved in your keychain')).toBeNull();
+
+    rerender(
+      <ProviderSetupForm
+        sources={['api-key']}
+        credential={credential({ hasSavedKey: true, source: 'SavedKey' })}
+        onSaveKey={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByText('A key is saved. Saving another replaces it.')).toBeInTheDocument();
+  });
+
+  it('says where the key is kept under the box, given a placeholder', () => {
+    render(
+      <ProviderSetupForm
+        sources={['api-key']}
+        credential={credential()}
+        onSaveKey={vi.fn()}
+        keyPlaceholder="sk-ant-…"
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('API key', { selector: 'input' })).toHaveAttribute('placeholder', 'sk-ant-…');
+    expect(screen.getByText('Saved in your keychain')).toBeInTheDocument();
+  });
+
+  it('says where the key is kept under the box, beside its help', () => {
+    render(
+      <ProviderSetupForm
+        sources={['api-key']}
+        credential={credential()}
+        onSaveKey={vi.fn()}
+        keyHelp={<button type="button">Get a key</button>}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(screen.getByLabelText('API key', { selector: 'input' })).not.toHaveAttribute('placeholder');
+    expect(screen.getByRole('button', { name: 'Get a key' })).toBeInTheDocument();
+    expect(screen.getByText('Saved in your keychain')).toBeInTheDocument();
   });
 
   it.each([
@@ -302,12 +349,15 @@ describe('ProviderSetupForm', () => {
     expect(selectTab).toHaveBeenCalledExactlyOnceWith('Connectors');
   });
 
-  it('collapses on Cancel', async () => {
+  it.each([['aws-connector'], ['api-key']] as const)('collapses on a ghost Cancel (%s)', async (source) => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    render(<ProviderSetupForm sources={['aws-connector']} onClose={onClose} />);
+    render(<ProviderSetupForm sources={[source]} credential={credential()} onSaveKey={vi.fn()} onClose={onClose} />);
 
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    // Ghost: no outline's fill.
+    expect(cancel).not.toHaveClass('bg-background');
+    await user.click(cancel);
 
     expect(onClose).toHaveBeenCalledOnce();
   });

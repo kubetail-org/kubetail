@@ -415,9 +415,8 @@ describe('ProvidersSettings', () => {
     await openMenu('Ollama');
     await user.click(await screen.findByRole('menuitem', { name: 'Configure…' }));
     const dialog = await screen.findByRole('dialog', { name: 'Configure Ollama' });
-    expect(within(dialog).getByRole('radio', { name: 'Host' })).toHaveAccessibleDescription(
-      `Kubetail sends your chats to ${OLLAMA_HOST}.`,
-    );
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(dialog).toHaveTextContent(`Kubetail sends your chats to ${OLLAMA_HOST}.`);
     expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
@@ -445,9 +444,9 @@ describe('ProvidersSettings', () => {
   });
 
   it.each([
-    ['google', 'Vertex AI', 'Google connector'],
-    ['chatgpt', 'ChatGPT plan', 'ChatGPT connector'],
-  ])("draws %s's connected row from the state watch, configured on the Connectors tab", async (id, name, connector) => {
+    ['google', 'Vertex AI', 'Sign in with your Google account.'],
+    ['chatgpt', 'ChatGPT plan', 'Sign in with your ChatGPT account.'],
+  ])("draws %s's connected row from the state watch, configured on the Connectors tab", async (id, name, note) => {
     const user = userEvent.setup();
     const selectTab = vi.fn();
     credentials({ [id]: { source: 'Connector' } });
@@ -464,8 +463,9 @@ describe('ProvidersSettings', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Configure…' }));
 
     const dialog = await screen.findByRole('dialog', { name: `Configure ${name}` });
-    expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
-    expect(within(dialog).getByRole('radio', { name: connector })).toBeChecked();
+    // A lone source is no choice: its note stands in for the radio.
+    expect(within(dialog).queryByRole('radio')).toBeNull();
+    expect(dialog).toHaveTextContent(note);
     expect(within(dialog).queryByLabelText('API key', { selector: 'input' })).toBeNull();
     expect(dialog).not.toHaveTextContent('Coming soon');
     await user.click(within(dialog).getByRole('button', { name: 'Open Connectors' }));

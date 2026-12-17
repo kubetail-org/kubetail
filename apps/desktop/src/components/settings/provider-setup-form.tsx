@@ -13,15 +13,17 @@
 // limitations under the License.
 
 // The form a provider is configured from, drawn in its dialog: a choice of
-// where its credentials come from, then that source's fields. A saved key is
-// handed to Local-Server for the keyring and kept nowhere here; a connector
-// source sends the user to the Connectors tab. The rest are placeholders.
+// where its credentials come from, then that source's fields. With one source
+// there is no choice, and its fields stand alone. A saved key is handed to
+// Local-Server for the keyring and kept nowhere here; a connector source sends
+// the user to the Connectors tab. The rest are placeholders. Settings and
+// onboarding both draw it: it is the webview's one box a secret is typed into.
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
 import { Button } from '@kubetail/ui/elements/button';
 import { Field, FieldLabel } from '@kubetail/ui/elements/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
-import { useId, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -30,19 +32,8 @@ import type {
   ModelProviderCredentialSource,
   SaveKeyResult,
 } from '@/lib/provider-credentials';
+import { type CredentialSource, isConnector } from '@/lib/provider-list';
 import { useSelectSettingsTab } from '@/lib/settings-tab';
-
-/** Where a provider's credentials can come from. */
-export type CredentialSource =
-  | 'environment'
-  | 'aws-connector'
-  | 'access-key'
-  | 'google-connector'
-  | 'azure-connector'
-  | 'chatgpt-connector'
-  | 'openrouter-connector'
-  | 'api-key'
-  | 'host';
 
 // Each source's radio: its label and the line under it. Placeholder: a source
 // marked `soon` awaits a design, then its mutation.
@@ -57,11 +48,6 @@ const SOURCES: Record<CredentialSource, { label: string; note?: string; soon?: t
   'api-key': { label: 'Saved key', note: "A key Kubetail keeps in your system's password store." },
   host: { label: 'Host', note: 'The address of the server that runs the models.' },
 };
-
-/** Whether a source is a connector's sign-in. */
-export function isConnector(source: CredentialSource): boolean {
-  return source.endsWith('-connector');
-}
 
 // The sources the Connectors tab sets up: the form sends the user there.
 const ON_CONNECTORS_TAB = new Set<CredentialSource>(['chatgpt-connector', 'google-connector', 'openrouter-connector']);
@@ -81,39 +67,49 @@ const REGIONS = ['us-east-1', 'us-east-2', 'us-west-2', 'eu-central-1', 'eu-west
 
 /**
  * Opens on the source that signs, else the first of `sources`. Without
- * `onSaveKey` the saved key's box stays disabled.
+ * `onSaveKey` the saved key's box stays disabled. `keyPlaceholder` and `keyHelp`
+ * are the key box's placeholder and the line under it, which then says where
+ * the key is kept.
  */
 export function ProviderSetupForm({
   sources,
   credential,
   onSaveKey,
+  keyPlaceholder,
+  keyHelp,
   onClose,
 }: {
   sources: CredentialSource[];
   credential?: ModelProviderCredentialState;
   onSaveKey?: (key: string) => Promise<SaveKeyResult>;
+  keyPlaceholder?: string;
+  keyHelp?: ReactNode;
   onClose: () => void;
 }) {
   const [source, setSource] = useState(() => initialSource(sources, credential));
   const selectTab = useSelectSettingsTab();
   return (
     <div className="flex flex-col gap-4">
-      <RadioGroup
-        aria-label="Credentials"
-        className="flex flex-col gap-3"
-        value={source}
-        onValueChange={(next: CredentialSource) => setSource(next)}
-      >
-        {sources.map((s) => (
-          <SourceOption key={s} source={s} credential={credential} />
-        ))}
-      </RadioGroup>
+      {sources.length === 1 ? (
+        <LoneSource source={source} credential={credential} />
+      ) : (
+        <RadioGroup
+          aria-label="Credentials"
+          className="flex flex-col gap-3"
+          value={source}
+          onValueChange={(next: CredentialSource) => setSource(next)}
+        >
+          {sources.map((s) => (
+            <SourceOption key={s} source={s} credential={credential} />
+          ))}
+        </RadioGroup>
+      )}
       {source === 'aws-connector' && <AwsConnectorFields />}
       {source === 'api-key' ? (
-        <ApiKeyForm onSaveKey={onSaveKey} onClose={onClose} />
+        <ApiKeyForm onSaveKey={onSaveKey} placeholder={keyPlaceholder} help={keyHelp} onClose={onClose} />
       ) : (
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="outline" size="sm" onClick={onClose}>
+          <Button type="button" variant="ghost" size="sm" onClick={onClose}>
             {/* The host is the server's to read, so the form has nothing to save. */}
             {source === 'host' ? 'Close' : 'Cancel'}
           </Button>
@@ -183,6 +179,18 @@ function SourceOption({ source, credential }: { source: CredentialSource; creden
   );
 }
 
+// The one source, with nothing to choose: its note alone. A saved key's fields
+// say what it is, so its note is drawn only once a key is saved.
+function LoneSource({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
+  if (source === 'api-key' && !credential?.hasSavedKey) return null;
+  return (
+    <p className="text-xs text-muted-foreground">
+      <SourceNote source={source} credential={credential} />
+      {SOURCES[source].soon && ' Coming soon.'}
+    </p>
+  );
+}
+
 // A source's note, from what Local-Server holds. It reads the key variable from
 // its launch environment or the login shell, once, at start.
 function SourceNote({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
@@ -214,12 +222,17 @@ function SourceNote({ source, credential }: { source: CredentialSource; credenti
 }
 
 // The key's box and Save. The key lives in this state alone, and goes once it
-// is saved or the form closes.
+// is saved or the form closes. With a placeholder or help, the row under the box
+// holds the help and says where the key is kept.
 function ApiKeyForm({
   onSaveKey,
+  placeholder,
+  help,
   onClose,
 }: {
   onSaveKey?: (key: string) => Promise<SaveKeyResult>;
+  placeholder?: string;
+  help?: ReactNode;
   onClose: () => void;
 }) {
   const id = useId();
@@ -240,13 +253,14 @@ function ApiKeyForm({
   };
   return (
     <>
-      <Field>
+      <Field className="gap-2">
         <FieldLabel htmlFor={id}>API key</FieldLabel>
         <Input
           id={id}
           type="password"
           autoComplete="off"
           spellCheck={false}
+          placeholder={placeholder}
           value={key}
           onChange={(e) => {
             setKey(e.target.value);
@@ -254,6 +268,12 @@ function ApiKeyForm({
           }}
           disabled={!onSaveKey}
         />
+        {(placeholder !== undefined || help !== undefined) && (
+          <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
+            <div className="flex items-center gap-1">{help}</div>
+            <span>Saved in your keychain</span>
+          </div>
+        )}
         {failure && (
           <p role="alert" className="text-xs text-destructive">
             {failure}
@@ -261,7 +281,7 @@ function ApiKeyForm({
         )}
       </Field>
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>
+        <Button type="button" variant="ghost" size="sm" onClick={onClose}>
           Cancel
         </Button>
         <Button
