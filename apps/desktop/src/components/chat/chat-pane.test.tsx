@@ -136,6 +136,7 @@ vi.mock('./chat-header', () => ({
 
 const { ChatOutboxProvider } = await import('@/lib/chat-outbox');
 const { ChatPane, NewChatPane } = await import('./chat-pane');
+const { RoutedChatProvider, useRoutedChatCluster } = await import('@/lib/routed-chat');
 
 const chat = (id: string, clusterID = '1', sandboxDisabled = false, networkEnabled = false) => ({
   id,
@@ -442,6 +443,66 @@ describe('ChatPane', () => {
 
     panes.open('c1');
     expect(draftBox()).toHaveValue('for c1');
+  });
+
+  // The Context panel shows what the pane reports, so the two never disagree.
+  describe('reports the cluster it draws its chat in', () => {
+    function DrawnIn({ chatID }: { chatID: string }) {
+      return <p data-testid="drawn-in">{String(useRoutedChatCluster(chatID))}</p>;
+    }
+    const renderReporting = (watches: Watches, mode: 'chat' | 'dashboard' = 'chat') => {
+      setWatches(watches);
+      // A fresh callback each render, so the pane re-reads its mocked watches.
+      const tree = () => (
+        <ChatOutboxProvider>
+          <RoutedChatProvider>
+            <ChatPane chatID="c1" mode={mode} onGone={() => onGone()} />
+            <DrawnIn chatID="c1" />
+          </RoutedChatProvider>
+        </ChatOutboxProvider>
+      );
+      const view = render(tree());
+      return {
+        rerender: (next: Watches) => {
+          setWatches(next);
+          view.rerender(tree());
+        },
+      };
+    };
+    const drawnIn = () => screen.getByTestId('drawn-in').textContent;
+
+    it('draws a chat of the window’s cluster', () => {
+      renderReporting({});
+      expect(drawnIn()).toBe('1');
+    });
+
+    it.each([
+      ['another cluster’s chat', { chats: [chat('c1', '2')] }],
+      ['a deleted chat', { chats: [] }],
+    ])('does not draw %s', (_, watches) => {
+      renderReporting(watches);
+      expect(drawnIn()).toBe('null');
+    });
+
+    // `useChats` holds the last synced list through a replay, so the chat is there
+    // before the list can vouch for it.
+    it.each(['connecting', 'failed'])('waits for the list’s Bookmark while it replays (%s)', (listPhase) => {
+      const { rerender } = renderReporting({ listPhase });
+      expect(drawnIn()).toBe('null');
+      rerender({});
+      expect(drawnIn()).toBe('1');
+    });
+
+    it('waits for the clusters snapshot', () => {
+      useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+      renderReporting({});
+      expect(drawnIn()).toBe('null');
+    });
+
+    it('reports nothing from the dashboard’s pane', () => {
+      renderReporting({}, 'dashboard');
+      expect(drawnIn()).toBe('null');
+    });
   });
 
   it('says a chat is deleted once the list has been listed without it', () => {

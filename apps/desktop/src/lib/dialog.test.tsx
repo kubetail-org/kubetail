@@ -121,6 +121,17 @@ describe('useDialog', () => {
     expect(result.current.settingsTab).toBe('Monitoring');
     expect(result.current.clusterDetail).toBeNull();
     expect(result.current.incidentID).toBeNull();
+    expect(result.current.settingsClusterId).toBeNull();
+  });
+
+  it('carries the cluster a Settings tab opens on, and drops it on the next open', () => {
+    const { result } = renderDialog();
+    act(() => result.current.openDialog('settings', { tab: 'Memory', clusterId: 'c1' }));
+    expect(result.current.settingsTab).toBe('Memory');
+    expect(result.current.settingsClusterId).toBe('c1');
+
+    act(() => result.current.openDialog('settings', 'Memory'));
+    expect(result.current.settingsClusterId).toBeNull();
   });
 
   it('keeps openDialog and closeDialog the same across opens and closes', () => {

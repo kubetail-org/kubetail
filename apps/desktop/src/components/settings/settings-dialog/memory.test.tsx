@@ -36,7 +36,10 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 vi.mock('@/lib/kube-config', () => ({
-  useKubeConfig: () => ({ kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name })) } }),
+  useKubeConfig: () => ({
+    kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name })) },
+    phase: state.clusters === null ? 'connecting' : 'live',
+  }),
 }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: state.activeID }) }));
 vi.mock('@/lib/memories', () => ({
@@ -71,7 +74,9 @@ vi.mock('@/lib/memory-writes', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/memory-writes')>();
   return { ...actual, useMemoryWrites: () => ({ ...actual.useMemoryWrites(), clear: clearMock }) };
 });
-vi.mock('@/lib/dialog', () => ({ useDialogHost: () => null }));
+// The dialog host, naming the cluster Settings was opened on (a chat's Context panel).
+const host = vi.hoisted(() => ({ settingsClusterId: null as string | null, notifyClosed: () => {} }));
+vi.mock('@/lib/dialog', () => ({ useDialogHost: () => host }));
 
 const { MemorySettings } = await import('./memory');
 
@@ -108,6 +113,7 @@ beforeEach(() => {
   watched.ids = [];
   watched.memories = [];
   watched.phase = 'live';
+  host.settingsClusterId = null;
   saveMock.mockResolvedValue({ data: { memorySave: { id: 'm9' } } });
   clearMock.mockResolvedValue(null);
 });
@@ -124,6 +130,29 @@ describe('MemorySettings', () => {
     it('applies to every cluster by default', () => {
       render(<MemorySettings />);
       expect(trigger()).toHaveTextContent('Every cluster');
+    });
+
+    it('opens on the cluster the dialog was opened on, with its memories', () => {
+      host.settingsClusterId = 'id-prod';
+      watched.memories = [memory(), memory({ id: 'm2', clusterID: null, name: 'prefs', body: 'Answer briefly.' })];
+      render(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('prod');
+      expect(watched.ids.at(-1)).toBe('id-prod');
+      expect(screen.getByText('Treat its pods as prod.')).toBeInTheDocument();
+    });
+
+    it('holds the cluster it was opened on while the watches reconnect, never showing every cluster’s instructions', () => {
+      host.settingsClusterId = 'id-prod';
+      instructions[''] = 'Every cluster’s.';
+      const { rerender } = render(<MemorySettings />);
+      state.clusters = null;
+      rerender(<MemorySettings />);
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.queryByText('Every cluster’s.')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear memory' })).toBeDisabled();
+      state.clusters = [cluster('prod'), cluster('dev')];
+      rerender(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('prod');
     });
 
     it('lists every cluster, then the kubeconfig, then the archived by name', async () => {
@@ -179,14 +208,100 @@ describe('MemorySettings', () => {
       expect(trigger()).toHaveTextContent('alpha-old');
     });
 
-    it('falls back to every cluster once the picked record is gone', async () => {
+    // A pick never turns into every cluster, whose instructions a cluster's dialog
+    // would then edit and clear.
+    it('holds a picked cluster whose record is gone until another is picked', async () => {
       const user = userEvent.setup();
+      instructions[''] = 'Every cluster’s.';
       const { rerender } = render(<MemorySettings />);
       await pick(user, 'alpha-old');
 
       state.clusters = state.clusters!.filter((c) => displayName(c) !== 'alpha-old');
       rerender(<MemorySettings />);
-      expect(trigger()).toHaveTextContent('Every cluster');
+      expect(trigger()).toHaveTextContent('Unavailable cluster');
+      expect(screen.getByText('This cluster is no longer available.')).toBeInTheDocument();
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear memory' })).toBeDisabled();
+
+      await pick(user, 'Every cluster');
+      expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('Every cluster’s.');
+    });
+
+    // Base UI resets a value its items lack to its first value, every cluster: a
+    // replacement pick must land, by pointer and by typing on the closed trigger.
+    it.each([
+      ['a click', async (user: ReturnType<typeof userEvent.setup>) => pick(user, 'dev')],
+      [
+        'typing on the closed trigger',
+        async (user: ReturnType<typeof userEvent.setup>) => {
+          trigger().focus();
+          await user.keyboard('d');
+        },
+      ],
+    ])('moves from a gone cluster to another picked by %s', async (_, pickDev) => {
+      const user = userEvent.setup();
+      instructions['id-dev'] = 'Dev’s.';
+      instructions[''] = 'Every cluster’s.';
+      const { rerender } = render(<MemorySettings />);
+      await pick(user, 'alpha-old');
+      state.clusters = state.clusters!.filter((c) => displayName(c) !== 'alpha-old');
+      rerender(<MemorySettings />);
+
+      await pickDev(user);
+      expect(trigger()).toHaveTextContent('dev');
+      expect(trigger()).toHaveFocus();
+      expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('Dev’s.');
+    });
+
+    it('keeps focus where it was as the picked cluster goes', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<MemorySettings />);
+      await pick(user, 'alpha-old');
+      const gone = () => state.clusters!.filter((c) => displayName(c) !== 'alpha-old');
+
+      expect(trigger()).toHaveFocus();
+      state.clusters = gone();
+      rerender(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('Unavailable cluster');
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('returns focus to the trigger when the picked cluster goes while its popup is open', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<MemorySettings />);
+      await pick(user, 'alpha-old');
+      await user.click(trigger());
+      const option = await screen.findByRole('option', { name: /dev/ });
+      option.focus();
+      expect(option).toHaveFocus();
+
+      state.clusters = state.clusters!.filter((c) => displayName(c) !== 'alpha-old');
+      rerender(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('Unavailable cluster');
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('takes no focus to the picker when the picked cluster goes while focus is elsewhere', async () => {
+      const user = userEvent.setup();
+      const { rerender } = render(<MemorySettings />);
+      await pick(user, 'alpha-old');
+      await pick(user, 'zeta-old');
+      screen.getByRole('textbox', { name: 'Custom instructions' }).focus();
+
+      state.clusters = state.clusters!.filter((c) => displayName(c) !== 'zeta-old');
+      rerender(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('Unavailable cluster');
+      expect(trigger()).not.toHaveFocus();
+    });
+
+    it('holds the cluster it was opened on once it is no longer switchable', () => {
+      host.settingsClusterId = 'id-prod';
+      const { rerender } = render(<MemorySettings />);
+      // Disabled: still in the kubeconfig, so neither switchable nor archived.
+      state.contexts = ['dev'];
+      rerender(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('Unavailable cluster');
+      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     });
 
     // Cluster names are attacker-controlled: an escape must be spelled out.

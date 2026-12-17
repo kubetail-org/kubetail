@@ -21,6 +21,7 @@ import { ArrowUp, Square, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
+import { ContextPopover } from '@/components/chat/context-popover';
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -41,7 +42,6 @@ import { useLogsView } from '@/lib/logs-view';
 import { modelOf, seedPick, useModels } from '@/lib/models';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
-import { ContextPopover } from './context-popover';
 import { ChatGrants } from './grants';
 import { NetworkSwitch } from './network-switch';
 import { SandboxPopover } from './sandbox-popover';

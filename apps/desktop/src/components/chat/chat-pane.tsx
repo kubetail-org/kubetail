@@ -33,6 +33,7 @@ import { useClusters } from '@/lib/clusters';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { useNetworkSwitch } from '@/lib/network-switch';
+import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
 import { useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
 import { useSandboxSwitch } from '@/lib/sandbox-switch';
@@ -181,6 +182,11 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // Absence is gated on the list's Bookmark: before it, an id the map does not hold
   // is one the snapshot has yet to reach.
   const deleted = hasSnapshot(listPhase) && !chat;
+  // The cluster the chat is drawn in, gated on the clusters snapshot for the same
+  // reason: before it, every chat looks like another cluster's.
+  const drawnIn =
+    chat && hasSnapshot(listPhase) && hasSnapshot(clusterPhase) && chat.clusterID === clusterID ? chat.clusterID : null;
+  useReportRoutedChat(chatID, drawnIn, mode === 'chat');
   // The dashboard's tabs forget a chat on this report, so only a whole list makes it.
   useEffect(() => {
     if (deleted && !listDropped) onDeleted?.();
@@ -204,8 +210,6 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     );
   }
 
-  // Gated on the clusters snapshot for the same reason absence is gated on the list's:
-  // before it, every chat looks like another cluster's.
   if (chat && hasSnapshot(clusterPhase) && chat.clusterID !== clusterID) {
     return <OutOfScope clusterID={chat.clusterID} />;
   }

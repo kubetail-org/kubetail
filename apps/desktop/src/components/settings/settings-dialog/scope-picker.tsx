@@ -25,7 +25,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@kubetail/ui/elements/select';
-import { useId } from 'react';
+import { useCallback, useId, useLayoutEffect, useRef } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { EVERY, type Scope } from '@/lib/cluster-scope';
@@ -37,11 +37,14 @@ const noCount: Count = () => undefined;
 
 export function ScopePicker({
   scope,
+  picked,
   onPick,
   count = noCount,
   everyCluster = true,
 }: {
   scope: Scope;
+  /** The pane's pick, for a pane that holds one the scope lacks rather than fall back to every cluster. */
+  picked?: string;
   onPick: (picked: string) => void;
   /** What a scope holds, shown beside its name. */
   count?: Count;
@@ -49,30 +52,101 @@ export function ScopePicker({
   everyCluster?: boolean;
 }) {
   const labelID = useId();
-  const { present, archived, cluster } = scope;
+  // Whether the trigger takes focus when the select remounts. A pick returns focus to
+  // the trigger, as Base UI does, and a trigger that held it keeps it.
+  const refocusRef = useRef(false);
+  const keepFocus = useCallback((kept: boolean) => {
+    refocusRef.current ||= kept;
+  }, []);
+  const takeFocus = useCallback(() => {
+    const kept = refocusRef.current;
+    refocusRef.current = false;
+    return kept;
+  }, []);
+  const { cluster } = scope;
+  const unavailable = !cluster && picked !== undefined && picked !== EVERY;
   return (
     <div className="flex flex-col gap-1.5">
       <span id={labelID} className="text-xs text-muted-foreground">
         Applies to
       </span>
-      <Select value={cluster?.id ?? EVERY} onValueChange={(next) => onPick(next as string)}>
-        <SelectTrigger size="sm" aria-labelledby={labelID} className="w-50">
-          <SelectValue>
-            <VisibleText text={cluster ? displayName(cluster) : 'Every cluster'} />
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent alignItemWithTrigger={false}>
-          {everyCluster && (
-            <>
-              <ScopeItem value={EVERY} name="Every cluster" count={count} />
-              <SelectSeparator />
-            </>
-          )}
-          <ScopeGroup label="Kubeconfig" clusters={present} count={count} />
-          {archived.length > 0 && <ScopeGroup label="Archived" clusters={archived} count={count} />}
-        </SelectContent>
-      </Select>
+      {/* Remounted as a pick turns unavailable or available: Base UI resets a value its
+          items lack to the first value it was given, which is every cluster. */}
+      <ScopeSelect
+        key={String(unavailable)}
+        scope={scope}
+        unavailable={unavailable}
+        labelID={labelID}
+        keepFocus={keepFocus}
+        takeFocus={takeFocus}
+        onPick={onPick}
+        count={count}
+        everyCluster={everyCluster}
+      />
     </div>
+  );
+}
+
+function ScopeSelect({
+  scope: { present, archived, cluster },
+  unavailable,
+  labelID,
+  keepFocus,
+  takeFocus,
+  onPick,
+  count,
+  everyCluster,
+}: {
+  scope: Scope;
+  unavailable: boolean;
+  labelID: string;
+  keepFocus: (kept: boolean) => void;
+  takeFocus: () => boolean;
+  onPick: (picked: string) => void;
+  count: Count;
+  everyCluster: boolean;
+}) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupID = useId();
+  // The cleanup runs before the old trigger and popup leave the document. The popup is
+  // portaled, so it is found by its id.
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    if (takeFocus()) trigger?.focus();
+    return () => {
+      const focused = document.activeElement;
+      keepFocus(focused === trigger || !!document.getElementById(popupID)?.contains(focused));
+    };
+  }, [keepFocus, takeFocus, popupID]);
+
+  let label = 'Every cluster';
+  if (cluster) label = displayName(cluster);
+  else if (unavailable) label = 'Unavailable cluster';
+  return (
+    <Select
+      value={unavailable ? null : (cluster?.id ?? EVERY)}
+      onValueChange={(next) => {
+        // A pick remounts the select only from an unavailable one.
+        if (unavailable) keepFocus(true);
+        onPick(next as string);
+      }}
+    >
+      <SelectTrigger ref={triggerRef} size="sm" aria-labelledby={labelID} className="w-50">
+        <SelectValue>
+          <VisibleText text={label} />
+        </SelectValue>
+      </SelectTrigger>
+      <SelectContent id={popupID} alignItemWithTrigger={false}>
+        {everyCluster && (
+          <>
+            <ScopeItem value={EVERY} name="Every cluster" count={count} />
+            <SelectSeparator />
+          </>
+        )}
+        <ScopeGroup label="Kubeconfig" clusters={present} count={count} />
+        {archived.length > 0 && <ScopeGroup label="Archived" clusters={archived} count={count} />}
+      </SelectContent>
+    </Select>
   );
 }
 

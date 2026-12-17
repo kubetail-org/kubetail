@@ -28,6 +28,7 @@ const { useMemories } = await import('./memories');
 let acc: unknown;
 let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
 let lastArgs: { pause?: boolean; variables?: { clusterID?: string } } | undefined;
+let lastOptions: { unshared?: boolean } | undefined;
 
 function push(...frames: { type: string; memory: unknown }[]) {
   acc = lastReducer!(
@@ -37,8 +38,9 @@ function push(...frames: { type: string; memory: unknown }[]) {
 }
 
 function render(clusterID: string | undefined, connected = true) {
-  useFoldedSubscriptionMock.mockImplementation((args, reduce) => {
+  useFoldedSubscriptionMock.mockImplementation((args, reduce, options) => {
     lastArgs = args;
+    lastOptions = options;
     lastReducer = reduce;
     return { data: acc, connected };
   });
@@ -65,6 +67,13 @@ describe('useMemories', () => {
     render('c1');
     expect(lastArgs?.variables).toEqual({ clusterID: 'c1' });
     expect(lastArgs?.pause).toBe(false);
+  });
+
+  // The Context panel and Settings › Memory can watch one cluster at once; a shared stream
+  // would hand the later one no snapshot.
+  it('takes a connection of its own, since a second consumer can mount late', () => {
+    render('c1');
+    expect(lastOptions).toEqual({ unshared: true });
   });
 
   it('opens no watch without a cluster', () => {

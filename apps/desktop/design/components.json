@@ -1112,7 +1112,7 @@
           "blob": "a92809c6b0309f5de2a09994618b07ae0869b453"
         },
         {
-          "path": "src/components/chat/chat-composer/context-popover.tsx",
+          "path": "src/components/chat/context-popover.tsx",
           "blob": "11af047c5d866392d221cb30a8f04c6c73f596e3"
         }
       ]
@@ -1217,7 +1217,7 @@
       },
       "code": [
         {
-          "path": "src/components/chat/chat-composer/context-popover.tsx",
+          "path": "src/components/chat/context-popover.tsx",
           "blob": "11af047c5d866392d221cb30a8f04c6c73f596e3"
         }
       ],
@@ -1826,7 +1826,7 @@
       },
       "code": [
         {
-          "path": "src/components/chat/chat-composer/context-popover.tsx",
+          "path": "src/components/chat/context-popover.tsx",
           "blob": "11af047c5d866392d221cb30a8f04c6c73f596e3"
         }
       ]

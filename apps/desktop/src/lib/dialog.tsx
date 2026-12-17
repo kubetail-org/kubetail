@@ -28,9 +28,18 @@ export type DialogId = 'clusters' | 'incidents' | 'notifications' | 'settings';
 // The Clusters dialog row, and which of its panes, to open on.
 export type ClusterDetail = { clusterId: string; pane: 'connection' | 'sync' };
 
+// A Settings tab's label, and the cluster a scoped tab (Memory) opens on.
+export type SettingsDetail = { tab: string; clusterId?: string };
+
 // What each dialog can be opened on: a Clusters row, an incident's id, a Settings tab's
-// label. The inbox opens on nothing: a press's details come from `NotificationsProvider`.
-type DialogDetail = { clusters: ClusterDetail; incidents: string; notifications: never; settings: string };
+// label or `SettingsDetail`. The inbox opens on nothing: a press's details come from
+// `NotificationsProvider`.
+type DialogDetail = {
+  clusters: ClusterDetail;
+  incidents: string;
+  notifications: never;
+  settings: string | SettingsDetail;
+};
 
 type OpenDialog = <Id extends DialogId>(id: Id, detail?: DialogDetail[Id]) => void;
 
@@ -46,6 +55,7 @@ type DialogContextValue = {
   clusterDetail: ClusterDetail | null;
   incidentID: string | null;
   settingsTab: string | null;
+  settingsClusterId: string | null;
   // Moves on every open, even of the dialog already open on the same detail, so a
   // dialog keyed on it chooses its detail afresh.
   openSeq: number;
@@ -64,6 +74,11 @@ export type AppDialogProps = {
 
 const DialogContext = createContext<DialogContextValue | null>(null);
 
+function settingsOf(detail: string | SettingsDetail | undefined) {
+  const { tab = null, clusterId = null } = typeof detail === 'string' ? { tab: detail } : (detail ?? {});
+  return { settingsTab: tab, settingsClusterId: clusterId };
+}
+
 export function DialogProvider({ children }: { children: ReactNode }) {
   const [activeDialog, setActiveDialog] = useState<DialogId | null>(null);
   const [mountedDialog, setMountedDialog] = useState<DialogId | null>(null);
@@ -81,7 +96,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       mountedDialog,
       clusterDetail: opened?.id === 'clusters' ? (opened.detail ?? null) : null,
       incidentID: opened?.id === 'incidents' ? (opened.detail ?? null) : null,
-      settingsTab: opened?.id === 'settings' ? (opened.detail ?? null) : null,
+      ...settingsOf(opened?.id === 'settings' ? opened.detail : undefined),
       openSeq: opened?.seq ?? 0,
       openDialog,
       closeDialog,

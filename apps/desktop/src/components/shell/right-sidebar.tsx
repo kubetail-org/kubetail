@@ -18,11 +18,12 @@
 //
 // What it holds follows the mode, since the two have nothing in common: the dashboard
 // gets its chat alone, a tab per chat open in the window; chat mode the focused log view,
-// or a placeholder while none is set. The panel does not scroll — its contents own a
+// or the chat's context while none is set. The panel does not scroll — its contents own a
 // scroller each, and one inside another gives two scrollbars that fight.
 import type { RefObject } from 'react';
 import { useCallback, useRef } from 'react';
 
+import { ContextPanel } from '@/components/chat/context-panel';
 import { DashboardChat } from '@/components/chat/dashboard-chat';
 import { LogsViewPanel } from '@/components/logs/log-panel';
 import { ResizeHandle } from '@/components/primitives/resize-handle';
@@ -69,15 +70,6 @@ function room(aside: HTMLElement, page: HTMLElement) {
 }
 const widthKey = (mode: AppMode) => `right-sidebar-width:${mode}`;
 
-function Placeholder({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div className="flex flex-col gap-1 p-4">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      <p className="text-sm text-muted-foreground">{detail}</p>
-    </div>
-  );
-}
-
 function ChatPanel() {
   const { view, viewport, setGrep } = useLogsView();
   const { close } = useRightSidebar();
@@ -95,7 +87,7 @@ function ChatPanel() {
       />
     );
   }
-  return <Placeholder title="Conversation" detail="What the chat is working from will appear here." />;
+  return <ContextPanel />;
 }
 
 export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) {

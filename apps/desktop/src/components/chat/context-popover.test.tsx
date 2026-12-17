@@ -24,4 +24,12 @@ describe('ContextPopover', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add context' }));
     expect(await screen.findByText('Context sources are coming soon.')).toBeInTheDocument();
   });
+
+  it('opens the same popup from a link reading Add', async () => {
+    render(<ContextPopover trigger="link" />);
+    const add = screen.getByRole('button', { name: 'Add context' });
+    expect(add).toHaveTextContent('Add');
+    await userEvent.click(add);
+    expect(await screen.findByText('Context sources are coming soon.')).toBeInTheDocument();
+  });
 });

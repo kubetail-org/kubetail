@@ -26,6 +26,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { EVERY, useScope } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
+import { useDialogHost } from '@/lib/dialog';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { type Memory, useMemories } from '@/lib/memories';
 import { useMemoryWrites } from '@/lib/memory-writes';
@@ -36,9 +37,12 @@ import { ScopePicker } from './scope-picker';
 const memoryCount = (_scope: string): number | undefined => undefined;
 
 export function MemorySettings() {
-  const { clusters } = useClusters();
+  const { clusters, phase: clustersPhase } = useClusters();
   const { clusterID: activeID } = useActiveCluster();
-  const [picked, setPicked] = useState(EVERY);
+  // The scope the dialog was opened on (a chat's cluster, from its Context panel), else
+  // every cluster.
+  const host = useDialogHost();
+  const [picked, setPicked] = useState(() => host?.settingsClusterId ?? EVERY);
   // The scope the confirm was opened for; undefined while it is closed.
   const [clearTarget, setClearTarget] = useState<string | null>();
   const [clearBusy, setClearBusy] = useState(false);
@@ -49,6 +53,10 @@ export function MemorySettings() {
   const { cluster } = scope;
   const name = cluster && displayName(cluster);
   const clusterID = cluster?.id ?? null;
+  // A picked cluster the scope lacks, not yet resolved or gone, is never read as every
+  // cluster: that would open every cluster's instructions for editing. It stays picked
+  // until the user picks another.
+  const unavailable = picked !== EVERY && !cluster;
 
   // Every cluster's memories ride on any cluster's watch.
   const watchID = cluster?.id ?? activeID ?? clusters?.[0]?.id;
@@ -80,16 +88,18 @@ export function MemorySettings() {
   };
 
   let pending;
-  if (!watchID && clusters !== null) {
+  if (unavailable && hasSnapshot(clustersPhase)) {
+    pending = <p className="text-xs text-muted-foreground">This cluster is no longer available.</p>;
+  } else if (!watchID && clusters !== null) {
     pending = <p className="text-xs text-muted-foreground">Kubetail has not reached a cluster yet.</p>;
-  } else if (!watchID || !hasSnapshot(phase)) {
+  } else if (unavailable || !watchID || !hasSnapshot(phase)) {
     pending = <Spinner />;
   }
 
   return (
     <>
       <div className="flex items-end justify-between gap-3">
-        <ScopePicker scope={scope} onPick={setPicked} count={memoryCount} />
+        <ScopePicker scope={scope} picked={picked} onPick={setPicked} count={memoryCount} />
         {/* Held until the memories are live: the confirm counts what it deletes. */}
         <Button
           variant="ghost"
@@ -102,13 +112,17 @@ export function MemorySettings() {
         </Button>
       </div>
       {/* Keyed on the scope, so no instructions or open editor carry over to another. */}
-      <ScopeMemory
-        key={clusterID}
-        scope={name ?? 'every cluster'}
-        clusterID={clusterID}
-        memories={scopeMemories}
-        pending={pending}
-      />
+      {unavailable ? (
+        pending
+      ) : (
+        <ScopeMemory
+          key={clusterID}
+          scope={name ?? 'every cluster'}
+          clusterID={clusterID}
+          memories={scopeMemories}
+          pending={pending}
+        />
+      )}
       <Dialog
         open={clearTarget !== undefined}
         onOpenChange={setConfirmOpen}
