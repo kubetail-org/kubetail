@@ -19,8 +19,8 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -74,6 +74,16 @@ func compareMaps[K comparable, V any](t *testing.T, m1 map[K]*V, m2 map[K]*V) {
 		_, ok := m2[k]
 		assert.True(t, ok)
 	}
+}
+
+// Helper function to check that m holds every key of want
+func hasKeys[K comparable, V any](m map[K]*V, want map[K]*V) bool {
+	for k := range want {
+		if _, ok := m[k]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func TestKubeConfigWatcherGet(t *testing.T) {
@@ -176,23 +186,33 @@ func TestKubeConfigWatcherSubscribeModified(t *testing.T) {
 	}
 	defer watcher.Close()
 
-	var (
-		wg        sync.WaitGroup
-		cfgActual *clientcmdapi.Config
-	)
-
 	// Subscribe to changes
-	wg.Add(1)
+	done := make(chan struct{})
+	defer close(done)
+	updates := make(chan *clientcmdapi.Config)
 	watcher.Subscribe(func(newCfg *clientcmdapi.Config) {
-		defer wg.Done()
-		cfgActual = newCfg
+		select {
+		case updates <- newCfg:
+		case <-done:
+		}
 	})
 
 	// Modify one of the files
 	cfg2, err := createKubeConfig(p2)
 	require.NoError(t, err)
 
-	wg.Wait()
+	// The write truncates the file, then fills it. When the two land further
+	// apart than the watcher's debounce, an update carries the emptied file
+	// first, so wait for the one that holds the new config.
+	var cfgActual *clientcmdapi.Config
+	deadline := time.After(10 * time.Second)
+	for cfgActual == nil || !hasKeys(cfgActual.Clusters, cfg2.Clusters) {
+		select {
+		case cfgActual = <-updates:
+		case <-deadline:
+			t.Fatal("timed out waiting for the modified config")
+		}
+	}
 
 	// Check new config
 	expectedClusters := mergeMaps(cfg1.Clusters, cfg2.Clusters)

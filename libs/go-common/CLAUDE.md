@@ -65,4 +65,4 @@ What an ordinary change here can break, beside the root guide's list:
 
 - **Fakes**: `k8s.io/client-go/kubernetes/fake` with reactors for the Kubernetes API (`k8shelpers/authorizer_test.go`); `mockLogFetcher` and `mockSourceWatcher` for a stream (`logs/stream_test.go`).
 - **`k8shelpers/mock` and `logs/mock` are for other packages' tests.**
-- **A watcher is awaited, not slept on**: `k8shelpers/kube-config-watcher_test.go` waits on a `sync.WaitGroup` its subscription feeds.
+- **A watcher is awaited, not slept on**: `k8shelpers/kube-config-watcher_test.go` reads its subscription's updates from a channel until one holds the change, against a deadline. A file write can reach a watcher as more than one update.

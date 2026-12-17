@@ -146,7 +146,7 @@ func (w *KubeConfigWatcher) start() {
 					}
 
 					// Publish event
-					w.mp.Publish("MODIFIED", w.kubeConfig)
+					w.mp.Publish("MODIFIED", w.Get())
 				})
 			}
 		}
