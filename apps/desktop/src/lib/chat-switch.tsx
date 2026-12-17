@@ -14,7 +14,7 @@
 
 // A switch in flight: a chat's sandbox and network switches, and the sandbox
 // default a new chat starts with. A send says which switches its sender saw and
-// the Local Server refuses one that differs, so Send and Ask again hold off from the
+// Local-Server refuses one that differs, so Send and Ask again hold off from the
 // press until the watch shows the value the mutation committed: the mutation's
 // answer and the watch's frame are separate streams, and a send between them
 // would pass the old value.

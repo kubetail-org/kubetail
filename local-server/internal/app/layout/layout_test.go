@@ -81,7 +81,7 @@ func TestEachGOOSMapsToItsPlatform(t *testing.T) {
 	}
 }
 
-// Dirs is what the Local Server fences, so the expected folders come from the
+// Dirs is what Local-Server fences, so the expected folders come from the
 // fixture's own fields, not from the list Dirs reads: a kind left out of it
 // fails here.
 func TestDirsIsEveryFolderTheLayoutNames(t *testing.T) {

@@ -29,9 +29,9 @@ const SandboxCloudAccessGetDocument = graphql(`
 `);
 
 export type SandboxCloudAccess = {
-  /** The platforms turned on, in the Local Server's order; undefined until it answers, or when it cannot. */
+  /** The platforms turned on, in Local-Server's order; undefined until it answers, or when it cannot. */
   platforms: PermissionTarget[] | undefined;
-  /** Whether the Local Server could not read the switches. */
+  /** Whether Local-Server could not read the switches. */
   readFailed: boolean;
 };
 

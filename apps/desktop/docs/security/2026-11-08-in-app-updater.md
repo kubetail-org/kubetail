@@ -48,7 +48,7 @@ withhold an update or leave a stale one.
   `default_capability_grants_what_the_app_window_calls` and
   `logs_capability_grants_the_viewer_and_nothing_else` pin both lists.
 - **The offer's text is a parsed SemVer**, so the tray item carries no control characters.
-- **Only one Local Server migrates the stores.** `install` runs the quit's stop, `stop_for_install`,
+- **Only one Local-Server migrates the stores.** `install` runs the quit's stop, `stop_for_install`,
   before it requests the restart, and on Windows the plugin's `on_before_exit` runs it before
   `msiexec` (`an_install_stops_the_server_before_it_returns`,
   `an_install_during_a_quit_leaves_the_stop_to_the_quit`).

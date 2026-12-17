@@ -83,7 +83,7 @@ func (t *Tool) Action(raw json.RawMessage, cwd string, _ bool) (tools.Action, er
 	return ActionOf(raw, cwd)
 }
 
-// Definition is the offer: a function named Memory, run by the Local Server.
+// Definition is the offer: a function named Memory, run by Local-Server.
 func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }

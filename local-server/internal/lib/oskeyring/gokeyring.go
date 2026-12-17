@@ -24,7 +24,7 @@ import (
 
 // newOSKeyring is the OS keyring through go-keyring: the Secret Service on
 // Linux, the Credential Manager on Windows. A debug macOS build with cgo uses
-// it too, through the security command, so a rebuilt dev Local Server, signed ad
+// it too, through the security command, so a rebuilt dev Local-Server, signed ad
 // hoc under a new hash, is not prompted for each entry.
 func newOSKeyring(service string) Keyring { return goKeyring{service: service} }
 

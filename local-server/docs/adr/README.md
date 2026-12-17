@@ -1,12 +1,12 @@
-# Local Server ADRs
+# Local-Server ADRs
 
-These ADRs record the Local Server's decisions: its services, its agents and its contract with a host app. A decision that holds for the whole repo goes in the repo's [`docs/adr/`](../../../docs/adr/README.md), whose README sets the rules every sequence follows: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
+These ADRs record Local-Server's decisions: its services, its agents and its contract with a host app. A decision that holds for the whole repo goes in the repo's [`docs/adr/`](../../../docs/adr/README.md), whose README sets the rules every sequence follows: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
 
-A decision that spans the Local Server and the desktop app is in [`apps/desktop/docs/adr/`](../../../apps/desktop/docs/adr/README.md).
+A decision that spans Local-Server and the desktop app is in [`apps/desktop/docs/adr/`](../../../apps/desktop/docs/adr/README.md).
 
 What differs here:
 
-- **`scope`** is one of `local-server`, for the Local Server alone; `host-contract`, for what it and a host app promise each other ([`host-contract.md`](../host-contract.md)); or `repo`, for its tooling and jobs.
+- **`scope`** is one of `local-server`, for Local-Server alone; `host-contract`, for what it and a host app promise each other ([`host-contract.md`](../host-contract.md)); or `repo`, for its tooling and jobs.
 - **Link by a path relative to the linking file**: `docs/adr/…` from `local-server/CLAUDE.md`, `../docs/adr/…` from a guide one folder down.
 
 ## Index
@@ -84,19 +84,19 @@ What differs here:
 | 2026-10-03 | [Authorization is binary, and a prompt is a denial the user may lift](2026-10-03-authorization-is-binary-and-a-prompt-is-a-denial-the-user-may-lift.md) | local-server | Accepted |
 | 2026-10-04 | [Run the login shell in the sandbox](2026-10-04-the-login-shell-runs-in-the-sandbox.md) | local-server | Superseded by [2026-12-10-the-login-shell-runs-outside-the-sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) |
 | 2026-10-05 | [A monitor run is a run of the chat service](2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md) | local-server | Accepted |
-| 2026-10-06 | [Group the Local Server's packages into services, lib and the rest](2026-10-06-local-server-packages-group-into-services-lib-and-the-rest.md) | local-server | Accepted |
+| 2026-10-06 | [Group Local-Server's packages into services, lib and the rest](2026-10-06-local-server-packages-group-into-services-lib-and-the-rest.md) | local-server | Accepted |
 | 2026-10-06 | [Remove cloud settings sync until settings have a design](2026-10-06-remove-cloud-settings-sync.md) | local-server | Accepted |
 | 2026-10-06 | [Build every service into one runtime, in order, and never hand it to a service](2026-10-06-the-runtime-is-built-in-order.md) | local-server | Accepted |
-| 2026-10-07 | [Group the Local Server's packages into layers](2026-10-07-local-server-folders-are-layers.md) | local-server | Accepted |
+| 2026-10-07 | [Group Local-Server's packages into layers](2026-10-07-local-server-folders-are-layers.md) | local-server | Accepted |
 | 2026-10-13 | [A macOS run leads its own session, so no run reads another process's launch strings](2026-10-13-a-macos-run-leads-its-own-session-so-no-run-reads-another-processs-launch-strings.md) | local-server | Accepted |
-| 2026-10-13 | [The Local Server's own mirror reads keep their connections](2026-10-13-the-local-servers-own-mirror-reads-keep-their-connections.md) | local-server | Accepted |
+| 2026-10-13 | [Local-Server's own mirror reads keep their connections](2026-10-13-the-local-servers-own-mirror-reads-keep-their-connections.md) | local-server | Accepted |
 | 2026-10-13 | [A cache reading is one snapshot](2026-10-13-a-cache-reading-is-one-snapshot.md) | local-server | Accepted |
 | 2026-10-17 | [Keep a cluster cache's log lines in a file of its own, evicted by read](2026-10-17-the-log-cache.md) | local-server | Accepted |
 | 2026-10-17 | [A head read never links, and a line carries the hole before it](2026-10-17-a-head-read-never-links.md) | local-server | Accepted |
 | 2026-10-17 | [Record a bash stop as the runner's act, and kill at once on a cancel](2026-10-17-a-bash-stop-is-the-runners-record.md) | local-server | Accepted |
 | 2026-10-17 | [A discovered model is listed only on its catalog's word](2026-10-17-a-discovered-model-is-listed-on-its-catalogs-word.md) | local-server | Accepted |
 | 2026-10-17 | [Bound a model stream by wire silence, per dialect](2026-10-17-a-model-stream-is-bounded-by-wire-silence.md) | local-server | Accepted |
-| 2026-10-17 | [Reclaim a gone Local Server's run directories by its lock, not its pid](2026-10-17-a-run-directory-is-reclaimed-by-its-local-servers-lock.md) | local-server | Accepted |
+| 2026-10-17 | [Reclaim a gone Local-Server's run directories by its lock, not its pid](2026-10-17-a-run-directory-is-reclaimed-by-its-local-servers-lock.md) | local-server | Accepted |
 | 2026-10-17 | [Give a sandboxed run a kubeconfig whose server is fixed and whose proxy holds the token](2026-10-17-a-sandboxed-kubeconfig-names-a-fixed-server.md) | local-server | Accepted |
 | 2026-10-17 | [Refuse a send the chat cannot fit, from the provider's own count](2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md) | local-server | Accepted |
 | 2026-10-17 | [Ollama is local, and OLLAMA_HOST says where](2026-10-17-ollama-is-local-and-ollama-host-says-where.md) | local-server | Superseded by [keep-ollama-off-until-the-user-turns-it-on](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) |
@@ -105,7 +105,7 @@ What differs here:
 | 2026-10-17 | [Mark the prompt cache for an hour, and only where a provider needs marks](2026-10-17-the-messages-wire-caches-the-prompt-for-an-hour.md) | local-server | Accepted |
 | 2026-10-18 | [Backward log reads assume normal logs, and stop clearly where normal ends](2026-10-18-backward-reads-assume-normal-logs.md) | local-server | Accepted |
 | 2026-10-25 | [A tool call records its tool's contract beside its stored JSON](2026-10-25-a-tool-call-records-its-tools-contract.md) | local-server | Accepted |
-| 2026-10-25 | [The Local Server's own mirror statements compile once per file](2026-10-25-the-local-servers-own-mirror-statements-compile-once-per-file.md) | local-server | Accepted |
+| 2026-10-25 | [Local-Server's own mirror statements compile once per file](2026-10-25-the-local-servers-own-mirror-statements-compile-once-per-file.md) | local-server | Accepted |
 | 2026-11-03 | [A kind reads Stale only when its watch stops sending bookmarks](2026-11-03-a-kind-reads-stale-only-when-its-bookmarks-stop.md) | local-server | Accepted |
 | 2026-11-03 | [A Connecting cache answers KubeQuery from the kinds that have listed](2026-11-03-a-connecting-cache-answers-from-the-kinds-that-have-listed.md) | local-server | Accepted |
 | 2026-11-12 | [A model may override its provider's default dialect](2026-11-12-a-model-may-override-its-providers-default-dialect.md) | local-server | Accepted |
@@ -148,7 +148,7 @@ What differs here:
 | 2026-12-01 | [Show each object's status in KubeQuery's objects view](2026-12-01-show-each-objects-status-in-kubequerys-objects-view.md) | local-server | Accepted |
 | 2026-12-01 | [Keep Ollama off until the user turns it on, and dial it where OLLAMA_HOST says](2026-12-01-keep-ollama-off-until-the-user-turns-it-on.md) | local-server | Accepted |
 | 2026-12-01 | [Drop the server UID from memories](2026-12-01-drop-the-server-uid-from-memories.md) | local-server | Accepted |
-| 2026-12-05 | [The Local Server binds a macOS run's port and hands its forwarder the listener](2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md) | local-server | Accepted |
+| 2026-12-05 | [Local-Server binds a macOS run's port and hands its forwarder the listener](2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md) | local-server | Accepted |
 | 2026-12-07 | [A monitor signal reports an object only under an agreeing status verdict](2026-12-07-a-monitor-signal-reports-an-object-only-under-an-agreeing-status-verdict.md) | local-server | Accepted |
 | 2026-12-07 | [Open a monitor incident for a failing object no signal covers](2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md) | local-server | Accepted |
 | 2026-12-07 | [Read a crash loop's retry as recovering until it proves itself](2026-12-07-read-a-crash-loops-retry-as-recovering.md) | local-server | Accepted |
@@ -162,11 +162,12 @@ What differs here:
 | 2026-12-08 | [Judge a crash loop's retry in the monitor, from the last run's times the cache stores](2026-12-08-judge-a-crash-loops-retry-in-the-monitor-from-the-last-runs-times.md) | local-server | Accepted |
 | 2026-12-08 | [Give the folder_grants table one owning service](2026-12-08-give-the-folder-grants-table-one-owning-service.md) | local-server | Accepted |
 | 2026-12-10 | [Run the login shell outside the sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) | local-server | Accepted |
-| 2026-12-10 | [The macOS Local Server calls system APIs through cgo](2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md) | local-server | Accepted |
-| 2026-12-10 | [A macOS credential is bound to the signed Local Server](2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md) | local-server | Accepted |
+| 2026-12-10 | [The macOS Local-Server calls system APIs through cgo](2026-12-10-the-macos-local-server-calls-system-apis-through-cgo.md) | local-server | Accepted |
+| 2026-12-10 | [A macOS credential is bound to the signed Local-Server](2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md) | local-server | Accepted |
 | 2026-12-10 | [Start every process outside the sandbox through one function](2026-12-10-start-every-process-outside-the-sandbox-through-one-function.md) | local-server | Accepted |
 | 2026-12-10 | [The forwarder of a command outside the sandbox lives in outside](2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-outside.md) | local-server | Accepted |
 | 2026-12-10 | [Let a folder grant open what it names](2026-12-10-let-a-folder-grant-open-what-it-names.md) | local-server | Accepted |
 | 2026-12-10 | [Only a trusted shell runs outside the sandbox](2026-12-10-only-a-trusted-shell-runs-outside-the-sandbox.md) | local-server | Accepted |
 | 2026-12-10 | [Start every process outside the sandbox disclaimed on macOS](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md) | local-server | Accepted |
 | 2026-12-14 | [Pin the shared folder layout by its fixture, and keep the layout package internal](2026-12-14-pin-the-shared-folder-layout-by-its-fixture-and-keep-the-layout-package-internal.md) | host-contract | Accepted |
+| 2026-12-17 | [Call it Local-Server in prose](2026-12-17-call-it-local-server-in-prose.md) | local-server | Accepted |

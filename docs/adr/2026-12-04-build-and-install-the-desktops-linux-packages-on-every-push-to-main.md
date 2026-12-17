@@ -24,7 +24,7 @@ The workflows that install packages are two families, by what they check: `packa
 
 ## Alternatives considered
 
-- **Build the packages on every pull request.** Each run is a full Local Server and Tauri build per architecture. `main` catches a break before any tag, and a dispatch runs the workflow on a branch on demand.
+- **Build the packages on every pull request.** Each run is a full Local-Server and Tauri build per architecture. `main` catches a break before any tag, and a dispatch runs the workflow on a branch on demand.
 - **Let a dispatch of `release-desktop.yml` build the branch it runs on.** It would test the packages on demand, but nothing would run it before a tag, and its attestation would name a branch.
 - **A `ci-desktop-packages.yml` called from `ci.yml`.** `tools/cicallers` requires `ci.yml` to call every `ci-*.yml`, and `ci.yml` runs on pull requests, which this does not.
 - **Gate the release on the last run on `main` instead of the tagged commit's.** A later commit's success says nothing about the tagged one.

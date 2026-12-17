@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Local Server entry point. Started by the Tauri host, listens on a Unix
+// Local-Server entry point. Started by the Tauri host, listens on a Unix
 // domain socket (no TCP port), and prints the socket path to stdout as
 // `READY unix:<path>` so the host can dial it.
 //
@@ -60,7 +60,7 @@ import (
 func main() {
 	// A sandboxed run's forwarder and shell launcher, and the forwarder of a
 	// command outside the sandbox, are this binary too, and take none of the
-	// Local Server's flags. Before the scrub, whose re-exec would swallow them.
+	// Local-Server's flags. Before the scrub, whose re-exec would swallow them.
 	if code, ok := sandbox.Main(os.Args); ok {
 		os.Exit(code)
 	}
@@ -144,7 +144,7 @@ func openLog(cfg config, level slog.Level) (*slog.Logger, func() error, error) {
 	return logging.Open(cfg.LogFile, cfg.LogStderr, level)
 }
 
-// ownSocket is the Local Server's socket as SweepStale lists it: in the resolved
+// ownSocket is Local-Server's socket as SweepStale lists it: in the resolved
 // runtime folder when it sits in the runtime folder. The host names the
 // socket as it names that folder, so on macOS under /var where the folder
 // swept is under /private/var.
@@ -177,7 +177,7 @@ func run(ctx context.Context, cfg config, stdin io.Reader, stdout io.Writer) int
 	// Named pipes vanish with their listener; only the UDS file needs cleanup.
 	removeSocket := func() { _ = os.Remove(cfg.Socket) }
 	defer removeSocket()
-	// A Local Server the host killed never ran its removal, so its socket is still
+	// A Local-Server the host killed never ran its removal, so its socket is still
 	// here; this one's is bound by now, so it is told apart by name.
 	ipc.SweepStale(cfg.App.Folders.Runtime, ownSocket(cfg))
 
@@ -215,7 +215,7 @@ func run(ctx context.Context, cfg config, stdin io.Reader, stdout io.Writer) int
 	}
 	if err != nil {
 		slog.Error("app init", "err", err)
-		// Whoever spawned the Local Server reads the reason off stdout a line at a time,
+		// Whoever spawned Local-Server reads the reason off stdout a line at a time,
 		// so the text is folded onto one.
 		reason := strings.Join(strings.Fields(safe.Safe(err)), " ")
 		fmt.Fprintf(stdout, "FATAL %s\n", reason)

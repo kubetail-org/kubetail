@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // What every sandboxed command reads, in the groups Settings draws. The one
-// reader of sandboxReadsStateWatch. The Local Server reads it from the disk afresh,
+// reader of sandboxReadsStateWatch. Local-Server reads it from the disk afresh,
 // so a stalled mount fails this watch alone and never hides the grants.
 import { graphql } from '@/gql';
 import type { SandboxReadsStateWatchSubscription } from '@/gql/graphql';
@@ -38,7 +38,7 @@ export type SandboxReads = SandboxReadsStateWatchSubscription['sandboxReadsState
 // A state watch: the last frame is the whole state.
 const lastReads = stateWatchReducer((data: SandboxReadsStateWatchSubscription) => data.sandboxReadsStateWatch);
 
-/** What every command reads; undefined until the Local Server has answered, and while the watch reconnects. */
+/** What every command reads; undefined until Local-Server has answered, and while the watch reconnects. */
 export function useSandboxReads(): SandboxReads | undefined {
   return useFoldedSubscription({ query: SandboxReadsStateWatchDocument }, lastReads).data;
 }

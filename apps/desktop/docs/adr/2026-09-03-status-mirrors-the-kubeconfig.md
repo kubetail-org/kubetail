@@ -67,8 +67,8 @@ the user side's equivalent.
 ## Consequences
 
 The security-model row *"An unverified cluster connection is visible in the UI"* is now pinned by a
-frontend test, not a Local Server one. That is the cost of moving the verdict: a webview that forgets an
-arm shows nothing, and no Local Server test would notice. The obligation this creates is that the
+frontend test, not a Local-Server one. That is the cost of moving the verdict: a webview that forgets an
+arm shows nothing, and no Local-Server test would notice. The obligation this creates is that the
 derivation stays in **one** exported helper with its own tests — a second inline copy in a future
 view is the way this breaks.
 
@@ -79,4 +79,4 @@ boolean could not say.
 
 Several unrelated views need different verdicts over the same kubeconfig facts, or a consumer
 outside the webview (the host, a CLI) needs the verdict — at that point the derivation has more
-than one home, and belongs back on the Local Server as a computed field beside the mirrored one.
+than one home, and belongs back on Local-Server as a computed field beside the mirrored one.

@@ -33,7 +33,7 @@ checksums           ${distname}${extract.suffix} \
 platforms           {darwin >= 24}
 supported_archs     arm64 x86_64
 
-# The Local Server's Go and the host's Rust: at least the versions Kubetail pins.
+# Local-Server's Go and the host's Rust: at least the versions Kubetail pins.
 go.toolchain_min    ${GO_VERSION}
 set rust_min        ${RUST_VERSION}
 
@@ -83,8 +83,8 @@ build {
     }
 }
 
-# The bundle Tauri's bundler makes: the host and the Local Server in Contents/MacOS,
-# where the host finds the Local Server, and the icon. Signed ad hoc, inside out.
+# The bundle Tauri's bundler makes: the host and Local-Server in Contents/MacOS,
+# where the host finds Local-Server, and the icon. Signed ad hoc, inside out.
 destroot {
     set contents ${destroot}${desktop_app}/Contents
     xinstall -d ${contents}/MacOS ${contents}/Resources

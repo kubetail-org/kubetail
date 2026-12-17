@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 The log viewer's window kept every line it was shown, so a long follow grew without bound. It
-did not need to keep a line it could read again: every line the Local Server served is answered by
+did not need to keep a line it could read again: every line Local-Server served is answered by
 its log cache, or by the kubelet while it still holds it. A bound needs a way back to what it
 drops.
 
@@ -19,7 +19,7 @@ a page, or anywhere in a follow's lines, leaves no cursor that reads on from the
 cannot rewind one. Lines are held in arrival order, so a follow's streams interleave, and a
 container's clock can run behind another's.
 
-Reading back also exposed a gap in the Local Server. A workload resolves only the pods its mirror
+Reading back also exposed a gap in Local-Server. A workload resolves only the pods its mirror
 walk reaches now, so a pod replaced since the view landed was skipped although the cache still
 held its lines ([#392](https://github.com/kstackhq/kstack/issues/392)). A pod's file rows carried no owner to find it by.
 
@@ -34,7 +34,7 @@ that way is a one-sided first page at that moment: `Until` before, `Since` after
 
 **Both seam pages read per container.** `Since` sends each container's newest held line as
 `seen`, as every page after does. `Until` sends each container's oldest held line, and the
-Local Server accepts `seen` on a first page from `Last`: each container reads strictly before its
+Local-Server accepts `seen` on a first page from `Last`: each container reads strictly before its
 entry, and every `prev` carries the entries on, moved back as their containers are read.
 
 **A workload finds its gone pods in the file, by ownership the file records.** Each filing of a
@@ -58,7 +58,7 @@ nanosecond. Only a per-container cursor keeps both out. The entries ride every p
 a `prev` lands on another container's line, which is a time bound for a lagging one.
 
 **Have the window name the containers it has shown.** A seam page would carry the names of
-containers it holds no line of, and the Local Server would read their gone pods. The answer would
+containers it holds no line of, and Local-Server would read their gone pods. The answer would
 depend on one window's memory, the cursor would grow with every pod the view showed, and a pod
 replaced before the landing would stay unread.
 

@@ -14,7 +14,7 @@
 
 // Package logsview is LogsView: a live view of logs the user looks at, opened by
 // the model's call. The tool checks the call's sources against the mirror,
-// resolves its anchor on the Local Server's clock, hands what it showed back as the
+// resolves its anchor on Local-Server's clock, hands what it showed back as the
 // call's action and answers a one-line receipt. It reads no log line and asks
 // no one.
 package logsview

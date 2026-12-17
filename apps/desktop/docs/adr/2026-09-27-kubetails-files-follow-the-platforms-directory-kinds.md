@@ -7,14 +7,14 @@ amended_by:
   - [A shipped schema changes only by a new migration](2026-11-08-a-shipped-schema-changes-only-by-a-new-migration.md)
   - [Linux folders follow XDG](2026-11-21-linux-folders-follow-xdg.md)
   - [Each folder kind has its own folder on every platform](2026-11-22-each-folder-kind-has-its-own-folder-on-every-platform.md)
-  - [The Local Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
+  - [Local-Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
 ---
 
 # Keep each file in the platform's directory for its kind
 
 ## Context
 
-Every file the Local Server kept lived under one data directory: `app.db`, `beehive.db`, the settings,
+Every file Local-Server kept lived under one data directory: `app.db`, `beehive.db`, the settings,
 the kubestore mirror (`caches/`), the shell snapshot (`shell/`), and `clusters/<id>/`, which held
 both the cluster's kubectl cache and its chats' directories. A sandboxed run's own directory, with
 its kubeconfig, its socket and its `TMPDIR`, went under `os.TempDir()` instead, because a socket
@@ -24,12 +24,12 @@ That mixed three kinds of file. Some a user would lose: the chats and the databa
 rebuilds: the mirror and the kubectl cache. Some live for a session: sockets and the snapshot.
 Backups copied gigabytes of mirror. On Linux a run's `TMPDIR` sat on the tmpfs the session keeps
 its sockets on, and a run's directory sat in the shared `/tmp`. Each package also joined its own
-paths from the data directory, so no one place listed what the Local Server keeps. The Linux (bubblewrap) and
+paths from the data directory, so no one place listed what Local-Server keeps. The Linux (bubblewrap) and
 macOS (Seatbelt) sandboxes need that list to deny Kubetail's directories to a command.
 
 ## Decision
 
-The host resolves three directories and passes each to the Local Server as a flag. Each is required
+The host resolves three directories and passes each to Local-Server as a flag. Each is required
 and absolute:
 
 - `--data-dir`: `local_data_dir/Kubetail`.

@@ -40,7 +40,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/anthropicwebsearch"
 )
 
-// The boxes the ceiling is computed over: none, a tool the Local Server runs, the
+// The boxes the ceiling is computed over: none, a tool Local-Server runs, the
 // provider's search alone, and both.
 var (
 	emptyBox      = tools.Box{}
@@ -107,7 +107,7 @@ func TestEveryStatedWindowLeavesACeiling(t *testing.T) {
 // windowed starts a service over one fake behind three providers: "fake", whose
 // model "fake" has the window and cap a test names and whose "fake-wide" has
 // wide and no cap; "other", the same catalog on the same dialect, whose count is
-// its own; and "messages", on another dialect, served by a local server that
+// its own; and "messages", on another dialect, served by an httptest server that
 // refuses every call, so a switch to it leaves nothing on the network. It offers
 // the test box: the tools given, then the search.
 func windowed(t *testing.T, window, maxOutput, wide int, offered ...tools.Tool) (*service, *llm.Fake) {

@@ -50,7 +50,7 @@ type Tool struct {
 }
 
 // New is the search, telling the model the month now reads at each prompt: the
-// Local Server runs long enough for the month to change.
+// Local-Server runs long enough for the month to change.
 func New(now func() time.Time) *Tool { return &Tool{now: now} }
 
 func (t *Tool) Name() string { return Name }

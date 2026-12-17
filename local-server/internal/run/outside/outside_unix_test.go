@@ -161,7 +161,7 @@ func TestACancelledCommandEndsItsGroup(t *testing.T) {
 	assert.Error(t, cmd.Wait())
 }
 
-// A command outlives no Local Server: its starter killed, nothing of its group
+// A command outlives no Local-Server: its starter killed, nothing of its group
 // runs on.
 func TestACommandEndsWithItsStarter(t *testing.T) {
 	t.Parallel()

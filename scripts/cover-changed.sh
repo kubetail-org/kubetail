@@ -21,7 +21,7 @@
 # A Go area runs the changed packages' tests, and -coverpkg names them alone,
 # since only their lines are judged: a dashboard/ line only the CLI's tests
 # reach is listed. FULL=1 runs every suite of the area through
-# scripts/cover-profile.sh, as its coverage-*.yml does, the Local Server's -tags
+# scripts/cover-profile.sh, as its coverage-*.yml does, Local-Server's -tags
 # debug run included, even when no line changed. The Rust suites run whole
 # through it every time. A scoped run measures its packages with
 # cover-profile.sh's flags; keep the two in step.
@@ -190,7 +190,7 @@ case "$area" in
         reports+=(-lcov "$PWD/apps/desktop/coverage/lcov.info")
       fi
     fi
-    # cover-profile.sh builds the Local Server first, which tauri-build needs.
+    # cover-profile.sh builds Local-Server first, which tauri-build needs.
     if [ "$full" = 1 ] || desktop_host_reached; then
       profile desktop-host "$out/host.lcov"
       reports+=(-lcov "$out/host.lcov")

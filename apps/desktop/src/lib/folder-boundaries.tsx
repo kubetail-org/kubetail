@@ -31,7 +31,7 @@ const FolderBoundariesStateWatchDocument = graphql(`
   }
 `);
 
-/** Each list is null when the Local Server could not read the sandbox's folders in time: unknown, not empty. */
+/** Each list is null when Local-Server could not read the sandbox's folders in time: unknown, not empty. */
 export type FolderBoundaries = FolderBoundariesStateWatchSubscription['folderBoundariesStateWatch'];
 
 // A state watch: the last frame is the whole state.
@@ -39,7 +39,7 @@ const lastBoundaries = stateWatchReducer(
   (data: FolderBoundariesStateWatchSubscription) => data.folderBoundariesStateWatch,
 );
 
-/** The folder boundaries; undefined until the Local Server has answered. */
+/** The folder boundaries; undefined until Local-Server has answered. */
 export function useFolderBoundariesStateWatch(): FolderBoundaries | undefined {
   // Unshared: the grant form mounts beside the Settings list already open,
   // and would otherwise wait for the next change.

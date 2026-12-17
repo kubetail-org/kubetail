@@ -76,7 +76,7 @@ export function ClusterCachedDataKindsProvider({ enabled, children }: { enabled:
   const { clusterID, cacheID, active } = useActiveCluster();
   const { namespace } = useNamespaceScope();
 
-  // The Local Server counts each namespaced kind in the namespace scope ('' for the whole
+  // Local-Server counts each namespaced kind in the namespace scope ('' for the whole
   // cache), so the scope is a variable and, with the cacheID, the provenance: a cache
   // swap or a namespace switch re-subscribes.
   const { items, phase } = useCacheCollectionWatch<ClusterCachedDataKindCollectionWatchSubscription, KindRow>(

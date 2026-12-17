@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 Every connector and `providerkeys` read its keyring entry inside `New`, and `build` called each
-`New` before the Local Server printed `READY`. On Linux a locked login keyring raises an unlock prompt
+`New` before Local-Server printed `READY`. On Linux a locked login keyring raises an unlock prompt
 on that read, and the read waits for the user. The launch therefore waited behind a password
 prompt, past the host's 30-second readiness budget, and the user saw an error screen for typing a
 password too slowly ([#1094](https://github.com/kstackhq/kstack/issues/1094)).
@@ -49,7 +49,7 @@ write.
   offers a change while it draws *checking*.
 - **Letting each service read at once.** Each read could raise its own prompt. The gate's probe runs
   alone first, so the launch raises one.
-- **A `Close` that waits for the read.** A read that never answers would hang the Local Server's stop
+- **A `Close` that waits for the read.** A read that never answers would hang Local-Server's stop
   until its watchdog killed it.
 
 ## Consequences

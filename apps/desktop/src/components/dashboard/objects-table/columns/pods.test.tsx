@@ -20,7 +20,7 @@ import type { ObjectColumn } from './common';
 import { columnsForKind, verdictForKind } from './registry';
 import { cellText, objectWith, objectWithStatus, pillVerdict } from './testutil';
 
-// The Local Server reads a pod's status as kubectl's printPod does, and sends it beside the body.
+// Local-Server reads a pod's status as kubectl's printPod does, and sends it beside the body.
 const withStatus = objectWithStatus;
 
 describe('pod status', () => {
@@ -34,7 +34,7 @@ describe('pod status', () => {
     expect(pillVerdict(status, withStatus({ verdict: 'Pending', label: 'Running' }))).toBe('pending');
   });
 
-  // A body that would read Running is not read: the Local Server's reading is the one.
+  // A body that would read Running is not read: Local-Server's reading is the one.
   it('dashes a pod with no status yet, whatever its body', () => {
     expect(cellText(status, withStatus(null, { status: { phase: 'Running' } }))).toBe('—');
   });

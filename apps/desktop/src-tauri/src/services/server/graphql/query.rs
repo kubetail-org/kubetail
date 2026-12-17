@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! Forwards GraphQL queries to the Local Server. One fresh HTTP/1 connection per
+//! Forwards GraphQL queries to Local-Server. One fresh HTTP/1 connection per
 //! call (`Connection: close`) — UDS/pipe connect is sub-ms, so pooling isn't
 //! worth the reconnect-on-stale logic. hyper is kept only for the parser.
 
@@ -26,7 +26,7 @@ use thiserror::Error;
 use super::super::ipc::Target;
 use crate::error::{AppError, Result};
 
-/// Failure phase of one host↔Local Server HTTP call (`Connect` = couldn't dial,
+/// Failure phase of one host↔Local-Server HTTP call (`Connect` = couldn't dial,
 /// `Io` = stream broke mid-flight, `Protocol` = unparseable bytes). All
 /// collapse to `AppError::Io` at the command boundary; the phase survives in
 /// the `Display` text.
@@ -54,7 +54,7 @@ impl From<TransportError> for AppError {
     }
 }
 
-/// Defensive response-body cap so a runaway Local Server can't drag the host's
+/// Defensive response-body cap so a runaway Local-Server can't drag the host's
 /// memory down.
 const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -237,7 +237,7 @@ mod tests {
         let err = QueryClient::new(impostor)
             .try_query("{}".to_string())
             .await
-            .expect_err("a server that is not the Local Server must be refused");
+            .expect_err("a server that is not Local-Server must be refused");
 
         assert!(
             err.to_string().contains("refusing ipc peer"),
@@ -246,7 +246,7 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
-    /// A Local Server that closes the connection after the echo, as it does on a
+    /// A Local-Server that closes the connection after the echo, as it does on a
     /// wrong one, fails the query.
     #[tokio::test]
     async fn query_fails_when_the_server_closes_after_the_echo() {
@@ -290,7 +290,7 @@ mod tests {
     }
 
     /// A body over MAX_RESPONSE_BYTES surfaces as a transport error rather than
-    /// letting a runaway or malicious Local Server OOM the host.
+    /// letting a runaway or malicious Local-Server OOM the host.
     #[tokio::test]
     async fn query_rejects_response_exceeding_max_bytes() {
         // Server that announces a Content-Length larger than the cap.
@@ -380,7 +380,7 @@ mod tests {
 
     /// Per-call connect model: each query opens its own connection, so
     /// the second call against a freshly-bound listener succeeds even
-    /// though the first server closed. Models the Local Server crashing and
+    /// though the first server closed. Models Local-Server crashing and
     /// being restarted between calls.
     ///
     /// Unix-only: this exercises rebinding a UDS path after removing the
@@ -445,7 +445,7 @@ mod tests {
         let _ = std::fs::remove_file(path.as_arg());
     }
 
-    /// Queries a Local Server that reads the request and never answers. The clock
+    /// Queries a Local-Server that reads the request and never answers. The clock
     /// pauses only once the request is in: the handshake before it runs on
     /// real socket I/O, which a paused clock could outrun to the dial's
     /// deadline.
@@ -468,7 +468,7 @@ mod tests {
         err
     }
 
-    /// A Local Server that never answers is given up on at the request budget.
+    /// A Local-Server that never answers is given up on at the request budget.
     #[tokio::test]
     async fn a_silent_server_times_out() {
         let err = query_a_silent_server("{}").await;
@@ -479,7 +479,7 @@ mod tests {
     const SECRET_BODY: &str = r#"{"query":"mutation { modelProviderKeySave(providerID: \"groq\", key: \"gsk-host-0123456789abcdef\") }"}"#;
 
     /// No log line holds a query's body, whether the query is answered, fails
-    /// to connect or gives the Local Server an error status.
+    /// to connect or gives Local-Server an error status.
     #[tokio::test]
     async fn a_query_logs_no_body() {
         let (capture, _guard) = crate::logging::capture_thread();
@@ -516,7 +516,7 @@ mod tests {
         assert!(!logged.contains("gsk-host"), "the body is not: {logged}");
     }
 
-    /// Nor does a query the Local Server never answers.
+    /// Nor does a query Local-Server never answers.
     #[tokio::test]
     async fn a_timed_out_query_logs_no_body() {
         let (capture, _guard) = crate::logging::capture_thread();

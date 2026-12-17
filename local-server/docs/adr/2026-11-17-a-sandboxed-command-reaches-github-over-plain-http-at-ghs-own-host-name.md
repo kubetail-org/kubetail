@@ -49,7 +49,7 @@ it cannot trust a per-run certificate, and it speaks plain HTTP to one host name
   not for GraphQL. A user who wants a narrower reach logs `gh` in with a fine-grained token.
 - **A gate on reading repository content.** A prompt on every fetch would be approved unread, and
   a gate on some routes would be drawn as a boundary and not be one.
-- **Following GitHub's redirects from the Local Server.** It would make logs and release assets work
+- **Following GitHub's redirects from Local-Server.** It would make logs and release assets work
   with network off, and make the proxy a path to GitHub's download hosts.
 - **`git credential fill` for a user with no `gh`.** It runs the user's credential helper outside
   the sandbox.

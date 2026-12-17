@@ -23,11 +23,11 @@ import (
 	"k8s.io/client-go/tools/clientcmd/api"
 )
 
-// No variable of a plugin's env takes effect in the Local Server, which client-go
+// No variable of a plugin's env takes effect in Local-Server, which client-go
 // starts with them and which is still charged to Kubetail: each rides inert,
-// under this Local Server's carrier prefix, for the disclaimed plugin alone. A
+// under this Local-Server's carrier prefix, for the disclaimed plugin alone. A
 // KUBERNETES_EXEC_INFO is dropped: client-go sets its own for each run, and
-// the kubeconfig's would only count toward the Local Server's start.
+// the kubeconfig's would only count toward Local-Server's start.
 func TestAnExecPluginsEnvTakesNoEffectInTheServer(t *testing.T) {
 	ep := &api.ExecConfig{Command: "get-token", Args: []string{"--x"}, Env: []api.ExecEnvVar{
 		{Name: "DYLD_INSERT_LIBRARIES", Value: "/tmp/evil.dylib"},

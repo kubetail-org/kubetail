@@ -12,7 +12,7 @@ status: Accepted
 Long-lived connections (cluster watches, the settings-sync SSE) silently die across machine
 sleep, network loss, and process freezes. Recovery should be prompt — not wait out a ~45s
 HTTP/2 keepalive or a 30m relist. The wake signals live in two places: the OS (resume,
-network-return — visible to the Tauri host) and wall-clock gaps (visible to the Local Server
+network-return — visible to the Tauri host) and wall-clock gaps (visible to Local-Server
 itself, covering SIGSTOP/VM pause and headless runs).
 
 ## Decision
@@ -45,7 +45,7 @@ that are the whole point.
 events; persisting them writes every object on every wake and re-fires on restart, when the
 startup pass already covers recovery.
 
-**OS wake detection in the Local Server.** Rejected: it triples the Local Server's platform surface
+**OS wake detection in Local-Server.** Rejected: it triples Local-Server's platform surface
 (the host already has native event loops on all three platforms), and still wouldn't cover
 freeze cases — which the wall-clock detector does portably.
 

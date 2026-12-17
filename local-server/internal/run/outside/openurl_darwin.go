@@ -23,7 +23,7 @@ import (
 // OpenURL opens rawURL in the default browser with an opener that macOS
 // charges to itself rather than to Kubetail for privacy permissions. Not
 // through Command: the opener hands the URL to LaunchServices and exits, and
-// nothing of it needs to end with the Local Server. It returns once the opener has
+// nothing of it needs to end with Local-Server. It returns once the opener has
 // started, so an opener that stalls holds up no caller.
 func OpenURL(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	return openURL(browser.Command, rawURL)

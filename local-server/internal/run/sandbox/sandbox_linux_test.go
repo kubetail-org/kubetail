@@ -1134,7 +1134,7 @@ func TestAProbeWithNoHomeFindsTheSandbox(t *testing.T) {
 	assert.True(t, v.Available)
 }
 
-// A folder on the Local Server's PATH opens nothing: only the lists decide what a
+// A folder on Local-Server's PATH opens nothing: only the lists decide what a
 // run reads.
 func TestAFolderOnThePathIsNotRead(t *testing.T) {
 	t.Parallel()
@@ -1442,7 +1442,7 @@ func TestTheKernelReleaseIsRead(t *testing.T) {
 }
 
 // Two namespaces with different maps are different namespaces; a line that
-// matches the Local Server's, or none, is not the run's own.
+// matches Local-Server's, or none, is not the run's own.
 func TestTheUidMapDecidesTheNamespace(t *testing.T) {
 	t.Parallel()
 
@@ -1508,7 +1508,7 @@ func TestFixedMountIsEveryRunsOwnMount(t *testing.T) {
 	assert.False(t, overFixedMount("/tmp/kubetail-1000"), "a run's own runtime directory under /tmp is no rule over a mount")
 }
 
-// A run ends when the Local Server's lifeline closes, while bwrap's parent, which
+// A run ends when Local-Server's lifeline closes, while bwrap's parent, which
 // --die-with-parent watches, lives on.
 func TestARunEndsWithTheLifeline(t *testing.T) {
 	t.Parallel()
@@ -1520,7 +1520,7 @@ func TestARunEndsWithTheLifeline(t *testing.T) {
 }
 
 // Every run leads a session of its own, with the internet or without, so a
-// kill to its group reaches nothing of the Local Server's.
+// kill to its group reaches nothing of Local-Server's.
 func TestARunLeadsASessionOfItsOwn(t *testing.T) {
 	t.Parallel()
 

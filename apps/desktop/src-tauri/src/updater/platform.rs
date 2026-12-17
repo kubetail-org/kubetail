@@ -86,9 +86,9 @@ pub fn spawn_update_checker(app: &AppHandle, rebuild: fn(&AppHandle)) {
 }
 
 /// The tray's update item: downloads the offered bundle, checks its size and
-/// SHA-512 against the verified manifest, installs it, stops the Local Server and
+/// SHA-512 against the verified manifest, installs it, stops Local-Server and
 /// restarts. The offer is withdrawn while it runs and comes back if it fails
-/// before the Local Server is stopped.
+/// before Local-Server is stopped.
 pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
     let Some(update) = super::take::<_, Available>(app) else {
         return;
@@ -124,7 +124,7 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
         };
 
         // Blocking: on macOS `install` swaps the app bundle, and `stop_for_install`
-        // waits for the Local Server. On Windows `install` stops the Local Server through
+        // waits for Local-Server. On Windows `install` stops Local-Server through
         // `builder`'s `on_before_exit`, then ends the process itself.
         let installing_app = app.clone();
         let installed = tauri::async_runtime::spawn_blocking(move || {
@@ -145,7 +145,7 @@ pub fn install(app: &AppHandle, rebuild: fn(&AppHandle)) {
             Ok(Err(err)) => {
                 tracing::error!(%err, "update install failed");
                 if app.state::<AppState>().shutdown.is_cancelled() {
-                    // The Local Server was stopped for an installer that did not start.
+                    // Local-Server was stopped for an installer that did not start.
                     app.exit(0);
                 } else {
                     offer_again(&app, update, rebuild);
@@ -163,8 +163,8 @@ fn offer_again(app: &AppHandle, update: Available, rebuild: fn(&AppHandle)) {
 
 /// The builder, with the stop the Windows installer runs before it starts
 /// `msiexec` and ends the process: that path raises no `ExitRequested` and no
-/// `RunEvent::Exit`, so it stops the Local Server, releases the plugins and runs
-/// `exited` itself, whose kill ends a Local Server the stop left running before
+/// `RunEvent::Exit`, so it stops Local-Server, releases the plugins and runs
+/// `exited` itself, whose kill ends a Local-Server the stop left running before
 /// the installer finds its executable locked.
 fn builder(app: &AppHandle) -> tauri_plugin_updater::UpdaterBuilder {
     let hook = app.clone();

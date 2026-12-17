@@ -140,7 +140,7 @@ func (b Box) Has(name string) bool {
 func (b Box) Empty() bool { return len(b.tools) == 0 }
 
 // Offer is the definitions of the app's tools and an offer of each vendor tool,
-// in box order: the provider's at its cap, the Local Server's at none.
+// in box order: the provider's at its cap, Local-Server's at none.
 func (b Box) Offer() ([]llm.ToolDefinition, []llm.NativeOffer) {
 	var defs []llm.ToolDefinition
 	var native []llm.NativeOffer
@@ -168,7 +168,7 @@ func (b Box) Runner(name string) (Runner, bool) {
 	return nil, false
 }
 
-// HasRunner reports whether the box holds a tool the Local Server runs; readers do not
+// HasRunner reports whether the box holds a tool Local-Server runs; readers do not
 // count.
 func (b Box) HasRunner() bool {
 	for _, t := range b.tools {

@@ -130,7 +130,7 @@ describe('statusColumn', () => {
   const column = one(statusColumn<Body>('Status', 96));
   const verdict = column.verdict!;
 
-  // The body would read Up: the Local Server's reading is the one.
+  // The body would read Up: Local-Server's reading is the one.
   it('draws the server’s status with its verdict and sorts by its word', () => {
     const o = objectWithStatus({ verdict: 'Paused', label: 'Suspended' }, { phase: 'Up' });
     expect(cellText(column, o)).toBe('Suspended');

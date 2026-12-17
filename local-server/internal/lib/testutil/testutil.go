@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package testutil holds test helpers shared across the Local Server's packages:
+// Package testutil holds test helpers shared across Local-Server's packages:
 // a one-shot Signal for fakes to notify tests, and waiters that fail the test
 // instead of blocking forever. Nothing in production imports it.
 package testutil

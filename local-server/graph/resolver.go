@@ -102,7 +102,7 @@ type Resolver struct {
 	// ProviderCredentials holds every provider's keys: *providercredentials.Service,
 	// or a test's fake.
 	ProviderCredentials ProviderCredentialStore
-	// OpenURL opens one of the Local Server's own addresses in the browser:
+	// OpenURL opens one of Local-Server's own addresses in the browser:
 	// browser.Open, or a test's fake. No caller hands it an address.
 	OpenURL func(url string) error
 	// Monitor is the monitor's reads and switch: *monitor.Monitor, or a test's fake.

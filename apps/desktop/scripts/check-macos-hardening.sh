@@ -2,8 +2,8 @@
 # Usage: check-macos-hardening.sh [--no-launch-probe] <Kubetail.app>
 #
 # Fails unless each of the app's binaries is built to refuse a library a
-# process of the user names, and refuses one at launch. The Local Server trusts the
-# host by its signature, and every Keychain item trusts the Local Server, so
+# process of the user names, and refuses one at launch. Local-Server trusts the
+# host by its signature, and every Keychain item trusts Local-Server, so
 # code in either holds the user's credentials
 # (docs/security/2026-12-15-code-injection-into-the-macos-host.md).
 #

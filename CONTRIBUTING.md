@@ -26,11 +26,11 @@ Kubetail is organized as a monorepo with one folder per component:
 
 - **`/apps/desktop`** - Kubetail Desktop, a Tauri app
   - `src/` - React/TypeScript webview
-  - `src-tauri/` - Rust native host (windows, tray, Local Server lifecycle)
+  - `src-tauri/` - Rust native host (windows, tray, Local-Server lifecycle)
   - `docs/` - the desktop's design decisions (`adr/`) and security model
 
-- **`/local-server`** - the Local Server, which Kubetail Desktop runs (Go: GraphQL API, Kubernetes and cloud logic, AI agents)
-  - `proto/` - gRPC contract between the host and the Local Server
+- **`/local-server`** - Local-Server, which Kubetail Desktop runs (Go: GraphQL API, Kubernetes and cloud logic, AI agents)
+  - `proto/` - gRPC contract between the host and Local-Server
 
 - **`/cli`** - CLI tool (Go)
 
@@ -124,7 +124,7 @@ The scope is `<component>[/<part>]`, from this list:
 - A part, only where it has a guide of its own: `desktop/webview`, `desktop/host`, `libs/proto`, `libs/graphql`, `libs/go-common`. A change that spans a component's parts uses the component alone.
 - `deps`, for dependency updates.
 
-A scope is never a package, crate or file name; put those in the title. The title doesn't repeat the scope: write `feat(local-server): add X`, not `feat(local-server): add X to the Local Server`.
+A scope is never a package, crate or file name; put those in the title. The title doesn't repeat the scope: write `feat(local-server): add X`, not `feat(local-server): add X to Local-Server`.
 
 ## Pull Request Guidelines
 

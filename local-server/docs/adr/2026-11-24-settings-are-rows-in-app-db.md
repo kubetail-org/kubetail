@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The settings-file ADR kept the Local Server's
+The settings-file ADR kept Local-Server's
 settings in `<data>/settings.json`, a file the user could edit by hand. Nobody did: every value in
 it was written by Kubetail, from a Settings mutation or the `PATH` sync. Most of the code around it,
 `internal/lib/jsonsettings`, existed only to survive a hand edit: held fields, the raw JSON kept
@@ -33,7 +33,7 @@ maintainer decided to move the file's settings without an import ([#1127](https:
 
 ## Decision
 
-**Every setting the Local Server keeps is a row in `app.db`** (migration `0006`). Nothing reads or
+**Every setting Local-Server keeps is a row in `app.db`** (migration `0006`). Nothing reads or
 writes `settings.json`, and `internal/lib/jsonsettings` is gone.
 
 **A single-value setting is a row of `settings`**: a dotted `key`, a scope (`cluster_id` NULL for

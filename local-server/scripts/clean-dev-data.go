@@ -25,7 +25,7 @@
 // deletes every dev profile, the plain `dev` one of a build made without the
 // wrapper included.
 //
-// The folders are the Local Server's own layout for a dev build, read from the same
+// The folders are Local-Server's own layout for a dev build, read from the same
 // roots (internal/app/layout) by scripts/internal/cleanup, so this deletes
 // what the app uses. A dev profile's leaf always holds `-dev`, so an installed
 // release's folders are never touched. It is Go rather than shell so it runs

@@ -13,7 +13,7 @@ status: Superseded by [scope-the-bare-vet-test-and-cover-targets-and-run-the-ful
 
 The full desktop targets are the costly ones. In the #1637 benchmark, on GitHub-hosted runners:
 
-- Warm, with nothing changed, `test-desktop` takes 140 s on `ubuntu-24.04` and 400 s on `macos-26`. vitest reruns the whole webview suite every time (96 s and 222 s), and on macOS the Local Server's `go test` spends 179 s confirming its cached results.
+- Warm, with nothing changed, `test-desktop` takes 140 s on `ubuntu-24.04` and 400 s on `macos-26`. vitest reruns the whole webview suite every time (96 s and 222 s), and on macOS Local-Server's `go test` spends 179 s confirming its cached results.
 - After a leaf change, `test-desktop-changed` takes 4 s and 13 s.
 - Cold, `test-desktop` takes 10–16 min and 18–26 min.
 

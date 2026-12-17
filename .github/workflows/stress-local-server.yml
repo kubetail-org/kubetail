@@ -1,7 +1,7 @@
 name: stress-local-server
 
-# Runs the Local Server's tests as stress-cli.yml runs the CLI's: the
-# Local Server is a module outside go.work, tested on the desktop's runners,
+# Runs Local-Server's tests as stress-cli.yml runs the CLI's: the
+# Local-Server is a module outside go.work, tested on the desktop's runners,
 # where it ships.
 # stress.yml calls this nightly; a dispatch runs it alone.
 # A red run means a concurrency bug was found and nothing else.
@@ -144,7 +144,7 @@ jobs:
     with:
       stress-id-prefix: local-server-
       labels: testing,lang/go,desktop
-      outside-title: Local Server stress run failed outside a test
+      outside-title: Local-Server stress run failed outside a test
     permissions:
       actions: read
       issues: write

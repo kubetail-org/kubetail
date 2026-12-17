@@ -28,7 +28,7 @@ import (
 )
 
 // A log holds whatever the cluster wrote, so the file and its directory are owner-only
-// whatever umask the Local Server started with. Not parallel: the umask is process-wide.
+// whatever umask Local-Server started with. Not parallel: the umask is process-wide.
 func TestALogFileIsOwnerOnly(t *testing.T) {
 	prev := syscall.Umask(0o022)
 	defer syscall.Umask(prev)

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What Dashboard → Overview shows, from the one value the Local Server reads for it. Every number
+// What Dashboard → Overview shows, from the one value Local-Server reads for it. Every number
 // comes from here, so a tile and the card behind it cannot disagree.
 import { useMemo } from 'react';
 

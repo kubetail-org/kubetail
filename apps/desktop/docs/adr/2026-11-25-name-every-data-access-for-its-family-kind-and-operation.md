@@ -63,7 +63,7 @@ neither half alone.
 
 ## Consequences
 
-Seven query fields were renamed and 17 deleted in one release. The webview and the Local Server ship
+Seven query fields were renamed and 17 deleted in one release. The webview and Local-Server ship
 together, so no deployed client reads the old names. The tests that read state through a
 deleted query now take the paired watch's first frame. Mutation names still drift (`Save` and
 `Set`, `Delete` and `Remove`); they belong to no data family and need their own rule. This

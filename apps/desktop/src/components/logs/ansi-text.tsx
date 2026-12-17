@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log message with its colours. The Local Server keeps a line's SGR sequences and strips every
+// A log message with its colours. Local-Server keeps a line's SGR sequences and strips every
 // other control (`services/logs/clean.go`). fancy-ansi reads the sequences into runs of text,
 // each with its style, and each run is drawn through `VisibleText`. No HTML is built or parsed.
 import { FancyAnsi } from 'fancy-ansi';

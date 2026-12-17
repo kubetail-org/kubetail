@@ -1,12 +1,12 @@
-name: 'Stub Local Server'
-description: "Creates an empty Local Server binary where the desktop host's tauri-build looks for it"
+name: 'Stub Local-Server'
+description: "Creates an empty Local-Server binary where the desktop host's tauri-build looks for it"
 
 # tauri-build checks the externalBin exists and copies it, never running it, so
-# an empty file lets the Rust build and tests run without building the Local Server.
+# an empty file lets the Rust build and tests run without building Local-Server.
 runs:
   using: "composite"
   steps:
-    - name: Stub Local Server binary
+    - name: Stub Local-Server binary
       shell: bash
       working-directory: ./apps/desktop/src-tauri
       run: |

@@ -18,7 +18,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { DataRateSparkline, SPARK_H, SPARK_W } from './data-rate-sparkline';
 
 const sample = (received: number, sent: number) => ({ receivedBytesPerSecond: received, sentBytesPerSecond: sent });
-// A series of `slots` slots holding samples; the Local Server's interval is 2s.
+// A series of `slots` slots holding samples; Local-Server's interval is 2s.
 const series = (slots: number, ...samples: ReturnType<typeof sample>[]) => ({
   intervalSeconds: 2,
   windowSeconds: 2 * slots,

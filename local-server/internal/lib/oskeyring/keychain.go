@@ -44,13 +44,13 @@ type keychainItems interface {
 }
 
 // keychain is the macOS keyring through Security.framework. An item trusts
-// the signed program that created it, the Local Server: any other asking for it,
+// the signed program that created it, Local-Server: any other asking for it,
 // the security command included, is shown a prompt naming that program. Each
 // value's bytes are stored as they are.
 //
 // A save deletes the item that holds the account and adds its own, never
 // updating one in place: an update keeps the item's access list, and nothing
-// the Local Server can read of an item says which program that list trusts.
+// Local-Server can read of an item says which program that list trusts.
 type keychain struct {
 	items keychainItems
 }
@@ -63,7 +63,7 @@ func (k keychain) Get(account string) (string, error) {
 	return string(b), nil
 }
 
-// Set replaces whatever item holds the account with one the Local Server creates.
+// Set replaces whatever item holds the account with one Local-Server creates.
 // A failed add leaves no entry, and answers its error.
 func (k keychain) Set(account, value string) error {
 	if err := k.Delete(account); err != nil {

@@ -1,6 +1,6 @@
 # Read contracts in Go and gRPC
 
-How a Go method in the Local Server, and a gRPC method, is written for its
+How a Go method in Local-Server, and a gRPC method, is written for its
 [read contract](README.md). Choose the contract there first: this guide says only how Go
 expresses it.
 

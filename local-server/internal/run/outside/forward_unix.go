@@ -60,7 +60,7 @@ const (
 )
 
 // dirFlag names the command's directory, which the forwarder changes into for
-// it, so a stalled mount holds the forwarder and never a fork of the Local Server.
+// it, so a stalled mount holds the forwarder and never a fork of Local-Server.
 const dirFlag = "--dir"
 
 // forwarderArgs is the forwarder's command line, after the executable:
@@ -188,7 +188,7 @@ type outsideGroup struct {
 }
 
 // watch reads the control pipe on fd until it ends, which is a kill: the
-// Local Server's end closes when the Local Server ends, however it ends.
+// Local-Server's end closes when Local-Server ends, however it ends.
 func (g *outsideGroup) watch(fd int) error {
 	if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
 		return err // coverage:ignore only a descriptor the starter left closed reaches it
@@ -366,7 +366,7 @@ func reap(pid int) (syscall.WaitStatus, error) {
 }
 
 // dropStops catches and drops SIGTERM, SIGINT and SIGHUP, which reach the
-// forwarder through the Local Server's process group. Caught, never ignored: an
+// forwarder through Local-Server's process group. Caught, never ignored: an
 // ignored signal stays ignored across exec. A caught one is reset to its
 // default in the command.
 func dropStops() {

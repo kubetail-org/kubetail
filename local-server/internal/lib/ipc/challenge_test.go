@@ -148,7 +148,7 @@ func TestTheEchoMustComeFromThePinnedPid(t *testing.T) {
 	assertNotPassed(t, verified)
 }
 
-// AnswerChallenge reports a Local Server that closed before its challenge, and a
+// AnswerChallenge reports a Local-Server that closed before its challenge, and a
 // connection it cannot echo on.
 func TestAnswerChallengeReportsAFailedExchange(t *testing.T) {
 	server, client := net.Pipe()

@@ -19,7 +19,7 @@ type ConfigMapBody = { data?: Record<string, unknown>; binaryData?: Record<strin
 
 const configMapKeys = (b: ConfigMapBody) => [...Object.keys(b.data ?? {}), ...Object.keys(b.binaryData ?? {})];
 
-// The Local Server replaces a Secret's values and keeps its keys, so the keys are safe to draw.
+// Local-Server replaces a Secret's values and keeps its keys, so the keys are safe to draw.
 type SecretBody = { type?: string; data?: Record<string, unknown> };
 
 const secretKeys = (b: SecretBody) => Object.keys(b.data ?? {});

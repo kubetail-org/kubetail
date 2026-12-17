@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The user's memory writes to the Local Server, and the rules a write must fit.
+// The user's memory writes to Local-Server, and the rules a write must fit.
 // Every save from here marks the memory as the user's.
 import { useMutation } from 'urql';
 
@@ -40,7 +40,7 @@ const MemoryClearMutation = graphql(`
   }
 `);
 
-// The Local Server's shape rules (memory.checkMemory). A name is a slug, since it is
+// Local-Server's shape rules (memory.checkMemory). A name is a slug, since it is
 // the key the model saves and forgets by; the user never sees one.
 const NAME_MAX = 48;
 const BODY_MAX_BYTES = 500;
@@ -81,7 +81,7 @@ export function uniqueName(base: string, taken: ReadonlySet<string>): string {
 // A new memory's name: its body's opening words, clear of `taken`.
 export const nameFor = (body: string, taken: ReadonlySet<string>) => uniqueName(slugify(body) || 'memory', taken);
 
-// Why a save was refused, by the code the Local Server sent.
+// Why a save was refused, by the code Local-Server sent.
 const REFUSALS: Record<string, string> = {
   KUBETAIL_RECORD_NOT_FOUND: 'This memory or its cluster is gone.',
   KUBETAIL_MEMORY_NAME_TAKEN: 'Another memory here starts the same way. Reword its opening.',
@@ -90,7 +90,7 @@ const REFUSALS: Record<string, string> = {
   KUBETAIL_VALIDATION_ERROR: `A memory is at most ${BODY_MAX_BYTES} bytes.`,
 };
 
-// Why a clear was refused, by the code the Local Server sent.
+// Why a clear was refused, by the code Local-Server sent.
 const CLEAR_REFUSALS: Record<string, string> = {
   KUBETAIL_RECORD_NOT_FOUND: 'This cluster is gone.',
 };
@@ -99,7 +99,7 @@ const CLEAR_REFUSALS: Record<string, string> = {
 export type MemorySaveInput = { id: string | null; clusterID: string | null; name: string; body: string };
 
 export function useMemoryWrites(): {
-  // Resolves to why the Local Server refused, or null once saved.
+  // Resolves to why Local-Server refused, or null once saved.
   save: (input: MemorySaveInput) => Promise<string | null>;
   // Resolves to whether the memory is gone. One already gone counts as
   // deleted, so a retry can succeed.

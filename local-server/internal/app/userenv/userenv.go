@@ -41,7 +41,7 @@ import (
 // that answers ends it early, so the bound costs time only for a slow one, and a
 // failure leaves macOS without the environment its credential plugins need. Long
 // enough for startup files that do real work, short enough that a stalled one
-// does not hold up the Local Server's READY line for long.
+// does not hold up Local-Server's READY line for long.
 const defaultTimeout = 10 * time.Second
 
 // marker delimits the PATH in the shell's stdout. It must begin with a letter:
@@ -268,7 +268,7 @@ func findShellOrTimeout(ctx context.Context, find ShellLookup) (string, *Fault) 
 
 // scrubbedEnv is the resolution's environment: the identity, locale and agent
 // sockets copied from the process when set, and the rest fixed, PATH at the
-// platform's login default, so no startup file sees the Local Server's variables and
+// platform's login default, so no startup file sees Local-Server's variables and
 // every launch resolves from the same start. The agent sockets are copied because
 // a startup file that starts an agent when none is set would otherwise start one
 // on every run, and the agent leaves the shell's session, so the kill misses it.

@@ -132,7 +132,7 @@ import (
 	"unsafe"
 )
 
-// hostVerifier is verifierFor the Local Server's own signature.
+// hostVerifier is verifierFor Local-Server's own signature.
 func hostVerifier() func(net.Conn) error {
 	sig, err := ownSignature()
 	return verifierFor(sig, err, checkPeer)

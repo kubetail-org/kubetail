@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Usage: build-desktop-server.sh always|reached
 #
-# Builds the Local Server where the host's tauri-build looks for it:
+# Builds Local-Server where the host's tauri-build looks for it:
 # Tauri's externalBin bundles src-tauri/binaries/kubetail-local-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
-# on the host builds the Local Server first. Go's build cache makes it quick when
-# the Local Server did not change.
+# on the host builds Local-Server first. Go's build cache makes it quick when
+# Local-Server did not change.
 #
 #   always   builds it
 #   reached  builds it only when the change reaches the host

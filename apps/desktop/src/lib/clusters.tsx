@@ -18,7 +18,7 @@
 // onto clusters (active cache = `spec.serverUid` matches `status.server.uid`), the folded
 // sync verdict onto that cache by `cacheID`. See docs/read-contracts/README.md, *Collection watch*.
 //
-// The verdict is the Local Server's rollup over every kind the cache syncs — the cache's
+// The verdict is Local-Server's rollup over every kind the cache syncs — the cache's
 // own `Synced` condition is deliberately coarse and NOT what the UI reads. Only
 // always-mounted reads live here: the per-kind `ClusterCachedKind` records are subscribed by
 // the sync dialog (`cluster-sync-panel/panel.tsx`), not fleet-wide in every window.
@@ -238,7 +238,7 @@ export function useClusters(): ClustersContextValue {
   return ctx;
 }
 
-// The record the Local Server keeps for a kubeconfig context, if it has made one.
+// The record Local-Server keeps for a kubeconfig context, if it has made one.
 export function clusterForContext(clusters: Cluster[] | null, context: string): Cluster | undefined {
   return clusters?.find((c) => c.spec.source.kubeconfig?.context === context);
 }

@@ -12,7 +12,7 @@ docs/adr/YYYY-MM-DD-short-slug.md
 
 The date is the day the ADR was **written**. For a decision made earlier, the body says roughly when it was made. Several ADRs can share a date. There is one flat sequence for the whole repo, with no per-area directories: the decisions with the most reasoning behind them cross areas and would have no natural home. Scope is a frontmatter field instead.
 
-The desktop app and the Local Server are the exceptions: each keeps its decisions in a sequence of its own, in [`apps/desktop/docs/adr/`](../../apps/desktop/docs/adr/README.md) and [`local-server/docs/adr/`](../../local-server/docs/adr/README.md). A decision about one of them goes there; one that holds for the whole repo goes here.
+The desktop app and Local-Server are the exceptions: each keeps its decisions in a sequence of its own, in [`apps/desktop/docs/adr/`](../../apps/desktop/docs/adr/README.md) and [`local-server/docs/adr/`](../../local-server/docs/adr/README.md). A decision about one of them goes there; one that holds for the whole repo goes here.
 
 ## Frontmatter
 
@@ -106,7 +106,7 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-11-19 | [Run coverage and CodeQL on a push to a wip branch](2026-11-19-run-coverage-and-codeql-on-a-push-to-a-wip-branch.md) | repo | Accepted |
 | 2026-11-20 | [Lint Tailwind classes in a run of their own](2026-11-20-lint-tailwind-classes-in-a-run-of-their-own.md) | web | Accepted |
 | 2026-11-25 | [Keep a runner set per area in runners.json](2026-11-25-keep-a-runner-set-per-area-in-runners-json.md) | repo | Accepted |
-| 2026-11-25 | [Leave the Local Server outside the fsnotify pin](2026-11-25-leave-the-local-server-outside-the-fsnotify-pin.md) | repo | Accepted |
+| 2026-11-25 | [Leave Local-Server outside the fsnotify pin](2026-11-25-leave-the-local-server-outside-the-fsnotify-pin.md) | repo | Accepted |
 | 2026-11-26 | [Run the stress tests as one workflow per area](2026-11-26-run-the-stress-tests-as-one-workflow-per-area.md) | repo | Accepted |
 | 2026-11-26 | [Scope local test and vet runs to what a change reaches](2026-11-26-scope-local-test-and-vet-runs-to-what-a-change-reaches.md) | repo | Accepted |
 | 2026-11-27 | [Hold agents to the -changed targets with a hook](2026-11-27-hold-agents-to-the-changed-targets-with-a-hook.md) | repo | Superseded by [scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1](2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md) |
@@ -127,6 +127,6 @@ The root `CLAUDE.md` asks code comments and docs to describe only the current co
 | 2026-12-13 | [Know a managed install by a marker or its path](2026-12-13-know-a-managed-install-by-a-marker-or-its-path.md) | cli | Accepted |
 | 2026-12-13 | [Check a signed manifest in the background and only notify](2026-12-13-check-a-signed-manifest-in-the-background-and-only-notify.md) | cli | Accepted |
 | 2026-12-13 | [Show no update notice in the Dashboard and check no chart](2026-12-13-show-no-update-notice-in-the-dashboard-and-check-no-chart.md) | cross-cutting | Accepted |
-| 2026-12-14 | [Give the Local Server a top-level folder](2026-12-14-give-the-local-server-a-top-level-folder.md) | repo | Accepted |
+| 2026-12-14 | [Give Local-Server a top-level folder](2026-12-14-give-the-local-server-a-top-level-folder.md) | repo | Accepted |
 | 2026-12-14 | [Keep each server's contract in the server's folder](2026-12-14-keep-each-servers-contract-in-the-servers-folder.md) | repo | Accepted |
 | 2026-11-09 | [Share informers and gate each caller with an access review](2026-11-09-share-informers-and-gate-each-caller-with-an-access-review.md) | shared | Accepted |

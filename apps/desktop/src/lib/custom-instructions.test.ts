@@ -56,7 +56,7 @@ describe('useCustomInstructions', () => {
     const urql = await vi.importActual<typeof import('urql')>('urql');
     useQueryMock.mockImplementation(urql.useQuery);
     let stored = 'Keep answers brief.';
-    // The Local Server: a query answers what is stored, a mutation true.
+    // Local-Server: a query answers what is stored, a mutation true.
     const server: Exchange = () => (ops$) =>
       pipe(
         ops$,

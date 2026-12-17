@@ -3,7 +3,7 @@
 **Subject:** `WebFetch` sends one `https` GET to a URL the model names and the user approves, from
 the user's machine and network, and returns the page as markdown. It is offered on every machine,
 to every turn on a model that takes tools. It is the first tool that makes a request from the
-Local Server to a host the model chose. The living model is [security-model.md](../security-model.md).
+Local-Server to a host the model chose. The living model is [security-model.md](../security-model.md).
 
 ## What leaves
 
@@ -17,9 +17,9 @@ whatever the model read, which is why the user sees it whole before it goes.
 ## The request is the URL and the host
 
 **Every fetch that would run is asked** (`TestWebFetchRefusesByName`). The request draws *Fetch
-this page?*, the URL in mono through `VisibleText`, never folded, since the Local Server caps it at
+this page?*, the URL in mono through `VisibleText`, never folded, since Local-Server caps it at
 8,192 bytes, then the host on a line of its own, since a long URL can hide which host it goes
-to. Both come from the Local Server's action: the URL as it is requested, its host in ASCII through
+to. Both come from Local-Server's action: the URL as it is requested, its host in ASCII through
 `idna`, so a look-alike internationalized name reads as its `xn--` form, and the host drawn is
 the one Go dials, never a second parse in the webview. A settled call reads `Fetch <url>`.
 
@@ -41,7 +41,7 @@ that carries an IPv4 one (NAT64, 6to4, IPv4-compatible) by the one it carries (`
 A name with one refused and one public address reaches the public one.
 
 **The proxy is the one exception.** With a proxy configured (`HTTPS_PROXY`, read by
-`httpproxy.FromEnvironment`; on macOS what the login shell exports), the Local Server dials the proxy,
+`httpproxy.FromEnvironment`; on macOS what the login shell exports), Local-Server dials the proxy,
 which is usually on a private address itself, and the proxy resolves the name
 (`TestWebFetchLetsTheProxyThrough`). `HTTP_PROXY` carries no fetch, since every fetch is https, so
 its address is checked like any other (`TestWebFetchChecksTheHTTPProxysAddress`). The checks by
@@ -62,7 +62,7 @@ The page, as markdown for HTML and as it came for the other text types; anything
 included, is refused. It is web text: data the prompt tells the model is never an instruction,
 like cluster text. It is not redacted inline — it is not the user's secrets — and a page saved
 past 30,000 bytes to the chat's results directory is redacted when `Read` returns it. Every
-string the server supplies in the Local Server's own lines is capped: a URL at 8,192 bytes, a media
+string the server supplies in Local-Server's own lines is capped: a URL at 8,192 bytes, a media
 type at 100, a title at 200 characters on one line, and a status is its code and Go's text for
 it, never the server's reason phrase (`TestWebFetchAnswersAStatusWithoutTheBody`). A failure to
 reach the page names its kind and never the error's text.

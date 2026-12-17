@@ -8,7 +8,7 @@ Every platform checks; macOS and Windows install, and Linux's notice links the r
 
 - **A release build checks one envelope** (`manifest::ENDPOINT`) at launch and every 12 hours by the wall clock, on an hourly tick, since Tokio's timers stop in sleep. A 404 or 403 is no update.
 - **The envelope is DSSE's (`dsse.rs`), and `manifest::verify` requires a signature by each key of one pair `update-keys.json` lists before reading the payload**, then its type, the `stable` channel and a final version. A refused manifest fails like a network error. → [ADR](../../../docs/adr/2026-12-12-sign-update-manifests-in-a-dsse-envelope-and-describe-them-with-json-schema.md)
-- A check over `CHECK_TIMEOUT` fails like any other. The check and the download send the Local Server's User-Agent (`client_builder`).
+- A check over `CHECK_TIMEOUT` fails like any other. The check and the download send Local-Server's User-Agent (`client_builder`).
 - **A manifest names no Linux target**, so Linux reads its version alone (`check_release`).
 - **The tray's item and each window's notice are one state**, set under `Pending`'s lock (`change_offer`); never set one alone.
 
@@ -16,7 +16,7 @@ Every platform checks; macOS and Windows install, and Linux's notice links the r
 
 - **An update found becomes the tray's first item and follows each later check** (`Offer::checked`). A failed download, or one silent for `DOWNLOAD_STALL`, puts the offer back.
 - **The download stops at the signed size and must match the signed SHA-512**; only then does `install::prepare` make the plugin's `Update`. Its minisign check, by the release's throwaway key, is no part of the trust.
-- **The install stops the Local Server before it requests the restart** (`lib.rs::stop_for_install`), since nothing prevents a restart's `ExitRequested`. On Windows the plugin ends the process after starting `msiexec`, so `on_before_exit` runs the stop, `cleanup_before_exit` and `exited`.
+- **The install stops Local-Server before it requests the restart** (`lib.rs::stop_for_install`), since nothing prevents a restart's `ExitRequested`. On Windows the plugin ends the process after starting `msiexec`, so `on_before_exit` runs the stop, `cleanup_before_exit` and `exited`.
 
 ## The keys and publishing
 

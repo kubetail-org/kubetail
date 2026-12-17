@@ -229,7 +229,7 @@ func TestAClosedSandboxProbesNoPasta(t *testing.T) {
 
 // When the system's pasta fails, Kubetail's own is probed in its place, and both
 // reasons are named when both fail; one that passes is never replaced. The
-// passing pastas run bwrap in the Local Server's own network.
+// passing pastas run bwrap in Local-Server's own network.
 func TestKubetailsOwnPastaStandsInForTheSystems(t *testing.T) {
 	t.Parallel()
 
@@ -888,7 +888,7 @@ func TestWithoutTheInternetNothingIsReached(t *testing.T) {
 }
 
 // The probe holds when the run was the user, with no capability, and its user
-// namespace is its own when its uid_map differs from the Local Server's.
+// namespace is its own when its uid_map differs from Local-Server's.
 func TestThePastaProbeReadsTheRunsIdentity(t *testing.T) {
 	t.Parallel()
 
@@ -902,8 +902,8 @@ func TestThePastaProbeReadsTheRunsIdentity(t *testing.T) {
 	assert.EqualError(t, err, `the run's CapEff is "000001ffffffffff", not "0000000000000000"`)
 }
 
-// A run with the internet ends when the Local Server's lifeline closes, though
-// pasta, between the Local Server and the forwarder, closes the descriptor: it is
+// A run with the internet ends when Local-Server's lifeline closes, though
+// pasta, between Local-Server and the forwarder, closes the descriptor: it is
 // sandbox-pasta that watches it.
 func TestARunWithTheInternetEndsWithTheLifeline(t *testing.T) {
 	t.Parallel()

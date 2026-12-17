@@ -27,7 +27,7 @@ no network, wrote no token to its configuration directory, and retried `429` but
 - **The run holds the grant's token, served as a managed identity.** The run's `azureProfile.json`
   signs each of the user's subscriptions in as a system-assigned identity, and
   `IDENTITY_ENDPOINT`/`IDENTITY_HEADER` point `az` at the door, which answers the grant's token.
-  `az` sends it as its bearer; the proxy checks it, drops it, and adds a token the Local Server got
+  `az` sends it as its bearer; the proxy checks it, drops it, and adds a token Local-Server got
   from the user's `az` outside the sandbox (`services/azureauth`). A run serves the account it was
   mounted with, the one its `az` files were written from.
 - **TLS on the door's one listener.** A route is keyed by transport and `Host`; the first byte of

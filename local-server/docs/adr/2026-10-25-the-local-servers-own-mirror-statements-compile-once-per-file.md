@@ -1,11 +1,11 @@
 ---
-title: The Local Server's own mirror statements compile once per file
+title: Local-Server's own mirror statements compile once per file
 date: 2026-10-25
 scope: local-server
 status: Accepted
 ---
 
-# The Local Server's own mirror statements compile once per file
+# Local-Server's own mirror statements compile once per file
 
 ## Context
 

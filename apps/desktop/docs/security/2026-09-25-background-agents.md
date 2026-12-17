@@ -21,7 +21,7 @@ command of its own, which its prompt says.
 launch an agent whose end starts another turn would run on with no one approving anything. An
 agent's end starts a turn only when the turn that launched it answered a user's send — its trigger
 carries a request key (`TestACompletedAgentStartsATurn`, `TestAFailedAgentStartsATurn`). An agent
-launched by a turn the Local Server started rides the next question (`TestAnAgentFromANoticeTurnStartsNoTurn`).
+launched by a turn Local-Server started rides the next question (`TestAnAgentFromANoticeTurnStartsNoTurn`).
 The background-commands record's "bounded by approvals" covers a command's chain, since each
 command needs one; this is what covers an agent's.
 

@@ -352,7 +352,7 @@ func TestResolveFoldersMakesAMissingFolderOwnerOnly(t *testing.T) {
 }
 
 // An earlier build left the data and cache directories, and the app folder
-// above them, open: each is tightened before the Local Server writes in it.
+// above them, open: each is tightened before Local-Server writes in it.
 func TestResolveFoldersTightensItsFoldersAndTheAppFolderAbove(t *testing.T) {
 	t.Parallel()
 

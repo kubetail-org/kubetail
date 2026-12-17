@@ -15,7 +15,7 @@
 // Package outside starts a process outside the sandbox: the user's own
 // programs (the login shell, az, gh, gcloud, a credential_process) and the
 // Bash tool's commands that run outside it. Every such start goes through
-// Command, so each ends with the Local Server however the Local Server dies. A process
+// Command, so each ends with Local-Server however Local-Server dies. A process
 // inside the sandbox starts through sandbox.Sandbox.Command instead.
 package outside
 
@@ -33,7 +33,7 @@ const initFailed = 125
 // sandbox when its first argument is outside-init, or as the program it
 // starts disclaimed for outside-disclaim, and answers the exit code.
 // ok is false for any other command line, which is the caller's own. Every
-// binary that starts a command through Command calls it first: the Local Server,
+// binary that starts a command through Command calls it first: Local-Server,
 // and each test binary whose tests do.
 func Main(argv []string) (code int, ok bool) {
 	if len(argv) < 2 {

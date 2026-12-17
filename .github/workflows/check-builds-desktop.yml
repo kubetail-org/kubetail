@@ -744,7 +744,7 @@ jobs:
           setup-node: "true"
           node-workspace: apps/desktop
 
-      - name: Build Local Server
+      - name: Build Local-Server
         working-directory: ./apps/desktop
         env:
           KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}

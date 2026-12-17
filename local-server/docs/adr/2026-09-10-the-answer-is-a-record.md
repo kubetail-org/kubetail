@@ -15,7 +15,7 @@ answer streamed back down the same pipe. It was removed (`478d2f3`) rather than 
 that shape cannot answer three ordinary questions.
 
 Two windows on one chat: only the one that asked sees the answer. Close the window mid-answer: the
-answer dies with it, and the Local Server cannot tell "the user left" from "the user cancelled". A
+answer dies with it, and Local-Server cannot tell "the user left" from "the user cancelled". A
 connection blip: the middle of the answer is gone for good, because a stream that has ended cannot
 be replayed.
 

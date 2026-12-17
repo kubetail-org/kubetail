@@ -34,7 +34,7 @@ const CustomInstructionsSetMutation = graphql(`
   }
 `);
 
-// Why a save was refused, by the code the Local Server sent.
+// Why a save was refused, by the code Local-Server sent.
 const REFUSALS: Record<string, string> = {
   KUBETAIL_RECORD_NOT_FOUND: 'This cluster is gone.',
   KUBETAIL_MEMORY_SECRET: 'This looks like a credential. Custom instructions never keep one.',
@@ -49,11 +49,11 @@ const REFUSALS: Record<string, string> = {
 export const customInstructionsContext = { additionalTypenames: ['CustomInstructions'] };
 
 export type CustomInstructions = {
-  /** What the scope holds; undefined until the Local Server has answered for this scope. */
+  /** What the scope holds; undefined until Local-Server has answered for this scope. */
   text: string | undefined;
   /** The instructions could not be read. */
   loadFailed: boolean;
-  /** Stores text, empty clearing them; resolves to why the Local Server refused, or null once stored. */
+  /** Stores text, empty clearing them; resolves to why Local-Server refused, or null once stored. */
   save: (text: string) => Promise<string | null>;
 };
 

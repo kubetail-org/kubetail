@@ -30,11 +30,11 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-20 | A file write's request spells each space or tab ending a line, and a line says whether the file ends with a newline. | **Enforced** | — |
 | CMD-21 | A file edit's request is *Edit this file?*, the path spelled the same way, then the old string over the new. Each is spelled as a write's content is and folded on its own, with Approve waiting on both. | **Enforced** | — |
 | CMD-22 | A file edit's request has a line under each string saying whether it starts or ends with a newline, and a line when the two differ only in whitespace. | **Enforced** | — |
-| CMD-23 | A page fetch's request is *Fetch this page?*, the URL spelled the same way and never folded, then the host the Local Server dials on its own line, off the action. | **Enforced** | — |
+| CMD-23 | A page fetch's request is *Fetch this page?*, the URL spelled the same way and never folded, then the host Local-Server dials on its own line, off the action. | **Enforced** | — |
 | CMD-24 | A request to save a memory for every cluster is *Remember this for every cluster?*, the name spelled the same way and never folded, then the whole body spelled and folded as a write's content is, with Approve waiting on it, then a line saying every cluster's chats will read it. | **Enforced** | — |
 | CMD-25 | A request to forget a memory for every cluster is *Forget this memory for every cluster?* and the name spelled the same way. | **Enforced** | — |
 | CMD-26 | A memory call for one cluster is not drawn as a request, since none waits on the user. | **Enforced** | — |
-| CMD-27 | A request the app cannot show offers no Approve. That covers a request with none of the known kinds and a gated call the Local Server cannot show. | **Enforced** | — |
+| CMD-27 | A request the app cannot show offers no Approve. That covers a request with none of the known kinds and a gated call Local-Server cannot show. | **Enforced** | — |
 | CMD-28 | The committed row and the approval come before anything runs. The request is the command byte for byte, with the description shown beside it. | **Enforced** | — |
 | CMD-29 | A no or a cancel runs nothing. | **Enforced** | — |
 | CMD-30 | An approval that commits under a cancel is kept and never starts the command. | **Enforced** | — |
@@ -57,11 +57,11 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-47 | A settled call's row has no `title`, so an override in the command or the description cannot reorder the tag beside it. | **Enforced** | — |
 | CMD-48 | The live list of tool calls and the stored read are one spelling on every status. | **Enforced** | — |
 | CMD-49 | A command whose block never reached the content is still listed after a crash. | **Enforced** | — |
-| CMD-50 | Over the environment go `KUBETAIL`, `KUBETAIL_SERVER_PID` and `KUBETAIL_DESKTOP_PID`, and the snapshot's `PATH`. The host's variable is left out when the Local Server was not told it. | **By decision** | — |
+| CMD-50 | Over the environment go `KUBETAIL`, `KUBETAIL_SERVER_PID` and `KUBETAIL_DESKTOP_PID`, and the snapshot's `PATH`. The host's variable is left out when Local-Server was not told it. | **By decision** | — |
 | CMD-51 | The user's variables for commands outside the sandbox are exactly those the request showed. They are read when the request is made, kept on the call's row, drawn in the request and handed to the run, never read again. One replaces the process's own of its name and none replaces Kubetail's. | **By decision** | — |
 | CMD-52 | No provider key is in a command's environment. | **By decision** | — |
 | CMD-53 | A sandboxed call's environment is built rather than inherited, so no credential variable rides in and `PATH` is the run's frozen list. | **By decision** | — |
-| CMD-54 | A sandboxed call's kubeconfig dials a loopback port the forwarder listens on before the command starts. On macOS the Local Server binds the port and hands the forwarder its listener, so no other process can take it first. | **By decision** | — |
+| CMD-54 | A sandboxed call's kubeconfig dials a loopback port the forwarder listens on before the command starts. On macOS Local-Server binds the port and hands the forwarder its listener, so no other process can take it first. | **By decision** | — |
 | CMD-55 | Any local process can reach that port. The proxy answers it 401 without the run's token, sent as proxy credentials, and the kubeconfig's `Host`. | **By decision** | — |
 | CMD-56 | What passes the proxy is a read the policy allows. A path that is not canonical is refused. | **By decision** | — |
 | CMD-57 | A read of `secrets` through the proxy passes with its values, `last-applied-configuration`, and a helm release's values and manifest Secrets rewritten as it streams. It fails closed on anything the rewriter cannot read. | **By decision** | Still passing: a value copied out of a Secret (a ConfigMap, an env value), a release's chart defaults, rendered notes and other rendered objects, and a Secret typed `helm.sh/release.v1` by hand. |
@@ -73,12 +73,12 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-63 | The snapshot leaves out global and suffix aliases and the startup options, `monitor` among them. Nothing the snapshot replays takes a command's children out of its group. | **By decision** | — |
 | CMD-64 | The profile's names cannot steer the snapshot's dump. | **By decision** | — |
 | CMD-65 | The snapshot file is 0400 in a 0700 directory. | **By decision** | A command the user approves can rewrite the snapshot and so every later one until the next start. |
-| CMD-66 | The snapshot is taken after READY on a machine with no sandbox. On one with a sandbox it is taken once, the first time a command runs outside it, and never once the Local Server is stopping. | **By decision** | — |
-| CMD-67 | The snapshot's shell dies with the Local Server, however the Local Server dies while the shell runs, and no test's app takes a snapshot. | **Enforced** | A process the startup files moved out of the shell's process group survives. One left in it survives a Local Server that dies after the shell exited and before the run's kill. |
+| CMD-66 | The snapshot is taken after READY on a machine with no sandbox. On one with a sandbox it is taken once, the first time a command runs outside it, and never once Local-Server is stopping. | **By decision** | — |
+| CMD-67 | The snapshot's shell dies with Local-Server, however Local-Server dies while the shell runs, and no test's app takes a snapshot. | **Enforced** | A process the startup files moved out of the shell's process group survives. One left in it survives a Local-Server that dies after the shell exited and before the run's kill. |
 | CMD-68 | A sandboxed command neither sources the snapshot nor waits for it. | **By decision** | — |
 | CMD-69 | The snapshot's login shell runs outside the sandbox, with the process's environment, as every command outside it does. | **By decision** | — |
 | CMD-70 | The `kill` and `pkill` shims that refuse Kubetail's processes are a courtesy, on Unix alone. | **By decision** | — |
-| CMD-71 | What the login shell outputs shapes what runs outside the sandbox. The snapshot's functions, aliases and `PATH` run in every command outside it. On macOS the imported variables and `PATH` shape the Local Server's own `exec` credential plugins, so a startup file can postpone its harm there. | **By decision** | — |
+| CMD-71 | What the login shell outputs shapes what runs outside the sandbox. The snapshot's functions, aliases and `PATH` run in every command outside it. On macOS the imported variables and `PATH` shape Local-Server's own `exec` credential plugins, so a startup file can postpone its harm there. | **By decision** | — |
 | CMD-72 | On macOS the import can carry out a secret the launch's shell read from any file the user can read, in `HTTPS_PROXY` or `OLLAMA_HOST`. | **By decision** | — |
 | CMD-73 | A command outside the sandbox runs the files every `-c` shell reads, with full access, once per command: zsh's `/etc/zshenv` and `~/.zshenv`, and the file bash's `BASH_ENV` names. | **By decision** | — |
 | CMD-74 | A command's output is redacted before the model reads it. Redaction comes first, then the cut, and it runs over the whole capture. | **Enforced** | — |
@@ -95,12 +95,12 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-85 | A notice is one escaped line. | **By decision** | — |
 | CMD-86 | At most 4 background commands run at once in a chat and 16 in the app. | **By decision** | — |
 | CMD-87 | A background command's output file is raw on disk and redacted when `Read` opens it. | **By decision** | — |
-| CMD-88 | A sandboxed command ends with the Local Server however it dies, through the lifeline its forwarder watches. | **By decision** | On macOS a process that left the run's group survives the lifeline too. |
+| CMD-88 | A sandboxed command ends with Local-Server however it dies, through the lifeline its forwarder watches. | **By decision** | On macOS a process that left the run's group survives the lifeline too. |
 | CMD-89 | A chat starts with its default: its cluster's, else every cluster's, else sandboxed. A default reaches new chats alone, and a value Kubetail cannot read is sandboxed. A machine with no sandbox ignores a stored default. | **Enforced** | A default set outside opens every new chat; each command there still asks. |
 | CMD-90 | A message's override is refused on a machine with no sandbox and beside this turn's network, which only the sandbox can give or take. | **Enforced** | — |
 | CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
-| CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. The Local Server keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
-| CMD-93 | A command outside the sandbox, in the foreground or the background, ends with the Local Server however it dies, and so do `bash --version`, `az`, `gh`, `gcloud`, a `credential_process` and the account lookups. Each starts through `outside.Command`, whose forwarder kills the command's process group once the command exits, once it is stopped, and once the Local Server's end of its control pipe closes. | **Enforced** | On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive the Local Server. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie. |
+| CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. Local-Server keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
+| CMD-93 | A command outside the sandbox, in the foreground or the background, ends with Local-Server however it dies, and so do `bash --version`, `az`, `gh`, `gcloud`, a `credential_process` and the account lookups. Each starts through `outside.Command`, whose forwarder kills the command's process group once the command exits, once it is stopped, and once Local-Server's end of its control pipe closes. | **Enforced** | On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive Local-Server. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie. |
 
 ## Evidence
 
@@ -438,7 +438,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/config.go`
 - **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md)
-- `TestACommandSeesKubetailsOwnVariables` — the added variables, the host's left out when the Local Server was not told it.
+- `TestACommandSeesKubetailsOwnVariables` — the added variables, the host's left out when Local-Server was not told it.
 - Note: the snapshot exports `PATH` alone.
 
 ### CMD-51
@@ -466,10 +466,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-54
 
 - **Where:** `local-server/internal/tools/bash`
-- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [the Local Server binds a macOS run's port](../../../../local-server/docs/adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
+- **Records:** [the bash tool](../security/2026-09-18-bash-tool.md), [Local-Server binds a macOS run's port](../../../../local-server/docs/adr/2026-12-05-the-local-server-binds-a-macos-runs-port-and-hands-its-forwarder-the-listener.md)
 - `TestThePortIsBoundForTheRun` — the port is bound before the run starts, so no other process can take it.
 - `TestInitRelaysTheListenerItInherits` — the forwarder accepts on the listener it inherits.
-- `TestARunClosesItsListenerOnceTheCommandStarts`, `TestABackgroundRunClosesItsListenerOnceTheCommandStarts` — the Local Server keeps no copy of the listener once the command starts, while it runs.
+- `TestARunClosesItsListenerOnceTheCommandStarts`, `TestABackgroundRunClosesItsListenerOnceTheCommandStarts` — Local-Server keeps no copy of the listener once the command starts, while it runs.
 - `TestARunThatDoesNotStartClosesItsListener`, `TestAClaimThatFailsCouldNotStart` — a run that never starts closes the listener.
 
 ### CMD-55
@@ -549,8 +549,8 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/run/shellread`, `local-server/internal/run/outside`, `local-server/internal/app/build_run.go`
 - **Records:** [bash runs the login shell](../security/2026-09-23-bash-runs-the-login-shell.md), [the login shell runs outside the sandbox](../security/2026-12-10-the-login-shell-runs-outside-the-sandbox.md)
-- `TestStoppingTheSnapshotReapsTheShell` — the shell dies with the Local Server's stop.
-- `TestAShellEndsWithItsServer`, `TestACommandEndsWithItsStarter` — and with the Local Server's crash while it runs: the control pipe's end kills its group.
+- `TestStoppingTheSnapshotReapsTheShell` — the shell dies with Local-Server's stop.
+- `TestAShellEndsWithItsServer`, `TestACommandEndsWithItsStarter` — and with Local-Server's crash while it runs: the control pipe's end kills its group.
 - `TestAppTakesTheSnapshotOnlyWhenAsked` — no test's app takes one.
 
 ### CMD-68

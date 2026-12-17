@@ -389,7 +389,7 @@ export const chatModeOf = (mode: AppMode): ChatMode => (mode === 'dashboard' ? '
 // a button or a sentence naming it would then be empty.
 export const chatTitleOf = (title: string): string => title || 'Untitled chat';
 
-// The Local Server's rules for a title it is sent (`Rename`): trimmed of what Go's
+// Local-Server's rules for a title it is sent (`Rename`): trimmed of what Go's
 // `strings.TrimSpace` trims, then at most 80 code points on one line. JavaScript's `trim` is not
 // Go's: it keeps U+0085 and drops U+FEFF. A title can be a paste of any length, so both
 // read only as far as they must.
@@ -428,7 +428,7 @@ export function chatTitleTooLong(title: string): boolean {
   return !codePoints.next().done;
 }
 
-// Unicode's mandatory line breaks, the Local Server's `lineBreaks`.
+// Unicode's mandatory line breaks, Local-Server's `lineBreaks`.
 const LINE_BREAK = /[\n\v\f\r\u0085\u2028\u2029]/;
 
 export function chatTitleHasLineBreak(title: string): boolean {
@@ -470,7 +470,7 @@ export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
     return new Map([...lastSynced, ...(data?.items ?? [])]);
   }, [data, lastSynced]);
   // `updatedAt` is an ISO string, so it is parsed rather than compared as text. The
-  // Local Server stores millis, so two chats can share one; the id (opaque text) breaks the
+  // Local-Server stores millis, so two chats can share one; the id (opaque text) breaks the
   // tie, so the order is at least stable.
   const chats = useMemo(
     () =>
@@ -552,7 +552,7 @@ export type Source = { url: string; title: string };
  * and arrives `unknown`; this is its one reader. Thinking, context, tool and
  * server-use blocks draw nothing here. Two text blocks with a tool round or a
  * server call between them were written at different moments, so a blank line separates
- * them, the way the Local Server's `llm.Text` joins them. Content that is not an array of blocks yields
+ * them, the way Local-Server's `llm.Text` joins them. Content that is not an array of blocks yields
  * '' rather than throwing.
  */
 export function textOf(content: unknown): string {
@@ -599,14 +599,14 @@ export function actionKindLabel(kind: ToolActionKind): string {
 export function grantOffered(call: Pick<ChatToolCall, 'action' | 'status' | 'background'>): boolean {
   if (!call.action?.command?.sandboxed) return false;
   // A background call answers at once, so its end is the task's; a code the
-  // Local Server could not read may be a failure.
+  // Local-Server could not read may be a failure.
   if (call.background) return call.background.status === 'Exited' && call.background.exitCode !== 0;
   return call.status === 'Failed';
 }
 
 /**
  * Whether a call is a search that ran: the provider's, which has no status, or
- * the Local Server's once it has succeeded. The kind is the tool's, so a search
+ * Local-Server's once it has succeeded. The kind is the tool's, so a search
  * whose arguments did not parse still counts.
  */
 export function ranSearch(call: Pick<ChatToolCall, 'actionKind' | 'runsOn' | 'status'>): boolean {
@@ -698,11 +698,11 @@ const NOTICE_STATUSES = new Set<string>(Object.values(NOTICE_ENDS).flat());
 
 /**
  * How one background task ended, as a notice told the model: what the
- * transcript draws of the Local Server's `llm.TaskNotice`. A task is a background
+ * transcript draws of Local-Server's `llm.TaskNotice`. A task is a background
  * command, an agent or a log watch; a notice naming no kind reads as a
  * command's. `stoppedBy` is who stopped a stopped task, '' otherwise.
  * `description` and `command` are the model's text, one line each, cut by the
- * Local Server; `agentDescription` is the description of the Agent call whose
+ * Local-Server; `agentDescription` is the description of the Agent call whose
  * subagent started a command, '' for the answer's own. An agent's report and
  * error, and a watch's sample, are the model's copy, never read here: the user
  * reads the report in the Agent call and the lines on the watch's card.
@@ -765,7 +765,7 @@ export function noticesOf(content: unknown): TaskNotice[] {
 export type QueryResult = {
   cluster: string;
   columns: string[];
-  /** Each row's cells as the Local Server rendered them: strings, numbers, null, or JSON. */
+  /** Each row's cells as Local-Server rendered them: strings, numbers, null, or JSON. */
   rows: unknown[][];
   /** Whether rows were left out past the limit or the answer's size. */
   more: boolean;

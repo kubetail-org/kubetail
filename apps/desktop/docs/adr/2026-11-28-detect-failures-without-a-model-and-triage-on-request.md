@@ -20,7 +20,7 @@ watch event, and reading it costs nothing.
 
 ## Decision
 
-**Detection is the Local Server's own code, with no model.** `internal/agent/monitor` reads each target
+**Detection is Local-Server's own code, with no model.** `internal/agent/monitor` reads each target
 every 30 seconds through its integration (`monitor/kubesignals` for a cluster), finds a fixed list of
 signals that are true now, and folds them into incidents. It is on by default.
 

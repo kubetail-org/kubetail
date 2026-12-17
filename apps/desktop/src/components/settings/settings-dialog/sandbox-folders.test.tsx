@@ -295,7 +295,7 @@ describe('SandboxFolderGroups', () => {
     withReads({
       toolchains: [
         { name: 'user binaries', folders: ['/Users/ren/.local/bin', '/Users/ren/bin '], read: ['/Users/ren/bin '] },
-        // A name comes from the Local Server, so an invisible character in it is spelled.
+        // A name comes from Local-Server, so an invisible character in it is spelled.
         { name: 'asdf\u{200B}', folders: ['/Users/ren/.asdf'], read: [] },
       ],
     });
@@ -348,7 +348,7 @@ describe('SandboxFolderGroups', () => {
     }
   });
 
-  // The Local Server sends the folder boundaries null when it could not read the
+  // Local-Server sends the folder boundaries null when it could not read the
   // sandbox's folders in time; the grants are a watch apart, so they stay
   // drawn, and removable.
   it('keeps the grants when the lists are unknown', async () => {

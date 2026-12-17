@@ -379,7 +379,7 @@ describe('ChatComposer', () => {
     expect(onSwitchNetwork).toHaveBeenCalledWith(false);
   });
 
-  // The Local Server refuses a send whose network switch differs from the chat's too.
+  // Local-Server refuses a send whose network switch differs from the chat's too.
   it('sends the network switch it shows, and holds Send until the list delivers it', async () => {
     const view = renderComposer({ sandboxAvailable: true, networkAvailable: true, networkEnabled: undefined });
     type('hello');
@@ -656,7 +656,7 @@ describe('ChatComposer', () => {
     expect(box()).toHaveValue('');
   });
 
-  // The Local Server refuses a send whose switch differs from the chat's, so the send
+  // Local-Server refuses a send whose switch differs from the chat's, so the send
   // says which one the composer showed.
   it('sends the switch it shows', async () => {
     renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
@@ -671,7 +671,7 @@ describe('ChatComposer', () => {
     expect(button('Send')).toBeDisabled();
   });
 
-  // A create names the default it shows, which the Local Server checks against the
+  // A create names the default it shows, which Local-Server checks against the
   // one it copies.
   it('starts a chat with the default it shows, once it knows it', async () => {
     const view = renderComposer({ chatID: null, sandboxDisabled: undefined });
@@ -790,7 +790,7 @@ describe('ChatComposer', () => {
   });
 
   // The default says outside only on a machine with a sandbox, so it is drawn
-  // before the Local Server has said whether there is one.
+  // before Local-Server has said whether there is one.
   it('draws an outside default before the sandbox is known', () => {
     renderComposer({ chatID: null, sandboxAvailable: undefined, sandboxDisabled: true });
     expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
@@ -1326,7 +1326,7 @@ describe('the view in a window', () => {
   });
 
   // A resend can delete the call a window shows. The window says so itself, and
-  // its view no longer rides: the Local Server would refuse a send naming it.
+  // its view no longer rides: Local-Server would refuse a send naming it.
   it('leaves out a window whose call the chat no longer holds', async () => {
     windowWith(2);
     const view = renderComposer();

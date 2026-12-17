@@ -71,7 +71,7 @@ func TestReadRefusesTheDataDirThroughALink(t *testing.T) {
 }
 
 // The refusals only Unix can stage: a link names its target, a FIFO is not a
-// regular file, and a file the Local Server cannot read, or whose place it cannot
+// regular file, and a file Local-Server cannot read, or whose place it cannot
 // tell, is one sentence either way.
 func TestReadRefusalsSayWhatIsWrongOnUnix(t *testing.T) {
 	_, tl, rt := chat(t)

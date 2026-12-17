@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 
 # go stubbed: it logs each call, and the CGO_ENABLED each list runs under,
-# reports GOOS as $FAKE_GOOS, lists two Local Server packages of which b splits by
+# reports GOOS as $FAKE_GOOS, lists two Local-Server packages of which b splits by
 # OS, and writes each file a profile or coverignore names.
 setup() {
   bin="$BATS_TEST_TMPDIR/bin"
@@ -163,7 +163,7 @@ EOF
   printf '#!/bin/sh\necho "cargo $*" >>"$GO_LOG"\nfor a; do [ "$prev" = --output-path ] && : >"$a"; prev=$a; done; exit 0\n' >"$bin/cargo"
   printf '#!/bin/sh\nexit 0\n' >"$bin/rustup"
   chmod +x "$bin/cargo" "$bin/rustup"
-  # A triple with no binary, so the Local Server builds whatever this checkout holds.
+  # A triple with no binary, so Local-Server builds whatever this checkout holds.
   KUBETAIL_HOST_TRIPLE=bats-no-such-triple run bash "$script" desktop-host "$out"
   [ "$status" -eq 0 ]
   [ -f "$out" ]

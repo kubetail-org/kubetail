@@ -10,21 +10,21 @@ amended_by: 2026-12-10-the-forwarder-of-a-command-outside-the-sandbox-lives-in-o
 
 ## Context
 
-The Local Server starts processes outside the sandbox at several sites: the login shell's read
+Local-Server starts processes outside the sandbox at several sites: the login shell's read
 (`shellread`), the Bash tool's commands outside the sandbox, background tasks included,
 `bash --version`, `az`, `gh`, `gcloud`, an AWS `credential_process`, and the account lookups
-(`getent`, `dscl`). Only the login shell's read was tied to the Local Server's life: it started under
+(`getent`, `dscl`). Only the login shell's read was tied to Local-Server's life: it started under
 the sandbox's forwarder holding a lifeline, through `sandbox.Unconfined`. Every other site called
 `exec.CommandContext` itself.
 
-#2238 measured what that costs on Linux and macOS. When the Local Server died by `SIGKILL`, a command
+#2238 measured what that costs on Linux and macOS. When Local-Server died by `SIGKILL`, a command
 started with a plain `exec` died only if it wrote output after the death and took `SIGPIPE`. A
 quiet command, one that ignored `SIGPIPE`, and anything a command put in the background lived on:
 a hung `az`, a background `kubectl port-forward`, a `sleep` a command left behind. Nothing in
-Kubetail could stop or read them once the Local Server was gone. The Tauri host kills the Local Server's pid
+Kubetail could stop or read them once Local-Server was gone. The Tauri host kills Local-Server's pid
 alone.
 
-A sandboxed run already ended with the Local Server through the lifeline, and every Bash command on
+A sandboxed run already ended with Local-Server through the lifeline, and every Bash command on
 Windows through its Job Object. #2231 also needs one place that every start outside the sandbox
 goes through, to add the macOS disclaim.
 
@@ -38,10 +38,10 @@ On Unix, `Command` answers an `*outside.Cmd`, an `*exec.Cmd` that starts the san
 (`sandbox-init`, its command line from `sandbox.OutsideArgs`) with no policy, in a process group of
 its own, and two pipes of the command's own:
 
-- **The control pipe.** The Local Server holds its write end, and the forwarder reads it before
+- **The control pipe.** Local-Server holds its write end, and the forwarder reads it before
   anything that can stall. `Stop` writes a byte the forwarder turns into `SIGTERM` to the
   command's group, `Kill` one it turns into `SIGKILL`; `Kill` is the command's `Cancel`. The pipe's
-  end is a kill too: the write end closes when the Local Server ends, however it ends. A pipe keeps
+  end is a kill too: the write end closes when Local-Server ends, however it ends. A pipe keeps
   what was written until it is read, so a stop that comes before the forwarder reads is not lost,
   and nothing addresses the forwarder by its pid, which `Wait` may have freed.
 - **The started pipe.** The forwarder writes one byte once the command has started, or the line
@@ -73,7 +73,7 @@ through them. `Start` makes the pipes, so a command never started holds no descr
 group holds: exec's would kill the forwarder, the one process that can end the group. A copy whose
 writer refuses the output closes its pipe, so the command gets `EPIPE` rather than a full pipe,
 and `Wait` answers the writer's error. A `credential_process` runs through a provider of the
-Local Server's own on `Output`, which reads the helper's answer as the AWS SDK's does.
+Local-Server's own on `Output`, which reads the helper's answer as the AWS SDK's does.
 
 A program that is missing is the error `Command` answers, as `exec.Command`'s is.
 
@@ -82,7 +82,7 @@ Bash start keeps its own Job Object, which needs `CreateProcess` called directly
 return an `*exec.Cmd`.
 
 **The forwarder keeps the core size at zero for a command outside the sandbox.** A core of `az`,
-`gh`, `gcloud` or a `credential_process` holds the user's tokens, and the Local Server keeps none of
+`gh`, `gcloud` or a `credential_process` holds the user's tokens, and Local-Server keeps none of
 their output. A user who needs a core runs the command in their terminal.
 
 **A background task outside the sandbox ends with the app**, as a sandboxed one does. The Bash
@@ -108,7 +108,7 @@ requires that nothing of the command's group runs on (`outsidetest.RequireEndsWi
 
 ## Consequences
 
-A command outside the sandbox no longer outlives the Local Server, whether it is quiet, ignores
+A command outside the sandbox no longer outlives Local-Server, whether it is quiet, ignores
 `SIGPIPE` or runs in the background. A user who started a dev server or a port-forward as a
 background task loses it when Kubetail quits or crashes. A process `az`, `gh`, `gcloud` or a
 `credential_process` leaves in its group dies when the helper exits, as one a Bash command leaves
@@ -117,7 +117,7 @@ did already.
 Every start costs two more processes, the forwarder and the holder. Starting `/bin/sh -c true`
 through a test binary's forwarder, holder included, adds about 2 ms on an idle Linux arm64
 machine; without the holder it added 7 to 11 ms on a loaded one. #2238 measured about 35 ms on an M3
-Mac with a test binary standing in for the Local Server; the figure with the signed Local Server is still to
+Mac with a test binary standing in for Local-Server; the figure with the signed Local-Server is still to
 be measured.
 
 The forwarder relays a command's exit code: a command killed by a signal reads as 128 plus the
@@ -126,7 +126,7 @@ caller tells a kill from an exit of 137.
 
 A caller stops a command through its `Cmd`, never by its pid or group: neither is the
 forwarder's. A caller that replaces `SysProcAttr` keeps `Setpgid` or `Setsid`, so the forwarder
-stays out of the Local Server's terminal signals. A process that leaves the command's group, by
+stays out of Local-Server's terminal signals. A process that leaves the command's group, by
 `setsid` or, on macOS, by `posix_spawn`, survives. A kill that comes while the exec reads a
 program on a stalled mount lands once the exec returns. The group outlives a forwarder killed
 first: on Linux the command dies with it (`Pdeathsig`) but its descendants do not, and on macOS
@@ -137,7 +137,7 @@ after the command has exited. At the command's exit the forwarder writes on the 
 whether the command had exited when it took the first stop or kill, asking the kernel, and
 `Cmd.ExitedFirst` reads it: a Bash command or background task that had exited answers its own
 exit, not a stop. One that exits on its own between that check and the signal reads as stopped. `Command` looks the program up in the
-Local Server, before any forwarder exists, so a lookup on a stalled mount holds its caller: the login
+Local-Server, before any forwarder exists, so a lookup on a stalled mount holds its caller: the login
 shell's runs in the sandbox's pool of bounded calls, a Bash command's does not.
 
 ## Revisit when

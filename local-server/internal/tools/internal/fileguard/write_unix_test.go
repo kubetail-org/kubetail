@@ -218,7 +218,7 @@ func TestReplaceKeepsTheGroup(t *testing.T) {
 	assert.Equal(t, second, gidOf(t, got))
 }
 
-// Under the Local Server's owner-only umask, a new file and each directory made for
+// Under Local-Server's owner-only umask, a new file and each directory made for
 // it take the umask it was given: 0o666 and 0o777 less it.
 //
 // syscall.Umask is process-global: no t.Parallel() here.

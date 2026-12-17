@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-/// The delay before reopening a Local Server watch: [`Self::BASE`] after one that
+/// The delay before reopening a Local-Server watch: [`Self::BASE`] after one that
 /// delivered, doubling with each failure in a row up to [`Self::MAX`].
 pub struct Backoff {
     next: Duration,

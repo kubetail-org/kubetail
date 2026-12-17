@@ -183,7 +183,7 @@ func exists(path string) bool {
 // exec.CommandContext on ctx, or why r's policy cannot be enforced, or
 // errClosed. The run leads a session of its own, so a kill to its group,
 // sandbox-pasta's at the lifeline's EOF among them, reaches no process of
-// the Local Server's; a caller that replaces SysProcAttr keeps Setsid or Setpgid.
+// Local-Server's; a caller that replaces SysProcAttr keeps Setsid or Setpgid.
 // The caller sets its output and Cancel, and starts it; exec refuses a Cancel
 // on a command made without ctx. ctx bounds the command line's build too.
 func (s *Sandbox) Command(ctx context.Context, r Run) (*exec.Cmd, error) {
@@ -448,7 +448,7 @@ func countsPerNamespace(release string) bool {
 }
 
 // ownNamespace reports whether a run's first uid_map line names a user
-// namespace other than the Local Server's: two namespaces with different maps are
+// namespace other than Local-Server's: two namespaces with different maps are
 // different namespaces. An empty line is not the run's own.
 func ownNamespace(run, server string) bool {
 	fields := strings.Fields(run)

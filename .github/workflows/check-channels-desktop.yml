@@ -400,7 +400,7 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # tauri-build needs the Local Server's file, never its contents.
+      # tauri-build needs Local-Server's file, never its contents.
       - uses: ./.github/actions/stub-server
 
       - name: Download the release's manifest

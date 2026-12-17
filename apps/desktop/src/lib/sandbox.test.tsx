@@ -53,7 +53,7 @@ describe('useSandbox', () => {
     expect(result.current.networkReason).toBe('pasta not found');
   });
 
-  // What the probe found, or why there is none, in the Local Server's words.
+  // What the probe found, or why there is none, in Local-Server's words.
   it("answers the server's reason", () => {
     expect(renderHook(() => useSandbox()).result.current.reason).toBe('');
     state.current = {
@@ -63,7 +63,7 @@ describe('useSandbox', () => {
     expect(renderHook(() => useSandbox()).result.current.reason).toBe('user namespaces are disabled');
   });
 
-  // A Local Server that could not be reached has not said there is no sandbox.
+  // A Local-Server that could not be reached has not said there is no sandbox.
   it('is unknown and failed after a failure', () => {
     state.current = { fetching: false, error: new Error('unreachable') };
     const { result } = renderHook(() => useSandbox());
@@ -86,7 +86,7 @@ describe('useSandbox', () => {
     expect(reexecute).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
   });
 
-  // The answer is fixed for the Local Server's life, so the hook asks once and never
+  // The answer is fixed for Local-Server's life, so the hook asks once and never
   // polls.
   it('asks with a plain query', () => {
     renderHook(() => useSandbox());

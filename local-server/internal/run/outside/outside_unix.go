@@ -63,10 +63,10 @@ type outputCopy struct {
 }
 
 // Command is the command that runs name with args in dir, "" for the
-// Local Server's own, or the error looking name up.
+// Local-Server's own, or the error looking name up.
 //
 // A caller replacing SysProcAttr keeps the forwarder in a group of its own
-// (Setpgid or Setsid), apart from the Local Server's terminal signals. It leaves
+// (Setpgid or Setsid), apart from Local-Server's terminal signals. It leaves
 // Dir unset: the forwarder changes into dir. The Env and standard streams it
 // sets are the command's; Stdin is nil or a file, since a reader's copy has no
 // bound on the wait. The command's core size is zero.

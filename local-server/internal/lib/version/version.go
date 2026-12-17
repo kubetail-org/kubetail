@@ -32,7 +32,7 @@ var Version = "dev"
 // Product names the desktop app in a User-Agent.
 const Product = "kubetail-desktop"
 
-// UserAgent is the User-Agent of every request the Local Server sends, in client-go's
+// UserAgent is the User-Agent of every request Local-Server sends, in client-go's
 // shape: kubetail-desktop/<version> (<GOOS>/<GOARCH>).
 func UserAgent() string {
 	return Product + "/" + Version + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"

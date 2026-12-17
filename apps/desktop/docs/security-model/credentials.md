@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A credential stays in the keyring and in memory. What the keyring protects differs by platform: on macOS each item trusts the signed Local Server, and any other program asking for it is shown a prompt; on Linux and Windows every process of the user reads every item. No log line, file, `app.db` row or GraphQL field holds one. Each credential signs requests to its own provider's address alone, redirects included. A sign-in that finishes after a sign-out, a Cancel or a newer sign-in keeps nothing. These rows defend against a hostile callback, a redirecting or misbehaving issuer, and code that reads the log, the data directory or the GraphQL API. Code in the webview can call every mutation, so it can still replace a saved key. Several connectors are built and tested, and wait on live checks against the real provider.
+A credential stays in the keyring and in memory. What the keyring protects differs by platform: on macOS each item trusts the signed Local-Server, and any other program asking for it is shown a prompt; on Linux and Windows every process of the user reads every item. No log line, file, `app.db` row or GraphQL field holds one. Each credential signs requests to its own provider's address alone, redirects included. A sign-in that finishes after a sign-out, a Cancel or a newer sign-in keeps nothing. These rows defend against a hostile callback, a redirecting or misbehaving issuer, and code that reads the log, the data directory or the GraphQL API. Code in the webview can call every mutation, so it can still replace a saved key. Several connectors are built and tested, and wait on live checks against the real provider.
 
 ## Protections
 
@@ -18,7 +18,7 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 | CRED-8 | A turn never signs under a ChatGPT session it did not start in. | **Enforced** | — |
 | CRED-9 | A late ChatGPT exchange or refresh is revoked, never saved. | **Enforced** | — |
 | CRED-10 | A rotated ChatGPT refresh token is in the keyring before its access token is used. | **Enforced** | — |
-| CRED-11 | The webview opens no URL for the ChatGPT connector. The Local Server opens the authorize URL it built and one constant address. | **Enforced** | — |
+| CRED-11 | The webview opens no URL for the ChatGPT connector. Local-Server opens the authorize URL it built and one constant address. | **Enforced** | — |
 | CRED-12 | The OpenRouter connector's key stays in the keyring and memory. | **Built**, not yet checked end to end | The source's status is "Built, not yet checked end to end": Enforced once the OpenRouter live checks in `TODO.md` pass. |
 | CRED-13 | The OpenRouter connector's key signs `openrouter.ai/api/v1` alone. | **Built**, not yet checked end to end | Enforced once the OpenRouter live checks in `TODO.md` pass. |
 | CRED-14 | The OpenRouter connector's key is dropped only once OpenRouter confirms it dead. | **Built**, not yet checked end to end | Enforced once the OpenRouter live checks in `TODO.md` pass. |
@@ -262,7 +262,7 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-34
 
 - **Where:** `local-server/internal/lib/oskeyring/keychain.go`, `local-server/internal/lib/oskeyring/keychain_darwin.go`, `scripts/build-server.go`, `scripts/check-macos-app.sh`
-- **Records:** [macOS credentials bound to the signed Local Server](../security/2026-12-10-macos-credentials-bound-to-the-signed-local-server.md), [the server binary's signing identifier](../security/2026-12-14-the-server-binary-signing-identifier.md), [the Local Server binary's signing identifier](../security/2026-12-15-the-local-server-binary-signing-identifier.md)
+- **Records:** [macOS credentials bound to the signed Local-Server](../security/2026-12-10-macos-credentials-bound-to-the-signed-local-server.md), [the server binary's signing identifier](../security/2026-12-14-the-server-binary-signing-identifier.md), [the Local-Server binary's signing identifier](../security/2026-12-15-the-local-server-binary-signing-identifier.md)
 - `TestTheKeychain` — a value's bytes are stored as they are, added or updated.
 - `TestASaveNeverUpdatesAnItemInPlace` — a save deletes whatever item holds the account and adds its own, so an item whose access list trusts another program never receives a credential.
 - `TestAMacOSBuildWithoutCgoHasNoKeyring` — a cgo-free macOS build keeps no credential, `debug` or not, and `release-desktop.yml` refuses one.
@@ -272,4 +272,4 @@ A credential stays in the keyring and in memory. What the keyring protects diffe
 ### CRED-35
 
 - **Where:** `local-server/internal/lib/oskeyring/gokeyring.go`
-- **Records:** [ADR: a macOS credential is bound to the signed Local Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)
+- **Records:** [ADR: a macOS credential is bound to the signed Local-Server](../../../../local-server/docs/adr/2026-12-10-a-macos-credential-is-bound-to-the-signed-local-server.md)

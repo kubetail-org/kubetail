@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package tools is what the Local Server can do for a model: the offer, the prompt
+// Package tools is what Local-Server can do for a model: the offer, the prompt
 // section that explains it, and the code that answers one call. A binding is a
 // Tool over a capability — the capability is the one piece of code that runs
 // something and knows no contract, and the binding parses its contract's input
@@ -65,7 +65,7 @@ type Reader interface {
 
 // Tool is one thing the model can call. What else it is follows from the
 // interfaces it implements: a Custom tool the app defines, or else a vendor's,
-// which the Local Server runs when it is a Runner and the provider runs when it is
+// which Local-Server runs when it is a Runner and the provider runs when it is
 // Budgeted. A vendor's tool has three names: Name, our identity for it,
 // vendor-qualified; ContractName, the vendor's own identifier for its shape;
 // and each wire's call name (MessagesCallName), which its calls arrive under
@@ -78,7 +78,7 @@ type Tool interface {
 	Prompt() string
 }
 
-// Runner is a Tool the Local Server runs.
+// Runner is a Tool Local-Server runs.
 type Runner interface {
 	Tool
 	// Run answers one call in the chat rt stands for. text is what the model
@@ -314,7 +314,7 @@ type SearchAction struct {
 	Query string `json:"query"`
 }
 
-// FetchAction is a page fetched: URL as the Local Server fetches it, https with its
+// FetchAction is a page fetched: URL as Local-Server fetches it, https with its
 // host in ASCII, and Host, the host it dials, with the port when it is not 443.
 type FetchAction struct {
 	URL  string `json:"url"`

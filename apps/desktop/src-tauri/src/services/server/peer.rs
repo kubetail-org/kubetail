@@ -14,7 +14,7 @@
 
 //! Reads the process on the far end of a connected [`Stream`]. The kernel
 //! stamps that identity at connect time, so a server cannot claim another's —
-//! the same property the Local Server's own listener relies on
+//! the same property Local-Server's own listener relies on
 //! (`local-server/internal/lib/ipc/peer_*.go`), pointed the other way.
 
 #[cfg(not(target_vendor = "apple"))]

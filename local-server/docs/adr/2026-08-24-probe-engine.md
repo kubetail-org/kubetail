@@ -107,7 +107,7 @@ option — `WithInterval`, `WithBackoff`, `WithTimeout` shrunk — which is the 
 timing-dependent units, and a clock would be a second mechanism for the same job. There are **no
 metrics**: `Attempts` already carries verdict, latency, failure count, and `FailingSince`, and
 `OnPass` publishes them on every pass, so the observability surface is the data itself. And
-there is **no injected logger** — the engine logs through `slog` like the rest of the Local Server, and
+there is **no injected logger** — the engine logs through `slog` like the rest of Local-Server, and
 only where nothing else can report: a body that panicked or handed back nothing.
 
 ## Revisit when

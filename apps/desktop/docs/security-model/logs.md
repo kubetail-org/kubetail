@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-Two kinds of log are covered here: the logs Kubetail writes about itself, and the container logs it reads from a cluster. Both carry attacker-controlled text. Kubetail's own records are written one per line, redacted and bounded at the sink, and a page's reports go to a file of their own, so cluster or page text cannot forge a line or evict the host's history. A container's log line leaves the Local Server with no terminal control sequence but its SGR ones, the viewer draws it as text, and the model reads it stripped, redacted and capped. Redaction there is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. A log window reaches only its paired app window, through the host. The log cache holds lines in the clear, and a loud container can slow the pages that read it; both are decisions.
+Two kinds of log are covered here: the logs Kubetail writes about itself, and the container logs it reads from a cluster. Both carry attacker-controlled text. Kubetail's own records are written one per line, redacted and bounded at the sink, and a page's reports go to a file of their own, so cluster or page text cannot forge a line or evict the host's history. A container's log line leaves Local-Server with no terminal control sequence but its SGR ones, the viewer draws it as text, and the model reads it stripped, redacted and capped. Redaction there is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. A log window reaches only its paired app window, through the host. The log cache holds lines in the clear, and a loud container can slow the pages that read it; both are decisions.
 
 A log view in a window of its own is reviewed in [log windows](../security/2026-11-04-log-windows.md).
 
@@ -10,9 +10,9 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| LOG-1 | The Local Server writes one record per line, control characters escaped by the JSON encoder, so cluster-controlled text cannot forge a line in its log. | **Enforced** | — |
-| LOG-2 | A line off the Local Server's pipes is sanitized onto one line before it is emitted, under `target: "server"`. | **Enforced** | — |
-| LOG-3 | A debug build keeps a forwarded Local Server line out of `desktop.log`, which `server.log` already holds. | **Enforced** | — |
+| LOG-1 | Local-Server writes one record per line, control characters escaped by the JSON encoder, so cluster-controlled text cannot forge a line in its log. | **Enforced** | — |
+| LOG-2 | A line off Local-Server's pipes is sanitized onto one line before it is emitted, under `target: "server"`. | **Enforced** | — |
+| LOG-3 | A debug build keeps a forwarded Local-Server line out of `desktop.log`, which `server.log` already holds. | **Enforced** | — |
 | LOG-4 | Webview-reported log fields ride under `reported`, never as host fields. The sanitized message is the one page-controlled value at top level. | **Enforced** | — |
 | LOG-5 | Every string a webview reports is sanitized and capped. | **Enforced** | — |
 | LOG-6 | Each webview's log reports are rate limited. | **Enforced** | — |
@@ -21,7 +21,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-9 | Every log record is rendered redacted and bounded at the sink, whoever wrote it. | **Enforced** | — |
 | LOG-10 | A logged value that is neither string nor error is reduced to its type name rather than encoded field by field. | **Enforced** | — |
 | LOG-11 | A diagnostic persisted on a record is rendered where it is recorded. | **Enforced** | — |
-| LOG-12 | A log line leaves the Local Server with no terminal control sequence but its SGR ones, cut at 16 KiB. | **Enforced** | Colour can hide text from the eye. |
+| LOG-12 | A log line leaves Local-Server with no terminal control sequence but its SGR ones, cut at 16 KiB. | **Enforced** | Colour can hide text from the eye. |
 | LOG-13 | Grep matches a log line's text without its control sequences. | **Enforced** | — |
 | LOG-14 | The model reads no SGR. | **Enforced** | — |
 | LOG-15 | The viewer draws every cell as text, through `VisibleText`, and a hole's notice the same way. | **Enforced** | — |
@@ -30,7 +30,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-18 | A selected log line reaches the model only as this chat's view. | **Enforced** | — |
 | LOG-19 | A log line the model reads through `LogsRead` reaches it stripped, redacted, then cut by the service at the call's cap, 2 KiB by default. | **Enforced** | Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. |
 | LOG-20 | A `LogsRead` page holds at most 100 lines and 16 KiB of messages. | **Enforced** | — |
-| LOG-21 | A `LogsRead` page never starts a line as the Local Server's. | **Enforced** | — |
+| LOG-21 | A `LogsRead` page never starts a line as Local-Server's. | **Enforced** | — |
 | LOG-22 | A `LogsRead` page carries a token the service checks. | **Enforced** | — |
 | LOG-23 | A watch the model starts through `LogsWatch` follows a scope unasked, held by the chat's task slots and a day's cap. | **Enforced** | — |
 | LOG-24 | A watch's lines reach the model stripped, redacted, then cut by the service at the call's cap, 2 KiB by default, at most 100 lines and 16 KiB in one escaped notice. | **Enforced** | — |
@@ -152,7 +152,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 - **Where:** `local-server/internal/agent/chat/view.go`
 - **Records:** [the view rides the question](../security/2026-10-17-the-view-rides-the-question.md)
-- `TestASendRefusesASnapshotItCannotVouchFor` — a send refuses a snapshot the Local Server cannot vouch for.
+- `TestASendRefusesASnapshotItCannotVouchFor` — a send refuses a snapshot Local-Server cannot vouch for.
 
 ### LOG-19
 

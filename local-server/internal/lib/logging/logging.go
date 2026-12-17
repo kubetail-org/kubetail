@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package logging configures the Local Server's structured logger.
+// Package logging configures Local-Server's structured logger.
 //
 // Records go where the command line says — a file, stderr, or both. stdout is never a sink:
 // it is reserved for the READY IPC line.

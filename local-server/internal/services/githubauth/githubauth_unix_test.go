@@ -86,7 +86,7 @@ func TestAGhPastItsBoundIsKilled(t *testing.T) { // serial: see fakeGhAt
 	assert.Equal(t, "timed out", failureOf(err))
 }
 
-// A gh outlives no Local Server: killed mid-run, the Local Server leaves nothing of
+// A gh outlives no Local-Server: killed mid-run, Local-Server leaves nothing of
 // its group running.
 func TestAGhEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "gh")

@@ -17,7 +17,7 @@ Kubetail Desktop judged an object's health in two places
 ([#2095](https://github.com/kubetail-org/kubetail/issues/2095)). The status reader
 (`kubestore/objectstatus.go`, `podstatus.go`) stores a verdict and a label as it writes an
 object, and the dashboard draws them
-([Judge each object's status in the Local Server](../../../apps/desktop/docs/adr/2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
+([Judge each object's status in Local-Server](../../../apps/desktop/docs/adr/2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
 The monitor's signals (`monitor/kubesignals/statements.go`) ran their own SQL over
 `containers`, `phase` and `ready_count`, and never read the verdict.
 

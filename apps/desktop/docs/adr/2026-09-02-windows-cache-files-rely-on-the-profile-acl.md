@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The Local Server's SQLite files hold full object bodies for every synced kind — the cluster mirror,
+Local-Server's SQLite files hold full object bodies for every synced kind — the cluster mirror,
 one of the app's named assets. On Unix they were landing at 0644 inside a 0755 directory: any
 other account on the machine could read them. Three changes closed that — a 0o077 process umask
 in `local-server/umask_unix.go`, a chmod of the database and its `-wal`/`-shm` siblings in

@@ -36,7 +36,7 @@ folder, and every sandboxed command sourced the user's shell snapshot, whose las
   shut, and a Read of a folder inside one opens it (`TestAGrantOfTheHomeLeavesClosedFoldersShut`).
   Nothing grants a folder yet, so this binds once step 4D does.
 - **The environment is one table.** `sandboxedRunEnv` copies `PATH`, `LANG` and `TZ` from the
-  Local Server's and builds the rest. `LC_*` no longer passes (`TestTheSandboxedEnvironmentIsFixed`).
+  Local-Server's and builds the rest. `LC_*` no longer passes (`TestTheSandboxedEnvironmentIsFixed`).
 - **What may never pass is one list**, `sandbox.NeverEnv`, and both platforms' `Command` refuse a
   run holding a name on it (`TestARunWithAnUnpassableVariableIsRefused`,
   `TestARunsCheckRefusesAnUnpassableVariable`).
@@ -47,7 +47,7 @@ folder, and every sandboxed command sourced the user's shell snapshot, whose las
 - **A sandboxed command neither sources nor waits for the snapshot**
   (`TestASandboxedRunSourcesNoSnapshot`, `TestASandboxedRunDoesNotWaitForTheSnapshot`). On a
   machine with a sandbox the snapshot is taken the first time a command runs outside it
-  (`TestTheSnapshotIsTakenOnTheFirstRunOutside`), and never once the Local Server is stopping
+  (`TestTheSnapshotIsTakenOnTheFirstRunOutside`), and never once Local-Server is stopping
   (`TestNoSnapshotStartsAfterTheStop`, `TestTheStopReapsASnapshotStartedLate`).
 
 ## The bound

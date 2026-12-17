@@ -497,7 +497,7 @@ pub struct WindowManager {
     /// The app-wide shutdown signal, cancelled once a quit begins. Every path
     /// that opens or shows a window ends in this type's two methods, which open
     /// nothing after it and hide what they presented as it began: a window
-    /// would come back over a Local Server that is stopping and vanish when the exit
+    /// would come back over a Local-Server that is stopping and vanish when the exit
     /// lands.
     shutdown: CancellationToken,
 

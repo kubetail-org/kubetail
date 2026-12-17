@@ -35,18 +35,18 @@ func hostRequirement(team string) string {
 // ad hoc signature.
 const codeSignatureAdhoc = 0x2
 
-// signature is what the Local Server reads of its own code signature.
+// signature is what Local-Server reads of its own code signature.
 type signature struct {
 	unsigned bool   // SecCodeCheckValidity answered errSecCSUnsigned
 	flags    uint32 // the code directory flags
 	team     string // the Team ID, empty when the signature names none
 }
 
-// verifierFor is the host check for the Local Server's own signature: err is a
+// verifierFor is the host check for Local-Server's own signature: err is a
 // failure to read sig, and check checks one peer against a requirement.
 //
 // A team always means a check. Only positive evidence skips it: macOS
-// reporting the Local Server unsigned, or flags marking it ad hoc, as for one
+// reporting Local-Server unsigned, or flags marking it ad hoc, as for one
 // built from source, which has no team to check the host against and keeps
 // the pid check alone. Anything else that names no team, or cannot be read,
 // refuses every peer: a release must never open the keyring on the uid and

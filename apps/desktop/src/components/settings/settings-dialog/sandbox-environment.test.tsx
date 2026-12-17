@@ -63,7 +63,7 @@ beforeEach(() => {
 });
 
 describe('SandboxEnvironment', () => {
-  // Placeholder: these rows are static until the Local Server serves the run's environment.
+  // Placeholder: these rows are static until Local-Server serves the run's environment.
   it("lists the variables from the shell and Kubetail's own, marked as coming soon", () => {
     render(<SandboxEnvironment />);
     const group = screen.getByRole('group', { name: 'Environment' });

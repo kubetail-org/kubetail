@@ -76,7 +76,7 @@ export type ChatMessageStatus =
   | 'Complete'
   /** Ended badly; `error` says how. Never retried automatically. */
   | 'Failed'
-  /** Still being written. Reconciled to `Failed` if the Local Server restarts. */
+  /** Still being written. Reconciled to `Failed` if Local-Server restarts. */
   | 'Streaming'
   /** Stopped on a command the user has not decided: in flight, drawn with the approval request. */
   | 'WaitingApproval';
@@ -341,7 +341,7 @@ export type LogsViewSelectedLineInput = {
   timestamp: string;
 };
 
-/** What the user's open log view shows as they send. The Local Server reads the view itself from the call. */
+/** What the user's open log view shows as they send. Local-Server reads the view itself from the call. */
 export type LogsViewSnapshotInput = {
   /** Whether the newest line is on screen and the viewer is following. */
   atEnd: boolean;
@@ -563,7 +563,7 @@ export type ToolCallNetwork =
   | 'Chat'
   | 'Turn';
 
-/** Who ran a tool call: the Local Server, on the user's machine, or the model's provider, on its own servers. */
+/** Who ran a tool call: Local-Server, on the user's machine, or the model's provider, on its own servers. */
 export type ToolCallRunsOn =
   | 'LocalServer'
   | 'ModelProvider';

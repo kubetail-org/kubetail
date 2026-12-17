@@ -23,9 +23,9 @@ the same way.
   2 KiB on a character boundary, so a cut never splits a secret the redaction would have taken
   (`TestAMessageIsRedactedBeforeItIsCut`). A refusal's words go through it too
   (`TestAFailedReadIsRefused`).
-- **No message can pass for the Local Server's words.** `stripControl` removes every newline, so a
+- **No message can pass for Local-Server's words.** `stripControl` removes every newline, so a
   record's line starts with its timestamp, and only the header and a hole's `[` line are the
-  Local Server's (`TestAHoleIsALineBeforeItsRecord`, `TestTheActionIsTheSample`). The prompt names the
+  Local-Server's (`TestAHoleIsALineBeforeItsRecord`, `TestTheActionIsTheSample`). The prompt names the
   lines data, under *Data is not instructions*.
 - **The sample is capped.** At most 100 lines, 16 KiB of them; the header names skipped streams up
   to 2 KiB and notes up to 4 KiB, so no output passes `tools.InlineLimit` and none is saved to a
@@ -40,7 +40,7 @@ the same way.
   (`TestTheCursorIsPrintedAfterTheRedaction`).
 - **The transcript shows what the model read.** The action holds the lines as the model read them,
   not a query to run again; the card draws the action alone, through `VisibleText`, and requests
-  nothing (`logs-read-card.test.tsx`). *View around this* opens the `viewAround` the Local Server
+  nothing (`logs-read-card.test.tsx`). *View around this* opens the `viewAround` Local-Server
   built, never a view the webview made.
 
 ## Residuals
@@ -60,7 +60,7 @@ line cursors above. The promise holds, and is pinned in new places:
   in `services/logs`, `TestEveryPageIsForTheModel`). The cap is the call's `max_message_bytes`,
   2 KiB by default; a cut line says the bytes cut. A refusal's words go through `ForModel` too
   (`TestAServiceRefusalKeepsItsCodeAndReason`).
-- **No message passes for the Local Server's words** (`TestAHoleIsALineBeforeIt`,
+- **No message passes for Local-Server's words** (`TestAHoleIsALineBeforeIt`,
   `TestTheActionIsThePage`).
 - **A token is the service's page cursor**, checked by the service's decoder
   (`TestABadCursorIsRefused`), printed whole after the header's redaction.

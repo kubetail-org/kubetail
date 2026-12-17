@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The active cache's overview: the Dashboard Overview's counts and first few rows, which the
-// Local Server reads in SQL so the page downloads none of the objects behind them.
+// Local-Server reads in SQL so the page downloads none of the objects behind them.
 import { graphql } from '@/gql';
 import type { ClusterCachedDataOverviewStateWatchSubscription } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';

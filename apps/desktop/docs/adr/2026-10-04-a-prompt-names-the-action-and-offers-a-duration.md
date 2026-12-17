@@ -32,7 +32,7 @@ answers are offered only where `permissions.Grantable` holds: an `Unmatched` ver
 run, with a context. `service.Approve` claims the waiter first, writes the rule outside the
 lock, then delivers.
 
-**The rule's words are the Local Server's.** `Rule.Line()` draws each pattern field one way — a name
+**The rule's words are Local-Server's.** `Rule.Line()` draws each pattern field one way — a name
 bare, a literal unescaped in quotes, any other pattern after *matching* — and the request draws
 the line it returns under each allow button, as Settings draws its rules.
 
@@ -48,7 +48,7 @@ the line it returns under each allow button, as Settings draws its rules.
 - **Let a chat or always rule name the verb and resource.** Narrower, but it asks again for each
   verb in a namespace the user meant to allow; the command rule is the narrow one, and lasts as
   long as the command.
-- **Spell the rule in the webview.** A second spelling could disagree with Settings'; the Local Server's
+- **Spell the rule in the webview.** A second spelling could disagree with Settings'; Local-Server's
   `Rule.Line()` is the one.
 
 ## Consequences

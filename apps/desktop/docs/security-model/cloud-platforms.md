@@ -16,7 +16,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-4 | A cloud platform's metadata is read unasked, so a secret a user put where no cloud platform's list names it reaches the model. | **By decision** | — |
 | CLOUD-5 | A cloud platform's request is approved on its method, host, path, media type and body. The summary and details are a reading of it, and an `Unshown` body is approved on the cloud platform's sentence for it. | **By decision** | — |
 | CLOUD-6 | A sandboxed command reaches GitHub holding no GitHub token. The run's environment and files hold the grant's token and a placeholder login alone. | **Enforced** | — |
-| CLOUD-7 | The Local Server adds the GitHub token outside the sandbox. | **Enforced** | — |
+| CLOUD-7 | Local-Server adds the GitHub token outside the sandbox. | **Enforced** | — |
 | CLOUD-8 | GitHub's proxy sends each request to one of its two fixed origins. | **Enforced** | — |
 | CLOUD-9 | GitHub's proxy sends each request with only its listed headers. | **Enforced** | — |
 | CLOUD-10 | A sandboxed request whose answer is a GitHub credential is refused, never asked for, by name or by id. | **Enforced** | — |
@@ -34,8 +34,8 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-22 | `HTTP_PROXY` hands GitHub's grant token to every Go and Python program in a run with GitHub on. | **By decision** | — |
 | CLOUD-23 | A sandboxed command's GitHub reads spend the user's rate limit. | **By decision** | — |
 | CLOUD-24 | A redirect on GitHub's own origin comes back through the proxy as a new request, so an approved request GitHub redirects there asks again. | **By decision** | — |
-| CLOUD-25 | `gh` on the Local Server's `PATH` runs with the user's authority to read their token, unless the GitHub connector is connected. | **By decision** | — |
-| CLOUD-26 | No Google credential enters the sandbox. With Google Cloud's switch on (`sandbox.gcp.enabled`), a run holds the grant's token, and the user's token stays in the Local Server's memory. | **Enforced** | — |
+| CLOUD-25 | `gh` on Local-Server's `PATH` runs with the user's authority to read their token, unless the GitHub connector is connected. | **By decision** | — |
+| CLOUD-26 | No Google credential enters the sandbox. With Google Cloud's switch on (`sandbox.gcp.enabled`), a run holds the grant's token, and the user's token stays in Local-Server's memory. | **Enforced** | — |
 | CLOUD-27 | A Google request whose answer is a credential is refused. | **Enforced** | — |
 | CLOUD-28 | A Google read of an object's contents or of what a guest wrote is a data read: it asks unless a mode or a rule allows it. | **Enforced** | — |
 | CLOUD-29 | Only the listed headers reach Google. | **Enforced** | — |
@@ -53,8 +53,8 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-41 | A sandboxed command is refused every Azure action that answers a credential. | **Enforced** | — |
 | CLOUD-42 | A change reaches Azure only once a mode or a rule allows it ([CLOUD-64](#cloud-64)) or the user approves it. | **Enforced** | — |
 | CLOUD-43 | The run's door answers TLS for Azure's route alone. | **Enforced** | — |
-| CLOUD-44 | The run's door's certificate names `127.0.0.1` alone, and its key stays in the Local Server's memory. | **Enforced** | — |
-| CLOUD-45 | The Local Server runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and holds the user's Resource Manager tokens in memory until five minutes before they expire. | **By decision** | Whoever controls `PATH` controls what runs, as with a kubeconfig's `exec` plugin. |
+| CLOUD-44 | The run's door's certificate names `127.0.0.1` alone, and its key stays in Local-Server's memory. | **Enforced** | — |
+| CLOUD-45 | Local-Server runs the user's `az` from `PATH`, outside the sandbox, with fixed arguments, and holds the user's Resource Manager tokens in memory until five minutes before they expire. | **By decision** | Whoever controls `PATH` controls what runs, as with a kubeconfig's `exec` plugin. |
 | CLOUD-46 | A run with Azure trusts a certificate Kubetail made through `REQUESTS_CA_BUNDLE`. With network on, every tool that reads it verifies public hosts against the system's bundle in place of its own. | **By decision** | — |
 | CLOUD-47 | On macOS a run's `ca.pem` carries `/etc/ssl/cert.pem`, which holds no root added to the Keychain alone. With network on, a tool behind a TLS-inspecting proxy whose root lives only there fails to verify public hosts. | **By decision** | — |
 | CLOUD-48 | Every Azure SDK in a run with Azure believes it has a managed identity. With network on, one that calls the real Resource Manager sends it the grant's token. | **By decision** | — |
@@ -66,7 +66,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 | CLOUD-54 | An AWS answer that is a credential is refused unasked: STS but for `GetCallerIdentity`, key pairs, access keys, ECR logins, presigned layer URLs and S3 Express sessions. | **Enforced** | — |
 | CLOUD-55 | An unasked AWS read names no other account's bucket, registry or template URL. | **Enforced** | — |
 | CLOUD-56 | No AWS upload is approved unshown. | **Enforced** | — |
-| CLOUD-57 | A chat's AWS identity is the profile its cluster's kube-context names in its `exec` block, else the Local Server's default chain. | **Enforced** | — |
+| CLOUD-57 | A chat's AWS identity is the profile its cluster's kube-context names in its `exec` block, else Local-Server's default chain. | **Enforced** | — |
 | CLOUD-58 | The AWS profile's name passes `sandbox.AWSProfile` before the run's config file declares it. | **Enforced** | — |
 | CLOUD-59 | Each AWS profile is its own login with its own bucket list. | **Enforced** | — |
 | CLOUD-60 | A role or identity the `exec` block names otherwise is not read, and such a run uses the default chain. | **By decision** | — |
@@ -132,7 +132,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 - **Where:** `local-server/internal/tools/bash/github.go`, `local-server/internal/run/githubproxy`
 - **Records:** [Record](../security/2026-11-17-a-sandboxed-command-reaches-github.md)
-- `TestTheTokenIsAddedOutside` — the Local Server adds the token outside the sandbox.
+- `TestTheTokenIsAddedOutside` — Local-Server adds the token outside the sandbox.
 
 ### CLOUD-8
 
@@ -240,7 +240,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-26
 
 - **Where:** `local-server/internal/services/gcpauth`, `local-server/internal/tools/bash/gcp.go`
-- `TestNoGCPCredentialEntersTheSandbox` — searches a real sandboxed run's environment, directory, tool home and workspace for the token and the Local Server's Google variables.
+- `TestNoGCPCredentialEntersTheSandbox` — searches a real sandboxed run's environment, directory, tool home and workspace for the token and Local-Server's Google variables.
 
 ### CLOUD-27
 
@@ -447,7 +447,7 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 - **Where:** `local-server/internal/services/awsauth`
 - **Records:** [AWS through a re-signing proxy](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-aws-through-a-re-signing-proxy.md)
-- `TestAHelpersStderrNeverReachesTheServers` — a helper's stderr never reaches the Local Server's.
+- `TestAHelpersStderrNeverReachesTheServers` — a helper's stderr never reaches Local-Server's.
 - `TestARoleChainedFromAProcessIsNoLogin` — a role chained from a process is no login.
 
 ### CLOUD-62

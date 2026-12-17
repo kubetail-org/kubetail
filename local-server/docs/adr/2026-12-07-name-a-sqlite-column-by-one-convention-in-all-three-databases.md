@@ -11,7 +11,7 @@ status: Accepted
 
 [Name a cache column after its Kubernetes field, by one
 convention](2026-12-07-name-a-cache-column-after-its-kubernetes-field-by-one-convention.md) gave
-the cluster cache one naming rule, stated in the cluster guide. The Local Server keeps two more SQLite
+the cluster cache one naming rule, stated in the cluster guide. Local-Server keeps two more SQLite
 files that ship in the same release, `app.db` and the log cache, and neither followed it
 ([#2136](https://github.com/kubetail-org/kubetail/issues/2136)). Most of their flags were bare
 (`enabled`, `sandboxed`, `open`), and `baseline` read as a value beside
@@ -30,7 +30,7 @@ still change.
 
 **One convention names every table, column, view, index and trigger in `app.db`, the cluster cache and the
 log cache**, and [`docs/schema-naming.md`](../../../apps/desktop/docs/schema-naming.md) states it, every rule once with its
-exceptions. The Local Server guide's *Persisted formats* section, which every agent editing a schema
+exceptions. The Local-Server guide's *Persisted formats* section, which every agent editing a schema
 reads, links it; the cluster guide states none.
 
 It keeps the cache's rules: a cache column takes its Kubernetes field's name in full, a time ends
@@ -61,7 +61,7 @@ every flag without its `CHECK`. `tool_calls.env_json` is NULL on a call shown no
   consistently on its own, but the three are edited by the same people and agents, KubeQuery's
   model reads the cache beside a transcript stored in `app.db`, and a bare `enabled` in one file
   beside `is_enabled` in another is the guess the convention exists to remove.
-- **State the rules in the Local Server guide itself.** It is the one guide every schema's editor
+- **State the rules in the Local-Server guide itself.** It is the one guide every schema's editor
   loads, but its byte budget is spent, and the rules with their exceptions run to a page. A
   linked document keeps each rule in one place, which the guide points at.
 - **Keep `tool_calls.env` as `''` and name it `env_json`, saying what it holds.** A JSON column

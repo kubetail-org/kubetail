@@ -11,7 +11,7 @@ amended_by: [The catalog is its own package, and lists every tool each provider 
 ## Context
 
 The model can call three kinds of tool: the app's own (bash, Read, Write, TaskStop), a vendor's
-tool the Local Server runs (none yet), and a vendor's tool the provider runs (web search). The app's
+tool Local-Server runs (none yet), and a vendor's tool the provider runs (web search). The app's
 tools were each complete in one place, a `tools.Tool` in `tools.Box`. Web search was split across
 four: `llm`'s table of contracts held how the Messages wire spells it and its word; a table in
 `services/chat` held its budget and its prompt section; `tools/websearch` read a stored call; and
@@ -31,7 +31,7 @@ SDK.
 
 **A tool's kind is what it implements** (`tools/tool.go`). Every tool is a `Reader` (`Name`,
 `ActionKind`, `Action`) with a `Prompt`. A `Custom` tool is a `Runner` with a `Definition`; a
-`Native` tool is an `llm.NativeTool` (`Name`, `Contract`); the Local Server runs a native tool when it
+`Native` tool is an `llm.NativeTool` (`Name`, `Contract`); Local-Server runs a native tool when it
 is a `Runner`, and the provider runs it when it is `Budgeted` (`MaxUses`). No field, enum or list
 restates this. `NewBox` panics on a tool that is neither or both, or run by neither side or both.
 

@@ -8,7 +8,7 @@ Version:        ${RPM_VERSION}
 Release:        ${RPM_RELEASE}%{?dist}
 Summary:        Desktop app for Kubetail, a real-time logging dashboard for Kubernetes
 
-# The Local Server is linked with -s -w, which leaves debugedit nothing to extract.
+# Local-Server is linked with -s -w, which leaves debugedit nothing to extract.
 %global debug_package %{nil}
 # The release's .rpm has no /usr/lib/.build-id links, which EL10's rpmbuild adds.
 %global _build_id_links none

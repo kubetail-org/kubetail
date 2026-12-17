@@ -23,7 +23,7 @@ living model is [security-model.md](../security-model.md).
   held while the draft equals the rule, since an add of a rule the file holds writes nothing and
   the remove would then delete the original.
 - Every rule control is held while the rules field is one Kubetail cannot read.
-- No webview code matches a pattern or decides a permission; the engine stays in the Local Server.
+- No webview code matches a pattern or decides a permission; the engine stays in Local-Server.
 - Every context, pattern, rule line and refused value is drawn through `VisibleText`; a `<select>`
   option, which holds text alone, is spelled out by `visibleTitle` (`field.tsx`'s `Select`).
 

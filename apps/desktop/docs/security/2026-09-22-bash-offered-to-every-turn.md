@@ -12,7 +12,7 @@ seven Chat Completions vendors in `llm/provider.go` — Together's take none. Th
 
 **A command any tool-taking model asks for, under the same gate.** The offer, the gate, the rows
 and the timeout are spec 22's and unchanged; the loop asks before any gated call runs, whichever
-wire the call came in on, and the card shows the Local Server's own decode of the input. What changes
+wire the call came in on, and the card shows Local-Server's own decode of the input. What changes
 is who can ask. `TestBashIsOfferedWhenItIsFound` pins the wiring: a bash on `PATH` is offered, and
 a machine with none is offered no tool. On Windows `bash.New` trusts Git for Windows' install
 record alone, never `PATH` (the bash record's Windows addendum).

@@ -45,7 +45,7 @@ type Folders struct {
 }
 
 // ResolveFolders follows the links of every folder n names, once, checks the
-// resolved layout, and only then makes the Local Server's own folders where they
+// resolved layout, and only then makes Local-Server's own folders where they
 // lead. Nothing after it reads an unresolved path. A refused layout is left as
 // it was: no folder made, no mode changed.
 func ResolveFolders(n Named) (Folders, error) {
@@ -107,7 +107,7 @@ func follow(n Named) (Folders, error) {
 	return f, nil
 }
 
-// makeFolders makes the Local Server's own folders, and a release's config, this
+// makeFolders makes Local-Server's own folders, and a release's config, this
 // build's own included, since a server run alone has no host to make it:
 // Linux's sandbox hides only a folder that is there, so a
 // run granted the folder above a missing one could make it. The layout's data and cache

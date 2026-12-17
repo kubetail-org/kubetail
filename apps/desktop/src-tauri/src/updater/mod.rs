@@ -21,8 +21,8 @@
 //! release appears. The offer is a tray item on macOS and Windows and a
 //! notice in each app window everywhere (`offer_watch`). On macOS and Windows
 //! the user's click downloads the bundle, checks its size and SHA-512 against
-//! the verified manifest, installs it, stops the Local Server as a quit does and
-//! restarts, so the old Local Server stops before the new one starts. On Linux the
+//! the verified manifest, installs it, stops Local-Server as a quit does and
+//! restarts, so the old Local-Server stops before the new one starts. On Linux the
 //! notice links the release: the system's package manager owns the install.
 //! An install a package manager owns and updates makes no check: a Linux
 //! channel's package installs `PACKAGE_MANAGER_MARKER`, and MacPorts builds
@@ -86,7 +86,7 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a download may go without receiving a byte before it fails.
 pub const DOWNLOAD_STALL: Duration = Duration::from_secs(60);
 
-/// The User-Agent of the manifest check and the download, in the Local Server's
+/// The User-Agent of the manifest check and the download, in Local-Server's
 /// shape: `kubetail-desktop/<version> (<GOOS>/<GOARCH>)`, Go's platform names.
 pub fn user_agent(version: impl Display) -> String {
     format!(
@@ -107,7 +107,7 @@ fn go_name(rust: &str) -> &str {
 }
 
 /// The HTTP client of the check and the download, before it is built: the
-/// Local Server's User-Agent, and `DOWNLOAD_STALL` as the read timeout, which ends
+/// Local-Server's User-Agent, and `DOWNLOAD_STALL` as the read timeout, which ends
 /// a stalled download.
 pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
     // reqwest is built with no TLS provider of its own. aws-lc-rs offers
@@ -130,7 +130,7 @@ pub fn client_builder(version: impl Display) -> reqwest::ClientBuilder {
 pub const PACKAGE_MANAGER_MARKER: &str = "lib/kubetail-desktop/install-channel";
 
 /// Where the marker is for the program at `exe`, in `<prefix>/bin`: the
-/// Local Server finds bwrap and pasta from its own path the same way, so a package
+/// Local-Server finds bwrap and pasta from its own path the same way, so a package
 /// under another prefix needs no patch.
 #[cfg_attr(
     not(target_os = "linux"),

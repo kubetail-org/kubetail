@@ -175,7 +175,7 @@ describe('statusForKind', () => {
     });
   });
 
-  // Every kind's status is the Local Server's, never read off the body.
+  // Every kind's status is Local-Server's, never read off the body.
   it.each([
     ['v1', 'pods'],
     ['v1', 'nodes'],

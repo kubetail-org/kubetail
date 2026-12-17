@@ -15,14 +15,14 @@
 //! Where the app is in quitting. Every Quit path — the tray, the app menu, the
 //! Dock's re-drive, the webview's command — reaches the same `app.exit(0)`, so
 //! a second Quit during the wait arrives as one more `ExitRequested`. Letting it
-//! through would run `RunEvent::Exit`, which kills the Local Server mid-stop.
+//! through would run `RunEvent::Exit`, which kills Local-Server mid-stop.
 
 use std::sync::{Mutex, MutexGuard};
 
 /// What `ExitRequested` does with a request that carries a code.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ExitDecision {
-    /// The first request: prevent it, hide the windows, and wait for the Local Server.
+    /// The first request: prevent it, hide the windows, and wait for Local-Server.
     Start,
     /// A request while waiting: ignored, not a force quit.
     Prevent,

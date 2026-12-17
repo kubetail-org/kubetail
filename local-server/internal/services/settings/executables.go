@@ -35,7 +35,7 @@ type Executable struct {
 }
 
 // CuratedExecutables is what the probe checks on every machine, in this order.
-// A kubeconfig's exec credential plugins run in the Local Server, never in the
+// A kubeconfig's exec credential plugins run in Local-Server, never in the
 // sandbox, so none is listed.
 var CuratedExecutables = []Executable{
 	{Name: "kubectl", Invocation: "kubectl version --client"},

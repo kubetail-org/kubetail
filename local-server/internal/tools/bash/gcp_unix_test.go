@@ -76,11 +76,11 @@ func TestGcloudsVariablesRideOnlyARunWithGoogleOn(t *testing.T) {
 }
 
 // Through the real sandbox, a run with Google on reaches it as the user, and
-// neither the user's token nor the Local Server's Google variables are anywhere
+// neither the user's token nor Local-Server's Google variables are anywhere
 // the run can read: its environment, its directory, the tool home or the
 // workspace.
 func TestNoGCPCredentialEntersTheSandbox(t *testing.T) {
-	// Serial: it sets the process's environment, which the Local Server's is.
+	// Serial: it sets the process's environment, which Local-Server's is.
 	t.Setenv("GOOGLE_APPLICATION_CREDENTIALS", "/kubetail-test/adc-key-file.json")
 	t.Setenv("CLOUDSDK_CONFIG", "/kubetail-test/users-gcloud-config")
 	const usersToken = "users-own-google-access-token"

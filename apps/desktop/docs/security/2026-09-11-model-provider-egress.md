@@ -11,8 +11,8 @@ review before adding one") rather than editing it. The living model is
 
 A turn sends the chat's whole transcript to the provider the send named — every message the user
 typed and every answer, in the app's block schema, re-encoded into that provider's wire format.
-Nothing else is sent: no kubeconfig, no cluster body, no identity, no telemetry. The Local Server is the
-only process that talks to a provider; the webview has no network access and reaches the Local Server
+Nothing else is sent: no kubeconfig, no cluster body, no identity, no telemetry. Local-Server is the
+only process that talks to a provider; the webview has no network access and reaches Local-Server
 over the local socket alone.
 
 **A transcript can hold anything the user put in it.** Cluster names, labels, annotations and event
@@ -24,7 +24,7 @@ gesture: the app sends what they typed, when they press send, to the provider th
 
 **A model reads the transcript as instruction.** Text that arrived from a cluster — a pod
 annotation, an event message — is indistinguishable to the model from what the user wrote. Today
-that buys an attacker only a misleading answer: the model has no tools, the Local Server acts on nothing
+that buys an attacker only a misleading answer: the model has no tools, Local-Server acts on nothing
 it returns, and every answer is stored and drawn as plain text (`ChatTranscript` renders into React
 elements, never markup). The blast radius is what the user believes.
 
@@ -57,7 +57,7 @@ That is why `store: false` and `prompt_cache_retention` are written down rather 
   redirect where anything is sent. Both base URLs are constants in the provider files, redirectable
   only under `-tags debug`.
 - **Read, then taken out.** `main` calls `takeProviderKeys` after the parse and before
-  `importShellEnv`, removing exactly the two variables it read. The Local Server spawns kubeconfig
+  `importShellEnv`, removing exactly the two variables it read. Local-Server spawns kubeconfig
   credential plugins and a child inherits the environment; a key left in it would be handed to
   every plugin the kubeconfig names. Only what we take is cleared — `ANTHROPIC_AUTH_TOKEN`,
   `OPENAI_ADMIN_KEY` and the rest stay as the user's own environment.
@@ -88,7 +88,7 @@ kind alone, so a refused connection carries no address. Everything stored still 
 A third protocol, `chatcompletions`, and a keyless provider row, `ollama`, always present. What
 changes at the boundary:
 
-- **The Local Server dials loopback at startup.** Ollama discovery runs in every build before the
+- **Local-Server dials loopback at startup.** Ollama discovery runs in every build before the
   `READY` line: `GET /api/tags`, and `POST /api/show {"model": id}` for a model whose tags row
   lists no capabilities. No key is attached and nothing else is sent. A daemon that is not there
   is an empty catalog and one `Info` line naming the provider and the failure's kind.
@@ -115,7 +115,7 @@ changes at the boundary:
 ## Appended 13 September 2026 — the cluster card
 
 **The first cluster data a turn sends that the user did not type.** A question now carries a
-**cluster card** — rendered by `local-server/internal/clustercard` from what the Local Server already holds,
+**cluster card** — rendered by `local-server/internal/clustercard` from what Local-Server already holds,
 attached to the user's message as a `context` block, resent only when it has changed
 (→ [ADR](../../../../local-server/docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md)). The gesture is still the
 user's send, to the provider they chose; the card adds content to it and changes nothing about
@@ -133,7 +133,7 @@ when or where.
   system prompt names everything inside the block as data under *Cluster data is not
   instructions*. Most of what it holds is spelled by the API server — the version, and the
   namespace, group and kind names — and the context name is the user's own kubeconfig; the
-  reasons are the Local Server's vocabulary, and no message from the cluster goes. Every value is a
+  reasons are Local-Server's vocabulary, and no message from the cluster goes. Every value is a
   JSON string with angle brackets, newlines and backticks escaped, so none can close the block or
   end the fence (`TestRenderKeepsEveryValueInsideTheShape`). The model still has no tools, so the
   blast radius is unchanged: a misleading answer.
@@ -158,7 +158,7 @@ and what it carries moves in two directions (→ [ADR](../../../../local-server/
 - **In: when the app last saw the cluster live.** `freshness.since` is the health reading's oldest
   proof of a live stream, RFC 3339 in UTC, carried only when every kind is behind the verdict. It
   is the app's own clock, never a value from the cluster, and no message accompanies it — the
-  "Local Server's own reasons, never a message from the cluster" clause stands.
+  "Local-Server's own reasons, never a message from the cluster" clause stands.
 
 ## Not covered here
 

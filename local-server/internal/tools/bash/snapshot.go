@@ -123,7 +123,7 @@ func snapshotText(out []byte) (string, bool) {
 // startup only, and takes the snapshot now only on a machine with no sandbox;
 // with one, the first run outside it starts it (snapshotFor). The stop it
 // returns is final: it ends a shell already started and waits, under the
-// drain context, for its reap, so no login shell outlives the Local Server, and no
+// drain context, for its reap, so no login shell outlives Local-Server, and no
 // shell starts once it has returned.
 func (t *Tool) StartSnapshot(context.Context) (func(context.Context) error, error) {
 	ctx, cancel := context.WithCancel(context.Background())

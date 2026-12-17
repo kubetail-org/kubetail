@@ -104,8 +104,8 @@ still recovering holds the incident open for the whole workload, which has not p
 A Pod's status names its worst container, so a Pod with a container on a retry can read something
 else, and is then no recovery. One that reads another container's failure stays visible to
 `failing` and the workload signals. A native sidecar's proven retry beside a ready app leaves its
-Pod reading `Running`: the crash loop's incident can resolve at resolve-after while that Local Server is
-still on its retry, and a slow crash loop of such a Local Server reads as one occurrence per back-off.
+Pod reading `Running`: the crash loop's incident can resolve at resolve-after while that Local-Server is
+still on its retry, and a slow crash loop of such a Local-Server reads as one occurrence per back-off.
 
 A change to the recovering labels, or to how long `kubestore` keeps them, changes when a crash loop
 resolves. Only `crash_loop` reports recoveries; an integration that reports none gets the plain

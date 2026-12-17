@@ -82,7 +82,7 @@ const lastReport = stateWatchReducer(
 );
 
 export type SandboxExecutables = {
-  /** Every executable the probe checks, as the last probe found each; undefined until the Local Server has answered. */
+  /** Every executable the probe checks, as the last probe found each; undefined until Local-Server has answered. */
   report: SandboxExecutable[] | undefined;
   /** A probe runs, or has been asked for and not yet started. */
   probing: boolean;

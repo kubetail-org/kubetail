@@ -16,7 +16,7 @@
 
 // Package awsauth holds the user's AWS logins, resolved outside the sandbox
 // and only when a request needs them: a named profile's chain, or the SDK's
-// default chain in the Local Server's environment. Only a sandboxed run reaches
+// default chain in Local-Server's environment. Only a sandboxed run reaches
 // AWS, so it is built where a sandbox is: not on Windows.
 package awsauth
 

@@ -15,7 +15,7 @@
 //go:build unix
 
 // Package shellread runs a shell once for what it prints, outside the sandbox
-// through outside.Command, so the shell ends with the Local Server: it
+// through outside.Command, so the shell ends with Local-Server: it
 // reads the shell's stdout until the caller says the answer is complete, then
 // kills the shell's process group. Its callers run the shell as a login shell,
 // to read what the user's startup files set, with the access the user's
@@ -99,7 +99,7 @@ func Read(ctx context.Context, c Command) ([]byte, *Fault) {
 
 // read is Read with the command's start, which a test stalls.
 func read(ctx context.Context, c Command, start func(*outside.Cmd, context.Context) error) ([]byte, *Fault) {
-	// Without an absolute home the shell would start in the Local Server's working
+	// Without an absolute home the shell would start in Local-Server's working
 	// directory, and a startup file's relative paths would land there.
 	home, err := os.UserHomeDir()
 	if err != nil || !filepath.IsAbs(home) {

@@ -3,8 +3,8 @@
 A real-time logging dashboard for Kubernetes, in one monorepo with one folder per component. `apps/web/`, `apps/desktop/`, each Go module, `cluster/agent/`, `libs/proto/`, `libs/graphql/`, `e2e/` and `.github/` have a guide of their own. → [ADR: keep one folder per component](docs/adr/2026-11-17-one-folder-per-component.md)
 
 - **`apps/web/`** — the React single-page app. `apps/mobile/` holds a README until work on it starts.
-- **`apps/desktop/`** — Kubetail Desktop, a Tauri app: a React webview and a Rust host, each with a guide under `apps/desktop/CLAUDE.md`, and the Local Server it runs.
-- **`local-server/`** — the Local Server, a Go GraphQL server on the user's machine, with Kubernetes and cloud access and the AI agents. It ships only inside Kubetail Desktop, which releases it. → [ADR: give the Local Server a top-level folder](docs/adr/2026-12-14-give-the-local-server-a-top-level-folder.md)
+- **`apps/desktop/`** — Kubetail Desktop, a Tauri app: a React webview and a Rust host, each with a guide under `apps/desktop/CLAUDE.md`, and runs Local-Server.
+- **`local-server/`** — Local-Server, a Go GraphQL server on the user's machine, with Kubernetes and cloud access and the AI agents. It ships only inside Kubetail Desktop, which releases it. Prose calls it Local-Server; its path, module and commit scope say `local-server`. → [ADR: give Local-Server a top-level folder](docs/adr/2026-12-14-give-the-local-server-a-top-level-folder.md), [ADR: call it Local-Server in prose](local-server/docs/adr/2026-12-17-call-it-local-server-in-prose.md)
 - **`dashboard/`** — the Dashboard backend: serves the UI, a GraphQL API over the Kubernetes API, sessions and the proxy to the Cluster API.
 - **`cli/`** — the `kubetail` CLI. `kubetail serve` runs the Dashboard on the user's machine; `kubetail logs` prints logs in the terminal.
 - **`cluster/api/`** — the Cluster API: a GraphQL server inside the cluster that reads logs through the Cluster Agents.
@@ -54,7 +54,7 @@ Generated Go and TypeScript are committed and never hand-edited: `*.pb.go`, `gra
 
 ## Go modules
 
-Four modules under the root `go.work`: `cli`, `dashboard`, `cluster/api` and `libs/go-common`. Each module's guide adds its own. The Local Server, `local-server`, is a module outside it, as `tools/` is: it imports no sibling, builds alone, runs its Go commands in its own directory and stays outside the fsnotify pin.
+Four modules under the root `go.work`: `cli`, `dashboard`, `cluster/api` and `libs/go-common`. Each module's guide adds its own. `Local-Server` is a module outside it, as `tools/` is: it imports no sibling, builds alone, runs its Go commands in its own directory and stays outside the fsnotify pin.
 
 - **Imports point one way.** `libs/go-common` imports no sibling. `dashboard` and `cluster/api` import `libs/go-common` alone. `cli` imports `libs/go-common` and exactly two Dashboard packages, `dashboard/pkg/app` and `dashboard/pkg/config`. Nothing imports `cli` or `cluster/api`.
 - **Each module builds without `go.work`**, as the release builds do. Every `go.mod` carries a `replace` for each sibling it imports and a complete `go.sum`. A new import of a sibling module needs the `replace`, and a `COPY` in the component's `Dockerfile`, to the same relative place it has in the repo. → [ADR: each Go module builds without go.work](docs/adr/2026-11-09-each-go-module-builds-without-go-work.md)
@@ -119,7 +119,7 @@ Each guide has an `AGENTS.md` symlink beside it; a new guide gets one. This file
 - **Update a guide in the same change** as the invariant, convention or command it states.
 - **Keep them light: they are read on every task.** A line belongs when a change would go wrong without it and the files being edited do not say it: an invariant, a convention, a command, a coupling between files, a trap. What a file holds, what a function does and which flags or keys exist are read from the code. State a fact once, in the narrowest guide that covers it.
 - **Each guide has a byte budget** in `.github/ci-config/claude-md-budgets.yml`, which CI enforces (`make lint-repo-md`, `Lint · Markdown`). A new guide gets one, and a commit that raises one explains why in its body.
-- **They state what is true now.** Why a design was chosen, and what was rejected, goes in an ADR ([`docs/adr/README.md`](docs/adr/README.md)), linked from the guide that states the decision. The desktop app's own decisions are in [`apps/desktop/docs/adr/`](apps/desktop/docs/adr/README.md), the Local Server's in [`local-server/docs/adr/`](local-server/docs/adr/README.md). When a decision changes, write a new ADR, flip the old one's status and repoint every link in the same commit. A guide never links a superseded ADR.
+- **They state what is true now.** Why a design was chosen, and what was rejected, goes in an ADR ([`docs/adr/README.md`](docs/adr/README.md)), linked from the guide that states the decision. The desktop app's own decisions are in [`apps/desktop/docs/adr/`](apps/desktop/docs/adr/README.md), Local-Server's in [`local-server/docs/adr/`](local-server/docs/adr/README.md). When a decision changes, write a new ADR, flip the old one's status and repoint every link in the same commit. A guide never links a superseded ADR.
 - **Describe the present, not the past**, in guides and code comments alike: drop "used to", "no longer", "formerly", and notes on what was renamed or removed. A contrast with an external system ("unlike client-go's default") is fine. `docs/adr/` is the one exemption: it is an append-only record.
 
 ## Writing standards
@@ -161,7 +161,7 @@ A change in one place can break another area. Also run:
 | `libs/go-common/` | `make test-cli test-cluster-api` |
 | `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
 | `libs/proto/` | `make generate`, the Go and Rust checks |
-| The Local Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
+| Local-Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
 | `scripts/`, `apps/desktop/scripts/` | `make lint-repo-sh test-repo`, and `make test-tools` for a Go script |

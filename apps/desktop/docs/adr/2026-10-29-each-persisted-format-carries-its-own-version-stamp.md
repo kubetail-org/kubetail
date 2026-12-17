@@ -74,7 +74,7 @@ that writes the first migration SQL cannot express.
 
 **Refusing a newer `settings.json`.** The policy for a durable format. Rejected: `jsonsettings`
 already keeps the unknown keys and the higher version through a write, which is the preference
-behaviour, and stopping the Local Server over a settings file would lose more than it protects.
+behaviour, and stopping Local-Server over a settings file would lose more than it protects.
 
 **Fixing `host.json`'s overwrite.** An older build rewrites a newer file with only the fields it
 knows. Accepted as a gap: the file holds the colour scheme, and the fix is small if that changes.
@@ -89,7 +89,7 @@ log cache, so a slow migration delays that cluster, not the app.
 A change to a persisted format updates its row in the register in the same commit; the root
 `CLAUDE.md` requires it.
 
-A refusal today fails the Local Server's start with a migrate error and no path to the user. Carrying
+A refusal today fails Local-Server's start with a migrate error and no path to the user. Carrying
 the message to the start screen, and pinning each store's refusal with a test, is the open work on
 [#512](https://github.com/kstackhq/kstack/issues/512).
 

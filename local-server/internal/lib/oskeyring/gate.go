@@ -43,7 +43,7 @@ func Gate(k Keyring, pace Pace) Keyring { return GateAfter(k, pace, nil) }
 
 // GateAfter is Gate with its opening held until ready closes: until then
 // every Get waits and the keyring is not asked. A nil ready holds nothing.
-// The Local Server's ready is its first verified host, so one started by any other
+// Local-Server's ready is its first verified host, so one started by any other
 // process reads no entry.
 func GateAfter(k Keyring, pace Pace, ready <-chan struct{}) Keyring {
 	return &gate{Keyring: k, pace: pace, ready: ready, opened: make(chan struct{})}

@@ -45,7 +45,7 @@ function MemoryEditor({
   onClose,
 }: {
   memory?: Memory;
-  // Resolves to why the Local Server refused, or null once saved.
+  // Resolves to why Local-Server refused, or null once saved.
   onSave: (body: string) => Promise<string | null>;
   // Called once: on a save, a discard, or a draft with nothing to save.
   onClose: () => void;
@@ -176,7 +176,7 @@ export function MemoryList({
   memories: Memory[];
   // Whether the new-memory editor is open.
   adding: boolean;
-  // Resolves to why the Local Server refused, or null once saved; no memory adds one.
+  // Resolves to why Local-Server refused, or null once saved; no memory adds one.
   onSave: (memory: Memory | undefined, name: string, body: string) => Promise<string | null>;
   onAddDone: () => void;
   // Resolves to whether the memory is gone.

@@ -20,7 +20,7 @@ import type { Incident, IncidentTriage, MonitoringTriageModel } from '@/lib/inci
 import type { Model } from '@/lib/models';
 import { incidentRecord, monitorTargetRecord } from '@/test-utils';
 
-// What the mocked hooks answer; `sandbox` is undefined until the Local Server says.
+// What the mocked hooks answer; `sandbox` is undefined until Local-Server says.
 type State = {
   models: Model[];
   sandbox: boolean | undefined;

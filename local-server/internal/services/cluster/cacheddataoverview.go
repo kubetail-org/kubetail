@@ -32,7 +32,7 @@ type ClusterCachedDataOverview struct {
 	Exists    bool
 	CacheID   ClusterCacheID
 	Namespace string
-	// AsOf is the Local Server's clock when the value was read.
+	// AsOf is Local-Server's clock when the value was read.
 	AsOf           time.Time
 	Nodes          ClusterCachedDataOverviewNodes
 	Pods           ClusterCachedDataOverviewPods

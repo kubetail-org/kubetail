@@ -15,7 +15,7 @@ status: Accepted
 
 The webview is the loudest producer the host has. A component throwing on every frame, or a
 subscription flapping against an unreachable cluster, fills that window and every archive behind
-it — evicting the Local Server's spawn and startup lines, which are exactly what a user is asked for
+it — evicting Local-Server's spawn and startup lines, which are exactly what a user is asked for
 when the app will not start. The per-webview rate limiter blunts this, but it is pacing one
 producer to protect an unrelated reader's history; the target makes the lines *filterable* and
 does nothing about them being *evicting*.
@@ -39,13 +39,13 @@ itself with the registry as the subscriber is built, and the file layer arrives 
 A layer each, rather than one over a combined writer, so `webview.log` can be written
 `.with_target(false)`: the target is the routing key, and repeating it on every line of a file
 that holds nothing else says only what the filename does. `main.log` keeps it, where the target
-is the emitting module. The Local Server drops its own `target` field for the same reason —
+is the emitting module. Local-Server drops its own `target` field for the same reason —
 `server.log` holds nothing else, and the host labels the pipe lines it renders itself.
 
 ## Consequences
 
 - A subscription failure has its host-side cause in `main.log` and its webview-side symptom in
-  `webview.log`, correlated only by timestamp. The Local Server split already has this property
+  `webview.log`, correlated only by timestamp. Local-Server split already has this property
   ([Two processes, two log files](2026-09-08-two-processes-two-log-files.md)), and stderr still
   interleaves all three in a dev run.
 - "Attach your log" is now two paths on a webview fault. `main.log` is still the one to ask for

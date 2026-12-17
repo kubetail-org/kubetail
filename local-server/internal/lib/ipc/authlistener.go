@@ -33,7 +33,7 @@ type peer struct {
 // keeps *other processes of this user* out, which is the whole point.
 type Policy struct {
 	// HostPID is the process allowed to connect. Zero disables the pid check —
-	// a standalone Local Server run has no host to pin, and falls back to the uid.
+	// a standalone Local-Server run has no host to pin, and falls back to the uid.
 	HostPID int
 	// Verified, when set, closes when the first peer echoes its challenge:
 	// until then no verified host has connected.
@@ -45,12 +45,12 @@ type Policy struct {
 // must not be able to end the serving loop.
 //
 // The kernel reports the pid, so a client cannot claim another's. It goes
-// stale only if the host dies and its pid is reused, which the Local Server's own
+// stale only if the host dies and its pid is reused, which Local-Server's own
 // exit-on-stdin-EOF bounds.
 //
-// Where the Local Server's own signature carries a Team ID (a signed macOS
+// Where Local-Server's own signature carries a Team ID (a signed macOS
 // release), the peer must also be the host signed by that team, whatever the
-// policy's pid: any process can start the signed Local Server and name itself the
+// policy's pid: any process can start the signed Local-Server and name itself the
 // host. macOS reports the pid, and the audit token the signature check reads,
 // of the process that last used the peer's socket, not the one that
 // connected: a process can connect, hand the socket to a child and exec the

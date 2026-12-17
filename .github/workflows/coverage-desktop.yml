@@ -78,7 +78,7 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           setup-go: "true"
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      # make builds no Local Server over the stub.
+      # make builds no Local-Server over the stub.
       - uses: ./.github/actions/stub-server
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17

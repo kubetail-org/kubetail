@@ -1,5 +1,5 @@
 ---
-title: Name the Local Server's binary kubetail-local-server
+title: Name Local-Server's binary kubetail-local-server
 date: 2026-12-15
 scope: cross-cutting
 status: Accepted
@@ -7,17 +7,17 @@ amends:
   - [Each component keeps its files in a subfolder of the shared roots](2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md)
 ---
 
-# Name the Local Server's binary kubetail-local-server
+# Name Local-Server's binary kubetail-local-server
 
 ## Context
 
 The binary the host starts, and every Linux package installs in `/usr/bin`, was `kubetail-server`.
-Kubetail has three servers: the Dashboard, the Cluster API and the Local Server. Seen on its own,
+Kubetail has three servers: the Dashboard, the Cluster API and Local-Server. Seen on its own,
 in `/usr/bin`, a process list or a macOS keychain prompt, `kubetail-server` reads as the Dashboard.
-The component is the Local Server in prose, in its folder `local-server/` and in its commit scope.
+The component is Local-Server in prose, and `local-server` in its folder and its commit scope.
 
 Inside their images the other components' binaries are the bare component name (`dashboard`,
-`cluster-api`), since a container is a namespace of its own. The Local Server is the one component
+`cluster-api`), since a container is a namespace of its own. Local-Server is the one component
 installed onto a shared system.
 
 ## Decision

@@ -58,7 +58,7 @@ export type LogViewerProps = {
   /** Whether it starts pinned to the end. */
   pinToEnd: boolean;
   viewport: LogViewportHandle;
-  /** Called with each grep the toolbar submits and the Local Server accepts. */
+  /** Called with each grep the toolbar submits and Local-Server accepts. */
   onGrepApplied: (grep: string) => void;
 };
 
@@ -337,7 +337,7 @@ export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrep
     [writeViewport],
   );
 
-  // The grep in effect. A submitted one takes over only once the Local Server accepts it, so a
+  // The grep in effect. A submitted one takes over only once Local-Server accepts it, so a
   // refused pattern leaves the last good view in place. Submissions can overlap; the latest
   // alone counts.
   const [grep, setGrep] = useState(query.grep);
@@ -352,7 +352,7 @@ export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrep
     }
     const mine = submissions.current;
     const candidate = createLogsClient(urql, clusterId, { ...query, grep: next });
-    // The Local Server compiles a grep before it reads, so a one-line read says whether it holds.
+    // Local-Server compiles a grep before it reads, so a one-line read says whether it holds.
     candidate.fetch({ kind: 'Last', limit: 1 }).then(
       () => {
         if (mine !== submissions.current) return;

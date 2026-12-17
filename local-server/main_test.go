@@ -33,7 +33,7 @@ import (
 // runArgs parses a command line the way main does, so a run test still starts
 // from arguments even though run itself takes a parsed config — over an
 // environment naming only roots in a scratch folder, so nothing of the shell's
-// reaches the Local Server it starts and its folders are the test's, and over a fake
+// reaches the Local-Server it starts and its folders are the test's, and over a fake
 // keyring, so it never asks the machine's.
 func runArgs(t *testing.T, args ...string) config {
 	t.Helper()
@@ -71,7 +71,7 @@ func TestRunFailsWhenTheAppCannotBeComposed(t *testing.T) {
 	}
 }
 
-// A second Local Server on a data directory exits 1 with a FATAL naming the
+// A second Local-Server on a data directory exits 1 with a FATAL naming the
 // directory, before it opens app.db.
 func TestRunFailsWhenTheDataDirectoryIsLocked(t *testing.T) {
 	data := t.TempDir()

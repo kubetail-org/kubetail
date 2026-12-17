@@ -1,11 +1,11 @@
 ---
-title: Group the Local Server's packages into layers
+title: Group Local-Server's packages into layers
 date: 2026-10-07
 scope: local-server
 status: Accepted
 ---
 
-# Group the Local Server's packages into layers
+# Group Local-Server's packages into layers
 
 ## Context
 

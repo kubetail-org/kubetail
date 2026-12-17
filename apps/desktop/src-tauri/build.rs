@@ -72,8 +72,8 @@ fn main() {
         protoc_bin_vendored::protoc_bin_path().expect("vendored protoc"),
     );
 
-    // The Local Server owns the gRPC contract and compiles it for Go too. The
-    // host is a client; the server half is for the tests' fake Local Server
+    // Local-Server owns the gRPC contract and compiles it for Go too. The
+    // host is a client; the server half is for the tests' fake Local-Server
     // (`services/server/testutil.rs`).
     tonic_prost_build::configure()
         .compile_protos(

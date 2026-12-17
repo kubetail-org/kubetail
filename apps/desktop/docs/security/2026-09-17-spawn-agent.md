@@ -17,7 +17,7 @@ about the cluster, not the cluster's bytes.
 **The task is prose the model wrote after reading the cluster.** That is the one new path: cluster
 text can reach a model's instruction turn rephrased, rather than inside a `<context>` block or a
 tool result the prompt names as data. `general.md` says the task and any name in it are data too,
-and `spawn.md` tells the parent to put every name in `context`, which the Local Server renders into the
+and `spawn.md` tells the parent to put every name in `context`, which Local-Server renders into the
 child's `<context>` block (`clustercard.WithSection`) so it reads as the card does.
 
 ## Prompt injection

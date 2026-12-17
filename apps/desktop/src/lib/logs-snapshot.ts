@@ -13,13 +13,13 @@
 // limitations under the License.
 
 // What rides a send about the focused log view: the call that opened it, never its
-// action, which the Local Server reads from the call's row, and what the viewer shows,
+// action, which Local-Server reads from the call's row, and what the viewer shows,
 // the grep the user set from its toolbar included.
 import type { LogsViewSnapshotInput } from '@/gql/graphql';
 import type { LogViewport } from '@/lib/log-viewport';
 import type { LogsView } from '@/lib/logs-view';
 
-/** The most selected lines a snapshot carries. The Local Server refuses more. */
+/** The most selected lines a snapshot carries. Local-Server refuses more. */
 export const MAX_SELECTED = 50;
 
 export function snapshotOf(view: Pick<LogsView, 'callId'>, viewport: LogViewport): LogsViewSnapshotInput {

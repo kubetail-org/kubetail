@@ -13,7 +13,7 @@
 // limitations under the License.
 
 //! Fixtures for tests that need a Tauri app: Tauri's mock runtime, with the
-//! app's own directories under a scratch directory and a Local Server with no
+//! app's own directories under a scratch directory and a Local-Server with no
 //! process behind it.
 
 use std::path::{Path, PathBuf};
@@ -123,7 +123,7 @@ pub fn monitor(work_area: (i32, i32, u32, u32), scale_factor: f64) -> Monitor {
     .into()
 }
 
-/// A Local Server that is `sh -c script`, its directories under `root`.
+/// A Local-Server that is `sh -c script`, its directories under `root`.
 #[cfg(unix)]
 pub fn script_server(root: &Path, script: &str) -> ServerService {
     use tauri_plugin_shell::ShellExt;

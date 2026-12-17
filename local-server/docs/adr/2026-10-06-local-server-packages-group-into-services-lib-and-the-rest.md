@@ -1,12 +1,12 @@
 ---
-title: Group the Local Server's packages into services, lib and the rest
+title: Group Local-Server's packages into services, lib and the rest
 date: 2026-10-06
 scope: local-server
 status: Accepted
-amended_by: [Group the Local Server's packages into layers](2026-10-07-local-server-folders-are-layers.md)
+amended_by: [Group Local-Server's packages into layers](2026-10-07-local-server-folders-are-layers.md)
 ---
 
-# Group the Local Server's packages into services, lib and the rest
+# Group Local-Server's packages into services, lib and the rest
 
 ## Context
 

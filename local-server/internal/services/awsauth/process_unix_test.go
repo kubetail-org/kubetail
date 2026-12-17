@@ -63,7 +63,7 @@ func TestMain(m *testing.M) {
 }
 
 // A failing helper's diagnostics, which here name a cache path, never reach
-// the Local Server's stderr, which the host logs as is. The test points os.Stderr
+// Local-Server's stderr, which the host logs as is. The test points os.Stderr
 // at a pipe, the stderr the SDK's own command would hand the helper, so it
 // does not run in parallel.
 func TestAHelpersStderrNeverReachesTheServers(t *testing.T) {
@@ -86,7 +86,7 @@ func TestAHelpersStderrNeverReachesTheServers(t *testing.T) {
 }
 
 // A role assumed from a source profile's credential_process is no login: the
-// SDK runs that process with the Local Server's stderr, so it never runs.
+// SDK runs that process with Local-Server's stderr, so it never runs.
 func TestARoleChainedFromAProcessIsNoLogin(t *testing.T) {
 	dir := t.TempDir()
 	ran := filepath.Join(dir, "ran")
@@ -121,7 +121,7 @@ func TestRunsProcessReadsTheDeepestSource(t *testing.T) {
 	assert.False(t, runsProcess(config.SharedConfig{RoleARN: "r", Source: &config.SharedConfig{CredentialProcess: "p", Credentials: keys}}))
 }
 
-// A helper runs in a session its forwarder leads, not the Local Server's, so it
+// A helper runs in a session its forwarder leads, not Local-Server's, so it
 // has no controlling terminal to stop on.
 func TestAHelperRunsInASessionOfItsOwn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -215,7 +215,7 @@ func TestAHelpersChildHoldingItsOutputIsWaitedForNoLonger(t *testing.T) {
 	testutil.Wait(t, waited, "the helper, past the child holding its output")
 }
 
-// A credential_process outlives no Local Server: killed mid-run, the server
+// A credential_process outlives no Local-Server: killed mid-run, the server
 // leaves nothing of its group running.
 func TestACredentialProcessEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "credential_process")

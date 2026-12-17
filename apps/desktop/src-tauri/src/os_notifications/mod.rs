@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The notifications the Local Server marks for the OS, shown as OS notifications.
-//! The Local Server decides which; the host words them, with a window open or none.
+//! The notifications Local-Server marks for the OS, shown as OS notifications.
+//! Local-Server decides which; the host words them, with a window open or none.
 //! Each body is fixed text per event type around labels a producer read,
 //! stripped and bounded here. macOS sends through its notification center
 //! (`macos.rs`), Windows and Linux through `tauri-plugin-notification`, which
@@ -72,7 +72,7 @@ const MAX_TARGET_CHARS: usize = 60;
 const MAX_SIGNAL_CHARS: usize = 60;
 
 /// The prefix of a summary's identifier on macOS. A notification's own
-/// identifier is its id, which the Local Server mints without it.
+/// identifier is its id, which Local-Server mints without it.
 #[cfg(any(test, target_os = "macos"))]
 const SUMMARY_PREFIX: &str = "summary/";
 
@@ -455,7 +455,7 @@ where
     Relayed::Ended { bookmarked }
 }
 
-/// Listens to the Local Server's OS notification feed for the app's lifetime, until
+/// Listens to Local-Server's OS notification feed for the app's lifetime, until
 /// [`AppState::shutdown`] is cancelled, showing through `surface` each
 /// notification no run has handled, once. What runs have handled is the `seq`
 /// stored at `store`; with none stored, it is every notification created
@@ -1705,7 +1705,7 @@ mod tests {
         assert_eq!(bodies[5], "3 more notifications");
     }
 
-    /// A notification committed while the Local Server restarts is shown once the
+    /// A notification committed while Local-Server restarts is shown once the
     /// listener resubscribes, and one already shown is not shown again; those
     /// created before the launch show none. The listener ends on quit.
     #[tokio::test]
@@ -1814,7 +1814,7 @@ mod tests {
         assert!(!any_window_focused(app.handle()));
     }
 
-    /// With no Local Server, each open fails and waits out the next backoff; the
+    /// With no Local-Server, each open fails and waits out the next backoff; the
     /// shutdown ends the listener in the middle of one.
     #[tokio::test(start_paused = true)]
     async fn the_listener_backs_off_until_shutdown() {

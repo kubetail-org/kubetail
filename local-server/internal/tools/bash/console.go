@@ -87,7 +87,7 @@ type ConsoleRun struct {
 	Discarded int
 	// ExitCode is how the command exited, set once it ended with one.
 	ExitCode *int
-	// Notice is the Local Server's line on a run that did not simply exit: Bash's
+	// Notice is Local-Server's line on a run that did not simply exit: Bash's
 	// first line for a stop or an unread code, or why it could not start.
 	Notice   string
 	Duration time.Duration

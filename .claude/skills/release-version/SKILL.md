@@ -29,8 +29,8 @@ The rules are [SemVer 2.0.0](https://semver.org/).
 
 Each component's full list, with its Dockerfile and default config, is its `release-<component>`
 filter in `.github/ci-config/path-filters.yml`. Use those globs as the paths below. The CLI
-embeds the Dashboard, so the Dashboard's changes are the CLI's too. The desktop ships the Local Server
-inside the app, so the Local Server's changes are the desktop's.
+embeds the Dashboard, so the Dashboard's changes are the CLI's too. The desktop ships Local-Server
+inside the app, so Local-Server's changes are the desktop's.
 
 ## 1. Find the last release
 

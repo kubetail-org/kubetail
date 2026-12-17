@@ -69,7 +69,7 @@ func TestInitWritesOneJSONObjectAtConfiguredLevel(t *testing.T) {
 }
 
 // The one thing keeping a cluster-controlled string from forging a log line, now that the
-// host no longer sanitizes what the Local Server writes.
+// host no longer sanitizes what Local-Server writes.
 func TestInitWritesOneLinePerRecord(t *testing.T) {
 	var buf bytes.Buffer
 	logger := logging.Init(&buf, slog.LevelInfo)

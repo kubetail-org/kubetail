@@ -69,7 +69,7 @@ func connectFromNC(t *testing.T) net.Conn {
 }
 
 // checkPeer names the peer by its audit token and checks the peer's code,
-// not the Local Server's own: nc meets "anchor apple", which this test binary,
+// not Local-Server's own: nc meets "anchor apple", which this test binary,
 // signed ad hoc or not at all, does not.
 func TestCheckPeerChecksThePeersCodeAgainstTheRequirement(t *testing.T) {
 	conn := connectFromNC(t)
@@ -94,7 +94,7 @@ func TestCheckPeerRefusesAConnectionWithNoSocket(t *testing.T) {
 	assert.ErrorContains(t, checkPeer(a, "always"), "no socket under")
 }
 
-// The Local Server reads its own signature, and Security.framework and the kernel
+// Local-Server reads its own signature, and Security.framework and the kernel
 // agree on it: a test binary, which the linker signs ad hoc, or which is
 // unsigned, keeps the pid check alone.
 func TestATestBinaryKeepsThePIDCheckAlone(t *testing.T) {

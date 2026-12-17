@@ -93,14 +93,14 @@ make vet-desktop test-desktop   # this platform alone
 Before you push, from the repo root:
 
 ```sh
-make generate-desktop   # after a change to the Local Server's proto/ or GraphQL schema
+make generate-desktop   # after a change to Local-Server's proto/ or GraphQL schema
 make lint-desktop vet-desktop test-desktop
 make cover-desktop      # FULL=1 runs both suites; the host's coverage needs cargo-llvm-cov
 ```
 
-The Local Server has checks of its own (`local-server/CLAUDE.md`, *Checks*).
+Local-Server has checks of its own (`local-server/CLAUDE.md`, *Checks*).
 
-To iterate on one component, run its part: `<verb>-desktop-host` or `-webview` for `lint`, `vet` and `test`, `lint-desktop-scripts` for the desktop's Go scripts, and `lint-desktop-shared` for the checks that span them. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build the Local Server first: `tauri-build` fails without the bundled binary.
+To iterate on one component, run its part: `<verb>-desktop-host` or `-webview` for `lint`, `vet` and `test`, `lint-desktop-scripts` for the desktop's Go scripts, and `lint-desktop-shared` for the checks that span them. Each part scopes to the change as the whole target does, and `FULL=1` runs it whole, to reproduce a CI failure. The host's `vet` and `test` build Local-Server first: `tauri-build` fails without the bundled binary.
 
 Run `vet-desktop` or `test-desktop` with `FULL=1` only to reproduce a CI failure: warm, the full `test-desktop` takes minutes, and cold, far longer. → [ADR: scope the bare vet, test and cover targets, and run the full check with FULL=1](../../docs/adr/2026-11-28-scope-the-bare-vet-test-and-cover-targets-and-run-the-full-check-with-full-1.md)
 

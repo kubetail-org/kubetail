@@ -2,7 +2,7 @@
 # Builds kubetail-desktop's MacPorts port from a vendored source archive and
 # checks it: installs MacPorts if it is missing, renders the Portfile with
 # render-macports-portfile.sh, runs `port lint` and `port install` with the
-# given variants, then checks that Kubetail.app's host and Local Server each print
+# given variants, then checks that Kubetail.app's host and Local-Server each print
 # the version, carry the architectures built, and pass `codesign --verify`.
 # check-builds-desktop.yml runs it on main's archive, and
 # publish-desktop-macports.yml on the release's.

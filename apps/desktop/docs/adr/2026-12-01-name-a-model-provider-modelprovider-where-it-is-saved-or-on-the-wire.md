@@ -52,7 +52,7 @@ is a sign-in provider, and keeps its name.
 - **Keep plain "provider" and rename when a second kind arrives.** By then the setting key and the
   CHECK constraint are on disk, and each needs a migration, the constraint a table rebuild.
 - **`modelProviders.<id>.enabled`, in the wire's camel case.** It would spell the concept two
-  ways in one database, beside `'model_provider'`, and only the Local Server reads the key.
+  ways in one database, beside `'model_provider'`, and only Local-Server reads the key.
 - **Rename every use, Go and columns included.** `llm.ModelProvider` repeats its package, and a
   `provider` column beside `model` and `effort` is already clear. A column rename is a one-line
   migration later, if one is ever needed.

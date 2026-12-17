@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The Local Server had two OAuth sign-ins. `services/auth` signed in to Kubetail cloud;
+Local-Server had two OAuth sign-ins. `services/auth` signed in to Kubetail cloud;
 `services/connectors/internal/oauthconn` was the engine under the ChatGPT connector. Both ran an
 authorization code with PKCE on a loopback redirect, kept a refresh token in the OS keyring,
 refreshed lazily and revoked on sign-out, each with its own code.

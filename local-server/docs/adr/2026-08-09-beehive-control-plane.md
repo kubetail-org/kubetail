@@ -14,7 +14,7 @@ amended_by:
 
 ## Context
 
-The Local Server tracks kube-contexts, probes their clusters, and mirrors each reachable cluster
+Local-Server tracks kube-contexts, probes their clusters, and mirrors each reachable cluster
 into a local cache — long-running, failure-prone, restart-surviving work with parent/child
 lifecycle (delete a cluster, its caches and syncs must go too; a physical cluster migrating to
 a new kube-system UID must hand its cache over). This is operator-shaped work, and beehive

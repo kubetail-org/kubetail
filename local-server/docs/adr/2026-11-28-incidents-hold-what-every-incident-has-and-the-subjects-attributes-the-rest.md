@@ -44,5 +44,5 @@ the same: renaming one needs the same care as a column.
 
 ## Revisit when
 
-A query the Local Server must run, such as a filter across many incidents, needs an attribute as a
+A query Local-Server must run, such as a filter across many incidents, needs an attribute as a
 column.

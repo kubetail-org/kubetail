@@ -122,7 +122,7 @@ func TestResolveBoundsShellDiscovery(t *testing.T) {
 	require.Equal(t, shellread.ReasonTimeout, f.Reason)
 }
 
-// An account lookup outlives no Local Server: killed mid-run, the Local Server leaves
+// An account lookup outlives no Local-Server: killed mid-run, Local-Server leaves
 // nothing of its group running.
 func TestAnAccountLookupEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "account lookup")

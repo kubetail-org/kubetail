@@ -946,7 +946,7 @@ func TestASandboxedCallRunsThroughTheSandbox(t *testing.T) {
 }
 
 // A sandboxed run leads a session of its own, so it has no controlling
-// terminal to push input into; a run outside keeps the Local Server's session.
+// terminal to push input into; a run outside keeps Local-Server's session.
 func TestASandboxedRunLeadsItsOwnSession(t *testing.T) {
 	t.Parallel()
 
@@ -1848,14 +1848,14 @@ func outsideSpec(program string) spec {
 	}
 }
 
-// A command outside the sandbox outlives no Local Server: killed mid-run, the
-// Local Server leaves nothing of the command's group running.
+// A command outside the sandbox outlives no Local-Server: killed mid-run, the
+// Local-Server leaves nothing of the command's group running.
 func TestACommandOutsideTheSandboxEndsWithTheServer(t *testing.T) {
 	t.Parallel()
 	outsidetest.RequireEndsWithItsStarter(t, "command")
 }
 
-// The bash --version read outlives no Local Server either.
+// The bash --version read outlives no Local-Server either.
 func TestTheVersionReadEndsWithTheServer(t *testing.T) {
 	t.Parallel()
 	outsidetest.RequireEndsWithItsStarter(t, "version")

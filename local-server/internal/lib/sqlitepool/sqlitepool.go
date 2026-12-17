@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package sqlitepool opens the Local Server's SQLite pools: a store's writer, its readers, and
+// Package sqlitepool opens Local-Server's SQLite pools: a store's writer, its readers, and
 // read-only connections for statements the caller did not write. It is the one home of the
 // open contract, so every store opens its files the same way.
 package sqlitepool

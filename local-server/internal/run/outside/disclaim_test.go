@@ -27,7 +27,7 @@ func TestDisclaimArgsNameTheProgramAfterTheDashes(t *testing.T) {
 	assert.Equal(t, []string{disclaimSubcommand, "--", "get-token"}, disclaimArgs("get-token", nil, ""))
 }
 
-// Each Local Server carries under its own random prefix, the same for every wrap.
+// Each Local-Server carries under its own random prefix, the same for every wrap.
 func TestTheCarrierPrefixIsRandomAndStable(t *testing.T) {
 	assert.Equal(t, carrierPrefix(), carrierPrefix())
 	a, b := newCarrierPrefix(), newCarrierPrefix()

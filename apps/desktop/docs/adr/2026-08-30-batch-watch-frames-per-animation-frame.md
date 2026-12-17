@@ -63,5 +63,5 @@ next line.
 
 ## Revisit when
 
-The Local Server sends a snapshot as fewer, larger frames (the paged-watch work), at which point the
+Local-Server sends a snapshot as fewer, larger frames (the paged-watch work), at which point the
 batch is mostly one frame and the scheduler could flush on the frame itself.

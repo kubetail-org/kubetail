@@ -1,6 +1,6 @@
 # Security record — the OpenRouter connector, 19 November 2026
 
-**Subject:** the Local Server signs in to OpenRouter and keeps the API key OpenRouter issues, which
+**Subject:** Local-Server signs in to OpenRouter and keeps the API key OpenRouter issues, which
 spends the credits on the user's OpenRouter account, to run the agent on OpenRouter models with no
 `OPENROUTER_API_KEY`. The design is
 [a connector is an OAuth session or a granted key](../../../../local-server/docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md).
@@ -9,8 +9,8 @@ The living model is [security-model.md](../security-model.md).
 ## What changes
 
 - A new credential: an OpenRouter API key (`sk-or-…`) labelled `Kubetail`, which does not expire,
-  held by the Local Server (`services/connectors/openrouterkey`).
-- New egress: the Local Server posts the sign-in's code and PKCE verifier to
+  held by Local-Server (`services/connectors/openrouterkey`).
+- New egress: Local-Server posts the sign-in's code and PKCE verifier to
   `openrouter.ai/api/v1/auth/keys`, and asks `openrouter.ai/api/v1/key` whether a key a turn saw
   refused is still live.
 - The `openrouter` row, already offered `ours`, can be signed by the connector as well as keyed by
@@ -34,7 +34,7 @@ The living model is [security-model.md](../security-model.md).
   (`TestTheExchangeTable`).
 - **The callback is checked**: our `state` before anything else, exactly one `code`, on the
   listener this sign-in started, bound to `127.0.0.1` (`TestTheCallbackTable`).
-- **The webview holds no key and opens no URL.** The Local Server opens the auth page it built and the
+- **The webview holds no key and opens no URL.** Local-Server opens the auth page it built and the
   key settings page, a constant (`TestOpenRouterMutations`).
 - **The environment key wins**, and a stored key is then never read (`TestTheEnvironmentKeyWins`).
 - **The keyring is checked before the browser opens**, so a machine that cannot keep a key is not

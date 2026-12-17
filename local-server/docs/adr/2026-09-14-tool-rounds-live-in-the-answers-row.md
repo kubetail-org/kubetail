@@ -19,7 +19,7 @@ question the model could answer only with a `kubectl` command for the user to ru
 cache held the answer on disk.
 
 The first tool, `list_objects` (`local-server/internal/clustertools`), lists one kind's identities from
-the mirror. Landing it needed a protocol on the wire, the Local Server running a call and answering,
+the mirror. Landing it needed a protocol on the wire, Local-Server running a call and answering,
 a loop over the model's replies, and a record of the rounds. The question this ADR records is
 where the rounds go.
 

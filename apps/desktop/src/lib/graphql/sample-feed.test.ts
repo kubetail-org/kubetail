@@ -32,7 +32,7 @@ describe('sampleFeedReducer', () => {
     expect(reduce(first, [frame(point(2)), frame(point(3))]).samples).toEqual([point(1), point(2), point(3)]);
   });
 
-  // Six seconds at two a point: the client keeps what the Local Server's ring keeps.
+  // Six seconds at two a point: the client keeps what Local-Server's ring keeps.
   it('keeps the last window ÷ interval points', () => {
     const feed = reduce(undefined, [frame(point(1), point(2)), frame(point(3), point(4))]);
     expect(feed.samples).toEqual([point(2), point(3), point(4)]);

@@ -28,7 +28,7 @@ field for field. `LogLine.truncatedBytes` is what the server cut off the message
 
 **A line may carry a hole.** `LogLine.gap` is the stamps of the last known line before a range of
 its stream that neither the cluster nor the log cache holds, and of the first known line past it;
-null when none. The Local Server puts it on the first line past the hole that the view passes, so a repeat dropped by
+null when none. Local-Server puts it on the first line past the hole that the view passes, so a repeat dropped by
 cursor drops nothing new. The library holds it as part of the line and draws nothing of it.
 
 ### The edges
