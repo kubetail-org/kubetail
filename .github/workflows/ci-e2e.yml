@@ -90,6 +90,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # It installs a kubectl of its own too. A later step's PATH entry comes
+      # first, so this runs before setup-environment, whose pinned kubectl
+      # wins.
+      - name: Install kind
+        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
       # Reads ci-cli.yml's Build and Test cache and saves no Go cache.
       - id: setup
         uses: ./.github/actions/setup-environment
@@ -99,16 +106,11 @@ jobs:
           setup-go: "true"
           go-cache-key: cli-test-linux-${{ matrix.arch }}
           go-cache-mode: ${{ env.CACHE_MODE }}
+          install-kubectl: "true"
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           save-cache: ${{ env.CACHE_MODE != 'use' }}
-      - name: Install kind
-        uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
-        with:
-          install_only: true
-      - name: Install kubectl
-        uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Expose GitHub Actions runtime

@@ -26,7 +26,7 @@ rules:
   # that step; moving the step moves the line.
   github-env:
     ignore:
-      - action.yml:308
+      - action.yml:315
 
   # Every publish secret is a `production` environment secret, which a call
   # cannot pass by name: the calling job runs in no environment. The called
