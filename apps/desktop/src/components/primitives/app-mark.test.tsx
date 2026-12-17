@@ -20,31 +20,31 @@ import { AppMark } from './app-mark';
 describe('AppMark', () => {
   afterEach(cleanup);
 
-  it('draws the light and dark icons inline, decoratively, at the size given', () => {
-    render(<AppMark size={48} />);
+  it('draws the light and dark icons inline, decoratively', () => {
+    render(<AppMark size={24} />);
     const mark = screen.getByTestId('app-mark');
     expect(mark).toHaveAttribute('aria-hidden', 'true');
-    expect(mark).toHaveClass('size-12');
     const [light, dark] = mark.querySelectorAll('svg');
     expect(light.querySelector('rect')).toHaveAttribute('fill', '#456EDE');
     expect(light).toHaveClass('dark:hidden');
     expect(dark.querySelector('rect')).toHaveAttribute('fill', '#BECCF3');
     expect(dark).toHaveClass('hidden', 'dark:block');
-    [light, dark].forEach((svg) => {
-      expect(svg).toHaveAttribute('width', '48');
-      expect(svg).toHaveAttribute('height', '48');
-    });
   });
 
-  it('draws the sidebar size', () => {
-    render(<AppMark size={24} />);
+  it.each([
+    [24, 'size-6'],
+    [48, 'size-12'],
+    [52, 'size-13'],
+    [80, 'size-20'],
+  ] as const)('draws the %ipx size', (size, sizeClass) => {
+    render(<AppMark size={size} />);
     const mark = screen.getByTestId('app-mark');
-    expect(mark).toHaveClass('size-6');
+    expect(mark).toHaveClass(sizeClass);
     const svgs = mark.querySelectorAll('svg');
     expect(svgs).toHaveLength(2);
     svgs.forEach((svg) => {
-      expect(svg).toHaveAttribute('width', '24');
-      expect(svg).toHaveAttribute('height', '24');
+      expect(svg).toHaveAttribute('width', String(size));
+      expect(svg).toHaveAttribute('height', String(size));
     });
   });
 });
