@@ -533,7 +533,7 @@ lint-repo: lint-repo-sh lint-repo-md lint-repo-yaml lint-repo-toolchains lint-re
 
 # scripts/check-bats-negations.sh
 lint-repo-sh: ## Lint every shell script, and fail on a bats line that starts with !
-	git ls-files '*.sh' | xargs shellcheck -x
+	git ls-files -z '*.sh' '*.bash' | xargs -0 shellcheck -x
 	sh scripts/check-bats-negations.sh
 
 # scripts/check-markdown-links.sh and scripts/check-claude-md.sh

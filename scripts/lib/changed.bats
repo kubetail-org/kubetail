@@ -335,6 +335,32 @@ scripts() {
   [ "$output" = $'scripts/check-go-fix.bats\nscripts/cover-changed.bats\nscripts/lib/changed.bats' ]
 }
 
+@test "bats_scope names only the bats files that source a changed .bash helper" {
+  scripts lib/shared.bash \
+    release.bats='. "$(dirname "$BATS_TEST_FILENAME")/lib/shared.bash"' \
+    lib/signing.bats='. "$(dirname "$BATS_TEST_FILENAME")/shared.bash"' \
+    lib/other.bats='. "$(dirname "$BATS_TEST_FILENAME")/not-shared.bash"' \
+    comment.bats='# . "$(dirname "$BATS_TEST_FILENAME")/lib/shared.bash"' install.bats
+  changed bats_scope scripts/lib/shared.bash
+  [ "$status" -eq 0 ]
+  [ "$output" = $'scripts/lib/signing.bats\nscripts/release.bats' ]
+}
+
+@test "bats_scope succeeds when no bats file sources a changed .bash helper" {
+  scripts lib/shared.bash install.bats
+  changed bats_scope scripts/lib/shared.bash
+  [ "$status" -eq 0 ]
+  [ "$output" = "" ]
+}
+
+@test "bats_scope fails when awk cannot scan a changed helper's consumers" {
+  scripts lib/shared.bash install.bats
+  printf '%s\n' '#!/bin/sh' 'exit 1' >"$repo/awk"
+  chmod +x "$repo/awk"
+  PATH="$repo:$PATH" changed bats_scope scripts/lib/shared.bash
+  [ "$status" -ne 0 ]
+}
+
 @test "bats_scope names the bats file of a changed desktop script" {
   scripts install.sh install.bats
   mkdir -p "$repo/apps/desktop/scripts"
