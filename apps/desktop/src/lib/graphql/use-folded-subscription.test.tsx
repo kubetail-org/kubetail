@@ -15,7 +15,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import type { ReactNode } from 'react';
-import { Client, gql, Provider } from 'urql';
+import { Client, CombinedError, gql, Provider } from 'urql';
 import type { Exchange, OperationContext, OperationResult } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { filter, pipe, tap } from 'wonka';
@@ -35,8 +35,14 @@ vi.mock('../error-bus', () => ({
 }));
 
 const { tauriSubscriptionExchange } = await import('./subscribe-exchange');
-const { scheduleFlush, setSubscriptionFlushScheduler, useFoldedSubscription, subscriptionPhase } =
-  await import('./use-folded-subscription');
+const {
+  combinePhases,
+  hasSnapshot,
+  scheduleFlush,
+  setSubscriptionFlushScheduler,
+  useFoldedSubscription,
+  subscriptionPhase,
+} = await import('./use-folded-subscription');
 
 const TICK = gql`
   subscription Tick {
@@ -75,8 +81,11 @@ const subscribeCount = () => invokeMock.mock.calls.filter(([cmd]) => cmd === 'gr
 // Drive one specific connection, by the order its subscription was opened.
 const emitOn = (idx: number, raw: string) => act(async () => channels[idx].onmessage!(raw));
 
-const state = (r: { result: { current: { data?: number[] | undefined; connected: boolean; generation: number } } }) =>
-  r.result.current;
+const state = (r: {
+  result: {
+    current: { data?: number[] | undefined; connected: boolean; error: CombinedError | undefined; generation: number };
+  };
+}) => r.result.current;
 
 describe('useFoldedSubscription', () => {
   beforeEach(() => {
@@ -220,12 +229,59 @@ describe('useFoldedSubscription', () => {
         payload: {
           errors: [{ message: 'Cluster watch ended: watch too old' }],
           data: null,
-          extensions: { subscriptionFailed: true },
+          extensions: { subscriptionFailed: 'stream' },
         },
       }),
     );
     expect(state(r).data).toEqual([1, 2]);
     expect(state(r).connected).toBe(false);
+  });
+
+  it('reports a failed watch until a later healthy snapshot clears its error', async () => {
+    vi.useFakeTimers();
+    const r = renderWatch();
+    await vi.waitFor(() => expect(channels.length).toBeGreaterThan(0));
+    expect(state(r).error).toBeUndefined(); // loading, not failed
+
+    // The watch dies before its snapshot lands.
+    await emit(OPEN);
+    await emit(
+      JSON.stringify({
+        type: 'next',
+        payload: {
+          errors: [{ message: 'cache never synced' }],
+          data: null,
+          extensions: { subscriptionFailed: 'stream' },
+        },
+      }),
+    );
+    expect(state(r).error?.graphQLErrors[0].message).toBe('cache never synced');
+    expect(state(r).data).toBeUndefined();
+
+    // The reconnect opens: still failed, since the server may kill it again.
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    await emit(OPEN);
+    expect(state(r).error?.graphQLErrors[0].message).toBe('cache never synced');
+
+    await emit(NEXT(1));
+    expect(state(r).error).toBeUndefined();
+    expect(state(r).data).toEqual([1]);
+  });
+
+  it("reports a transport that cannot open, until the reconnect's open", async () => {
+    vi.useFakeTimers();
+    const r = renderWatch();
+    await vi.waitFor(() => expect(channels.length).toBeGreaterThan(0));
+
+    await emit(JSON.stringify({ type: 'error', payload: 'Local Server unreachable' }));
+    expect(state(r).error?.networkError?.message).toBe('Local Server unreachable');
+    expect(state(r).data).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    await emit(OPEN);
+    expect(state(r).error).toBeUndefined();
   });
 
   it('rebuilds from scratch on reconnect — prior-connection state cannot linger', async () => {
@@ -575,20 +631,51 @@ describe('scheduleFlush', () => {
 
 describe('subscriptionPhase', () => {
   it('reads no-data-yet as connecting when the transport is down', () => {
-    expect(subscriptionPhase(false, false)).toBe('connecting');
+    expect(subscriptionPhase(false, false, undefined)).toBe('connecting');
   });
 
   it('reads an incomplete snapshot as connecting even with the transport up', () => {
     // The case the Bookmark exists for: reporting this as an empty collection is
     // what showed "nothing here" over a set the server was still listing.
-    expect(subscriptionPhase(false, true)).toBe('connecting');
+    expect(subscriptionPhase(false, true, undefined)).toBe('connecting');
   });
 
   it('reads a synced watch through an outage as reconnecting', () => {
-    expect(subscriptionPhase(true, false)).toBe('reconnecting');
+    expect(subscriptionPhase(true, false, undefined)).toBe('reconnecting');
   });
 
   it('reads a synced watch on a live connection as live', () => {
-    expect(subscriptionPhase(true, true)).toBe('live');
+    expect(subscriptionPhase(true, true, undefined)).toBe('live');
+  });
+
+  it('reads an error before the snapshot as failed, whether or not the transport is up', () => {
+    const error = new CombinedError({ graphQLErrors: [{ message: 'app.db unreadable' }] });
+    expect(subscriptionPhase(false, false, error)).toBe('failed');
+    // The reconnect opened, and the server may fail it again.
+    expect(subscriptionPhase(false, true, error)).toBe('failed');
+  });
+
+  it('reads an error over a held snapshot as reconnecting: its rows are still last-known', () => {
+    const error = new CombinedError({ networkError: new Error('subscription transport closed') });
+    expect(subscriptionPhase(true, false, error)).toBe('reconnecting');
+  });
+});
+
+describe('hasSnapshot', () => {
+  it('holds only once the first delivery has landed', () => {
+    expect(hasSnapshot('connecting')).toBe(false);
+    expect(hasSnapshot('failed')).toBe(false);
+    expect(hasSnapshot('reconnecting')).toBe(true);
+    expect(hasSnapshot('live')).toBe(true);
+  });
+});
+
+describe('combinePhases', () => {
+  it('answers the phase furthest from live', () => {
+    expect(combinePhases()).toBe('live');
+    expect(combinePhases('live', 'live')).toBe('live');
+    expect(combinePhases('live', 'reconnecting')).toBe('reconnecting');
+    expect(combinePhases('reconnecting', 'connecting', 'live')).toBe('connecting');
+    expect(combinePhases('connecting', 'failed', 'live')).toBe('failed');
   });
 });

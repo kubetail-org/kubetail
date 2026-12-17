@@ -26,6 +26,7 @@ import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useActiveKubeContext } from '@/lib/active-kube-context';
 import { useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useLogsView } from '@/lib/logs-view';
 
 import { OmniboxPopover } from '../omnibox-popover';
@@ -79,7 +80,7 @@ export function ClusterPicker({
     body = (
       <ClusterList contexts={contexts} current={context} clusters={clusters} onSelect={select} filterRef={filterRef} />
     );
-  } else if (phase === 'connecting') {
+  } else if (!hasSnapshot(phase)) {
     body = (
       <Notice>
         <Spinner size="xs" className="mr-0" />

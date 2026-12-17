@@ -319,7 +319,10 @@ describe('follow', () => {
     frame({ type: 'Line', record: record(6), notice: null, ended: null });
 
     // A watch that dies once open is the exchange's to reconnect, not a failed follow.
-    push({ type: 'next', payload: { errors: [{ message: 'tailer lost' }], extensions: { subscriptionFailed: true } } });
+    push({
+      type: 'next',
+      payload: { errors: [{ message: 'tailer lost' }], extensions: { subscriptionFailed: 'stream' } },
+    });
     await vi.advanceTimersByTimeAsync(1_000);
     expect(dialed().at(-1)).toEqual({
       id: 'cluster-1',
@@ -347,7 +350,14 @@ describe('follow', () => {
     client().tail('f1', [], (f) => frames.push(f), failed);
     await flush();
     push({ type: 'open' });
-    push({ type: 'next', payload: { data: null, errors: [{ message: 'the cluster has no cache' }] } });
+    push({
+      type: 'next',
+      payload: {
+        data: null,
+        errors: [{ message: 'the cluster has no cache' }],
+        extensions: { subscriptionFailed: 'open' },
+      },
+    });
     push({ type: 'complete' });
     await vi.advanceTimersByTimeAsync(60_000);
 
@@ -355,6 +365,76 @@ describe('follow', () => {
     expect(failed.mock.calls[0][0]).toEqual(new Error('the cluster has no cache'));
     expect(frames).toEqual([]);
     expect(dialed()).toHaveLength(1);
+  });
+
+  // urql folds an errors-only result into the last one, so a failed reopen delivered
+  // through the sink would hand the last line on again.
+  it('fails a follow whose reconnect could not open, without handing a line on twice', async () => {
+    vi.useFakeTimers();
+    const frames: TailFrame[] = [];
+    client().tail('f1', [], (f) => frames.push(f), failed);
+    await flush();
+    push({ type: 'open' });
+    frame({ type: 'Line', record: record(4), notice: null, ended: null });
+    push({
+      type: 'next',
+      payload: { errors: [{ message: 'tailer lost' }], extensions: { subscriptionFailed: 'stream' } },
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(dialed()).toHaveLength(2);
+
+    push({ type: 'open' });
+    push({
+      type: 'next',
+      payload: {
+        data: null,
+        errors: [{ message: 'read again without the cursor' }],
+        extensions: { subscriptionFailed: 'open' },
+      },
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(frames).toEqual([{ kind: 'Line', line: line(4) }]);
+    expect(failed).toHaveBeenCalledOnce();
+    expect(failed.mock.calls[0][0]).toEqual(new Error('read again without the cursor'));
+    expect(dialed()).toHaveLength(2);
+  });
+
+  // urql would share one stream between two tails of the same variables, and with it the
+  // first one's `onOpenFailed`: the other would never learn its tail ended.
+  it('gives two follows from one cursor a stream each, and fails each that the server refuses', async () => {
+    const other = vi.fn();
+    // One client: urql shares an operation only within a client.
+    const logs = client();
+    logs.tail('f1', [], () => {}, failed);
+    logs.tail('f1', [], () => {}, other);
+    await flush();
+    expect(dialed()).toHaveLength(2);
+
+    const refused = JSON.stringify({
+      type: 'next',
+      payload: {
+        data: null,
+        errors: [{ message: 'read again without the cursor' }],
+        extensions: { subscriptionFailed: 'open' },
+      },
+    });
+    channels.forEach((channel) => channel.onmessage!(refused));
+    expect(failed).toHaveBeenCalledOnce();
+    expect(other).toHaveBeenCalledOnce();
+  });
+
+  // A field error nulls the frame: no line to hand on, and no end of the follow.
+  it('hands on nothing for a frame that carries no data', async () => {
+    const frames: TailFrame[] = [];
+    client().tail('f1', [], (f) => frames.push(f), failed);
+    await flush();
+    push({ type: 'open' });
+    push({ type: 'next', payload: { data: null, errors: [{ message: 'place unavailable' }] } });
+    frame({ type: 'Line', record: record(4), notice: null, ended: null });
+
+    expect(frames).toEqual([{ kind: 'Line', line: line(4) }]);
+    expect(failed).not.toHaveBeenCalled();
   });
 
   it('stops the subscription when the follow is stopped', async () => {

@@ -43,7 +43,7 @@ const { sandboxAvailable } = vi.hoisted(() => ({ sandboxAvailable: { current: tr
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => ({ available: sandboxAvailable.current }) }));
 // One list, as the provider holds one: the pane keeps what the watch settled on by identity.
 vi.mock('@/lib/clusters', async (importOriginal) => {
-  const value = { clusters: [], connected: true };
+  const value = { clusters: [], phase: 'live' };
   return { ...(await importOriginal<typeof import('@/lib/clusters')>()), useClusters: () => value };
 });
 vi.mock('@/lib/permission-settings', () => ({

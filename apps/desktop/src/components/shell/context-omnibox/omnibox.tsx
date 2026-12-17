@@ -33,6 +33,7 @@ import { contextHealth } from '@/lib/cluster-health';
 import type { Health } from '@/lib/cluster-health';
 import { clusterForContext, useClusters } from '@/lib/clusters';
 import { APP_BAR_HOVER_CLASS, APP_BAR_RAISED_CLASS } from '@/lib/control-style';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { tlsUnverifiedReason } from '@/lib/kube-config';
 
 import { ModeTabs } from './mode-tabs';
@@ -119,7 +120,7 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
         <UnverifiedTLSBadge entry={entry} collapsible />
       </>
     );
-  } else if (phase === 'connecting') {
+  } else if (!hasSnapshot(phase)) {
     // Said apart from "No kubeconfig", so a stalled first dial does not read as
     // a permanent absence.
     name = 'Cluster: connecting';

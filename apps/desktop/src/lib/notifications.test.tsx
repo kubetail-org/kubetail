@@ -17,7 +17,7 @@ import { type ReactNode, useReducer } from 'react';
 import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Incident } from '@/lib/incidents';
+import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { Notification } from '@/lib/notifications';
 import { incidentDestination, incidentRecord, mockTauriCore, notificationRecord } from '@/test-utils';
 
@@ -46,7 +46,10 @@ vi.mock('@/lib/dialog', async (importOriginal) => ({
 }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
-  useIncidents: () => state.incidents,
+  useIncidents: (): IncidentsRead => ({
+    incidents: state.incidents,
+    phase: state.incidents === null ? 'connecting' : 'live',
+  }),
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),

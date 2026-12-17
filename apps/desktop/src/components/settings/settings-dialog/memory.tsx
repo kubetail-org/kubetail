@@ -26,6 +26,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { EVERY, useScope } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { type Memory, useMemories } from '@/lib/memories';
 import { useMemoryWrites } from '@/lib/memory-writes';
 
@@ -81,7 +82,7 @@ export function MemorySettings() {
   let pending;
   if (!watchID && clusters !== null) {
     pending = <p className="text-xs text-muted-foreground">Kubetail has not reached a cluster yet.</p>;
-  } else if (!watchID || phase === 'connecting') {
+  } else if (!watchID || !hasSnapshot(phase)) {
     pending = <Spinner />;
   }
 

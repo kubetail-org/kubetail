@@ -33,6 +33,7 @@ import { inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
@@ -163,7 +164,7 @@ export function ChatComposer({
   // watch's Bookmark the last answer is whichever row arrived first, and before the
   // catalog there is nothing to check a pick against.
   const seed =
-    snapshotComplete && phase !== 'connecting'
+    snapshotComplete && hasSnapshot(phase)
       ? seedPick(
           models,
           lastAnswer?.provider
@@ -279,7 +280,7 @@ export function ChatComposer({
     settled &&
     clusterID !== undefined &&
     picked !== null &&
-    phase !== 'connecting' &&
+    hasSnapshot(phase) &&
     !streaming &&
     !switching &&
     sandboxDisabled !== undefined &&
@@ -294,7 +295,7 @@ export function ChatComposer({
       pick.model.providerID === CHATGPT_ID
         ? 'ChatGPT isn’t connected. Connect it in Settings, or pick another model'
         : 'This model is unavailable. Pick another model';
-  else if (clusterID === undefined && phase !== 'connecting') placeholder = 'Pick a cluster to start a chat';
+  else if (clusterID === undefined && hasSnapshot(phase)) placeholder = 'Pick a cluster to start a chat';
 
   const follow = async (outcome: Promise<Created | null>) => {
     const created = await outcome;

@@ -17,6 +17,9 @@ package graph_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -28,9 +31,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/graph"
+	"github.com/kubetail-org/kubetail/local-server/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/oauth"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 )
 
 const clustersWatchQuery = `subscription { clusterCollectionWatch { type cluster { id } } }`
@@ -96,6 +102,177 @@ func TestFailedSubscriptionEndsTheSubscriptionWithAnError(t *testing.T) {
 	}
 }
 
+// A subscription whose resolver fails to open it never has a stream to end. gqlgen
+// answers with one errors-only response, which must carry the marker too: unmarked,
+// the client reconnects silently and a watch that cannot open reads as one still
+// loading.
+func TestSubscriptionThatFailsToOpenEndsMarkedFailed(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: errClusterService{err: errors.New("cluster store unreadable")},
+		Auth:       newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", clustersWatchQuery)
+	defer resp.Body.Close()
+
+	got := collectSSE(t, sseEvents(t, resp))
+	require.Len(t, got, 2)
+	assert.Equal(t, "next", got[0].event)
+	assert.Contains(t, got[0].data, `"subscriptionFailed":"open"`)
+	assert.Contains(t, got[0].data, "cluster store unreadable")
+	assert.Equal(t, "complete", got[1].event)
+}
+
+// A coded failure is still a failure: a monitor that is stopping answers
+// service-unavailable, and the incidents list must read it as failed, not loading.
+func TestWatchThatFailsToOpenWithACodeEndsMarkedFailed(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		Monitor: errMonitor{err: monitor.ErrStopping},
+	}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { incidentCollectionWatch { type } }`)
+	defer resp.Body.Close()
+
+	got := collectSSE(t, sseEvents(t, resp))
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0].data, `"subscriptionFailed":"open"`)
+	assert.Contains(t, got[0].data, "KUBETAIL_SERVICE_UNAVAILABLE")
+}
+
+// A tail that fails to open is marked as a watch is, whatever the error: the marker
+// tells a failed open from a later death, and the client decides what to do with each.
+func TestTailThatFailsToOpenEndsMarkedFailed(t *testing.T) {
+	fake := &fakeLogs{refused: errors.New("open log file: permission denied")}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
+	defer resp.Body.Close()
+
+	got := collectSSE(t, sseEvents(t, resp))
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0].data, "permission denied")
+	assert.Contains(t, got[0].data, `"subscriptionFailed":"open"`)
+}
+
+// gqlgen refuses an argument it cannot coerce before the resolver runs. That is a
+// failed open too: unmarked, the client would dial the same bad request without end.
+func TestSubscriptionWithAnArgumentItCannotCoerceEndsMarkedFailed(t *testing.T) {
+	fake := &fakeLogs{}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`, since: "yesterday"}) { type } }`)
+	defer resp.Body.Close()
+
+	got := collectSSE(t, sseEvents(t, resp))
+	require.NotEmpty(t, got)
+	assert.Contains(t, got[0].data, `"subscriptionFailed":"open"`)
+	assert.Zero(t, fake.follow, "the resolver never ran")
+}
+
+// gqlgen rejects variables that fail validation before it dispatches the operation,
+// so no operation interceptor runs. That is a failed open as well.
+func TestSubscriptionWithVariablesItRejectsEndsMarkedFailed(t *testing.T) {
+	fake := &fakeLogs{}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
+	t.Cleanup(srv.Close)
+
+	query := `subscription($request: LogsTailInput!) { logsTail(id: "7", request: $request) { type } }`
+	resp := openSSERequest(t, srv.URL, "", fmt.Sprintf(`{"query":%q,"variables":{"request":null}}`, query))
+	defer resp.Body.Close()
+
+	got := collectSSE(t, sseEvents(t, resp))
+	require.Len(t, got, 2)
+	assert.Contains(t, got[0].data, `"subscriptionFailed":"open"`)
+	assert.Equal(t, "complete", got[1].event)
+	assert.Zero(t, fake.follow, "the resolver never ran")
+}
+
+// A request body gqlgen cannot decode has no operation context at all. The error
+// presenter must answer it, and its error is a failed open.
+func TestSubscriptionWithABodyItCannotDecodeEndsMarkedFailed(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{}))
+	t.Cleanup(srv.Close)
+
+	raw := postSSE(t, srv.URL, `{"query":"subscription { clusterCollectionWatch { type } }","variables":[]}`)
+	assert.Contains(t, raw, `"subscriptionFailed":"open"`)
+}
+
+// A mutation sent with the SSE header is still a mutation: gqlgen had found its
+// operation before it rejected the variables.
+func TestMutationRejectedOverSSEIsNotMarkedFailed(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{}))
+	t.Cleanup(srv.Close)
+
+	raw := postSSE(t, srv.URL, `{"query":"mutation($id: ClusterID!) { clusterDelete(id: $id) }","variables":{"id":null}}`)
+	assert.Contains(t, raw, "errors")
+	assert.NotContains(t, raw, "subscriptionFailed")
+}
+
+// postSSE posts body as a subscription is posted and returns the whole response,
+// whatever its status.
+func postSSE(t *testing.T, srvURL, body string) string {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, srvURL+"/graphql", strings.NewReader(body))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return string(raw)
+}
+
+// openingLogs is a logs service whose tail is still opening when its request ends.
+type openingLogs struct {
+	*fakeLogs
+	opening chan struct{}
+}
+
+func (f openingLogs) TailFromCursor(ctx context.Context, _ cluster.ClusterID, _ logs.TailRequest) (logs.TailResponse, error) {
+	close(f.opening)
+	<-ctx.Done()
+	return logs.TailResponse{}, ctx.Err()
+}
+
+// A shutdown that catches a subscription while it opens is no refusal: the stream
+// completes with no frame, so the webview reports no failed watch.
+func TestSubscriptionCancelledWhileOpeningEndsWithNoFrame(t *testing.T) {
+	streamsCtx, stop := context.WithCancel(context.Background())
+	defer stop()
+	fake := openingLogs{fakeLogs: &fakeLogs{}, opening: make(chan struct{})}
+	srv := httptest.NewServer(graph.NewServer(streamsCtx, &graph.Resolver{Logs: fake}))
+	t.Cleanup(srv.Close)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	testutil.Wait(t, fake.opening, "the tail to start opening")
+	stop()
+
+	got := collectSSE(t, events)
+	require.Len(t, got, 1)
+	assert.Equal(t, "complete", got[0].event)
+}
+
+// The marker is for subscriptions alone: a refused mutation is an ordinary error.
+func TestRefusedMutationIsNotMarkedFailed(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: errClusterService{err: errors.New("cluster store unreadable")},
+		Auth:       newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	raw := postGQL(t, srv.URL, `{"query":"mutation { clusterDelete(id: \"1\") }"}`)
+	assert.Contains(t, string(raw), "errors")
+	assert.NotContains(t, string(raw), "subscriptionFailed")
+}
+
 // A chat watch that dies after its snapshot says so once, in a frame that carries no
 // data: the client routes on the marker, and a failure frame that held data would
 // fold the last frame's data twice.
@@ -125,7 +302,7 @@ func TestChatCollectionWatchReportsItsFailure(t *testing.T) {
 
 	var failed []sseEvent
 	for _, ev := range collectSSE(t, events) {
-		if strings.Contains(ev.data, `"subscriptionFailed":true`) {
+		if strings.Contains(ev.data, `"subscriptionFailed":"stream"`) {
 			failed = append(failed, ev)
 		}
 	}

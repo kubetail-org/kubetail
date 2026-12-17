@@ -21,7 +21,7 @@ import { clusterRecord } from '@/test-utils';
 const { state } = vi.hoisted(() => ({ state: { clusters: null as Cluster[] | null, contexts: [] as string[] } }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 vi.mock('@/lib/kube-config', () => ({
   useKubeConfig: () => ({ kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name })) } }),

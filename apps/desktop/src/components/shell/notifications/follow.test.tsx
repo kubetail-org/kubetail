@@ -15,14 +15,17 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Incident } from '@/lib/incidents';
+import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { FollowTarget, Notification } from '@/lib/notifications';
 import { incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
 const { state } = vi.hoisted(() => ({ state: { incidents: null as Incident[] | null } }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
-  useIncidents: () => state.incidents,
+  useIncidents: (): IncidentsRead => ({
+    incidents: state.incidents,
+    phase: state.incidents === null ? 'connecting' : 'live',
+  }),
 }));
 
 const { useFollowNotification } = await import('./follow');

@@ -54,7 +54,7 @@ const DETAIL_PANE = 'flex min-w-0 flex-1 flex-col overflow-y-auto px-7 py-6';
 export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const notifications = useNotifications();
   const allUnread = useUnreadNotifications();
-  const incidents = useIncidents();
+  const { incidents } = useIncidents();
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
   const { marking, errors, markRead } = useNotificationMarkRead();
   const [unreadOnly, setUnreadOnly] = useState(false);

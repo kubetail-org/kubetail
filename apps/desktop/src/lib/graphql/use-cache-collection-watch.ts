@@ -60,7 +60,7 @@ export function useCacheCollectionWatch<Data, T>(
 ): { items: T[]; phase: SubscriptionPhase } {
   const { select, keyOf, currentProvenance, unshared } = opts;
 
-  const { data, connected } = useFoldedSubscription(
+  const { data, connected, error } = useFoldedSubscription(
     args,
     (prev: CollectionSnapshot<T> | undefined, frames) => {
       // Restart when the current provenance changed under us (cache swap / kind switch).
@@ -80,5 +80,5 @@ export function useCacheCollectionWatch<Data, T>(
   const activeItems = active?.items;
   const items = useMemo(() => (activeItems ? [...activeItems.values()] : []), [activeItems]);
 
-  return { items, phase: subscriptionPhase(!!active?.snapshotComplete, connected) };
+  return { items, phase: subscriptionPhase(!!active?.snapshotComplete, connected, error) };
 }

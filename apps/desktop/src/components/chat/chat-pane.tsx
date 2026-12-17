@@ -29,6 +29,7 @@ import { useChatOutbox } from '@/lib/chat-outbox';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
 import { useClusters } from '@/lib/clusters';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { useNetworkSwitch } from '@/lib/network-switch';
 import { useSandbox } from '@/lib/sandbox';
@@ -151,7 +152,7 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
   const sandbox = useSandbox();
   // The clusters watch is one more thing the pane waits on: the window's cluster is
   // what says whether this chat is in scope, and an unanswered watch names none.
-  const phase = listPhase === 'connecting' || clusterPhase === 'connecting' ? 'connecting' : messagesPhase;
+  const phase = !hasSnapshot(listPhase) || !hasSnapshot(clusterPhase) ? 'connecting' : messagesPhase;
   // Without the answer the switch stays hidden.
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
   const chat = chats.find((c) => c.id === chatID);
@@ -165,12 +166,12 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
   // link can name any chat's id. `useChats` holds the chat through a reconnect, and the
   // cluster is held through one of the clusters watch, so an open rename or confirm in the
   // bar rides either out.
-  const scope = useLastSettled(clusterID, clusterPhase !== 'connecting');
+  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
   const titled = chat && chat.clusterID === scope && chat.mode === chatModeOf(mode) ? chat : null;
 
   // Absence is gated on the list's Bookmark: before it, an id the map does not hold
   // is one the snapshot has yet to reach.
-  if (listPhase !== 'connecting' && !chat) {
+  if (hasSnapshot(listPhase) && !chat) {
     const leave = () => {
       // The draft was typed as deliberately as any; it goes where the window goes.
       moveDraft(null);
@@ -188,7 +189,7 @@ function OpenChat({ chatID, mode, onGone }: ChatPaneProps) {
 
   // Gated on the clusters snapshot for the same reason absence is gated on the list's:
   // before it, every chat looks like another cluster's.
-  if (chat && clusterPhase !== 'connecting' && chat.clusterID !== clusterID) {
+  if (chat && hasSnapshot(clusterPhase) && chat.clusterID !== clusterID) {
     return <OutOfScope clusterID={chat.clusterID} />;
   }
 

@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { useEffect, useSyncExternalStore } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
+import type { Incident, IncidentOccurrence, IncidentsRead, MonitorTarget } from '@/lib/incidents';
 import { incidentRecord, monitorTargetRecord, occurrenceRecord } from '@/test-utils';
 
 // The provider's hooks are its own test's; here they answer from `state`, and the
@@ -61,9 +61,11 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
     useStateVersion();
     return state.targets;
   },
-  useIncidents: (targetID?: string) => {
+  useIncidents: (targetID?: string): IncidentsRead => {
     useStateVersion();
-    return targetID === undefined ? state.incidents : (state.incidents?.filter((i) => i.targetID === targetID) ?? null);
+    const incidents =
+      targetID === undefined ? state.incidents : (state.incidents?.filter((i) => i.targetID === targetID) ?? null);
+    return { incidents, phase: incidents === null ? 'connecting' : 'live' };
   },
   useMonitorSignals: () => new Map(),
   useIncidentOccurrenceEventFeed: (incidentID: string | undefined) => {

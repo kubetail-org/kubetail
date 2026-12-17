@@ -42,7 +42,8 @@ import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { combinePhases, subscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { useSend } from '@/lib/graphql/use-send';
 import type { ModelPick } from '@/lib/models';
@@ -277,6 +278,8 @@ type IncidentsContextValue = {
   targets: MonitorTarget[] | null;
   // The incidents of `targets`, in list order.
   incidents: Incident[] | null;
+  // The three reads' phases, combined: `failed` once one of them has failed before its snapshot.
+  phase: SubscriptionPhase;
   signals: ReadonlyMap<string, MonitorSignal>;
 };
 
@@ -291,14 +294,19 @@ type SendsContextValue = {
 const SendsContext = createContext<SendsContextValue | null>(null);
 
 export function IncidentsProvider({ children }: { children: React.ReactNode }) {
-  const { data: targetWatch } = useFoldedSubscription({ query: MonitorTargetCollectionWatchDocument }, reduceTargets);
-  const { data: incidentWatch } = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
+  const targetWatch = useFoldedSubscription({ query: MonitorTargetCollectionWatchDocument }, reduceTargets);
+  const incidentWatch = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
   // Fixed for the life of the Local Server, so it is asked once.
   const [{ data: signalData }] = useQuery({ query: MonitorSignalListDocument });
-  const { clusters } = useClusters();
+  const { clusters, phase: clustersPhase } = useClusters();
 
-  const targetMap = targetWatch?.snapshotComplete ? targetWatch.items : undefined;
-  const incidentMap = incidentWatch?.snapshotComplete ? incidentWatch.items : undefined;
+  const targetMap = targetWatch.data?.snapshotComplete ? targetWatch.data.items : undefined;
+  const incidentMap = incidentWatch.data?.snapshotComplete ? incidentWatch.data.items : undefined;
+  const phase = combinePhases(
+    subscriptionPhase(!!targetMap, targetWatch.connected, targetWatch.error),
+    subscriptionPhase(!!incidentMap, incidentWatch.connected, incidentWatch.error),
+    clustersPhase,
+  );
 
   // A cluster's target can outlive its cluster by one reconcile; the clusters list
   // already drops a cluster awaiting deletion, so its target goes with it. Targets
@@ -322,8 +330,8 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
 
   // The targets wait for the incidents: a target drawn before them would read as having none.
   const value = useMemo(
-    () => ({ targets: incidents ? targets : null, incidents, signals }),
-    [targets, incidents, signals],
+    () => ({ targets: incidents ? targets : null, incidents, phase, signals }),
+    [targets, incidents, phase, signals],
   );
   // Held here, not in the Settings tab or the dialog that sends them, so a request in
   // flight and its refusal outlive what drew them.
@@ -352,13 +360,21 @@ export function useMonitorTargets(): MonitorTarget[] | null {
   return useIncidentsContext().targets;
 }
 
-/** The incidents of `useMonitorTargets()`'s targets, or of one of them, in list order. */
-export function useIncidents(targetID?: string): Incident[] | null {
-  const { incidents } = useIncidentsContext();
-  return useMemo(
+export type IncidentsRead = {
+  /** The incidents of `useMonitorTargets()`'s targets, or of one of them, in list order; null until all three snapshots land. */
+  incidents: Incident[] | null;
+  /** `failed` while `incidents` is null tells a broken read from one still loading. */
+  phase: SubscriptionPhase;
+};
+
+/** The incidents, and the phase of the reads behind them. */
+export function useIncidents(targetID?: string): IncidentsRead {
+  const { incidents, phase } = useIncidentsContext();
+  const filtered = useMemo(
     () => (targetID === undefined ? incidents : (incidents?.filter((i) => i.targetID === targetID) ?? null)),
     [incidents, targetID],
   );
+  return useMemo(() => ({ incidents: filtered, phase }), [filtered, phase]);
 }
 
 /** Every signal this build can find, by name; empty until the list answers. */

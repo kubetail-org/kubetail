@@ -36,6 +36,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { ObjectAction } from '@/lib/object-actions';
 import { matchesFilter } from '@/lib/object-filter';
@@ -282,7 +283,7 @@ export function ObjectsTable({
 
   // Held until the snapshot's Bookmark lands, so the empty state below can only be
   // reached once the kind is genuinely known to have no objects.
-  if (phase === 'connecting') {
+  if (!hasSnapshot(phase)) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" />

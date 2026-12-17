@@ -27,7 +27,7 @@ export function useFollowNotification(
   onFollow: (target: FollowTarget) => void,
   active: boolean,
 ): { waitingID: string | null; follow: (notification: Notification) => void } {
-  const incidents = useIncidents();
+  const { incidents } = useIncidents();
   const [waitingID, setWaitingID] = useState<string | null>(null);
   // What a wait decided, each a new object, and the last one followed, so a redraw
   // with a new `onFollow` follows nothing again.

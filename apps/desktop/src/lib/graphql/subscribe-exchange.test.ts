@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { Client, createRequest, gql } from 'urql';
+import type { CombinedError } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pipe, subscribe } from 'wonka';
 
@@ -35,10 +36,16 @@ vi.mock('../error-bus', () => ({
 // use-folded-subscription.test.tsx. So here we mock it and assert the contract.
 const markConnectedMock = vi.fn();
 const markDisconnectedMock = vi.fn();
+const markFailedMock = vi.fn();
+const markUnreachableMock = vi.fn();
+const clearErrorMock = vi.fn();
 const clearStatusMock = vi.fn();
 vi.mock('./transport-status', () => ({
   markConnected: (...args: unknown[]) => markConnectedMock(...args),
   markDisconnected: (...args: unknown[]) => markDisconnectedMock(...args),
+  markFailed: (...args: unknown[]) => markFailedMock(...args),
+  markUnreachable: (...args: unknown[]) => markUnreachableMock(...args),
+  clearError: (...args: unknown[]) => clearErrorMock(...args),
   clearStatus: (...args: unknown[]) => clearStatusMock(...args),
 }));
 
@@ -101,6 +108,9 @@ describe('tauriSubscriptionExchange', () => {
     reportErrorMock.mockReset();
     markConnectedMock.mockReset();
     markDisconnectedMock.mockReset();
+    markFailedMock.mockReset();
+    markUnreachableMock.mockReset();
+    clearErrorMock.mockReset();
     clearStatusMock.mockReset();
     channels.length = 0;
     // graphql_subscribe hands back a unique, increasing op id per connect.
@@ -152,10 +162,10 @@ describe('tauriSubscriptionExchange', () => {
     expect(markConnectedMock).toHaveBeenCalledTimes(1);
 
     // A transport-level `closed` must NOT tear the urql subscription down;
-    // it marks the op disconnected and triggers a backoff reconnect instead.
+    // it marks the op failed and triggers a backoff reconnect instead.
     liveChannel().onmessage!(CLOSED);
     expect(reportErrorMock).toHaveBeenCalledWith(expect.objectContaining({ source: 'subscription' }));
-    expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
+    expect(markUnreachableMock).toHaveBeenCalledWith(KEY, expect.any(Error));
     expect(subscribeCalls()).toBe(1); // not immediate
 
     await vi.advanceTimersByTimeAsync(1_000); // first backoff step
@@ -189,7 +199,7 @@ describe('tauriSubscriptionExchange', () => {
         type: 'next',
         payload: {
           errors: [{ message: 'Cluster watch ended: watch too old' }],
-          extensions: { subscriptionFailed: true },
+          extensions: { subscriptionFailed: 'stream' },
         },
       }),
     );
@@ -198,11 +208,145 @@ describe('tauriSubscriptionExchange', () => {
       expect.objectContaining({ source: 'subscription', message: 'Cluster watch ended: watch too old' }),
     );
     expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
+    expect(markFailedMock).toHaveBeenCalledOnce();
+    const error = markFailedMock.mock.calls[0][1] as CombinedError;
+    expect(error.graphQLErrors[0].message).toBe('Cluster watch ended: watch too old');
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(subscribeCalls()).toBe(2);
 
+    // The reopen is no evidence the watch works; the first healthy frame is.
+    liveChannel().onmessage!(OPEN);
+    expect(clearErrorMock).not.toHaveBeenCalled();
+    liveChannel().onmessage!(NEXT(2));
+    expect(clearErrorMock).toHaveBeenCalledWith(KEY);
+    liveChannel().onmessage!(NEXT(3));
+    expect(clearErrorMock).toHaveBeenCalledTimes(1);
+
     unsubscribe();
+  });
+
+  // The retry after a server failure can find the Local Server gone. Its readers
+  // must see that too: the server's old reason alone would hide the outage.
+  it('marks a retry that cannot dial as unreachable, after a server failure', async () => {
+    vi.useFakeTimers();
+    const { unsubscribe } = start();
+    await flush();
+    liveChannel().onmessage!(OPEN);
+    liveChannel().onmessage!(
+      JSON.stringify({
+        type: 'next',
+        payload: { errors: [{ message: 'watch too old' }], extensions: { subscriptionFailed: 'stream' } },
+      }),
+    );
+    expect(markUnreachableMock).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(subscribeCalls()).toBe(2);
+    liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'server down' }));
+    expect(markUnreachableMock).toHaveBeenCalledWith(KEY, new Error('server down'));
+
+    unsubscribe();
+  });
+
+  it('gives a marked frame that carries no errors a reason of its own', async () => {
+    const { unsubscribe } = start();
+    await flush();
+    liveChannel().onmessage!(OPEN);
+    liveChannel().onmessage!(
+      JSON.stringify({ type: 'next', payload: { extensions: { subscriptionFailed: 'stream' } } }),
+    );
+
+    const error = markFailedMock.mock.calls[0][1] as CombinedError;
+    expect(error.graphQLErrors[0].message).toBe('the server ended the subscription');
+    liveChannel().onmessage!(OPEN);
+    liveChannel().onmessage!(
+      JSON.stringify({ type: 'next', payload: { errors: [], extensions: { subscriptionFailed: 'stream' } } }),
+    );
+    expect(reportErrorMock).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'the server ended the subscription' }),
+    );
+
+    unsubscribe();
+  });
+
+  describe('onOpenFailed', () => {
+    const refused = JSON.stringify({
+      type: 'next',
+      payload: {
+        errors: [{ message: 'read again without the cursor', extensions: { code: 'KUBETAIL_VALIDATION_ERROR' } }],
+        extensions: { subscriptionFailed: 'open' },
+      },
+    });
+
+    function startWith(onOpenFailed: (error: CombinedError) => void) {
+      const seen: number[] = [];
+      const sub = pipe(
+        makeClient().subscription(TICK, {}, { onOpenFailed }),
+        subscribe((r) => {
+          if (r.data) seen.push((r.data as { tick: number }).tick);
+        }),
+      );
+      return { seen, unsubscribe: sub.unsubscribe };
+    }
+
+    // The host acks a subscribe before it dials, but the ack can still land last.
+    it('hands on a refusal that lands before the subscribe is acked', async () => {
+      invokeMock.mockReturnValueOnce(new Promise(() => {}));
+      const onOpenFailed = vi.fn();
+      const { unsubscribe } = startWith(onOpenFailed);
+      await flush();
+      liveChannel().onmessage!(refused);
+
+      expect(onOpenFailed).toHaveBeenCalledOnce();
+      expect(invokeMock).not.toHaveBeenCalledWith('graphql_unsubscribe', expect.anything());
+      unsubscribe();
+    });
+
+    it('hands a refused open to the caller, whole, and never retries', async () => {
+      vi.useFakeTimers();
+      const onOpenFailed = vi.fn();
+      const { seen, unsubscribe } = startWith(onOpenFailed);
+      await flush();
+      liveChannel().onmessage!(OPEN);
+      liveChannel().onmessage!(refused);
+
+      expect(onOpenFailed).toHaveBeenCalledOnce();
+      const error = onOpenFailed.mock.calls[0][0] as CombinedError;
+      expect(error.graphQLErrors[0].message).toBe('read again without the cursor');
+      expect(error.graphQLErrors[0].extensions.code).toBe('KUBETAIL_VALIDATION_ERROR');
+      // Reported as an error that ended, never as a subscription that is reconnecting.
+      expect(reportErrorMock).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'graphql', message: 'read again without the cursor' }),
+      );
+      expect(markFailedMock).not.toHaveBeenCalled();
+      expect(seen).toEqual([]);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(subscribeCalls()).toBe(1);
+      unsubscribe();
+    });
+
+    // The marker says which, not the frame's place: a quiet stream can die before its first frame.
+    it('reconnects a stream that opened and died, even before its first healthy frame', async () => {
+      vi.useFakeTimers();
+      const onOpenFailed = vi.fn();
+      const { seen, unsubscribe } = startWith(onOpenFailed);
+      await flush();
+      liveChannel().onmessage!(OPEN);
+      liveChannel().onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { errors: [{ message: 'tailer lost' }], extensions: { subscriptionFailed: 'stream' } },
+        }),
+      );
+
+      expect(onOpenFailed).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(subscribeCalls()).toBe(2);
+      expect(seen).toEqual([]);
+      unsubscribe();
+    });
   });
 
   // A frame that carries data is live state, whatever else rides with it: its
@@ -272,7 +416,7 @@ describe('tauriSubscriptionExchange', () => {
     liveChannel().onmessage!(OPEN); // first connection established
     liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'boom' }));
     expect(reportErrorMock).toHaveBeenCalledWith(expect.objectContaining({ source: 'subscription' }));
-    expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
+    expect(markUnreachableMock).toHaveBeenCalledWith(KEY, expect.any(Error));
 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(subscribeCalls()).toBe(2);
@@ -308,7 +452,7 @@ describe('tauriSubscriptionExchange', () => {
       liveChannel().onmessage!(
         JSON.stringify({
           type: 'next',
-          payload: { errors: [{ message: 'permissions revoked' }], extensions: { subscriptionFailed: true } },
+          payload: { errors: [{ message: 'permissions revoked' }], extensions: { subscriptionFailed: 'stream' } },
         }),
       );
 
@@ -542,7 +686,7 @@ describe('tauriSubscriptionExchange', () => {
     expect(subscribeCalls()).toBe(2);
     liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'server down' }));
     expect(markConnectedMock).toHaveBeenCalledTimes(1); // still just the first open
-    expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
+    expect(markUnreachableMock).toHaveBeenCalledWith(KEY, expect.any(Error));
 
     // The next attempt connects for real (`open`) and marks connected again.
     await vi.advanceTimersByTimeAsync(2_000);
@@ -590,7 +734,7 @@ describe('tauriSubscriptionExchange', () => {
     await flush();
 
     expect(reportErrorMock).toHaveBeenCalledWith(expect.objectContaining({ source: 'subscription' }));
-    expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
+    expect(markUnreachableMock).toHaveBeenCalledWith(KEY, expect.any(Error));
     await vi.advanceTimersByTimeAsync(1_000);
     expect(subscribeCalls()).toBe(2);
 

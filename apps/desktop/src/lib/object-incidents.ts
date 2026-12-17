@@ -45,7 +45,7 @@ export function useObjectIncidents(): ObjectIncidents {
   const { cluster, clusterID } = useActiveCluster();
   const serverUID = cluster?.activeCache?.spec.serverUid;
   const targets = useMonitorTargets();
-  const incidents = useIncidents();
+  const { incidents } = useIncidents();
 
   const bySubject = useMemo(() => {
     const index = new Map<string, Incident[]>();

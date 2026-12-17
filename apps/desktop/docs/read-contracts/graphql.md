@@ -49,7 +49,11 @@ not-found error.
 ## Failures
 
 A resolver over a `*Stream` uses `subscriptionStream`, which turns a non-nil `Err()` into one
-terminal errors-only frame marked `extensions: {"subscriptionFailed": true}`.
+terminal errors-only frame marked `extensions: {"subscriptionFailed": "stream"}`. A subscription
+that opens no stream, because its resolver returned an error, an argument could not be
+coerced or its variables were rejected, ends with one marked `{"subscriptionFailed": "open"}`
+(`SubscriptionFailureExtension`), whatever the error and whatever the contract. So does any
+request over SSE that is rejected before it is dispatched.
 
 ## The transport's names
 

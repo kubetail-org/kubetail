@@ -68,7 +68,7 @@ import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { useFoldedSubscription, subscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { useFoldedSubscription, hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { EVENTS_GVR, gvrKey } from '@/lib/gvr';
 import { humanDuration, humanMinutes } from '@/lib/human-duration';
 
@@ -999,14 +999,10 @@ const GROUPS: { key: Group; label: string; suffix: string; match: (c: Cluster) =
 // Open state is caller-controlled (`AppDialogs`); mounts only while open. Per-row
 // event/schedule streams mount only when a row's diagnostics open.
 export function ClusterSyncPanel({ open, onOpenChange }: AppDialogProps) {
-  const { clusters, connected } = useClusters();
+  const { clusters, phase } = useClusters();
   const rows = clusters ?? [];
   const groups = GROUPS.map((g) => ({ ...g, clusters: rows.filter(g.match) })).filter((g) => g.clusters.length > 0);
 
-  // `clusters !== null` IS the snapshot-complete signal subscriptionPhase wants (the provider
-  // holds the list back until the Bookmark), so "No clusters yet." below can only be
-  // reached once the fleet is genuinely known.
-  const phase = subscriptionPhase(clusters !== null, connected);
   // Read once as the dialog mounts: it mounts per open, and the detail is that open's.
   const host = useDialogHost();
   const [detail] = useState(host?.clusterDetail ?? null);
@@ -1037,13 +1033,13 @@ export function ClusterSyncPanel({ open, onOpenChange }: AppDialogProps) {
       ) : null}
       {/* Guarded branches, not a nested ternary; `rows` is only non-empty once
           loaded, so table and connecting states never overlap. */}
-      {phase === 'connecting' && (
+      {!hasSnapshot(phase) && (
         <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
           <Spinner size="sm" className="mr-0" />
           Connecting…
         </div>
       )}
-      {phase !== 'connecting' && rows.length === 0 && (
+      {hasSnapshot(phase) && rows.length === 0 && (
         <p className="py-6 text-sm text-muted-foreground">No clusters yet.</p>
       )}
       {rows.length > 0 && (

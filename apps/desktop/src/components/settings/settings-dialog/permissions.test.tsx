@@ -63,7 +63,10 @@ vi.mock('@/lib/sandbox-cloud-access', () => ({
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: clustersState.current, connected: true }),
+  useClusters: () => ({
+    clusters: clustersState.current,
+    phase: clustersState.current === null ? 'connecting' : 'live',
+  }),
 }));
 vi.mock('urql', () => ({
   useQuery: (args: { query: unknown; variables?: { clusterID: string }; pause?: boolean }) => {

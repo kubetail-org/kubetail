@@ -62,8 +62,12 @@ func NewServer(streamsCtx context.Context, r *Resolver) *Server {
 	srv.SetErrorPresenter(func(ctx context.Context, e error) *gqlerror.Error {
 		err := graphql.DefaultErrorPresenter(ctx, e)
 		op := "unknown"
-		if oc := graphql.GetOperationContext(ctx); oc != nil && oc.Operation != nil {
-			op = string(oc.Operation.Operation)
+		// A request whose body cannot be decoded has no operation context, and
+		// GetOperationContext panics without one.
+		if graphql.HasOperationContext(ctx) {
+			if oc := graphql.GetOperationContext(ctx); oc.Operation != nil {
+				op = string(oc.Operation.Operation)
+			}
 		}
 		// The code is server-chosen vocabulary, so it is safe to log and it is the
 		// only thing that says which refusal this was: every mapped error is the
@@ -94,6 +98,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 		defer context.AfterFunc(s.streamsCtx, cancel)()
+		// Only a request the SSE transport takes: one with the header alone goes to
+		// another transport.
+		if (transport.SSE{}).Supports(r) {
+			ctx = context.WithValue(ctx, sseRequestKey{}, true)
+		}
 		s.h.ServeHTTP(w, r.WithContext(ctx))
 		return
 	}
