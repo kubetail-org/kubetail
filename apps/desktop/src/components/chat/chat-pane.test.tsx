@@ -399,6 +399,19 @@ describe('ChatPane', () => {
     expect(modeSwitchState.setPermissionMode).toHaveBeenCalledWith('ReadOnly');
   });
 
+  // Another window can set the mode while the list reconnects, so the held row's
+  // is not drawn or sent.
+  it('hands neither a permission mode while the list reconnects', () => {
+    const panes = renderPanes();
+    panes.open('c1', { chats: [chat('c1', '1', false, false, 'ReadOnly')], listPhase: 'reconnecting' });
+    expect(props('composer').permissionMode).toBeUndefined();
+    expect(props('transcript').permissionMode).toBeUndefined();
+
+    panes.open('c1', { chats: [chat('c1', '1', false, false, 'Ask')] });
+    expect(props('composer')).toMatchObject({ permissionMode: 'Ask' });
+    expect(props('transcript')).toMatchObject({ permissionMode: 'Ask' });
+  });
+
   it('hands both a permission mode set in flight', () => {
     modeSwitchState.switching = true;
     renderPanes().open('c1', { chats: [chat('c1')] });
