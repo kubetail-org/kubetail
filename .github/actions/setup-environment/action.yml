@@ -95,8 +95,14 @@ inputs:
     description: "Whether to set up Local-Server's sandbox and require its tests"
     required: false
     default: 'false'
+  install-kubectl:
+    description: 'Whether to install kubectl-version and jq, as setup-sandbox does'
+    required: false
+    default: 'false'
+  # The e2e job's 1.21 leg runs this kubectl against a v1.21 server: v1.38
+  # cannot validate a manifest there, so a bump past v1.37 breaks that leg.
   kubectl-version:
-    description: 'kubectl version the sandbox tests run'
+    description: 'kubectl version the sandbox tests and the e2e suite run'
     required: false
     default: 'v1.37.0'
   install-az:
@@ -300,8 +306,9 @@ runs:
     # without them under KUBETAIL_REQUIRE_SANDBOX, so they are installed here
     # rather than taken from the runner image. kubectl goes to ~/.local/bin,
     # since a sandboxed run reads Kubetail's toolchain folders, never PATH.
+    # The e2e job installs the same kubectl with install-kubectl.
     - name: Install kubectl and jq
-      if: inputs.setup-sandbox == 'true' && runner.os != 'Windows'
+      if: (inputs.setup-sandbox == 'true' || inputs.install-kubectl == 'true') && runner.os != 'Windows'
       shell: bash
       env:
         KUBECTL_VERSION: ${{ inputs.kubectl-version }}
