@@ -203,7 +203,7 @@ This monorepo has one folder per component:
 * [cluster/api](cluster/api): the Cluster API, a GraphQL server inside the cluster that reads logs through the Cluster Agents
 * [cluster/agent](cluster/agent): a Rust workspace with the Cluster Agent ([cluster_agent](cluster/agent/cluster_agent)), which runs on every node, and the log file reader it links ([rgkl](cluster/agent/rgkl))
 * [apps/desktop](apps/desktop): Kubetail Desktop, a Tauri app
-* [local-server](local-server): the Local Server, a GraphQL server on the user's machine that Kubetail Desktop runs
+* [local-server](local-server): Local-Server, a GraphQL server on the user's machine that Kubetail Desktop runs
 * [apps/mobile](apps/mobile): a placeholder for the mobile app
 
 And these shared folders:
@@ -348,7 +348,7 @@ A change in one place can break another component. Also run:
 | `libs/go-common/` | `make test-cli test-cluster-api` |
 | `libs/graphql/*/schema.graphqls` | `make generate`, `make vet-web` |
 | `libs/proto/` | `make generate`, the Go and Rust checks |
-| The Local Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
+| Local-Server's `proto/` or GraphQL schema | `make generate-desktop`, then `make vet-desktop test-desktop` |
 | a `Dockerfile` or a toolchain version | `make lint-repo-toolchains lint-repo-digests` |
 | `.github/` or other YAML | `make lint-repo-yaml` |
 | `scripts/`, `apps/desktop/scripts/` | `make lint-repo-sh test-repo`, and `make test-tools` for `stress.go` |

@@ -26,7 +26,7 @@ import (
 )
 
 // Snapshot is what the user's open log view shows as they send: the LogsView or
-// LogsRead call that opened it, never its view, which the Local Server reads from the
+// LogsRead call that opened it, never its view, which Local-Server reads from the
 // call's row.
 // From and To are the first and last visible line's stamps, both nil with none on
 // screen. Grep is the one the viewer runs, which the user can change from the

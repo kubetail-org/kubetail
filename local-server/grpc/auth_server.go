@@ -42,7 +42,7 @@ type authServer struct {
 }
 
 // AuthStateWatch streams the AuthState current-on-subscribe, then on every change
-// of account, returning when the client cancels or the Local Server shuts down.
+// of account, returning when the client cancels or Local-Server shuts down.
 func (s *authServer) AuthStateWatch(_ *authpb.AuthStateWatchRequest, stream authpb.AuthService_AuthStateWatchServer) error {
 	if s.auth == nil {
 		return nil // clean OK

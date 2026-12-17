@@ -165,7 +165,7 @@ func checkEvidence(r row, entry string, code tree) []string {
 		}
 	case "By decision":
 		// The repo's own ADRs hold the decisions the desktop shares with the
-		// other components, and the Local Server's hold its own.
+		// other components, and Local-Server's hold its own.
 		if !linksTo("../adr/", "../../../../docs/adr/", "../../../../local-server/docs/adr/", "../security/") {
 			add("By decision, and no link to the ADR or record that decided it")
 		}

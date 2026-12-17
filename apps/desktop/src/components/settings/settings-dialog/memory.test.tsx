@@ -445,7 +445,7 @@ describe('MemorySettings', () => {
       expect(clearMock).not.toHaveBeenCalled();
     });
 
-    // The Local Server's answer: the watch drops each cleared memory and the
+    // Local-Server's answer: the watch drops each cleared memory and the
     // instructions' query answers empty.
     it.each([
       ['every cluster', undefined, null, 'Answer briefly.'],

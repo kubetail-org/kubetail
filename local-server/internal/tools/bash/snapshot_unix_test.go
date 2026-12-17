@@ -230,7 +230,7 @@ func alive(cmd *exec.Cmd) bool {
 	return cmd.Process.Signal(syscall.Signal(0)) == nil
 }
 
-// kill and pkill refuse the Local Server and the host, whatever the profile aliased
+// kill and pkill refuse Local-Server and the host, whatever the profile aliased
 // them to, and pass everything else through.
 func TestTheKillShimsRefuseKubetail(t *testing.T) {
 	// profileTool sets $HOME and $SHELL on the process, so this test stays serial.
@@ -515,7 +515,7 @@ func TestStoppingTheSnapshotWritesNothing(t *testing.T) {
 }
 
 // Stopping the snapshot kills a login shell stuck in its rc files before it
-// returns, so no shell outlives the Local Server. The rc names its own pid before it
+// returns, so no shell outlives Local-Server. The rc names its own pid before it
 // hangs, and the test waits for that file rather than for time. The shell is
 // the forwarder's child, killed with it, so the system reaps it: the test waits
 // for that too.

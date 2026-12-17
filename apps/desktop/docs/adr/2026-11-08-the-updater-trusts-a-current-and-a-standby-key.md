@@ -78,8 +78,8 @@ would bypass the user's package tooling. H-4a's notice, which shares the manifes
 
 **The host checks and installs; the webview is granted nothing.** In a release build, on macOS and
 Windows, `updater/platform.rs` checks at launch and every 24 hours and offers what it finds as a
-tray item. The user's click downloads, verifies and installs it, stops the Local Server as a quit does
-(`stop_for_install`, `lib.rs`) and restarts, so the old Local Server stops before the new app starts and
+tray item. The user's click downloads, verifies and installs it, stops Local-Server as a quit does
+(`stop_for_install`, `lib.rs`) and restarts, so the old Local-Server stops before the new app starts and
 only one process migrates the stores. The stop runs before the restart is requested, because Tauri
 lets nothing prevent a restart's `ExitRequested`. On Windows the plugin ends the process itself
 after starting `msiexec`, so its `on_before_exit` runs the same stop.

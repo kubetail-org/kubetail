@@ -63,7 +63,7 @@ type Upstreams struct {
 	Client   *http.Client
 }
 
-// GitHub is github.com's upstreams, dialled with the Local Server's roots.
+// GitHub is github.com's upstreams, dialled with Local-Server's roots.
 func GitHub() Upstreams {
 	return Upstreams{
 		Git: "https://github.com", API: "https://api.github.com",

@@ -21,8 +21,8 @@ import { CombinedError } from 'urql';
 // a per-key counter could alias a carried-over tag.
 // See docs/adr/2026-08-09-transport-status-generation.md
 //
-// `error` is why the subscription is failing, and each half has its own life. The
-// Local Server's reason (`graphQLErrors`) is held through the reconnect's `open` and
+// `error` is why the subscription is failing, and each half has its own life.
+// Local-Server's reason (`graphQLErrors`) is held through the reconnect's `open` and
 // cleared only by a healthy frame: a subscription the server kills on every subscribe
 // opens each time. A transport's (`networkError`) is cleared by the `open` that ends
 // the outage. A retry that cannot dial carries both.

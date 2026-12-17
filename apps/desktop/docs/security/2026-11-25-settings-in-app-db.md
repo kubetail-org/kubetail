@@ -1,6 +1,6 @@
 # Security record — the settings move into app.db, 25 November 2026
 
-**Subject:** every setting the Local Server kept in `settings.json`, and a chat's grants in
+**Subject:** every setting Local-Server kept in `settings.json`, and a chat's grants in
 `chat_grants`, moved into `app.db` (migration `0006`): the approval modes, the cloud platform
 switches, the tool settings and the sandbox's `PATH` as rows of `settings`, one per key and scope;
 the rules in `kube_rules`; the folder grants in `folder_grants`; the login shell's last `PATH` in

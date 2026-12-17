@@ -23,7 +23,7 @@ The recovery path already worked: gqlgen completes the subscription, `subscribe-
 `complete` as never-legitimate and reconnects, the host's `open` frame bumps the transport
 generation, `useWatchSubscription` resets its accumulator, and a fresh snapshot arrives. What was
 missing is the *reason*. A **permanently** broken watch therefore became an invisible reconnect
-loop: a spinner or a stale table for the user, one `Warn` per cycle in the Local Server log.
+loop: a spinner or a stale table for the user, one `Warn` per cycle in Local-Server log.
 
 Two constraints shaped the design.
 

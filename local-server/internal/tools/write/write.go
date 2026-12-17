@@ -83,7 +83,7 @@ var (
 // New is the tool, which changes nothing under fenced, Kubetail's directories,
 // but a chat's workspace, writes a folder granted read-write unasked but for
 // what hidden answers the sandbox keeps shut there, and makes new files and
-// directories under umask, the one the Local Server started with. None is
+// directories under umask, the one Local-Server started with. None is
 // fileguard.ErrNoFence.
 func New(umask fs.FileMode, hidden func() (never, closed []string), fenced ...string) (*Tool, error) {
 	fence, err := fileguard.NewFence(fenced...)
@@ -95,7 +95,7 @@ func New(umask fs.FileMode, hidden func() (never, closed []string), fenced ...st
 	return t, nil
 }
 
-// Definition is the offer: a function named Write, run by the Local Server.
+// Definition is the offer: a function named Write, run by Local-Server.
 func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }

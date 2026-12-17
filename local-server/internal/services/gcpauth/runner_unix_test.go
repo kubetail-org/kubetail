@@ -77,7 +77,7 @@ func TestTheRunnerReadsGcloudsOutput(t *testing.T) {
 	assert.True(t, isExit, "%v", err)
 }
 
-// A gcloud outlives no Local Server: killed mid-run, the Local Server leaves nothing of
+// A gcloud outlives no Local-Server: killed mid-run, Local-Server leaves nothing of
 // its group running.
 func TestAGcloudEndsWithTheServer(t *testing.T) {
 	outsidetest.RequireEndsWithItsStarter(t, "gcloud")

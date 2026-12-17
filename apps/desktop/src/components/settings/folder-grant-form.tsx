@@ -24,8 +24,8 @@ import { Input } from '@/components/primitives/text-entry';
 import { useFolderBoundariesStateWatch } from '@/lib/folder-boundaries';
 import { useFolderGrantMutations } from '@/lib/folder-grants';
 
-// cleanPath is path as the Local Server compares it: repeated and trailing slashes
-// dropped, and each . and .. taken by name. The Local Server refuses a path that
+// cleanPath is path as Local-Server compares it: repeated and trailing slashes
+// dropped, and each . and .. taken by name. Local-Server refuses a path that
 // is not resolved, so this is exact for every path a grant can take.
 function cleanPath(path: string): string {
   const parts: string[] = [];

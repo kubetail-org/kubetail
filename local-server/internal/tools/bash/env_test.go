@@ -76,7 +76,7 @@ func TestAnOutsideRunKeepsItsEnvironment(t *testing.T) {
 	assert.Equal(t, append(append(append([]string{}, processEnv...), kubetailVars...), "PWD=/data/ws"), got)
 }
 
-// The Local Server's LANG passes; with none, the platform's default: on macOS
+// Local-Server's LANG passes; with none, the platform's default: on macOS
 // en_US.UTF-8, on Linux C.UTF-8 where the system has that locale, else C.
 func TestTheLocale(t *testing.T) {
 	t.Parallel()

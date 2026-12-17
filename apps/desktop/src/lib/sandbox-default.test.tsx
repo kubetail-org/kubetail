@@ -159,7 +159,7 @@ describe('useSandboxDefaultSwitch', () => {
     await answer({ data: { sandboxDefaultSet: { sandboxDisabled: true, clusterOverride: false } } });
   });
 
-  // The Local Server refuses a reset that would land elsewhere than its caller saw.
+  // Local-Server refuses a reset that would land elsewhere than its caller saw.
   it('says when a reset was refused because every cluster changed, until the next change', async () => {
     resetMock.mockResolvedValue({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
     const { result } = renderSwitch();

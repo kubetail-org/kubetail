@@ -33,7 +33,7 @@ const line = (i: number, message = `line ${i}`): LogLine => ({
 
 const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
 
-// The Local Server's MaxLine: 16 KiB and the ellipsis that ends a cut message.
+// Local-Server's MaxLine: 16 KiB and the ellipsis that ends a cut message.
 const MAX_LINE_MESSAGE = `${'\x1b[m'.repeat(Math.floor((16 * 1024) / 3))}…`;
 
 describe('cutSelection', () => {

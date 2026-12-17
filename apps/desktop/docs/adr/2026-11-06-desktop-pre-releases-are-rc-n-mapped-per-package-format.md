@@ -39,7 +39,7 @@ A desktop version is `<x>.<y>.<z>` or `<x>.<y>.<z>-rc.<n>`. The `config` job run
 
 The Linux job builds the deb and AppImage with the SemVer, then bundles the RPM from the same
 binary with `tauri bundle -c` under the RPM version and release. The Windows job sets
-`bundle.windows.wix.version`. The app, the Local Server, the tag, the release, the SBOM and every asset
+`bundle.windows.wix.version`. The app, Local-Server, the tag, the release, the SBOM and every asset
 name but the RPM's keep the SemVer. The RPM is named by its own version and release
 (`Kubetail-0.0.1-0.rc.1.x86_64.rpm`).
 

@@ -64,7 +64,7 @@ const SandboxPathRefreshMutation = graphql(`
 export type SandboxPathFolder = SandboxPathGetQuery['sandboxPathGet']['folders'][number];
 
 export type SandboxPath = {
-  /** The setting as written; undefined until the Local Server has answered. */
+  /** The setting as written; undefined until Local-Server has answered. */
   value: string | undefined;
   /** Why Kubetail cannot use the value; null when it can. */
   refusal: string | null | undefined;

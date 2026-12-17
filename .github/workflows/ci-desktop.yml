@@ -1,7 +1,7 @@
 name: ci-desktop
 
 # Kubetail Desktop in apps/desktop: the Rust host, the React webview and the
-# desktop's scripts. ci-local-server.yml checks the Local Server it bundles.
+# desktop's scripts. ci-local-server.yml checks the Local-Server it bundles.
 
 permissions:
   contents: read
@@ -141,7 +141,7 @@ jobs:
           rust-workspace: apps/desktop/src-tauri
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      # make builds no Local Server over the stub.
+      # make builds no Local-Server over the stub.
       - uses: ./.github/actions/stub-server
       - name: Run clippy
         shell: bash
@@ -225,7 +225,7 @@ jobs:
           - {arch: amd64, triple: x86_64-unknown-linux-gnu}
           - {arch: arm64, triple: aarch64-unknown-linux-gnu}
     runs-on: ${{ fromJSON(needs.plan.outputs.runners)[format('{0}-{1}', matrix.os, matrix.arch)] }}
-    # Names the Local Server's triple, as the release does, since this job has no Rust.
+    # Names Local-Server's triple, as the release does, since this job has no Rust.
     env:
       KUBETAIL_HOST_TRIPLE: ${{ matrix.triple }}
     steps:
@@ -244,12 +244,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y meson ninja-build libcap-dev
-      # The Local Server's seccomp filter is per architecture, and a pull request's
+      # Local-Server's seccomp filter is per architecture, and a pull request's
       # ci-local-server Build and Test runs on amd64 alone.
       - name: Test the seccomp filter
         run: make test-local-server-sandbox
-      # The Local Server the .deb ships, built as the release builds it.
-      - name: Build the Local Server, bwrap and pasta
+      # Local-Server the .deb ships, built as the release builds it.
+      - name: Build Local-Server, bwrap and pasta
         run: make build-desktop-server build-desktop-bwrap build-desktop-pasta
       # Where the .deb puts them, since each profile attaches by path.
       # ci-inline: installs into /usr as root on a stock runner
@@ -292,7 +292,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      # make builds no Local Server over the stub.
+      # make builds no Local-Server over the stub.
       - uses: ./.github/actions/stub-server
       - name: Build and test
         shell: bash
@@ -330,7 +330,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           rust-cache-key: ${{ github.job }}-${{ matrix.os }}-${{ matrix.arch }}
           cache-save: ${{ env.CACHE_MODE != 'use' }}
-      # make builds no Local Server over the stub.
+      # make builds no Local-Server over the stub.
       - uses: ./.github/actions/stub-server
       - name: Build and test
         shell: bash

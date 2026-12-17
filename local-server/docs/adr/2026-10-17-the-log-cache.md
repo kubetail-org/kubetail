@@ -16,7 +16,7 @@ it when it goes. So two windows on one pod were two follows, the model's `LogsVi
 a viewer could share, scrolling back read the same bytes again, and a long follow grew the
 webview without end.
 
-The Local Server already kept one SQLite file per cluster cache, the mirror (`kubestore`), with a
+Local-Server already kept one SQLite file per cluster cache, the mirror (`kubestore`), with a
 manager, a janitor and a schema policy we trusted. The design was settled across the log cache
 sequence (`docs/specs/log-cache/`), built in six pull requests into `wip/log-views`.
 
@@ -67,7 +67,7 @@ and the model reaches no line through it.
 
 - **The webview keeps every line.** What we had. It cannot share a read between two windows or
   with the model, and its memory grows with every follow.
-- **A session table** holding a viewer's reads. It needs a lifetime the Local Server cannot see the
+- **A session table** holding a viewer's reads. It needs a lifetime Local-Server cannot see the
   end of, and stamping what a page read gives the same protection with nothing to track.
 - **Coverage from the requested `sinceTime`.** Simpler, and wrong after a rotation: the kubelet
   answers from the oldest line it still has, so the chunk would claim lines it never saw.

@@ -124,7 +124,7 @@ type RawEventFrame = { type: string; event: RawEvent | null };
 
 // The server prunes each history past this many runs, and never announces a prune, so a
 // long-lived subscription would otherwise keep runs the server has already dropped.
-// Mirrors maxEventRuns in the Local Server.
+// Mirrors maxEventRuns in Local-Server.
 const MAX_EVENT_RUNS = 20;
 
 function runOf(ev: RawEvent): EventRun {
@@ -270,7 +270,7 @@ function useClusterCacheSyncStateWatch(clusterId: string, cacheId: string): Cach
 
 // One cache's per-kind sync records — cache-scoped (one per synced kind; a
 // cluster-wide stream would be a hundred-plus records per cache). Identity only,
-// no conditions: the verdict comes from the Local Server's rollup (see syncStatus), and
+// no conditions: the verdict comes from Local-Server's rollup (see syncStatus), and
 // this stream is only asked which record owns the timeline worth showing.
 const ClusterCachedKindCollectionWatchDocument = graphql(`
   subscription ClusterCachedKindCollectionWatch($cacheID: ObjectID!) {

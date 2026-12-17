@@ -17,7 +17,7 @@
 // Uninstalls Kubetail Desktop and deletes everything a release keeps: the
 // app, its data, cache, config, state, logs, webview profile and runtime
 // directories, and its keyring entries. It prints what it will delete and
-// asks first, unless YES=1 is set. Run from the Local Server module:
+// asks first, unless YES=1 is set. Run from the Local-Server module:
 //
 //	go -C local-server run ./scripts/uninstall-desktop.go   # `make uninstall-desktop`
 //

@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The Local Server read one status per pod, and the webview read each container's again with rules of
+Local-Server read one status per pod, and the webview read each container's again with rules of
 its own ([#2111](https://github.com/kubetail-org/kubetail/issues/2111)). The two disagreed on
 one screen: pod `web-7d9f`, whose `api` container was ten seconds into a retry, read
 `Recovering · Starting` (failing) on its row and `Running` (ok) on `api`'s pill in the pod panel.
@@ -27,7 +27,7 @@ restarting together could not each have their own answer.
 
 ## Decision
 
-**The Local Server reads a status for each container** (`kubestore/containerstatus.go`), in the
+**Local-Server reads a status for each container** (`kubestore/containerstatus.go`), in the
 words a pod's status uses, with no `Init:` prefix:
 
 | Container | Label | Verdict |
@@ -152,7 +152,7 @@ containers disagree no longer matches `kubectl get pods`: the KubeQuery prompt s
 - **A native sidecar does not decide its pod's status once it has started**, as before: kubectl
   skips it, and the pod's `Ready` condition already counts its readiness. One that has not
   started in an initialized pod is restarting, and ranks with the regular containers, so a
-  Local Server in `CrashLoopBackOff` makes its pod read `CrashLoopBackOff`, failing. Its own row reads its retry, so its pill
+  Local-Server in `CrashLoopBackOff` makes its pod read `CrashLoopBackOff`, failing. Its own row reads its retry, so its pill
   can read `Recovering · Starting` on a pod that reads `Running` for up to ten minutes.
 - **A pod-level fact can read better than a container**: a pod being deleted reads `Terminating`,
   pending, over a container in `CrashLoopBackOff`.

@@ -94,16 +94,16 @@ type ChatComposerProps = {
   onShowWaiting?: () => void;
   /** The first send from a null `chatID` created this chat. */
   onCreated?: (chatID: string) => void;
-  /** Whether the machine offers a sandbox. Undefined until the Local Server says. */
+  /** Whether the machine offers a sandbox. Undefined until Local-Server says. */
   sandboxAvailable?: boolean;
   /**
    * The open chat's switch, or the default a chat that has not started is
    * created with. Undefined until its watch delivers it.
    */
   sandboxDisabled?: boolean;
-  /** Whether the machine can give a sandboxed command the internet. Undefined until the Local Server says. */
+  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
   networkAvailable?: boolean;
-  /** Why it cannot, in the Local Server's words. */
+  /** Why it cannot, in Local-Server's words. */
   networkReason?: string;
   /** The open chat's network switch. Undefined until the list watch delivers the chat. */
   networkEnabled?: boolean;
@@ -209,7 +209,7 @@ export function ChatComposer({
   const { open: sidebarOpen } = useRightSidebar();
   const { shownWindowOf } = useLogWindows();
   // A view rides only while its call is in the transcript: a resend can delete it,
-  // and the Local Server refuses a send naming a call the chat does not hold.
+  // and Local-Server refuses a send naming a call the chat does not hold.
   const callIDs = useMemo(() => new Set(messages.flatMap((m) => m.toolCalls.map((call) => call.id))), [messages]);
   const ownView = chatID !== null && view?.chatId === chatID;
   const viewGone = ownView && phase === 'live' && !callIDs.has(view.callId);
@@ -439,7 +439,7 @@ export function ChatComposer({
         <div className="flex flex-wrap items-center justify-between gap-1 px-1">
           <div className="flex min-w-0 items-center gap-0.5">
             {/* Outside is only ever said where there is a sandbox, so it is drawn
-                even before the Local Server says whether there is one. */}
+                even before Local-Server says whether there is one. */}
             {(sandboxAvailable === true || shownSandboxDisabled === true) && (
               <SandboxPopover
                 sandboxDisabled={shownSandboxDisabled}

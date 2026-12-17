@@ -27,7 +27,7 @@ import (
 )
 
 // A cluster cache mirrors every object the credentials can read, so its file must be
-// owner-only even when the Local Server was started with a permissive umask. The test binary
+// owner-only even when Local-Server was started with a permissive umask. The test binary
 // never runs main, so this pins the chmod in sqlitepool.OpenWriter on the real path.
 //
 // syscall.Umask is process-global, so this test must not be t.Parallel(): Go runs every

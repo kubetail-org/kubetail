@@ -29,7 +29,7 @@ import (
 // outsideEnv is a run's environment outside the sandbox: the process's whole,
 // then kubetail, the user's approved variables followed by what Kubetail adds, then
 // PWD. exec sets PWD from Dir only when Env is nil; without it the shell keeps
-// the Local Server's, finds it wrong and reads the physical path, so pwd would print
+// Local-Server's, finds it wrong and reads the physical path, so pwd would print
 // something other than the directory the approval request showed.
 func outsideEnv(environ, kubetail []string, dir string) []string {
 	env := make([]string, 0, len(environ)+len(kubetail)+1)
@@ -56,12 +56,12 @@ func lastOfEachName(env []string, key func(entry string) string) []string {
 }
 
 // sandboxedRunEnv is a sandboxed run's environment, built from one table so
-// nothing of the Local Server's rides in but LANG and TZ: PATH the run's own, the
+// nothing of Local-Server's rides in but LANG and TZ: PATH the run's own, the
 // folders it froze at its start; HOME the workspace and PWD the start
 // directory; TMPDIR the run's own, in the cache; ZDOTDIR the run's directory,
 // made for the run and so holding no startup file, so zsh -c never sources a
 // .zshenv a command left in the workspace; KUBECONFIG and KUBECACHEDIR for a
-// run with a cluster (cluster not nil); LANG the Local Server's or the platform's
+// run with a cluster (cluster not nil); LANG Local-Server's or the platform's
 // default, and its TZ; then user, the user's variables, which may repeat LANG
 // or TZ to replace it but name nothing else of the table (envvars.Check);
 // TERM=dumb; then the variables that point each tool into toolHome; then
@@ -98,7 +98,7 @@ func sandboxedRunEnv(environ, kubetail []string, path, workspace, dir string, sd
 	return append(env, kubetail...)
 }
 
-// defaultLang is LANG for a run whose Local Server has none: en_US.UTF-8 on
+// defaultLang is LANG for a run whose Local-Server has none: en_US.UTF-8 on
 // macOS, which always has it; on Linux C.UTF-8 where the system has that
 // locale, else C.
 func defaultLang(goos string, exists func(string) bool) string {

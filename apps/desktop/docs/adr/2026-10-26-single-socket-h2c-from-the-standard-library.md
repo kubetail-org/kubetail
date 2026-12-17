@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The host and Local Server share one channel: a per-instance Unix domain socket (named pipe on
+The host and Local-Server share one channel: a per-instance Unix domain socket (named pipe on
 Windows), user-restricted, with no TLS to negotiate protocols over. It carries the webview's
 GraphQL traffic (queries, mutations, SSE subscriptions — HTTP/1.1), forwarded by the host, and a
 host-internal control channel (the tray's auth-state watch, login/logout, the resync poke) on
@@ -18,7 +18,7 @@ gRPC, which needs HTTP/2.
 single-socket-h2c multiplexed the two with
 `h2c.NewHandler` from `golang.org/x/net/http2/h2c`. That package is now deprecated: since Go 1.24
 `net/http` serves unencrypted HTTP/2 itself. `h2c.NewHandler` also hijacks each HTTP/2
-connection, so `http.Server.Shutdown` never saw the gRPC streams, and the Local Server carried its own
+connection, so `http.Server.Shutdown` never saw the gRPC streams, and Local-Server carried its own
 drain (`DrainWithContext`, a WaitGroup per transport) to wait them out.
 
 ## Decision
@@ -36,7 +36,7 @@ Shutdown (`local-server/shutdown.go`) is `Shutdown` → `CloseRequests` → `Wai
 `Close`. Streams end at once: `Shutdown` stops listening and then runs `CancelStreams`, which ends
 gRPC watches and SSE subscriptions with their normal terminal frames (OK trailers,
 `event: complete`). A stream never finishes on its own, so waiting for one is pointless. A unary
-request does finish on its own, and once the Local Server is shared by the CLI and the TUI, a person
+request does finish on its own, and once Local-Server is shared by the CLI and the TUI, a person
 in another terminal may be waiting on it, so `Shutdown` gives requests a 10 s grace
 (`requestGrace`). The streams' cancel is per-request, never `http.Server.BaseContext`: a
 `BaseContext` cancel would tear down the shared connection carrying gRPC mid-stream.
@@ -60,7 +60,7 @@ follows every `Shutdown`.
 ## Alternatives considered
 
 **Keep `x/net`'s `h2c.NewHandler`.** Rejected: deprecated, and its hijack is what made the
-Local Server's own drain necessary.
+Local-Server's own drain necessary.
 
 **Keep `DrainWithContext` beside `Shutdown`.** Rejected: once `Shutdown` tracks the HTTP/2
 streams it waits on everything the drain waited on, against the same deadline. The handlers it

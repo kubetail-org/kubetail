@@ -84,7 +84,7 @@ func New(transport http.RoundTripper, bound time.Duration) *Tool {
 	return &Tool{transport: transport, bound: bound, convert: readPage}
 }
 
-// Definition is the offer: a function named WebFetch, run by the Local Server.
+// Definition is the offer: a function named WebFetch, run by Local-Server.
 func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }

@@ -108,4 +108,4 @@ reintroduces the bypass.
 ## Revisit when
 
 The cache gains encryption at rest, which would put the key and the caches behind one protection, or
-a platform gives the Local Server a key store that answers at once on every OS.
+a platform gives Local-Server a key store that answers at once on every OS.

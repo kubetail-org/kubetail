@@ -107,7 +107,7 @@ const answerOf = (records: unknown[], over: Partial<Answer> = {}): Answer => ({
   ...over,
 });
 
-// What the Local Server answers each `logsFetch` request: a page, or GraphQL errors.
+// What Local-Server answers each `logsFetch` request: a page, or GraphQL errors.
 let respond: (request: Request) => Answer | { errors: unknown[] } = () => answerOf([]);
 
 const failed = vi.fn();
@@ -224,7 +224,7 @@ describe('fetch', () => {
   it('rejects with a reason of its own for an answer with no page and no error', async () => {
     invokeMock.mockImplementation(async () => ({ status: 200, body: JSON.stringify({ data: null }) }));
     await expect(client().fetch({ kind: 'Continue', cursor: 'f', seen: null, limit: 10 })).rejects.toThrow(
-      'the Local Server answered no page',
+      'the logs request returned no page',
     );
   });
 });
@@ -270,7 +270,7 @@ describe('fetch At', () => {
   });
 
   it('lands more lines at the moment than the limit in order, holding none twice', async () => {
-    // A log with one line before the moment and three at it, read as the Local Server would.
+    // A log with one line before the moment and three at it, read as Local-Server would.
     const log = [record(4), record(5, 'app', AT), record(6, 'app', AT), record(7, 'app', AT)];
     respond = (request) => {
       const size = request.pageSize as number;

@@ -1,6 +1,6 @@
 # Security record — Kubetail's folders are resolved once, 24 November 2026
 
-**Subject:** how the Local Server follows a link to one of Kubetail's folders
+**Subject:** how Local-Server follows a link to one of Kubetail's folders
 ([#1145](https://github.com/kstackhq/kstack/issues/1145); `local-server/internal/app/folders.go`,
 `subfolders.go`, `local-server/internal/lib/realpath/followed.go`). The living model is
 [security-model.md](../security-model.md); the decision is the
@@ -24,7 +24,7 @@
 
 A link is followed in one place, at one time, and refused everywhere else. A layout folder may be
 a link, followed once at start. The Unix runtime folder may not itself be one. A subfolder must be
-a real folder. The Local Server refuses a layout whose kinds collide, comparing folders by identity, and
+a real folder. Local-Server refuses a layout whose kinds collide, comparing folders by identity, and
 on Windows one a link leads out of the user profile.
 
 ## What it assumes
@@ -37,9 +37,9 @@ link.
 It checks one folder itself, the Unix runtime folder, because its default parent is shared:
 
 - **At launch** the host adopts it only when it is a folder, not a link, that this user owns
-  (`ensure_private_dir`). The Local Server then refuses it at start if it is a link
+  (`ensure_private_dir`). Local-Server then refuses it at start if it is a link
   (`layout.ResolveRuntime`).
-- **Before each sandboxed run** the Local Server refuses it when it is a link, another user owns it, or
+- **Before each sandboxed run** Local-Server refuses it when it is a link, another user owns it, or
   group or others can write it (`checkPrivate`).
 
 Neither check reads a folder above it.

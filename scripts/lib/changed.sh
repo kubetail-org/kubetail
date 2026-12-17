@@ -150,7 +150,7 @@ go_scope() {
 }
 
 # desktop_host_reached: the change reaches the desktop host's Rust. The protos
-# and the layout fixture sit in the Local Server's module, and the host builds
+# and the layout fixture sit in Local-Server's module, and the host builds
 # the one and its tests read the other; the host embeds the webview's CSP
 # violation log.
 desktop_host_reached() {

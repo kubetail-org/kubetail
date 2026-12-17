@@ -27,7 +27,7 @@ import (
 )
 
 // staleSocket leaves a socket at path that refuses a dial, as a killed
-// Local Server does: bound, then closed without the unlink Close does by default.
+// Local-Server does: bound, then closed without the unlink Close does by default.
 func staleSocket(t *testing.T, path string) {
 	t.Helper()
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})

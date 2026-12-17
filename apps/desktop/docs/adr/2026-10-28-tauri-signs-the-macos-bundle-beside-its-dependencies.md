@@ -10,7 +10,7 @@ status: Accepted
 ## Context
 
 `release.yml`'s `build-bundle-macos` job runs `pnpm install` and `pnpm tauri build`. Tauri signs
-the `.app` inside-out (Local Server, then app with `src-tauri/entitlements.plist`), builds the DMG,
+the `.app` inside-out (Local-Server, then app with `src-tauri/entitlements.plist`), builds the DMG,
 signs it, notarizes it with the App Store Connect key and staples the ticket. To do that the job
 holds `APPLE_CERTIFICATE`, its password and `APPLE_API_KEY_CONTENT`. Any dependency's install or
 build script runs on the same runner and can read them.
@@ -28,7 +28,7 @@ runs; it does nothing about what runs inside it.
 ## Alternatives considered
 
 - **Build unsigned, then sign in a job that installs nothing.** The second job would run
-  `codesign` over the Local Server and the app, rebuild the DMG with `hdiutil`, sign it, and run
+  `codesign` over Local-Server and the app, rebuild the DMG with `hdiutil`, sign it, and run
   `notarytool` and `stapler`. That replaces Tauri's bundler with our own script: the DMG loses its
   window layout and `Applications` link unless we copy Tauri's `bundle_dmg.sh`, and every Tauri
   upgrade that changes how it signs nested code is ours to track. None of it can be checked short

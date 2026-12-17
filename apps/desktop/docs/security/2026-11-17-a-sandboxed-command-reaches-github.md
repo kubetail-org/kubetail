@@ -14,8 +14,8 @@ user's profile and private email addresses. The answer reaches the model's provi
 network on the command can send it anywhere. A prompt injection in a repository's text can ask
 for a change; the request is the gate.
 
-**The Local Server holds a GitHub token.** `services/githubauth` runs `gh auth token --hostname
-github.com` outside the sandbox, on the Local Server's `PATH`, with no stdin and prompts off, killed
+**Local-Server holds a GitHub token.** `services/githubauth` runs `gh auth token --hostname
+github.com` outside the sandbox, on Local-Server's `PATH`, with no stdin and prompts off, killed
 past ten seconds. It holds the answer in memory for five minutes, under `safe.AddSecret`, and
 logs neither the token nor what `gh` printed (`TestTheTokenIsNeverLogged`). `gh` runs at most once
 a minute: a failure is held that long, and a token GitHub answers `401` is dropped only a minute
@@ -66,7 +66,7 @@ Each is a **By decision** row in the model.
 - `HTTP_PROXY` hands the grant's token to every Go and Python program in the run. It opens
   GitHub's grant alone.
 - Reads spend the user's rate limit. The grant bounds the rate, not the hour's total.
-- `gh` on the Local Server's `PATH` runs with the user's authority, as a kubeconfig's `exec` plugin
+- `gh` on Local-Server's `PATH` runs with the user's authority, as a kubeconfig's `exec` plugin
   does.
 
 ## Hand checks

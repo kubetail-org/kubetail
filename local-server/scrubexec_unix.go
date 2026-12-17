@@ -56,7 +56,7 @@ type execFunc func(argv0 string, argv []string, envv []string) error
 // It returns the arguments main parses and the environment the config reads,
 // which answers each key from the pipe and everything else from os.Getenv. A
 // pipe that cannot be read is an error, as is a key variable set beside the
-// flag, which the re-exec never leaves: the Local Server stops rather than start
+// flag, which the re-exec never leaves: Local-Server stops rather than start
 // without the keys it was given, or with one in its launch strings. exec
 // returns only on failure.
 func scrubExec(args, environ []string, exec execFunc) ([]string, func(string) string, error) {
@@ -86,7 +86,7 @@ func scrubExec(args, environ []string, exec execFunc) ([]string, func(string) st
 		return args, os.Getenv, nil
 	}
 	exe, err := os.Executable()
-	if err != nil { // coverage:ignore os.Executable resolves wherever the Local Server runs
+	if err != nil { // coverage:ignore os.Executable resolves wherever Local-Server runs
 		return nil, nil, fmt.Errorf("re-exec without the provider keys: %w", err)
 	}
 	r, err := writeKeysPipe(keys)

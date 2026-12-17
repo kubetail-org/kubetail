@@ -152,7 +152,7 @@ func runServer(t *testing.T, ctx context.Context, cfg config) (*http.Client, fun
 }
 
 // The context main hands run is the shutdown signals': ending it shuts the
-// Local Server down cleanly, the way stdin's EOF does.
+// Local-Server down cleanly, the way stdin's EOF does.
 func TestRunShutsDownWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cfg := runArgs(t, "--socket", socketPath(t), "--runtime-dir", t.TempDir(), "--kubeconfig", filepath.Join(t.TempDir(), "none"))
@@ -178,7 +178,7 @@ func TestRunExitsCleanlyWhenItsContextEndsDuringStartup(t *testing.T) {
 	require.NotContains(t, out.String(), "READY")
 }
 
-// runMain starts the test binary as a Local Server running main over args (TestMain
+// runMain starts the test binary as a Local-Server running main over args (TestMain
 // reads childEnv) and answers its exit code and what it wrote.
 func runMain(t *testing.T, args ...string) (int, string) {
 	t.Helper()
@@ -201,7 +201,7 @@ func runMainAt(t *testing.T, home string, args ...string) (int, string) {
 }
 
 // A sandbox subcommand is the forwarder's or sandbox-confine's, run before
-// the Local Server's flags are read.
+// Local-Server's flags are read.
 func TestMainHandsASandboxSubcommandToTheSandbox(t *testing.T) {
 	code, out := runMain(t, "sandbox-confine")
 	assert.NotEqual(t, 2, code, "the server's flags were never parsed: %s", out)
@@ -209,7 +209,7 @@ func TestMainHandsASandboxSubcommandToTheSandbox(t *testing.T) {
 }
 
 // outside-init is the forwarder of a command outside the sandbox, run before
-// the Local Server's flags are read.
+// Local-Server's flags are read.
 func TestMainHandsOutsideInitToTheForwarder(t *testing.T) {
 	code, out := runMain(t, "outside-init")
 	assert.NotEqual(t, 2, code, "the server's flags were never parsed: %s", out)
@@ -249,7 +249,7 @@ func TestMainPrintsItsVersion(t *testing.T) {
 	assert.Equal(t, version.Version+"\n", string(out))
 }
 
-// A Local Server with no host still logs to a file: it makes the layout's log
+// A Local-Server with no host still logs to a file: it makes the layout's log
 // folder owner-only and writes server.log there.
 func TestMainMakesTheLogFolderAndLogsThere(t *testing.T) {
 	home := t.TempDir()
@@ -266,7 +266,7 @@ func TestMainMakesTheLogFolderAndLogsThere(t *testing.T) {
 	assert.Contains(t, string(b), "listen", "the run's error reached the file")
 }
 
-// The host's build profile, not the Local Server's, picks the leaf.
+// The host's build profile, not Local-Server's, picks the leaf.
 func TestMainTakesTheFoldersOfTheProfileItIsPassed(t *testing.T) {
 	home := t.TempDir()
 	for _, dev := range []bool{true, false} {
@@ -276,7 +276,7 @@ func TestMainTakesTheFoldersOfTheProfileItIsPassed(t *testing.T) {
 	}
 }
 
-// A root the Local Server cannot place folders on stops it before anything is
+// A root Local-Server cannot place folders on stops it before anything is
 // written, and the reason reaches the host's start screen as FATAL.
 func TestMainSendsARootItCannotUseAsFatal(t *testing.T) {
 	code, out := runMainAt(t, "home/x", "--runtime-dir", t.TempDir())
@@ -285,7 +285,7 @@ func TestMainSendsARootItCannotUseAsFatal(t *testing.T) {
 	assert.Contains(t, out, `FATAL HOME is "home/x", not an absolute path`)
 }
 
-// A folder the Local Server cannot resolve stops it before the log opens, and the
+// A folder Local-Server cannot resolve stops it before the log opens, and the
 // reason reaches the host's start screen as FATAL.
 func TestMainSendsAFolderItCannotResolveAsFatal(t *testing.T) {
 	code, out := runMainAt(t, t.TempDir())
@@ -312,7 +312,7 @@ func TestMainLogsToStderrWhenTheLogFileCannotOpen(t *testing.T) {
 }
 
 // The host names its socket as it names the runtime folder, through any link
-// above it; SweepStale lists the resolved folder, so the Local Server's own socket
+// above it; SweepStale lists the resolved folder, so Local-Server's own socket
 // is named there too, and only when it sits in that folder.
 func TestOwnSocketIsNamedInTheResolvedRuntimeFolder(t *testing.T) {
 	root, err := realpath.Canonical([]string{t.TempDir()})
@@ -332,7 +332,7 @@ func TestOwnSocketIsNamedInTheResolvedRuntimeFolder(t *testing.T) {
 	assert.Equal(t, elsewhere, ownSocket(cfg))
 }
 
-// dialHost dials the Local Server's socket and answers its challenge, as the host
+// dialHost dials Local-Server's socket and answers its challenge, as the host
 // does.
 func dialHost(ctx context.Context, socket string) (net.Conn, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", socket)

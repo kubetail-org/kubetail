@@ -4,10 +4,10 @@ date: 2026-12-14
 scope: cross-cutting
 status: Accepted
 amends:
-  - [The Local Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
+  - [Local-Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md)
   - [Each folder kind has its own folder on every platform](2026-11-22-each-folder-kind-has-its-own-folder-on-every-platform.md)
 amended_by:
-  - [Name the Local Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md)
+  - [Name Local-Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md)
 ---
 
 # Each component keeps its files in a subfolder of the shared roots
@@ -18,7 +18,7 @@ Kubetail places six roots per OS user: `<config>`, `<data>`, `<state>`, `<cache>
 `<runtime>` (`local-server/internal/app/layout`, mirrored by `src-tauri/src/paths.rs`). The sidecar
 wrote straight into `<data>` and `<cache>`, and the host straight into `<config>` and `<state>`.
 That held while the desktop was the only program using them. The CLI will move off `~/.kubetail`
-onto the same roots, and the sidecar is to become a Local Server that more than one client may
+onto the same roots, and the sidecar is to become a Local-Server that more than one client may
 start. Files kept at the top of a root would then collide, and no component could tell its own
 files from another's.
 
@@ -32,7 +32,7 @@ build could write a release's config, which steers every Kubetail program.
 ## Decision
 
 **A component writes only under its own subfolder of `<config>`, `<data>`, `<state>` and
-`<cache>`.** The sidecar, named in prose the Local Server and in a file, folder, socket or binary
+`<cache>`.** The sidecar, named in prose Local-Server and in a file, folder, socket or binary
 name `server`, keeps `<data>/server/` and `<cache>/server/` (`pathsOf` in
 `local-server/internal/app/paths.go`). The desktop host keeps `<config>/desktop/` (its settings,
 `settings.json`) and `<state>/desktop/` (the window state, the OS notifications' cursor and the
@@ -65,7 +65,7 @@ terminal can see that variable differently.
 release's `<config>` where that is another folder (`%APPDATA%\Kubetail\config` on Windows, on
 Linux `$XDG_CONFIG_HOME/kubetail` when it is set), whatever the build's profile
 (`Layout.HomeConfig` and `ReleaseConfig`, in `layouts.json`). `Layout.Dirs()` hands them to the
-file tools and the sandbox, and the Local Server's start treats them as it treats the build's own
+file tools and the sandbox, and Local-Server's start treats them as it treats the build's own
 folders: one that is missing is made, empty and 0700, and a link to nothing there fails the
 start. A folder that is there is compared as a file, so no other spelling reaches it,
 and bwrap, which hides only a folder that is there, has one to hide. The CLI's `~/.kubetail` is
@@ -97,7 +97,7 @@ credential. The moves ship in one release, so a user starts over once.
 
 - No file is written straight into `<config>`, `<data>`, `<state>` or `<cache>`; a new path goes
   in its owner's subfolder.
-- `layouts.json` holds the host and the Local Server to one answer for the new places too.
+- `layouts.json` holds the host and Local-Server to one answer for the new places too.
 - The cleanup scripts delete each top folder whole, every component's subfolder with it.
 - Upgrading users lose their chats, caches, settings and, on macOS, their stored credentials, by
   decision.

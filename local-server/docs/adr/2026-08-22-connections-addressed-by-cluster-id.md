@@ -125,6 +125,6 @@ anyway, or get a record first.
 
 ## Revisit when
 
-The Local Server grows an in-cluster / service-account mode, or any dial whose subject is not a tracked
+Local-Server grows an in-cluster / service-account mode, or any dial whose subject is not a tracked
 cluster — a bare credential check in an add-cluster flow that we decide should not create a record
 first.

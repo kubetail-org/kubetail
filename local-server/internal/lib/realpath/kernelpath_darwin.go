@@ -42,7 +42,7 @@ func KernelPath(path string) (string, error) {
 	}
 	attrs := unix.Attrlist{Bitmapcount: unix.ATTR_BIT_MAP_COUNT, Commonattr: unix.ATTR_CMN_FULLPATH}
 	var answer fullPath
-	//lint:ignore SA1019 x/sys has no libSystem wrapper for getattrlist, and the Local Server builds without cgo.
+	//lint:ignore SA1019 x/sys has no libSystem wrapper for getattrlist, and Local-Server builds without cgo.
 	_, _, errno := unix.Syscall6(unix.SYS_GETATTRLIST,
 		uintptr(unsafe.Pointer(name)), uintptr(unsafe.Pointer(&attrs)),
 		uintptr(unsafe.Pointer(&answer)), unsafe.Sizeof(answer), 0, 0)

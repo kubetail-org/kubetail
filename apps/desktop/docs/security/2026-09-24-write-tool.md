@@ -60,9 +60,9 @@ An existing file keeps its permission bits; setuid, setgid and sticky are never 
 
 ## The umask
 
-`main` sets the process umask to owner-only, so every file the Local Server makes for itself is
+`main` sets the process umask to owner-only, so every file Local-Server makes for itself is
 private. A file the user asked for should not be: `setOwnerOnlyUmask` returns the umask it
-replaced, the one the Local Server started with, and `app.Config.UserUmask` carries it to Write. A
+replaced, the one Local-Server started with, and `app.Config.UserUmask` carries it to Write. A
 new file is `0o666` and each directory made for it `0o777`, less that umask, set with an
 explicit `Chmod` (`TestCreateAppliesTheUmask`, `TestWriteCreatesAFileAndItsParents`). A
 directory made under a setgid parent keeps the bit when the user is in the parent's group

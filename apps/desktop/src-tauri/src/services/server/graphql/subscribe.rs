@@ -203,7 +203,7 @@ async fn run_subscription(
     lock(&subs).remove(&id);
 }
 
-/// Dials the Local Server and issues the SSE `POST /graphql`, returning the live
+/// Dials Local-Server and issues the SSE `POST /graphql`, returning the live
 /// streaming response.
 async fn open_stream(
     target: &Target,
@@ -422,7 +422,7 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
-    /// A connection that dies mid-stream (Local Server crash, sleep, network loss —
+    /// A connection that dies mid-stream (Local-Server crash, sleep, network loss —
     /// modelled as a chunked body truncated without its terminator) yields
     /// `closed` — distinct from the graceful `complete` — so the frontend
     /// reconnects *and* reports it.
@@ -636,7 +636,7 @@ mod tests {
         let _ = std::fs::remove_file(arg);
     }
 
-    /// A Local Server that answers anything but 200 opens nothing: the first frame
+    /// A Local-Server that answers anything but 200 opens nothing: the first frame
     /// is the error.
     #[tokio::test]
     async fn a_non_200_answer_is_an_error_frame() {

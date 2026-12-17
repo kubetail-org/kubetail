@@ -1,7 +1,7 @@
 # Security record — a run's AWS identity follows its cluster, 18 November 2026
 
 **Subject:** a sandboxed run on a cluster reaches AWS as the profile the cluster's kube-context
-names in its `exec` block, not the Local Server's default chain.
+names in its `exec` block, not Local-Server's default chain.
 [ADR](../../../../local-server/docs/adr/2026-11-18-a-runs-aws-identity-follows-its-chats-cluster.md). The living model is
 [security-model.md](../security-model.md). Issue [#971](https://github.com/kstackhq/kstack/issues/971).
 

@@ -55,7 +55,7 @@ local model runs to the daemon's own `num_predict` default.
 
 ## Where a key can be seen
 
-- **In the Local Server's memory and on the wire to its vendor**, as a bearer — the same as before.
+- **In Local-Server's memory and on the wire to its vendor**, as a bearer — the same as before.
 - **In no test.** Every discovery and encoder test serves a synthetic body from an `httptest`
   server; nothing in the suite dials a vendor or reads a key from the environment. The one thing
   that does is `make llm-catalogs` (`local-server/scripts/catalogs.go`), run by hand: it reads the

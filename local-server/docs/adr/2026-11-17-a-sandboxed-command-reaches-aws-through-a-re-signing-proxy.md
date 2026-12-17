@@ -48,6 +48,6 @@ for `aws` and the SDKs to work in the sandbox.
 
 - `aws` and the SDKs work in the sandbox for the listed services; `aws s3 cp` to a bucket, ECR
   logins and `sts assume-role` do not.
-- The Local Server carries the SDK's `config` module, with its SSO and STS clients: about 4.6 MB.
+- Local-Server carries the SDK's `config` module, with its SSO and STS clients: about 4.6 MB.
 - The classifier and the table are hand-written, so an operation AWS adds is classified by its
   name's prefix until a row names it.

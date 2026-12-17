@@ -9,7 +9,7 @@
 #
 #   <module>...           go build, which links each main package, then
 #                         discards it, then go test, then go test -race
-#   local-server          in the Local Server's module, outside go.work:
+#   local-server          in Local-Server's module, outside go.work:
 #                         go build, then the race pass, or the plain one where
 #                         the platform has no race detector. Its first line is
 #                         the command that replays the run, with
@@ -18,7 +18,7 @@
 #                         skipping them, the second names the az the Azure
 #                         tests run.
 #
-# The Local Server's race pass: checkptr, which -race turns on, is off for
+# Local-Server's race pass: checkptr, which -race turns on, is off for
 # modernc's packages, where it spends a quarter of agent/chat's CPU. modernc's
 # transpiled SQLite (sqlite/lib) is also left out of the race instrumentation,
 # which runs every memory access it makes through ThreadSanitizer. The later

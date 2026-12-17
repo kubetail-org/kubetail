@@ -102,13 +102,13 @@ tokio = { version = "1", features = ["rt", "time", "sync", "macros", "io-util"] 
 # `CancellationToken` backs the app-wide graceful-shutdown signal (`AppState::
 # shutdown`): app Quit cancels it so long-lived background tasks (the tray
 # kube-context supervisor, the Unix signal handler) tear down cleanly instead
-# of reconnecting/sleeping against a Local Server that's being shut down.
+# of reconnecting/sleeping against a Local-Server that's being shut down.
 tokio-util = "0.7"
 # Cross-platform local IPC primitive: UDS on Unix, named pipes on Windows,
 # behind a single Stream/Listener API. Lets `ipc.rs` and its tests avoid
 # cfg-branching on the platform-specific tokio types.
 interprocess = { version = "2", features = ["tokio"] }
-# Host-side HTTP/1 client speaking to the Local Server over UDS. `hyper` provides
+# Host-side HTTP/1 client speaking to Local-Server over UDS. `hyper` provides
 # the raw connection-level API (no global Client + Connector dance needed
 # for a single in-process socket); `hyper-util`'s `TokioIo` adapts the
 # `tokio::net::UnixStream` to hyper's I/O traits; `http-body-util` collects
@@ -125,7 +125,7 @@ eventsource-stream = "0.2.3"
 # `StreamExt::next` drives the event `Stream` that `eventsource-stream`
 # builds from the hyper response body (`graphql/subscribe.rs`).
 futures-util = "0.3"
-# gRPC client to the Local Server (host-internal control channel: kube-context
+# gRPC client to Local-Server (host-internal control channel: kube-context
 # watch + set). Rides the same socket as GraphQL via h2c — tonic speaks HTTP/2
 # prior-knowledge (no TLS) over the existing `interprocess` Stream, dialed
 # through a custom `tower::service_fn` connector (`services/server/grpc.rs`).
@@ -246,7 +246,7 @@ tauri-plugin-notification = "2"
 # captured and funneled into the graceful-exit path (see
 # `helpers::spawn_signal_handler`). tokio is already in the tree via tauri;
 # this only turns on the `signal` (+ `macros` for `select!`) features.
-# libc provides `kill(2)`, used to force-terminate the Local Server by pid once
+# libc provides `kill(2)`, used to force-terminate Local-Server by pid once
 # its CommandChild handle has been dropped (see server::lifecycle).
 [target.'cfg(unix)'.dependencies]
 tokio = { version = "1", features = ["signal", "macros"] }
@@ -260,7 +260,7 @@ libc = "0.2"
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
 
-# Windows-only: force-terminate the Local Server by pid via TerminateProcess once
+# Windows-only: force-terminate Local-Server by pid via TerminateProcess once
 # its CommandChild handle has been dropped (see server::lifecycle). Windows
 # has no POSIX signals, so the graceful path is stdin-EOF instead.
 [target.'cfg(windows)'.dependencies]
@@ -277,7 +277,7 @@ windows-sys = { version = "0.101", features = [
   # os_theme.rs: reads HKCU's `AppsUseLightTheme` to resolve the `system`
   # color-scheme preference before the first window exists.
   "Win32_System_Registry",
-  # services/server/ipc.rs: opens the Local Server's pipe with `CreateFileW`,
+  # services/server/ipc.rs: opens Local-Server's pipe with `CreateFileW`,
   # which returns a busy pipe's error rather than waiting on it, and inspects
   # it with `GetNamedPipeInfo`.
   "Win32_Storage_FileSystem",

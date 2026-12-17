@@ -11,7 +11,7 @@
 #   cluster-api    every package of the area whose build or tests import one
 #   cluster-agent  clippy, when cluster/agent/ or libs/proto/ changed
 #   web            tsc -b, when a TypeScript file or its config changed
-#   local-server   the Local Server, as the Go areas
+#   local-server   Local-Server, as the Go areas
 #   desktop        its host and webview parts:
 #   -host          the host's clippy, when its inputs changed
 #   -webview       tsc -b, as web
@@ -80,7 +80,7 @@ local_server() {
 
 desktop_host() {
   if desktop_host_reached; then
-    # tauri-build fails without the bundled Local Server binary, which make
+    # tauri-build fails without the bundled Local-Server binary, which make
     # vet-desktop-host and test-desktop-host build first.
     run_in apps/desktop/src-tauri cargo clippy --all --all-targets -- -D warnings
   else

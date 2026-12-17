@@ -1,6 +1,6 @@
 # Security record — Log lines keep their colours, 19 October 2026
 
-**Subject:** the Local Server keeps a log line's SGR sequences (colour and text style) and the viewer
+**Subject:** Local-Server keeps a log line's SGR sequences (colour and text style) and the viewer
 draws them. `keepColor` (`services/logs/clean.go`) is what the log file and the wire to the viewer
 hold; `stripControl` is still what the model, grep and a refusal's message read. The viewer turns
 the sequences into styled runs with fancy-ansi (`components/widgets/ansi-text.tsx`). The living
@@ -8,7 +8,7 @@ model is [security-model.md](../security-model.md).
 
 ## What widens
 
-**An escape sequence reaches the webview.** One form of control now leaves the Local Server in a log
+**An escape sequence reaches the webview.** One form of control now leaves Local-Server in a log
 line: `ESC [`, parameters of at most four digits each separated by semicolons, `m`. The 16 KiB
 cut counts the kept sequences, so a heavily coloured line keeps less of its text.
 

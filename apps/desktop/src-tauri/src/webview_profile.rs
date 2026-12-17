@@ -27,7 +27,7 @@ struct Location(PathBuf);
 
 /// Manages the profile's [`Location`]. `setup` calls it before the first
 /// window, whose webview opens the profile: without one it would keep its
-/// profile under the bundle id, outside the Local Server's fence.
+/// profile under the bundle id, outside Local-Server's fence.
 pub fn manage<R: Runtime>(app: &AppHandle<R>, folders: &Folders) {
     app.manage(Location(folders.webview.clone()));
 }

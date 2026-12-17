@@ -99,7 +99,7 @@ const ChatResendMutation = graphql(`
   }
 `);
 
-/** A chat's two switches as the sender sees them, which the Local Server checks a send against. */
+/** A chat's two switches as the sender sees them, which Local-Server checks a send against. */
 export type Switches = { sandboxDisabled: boolean; networkEnabled: boolean };
 
 /**
@@ -301,7 +301,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
 
     const code = error?.graphQLErrors[0]?.extensions?.code;
     // Committed-but-lost looks exactly like never-arrived. Keeping the id lets
-    // Retry ask again under it, and the Local Server answers a repeat by its key. A
+    // Retry ask again under it, and Local-Server answers a repeat by its key. A
     // retry refused as a conflict can be racing its own first attempt, which may
     // yet commit: it stays held, and the next Retry finds that attempt's answer.
     if (error?.networkError || (retrying && code === 'KUBETAIL_CONFLICT')) {
@@ -394,7 +394,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     /**
      * Asks a failed answer's question again: a fresh send under a new id, carrying
      * what the failed row ran on. It is the user asking twice, which is theirs to
-     * do — the Local Server never retries a turn — and it rides the entry's one send, so
+     * do — Local-Server never retries a turn — and it rides the entry's one send, so
      * a press while anything is in flight sends nothing. It never sends the toggle:
      * it is the draft's, and the user gave it for the message they are typing.
      * Nor a snapshot: the screen now does not describe an earlier question.
@@ -404,7 +404,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false).then(createdOf)
         : Promise.resolve(null),
     /**
-     * Asks the chat again from its question `fromID`: the Local Server deletes it and
+     * Asks the chat again from its question `fromID`: Local-Server deletes it and
      * everything after it, and files `content` in its place; `edit` says the user
      * typed it, and Reload sends the question as it was. Like Ask again, it is
      * a fresh send under a new id that carries the pick it names, rides the entry's

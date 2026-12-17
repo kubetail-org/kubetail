@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package read is the tool that reads a text file: one the Local Server saved for a
+// Package read is the tool that reads a text file: one Local-Server saved for a
 // chat, such as a command's full output, without asking, and any other the user
 // approves. It opens nothing else under Kubetail's directories, and what it
 // returns is redacted, whoever wrote the file.
@@ -115,7 +115,7 @@ func New(hidden func() (never, closed []string), fenced ...string) (*Tool, error
 	}, nil
 }
 
-// Definition is the offer: a function named Read, run by the Local Server.
+// Definition is the offer: a function named Read, run by Local-Server.
 func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }

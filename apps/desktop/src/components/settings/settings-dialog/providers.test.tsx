@@ -40,7 +40,7 @@ function serve(models: Model[], state: Partial<Catalog> = {}) {
   catalog.current = { models, snapshotComplete: true, ...state };
 }
 
-// Every provider, as the Local Server lists them, each with no credential. Of the
+// Every provider, as Local-Server lists them, each with no credential. Of the
 // last three, two take no key, since only their connectors sign them, and
 // Ollama takes no credential: it has a host, and starts off.
 const CREDENTIALS: [string, string, string | null][] = [

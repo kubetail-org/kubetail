@@ -265,7 +265,7 @@ func requireNoProcess(t *testing.T, pattern string) {
 }
 
 // Without an absolute home Read starts no shell, so no startup file runs in
-// the Local Server's working directory.
+// Local-Server's working directory.
 func TestRunNeedsAnAbsoluteHome(t *testing.T) {
 	for _, home := range []string{"", "relative"} {
 		t.Run(home, func(t *testing.T) {
@@ -344,7 +344,7 @@ func openDescriptors(t *testing.T) int {
 	return len(entries)
 }
 
-// A shell outlives no Local Server: killed mid-run, the Local Server leaves nothing of
+// A shell outlives no Local-Server: killed mid-run, Local-Server leaves nothing of
 // the shell's group running.
 func TestAShellEndsWithItsServer(t *testing.T) {
 	t.Parallel()

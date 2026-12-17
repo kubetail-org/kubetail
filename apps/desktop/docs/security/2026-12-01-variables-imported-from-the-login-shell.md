@@ -9,10 +9,10 @@ model is [security-model.md](../security-model.md).
 
 ## What it widens
 
-**The Local Server reads the shell's whole environment.** `loginshell.Environ` runs the account's
+**Local-Server reads the shell's whole environment.** `loginshell.Environ` runs the account's
 login shell with `/usr/bin/env -0` between two markers, each entry ended by a NUL, so a value
 holding a newline cannot pass for another entry. A shell exports tokens as readily as editors
-(`VAULT_TOKEN`, `OPENAI_API_KEY`), so the answer can hold secrets. They reach the Local Server's
+(`VAULT_TOKEN`, `OPENAI_API_KEY`), so the answer can hold secrets. They reach Local-Server's
 memory for the request.
 
 **What a sandboxed command may have reaches the webview, and what the user ticks reaches
@@ -72,7 +72,7 @@ sandboxed command can print it, and the model can read it unless `safe.Redact` k
 - **A committed import says so.** One whose list cannot be read back answers
   `KUBETAIL_SAVED_UNREAD`, which the dialog takes as done
   (`TestAnImportThatTookSaysSoWhenTheListFails`).
-- **Values live for the request alone.** The Local Server stores, caches and logs no candidate. A shell
+- **Values live for the request alone.** Local-Server stores, caches and logs no candidate. A shell
   that does not answer is refused with one of `loginshell`'s fixed reasons, which carry no value.
   The webview keeps no value in urql's cache and never writes one to disk. Each shell value shown
   runs the shell once more. Once an import is sent the dialog's read is paused, so the import's

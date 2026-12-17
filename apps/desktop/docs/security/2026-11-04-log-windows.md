@@ -45,7 +45,7 @@ quit or open the account URL.
 - **A push is bounded and stamped.** The page carries at most 192 KiB of selected lines
   (`cutSelection`'s tests), the host refuses a push over 256 KiB or from an earlier page load
   (`own_every_bound_is_refused`, `own_a_push_from_a_stale_generation_is_refused`). Messages cross
-  whole, so the Local Server redacts each whole one before the model reads it. The app window draws a
+  whole, so Local-Server redacts each whole one before the model reads it. The app window draws a
   push only as a count in the chip, never as HTML.
 - **The title is built by the host** from at most three parts, each stripped of invisible
   characters and cut to 60 characters (`window_title`'s tests, `own_every_bound_is_refused`).
@@ -56,5 +56,5 @@ quit or open the account URL.
 
 - **A compromised log window page can do to its cluster what a compromised app window page can**:
   it holds the same GraphQL surface.
-- **Selected lines past the page's bound do not ride**, though the Local Server could have sent them to
+- **Selected lines past the page's bound do not ride**, though Local-Server could have sent them to
   the model. This is a transport cost, not a protection.

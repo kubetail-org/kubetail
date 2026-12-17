@@ -9,7 +9,7 @@ is [security-model.md](../security-model.md); pending work is in [TODO](../TODO.
 ## Scope and confidence
 
 Source review covered the React rendering and GraphQL bridge, Tauri commands/capabilities/CSP,
-Local Server spawning and all three peer-credential implementations, GraphQL/gRPC transport, kubeconfig
+Local-Server spawning and all three peer-credential implementations, GraphQL/gRPC transport, kubeconfig
 loading and automatic probes, cache projection/storage/retirement/size limits, OAuth/keyring/cloud
 sync, and build/release workflows. Dependency review covered the three committed lockfiles.
 Adversaries include hostile cluster responses, modified kubeconfigs, malicious bundled JavaScript,
@@ -30,12 +30,12 @@ outside this checkout. These are explicit verification gaps, not passing results
 
 | ID | Current disposition | Evidence and remaining exposure |
 | --- | --- | --- |
-| S-1 | Mitigated for host-launched Local Servers | `main.go` wraps the listener in `ipc.Authenticated`; UID/PID checks, owner-only Unix socket and Windows DACL. Standalone host PID zero allows the account. Reverse authentication is missing: R-01. |
+| S-1 | Mitigated for host-launched Local-Server processes | `main.go` wraps the listener in `ipc.Authenticated`; UID/PID checks, owner-only Unix socket and Windows DACL. Standalone host PID zero allows the account. Reverse authentication is missing: R-01. |
 | S-2 | **Open — high** | `kubeconfig/restconfig.go` passes exec config to client-go; enabled imported contexts are probed automatically. No consent/trust gate. Kubeconfig trust also covers token/certificate paths and destination/proxy selection. |
 | S-3 | Accepted plaintext design; **retention open — high confidentiality impact** | [Cache ADR](../../../../local-server/docs/adr/2026-09-02-the-cache-is-ordinary-application-data.md). ConfigMaps, pod env, annotations, arbitrary CRDs and event messages can hold credentials. Cloud logout/RBAC revocation does not erase copies. |
 | H-1 | Accepted broad GraphQL authority; exposure remains | [Allowlist ADR](../adr/2026-09-03-no-graphql-operation-allowlist.md). Current mutations affect app/account/cache lifecycle, not arbitrary live Kubernetes resources. Bundled malicious JS can read the mirror and invoke all custom commands. CSP does not reject compromised bundled code. R-02 covers navigation. |
-| H-2 | Mitigated for release endpoint configuration | Host constants become command arguments; untagged Local Server ignores endpoint environment overrides. Ordinary environment effects still exist: kubeconfig selection, proxy/CA settings, executable lookup and log level. |
-| H-3 | **Open — medium** | `entitlements.plist` enables library-validation bypass, JIT and unsigned executable memory. Library validation concerns in-process libraries, not permission to exec a separately signed Local Server. Test the minimum entitlement set in signed macOS bundles before removing exceptions. |
+| H-2 | Mitigated for release endpoint configuration | Host constants become command arguments; untagged Local-Server ignores endpoint environment overrides. Ordinary environment effects still exist: kubeconfig selection, proxy/CA settings, executable lookup and log level. |
+| H-3 | **Open — medium** | `entitlements.plist` enables library-validation bypass, JIT and unsigned executable memory. Library validation concerns in-process libraries, not permission to exec a separately signed Local-Server. Test the minimum entitlement set in signed macOS bundles before removing exceptions. |
 | H-4 | **Open — medium operational risk** | No in-app updater or update notification. Release workflow configures macOS notarization, SignPath MSI signing and GPG checksums; Linux bundles remain unsigned. A manual test-signing policy exists. Actual signing and trusted key distribution are unverified. |
 | S-4 | Mitigated on Unix; Windows accepted dependency | Owner-only umask, directory and SQLite file checks. [Windows profile ACL ADR](../adr/2026-09-02-windows-cache-files-rely-on-the-profile-acl.md). Modes are not encryption or a same-user barrier. |
 | S-5 | Partly mitigated; accepted per-event TTL decision | Default cache ceiling is 2 GiB including WAL/SHM; the janitor stops sync after a sweep, not before allocation. Status history has a seven-day TTL. [Size ADR](../../../../local-server/docs/adr/2026-09-03-bound-the-cache-by-total-size.md). Aggregate disk/memory risk remains R-05. |
@@ -51,14 +51,14 @@ outside this checkout. These are explicit verification gaps, not passing results
 
 ## Additional findings and mitigations
 
-### R-01 — host does not authenticate the Local Server (medium, open)
+### R-01 — host does not authenticate Local-Server (medium, open)
 
 **Evidence:** `src-tauri/src/services/server/ipc.rs::connect_with_budget` accepts any successful
 connection. `service.rs::spawn` uses `Endpoint::pick(std::env::temp_dir())`; the name contains PID
 and a counter. Unix `ipc.Listen` removes an existing path before binding. Windows names share the
 named-pipe namespace. The host retains the child PID but never compares it with the server peer.
 
-**Prerequisite/impact:** a same-account process able to replace the socket can impersonate Local Server
+**Prerequisite/impact:** a same-account process able to replace the socket can impersonate Local-Server
 responses and observe IPC requests. A different account may obstruct a predictable shared-temp
 name; this is not evidence of cross-account credential theft. Windows spoofing feasibility depends
 on pipe creation/access semantics and requires a native test. Server-side peer checks do not
@@ -100,7 +100,7 @@ in logs intentionally; other log producers remain R-06. Existing logs are not sc
 
 **Evidence:** `cloud/api/api.go::parseSSE` capped each scanner line at 1 MiB but appended every
 `data:` line to one builder until a blank line. A compromised/misconfigured cloud endpoint can
-send indefinitely many small lines and exhaust Local Server memory while staying under the line cap.
+send indefinitely many small lines and exhaust Local-Server memory while staying under the line cap.
 
 **Change:** reject aggregate data above 1 MiB before appending. The parser returns an error and
 its owner closes the response/retries with backoff. `TestParseSSEBoundsAggregateFrame` constructs
@@ -164,7 +164,7 @@ See [GitHub's script-injection guidance](https://docs.github.com/en/actions/conc
 PR-only audits do not detect new advisories on an idle branch. npm fails only for high/critical;
 Rust unsound/unmaintained informational advisories need explicit triage. Repository settings may
 add protections, but they were not inspected. A source-tree SBOM is configured; its coverage of
-native runtime libraries and embedded Local Server artifacts was not verified.
+native runtime libraries and embedded Local-Server artifacts was not verified.
 
 **Mitigation owed:** pin actions to reviewed full SHAs; narrow per-job permissions; gate the exact
 release commit on required checks and triaged advisories; schedule scans; verify production signing

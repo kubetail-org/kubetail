@@ -37,7 +37,7 @@ it serves there: `ppa:kubetail/kubetail`, `copr:kubetail/kubetail`, `obs:home:ku
 `aur:<package>` or `guru:dev-util/<package>`. The host tests only that it exists (`updater::package_manager_owns`), before any
 request (`updater::watch_direct_install`). It looks under the prefix its own program is installed
 in, `<prefix>/lib/kubetail-desktop/install-channel` for `<prefix>/bin/kubetail-desktop`
-(`updater::package_manager_marker`), as the Local Server finds bwrap and pasta, so a package under
+(`updater::package_manager_marker`), as Local-Server finds bwrap and pasta, so a package under
 another prefix installs the marker there. The release's own `.deb` and `.rpm` carry none: **no
 marker means a direct install.** A lookup that fails, of the program's path or of the marker,
 has not shown the marker absent, so the app makes no check and logs why. Each package writes the
@@ -56,7 +56,7 @@ no marker, and keep the in-app updater. **MacPorts keeps building without the `u
   that turns the check off. The `-bin` packages of the AUR and GURU repackage the release's
   `.deb`, so they cannot rebuild it; the stamp would hold for some channels and not others. A file
   is something every package format can install.
-- **The Local Server checks**, and the marker is the Local Server's to read. The host is the one checker
+- **Local-Server checks**, and the marker is Local-Server's to read. The host is the one checker
   (see the ADR above), so the host reads the marker.
 - **An inverse marker: the release's own packages install a "direct install" file**, and its
   absence stops the check. The `-bin` packages that repackage the `.deb` would inherit it and have

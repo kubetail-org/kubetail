@@ -4,7 +4,7 @@
 # Runs an area's tests under stress: -shuffle=on, COUNT repetitions and
 # GOMAXPROCS set to CPU, one value, which the report records, with the race
 # detector when RACE is true. KUBETAIL_REQUIRE_SANDBOX, when set, fails the
-# Local Server's sandbox tests rather than skipping them. It writes
+# Local-Server's sandbox tests rather than skipping them. It writes
 # go test's JSON to stress/stress.json, logs each package's result as it lands,
 # so a run that dies before its report still shows which package was running,
 # then has scripts/stress.go write the report report-stress.yml reads, named

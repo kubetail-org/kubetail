@@ -36,12 +36,12 @@ func (s *Sandbox) CountedProcesses(internet bool) (int, error) {
 		return 0, nil
 	}
 	proc, err := os.Open("/proc")
-	if err != nil { // coverage:ignore /proc is mounted wherever the Local Server runs on Linux
+	if err != nil { // coverage:ignore /proc is mounted wherever Local-Server runs on Linux
 		return 0, err
 	}
 	names, err := proc.Readdirnames(-1)
 	_ = proc.Close()
-	if err != nil { // coverage:ignore /proc is mounted wherever the Local Server runs on Linux
+	if err != nil { // coverage:ignore /proc is mounted wherever Local-Server runs on Linux
 		return 0, err
 	}
 	var pids []int

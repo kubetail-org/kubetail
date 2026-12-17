@@ -9,7 +9,7 @@ status: Accepted
 
 ## Context
 
-The webview needs the Local Server's GraphQL API. The Local Server listens on a user-restricted Unix
+The webview needs Local-Server's GraphQL API. Local-Server listens on a user-restricted Unix
 socket (named pipe on Windows) with no TCP listener at all — a deliberate posture: nothing on
 the machine can reach the API except processes that can open that socket. A webview cannot
 speak to a Unix socket directly. This decision predates this file.

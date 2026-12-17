@@ -1,6 +1,6 @@
 # Security record — the AWS connector, 19 November 2026
 
-**Subject:** the Local Server signs in to AWS with AWS's developer-tool sign-in, the flow `aws login`
+**Subject:** Local-Server signs in to AWS with AWS's developer-tool sign-in, the flow `aws login`
 runs, and keeps a refresh token that yields temporary credentials for the signed-in principal,
 with every permission it has. The design is
 [the AWS connector is AWS login with a DPoP-bound session](../../../../local-server/docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md).
@@ -9,8 +9,8 @@ The living model is [security-model.md](../security-model.md).
 ## What changes
 
 - A new credential: an AWS sign-in session — a refresh token and the P-256 key it is bound to —
-  held by the Local Server (`services/connectors/aws`), and fifteen-minute SigV4 credentials in memory.
-- New egress: the Local Server posts a sign-in's code and PKCE verifier, and later the refresh token,
+  held by Local-Server (`services/connectors/aws`), and fifteen-minute SigV4 credentials in memory.
+- New egress: Local-Server posts a sign-in's code and PKCE verifier, and later the refresh token,
   to `us-east-1.signin.aws.amazon.com/v1/token`, each with a DPoP proof.
 - New GraphQL: `awsConnection`, `awsConnectionWatch`, `awsConnect`, `awsConnectCancel`,
   `awsDisconnect`.
@@ -31,7 +31,7 @@ The living model is [security-model.md](../security-model.md).
 - **The redirect is checked**: our `state` before anything else, exactly one `code`, on the
   listener this sign-in started, bound to `127.0.0.1` (`TestARedirectWithTwoCodesIsRefused`,
   `TestListenerRejectsInvalidCallbackWithoutConsuming`).
-- **The webview holds no credential and opens no URL.** The Local Server opens the authorize page it
+- **The webview holds no credential and opens no URL.** Local-Server opens the authorize page it
   built (`TestAWSMutations`; no mutation takes an address).
 - **The keyring is checked before the browser opens** (`TestAKeyringThatCannotHoldASessionOpensNoBrowser`).
 - **A rotated refresh token is in the keyring before credentials are handed out**

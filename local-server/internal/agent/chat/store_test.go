@@ -873,7 +873,7 @@ func providerSearchRow(callID LLMCallID) toolCallEntry {
 	}
 }
 
-// A provider row carries none of the Local Server's lifecycle and a Local Server row always
+// A provider row carries none of Local-Server's lifecycle and a Local-Server row always
 // has a status: the schema refuses either shape broken.
 func TestTheToolCallRowShapeIsChecked(t *testing.T) {
 	t.Parallel()
@@ -1058,7 +1058,7 @@ func TestTheActionCarriesTheRowsFlag(t *testing.T) {
 	assert.Equal(t, "make serve", notices[0].command, "read under the row's contract")
 }
 
-// serverRow is a Local Server call's running row under callID.
+// serverRow is a Local-Server call's running row under callID.
 func serverRow(callID LLMCallID) toolCallEntry {
 	return toolCallEntry{
 		ID: newToolCallID(), LLMCallID: callID, Name: bash.Name, Contract: string(bash.ContractName), Arguments: `{"command":"kubectl delete pod x"}`,

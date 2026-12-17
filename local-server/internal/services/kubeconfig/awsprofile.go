@@ -39,7 +39,7 @@ func awsProfileOf(cfg *api.Config, contextName string) string {
 	if !ok || user.Exec == nil {
 		return ""
 	}
-	// The plugin's environment is the Local Server's with these appended, so the
+	// The plugin's environment is Local-Server's with these appended, so the
 	// last one wins.
 	profile := ""
 	for _, env := range user.Exec.Env {

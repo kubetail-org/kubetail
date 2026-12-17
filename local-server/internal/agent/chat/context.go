@@ -45,7 +45,7 @@ const typicalResultBytes = 4 << 10
 
 // turnInputAllowance is what one turn on box adds to its request, for a budget of
 // maxCalls calls: the context block and a long question, the budget's worth of
-// results at a typical size when the box holds a tool the Local Server runs, and each
+// results at a typical size when the box holds a tool Local-Server runs, and each
 // provider tool's own allowance.
 func turnInputAllowance(box tools.Box, maxCalls int) int {
 	sum := contextTokens + questionTokens

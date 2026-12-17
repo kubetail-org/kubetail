@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // Package browser is the browser half of an OAuth sign-in: the system browser
-// opened on a URL the Local Server built, and the 127.0.0.1 listener its redirect
+// opened on a URL Local-Server built, and the 127.0.0.1 listener its redirect
 // lands on. It knows no issuer.
 package browser
 
@@ -34,7 +34,7 @@ import (
 func Command(goos, rawURL string) (string, []string) {
 	switch goos {
 	case "darwin":
-		// By path: the Local Server's PATH is the login shell's.
+		// By path: Local-Server's PATH is the login shell's.
 		return "/usr/bin/open", []string{rawURL}
 	case "windows":
 		return "rundll32", []string{"url.dll,FileProtocolHandler", rawURL}
@@ -43,9 +43,9 @@ func Command(goos, rawURL string) (string, []string) {
 	}
 }
 
-// Open opens rawURL in the default browser. The Local Server inherits the host's GUI
+// Open opens rawURL in the default browser. Local-Server inherits the host's GUI
 // session env, so the per-OS opener behaves as it would from the host. The
-// Local Server opens through outside.OpenURL, which on macOS starts the opener
+// Local-Server opens through outside.OpenURL, which on macOS starts the opener
 // apart from Kubetail's privacy permissions.
 func Open(rawURL string) error { // coverage:ignore it opens the real browser, which no test may do
 	name, args := Command(runtime.GOOS, rawURL)

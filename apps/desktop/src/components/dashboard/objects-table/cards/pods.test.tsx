@@ -118,7 +118,7 @@ describe('PodDetailsCard', () => {
   });
 });
 
-// The Local Server's reading of POD: proxy runs ready in its body, ten seconds into a retry.
+// Local-Server's reading of POD: proxy runs ready in its body, ten seconds into a retry.
 const STATUS = {
   verdict: 'Failing',
   label: 'CrashLoopBackOff',
@@ -132,7 +132,7 @@ const STATUS = {
 } as const;
 
 describe('ContainersCard', () => {
-  it('lists the containers, then the init containers, each with the status the Local Server read and its restarts', () => {
+  it('lists the containers, then the init containers, each with the status Local-Server read and its restarts', () => {
     render(<ContainersCard object={objectWith(POD, { status: { ...STATUS, containers: [...STATUS.containers] } })} />);
     expect(cells('Containers')).toEqual([
       ['Name', 'Image', 'State', 'Restarts'],

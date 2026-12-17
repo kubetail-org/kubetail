@@ -10,15 +10,15 @@ status: Superseded by [raise-an-os-notification-from-the-host-with-text-fixed-pe
 ## Context
 
 Monitoring runs while the app runs, and closing the last window leaves the app in the tray, so an
-alert must reach the user with no window open. The Local Server decides what alerts; the host owns the
+alert must reach the user with no window open. Local-Server decides what alerts; the host owns the
 OS integration. A notification draws text outside any window and the OS keeps it in its history,
 and the names in it (a workload's, a cluster's) were written by a cluster or the user's kubeconfig.
 
 ## Decision
 
-**The Local Server decides and the host shows.** An alert is raised in the transaction that decides it,
+**Local-Server decides and the host shows.** An alert is raised in the transaction that decides it,
 by setting `incidents.alerted_at` with an `alert_seq` in commit order. The host subscribes to
-`MonitorService.SubscribeAlertEventFeed` over the one host↔Local Server socket and shows each alert
+`MonitorService.SubscribeAlertEventFeed` over the one host↔Local-Server socket and shows each alert
 raised since its own launch, at most 5 a group and then a summary. macOS shows it through
 `UNUserNotificationCenter`; Windows and Linux through `tauri-plugin-notification`, which no window
 may call.

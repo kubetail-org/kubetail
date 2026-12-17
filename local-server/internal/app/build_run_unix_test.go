@@ -28,7 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 )
 
-// leaveDeadRunFolders makes the folder a Local Server that is gone left in each of
+// leaveDeadRunFolders makes the folder a Local-Server that is gone left in each of
 // cfg's runs and tmp directories, and returns the two.
 func leaveDeadRunFolders(t *testing.T, cfg Config) []string {
 	t.Helper()

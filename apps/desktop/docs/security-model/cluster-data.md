@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-The Local Server mirrors each cluster into a SQLite cache on disk, and this page covers what goes into those files and what bounds them. Secret values are redacted at write time, each replaced by a keyed fingerprint under the install's key, or by `[redacted]` without one; a credential field the redactor cannot parse is dropped, and server noise is stripped before storage. The caches and `app.db` are left unencrypted, protected by file mode or ACL; disk encryption is an operator responsibility. A cache has a size ceiling, and every non-watch Kubernetes request carries an idle-read bound. A retention policy, a gesture before a kubeconfig `exec` plugin runs, and budgets on the work an operation causes are not built.
+Local-Server mirrors each cluster into a SQLite cache on disk, and this page covers what goes into those files and what bounds them. Secret values are redacted at write time, each replaced by a keyed fingerprint under the install's key, or by `[redacted]` without one; a credential field the redactor cannot parse is dropped, and server noise is stripped before storage. The caches and `app.db` are left unencrypted, protected by file mode or ACL; disk encryption is an operator responsibility. A cache has a size ceiling, and every non-watch Kubernetes request carries an idle-read bound. A retention policy, a gesture before a kubeconfig `exec` plugin runs, and budgets on the work an operation causes are not built.
 
 ## Protections
 

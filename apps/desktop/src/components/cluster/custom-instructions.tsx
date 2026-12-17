@@ -14,7 +14,7 @@
 
 // A scope's custom instructions. They save on Cmd/Ctrl+Enter or when the box
 // loses focus, never mid-edit, so a chat never reads them half-written.
-// "Saved" shows only once the Local Server has stored them. The parent remounts
+// "Saved" shows only once Local-Server has stored them. The parent remounts
 // this on a scope switch, so text never carries over to another scope.
 import { cn } from '@kubetail/ui/lib/utils';
 import { Check } from 'lucide-react';
@@ -39,7 +39,7 @@ export function CustomInstructions({
   const id = useId();
   const stored = useCustomInstructions(clusterID);
   const [text, setText] = useState('');
-  // What the Local Server holds, as this box last read or wrote it.
+  // What Local-Server holds, as this box last read or wrote it.
   const [savedText, setSavedText] = useState<string | undefined>(undefined);
   // The last stored value read, so a stale answer is never taken twice.
   const [seen, setSeen] = useState<string | undefined>(undefined);

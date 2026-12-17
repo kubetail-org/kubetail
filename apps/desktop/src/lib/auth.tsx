@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Auth state from the Local Server over GraphQL. The renderer never holds tokens — the
-// Local Server owns OAuth + keychain and publishes `authStateWatch` (snapshot, then
+// Auth state from Local-Server over GraphQL. The renderer never holds tokens — the
+// Local-Server owns OAuth + keychain and publishes `authStateWatch` (snapshot, then
 // deltas); `login`/`logout` are thin mutations whose result arrives back over the
 // same subscription. Sign-in is non-blocking: the mutation returns once the browser
 // opens; signed-in state lands later (or never, if abandoned).
@@ -25,7 +25,7 @@ import type { AuthStateWatchSubscription } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
-// Mirrors the Local Server's GraphQL shape; `identity` is non-null only when authenticated.
+// Mirrors Local-Server's GraphQL shape; `identity` is non-null only when authenticated.
 export type Identity = {
   sub: string;
   email: string;

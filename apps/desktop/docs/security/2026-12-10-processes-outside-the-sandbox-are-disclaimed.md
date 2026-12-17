@@ -1,6 +1,6 @@
 # Security record — Processes outside the sandbox are disclaimed, 10 December 2026
 
-**Subject:** on macOS every process the Local Server starts outside the sandbox becomes its own
+**Subject:** on macOS every process Local-Server starts outside the sandbox becomes its own
 responsible process for privacy permissions (TCC), rather than one charged to Kubetail. The
 decision is [ADR: start every process outside the sandbox disclaimed on
 macOS](../../../../local-server/docs/adr/2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md). It closes the
@@ -15,17 +15,17 @@ sandbox](2026-12-10-the-login-shell-runs-outside-the-sandbox.md) accepted. The l
   (`TestTheForwardersCommandIsDisclaimed`). That covers the login shell, a command or background
   task outside the sandbox, `bash --version`, `az`, `gh`, `gcloud`, a `credential_process` and
   the account lookup, each pinned by its own test (`outsidetest.RequireDisclaimed`).
-- **A kubeconfig `exec` plugin runs through the Local Server's `outside-disclaim` subcommand**, which
+- **A kubeconfig `exec` plugin runs through Local-Server's `outside-disclaim` subcommand**, which
   replaces itself with the plugin, disclaimed, keeping its pid, environment, directory and
   descriptors (`TestAnExecPluginIsDisclaimed`,
   `TestTheDisclaimSubcommandBecomesTheProgramDisclaimed`). Its env rides inert through the
-  Local Server, which is still Kubetail's, so a `DYLD_` variable loads nothing there
+  Local-Server, which is still Kubetail's, so a `DYLD_` variable loads nothing there
   (`TestAnExecPluginsEnvTakesNoEffectInTheServer`). They ride under a prefix random to each
-  Local Server, so a variable it inherits or a kubeconfig names reaches the plugin as it was, and
+  Local-Server, so a variable it inherits or a kubeconfig names reaches the plugin as it was, and
   `KUBERNETES_EXEC_INFO` is the one client-go sets for each run, never the kubeconfig's
   (`TestTheCarrierPrefixIsRandomAndStable`,
   `TestTheDisclaimSubcommandGivesTheProgramItsOwnVariables`,
-  `TestTheDisclaimSubcommandRefusesWhatItCannotStart`). It is looked up on the Local Server's `PATH`,
+  `TestTheDisclaimSubcommandRefusesWhatItCannotStart`). It is looked up on Local-Server's `PATH`,
   after `filepath.Clean`, and runs with the variables its env sets, as client-go ran it
   (`TestAnExecPluginIsLookedUpOnTheServersPath`, `TestAnExecPluginsPathIsCleanedAsClientGoCleansIt`),
   and a signal its starter ignores stays ignored

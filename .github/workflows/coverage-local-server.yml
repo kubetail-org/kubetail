@@ -1,6 +1,6 @@
 name: coverage-local-server
 
-# The Local Server's coverage.
+# Local-Server's coverage.
 
 permissions:
   contents: read
@@ -42,7 +42,7 @@ jobs:
           jobs: |
             go: shared local-server
 
-  # One runner per OS: the Local Server's one split by architecture,
+  # One runner per OS: Local-Server's one split by architecture,
   # seccomp_linux_<arch>.go, holds declarations alone, so three profiles hold
   # every statement. macOS 27 is the release users run; nothing in the server
   # branches on the macOS version.

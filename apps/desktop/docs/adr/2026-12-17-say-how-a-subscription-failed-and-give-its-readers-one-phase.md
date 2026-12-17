@@ -10,14 +10,14 @@ status: Accepted
 ## Context
 
 A screen that reads a live list saw "no data yet" for three different things: the list still
-loading, the Local Server having failed the subscription, and the transport being down. The
+loading, Local-Server having failed the subscription, and the transport being down. The
 webview received the server's `subscriptionFailed` frame but handed none of it to the hooks
 ([ADR: watch-failure reporting](2026-08-14-watch-failure-reporting.md)).
 
 Two more facts shaped the fix.
 
 **A subscription can fail in two ways the client must treat differently.** A resolver that
-returns an error, or an argument gqlgen cannot coerce, opens no stream: the Local Server
+returns an error, or an argument gqlgen cannot coerce, opens no stream: Local-Server
 refused the subscription. A stream that opened can die later. A collection watch retries
 either. A cursor tail retries a dead stream from its cursor, but a refused open would fail the
 same way again, so its window stops following. gqlgen sends a refused open as a one-shot
@@ -64,7 +64,7 @@ second time. The context callback keeps the errors whole.
 ## Consequences
 
 - A screen can wait on `phase` and stop on `failed`, with no timer.
-- A dead Local Server reads as `failed`, not as loading.
+- A dead Local-Server reads as `failed`, not as loading.
 - Existing screens draw `failed` as they draw `connecting`. Each chooses its own failure state
   when it needs one.
 - The marker's values are a contract between `subscription_failure.go` and

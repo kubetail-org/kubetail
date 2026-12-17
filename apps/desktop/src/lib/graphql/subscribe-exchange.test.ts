@@ -181,7 +181,7 @@ describe('tauriSubscriptionExchange', () => {
     unsubscribe();
   });
 
-  // The Local Server ends a subscription whose watch died with one data-less frame
+  // Local-Server ends a subscription whose watch died with one data-less frame
   // carrying the reason (SubscriptionFailureExtension). That is a drop that can explain
   // itself, so it takes the drop path — report, mark disconnected, reconnect —
   // and must NOT reach the sink: urql merges each frame into the previous result,
@@ -226,7 +226,7 @@ describe('tauriSubscriptionExchange', () => {
     unsubscribe();
   });
 
-  // The retry after a server failure can find the Local Server gone. Its readers
+  // The retry after a server failure can find Local-Server gone. Its readers
   // must see that too: the server's old reason alone would hide the outage.
   it('marks a retry that cannot dial as unreachable, after a server failure', async () => {
     vi.useFakeTimers();
@@ -390,9 +390,9 @@ describe('tauriSubscriptionExchange', () => {
     await flush();
     liveChannel().onmessage!(OPEN);
 
-    // A graceful server completion is legitimate (Local Server shutdown; chat's
+    // A graceful server completion is legitimate (Local-Server shutdown; chat's
     // finite stream) — it must reconnect (a long-lived watch has to come back
-    // after a Local Server restart) but never banner.
+    // after a Local-Server restart) but never banner.
     liveChannel().onmessage!(COMPLETE);
     expect(reportErrorMock).not.toHaveBeenCalled();
     expect(markDisconnectedMock).toHaveBeenCalledWith(KEY);
@@ -400,7 +400,7 @@ describe('tauriSubscriptionExchange', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(subscribeCalls()).toBe(2);
 
-    // If the Local Server really went away, the reconnect's failed dial produces
+    // If Local-Server really went away, the reconnect's failed dial produces
     // the `error` frame — and *that* reports.
     liveChannel().onmessage!(JSON.stringify({ type: 'error', payload: 'server down' }));
     expect(reportErrorMock).toHaveBeenCalledTimes(1);
@@ -679,7 +679,7 @@ describe('tauriSubscriptionExchange', () => {
 
     // Drop, then reconnect. The host acks `graphql_subscribe` (a new channel is
     // opened) but the dial fails, so it emits an `error` frame instead of
-    // `open` — modelling a Local Server that's down. No `open` ⇒ no markConnected,
+    // `open` — modelling a Local-Server that's down. No `open` ⇒ no markConnected,
     // so the hook keeps its last-known data through the outage.
     liveChannel().onmessage!(CLOSED);
     await vi.advanceTimersByTimeAsync(1_000);

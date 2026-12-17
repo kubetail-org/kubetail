@@ -24,7 +24,7 @@
 // (internal/devprofile). It reaches three places:
 //
 //   - the host, in KUBETAIL_DEV_ID, which src-tauri/build.rs bakes in for its
-//     folders and keyring service, and the host passes to the Local Server as
+//     folders and keyring service, and the host passes to Local-Server as
 //     --dev-id;
 //   - Tauri, in a --config overlay (devprofile.Overlay): the profile's own
 //     identifier, and so its own single-instance lock, and the dev server's
@@ -95,7 +95,7 @@ func run(args []string) error {
 		"KUBETAIL_DEV_PORT="+strconv.Itoa(port),
 	)
 	// Worktrees may share an absolute CARGO_TARGET_DIR, where a build of one
-	// would replace the host and Local Server binaries another's running app
+	// would replace the host and Local-Server binaries another's running app
 	// starts. A target folder set in a Cargo config file stays shared.
 	if target := os.Getenv("CARGO_TARGET_DIR"); filepath.IsAbs(target) {
 		cmd.Env = append(cmd.Env, "CARGO_TARGET_DIR="+filepath.Join(target, profile))

@@ -72,7 +72,7 @@ jobs:
             actions: codeql actions
 
       # Every analysis the pull request skips, for Reuse · Base analysis's
-      # matrix. The Local Server and the desktop's host have one per OS. GitHub
+      # matrix. Local-Server and the desktop's host have one per OS. GitHub
       # appends each entry's values to the job's name, so an entry holds the
       # parts of its category, not the category itself.
       - id: skipped
@@ -156,11 +156,11 @@ jobs:
         with:
           category: /language:rust
 
-  # The Local Server is a module outside go.work, and the desktop's host a
+  # Local-Server is a module outside go.work, and the desktop's host a
   # Cargo workspace of its own. CodeQL analyzes only the files the runner's OS
   # compiles, so each runs once per OS, under a category of its own.
   local-server:
-    name: Go · Local Server (${{ matrix.os }})
+    name: Go · Local-Server (${{ matrix.os }})
     needs: plan
     if: needs.plan.outputs.local-server == 'true'
     strategy:
@@ -206,7 +206,7 @@ jobs:
           restored-at: ${{ steps.setup.outputs.go-cache-restored-at }}
 
   # The extractor runs build.rs, so the job needs what a real build does: the
-  # toolchain, Tauri's Linux packages and a Local Server binary for tauri-build to
+  # toolchain, Tauri's Linux packages and a Local-Server binary for tauri-build to
   # find. Without them OUT_DIR and cfg(desktop) are unset.
   desktop-rust:
     name: Rust · Desktop (${{ matrix.os }})

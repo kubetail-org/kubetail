@@ -28,7 +28,7 @@ import (
 )
 
 // scratchDir is a throwaway chat directory for one run that belongs to no
-// chat, under the cache's tmp directory and named for the Local Server's pid, so a
+// chat, under the cache's tmp directory and named for Local-Server's pid, so a
 // sweep takes what a crash left.
 type scratchDir string
 

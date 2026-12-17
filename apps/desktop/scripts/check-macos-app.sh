@@ -4,16 +4,16 @@
 # Fails unless the signed app's two binaries carry the identities Kubetail
 # pins, on every architecture of the universal build:
 #
-# - The Local Server meets its designated requirement: identifier kubetail-local-server
+# - Local-Server meets its designated requirement: identifier kubetail-local-server
 #   under an Apple-issued certificate of team-id, embedded in each slice in
-#   Developer ID's default form. Each Keychain item trusts the Local Server by that
+#   Developer ID's default form. Each Keychain item trusts Local-Server by that
 #   requirement, so a change would prompt every user for every item after the
 #   update.
-# - Each slice of the Local Server runs on the bundle's minimum macOS
+# - Each slice of Local-Server runs on the bundle's minimum macOS
 #   (LSMinimumSystemVersion): cgo's link otherwise stamps the build machine's.
-# - The host meets the requirement the Local Server checks every connection
+# - The host meets the requirement Local-Server checks every connection
 #   against (hostRequirement in local-server/internal/lib/ipc/hostcheck.go), or
-#   the Local Server would refuse it.
+#   Local-Server would refuse it.
 #
 # release-desktop.yml runs it on the signed bundle.
 set -eu

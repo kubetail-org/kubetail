@@ -11,7 +11,7 @@ The living model is [security-model.md](../security-model.md).
   `Config.KeychainService`, account `<id>-api-key` (`openrouter-saved-api-key` for OpenRouter),
   held by `services/providerkeys`.
 - **This is the first secret typed into the webview.** Its path is the key box's state, one urql
-  mutation's variables, the `graphql_query` body, the Local Server's resolver, the service.
+  mutation's variables, the `graphql_query` body, Local-Server's resolver, the service.
 - New GraphQL: `providerCredentials`, `providerCredentialsWatch`, `providerKeySave`,
   `providerKeyDelete`. The OpenRouter connector loses `FromEnvironment`.
 
@@ -19,7 +19,7 @@ The living model is [security-model.md](../security-model.md).
 
 - **The host forwards the body unexamined and logs none of it**, answered, refused by status,
   failed to connect or timed out (`a_query_logs_no_body`, `a_timed_out_query_logs_no_body`).
-- **The Local Server's error presenter logs the operation type, Go error types and `code` alone**, and
+- **Local-Server's error presenter logs the operation type, Go error types and `code` alone**, and
   every refusal is a sentinel that wraps no key (`TestProviderKeySaveReturnsAndLogsNoKey` reads the
   raw log and every response after a save and a refused save).
 - **The webview's error exchange hands the bus the whole `CombinedError`**, which holds the

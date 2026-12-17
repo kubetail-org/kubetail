@@ -14,7 +14,7 @@ answers the call with one outcome per command. The living model is
 **Several commands from one call, each under the same gate.** A `shell_call` is one `tool_use`
 named `shell` in the record, its input the action as the API sent it. `callRows`
 (`services/chat/tools.go`) expands it before anything is written: one pending row per command, its
-`arguments` `{"command": …}` written by the Local Server (`shellCallBlock`) in the one shape
+`arguments` `{"command": …}` written by Local-Server (`shellCallBlock`) in the one shape
 `readBashInput`, `commandLine` and `messageCommands` read, so the card and the transcript agree
 with a `bash` row by construction. Every command's card is on the user at once. Each runs only
 after the user approves that command, and the ticket chain runs the approved ones one at a time
@@ -32,7 +32,7 @@ in command order, whatever order they were decided in. Pinned by:
 ## The caps
 
 The model sends `timeout_ms` and `max_output_length`. Both are requests, never orders: each is
-clamped to the Local Server's own (`commandTimeout`; `commandResultBudget` split across the call's
+clamped to Local-Server's own (`commandTimeout`; `commandResultBudget` split across the call's
 commands), zero takes the cap, negative is bad input, and the model's number is read as bytes so
 it never gets more characters than it asked for. `TestAShellCallsCapsAreBounded` pins each arm.
 `cutOutput` ends under any budget, including one under its own note's length

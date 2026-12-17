@@ -32,23 +32,23 @@ use super::grpc::{
 use super::ipc::{Endpoint, Target};
 use super::logs::forward_server_line;
 
-/// First-token marker the Local Server prints on stdout once its listener is up
+/// First-token marker Local-Server prints on stdout once its listener is up
 /// (`local-server/main.go`); the drain task matches it to flip the readiness watch.
 const READY_MARKER: &[u8] = b"READY ";
 
-/// First-token marker the Local Server prints on stdout, followed by the reason,
+/// First-token marker Local-Server prints on stdout, followed by the reason,
 /// when it cannot compose the app; it exits 1 right after.
 const FATAL_MARKER: &[u8] = b"FATAL ";
 
 /// How long [`ServerService::ready`] waits for [`READY_MARKER`]. Startup is not
-/// a dial but a sum: on macOS and Linux the Local Server first runs the user's login
+/// a dial but a sum: on macOS and Linux Local-Server first runs the user's login
 /// shell (`local-server/internal/app/userenv`, ten seconds at worst), then
 /// migrates and binds. The model catalogs are discovered after `READY`, so they
 /// are not in it. The frontend's `ReadyGate` does not retry on its own — one
 /// timeout is an error screen — so this clears that sum with room to spare.
 const READY_BUDGET: Duration = Duration::from_secs(30);
 
-/// Local Server child lifecycle state. `graceful_shutdown` takes `child` (dropping
+/// Local-Server child lifecycle state. `graceful_shutdown` takes `child` (dropping
 /// it closes stdin) but keeps `pid` so `kill` can still force-terminate;
 /// `exited` makes `kill` skip the pid fallback — the number may be reused.
 struct State {
@@ -60,7 +60,7 @@ struct State {
     exited: bool,
 }
 
-/// Where the Local Server's startup stands, as its stdout reports it.
+/// Where Local-Server's startup stands, as its stdout reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Startup {
     Pending,
@@ -69,7 +69,7 @@ enum Startup {
     Failed(String),
 }
 
-/// Owns the bundled Local Server child process and its IPC bridges (query client,
+/// Owns the bundled Local-Server child process and its IPC bridges (query client,
 /// SSE reader, gRPC channel), all on the [`Endpoint`] picked at spawn time.
 /// Construct via [`ServerService::spawn`]. Shutdown can be driven from any
 /// thread (state behind `Arc<Mutex>`).
@@ -88,21 +88,21 @@ pub struct ServerService {
 }
 
 impl ServerService {
-    /// Spawns the Local Server; a background task drains its event stream (log
+    /// Spawns Local-Server; a background task drains its event stream (log
     /// forwarding + termination reporting). `server` makes the command from
     /// its arguments: `app.rs` resolves the bundled binary, a test a stand-in.
     pub fn spawn(
         folders: &Folders,
         server: impl FnOnce(Vec<OsString>) -> Result<Command>,
     ) -> Result<Self> {
-        // The one folder the host places for the Local Server: a squatted name can
-        // move it. The Local Server places the rest itself.
+        // The one folder the host places for Local-Server: a squatted name can
+        // move it. Local-Server places the rest itself.
         let runtime = &folders.runtime;
         let endpoint = Endpoint::pick(runtime)?;
 
         let (mut rx, child) = server(cmd_args(&endpoint, runtime))?.spawn()?;
         let pid = child.pid();
-        // The Local Server's own account of its startup is in its `server.log`,
+        // Local-Server's own account of its startup is in its `server.log`,
         // in the layout's log folder, so desktop.log records that it was spawned
         // and says where to look.
         tracing::info!(pid, log_dir = ?folders.logs, "server spawned");
@@ -204,7 +204,7 @@ impl ServerService {
         }
     }
 
-    /// Waits for the Local Server's [`READY_MARKER`]; errors with the Local Server's
+    /// Waits for Local-Server's [`READY_MARKER`]; errors with Local-Server's
     /// own reason after [`FATAL_MARKER`], if it exits first (`Io`), or if
     /// [`READY_BUDGET`] elapses (`TimedOut`). The frontend's startup gate —
     /// without it the first GraphQL call silently absorbs the bind-wait
@@ -254,7 +254,7 @@ impl ServerService {
         self.subscription_client.cancel_webview(webview);
     }
 
-    /// Runs the Local Server's synchronous login setup (loopback bind + browser
+    /// Runs Local-Server's synchronous login setup (loopback bind + browser
     /// open); the resulting session change arrives via
     /// [`Self::watch_auth_state`].
     pub async fn start_login(&self) -> Result<()> {
@@ -296,7 +296,7 @@ impl ServerService {
     }
 
     /// Graceful shutdown: dropping the [`CommandChild`] closes stdin, and the
-    /// Local Server treats stdin EOF as "parent gone" (cross-platform, unlike POSIX
+    /// Local-Server treats stdin EOF as "parent gone" (cross-platform, unlike POSIX
     /// signals). Blocks until the process exits or `timeout` lapses — safe from
     /// the `RunEvent` handler. Returns `false` on timeout (follow up with
     /// [`ServerService::kill`]; the pid is retained for that). No-op → `true`
@@ -325,7 +325,7 @@ impl ServerService {
         exit_rx.recv_timeout(timeout).is_ok()
     }
 
-    /// Force-terminates the Local Server. Kills through the live child handle if
+    /// Force-terminates Local-Server. Kills through the live child handle if
     /// held, else by retained pid — but only if the process hasn't been
     /// observed to exit (a reused pid must not be killed). Best-effort and
     /// idempotent; for a clean exit call
@@ -361,7 +361,7 @@ impl ServerService {
     }
 }
 
-/// What the drain task updates as the Local Server's events arrive.
+/// What the drain task updates as Local-Server's events arrive.
 struct Drain {
     state: Arc<Mutex<State>>,
     startup_tx: watch::Sender<Startup>,
@@ -381,7 +381,7 @@ impl Drain {
                     tracing::warn!(?payload, "server exited uncleanly");
                 }
 
-                // No Local Server, so no peer is legitimate any more.
+                // No Local-Server, so no peer is legitimate any more.
                 let _ = self.expect_tx.send(None);
 
                 // `kill` must skip the pid fallback after this (pid may be
@@ -400,17 +400,17 @@ impl Drain {
     }
 }
 
-/// Whether the Local Server's exit was a completed stop: code 0 and no signal. Its
+/// Whether Local-Server's exit was a completed stop: code 0 and no signal. Its
 /// watchdog exits 1 on a wedged stop, and the host's kill is a signal.
 fn exited_cleanly(code: Option<i32>, signal: Option<i32>) -> bool {
     code == Some(0) && signal.is_none()
 }
 
-/// The OS-keychain service the Local Server stores sign-in under: the product name,
+/// The OS-keychain service Local-Server stores sign-in under: the product name,
 /// as the entry is user-visible in Keychain Access and Credential Manager.
 /// Renaming it orphans every stored sign-in, so it is its own constant even
 /// though it matches the data directory's leaf today. Each dev profile has its
-/// own, so two worktrees' Local Servers never rotate one refresh token.
+/// own, so two worktrees' Local-Server processes never rotate one refresh token.
 const KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
     concat!("Kubetail-", env!("KUBETAIL_DEV_PROFILE"))
 } else {
@@ -418,26 +418,26 @@ const KEYCHAIN_SERVICE: &str = if cfg!(debug_assertions) {
 };
 
 /// A worktree's dev ID (`build.rs`), empty for a release or a debug build made
-/// without one, which the Local Server takes as none.
+/// without one, which Local-Server takes as none.
 const DEV_ID: &str = if cfg!(debug_assertions) {
     env!("KUBETAIL_DEV_ID")
 } else {
     ""
 };
 
-/// CLI flags for the Local Server; a free function so the contract is unit-testable
+/// CLI flags for Local-Server; a free function so the contract is unit-testable
 /// without the Tauri runtime.
 ///
-/// `--host-pid` is the only process the Local Server's endpoint will serve. We are
+/// `--host-pid` is the only process Local-Server's endpoint will serve. We are
 /// its sole client — the webview reaches it through us — so this closes the
 /// endpoint to every other process running as the user.
 ///
-/// `--dev` and `--dev-id` are this build's profile, so the Local Server's folders
-/// take the host's leaf whatever the Local Server was built with.
+/// `--dev` and `--dev-id` are this build's profile, so Local-Server's folders
+/// take the host's leaf whatever Local-Server was built with.
 ///
-/// `runtime` is the one folder the host places for the Local Server; it places the
+/// `runtime` is the one folder the host places for Local-Server; it places the
 /// rest itself, its log file included. Paths go as the OS spells them: a lossy
-/// conversion would hand the Local Server a different directory than the host uses.
+/// conversion would hand Local-Server a different directory than the host uses.
 fn cmd_args(socket: &Endpoint, runtime: &Path) -> Vec<OsString> {
     let mut args: Vec<OsString> = [
         ("--socket", socket.as_arg().into()),
@@ -497,7 +497,7 @@ impl FrameSink for TauriChannelSink {
     }
 }
 
-/// Handles one line of the Local Server's stdout. stdout carries the readiness
+/// Handles one line of Local-Server's stdout. stdout carries the readiness
 /// protocol and nothing else; any other line there is as unexpected as a
 /// stderr line and forwarded the same way.
 fn stdout_line(line: &[u8], startup: &watch::Sender<Startup>) {
@@ -577,7 +577,7 @@ mod tests {
         wait_ready(rx).await.expect("ready");
     }
 
-    /// The Local Server exits right after its `FATAL` line, so the reason must win
+    /// Local-Server exits right after its `FATAL` line, so the reason must win
     /// over the closed channel.
     #[tokio::test(start_paused = true)]
     async fn wait_ready_returns_the_servers_reason() {
@@ -612,10 +612,10 @@ mod tests {
         );
     }
 
-    /// Pins the host↔Local Server CLI contract (`--socket`, the runtime directory
-    /// and `--host-pid`); changing it without updating the Local Server silently
+    /// Pins the host↔Local-Server CLI contract (`--socket`, the runtime directory
+    /// and `--host-pid`); changing it without updating Local-Server silently
     /// misroutes the socket or drops the peer check. The OAuth issuer is compiled
-    /// into the Local Server, so no argument names it. The Local Server places every
+    /// into Local-Server, so no argument names it. Local-Server places every
     /// other folder itself; `local-server/internal/app/layout/testdata/layouts.json` pins where.
     #[test]
     fn cmd_args_passes_the_runtime_directory_and_host_pid() {
@@ -634,7 +634,7 @@ mod tests {
             format!("--dev={}", cfg!(debug_assertions)),
             format!("--dev-id={DEV_ID}"),
         ];
-        // Debug builds put the Local Server's records on the terminal beside the
+        // Debug builds put Local-Server's records on the terminal beside the
         // host's; a release build's stderr stays quiet.
         if cfg!(debug_assertions) {
             want.push("--log-stderr".to_owned());
@@ -643,7 +643,7 @@ mod tests {
         assert_eq!(cmd_args(&path, &runtime), want);
     }
 
-    /// Linux paths are bytes, not UTF-8. The Local Server must fence the directory
+    /// Linux paths are bytes, not UTF-8. Local-Server must fence the directory
     /// the host writes, not a lossy spelling of it.
     #[cfg(unix)]
     #[test]
@@ -667,7 +667,7 @@ mod tests {
         assert!(!exited_cleanly(None, None));
     }
 
-    /// Spawns `sh -c script` as the Local Server, returning the service and the
+    /// Spawns `sh -c script` as Local-Server, returning the service and the
     /// arguments it was handed.
     #[cfg(unix)]
     fn spawn_script(
@@ -727,8 +727,8 @@ mod tests {
         assert!(!service.kill(), "idempotent");
     }
 
-    /// The Local Server places and fences every folder itself, and the host
-    /// makes none of the Local Server's: it is handed the runtime directory alone,
+    /// Local-Server places and fences every folder itself, and the host
+    /// makes none of Local-Server's: it is handed the runtime directory alone,
     /// which a squatted name can move, and no log file.
     #[cfg(unix)]
     #[test]
@@ -760,7 +760,7 @@ mod tests {
         service.kill();
     }
 
-    /// A pipe read error is logged; it neither readies nor ends the Local Server.
+    /// A pipe read error is logged; it neither readies nor ends Local-Server.
     #[test]
     fn a_stream_error_changes_nothing() {
         let state = Arc::new(Mutex::new(State {

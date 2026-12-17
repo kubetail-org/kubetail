@@ -27,7 +27,7 @@ use crate::updater::{Installer, UpdateOffer};
 use crate::webview_log::{self, WebviewRecord};
 use crate::window_manager::{self, on_blocking_pool, Press};
 
-/// Probes the Local Server's IPC listener; the frontend's startup gate. `Err`
+/// Probes Local-Server's IPC listener; the frontend's startup gate. `Err`
 /// (frontend `networkError`) once the connect budget elapses.
 #[tauri::command]
 pub async fn ready(state: State<'_, AppState>) -> Result<()> {
@@ -90,7 +90,7 @@ pub async fn webview_record_error<R: Runtime>(
     Ok(())
 }
 
-/// Forwards a GraphQL query/mutation to the Local Server over UDS HTTP. Returns
+/// Forwards a GraphQL query/mutation to Local-Server over UDS HTTP. Returns
 /// body + real HTTP status; only a transport failure is `Err` (frontend
 /// `networkError`/retry). Shape matches `src/lib/graphql/invoke-fetch.ts`.
 #[tauri::command]
@@ -98,7 +98,7 @@ pub async fn graphql_query(state: State<'_, AppState>, body: String) -> Result<G
     state.server.query(body).await
 }
 
-/// Registers a GraphQL subscription (one SSE connection to the Local Server).
+/// Registers a GraphQL subscription (one SSE connection to Local-Server).
 /// Returns the op id for [`graphql_unsubscribe`]. Shape matches
 /// `src/lib/graphql/subscribe-exchange.ts`.
 ///

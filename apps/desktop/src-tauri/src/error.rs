@@ -29,7 +29,7 @@ pub enum AppError {
     #[error("tauri error: {0}")]
     Tauri(#[from] tauri::Error),
 
-    /// e.g. spawning the Local Server binary.
+    /// e.g. spawning the Local-Server binary.
     #[error("shell error: {0}")]
     Shell(#[from] tauri_plugin_shell::Error),
 

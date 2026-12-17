@@ -1,6 +1,6 @@
 # Security record — The view rides the question, 17 October 2026
 
-**Subject:** a send carries a snapshot of the focused log view, and the Local Server writes it into the
+**Subject:** a send carries a snapshot of the focused log view, and Local-Server writes it into the
 question's context block as a `## View` section: the `LogsView` call that opened the view, what
 was on screen, and the lines the user selected. This is rung 3 of the log-views sequence. The
 living model is [security-model.md](../security-model.md).
@@ -14,7 +14,7 @@ says a view will ride, and how many selected lines with it, before they send, an
 
 ## What holds it
 
-- **The Local Server reads the view, the webview names it.** A snapshot carries a `ToolCallID`; the
+- **Local-Server reads the view, the webview names it.** A snapshot carries a `ToolCallID`; the
   section restates that call's stored `shown_action`, never a selector from the client. A call of
   another chat, of another tool, or with no action refuses the send with nothing written, as does
   a snapshot on a send that creates a chat (`TestASendRefusesASnapshotItCannotVouchFor`).

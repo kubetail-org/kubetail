@@ -13,7 +13,7 @@ status: Accepted
 through several of its statements: the streams, where each runs, whether a container is starting,
 and the pods' UIDs. Each statement ran through `CachedData.QueryOwn` on its own, so each read the
 cache as it stood when that statement started
-(→ [the Local Server's own mirror reads keep their connections](2026-10-13-the-local-servers-own-mirror-reads-keep-their-connections.md)).
+(→ [Local-Server's own mirror reads keep their connections](2026-10-13-the-local-servers-own-mirror-reads-keep-their-connections.md)).
 
 A follow joins those answers. When a pod's container started between the streams statement and the
 starting one, the first read it as waiting, with no log to stream, and the second as running, so

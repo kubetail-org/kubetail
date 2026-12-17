@@ -1,6 +1,6 @@
 # Security record — The notification inbox, 2 December 2026
 
-**Subject:** a notification is a row of the inbox in `app.db`, which the Local Server's
+**Subject:** a notification is a row of the inbox in `app.db`, which Local-Server's
 `services/notifications` keeps. The webview reads and marks rows over GraphQL. The host reads two
 gRPC streams on `NotificationService` (`apps/desktop/proto/notification.proto`). One is the unread
 state, for the tray. The other is the OS feed, which the host shows through the OS
@@ -17,7 +17,7 @@ alert did. An `event_type` the host lacks shows `New notification` and no label.
 
 **A press names a notification, not an incident.** `os_notification_press_take` hands the page an
 id or none. The page looks the id up in its own map and follows that row's `destination`, a closed
-set the Local Server validated when the row was inserted. A press the host cannot name opens the inbox.
+set Local-Server validated when the row was inserted. A press the host cannot name opens the inbox.
 
 **On Windows and Linux, a plugin id is a delivery's `seq`.** No run gives a `seq` twice, so an id
 names one notification for good. The host names a press only from the newest 64 it showed this run.
@@ -52,7 +52,7 @@ It adds no command, event or capability.
   (`linux_withdraws_only_what_this_run_showed`, `windows_withdraws_nothing`).
 - **No model output reaches the OS.** The templates are the host's, and the labels are the ones
   the monitor's integration wrote.
-- **The feeds ride the one host↔Local Server socket**, whose peer is checked on every dial.
+- **The feeds ride the one host↔Local-Server socket**, whose peer is checked on every dial.
 
 ## Residuals
 

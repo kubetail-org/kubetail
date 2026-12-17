@@ -73,7 +73,7 @@ describe('ChatRenameBox', () => {
     expect(onDone).toHaveBeenCalledWith('keyboard');
   });
 
-  // A generated title can end in a space: the Local Server trims before it cuts to 80.
+  // A generated title can end in a space: Local-Server trims before it cuts to 80.
   it('writes nothing for an untouched draft, though trimming it would change it', () => {
     const { rerender } = render(<ChatRenameBox chat={{ ...CHAT, title: 'First chat ' }} onDone={onDone} />);
     rerender(<ChatRenameBox chat={{ ...CHAT, title: 'Renamed elsewhere' }} onDone={onDone} />);

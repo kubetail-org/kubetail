@@ -407,7 +407,7 @@ describe('chatTitleOf', () => {
   });
 });
 
-// The Local Server's `Rename` pins the same cases (`TestRenameTrimsAndCountsAsTheWebviewDoes`,
+// Local-Server's `Rename` pins the same cases (`TestRenameTrimsAndCountsAsTheWebviewDoes`,
 // `TestRenameRefusesAnEmptyOverlongOrMultilineTitle`).
 describe('normalizeChatTitle, chatTitleTooLong and chatTitleHasLineBreak', () => {
   it('trims what Go’s TrimSpace trims, and nothing else', () => {
@@ -672,7 +672,7 @@ function providerSearch(query: string): SearchFields {
   };
 }
 
-/** A search the Local Server ran, succeeded unless a case says otherwise. */
+/** A search Local-Server ran, succeeded unless a case says otherwise. */
 function serverSearch(query: string): SearchFields {
   return { ...providerSearch(query), runsOn: 'LocalServer', status: 'Succeeded' };
 }
@@ -694,7 +694,7 @@ describe('actionKindLabel', () => {
 });
 
 describe('ranSearch', () => {
-  // A Local Server search is drawn as a call until it has succeeded; the provider's
+  // A Local-Server search is drawn as a call until it has succeeded; the provider's
   // has no status and has always run.
   it('passes a provider search and a succeeded server search', () => {
     expect(ranSearch(providerSearch('q'))).toBe(true);
@@ -744,7 +744,7 @@ describe('searchesOf', () => {
   });
 });
 
-/** A citation of a web page, as the Local Server serves it. */
+/** A citation of a web page, as Local-Server serves it. */
 function cited(url: string, title: string): ChatCitation {
   return { type: 'web_search_result_location', url, title, citedText: '' };
 }
@@ -786,7 +786,7 @@ describe('textOf across a server call', () => {
   });
 });
 
-/** A cluster write of approval id and status, as the Local Server serves it. */
+/** A cluster write of approval id and status, as Local-Server serves it. */
 function clusterWrite(id: string, status: ChatSandboxAction['approval']['status']): ChatSandboxAction {
   return {
     approval: { id, status, duration: null },
@@ -822,7 +822,7 @@ function clusterWrite(id: string, status: ChatSandboxAction['approval']['status'
   };
 }
 
-/** A cloud platform request of approval id and status, as the Local Server serves it. */
+/** A cloud platform request of approval id and status, as Local-Server serves it. */
 function cloudRequest(id: string, status: ChatSandboxAction['approval']['status']): ChatSandboxAction {
   return {
     approval: { id, status, duration: null },

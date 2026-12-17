@@ -261,11 +261,11 @@ func (p process) signal(sig syscall.Signal) error {
 // outside.Command when it has none, in a process group of its own, its stdout
 // and stderr on w, or why it cannot start. ctx is what exec kills it on; a
 // task passes none. Either way the command, a task included, ends with the
-// Local Server.
+// Local-Server.
 //
 // A sandboxed run also leads a session of its own, so it has no controlling
 // terminal: input pushed into one (TIOCSTI) is run by whatever reads it,
-// outside the sandbox. The Local Server has one when started from a terminal.
+// outside the sandbox. Local-Server has one when started from a terminal.
 func shellCmd(ctx context.Context, s spec, w *os.File) (process, error) {
 	var p process
 	attr := &syscall.SysProcAttr{Setpgid: true}

@@ -12,10 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Shared proto contract for host(Rust) <-> Local Server(Go) gRPC auth control channel.
+// Shared proto contract for host(Rust) <-> Local-Server(Go) gRPC auth control channel.
 //
 // This file is the single source of truth for the AuthService wire format,
-// consumed by both the Local Server (via protoc, see local-server/grpc/authpb) and
+// consumed by both Local-Server (via protoc, see local-server/grpc/authpb) and
 // the Rust host (via tonic-build, see src-tauri/build.rs). It deliberately
 // sits at the repo root alongside poke.proto.
 

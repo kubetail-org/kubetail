@@ -45,7 +45,7 @@ user would ask of a mirror.
   because `additionalPrinterColumns` sits inside each `spec.versions[]` entry. They are stored as a
   JSON string on `kind_catalog.printer_columns` and kept as a string on `KindRow`, because the row
   is the kinds watch's `comparable` diff value and the string is what makes an edited CRD arrive as
-  `Modified`. Descriptors only; the Local Server computes no cell values.
+  `Modified`. Descriptors only; Local-Server computes no cell values.
 - **Two loops wake a sweep the supervisor cannot schedule.**
   `wakeOnConnectionChange` (which, since the kind supervisor, wakes the session's kinds with the
   sweep) carries both directions: a suspended run schedules
@@ -68,7 +68,7 @@ user would ask of a mirror.
   sensitivity is handled by redaction at write time.
 - **Prune on a partial answer, dropping the broken group's kinds.** Deletes records and rows for
   kinds that still exist, and hides the broken API behind an empty nav.
-- **Compute printer cell values in the Local Server.** The native body ships to the client, which
+- **Compute printer cell values in Local-Server.** The native body ships to the client, which
   evaluates the jsonPath itself.
 
 ## Consequences

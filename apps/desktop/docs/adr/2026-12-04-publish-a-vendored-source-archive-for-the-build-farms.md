@@ -13,7 +13,7 @@ amended_by:
 
 Kubetail Desktop is to be published through Launchpad, COPR and OBS. Each rebuilds the app from
 source, and Launchpad does it with no network. The desktop's build pulls from three ecosystems: Go
-modules for the Local Server, crates for the Rust host and pnpm packages for the webview. A farm that can
+modules for Local-Server, crates for the Rust host and pnpm packages for the webview. A farm that can
 fetch none of them cannot build the app. Issue #1966.
 
 The CLI already solves this: `release-cli.yml` attaches `kubetail-<version>-vendored.tar.gz`, the
@@ -32,7 +32,7 @@ Each desktop release attaches `kubetail-desktop-<version>-vendored.tar.gz`, buil
 
 - the repo's `LICENSE` and every file git tracks under `apps/desktop/`;
 - the prebuilt webview, `apps/desktop/dist/`, so a farm needs no Node or pnpm;
-- the Local Server's Go modules, from `go work vendor`;
+- Local-Server's Go modules, from `go work vendor`;
 - the host's crates, from `cargo vendor-filterer`, for Linux and macOS on x86_64 and aarch64 with
   `tauri/custom-protocol`, and a `src-tauri/.cargo/config.toml` that builds from them. Every other
   crate is an empty stub, so `cargo build --frozen` still resolves the whole `Cargo.lock`. The protoc
@@ -42,7 +42,7 @@ Each desktop release attaches `kubetail-desktop-<version>-vendored.tar.gz`, buil
   `build-bwrap.sh` and `build-pasta.sh` build from without fetching;
 - the release's version, in its copies of `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and
   `src-tauri/Cargo.lock`, and in a `VERSION` file `scripts/build-server.go` reads, so the four
-  commands build a host and a Local Server that report it with no flag;
+  commands build a host and a Local-Server that report it with no flag;
 - `VENDORED.md`, the toolchains and libraries the build needs and its four commands.
 
 **It carries macOS's crates as well as Linux's**, so MacPorts, which builds the CLI from the CLI's
@@ -56,7 +56,7 @@ points at it.
 The archive is reproducible. Each Linux bundle job of `release-desktop.yml` builds it, and the
 release job fails unless both architectures' archives are byte-equal. `packages-desktop.yml` builds
 it on each push to `main`, compares the two, and runs `scripts/check-vendored-source.sh`: in an
-Ubuntu 22.04 container started with `--network none`, it builds the Local Server, bwrap, pasta and the
+Ubuntu 22.04 container started with `--network none`, it builds Local-Server, bwrap, pasta and the
 host from the archive, and fails unless each prints the archive's version for `--version`.
 
 **The farms build with the toolchains this repo pins, or newer.** The check mounts the pinned Go and

@@ -108,7 +108,7 @@ func (c *challengedConn) refuse(reason string) {
 	c.err = errChallengeFailed
 }
 
-// AnswerChallenge reads the challenge the Local Server writes on a new connection
+// AnswerChallenge reads the challenge Local-Server writes on a new connection
 // and echoes it, as the host does before anything else
 // (src-tauri/src/services/server/ipc.rs).
 func AnswerChallenge(conn io.ReadWriter) error {

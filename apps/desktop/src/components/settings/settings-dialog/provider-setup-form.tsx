@@ -14,7 +14,7 @@
 
 // The form a provider is configured from, drawn in its dialog: a choice of
 // where its credentials come from, then that source's fields. A saved key is
-// handed to the Local Server for the keyring and kept nowhere here; a connector
+// handed to Local-Server for the keyring and kept nowhere here; a connector
 // source sends the user to the Connectors tab. The rest are placeholders.
 import { Radio } from '@base-ui/react/radio';
 import { RadioGroup } from '@base-ui/react/radio-group';
@@ -183,7 +183,7 @@ function SourceOption({ source, credential }: { source: CredentialSource; creden
   );
 }
 
-// A source's note, from what the Local Server holds. It reads the key variable from
+// A source's note, from what Local-Server holds. It reads the key variable from
 // its launch environment or the login shell, once, at start.
 function SourceNote({ source, credential }: { source: CredentialSource; credential?: ModelProviderCredentialState }) {
   if (source === 'environment' && credential && credential.keyVariable !== null) {

@@ -338,7 +338,7 @@ type toolCallEntry struct {
 	LLMCallID LLMCallID
 	Position  int
 	// ByProvider is a call the model's provider ran, stored runs_on 'model_provider';
-	// every other call is the Local Server's.
+	// every other call is Local-Server's.
 	ByProvider bool
 	// Name is the tool's name in the box. Contract is its tool's contract when
 	// the row was first written, empty for a tool the box did not hold.

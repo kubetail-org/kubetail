@@ -48,7 +48,7 @@ scalar ClusterID
 
 """
 An arbitrary JSON value carried verbatim. Backs a cached Kubernetes object's full
-native body: the Local Server forwards the stored, decompressed object JSON as-is (no
+native body: Local-Server forwards the stored, decompressed object JSON as-is (no
 per-field GraphQL typing), and the frontend casts it to a typed Kubernetes object.
 """
 scalar JSON
@@ -95,13 +95,13 @@ type Condition {
   """
   Whether this condition reports process-scoped state (a live connection, a running
   sync worker) rather than durable truth. A liveness condition written by a previous
-  Local Server process reads as `Unknown` until the controller re-confirms it, so the UI
+  Local-Server process reads as `Unknown` until the controller re-confirms it, so the UI
   never shows a stale `True` after a restart. `reason` is preserved across that
   downgrade, so it still says what the last known state was.
   """
   liveness: Boolean!
   """
-  Whether `status` is a downgrade the Local Server derived rather than one a controller
+  Whether `status` is a downgrade Local-Server derived rather than one a controller
   wrote: a liveness condition left behind by an earlier process, read as `Unknown`
   until re-confirmed. When true, `reason`, `message` and the stamps below describe
   the **last known** status, not this `Unknown` — so a consumer must not present
@@ -568,7 +568,7 @@ type ClusterCacheStats {
   liveBytes: Int!
   "True when `liveBytes` is over the ceiling. Soft by one sweep interval, so a cache can read over before anything acts on it; false for a cache nobody has open, which cannot grow."
   overSizeLimit: Boolean!
-  "The ceiling on `liveBytes`, 0 when unbounded. Sent so a client can render how close a cache is without hardcoding the Local Server's default."
+  "The ceiling on `liveBytes`, 0 when unbounded. Sent so a client can render how close a cache is without hardcoding Local-Server's default."
   sizeLimitBytes: Int!
 }
 
@@ -953,7 +953,7 @@ type ClusterCachedDataOverview {
   cacheID: ObjectID!
   "The namespace this value was read for; empty for every namespace."
   namespace: String!
-  "The Local Server's clock when the value was read."
+  "Local-Server's clock when the value was read."
   asOf: Time!
   "Every node, whatever the namespace."
   nodes: ClusterCachedDataOverviewNodes!
@@ -1072,7 +1072,7 @@ type ClusterCachedDataObjectCollectionWatchFrame {
 }
 
 # --- Models ---
-# What the Local Server can answer with. A keyed provider lists its models while it has a credential; a
+# What Local-Server can answer with. A keyed provider lists its models while it has a credential; a
 # feature that calls a model names one of these per call. A provider is named by its
 # id, a string rather than an enum: a provider is data, and one added at runtime has
 # no member.
@@ -1092,17 +1092,17 @@ enum LLMDialect {
   Fake
 }
 
-"A provider the Local Server can send a turn to."
+"A provider Local-Server can send a turn to."
 type ModelProvider {
   "Stable for the life of the app: what `chatSend` and a stored message name."
   id: String!
   "What a picker shows as the group heading."
   label: String!
-  "The provider's default dialect, which a model of its catalog may override. Null on a provider the Local Server no longer holds — a stored message's, labelled by its id — since nothing but the id is known of it."
+  "The provider's default dialect, which a model of its catalog may override. Null on a provider Local-Server no longer holds — a stored message's, labelled by its id — since nothing but the id is known of it."
   llmDialect: LLMDialect
 }
 
-"A model the Local Server can answer with."
+"A model Local-Server can answer with."
 type Model {
   provider: ModelProvider!
   id: String!
@@ -1115,7 +1115,7 @@ type Model {
 
 # --- Model provider credentials ---
 # Where each provider's credential comes from. A key typed into the Providers pane is
-# saved in the OS keyring; no key ever leaves the Local Server.
+# saved in the OS keyring; no key ever leaves Local-Server.
 
 "Which credential signs a provider's requests. The highest one present does: Connector, then SavedKey, then EnvironmentKey."
 enum ModelProviderCredentialSource {
@@ -1186,7 +1186,7 @@ enum ChatMessageRole {
 
 "How far along an assistant's turn is. A user message is always `Complete`."
 enum ChatMessageStatus {
-  "Still being written. Reconciled to `Failed` if the Local Server restarts."
+  "Still being written. Reconciled to `Failed` if Local-Server restarts."
   Streaming
   "Stopped on a command the user has not decided: in flight, drawn with the approval request."
   WaitingApproval
@@ -1243,14 +1243,14 @@ type SandboxDefault {
   clusterOverride: Boolean!
 }
 
-"Whether sandboxed Bash is offered on this machine. It is fixed for the Local Server's life, so this is a query and not a watch."
+"Whether sandboxed Bash is offered on this machine. It is fixed for Local-Server's life, so this is a query and not a watch."
 type SandboxState {
   available: Boolean!
-  "What the probe found, such as Seatbelt or bwrap at /usr/bin/bwrap, or why there is none, in the Local Server's words."
+  "What the probe found, such as Seatbelt or bwrap at /usr/bin/bwrap, or why there is none, in Local-Server's words."
   reason: String!
   "Whether a sandboxed command can be given the internet on this machine."
   networkAvailable: Boolean!
-  "Why not, in the Local Server's words; empty when it can."
+  "Why not, in Local-Server's words; empty when it can."
   networkReason: String!
 }
 
@@ -1273,7 +1273,7 @@ type ChatMessage {
   `text` (what a person reads), `thinking` (the summary of an answer's thinking), `native` (a
   provider's own block, kept for it alone), `context` (the cluster card the app attached to a
   question), `tool_use` (the model asking for a tool: `id`, `name`, `input`), `tool_result`
-  (the Local Server's answer to one, by `id`, with `isError` when it refused) and `server_use` (a
+  (Local-Server's answer to one, by `id`, with `isError` when it refused) and `server_use` (a
   call the provider ran, in a `tool_use`'s fields; its row is in `toolCalls`). Each has a
   `type`; `text`, `thinking`, `context` and `tool_result` carry their `text`.
   """
@@ -1296,7 +1296,7 @@ type ChatMessage {
   model: String!
   """
   The provider whose model it was. Null on a user message, which no provider wrote. A
-  message outlives its provider: one the Local Server no longer holds is labelled by its id.
+  message outlives its provider: one Local-Server no longer holds is labelled by its id.
   """
   provider: ModelProvider
   "How hard it was asked to think, in the provider's own words. Empty where the model has no such knob, and on a user message."
@@ -1371,7 +1371,7 @@ while its approval is `Pending` and its call `Running`.
 """
 type SandboxAction {
   approval: ToolCallApproval!
-  "The action the request is, as the Local Server's classifier read it. Null when this build cannot read the stored request; the action then offers Deny alone."
+  "The action the request is, as Local-Server's classifier read it. Null when this build cannot read the stored request; the action then offers Deny alone."
   action: PermissionAction
   "The request as sent. Null with a null action, and for an action with no request."
   request: SandboxRequest
@@ -1495,7 +1495,7 @@ type ToolAction {
   logsWatch: LogsWatchAction
 }
 
-"A live view of logs the user is looking at, as the Local Server hands it to the log backend."
+"A live view of logs the user is looking at, as Local-Server hands it to the log backend."
 type LogsViewAction {
   "What the view reads, in the order asked. Their lines are merged by timestamp."
   sources: [LogsViewSource!]!
@@ -1506,7 +1506,7 @@ type LogsViewAction {
   anchor: LogsViewAnchor!
   "Whether the viewer keeps the end in view as lines arrive. Lines arrive either way; the user can unpin it by hand."
   pinToEnd: Boolean!
-  "When the Local Server resolved the view, on its clock."
+  "When Local-Server resolved the view, on its clock."
   resolvedAt: Time!
 }
 
@@ -1552,7 +1552,7 @@ type LogsWatchAction {
   maxBytes: Int!
   "Where each line is cut."
   maxMessageBytes: Int!
-  "When the Local Server started the watch, on its clock."
+  "When Local-Server started the watch, on its clock."
   resolvedAt: Time!
   "When the watch ends on time alone: the call's `until`, cut to a day, else a day after `resolvedAt`."
   until: Time!
@@ -1650,7 +1650,7 @@ type SearchAction {
   query: String!
 }
 
-"A page fetched: the URL as the Local Server fetches it, and the host it dials."
+"A page fetched: the URL as Local-Server fetches it, and the host it dials."
 type FetchAction {
   "The URL, upgraded to https, its host in ASCII."
   url: String!
@@ -1672,7 +1672,7 @@ type MemoryAction {
   scope: String!
 }
 
-"Who ran a tool call: the Local Server, on the user's machine, or the model's provider, on its own servers."
+"Who ran a tool call: Local-Server, on the user's machine, or the model's provider, on its own servers."
 enum ToolCallRunsOn {
   LocalServer
   ModelProvider
@@ -1803,7 +1803,7 @@ type ChatMessageCollectionWatchFrame {
 # view is the backend's half of a LogsViewAction; the anchor and the pin are the
 # viewer's.
 
-"One log line, as the Local Server read it. Every string came from the cluster, so draw it as text."
+"One log line, as Local-Server read it. Every string came from the cluster, so draw it as text."
 type LogRecord {
   "When the container runtime stamped it."
   timestamp: Time!
@@ -1959,7 +1959,7 @@ input LogsViewFilterInput {
   values: [String!]!
 }
 
-"What the user's open log view shows as they send. The Local Server reads the view itself from the call."
+"What the user's open log view shows as they send. Local-Server reads the view itself from the call."
 input LogsViewSnapshotInput {
   "The `LogsView`, `LogsRead` or `LogsWatch` call whose view is open. It must be a call of the chat the send is to; a `LogsRead` one must have a `viewAround`, and a `LogsWatch` one a finished task with one."
   callID: ToolCallID!
@@ -2154,7 +2154,7 @@ type PermissionRule {
   line: String!
 }
 
-"A classified action, as the Local Server's classifier wrote it. Every string is cluster, cloud or user text: draw it through VisibleText."
+"A classified action, as Local-Server's classifier wrote it. Every string is cluster, cloud or user text: draw it through VisibleText."
 type PermissionAction {
   "What the action reaches: a cluster, or a cloud platform."
   target: PermissionTarget!
@@ -2312,8 +2312,8 @@ type ChatGPTConnection {
 }
 
 # --- OpenRouter connector ---
-# OpenRouter's sign-in, which grants an API key labelled "Kubetail" that the Local Server keeps in
-# the OS keyring. The Local Server opens the browser on a URL it built; no mutation carries a URL.
+# OpenRouter's sign-in, which grants an API key labelled "Kubetail" that Local-Server keeps in
+# the OS keyring. Local-Server opens the browser on a URL it built; no mutation carries a URL.
 # No key is here.
 
 "The OpenRouter connector's state. No key is ever here."
@@ -2324,7 +2324,7 @@ type OpenRouterConnection {
 }
 
 # --- AWS connector ---
-# AWS's sign-in for developer tools, the flow `aws login` runs. The Local Server keeps the
+# AWS's sign-in for developer tools, the flow `aws login` runs. Local-Server keeps the
 # session in the OS keyring and opens the browser on a URL it built; no mutation carries a
 # URL. No credential is here.
 
@@ -2338,7 +2338,7 @@ type AWSConnection {
 }
 
 # --- GitHub connector ---
-# GitHub's device flow under Kubetail's OAuth App. The Local Server asks GitHub for a code, opens
+# GitHub's device flow under Kubetail's OAuth App. Local-Server asks GitHub for a code, opens
 # the browser on GitHub's page, and the user enters the code shown here. The token it grants
 # is kept in the OS keyring and sent by the sandbox's GitHub proxy. No token is here.
 
@@ -2355,7 +2355,7 @@ type GitHubConnection {
 
 # --- Google connector ---
 # Google's sign-in for installed apps, under Kubetail's client, whose tokens run the Gemini
-# models on Vertex AI in the user's Google Cloud project. The Local Server opens the browser on a
+# models on Vertex AI in the user's Google Cloud project. Local-Server opens the browser on a
 # URL it built; no mutation carries a URL. No token is here.
 
 "The Google connector's state. No token is ever here."
@@ -2447,7 +2447,7 @@ type FolderBoundaries {
 
 "What every sandboxed run reads, in the groups Settings draws, as the run's policy has it: each folder there, less what a Deny on the same folder shuts and Kubetail's directories."
 type SandboxReads {
-  "The system folders every sandboxed run reads, with the Local Server's own binary. Draw each through VisibleText."
+  "The system folders every sandboxed run reads, with Local-Server's own binary. Draw each through VisibleText."
   system: [String!]!
   "Each toolchain location the sandbox looks in, found or not; every sandboxed run reads the folders in its `read`."
   toolchains: [SandboxToolchain!]!
@@ -2521,7 +2521,7 @@ type EnvVar {
 type SandboxExecutablesReport {
   "A probe is running; its reports land in `executables` when it ends."
   probing: Boolean!
-  "How many probes have started since the Local Server did. A state watch keeps its latest value alone, so a probe's start and end can arrive as one frame; a watcher that asked for a probe knows it started once this moved."
+  "How many probes have started since Local-Server did. A state watch keeps its latest value alone, so a probe's start and end can arrive as one frame; a watcher that asked for a probe knows it started once this moved."
   probes: Int!
   "Every executable the probe checks, the curated ones then the user's, as the last probe found each. Empty on a machine with no sandbox."
   executables: [SandboxExecutable!]!
@@ -2529,7 +2529,7 @@ type SandboxExecutablesReport {
 
 "The Sandbox console's last command, as it runs and once it ends."
 type SandboxConsoleRun {
-  "Counts the console's commands since the Local Server started. A state watch keeps its latest value alone, so a watcher tells one command from the next by this."
+  "Counts the console's commands since Local-Server started. A state watch keeps its latest value alone, so a watcher tells one command from the next by this."
   number: Int!
   "The command as the user typed it. User text: draw it through VisibleText."
   command: String!
@@ -2545,7 +2545,7 @@ type SandboxConsoleRun {
   discarded: Int!
   "How the command exited; null while it runs, when it never started, or when its code could not be read."
   exitCode: Int
-  "The Local Server's line on a command that did not simply exit: `Command timed out after 120s`, `Command cancelled`, an exit code that could not be read, or `could not start: …`. Null otherwise."
+  "Local-Server's line on a command that did not simply exit: `Command timed out after 120s`, `Command cancelled`, an exit code that could not be read, or `could not start: …`. Null otherwise."
   notice: String
   "How long the command ran, in milliseconds; 0 while it runs."
   durationMs: Int!
@@ -2653,7 +2653,7 @@ type MonitorTarget {
   readState: MonitorReadState!
   "Each signal the last reading could not judge, sorted by name. Empty while `readState` is `NeverRead` or `Ok`."
   unknownSignals: [MonitorUnknownSignal!]!
-  "Whether the target's integration can triage its incidents. Fixed for the life of the Local Server."
+  "Whether the target's integration can triage its incidents. Fixed for the life of Local-Server."
   canTriage: Boolean!
 }
 
@@ -3140,7 +3140,7 @@ type Mutation {
   chatGPTConnectCancel: Boolean!
   "Sign out on this machine, then ask OpenAI to end the session. Returns once this machine is signed out; an unconfirmed revocation arrives on chatGPTConnectionStateWatch. Refused (KUBETAIL_VALIDATION_ERROR) while Restoring."
   chatGPTDisconnect: Boolean!
-  "Open ChatGPT's usage settings in the browser. The address is the Local Server's constant."
+  "Open ChatGPT's usage settings in the browser. The address is Local-Server's constant."
   chatGPTUsageOpen: Boolean!
   # --- OpenRouter connector ---
   "Open the browser on OpenRouter's sign-in. Returns once the attempt starts or fails; the outcome, a browser that could not open or a keyring that cannot keep the key included, arrives on openRouterConnectionStateWatch. Refused (KUBETAIL_VALIDATION_ERROR) while Restoring, during an attempt, while connected, and while a key the keyring would not delete is still there."
@@ -3149,7 +3149,7 @@ type Mutation {
   openRouterConnectCancel: Boolean!
   "Delete the key on this machine. The key stays live on OpenRouter until the user deletes it there. Errors when the key could not be deleted; the state is then Failed with NotDeleted, and calling again retries. The provider's saved key, then its environment key, signs in its place. Refused (KUBETAIL_VALIDATION_ERROR) while Restoring."
   openRouterDisconnect: Boolean!
-  "Open OpenRouter's key settings in the browser. The address is the Local Server's constant."
+  "Open OpenRouter's key settings in the browser. The address is Local-Server's constant."
   openRouterKeysOpen: Boolean!
 
   # --- AWS connector ---
@@ -3167,7 +3167,7 @@ type Mutation {
   gitHubConnectCancel: Boolean!
   "Delete the token on this machine. It stays authorized on GitHub until the user revokes Kubetail there. Errors when the token could not be deleted; the state is then Failed with NotDeleted, and calling again retries. Refused (KUBETAIL_VALIDATION_ERROR) while Restoring."
   gitHubDisconnect: Boolean!
-  "Open GitHub's authorized OAuth Apps settings in the browser. The address is the Local Server's constant."
+  "Open GitHub's authorized OAuth Apps settings in the browser. The address is Local-Server's constant."
   gitHubSettingsOpen: Boolean!
 
   # --- Google connector ---
@@ -3332,7 +3332,7 @@ type Subscription {
   awsConnectionStateWatch: AWSConnection!
 
   # --- Model ---
-  "A state watch of every model the Local Server can answer with, in catalog order (the first entry is what a picker starts on), a fresh list each time a provider's catalog changes. The ChatGPT plan's models come and go with its connection."
+  "A state watch of every model Local-Server can answer with, in catalog order (the first entry is what a picker starts on), a fresh list each time a provider's catalog changes. The ChatGPT plan's models come and go with its connection."
   modelsStateWatch: [Model!]!
 
   # --- Model provider credentials ---

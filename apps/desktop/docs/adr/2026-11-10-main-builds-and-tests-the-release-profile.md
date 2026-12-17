@@ -14,7 +14,7 @@ found two splits CI never built, and filed [#844](https://github.com/kstackhq/ks
 
 - **The release profile.** `cfg!(debug_assertions)` changes `is_app_origin` (the navigation
   allowlist admits the dev server only in debug), the `Kubetail`/`Kubetail-dev` data and runtime
-  directories, the keychain service, the Local Server's flags and log routing, and `main.rs`'s
+  directories, the keychain service, Local-Server's flags and log routing, and `main.rs`'s
   `windows_subsystem`. CI built and tested `src-tauri` under the dev profile alone, so the shipped
   half of each branch was first compiled by `release-desktop.yml` at a tag, and never tested.
   `is_app_origin`'s test asserts against `cfg!(debug_assertions)`, so it had only ever pinned the
@@ -44,7 +44,7 @@ glibc and `webkit2gtk`, and runs its tests there.
 - **Lower the profile for the tests** (`lto = false`, more codegen units). `debug_assertions` would
   still be off, but the build would no longer be the one that ships, and changing `CARGO_PROFILE_*`
   for one step rebuilds every dependency.
-- **Run `pnpm tauri build` on 22.04**, bundling the `.deb` and `.rpm`. It needs the Local Server, the
+- **Run `pnpm tauri build` on 22.04**, bundling the `.deb` and `.rpm`. It needs Local-Server, the
   frontend, bwrap and pasta built first, which is the release workflow's whole Linux path. The
   failure [#844](https://github.com/kstackhq/kstack/issues/844) names is the host linking a newer system library, which `cargo build` on 22.04
   already catches; the bundle steps change with Tauri and the release workflow, not with a PR.

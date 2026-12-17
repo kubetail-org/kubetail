@@ -5,7 +5,7 @@ macOS a binary's name is its signing identifier, and every keychain item the ser
 its designated requirement, which names that identifier. The identifier is the boundary every
 macOS credential is bound to. The decision is
 [ADR: each component keeps its files in a subfolder of the shared roots](../adr/2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md);
-the earlier record is [macOS credentials bound to the signed Local Server](2026-12-10-macos-credentials-bound-to-the-signed-local-server.md);
+the earlier record is [macOS credentials bound to the signed Local-Server](2026-12-10-macos-credentials-bound-to-the-signed-local-server.md);
 the living model is [credentials.md](../security-model/credentials.md) (CRED-34).
 
 ## What changes

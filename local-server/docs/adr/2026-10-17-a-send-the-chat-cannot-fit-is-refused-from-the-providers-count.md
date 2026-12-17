@@ -12,7 +12,7 @@ status: Accepted
 This decision predates this file; it was recorded in `local-server/CLAUDE.md` when `roomFor`
 (`internal/agent/chat/context.go`) landed. A chat that has grown past a model's context window
 fails every turn on that model, and each failure is a paid request the user did not need to make.
-The Local Server has no tokenizer, so it cannot measure the next request itself. What it has is the
+Local-Server has no tokenizer, so it cannot measure the next request itself. What it has is the
 usage each provider reports on every model call.
 
 ## Decision
@@ -40,7 +40,7 @@ answers instead.
 
 ## Alternatives considered
 
-- **Count tokens in the Local Server.** It would need a tokenizer per provider, kept in step with each
+- **Count tokens in Local-Server.** It would need a tokenizer per provider, kept in step with each
   vendor's. The provider's own reported count is exact for the prefix it read.
 - **Rely on the provider's refusal alone.** Every send past the window would be a failed, paid
   request, repeated as often as the user pressed Send or Ask again.
@@ -54,4 +54,4 @@ ceiling, since the allowance is built from the budgets themselves.
 
 ## Revisit when
 
-The Local Server gains a tokenizer, or a provider documents how server-tool sampling is counted.
+Local-Server gains a tokenizer, or a provider documents how server-tool sampling is counted.

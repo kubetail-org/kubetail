@@ -36,10 +36,10 @@ pub struct AppState {
     /// `tray::watch_auth_state`.
     pub tray: Arc<Mutex<TraySnapshots>>,
     /// App-wide graceful-shutdown signal, cancelled once on Quit *before* the
-    /// Local Server is torn down. Every app-lifetime background task (tray/wake
+    /// Local-Server is torn down. Every app-lifetime background task (tray/wake
     /// supervisors, signal handler) must hold a clone and select on
     /// [`CancellationToken::cancelled`] so it doesn't retry against a dying
-    /// Local Server.
+    /// Local-Server.
     pub shutdown: CancellationToken,
     /// Where a quit is: `ExitRequested` starts the wait once and prevents every
     /// request during it.

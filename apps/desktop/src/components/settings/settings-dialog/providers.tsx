@@ -14,7 +14,7 @@
 
 // The Settings dialog's Providers tab: every provider, in one alphabetical
 // list, each set up or not, and each set up or configured from a dialog. Each
-// row the Local Server's credential state watch sends follows it.
+// row Local-Server's credential state watch sends follows it.
 import { Button } from '@kubetail/ui/elements/button';
 import {
   DropdownMenu,

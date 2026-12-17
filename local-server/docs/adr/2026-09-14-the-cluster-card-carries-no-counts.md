@@ -18,7 +18,7 @@ a CI run. Either the card is resent on every turn it moved, spending the 4 KiB o
 model asked about, or the model holds a stale number in context with nothing on the card saying
 so, and answers with it.
 
-The card's shape mirrored the Local Server's subsystems — a `cache` object with the health reason and
+The card's shape mirrored Local-Server's subsystems — a `cache` object with the health reason and
 two tallies, lists beside it — where the model asks three things: which cluster is this, can I
 trust what follows, and what is in it.
 

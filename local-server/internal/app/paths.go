@@ -23,13 +23,13 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/bash"
 )
 
-// paths is every file and directory the Local Server keeps, each in the kind of
+// paths is every file and directory Local-Server keeps, each in the kind of
 // directory it belongs to, grouped by the service that owns it. Each service
 // is handed its own and names nothing else; each owner makes its own
 // directories. A shipped path is never renamed or moved: nothing migrates the
 // layout on upgrade, so it only grows (docs/persisted-data.md).
 //
-// The Local Server is the Local Server, and keeps its files in its own subfolder,
+// Local-Server is Local-Server, and keeps its files in its own subfolder,
 // `server/`, of the data and cache roots, which every Kubetail program
 // shares; the runtime folder is flat, its names carrying the component.
 //
@@ -44,9 +44,9 @@ import (
 //	  kube/<cache id>.db                   cluster: the mirror
 //	  logs/<cache id>.db                   logs: the cache's log lines
 //	  kubectl/<cluster id>/<server>/       bash: the kubectl cache
-//	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's TMPDIR, the Local Server's lock
+//	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's TMPDIR, Local-Server's lock
 //	<runtime>/                             what lives for a session
-//	  server-<host pid>-<n>.sock           the host; one a killed Local Server left is swept at start
+//	  server-<host pid>-<n>.sock           the host; one a killed Local-Server left is swept at start
 //	  shell/, shell-<dev id>/              bash: the snapshot, and Windows' scripts
 //	  runs/<pid>-*/, runs/<pid>.lock       app: a run's kubeconfig and socket, the lock
 //
@@ -72,7 +72,7 @@ type paths struct {
 // shellDirName is the shell folder's name in the runtime folder, which every
 // dev profile shares on Unix: each worktree's is its own, since a server
 // empties its shell folder at start. It is a sibling of the plain `shell`,
-// not inside it, which a plain dev Local Server empties.
+// not inside it, which a plain dev Local-Server empties.
 func shellDirName(devID string) string {
 	if devID == "" {
 		return "shell"
@@ -118,5 +118,5 @@ func pathsOf(cfg Config) paths {
 	return p
 }
 
-// serverDirName is the Local Server's subfolder of the data and cache roots.
+// serverDirName is Local-Server's subfolder of the data and cache roots.
 const serverDirName = "server"

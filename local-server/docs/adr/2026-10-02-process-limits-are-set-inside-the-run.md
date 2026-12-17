@@ -25,7 +25,7 @@ macOS counts processes, never threads.
 ## Decision
 
 A run carries `sandbox.Limits` on its `Policy`, and the run's first processes set them, never
-the Local Server:
+Local-Server:
 
 - **The forwarder (`sandbox-init`) sets a core size of zero on every run, and no other limit.**
   On macOS it becomes every run's first process, with or without a relay.
@@ -99,7 +99,7 @@ the Local Server:
 - On macOS a process that ignores `SIGXCPU` outlives its CPU limit, since XNU enforces no hard
   one (`TestAnIgnoredSIGXCPUOutlivesTheLimit` pins it), and memory is the clock's alone.
 - The base is read once per run, and the probe decides the namespace once: if user namespaces
-  are turned off while Kubetail runs, later runs' forks fail until it restarts. A Local Server in a
+  are turned off while Kubetail runs, later runs' forks fail until it restarts. A Local-Server in a
   container's PID namespace scans short. A user running as root has no process limit.
 - `strace` and `gdb` do not run in the Linux sandbox. A process can still read its own
   descendants' `/proc/<pid>/mem` and `environ`, which the kernel checks without the syscall.

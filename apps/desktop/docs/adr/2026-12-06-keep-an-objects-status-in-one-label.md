@@ -9,8 +9,8 @@ status: Accepted
 
 ## Context
 
-The Local Server stores each object's status as `status_label` and `status_verdict`
-([Judge each object's status in the Local Server, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
+Local-Server stores each object's status as `status_label` and `status_verdict`
+([Judge each object's status in Local-Server, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md)).
 That ADR's *Revisit when* expected a detail column: the reason in an APIService's
 `Unavailable (MissingEndpoints)` would move there, and so could a pending pod's `Unschedulable`.
 
@@ -25,7 +25,7 @@ join. Counting and health go by the verdict.
 
 **An object's status is one label and one verdict. There is no `status_detail` column.**
 
-**A reason worth showing at a glance joins the label, written by the Local Server**, as an
+**A reason worth showing at a glance joins the label, written by Local-Server**, as an
 APIService's `Unavailable (MissingEndpoints)` does. Whether a kind's label carries a reason is
 decided kind by kind, when there is a need. No label changes with this decision.
 

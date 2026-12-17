@@ -27,7 +27,7 @@ import (
 )
 
 // A sandboxed run's environment is the table and nothing else: with the
-// Local Server's holding every name NeverEnv matches and every LC_*, none of them
+// Local-Server's holding every name NeverEnv matches and every LC_*, none of them
 // passes, and nothing in it is a name no run may hold. The user's variables
 // follow LANG and TZ, and every name but those is one the user cannot set.
 func TestTheSandboxedEnvironmentIsFixed(t *testing.T) {

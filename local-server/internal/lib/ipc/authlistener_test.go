@@ -62,7 +62,7 @@ func TestAuthenticated_RejectsForeignPeer(t *testing.T) {
 }
 
 // A rejection is not a listener error: returning it from Accept would let any
-// unauthorized process kill the Local Server's serving loop.
+// unauthorized process kill Local-Server's serving loop.
 func TestAuthenticated_KeepsAcceptingAfterRejection(t *testing.T) {
 	ln, path := listenAuth(t, Policy{HostPID: os.Getpid()})
 
@@ -95,7 +95,7 @@ func TestAuthenticated_AcceptsHostPeer(t *testing.T) {
 	assertRoundTrip(t, acceptOne(ln), path)
 }
 
-// A standalone Local Server run has no host pid to pin, and falls back to the uid.
+// A standalone Local-Server run has no host pid to pin, and falls back to the uid.
 func TestAuthenticated_WithoutHostPIDAcceptsSameUID(t *testing.T) {
 	ln, path := listenAuth(t, Policy{})
 	assertRoundTrip(t, acceptOne(ln), path)
@@ -158,7 +158,7 @@ func TestRejectNamesWhyAPeerIsRefused(t *testing.T) {
 }
 
 // A peer that passes the uid and pid checks but fails the signature check is
-// refused and verifies no host, so a signed Local Server started by hand with
+// refused and verifies no host, so a signed Local-Server started by hand with
 // --host-pid naming its caller serves nothing and reads no keyring. The next
 // peer passes, is served and verifies the host.
 func TestAuthenticated_RejectsAPeerThatFailsTheSignatureCheck(t *testing.T) {
@@ -276,7 +276,7 @@ func TestOnlyASignatureCheckedConnectionIsPinned(t *testing.T) {
 	assert.False(t, pinned)
 }
 
-// assertClosed checks that the Local Server closed conn: a read that times out
+// assertClosed checks that Local-Server closed conn: a read that times out
 // instead means the peer was accepted and is waiting to be served.
 func assertClosed(t *testing.T, conn net.Conn) {
 	t.Helper()

@@ -103,7 +103,7 @@ func TestGidZeroIsAnAdminGroup(t *testing.T) {
 	assert.False(t, adminGroup(20))
 }
 
-// A group's name is looked up once for the Local Server's life.
+// A group's name is looked up once for Local-Server's life.
 func TestAGroupIsLookedUpOnce(t *testing.T) {
 	lookups := fakeGroups(t, "staff")
 	group := dirWithMode(t, t.TempDir(), "group", 0o775)

@@ -74,7 +74,7 @@ type awsProfile struct {
 	buckets *awsproxy.Buckets
 }
 
-// NewAWS is AWS, reaching it through client: nil is the Local Server's own
+// NewAWS is AWS, reaching it through client: nil is Local-Server's own
 // network. profileOf is the AWS profile a kube-context's credentials plugin
 // reaches AWS as, "" for none (services/kubeconfig); newLogin makes a
 // profile's login, "" being the SDK's default chain.

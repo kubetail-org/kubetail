@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fails if the Local Server binary links client-go's typed clients or any k8s.io/api package,
+# Fails if the Local-Server binary links client-go's typed clients or any k8s.io/api package,
 # for the GOOS and GOARCH it runs under: CI runs it once per platform.
 # kubernetes/scheme registers every API group, so one import of discovery or the typed
 # clientset adds about 16 MB. Test imports are not linked, so tests may use them.

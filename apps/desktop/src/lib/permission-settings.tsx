@@ -63,7 +63,7 @@ const PermissionSettingsGetDocument = graphql(`
 `);
 
 // The rules drawn while a cluster is picked, whole, so what is drawn is what
-// the one answer holds. Which rules can apply is the Local Server's engine's
+// the one answer holds. Which rules can apply is Local-Server's engine's
 // answer; never match a rule's pattern here.
 const PermissionRuleListDocument = graphql(`
   query PermissionRuleList($clusterID: ClusterID!) {
@@ -158,10 +158,10 @@ export type RuleInput = {
 };
 
 export type PermissionSettings = {
-  /** Undefined until the Local Server has answered. */
+  /** Undefined until Local-Server has answered. */
   settings: PermissionSettingsValue | undefined;
   /**
-   * The rules to draw: every rule, or those the Local Server says can apply to the
+   * The rules to draw: every rule, or those Local-Server says can apply to the
    * cluster. Undefined until the cluster's list has been read.
    */
   rules: Rule[] | undefined;
@@ -171,17 +171,17 @@ export type PermissionSettings = {
   readError: string | null;
   /** Whether the settings are being read, again or for the first time. */
   readingSettings: boolean;
-  /** Asks the Local Server for the settings again. */
+  /** Asks Local-Server for the settings again. */
   retry: () => void;
   /** The last mutation's refusal, until the next mutation. */
   error: string | null;
   setDefaultMode: (target: PermissionTarget, mode: PermissionMode) => void;
-  /** Resolves to whether the Local Server took the mode. */
+  /** Resolves to whether Local-Server took the mode. */
   setMode: (target: PermissionTarget, account: string, mode: PermissionMode) => Promise<boolean>;
   clearMode: (target: PermissionTarget, account: string) => void;
-  /** Resolves to whether the Local Server took the rule. */
+  /** Resolves to whether Local-Server took the rule. */
   addRule: (input: RuleInput) => Promise<boolean>;
-  /** Resolves to whether the Local Server took the edit. */
+  /** Resolves to whether Local-Server took the edit. */
   updateRule: (id: string, input: RuleInput) => Promise<boolean>;
   removeRule: (id: string) => void;
 };

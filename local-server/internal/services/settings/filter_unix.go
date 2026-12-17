@@ -36,7 +36,7 @@ var adminGroups = func() []string {
 }()
 
 // lookupGroupID is user.LookupGroupId, or a test's fake. groupNames caches
-// its answers by gid for the Local Server's life, "" for a group it could not
+// its answers by gid for Local-Server's life, "" for a group it could not
 // name, since a run checks every entry.
 var (
 	lookupGroupID = user.LookupGroupId

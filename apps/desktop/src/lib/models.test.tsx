@@ -74,7 +74,7 @@ describe('useModels', () => {
     expect(result.current.models.map((m) => m.id)).toEqual(['claude-opus-5', 'fake']);
   });
 
-  // A Local Server with no provider answers with nothing, which is a different thing
+  // A Local-Server with no provider answers with nothing, which is a different thing
   // from not having answered: one disables Send with a placeholder, the other waits.
   it('has answered an empty catalog', () => {
     watch.frames = [{ modelsStateWatch: [] }];
@@ -181,7 +181,7 @@ describe('modelOf', () => {
   });
 });
 
-// The Local Server refuses a send on a model it does not hold, or on an effort the
+// Local-Server refuses a send on a model it does not hold, or on an effort the
 // model does not list; a model with no levels takes the empty effort alone.
 describe('catalogRuns', () => {
   const ref = { providerID: 'anthropic', id: 'claude-opus-5' };

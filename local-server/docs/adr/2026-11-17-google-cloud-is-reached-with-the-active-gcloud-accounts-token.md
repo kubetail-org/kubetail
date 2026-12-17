@@ -11,7 +11,7 @@ status: Accepted
 
 [Step 1](2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
 built the run's door, the grant and the gate, and decided that a cloud platform's credential is lent
-through a proxy in the Local Server, never handed to the sandbox, as
+through a proxy in Local-Server, never handed to the sandbox, as
 [#25](https://github.com/kstackhq/kstack/pull/25) decided for the cluster. Issue [#933](https://github.com/kstackhq/kstack/issues/933) asks for
 `gcloud` in the sandbox, as the user, on Compute Engine, GKE, IAM, Cloud Logging and Cloud
 Storage.
@@ -19,7 +19,7 @@ Storage.
 ## Decision
 
 - **The token is the active `gcloud` account's.** `services/gcpauth` runs
-  `gcloud config config-helper --format=json --min-expiry=10m` off the Local Server's `PATH`, as
+  `gcloud config config-helper --format=json --min-expiry=10m` off Local-Server's `PATH`, as
   `gke-gcloud-auth-plugin` does, so the account, configuration and refresh are a GKE
   connection's. It keeps the token in memory until a minute before it expires, and a failure for
   30 s. It runs no earlier than a run's mount with the switch on.
@@ -57,14 +57,14 @@ a workforce provider's client secret.
 ## Alternatives considered
 
 - **Application Default Credentials.** It needs `golang.org/x/oauth2/google` and a key file the
-  Local Server does not open, and may be another identity than the one `gcloud` shows.
+  Local-Server does not open, and may be another identity than the one `gcloud` shows.
 - **A live token in the sandbox** (`CLOUDSDK_AUTH_ACCESS_TOKEN_FILE`, a metadata server). The
   sandbox would hold a credential.
 - **Asking for each instance read.** Every listing carries metadata, so `instances list` would ask.
 
 ## Consequences
 
-- `gcloud` must be installed for the Local Server; a missing login is a `403` naming `gcloud auth login`.
+- `gcloud` must be installed for Local-Server; a missing login is a `403` naming `gcloud auth login`.
 - `gsutil`, `bq`, client libraries and every other Google service reach nothing.
 - `add-metadata` and `remove-metadata` do not work in the sandbox.
 - An account or project switched in a terminal reaches the sandbox when the held token expires.

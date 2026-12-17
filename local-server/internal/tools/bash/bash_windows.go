@@ -110,7 +110,7 @@ func findShell(func(shell string) bool) (path, kind string, ok bool) {
 }
 
 // hideWindow starts cmd with no console: bash.exe is a console-subsystem binary,
-// and the Local Server has none to lend it.
+// and Local-Server has none to lend it.
 func hideWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
 }
@@ -262,7 +262,7 @@ type child struct {
 // os/exec's. stdin is NUL, and only the pipe's write end is made inheritable.
 // h.onPipe, a test's hook, is handed a duplicate of that end. Everything in the
 // job dies with TerminateJobObject, and KILL_ON_JOB_CLOSE is the backstop: a
-// Local Server crash closes the handle and the descendants die with it.
+// Local-Server crash closes the handle and the descendants die with it.
 func start(shell string, args []string, dir string, env []string, h hooks) (child, error) {
 	sys := h.calls()
 	r, w, err := sys.pipe()
@@ -399,7 +399,7 @@ func startSuspended(sys *sys, bash string, args []string, dir string, extra []st
 	si.StdErr = wh
 
 	// CREATE_NO_WINDOW: bash.exe is a console-subsystem binary, and the
-	// Local Server has no console, so without it every command flashes one.
+	// Local-Server has no console, so without it every command flashes one.
 	err = windows.CreateProcess(nil, cmdline, nil, nil, true,
 		windows.CREATE_SUSPENDED|windows.CREATE_UNICODE_ENVIRONMENT|
 			windows.EXTENDED_STARTUPINFO_PRESENT|windows.CREATE_NO_WINDOW,

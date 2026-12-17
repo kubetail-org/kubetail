@@ -28,7 +28,7 @@ joins across kinds, aggregates, status history, and events past the cluster's on
 - **Structured Kube tools, one per verb.** Thousands of tokens on every round, a vocabulary no model
   has seen, and a tool per verb to build and keep in step with the API, mostly for what Bash already
   does.
-- **One `Kubectl` tool taking a command line, parsed by the Local Server.** Cheaper, but the Local Server's
+- **One `Kubectl` tool taking a command line, parsed by Local-Server.** Cheaper, but Local-Server's
   parse becomes the security boundary, and its grammar grows toward a shell. Bash already runs the
   real binary behind an approval request.
 

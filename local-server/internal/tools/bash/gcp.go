@@ -48,7 +48,7 @@ type gcpPlatform struct {
 }
 
 // NewGCP is Google's cloud platform over login, sending through transport;
-// nil is a transport of its own, one per Local Server, that honours the proxy the
+// nil is a transport of its own, one per Local-Server, that honours the proxy the
 // login shell imported.
 func NewGCP(login GCPLogin, transport http.RoundTripper) CloudPlatform {
 	if transport == nil {

@@ -78,7 +78,7 @@ type Source struct {
 }
 
 // New is a Source over run, the helper's run, which forces a refresh when
-// told to; nil runs gcloud off the Local Server's PATH.
+// told to; nil runs gcloud off Local-Server's PATH.
 func New(run func(ctx context.Context, refresh bool) ([]byte, error)) *Source {
 	if run == nil {
 		run = runner("gcloud")

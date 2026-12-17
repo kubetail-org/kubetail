@@ -14,7 +14,7 @@ tool that landed. The living model is [security-model.md](../security-model.md);
 user's.** The card sends namespace names under the user's own send; the tool sends the names of
 whatever kind the model asks for, whenever it asks, up to `maxToolCalls` (8) calls per turn —
 counted per `tool_use` block, so a reply asking for several spends several — and 8 KiB per call
-(`clustertools.Budget`, `TestListObjectsCutsToTheBudget`). A result carries the Local Server's own
+(`clustertools.Budget`, `TestListObjectsCutsToTheBudget`). A result carries Local-Server's own
 verdict words, a count, and identities; never a body, never a server URL or a file path
 (`TestListObjectsRefusalsAreResults` pins that a read error's text stays out).
 

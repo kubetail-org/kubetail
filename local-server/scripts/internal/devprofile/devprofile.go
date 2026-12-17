@@ -28,8 +28,8 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/app/layout"
 )
 
-// Root is the worktree the scripts run in, the folder above the Local
-// Server module that `go -C local-server run` makes the working directory.
+// Root is the worktree the scripts run in, the folder above the
+// Local-Server module that `go -C local-server run` makes the working directory.
 // Its links are resolved, so each spelling of one worktree names one
 // profile.
 func Root() (string, error) {

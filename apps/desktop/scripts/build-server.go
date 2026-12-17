@@ -14,7 +14,7 @@
 
 //go:build ignore
 
-// Builds the Local Server and places it in src-tauri/binaries/ with the
+// Builds Local-Server and places it in src-tauri/binaries/ with the
 // Tauri-required `<basename>-<target-triple>` filename so externalBin can pick
 // it up. Run from apps/desktop/:
 //
@@ -24,7 +24,7 @@
 // It is Go rather than shell because `tauri dev` runs it through cmd.exe on
 // Windows, where there is no POSIX shell and `bash` is WSL's.
 //
-// The macOS Local Server is built with cgo, for the bundle's minimum macOS; every
+// The macOS Local-Server is built with cgo, for the bundle's minimum macOS; every
 // other is not. The Linux one is a PIE with full RELRO, as the host, bwrap and
 // pasta are; Go builds macOS and Windows binaries as PIEs by default.
 //
@@ -149,7 +149,7 @@ func cgoFlags(name string) string {
 	return "-O2 -g"
 }
 
-// isMacOS reports whether triple is a macOS target, whose Local Server calls
+// isMacOS reports whether triple is a macOS target, whose Local-Server calls
 // Security.framework through cgo. Each macOS architecture is built on a macOS
 // runner of its own, so the host's clang is the target's.
 func isMacOS(triple string) bool { return strings.HasSuffix(triple, "-apple-darwin") }
@@ -184,7 +184,7 @@ func macOSMinimum() (string, error) {
 // serverVersion is KUBETAIL_SERVER_VERSION, or else the VERSION file, so a
 // build farm's plain `go run` stamps the release it builds. A checkout has no
 // VERSION file, so without KUBETAIL_SERVER_VERSION it is empty and the
-// Local Server reports dev.
+// Local-Server reports dev.
 func serverVersion() (string, error) {
 	if v := os.Getenv("KUBETAIL_SERVER_VERSION"); v != "" {
 		return v, nil

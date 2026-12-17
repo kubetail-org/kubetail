@@ -23,7 +23,7 @@ models, which run on Ollama's servers.
 a provider with a `Host` starts off, so it is off until a row turns it on (`OffProviders`'
 `startOff`). It takes no credential and nothing signs it. While it is on, its credential
 generation is `disabledGen + 1`: each disable moves `disabledGen`, so each turn-on is a new value,
-and `catalogsync` reads its catalog again. While it is off the Local Server sends the daemon nothing new.
+and `catalogsync` reads its catalog again. While it is off Local-Server sends the daemon nothing new.
 As for every provider, turning it off stops new turns; a turn already running finishes on the
 model it started with. The Providers pane draws it as any disabled provider, with Enable in its
 menu, and names the host on its row.

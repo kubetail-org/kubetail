@@ -274,20 +274,20 @@ full-note = @echo "note: CI runs $@ FULL=1; before a push, run make $(1)"
 
 # local-server
 
-# The Local Server is a module outside go.work, so its Go commands run in its
+# Local-Server is a module outside go.work, so its Go commands run in its
 # directory. It ships inside Kubetail Desktop, whose targets build and bundle it.
 
-lint-local-server: ## Check the Local Server's Go formatting, license headers and coverage markers
+lint-local-server: ## Check Local-Server's Go formatting, license headers and coverage markers
 	test -z "$$(gofmt -l local-server)"
 	sh scripts/check-license-headers.sh local-server
 	sh scripts/check-coverage-markers.sh local-server
 
-# go vet and go fix check the Local Server for this platform, the GOOS and GOARCH
+# go vet and go fix check Local-Server for this platform, the GOOS and GOARCH
 # make runs under, untagged and under each tag scripts/lib/go-builds.sh lists: the
 # live checks sit behind tags no other target builds, and vetting them keeps
 # them compiling. CI vets each platform in a leg of its own.
 # local-server/scripts/check-deps.sh keeps the typed Kubernetes clients out of the binary.
-vet-local-server: ## Vet what the change reaches in the Local Server (FULL=1: all of it, for each tag, with its deps check)
+vet-local-server: ## Vet what the change reaches in Local-Server (FULL=1: all of it, for each tag, with its deps check)
 ifeq ($(FULL),1)
 	$(call full-note,vet-local-server)
 	GO_BUILDS=host sh scripts/vet-go.sh local-server
@@ -297,12 +297,12 @@ else
 	bash scripts/vet-changed.sh local-server
 endif
 
-staticcheck-local-server: ## Run staticcheck on the Local Server over every platform and tag it builds for, unused code included
+staticcheck-local-server: ## Run staticcheck on Local-Server over every platform and tag it builds for, unused code included
 	sh scripts/staticcheck.sh local-server
 
-# As CI tests the Local Server. The script's first line replays the run, so make
+# As CI tests Local-Server. The script's first line replays the run, so make
 # echoes no command before it.
-test-local-server: ## Run the tests in the Local Server the change reaches, with the race detector (FULL=1: build, then all of them)
+test-local-server: ## Run the tests in Local-Server the change reaches, with the race detector (FULL=1: build, then all of them)
 ifeq ($(FULL),1)
 	@bash scripts/test-go.sh local-server
 	$(call full-note,test-local-server)
@@ -314,7 +314,7 @@ endif
 # debug build with cgo, which uses go-keyring as tauri dev does, and a build
 # without cgo, untagged and under debug, which must keep no credential. CI
 # runs it on macOS.
-test-local-server-keyring: ## Test the Local Server's keyring under -tags debug, and built without cgo
+test-local-server-keyring: ## Test Local-Server's keyring under -tags debug, and built without cgo
 	cd local-server && go test -tags debug ./internal/lib/oskeyring
 	cd local-server && CGO_ENABLED=0 go test ./internal/lib/oskeyring
 	cd local-server && CGO_ENABLED=0 go test -tags debug ./internal/lib/oskeyring
@@ -322,7 +322,7 @@ test-local-server-keyring: ## Test the Local Server's keyring under -tags debug,
 # TestTheFilter* read the seccomp filter's verdicts; TestTheShell* install it
 # and ask the kernel; TestConfine* set the limits through raw syscalls. CI runs
 # them on each Linux arch, as the filter and the syscalls are per arch.
-test-local-server-sandbox: ## Run the Local Server's seccomp filter tests (Linux only)
+test-local-server-sandbox: ## Run Local-Server's seccomp filter tests (Linux only)
 	cd local-server && go test -run '^Test(The(Filter|Shell)|Confine)' ./internal/run/sandbox
 
 # Each reaches the vendors and spends real tokens, so nothing runs it
@@ -342,27 +342,27 @@ cover-local-server: ## List the changed lines in local-server/ no test covers (F
 # the subagent's assembled prompt (local-server/internal/agent/chat/testdata/). Review
 # the diff: it is the model's view of the change, byte for byte where the cache
 # depends on it.
-generate-local-server-prompts: ## Rewrite the goldens that pin what the Local Server's model reads, after changing a prompt or an offer
+generate-local-server-prompts: ## Rewrite the goldens that pin what Local-Server's model reads, after changing a prompt or an offer
 	cd local-server && go test ./internal/app ./internal/agent/chat -run 'MatchesItsGolden|TestTheSubagentsPromptIsAssembledInOrder' -update
 
 # desktop
 
 # Tauri's externalBin bundles src-tauri/binaries/kubetail-local-server-
 # <rust-host-triple>, and tauri-build fails without it, so every cargo command
-# on the host builds the Local Server first.
+# on the host builds Local-Server first.
 
-build-desktop: build-desktop-server build-desktop-webview ## Build the Local Server, webview and host for this platform, unbundled
+build-desktop: build-desktop-server build-desktop-webview ## Build Local-Server, webview and host for this platform, unbundled
 	cd $(DESKTOP_DIR)/src-tauri && cargo build
 
 # tsc -b, then vite build.
 build-desktop-webview: ## Build the desktop app's webview into apps/desktop/dist
 	cd $(DESKTOP_DIR) && pnpm build
 
-build-desktop-server: ## Build the Local Server into src-tauri/binaries/, untagged, as every release does
+build-desktop-server: ## Build Local-Server into src-tauri/binaries/, untagged, as every release does
 	cd $(DESKTOP_DIR) && go run scripts/build-server.go
 
 # `tauri dev` runs the same build.
-build-desktop-server-dev: ## Build the Local Server under -tags debug, which lets KUBETAIL_OAUTH_ISSUER and friends redirect it
+build-desktop-server-dev: ## Build Local-Server under -tags debug, which lets KUBETAIL_OAUTH_ISSUER and friends redirect it
 	cd $(DESKTOP_DIR) && go run scripts/build-server.go -tags debug
 
 build-desktop-bwrap: ## Build the pinned bwrap the desktop's Linux packages carry into src-tauri/linux/ (Linux only)
@@ -371,7 +371,7 @@ build-desktop-bwrap: ## Build the pinned bwrap the desktop's Linux packages carr
 build-desktop-pasta: ## Build the pinned pasta the desktop's Linux packages carry into src-tauri/linux/ (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-pasta.sh
 
-# Bundles the Local Server, bwrap and pasta already built, so build-desktop-server,
+# Bundles Local-Server, bwrap and pasta already built, so build-desktop-server,
 # build-desktop-bwrap and build-desktop-pasta run first, on the same machine.
 build-desktop-linux-packages: ## Bundle the desktop's .deb and .rpm into bin/desktop-packages/, under VERSION, RPM_VERSION and RPM_RELEASE (Linux only)
 	cd $(DESKTOP_DIR) && bash scripts/build-linux-packages.sh $(CURDIR)/bin/desktop-packages
@@ -433,7 +433,7 @@ lint-desktop-security-model: ## Check the desktop's security model against the t
 
 vet-desktop: vet-desktop-host vet-desktop-webview ## Vet what the change reaches in the desktop's host and webview for this platform (FULL=1: all of it)
 
-# One prerequisite, so make vet-desktop test-desktop builds the Local Server once,
+# One prerequisite, so make vet-desktop test-desktop builds Local-Server once,
 # and never twice at once under -j. Without FULL=1 it builds only when the
 # change reaches the host.
 vet-desktop-host test-desktop-host: build-desktop-server-for-host
@@ -469,7 +469,7 @@ else
 endif
 
 # The release profile turns cfg!(debug_assertions) off, which the shipped app
-# runs without. It has no scoped form, so it builds the Local Server always.
+# runs without. It has no scoped form, so it builds Local-Server always.
 test-desktop-host-release: ## Build and test the desktop host's release profile, after building the server
 	@bash scripts/build-desktop-server.sh always
 	cd $(DESKTOP_DIR)/src-tauri && cargo build --release

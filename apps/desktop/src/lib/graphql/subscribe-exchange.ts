@@ -38,7 +38,7 @@ type SubMessage =
   | { type: 'complete' }
   | { type: 'closed' };
 
-// The Local Server's marker for "this subscription failed, here is why" — set by its
+// Local-Server's marker for "this subscription failed, here is why" — set by its
 // SubscriptionFailureExtension; keep in step with local-server/graph/subscription_failure.go.
 // Its value says how: `open` when the resolver refused the subscription, `stream` when
 // one that opened died.
@@ -91,7 +91,7 @@ const dropOp = (id: number) => {
 // `next`); it reconnects rather than `sink.error` — such failures are almost
 // always transient and a terminal error would kill the recovery path. Reporting
 // split: `closed`/`error` report to the error bus; `complete` (graceful, can be
-// legitimate — Local Server shutdown, chat's finite stream) reconnects silently.
+// legitimate — Local-Server shutdown, chat's finite stream) reconnects silently.
 //
 // A reconnect dials with the operation's variables, unless its context carries
 // `reconnectVariables`: a stream that resumes from a cursor (`logsTail`) hands

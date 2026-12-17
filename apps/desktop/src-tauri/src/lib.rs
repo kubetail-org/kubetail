@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! The Tauri host crate: windows, tray/menus, the Local Server's lifecycle, and
-//! the webview→Local Server GraphQL bridge over an AF_UNIX socket.
+//! The Tauri host crate: windows, tray/menus, Local-Server's lifecycle, and
+//! the webview→Local-Server GraphQL bridge over an AF_UNIX socket.
 //!
 //! [`run`] (`app.rs`, the wiring) is the single entry point — `main.rs` (and the
 //! mobile entry point) call it. Module map: [`app_menu`], [`commands`],
@@ -65,8 +65,8 @@ use crate::state::AppState;
 
 pub use app::run;
 
-/// Quit-path wait before `RunEvent::Exit` force-kills the Local Server: the
-/// Local Server's `shutdownBudget` (20s, `local-server/shutdown.go`) plus the time a
+/// Quit-path wait before `RunEvent::Exit` force-kills Local-Server: the
+/// Local-Server's `shutdownBudget` (20s, `local-server/shutdown.go`) plus the time a
 /// goroutine dump and its exit take, so its watchdog, not this kill, ends a
 /// wedged stop.
 const SERVER_SHUTDOWN_GRACE: Duration = Duration::from_secs(23);
@@ -123,7 +123,7 @@ fn exit_requested<R: Runtime>(
         ExitDecision::Start => {
             tracing::info!(code, "exit requested; initiating graceful shutdown");
             // Cancel app-lifetime background tasks first so they don't retry
-            // against a dying Local Server. Also stops any window from opening.
+            // against a dying Local-Server. Also stops any window from opening.
             state.shutdown.cancel();
             start_quit(app, code, exit);
             true
@@ -133,7 +133,7 @@ fn exit_requested<R: Runtime>(
     }
 }
 
-/// Hides every window and waits for the Local Server on a thread of its own, then
+/// Hides every window and waits for Local-Server on a thread of its own, then
 /// calls `exit` with `code`. The wait can take the whole grace, and on the
 /// event loop it would be a frozen app with its windows open.
 fn start_quit<R: Runtime>(app: &AppHandle<R>, code: i32, exit: impl FnOnce(i32) + Send + 'static) {
@@ -145,7 +145,7 @@ fn start_quit<R: Runtime>(app: &AppHandle<R>, code: i32, exit: impl FnOnce(i32) 
     });
 }
 
-/// Waits for the Local Server to stop, then lets the next exit request through.
+/// Waits for Local-Server to stop, then lets the next exit request through.
 fn stop_server(state: &AppState) {
     if !state.server.graceful_shutdown(SERVER_SHUTDOWN_GRACE) {
         tracing::warn!("server did not exit within grace period");
@@ -156,7 +156,7 @@ fn stop_server(state: &AppState) {
 /// A quit's stop, run on the caller's thread, for the updater: before the
 /// restart it requests, whose `ExitRequested` cannot be prevented, and on
 /// Windows before the installer, which ends the process itself. Returns
-/// whether it stopped the Local Server; a quit already under way is stopping it.
+/// whether it stopped Local-Server; a quit already under way is stopping it.
 /// Linux runs no updater.
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 fn stop_for_install<R: Runtime>(app: &AppHandle<R>) -> bool {
@@ -171,7 +171,7 @@ fn stop_for_install<R: Runtime>(app: &AppHandle<R>) -> bool {
     true
 }
 
-/// `RunEvent::Exit`: kills a Local Server the graceful path left running, then
+/// `RunEvent::Exit`: kills a Local-Server the graceful path left running, then
 /// flushes the log.
 fn exited<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<AppState>();
@@ -191,7 +191,7 @@ fn exited<R: Runtime>(app: &AppHandle<R>) {
 /// Drops every subscription a webview opened. A reload replaces the page's JS
 /// without running any teardown, and a closed window runs none either, so
 /// without this the host keeps streaming SSE frames at a webview that can no
-/// longer route them — leaking a Local Server connection and a cluster watch per
+/// longer route them — leaking a Local-Server connection and a cluster watch per
 /// subscription, and (on reload) filling the console with the Tauri runtime's
 /// "Couldn't find callback id N" for every frame.
 fn cancel_webview_subscriptions<R: Runtime>(app: &AppHandle<R>, label: &str) {
@@ -392,7 +392,7 @@ mod tests {
         assert!(!app.state::<AppState>().shutdown.is_cancelled());
     }
 
-    /// The first Quit is held while the Local Server stops; the exit it makes at the
+    /// The first Quit is held while Local-Server stops; the exit it makes at the
     /// end carries its code and goes through.
     #[test]
     fn a_quit_stops_the_server_then_exits_with_its_code() {
@@ -410,7 +410,7 @@ mod tests {
         )));
     }
 
-    /// A running Local Server is stopped before the exit, not killed after it.
+    /// A running Local-Server is stopped before the exit, not killed after it.
     #[cfg(unix)]
     #[test]
     fn a_quit_waits_for_a_running_server_to_stop() {
@@ -437,7 +437,7 @@ mod tests {
         assert!(!state.shutdown.is_cancelled());
     }
 
-    /// The install's stop waits for the Local Server on the calling thread, and the
+    /// The install's stop waits for Local-Server on the calling thread, and the
     /// exit after it goes through.
     #[cfg(unix)]
     #[test]
@@ -480,8 +480,8 @@ mod tests {
         assert!(state.log_guards.lock().unwrap().is_empty());
     }
 
-    /// A Local Server the graceful path left running is killed, and the kill is
-    /// logged. The "Local Server" is a `sleep` this test starts, so the kill lands
+    /// A Local-Server the graceful path left running is killed, and the kill is
+    /// logged. The "Local-Server" is a `sleep` this test starts, so the kill lands
     /// on nothing else.
     #[cfg(unix)]
     #[test]

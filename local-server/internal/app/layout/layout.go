@@ -65,7 +65,7 @@ type Roots struct {
 
 // Layout is where each kind of folder sits on one platform, whether or not it
 // exists. An empty field is a kind the platform does not have. Its JSON is
-// what the Local Server reports to the host before READY.
+// what Local-Server reports to the host before READY.
 type Layout struct {
 	// App is the folder macOS and Windows keep several kinds in.
 	App string `json:"app,omitempty"`
@@ -90,7 +90,7 @@ type Layout struct {
 	ReleaseConfig string `json:"release_config,omitempty"`
 }
 
-// ownFields is each of this build's folders, the Local Server's first.
+// ownFields is each of this build's folders, Local-Server's first.
 func (l *Layout) ownFields() []*string {
 	return []*string{&l.Data, &l.Cache, &l.Logs, &l.Config, &l.State, &l.Runtime, &l.App, &l.AppOnConfigRoot}
 }
@@ -112,7 +112,7 @@ func named(fields []*string) []string {
 	return dirs
 }
 
-// Dirs is every folder l names, the Local Server's data and cache first, each once:
+// Dirs is every folder l names, Local-Server's data and cache first, each once:
 // what the file tools and the sandbox fence.
 func (l Layout) Dirs() []string {
 	return named(l.fields())

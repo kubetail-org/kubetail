@@ -76,7 +76,7 @@ updates:
         patterns:
           - "*"
 
-  # The Local Server, in PRs of its own: it is a module outside go.work, with
+  # Local-Server, in PRs of its own: it is a module outside go.work, with
   # its own fsnotify.
   - package-ecosystem: gomod
     directory: /local-server

@@ -52,7 +52,7 @@ const MAX_ARCHIVES: usize = 5;
 /// one render-error storm evict the startup lines a user is asked for.
 pub const WEBVIEW_TARGET: &str = "webview";
 
-/// The target every line off the Local Server's pipes carries (`services::server::logs`).
+/// The target every line off Local-Server's pipes carries (`services::server::logs`).
 pub const SERVER_TARGET: &str = "server";
 
 /// The tag naming which part of the app wrote a line, padded to one width so
@@ -253,7 +253,7 @@ where
 ///
 /// Never fails the caller: a desktop app that will not start because it cannot
 /// log is worse than one that logs to stderr alone. Call before anything worth
-/// logging — the Local Server's startup above all.
+/// logging — Local-Server's startup above all.
 pub fn install_file_layer(handle: &ReloadHandle, dir: Option<&Path>) -> Vec<WorkerGuard> {
     let Some(dir) = dir else {
         return Vec::new();
@@ -280,7 +280,7 @@ fn is_webview(meta: &Metadata<'_>) -> bool {
 fn is_host_log(meta: &Metadata<'_>) -> bool {
     match meta.target() {
         WEBVIEW_TARGET => false,
-        // A debug build hands the Local Server `--log-stderr`, so its pipes carry
+        // A debug build hands Local-Server `--log-stderr`, so its pipes carry
         // the whole log that `server.log` already holds. A release build's
         // pipes carry only what its logger could not write, and that belongs
         // here.
@@ -296,7 +296,7 @@ pub fn file_layer(dir: &Path) -> Result<FileLog> {
     let (webview, webview_guard) = rotating_writer(&dir.join("desktop-webview.log"))?;
 
     // JSON, and flattened so a record's own fields sit beside the built-in
-    // ones: the Local Server's file is the same shape, so the three read as one
+    // ones: Local-Server's file is the same shape, so the three read as one
     // stream. `logs.rs` renders it back to text for the dev terminal.
     //
     // The split is made by the writers, which see the metadata too, and never
@@ -447,10 +447,10 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// A debug build hands the Local Server `--log-stderr`, so its pipes carry the
+    /// A debug build hands Local-Server `--log-stderr`, so its pipes carry the
     /// whole log `server.log` already holds; a release build's pipes carry
     /// only the panics that have nowhere else to go. Getting this backwards
-    /// either stores the Local Server's log twice or loses a crash from `desktop.log`.
+    /// either stores Local-Server's log twice or loses a crash from `desktop.log`.
     #[test]
     fn a_forwarded_server_line_reaches_desktop_log_only_in_a_release_build() {
         let dir = temp_dir("server");

@@ -103,7 +103,7 @@ const allow = {
   resource: '*',
 };
 
-// A Kubernetes account of cluster id, as the Local Server lists it.
+// A Kubernetes account of cluster id, as Local-Server lists it.
 const clusterMode = (
   id: string,
   mode: string,
@@ -376,7 +376,7 @@ describe('PermissionSettings', () => {
     expect(marks[0]).toHaveTextContent('\\u{202E}');
   });
 
-  // While a cluster is picked the pane draws the list the Local Server answers for
+  // While a cluster is picked the pane draws the list Local-Server answers for
   // it, which can hold a rule the settings were read before.
   it('shows the rules that can apply to the cluster picked, and every rule on All clusters', async () => {
     const user = userEvent.setup();
@@ -613,7 +613,7 @@ describe('PermissionSettings', () => {
     expect(within(form).getByLabelText('Account')).toHaveValue('a/b');
   });
 
-  // The Local Server always lists Kubernetes, and each of its accounts names a
+  // Local-Server always lists Kubernetes, and each of its accounts names a
   // cluster; an answer that does not still draws, with no cluster row.
   it('draws no cluster for an answer naming no Kubernetes account', () => {
     settingsState.current = settings({}, [

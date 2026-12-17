@@ -23,7 +23,7 @@ import (
 )
 
 // sharedDirs are the repo's folders the desktop's model may cite from the
-// repo's root: the Local Server, and the tooling, CI and skills the desktop
+// repo's root: Local-Server, and the tooling, CI and skills the desktop
 // shares with the other components.
 var sharedDirs = []string{"local-server", "tools", "scripts", ".github", ".claude"}
 

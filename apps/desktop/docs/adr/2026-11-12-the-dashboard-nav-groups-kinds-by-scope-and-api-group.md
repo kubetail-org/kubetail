@@ -56,5 +56,5 @@ not serve.
 
 ## Revisit when
 
-The Local Server gives counts per namespace, or a health verdict per kind: the sidebar's filters and
+Local-Server gives counts per namespace, or a health verdict per kind: the sidebar's filters and
 counts are drawn from those.

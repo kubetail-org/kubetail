@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// RawJSON marshals its stored bytes verbatim — the Local Server forwards a cached
+// RawJSON marshals its stored bytes verbatim — Local-Server forwards a cached
 // object's raw_json as-is, without re-serializing a parsed map — so field order,
 // spacing, and nesting are whatever the store holds.
 func TestRawJSONMarshalGQLVerbatim(t *testing.T) {

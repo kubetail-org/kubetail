@@ -30,7 +30,7 @@ used; taking it would be a new record.
 
 ## What the model reads
 
-`bashDescription` is the one new string a model is told, and it is the Local Server's: the Messages
+`bashDescription` is the one new string a model is told, and it is Local-Server's: the Messages
 API carries the tool's own description, so only this encoder has one to write. It names the
 gate — once the user approves it in the transcript — and the two inputs. The rules are the
 prompt's (`prompts/command.md`), the same file on both wires.

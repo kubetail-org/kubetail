@@ -24,14 +24,14 @@ use super::core;
 use crate::state::AppState;
 
 /// Trailing-edge debounce: one poke per burst (wake + network-return collapse),
-/// well under the Local Server's ~30s wall-clock backstop.
+/// well under Local-Server's ~30s wall-clock backstop.
 pub const DEBOUNCE_WINDOW: Duration = Duration::from_secs(3);
 
 /// Source→coalescer channel depth. A saturated channel drops the excess, which
 /// the coalescer would collapse anyway.
 pub const CHANNEL_DEPTH: usize = 16;
 
-/// Pokes the Local Server once per burst of `rx`'s events, `window` after the last
+/// Pokes Local-Server once per burst of `rx`'s events, `window` after the last
 /// ([`DEBOUNCE_WINDOW`] in the app), for the app's lifetime;
 /// ends when [`AppState::shutdown`] cancels or every source drops. Poke is
 /// best-effort — failures logged and swallowed (the wall-clock detector covers
@@ -94,7 +94,7 @@ mod tests {
         supervise(app.handle().clone(), rx, DEBOUNCE_WINDOW).await;
     }
 
-    /// A poke the Local Server answers is not logged.
+    /// A poke Local-Server answers is not logged.
     #[tokio::test]
     async fn a_poke_reaches_the_server() {
         let fake = FakeGrpc::default();

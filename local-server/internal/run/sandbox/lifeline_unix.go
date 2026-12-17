@@ -113,7 +113,7 @@ func endGroupAtEOF(fd int) error {
 
 // watchLifeline closes fd on exec, so no child inherits it, and calls end
 // once it reads EOF. Nothing writes to the lifeline, so any read's end is the
-// Local Server's. It fails when fd is not open.
+// Local-Server's. It fails when fd is not open.
 func watchLifeline(fd int, end func()) error {
 	if _, err := unix.FcntlInt(uintptr(fd), unix.F_SETFD, unix.FD_CLOEXEC); err != nil {
 		return err

@@ -3,7 +3,7 @@
 **Subject:** the model can search the web where its provider searches for it. A model whose
 catalog entry names a search tool (`llm.Model.WebSearch`) is offered it on every turn: the
 Messages API's `web_search_20260318` and the Responses API's `web_search`, each run on the
-provider's side, capped per reply (`chat.maxWebSearches`, 5). The Local Server runs nothing itself.
+provider's side, capped per reply (`chat.maxWebSearches`, 5). Local-Server runs nothing itself.
 The living model is [security-model.md](../security-model.md); the previous egress records are
 [model provider egress](2026-09-11-model-provider-egress.md) and
 [the general agent](2026-09-17-spawn-agent.md).

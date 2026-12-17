@@ -38,13 +38,13 @@ we accept that. `TestAProcessThatLeavesTheGroupStaysConfined` shows that it stay
 `system()`, `xargs` and `find -exec` in the sandbox, since libc and those tools spawn through it.
 A sandbox that cannot run `find -exec` pushes commands outside it, which is worse.
 
-**Kill survivors from the Local Server.** Tag each run's profile with a marker only that run allows, and
+**Kill survivors from Local-Server.** Tag each run's profile with a marker only that run allows, and
 at the run's end kill every process whose sandbox passes `sandbox_check` against it. This closes
-the gap while the app runs. `sandbox_check` is a private libsystem call, and the Local Server builds
+the gap while the app runs. `sandbox_check` is a private libsystem call, and Local-Server builds
 with `CGO_ENABLED=0`, so calling it needs hand-written assembly trampolines. We may still build it
 (below).
 
-**Keep the port reserved.** The Local Server would hold the port once the forwarder frees it. It cannot
+**Keep the port reserved.** Local-Server would hold the port once the forwarder frees it. It cannot
 know how long a survivor lives, and the reservation ends when the app quits.
 
 **Accept every survivor.** `setsid` is how most programs daemonize (`daemon(3)`, Python's
@@ -64,5 +64,5 @@ know how long a survivor lives, and the reservation ends when the app quits.
 
 ## Revisit when
 
-Seatbelt gains a filter on `posix_spawn`'s flags, or the Local Server gains a way to call `libsystem`
+Seatbelt gains a filter on `posix_spawn`'s flags, or Local-Server gains a way to call `libsystem`
 without cgo. Either makes the survivor killable.

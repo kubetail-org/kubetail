@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! gRPC client for the Local Server's host-internal control channel (auth-state
+//! gRPC client for Local-Server's host-internal control channel (auth-state
 //! watch + login/logout, resync poke, the OS notification feed, the unread
 //! notifications' state). Shares the one socket with GraphQL via h2c — tonic dials
 //! [`ipc::Stream`] with HTTP/2 prior knowledge (no TLS/ALPN; the socket is
@@ -73,7 +73,7 @@ pub type OsNotificationEventFeed = tonic::Streaming<OsNotificationEventFeedFrame
 /// each change, or a transport error ending the stream.
 pub type UnreadNotificationsStateStream = tonic::Streaming<UnreadNotificationsState>;
 
-/// Lazily-dialed, cached gRPC channel; re-dials if lost (Local Server restart).
+/// Lazily-dialed, cached gRPC channel; re-dials if lost (Local-Server restart).
 /// Reach the RPCs through [`ServerService`](super::ServerService).
 pub struct GrpcClient {
     target: Target,
@@ -106,7 +106,7 @@ impl GrpcClient {
         *self.channel.lock().await = None;
     }
 
-    /// Runs the Local Server's synchronous login setup (loopback bind + browser
+    /// Runs Local-Server's synchronous login setup (loopback bind + browser
     /// open); the async sign-in tail reports via [`Self::watch_auth_state`].
     pub async fn start_login(&self) -> Result<()> {
         let mut client = AuthServiceClient::new(self.channel().await?);

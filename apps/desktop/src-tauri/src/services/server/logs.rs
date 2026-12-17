@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-//! What the host does with the Local Server's pipes.
+//! What the host does with Local-Server's pipes.
 //!
-//! The Local Server writes its own `server.log`, so the pipes are not the log any
+//! Local-Server writes its own `server.log`, so the pipes are not the log any
 //! more. What arrives here is re-emitted as an event of the host's own, at the
 //! level the record names: the host then stamps, levels, filters and renders
 //! both processes the same way, and a terminal orders them by one clock rather
@@ -27,10 +27,10 @@
 
 use crate::logging::{sanitize_text, SERVER_TARGET};
 
-/// Escaped bytes one Local Server line may occupy.
+/// Escaped bytes one Local-Server line may occupy.
 const MAX_MESSAGE_BYTES: usize = 16 * 1024;
 
-/// One record as the Local Server's logger wrote it.
+/// One record as Local-Server's logger wrote it.
 struct Record {
     level: String,
     /// The record's message with its own fields folded in as `key=value`.
@@ -40,10 +40,10 @@ struct Record {
     message: String,
 }
 
-/// Parses one record the Local Server's logger wrote.
+/// Parses one record Local-Server's logger wrote.
 ///
 /// `None` for anything else, which is not an error: a Go panic and the
-/// Local Server's own report that it could not open its file reach the pipes
+/// Local-Server's own report that it could not open its file reach the pipes
 /// precisely because its logger was not the thing that wrote them.
 fn parse_record(text: &str) -> Option<Record> {
     let serde_json::Value::Object(mut obj) = serde_json::from_str(text).ok()? else {
@@ -71,7 +71,7 @@ fn take_string(obj: &mut serde_json::Map<String, serde_json::Value>, key: &str) 
     }
 }
 
-/// Re-emits one line from the Local Server's stdout or stderr. Blank lines are
+/// Re-emits one line from Local-Server's stdout or stderr. Blank lines are
 /// dropped: they are the pipe's framing, not records.
 pub(super) fn forward_server_line(raw: &[u8]) {
     let text = String::from_utf8_lossy(raw);
@@ -88,7 +88,7 @@ pub(super) fn forward_server_line(raw: &[u8]) {
     }
 }
 
-/// Emits one forwarded line at the level the Local Server named.
+/// Emits one forwarded line at the level Local-Server named.
 fn emit(level: &str, message: &str) {
     let message = sanitize_text(message, MAX_MESSAGE_BYTES);
 
@@ -103,7 +103,7 @@ fn emit(level: &str, message: &str) {
         "DEBUG" => emit!(debug),
         "INFO" => emit!(info),
         "ERROR" => emit!(error),
-        // WARN, and anything else the Local Server's logger comes to write.
+        // WARN, and anything else Local-Server's logger comes to write.
         _ => emit!(warn),
     }
 }
@@ -115,8 +115,8 @@ mod tests {
 
     const STARTING: &str = r#"{"timestamp":"2026-09-08T10:28:29.677488Z","level":"INFO","message":"server starting","pid":95679,"socket":"/tmp/x.sock"}"#;
 
-    /// The point of parsing: a Local Server record reaches a developer's terminal as
-    /// an event of the host's own, carrying the level the Local Server chose.
+    /// The point of parsing: a Local-Server record reaches a developer's terminal as
+    /// an event of the host's own, carrying the level Local-Server chose.
     #[test]
     fn a_record_becomes_an_event_at_the_level_it_names() {
         let out = captured(|| {
@@ -147,7 +147,7 @@ mod tests {
         assert!(!out.contains("2026-09-08T10:28:29"), "got: {out}");
     }
 
-    /// A Go panic is not JSON, and it is the one Local Server line a user cannot get
+    /// A Go panic is not JSON, and it is the one Local-Server line a user cannot get
     /// any other way — so anything that is not a record has to pass through
     /// rather than be dropped as unparseable.
     #[test]

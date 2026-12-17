@@ -5,7 +5,7 @@
 # abstractions/passt written out, since a system without the passt package has
 # neither, renamed kubetail_desktop_pasta and attached to Kubetail's own pasta. pasta
 # starts one program, the sandbox's bwrap, so it may execute the bwraps the
-# Local Server runs and nothing else.
+# Local-Server runs and nothing else.
 #
 # Copyright (c) 2022 Red Hat GmbH
 # Author: Stefano Brivio <sbrivio@redhat.com>

@@ -1,4 +1,4 @@
-# Local Server — Go backend
+# Local-Server — Go backend
 
 A Go binary a host app starts (the desktop's Tauri host). It serves GraphQL and gRPC
 and owns all Kubernetes logic, with **no TCP**. **What a host and the server
@@ -37,9 +37,9 @@ since bwrap hides only what is there. →
 [ADR: each file in the platform's directory for its
 kind](../apps/desktop/docs/adr/2026-09-27-kubetails-files-follow-the-platforms-directory-kinds.md).
 
-**One Local Server per data directory.** `build` makes `<data>/server`, then locks
+**One Local-Server per data directory.** `build` makes `<data>/server`, then locks
 `<data>/server/server.lock` (`internal/lib/filelock`) before anything opens a file there; the lock is the runtime's first part, so it closes last. A
-second Local Server fails `app.New` (*another Kubetail is using `<data>`*), printed as `FATAL`. The
+second Local-Server fails `app.New` (*another Kubetail is using `<data>`*), printed as `FATAL`. The
 kernel drops the lock when the process ends, a crash included. `build` runs after the `--keys-fd`
 re-exec, which a lock would not survive, and the `sandbox-*` subcommands never take it. **Never
 delete `server.lock`**: a second process would lock a new file under the same name while the first
@@ -70,7 +70,7 @@ kernel keeps hold no key. The flag is the re-exec's alone; one naming anything b
 stops the start. Then it tightens the umask (the original becomes `Config.UserUmask`), parses
 flags and installs the logger. `run(ctx, cfg, …)` is the tested seam; only `main` sets
 `RunLoginShell`, so tests never spawn a shell. `main` is tested in the test binary started as
-the Local Server (`runMain`, `TestMain`'s `childEnv`); such a test fails before `app.New`, which would run
+Local-Server (`runMain`, `TestMain`'s `childEnv`); such a test fails before `app.New`, which would run
 the real shell. `New` runs the login shell **before anything reads the environment**. **`READY`
 promises a socket, not a finished startup**: it prints after the bind, before `Start`.
 
@@ -162,7 +162,7 @@ Full picture: [`docs/security-model.md`](../apps/desktop/docs/security-model.md)
 - **A restored account is display-only.** The engine verifies the ID token and its nonce at
   sign-in; at launch the account is read back from its `oauth_connections` row. Keep it out of
   authorization.
-- **The Local Server runs the user's `az`, `gh` and `gcloud`** off `PATH`, with fixed arguments (`az`'s
+- **Local-Server runs the user's `az`, `gh` and `gcloud`** off `PATH`, with fixed arguments (`az`'s
   but for a tenant the account holds), and never logs or keeps their output; a token one gives is
   held in memory under `safe.AddSecret`.
 
@@ -286,7 +286,7 @@ Each holds what a run's proxy under `internal/run` signs with.
   text. **Each retrieval and each `Drop` takes one turn**, so what `safe` blanks is what the cache
   last answered; a retrieval holds the turn until the SDK's refresh ends, even once its caller has
   given up, or until `retrieveTimeout`, after which its chain is unloaded. **A `credential_process`
-  runs quiet** (`process_unix.go`): no stdin, no stderr (the host logs the Local Server's stderr as is),
+  runs quiet** (`process_unix.go`): no stdin, no stderr (the host logs Local-Server's stderr as is),
   in a session of its own so it has no terminal to prompt on. Its one-minute timeout kills its process
   group; a descendant that left the group is waited for no longer than `helperWaitDelay`. A role assumed from a source profile's
   process is no login. The package is Unix-only: Windows has no sandbox to reach AWS from. →
@@ -334,7 +334,7 @@ and its resolver reports a failed stream, as
 ## Persisted formats
 
 [`docs/persisted-data.md`](../apps/desktop/docs/persisted-data.md)'s *How a change ships* is the procedure for
-each kind of change. The Local Server's side:
+each kind of change. Local-Server's side:
 
 - **A SQLite schema** (`appdb`, `kubestore`, `logstore`): the next numbered `*.sql` plus its
   SHA-256 line in the package's `shippedMigrations`; `TestAShippedMigrationIsNeverEdited` fails on

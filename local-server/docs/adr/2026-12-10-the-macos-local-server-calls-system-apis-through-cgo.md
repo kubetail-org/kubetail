@@ -1,18 +1,18 @@
 ---
-title: The macOS Local Server calls system APIs through cgo
+title: The macOS Local-Server calls system APIs through cgo
 date: 2026-12-10
 scope: local-server
 status: Accepted
 ---
 
-# The macOS Local Server calls system APIs through cgo
+# The macOS Local-Server calls system APIs through cgo
 
 ## Context
 
-The Local Server was built with `CGO_ENABLED=0` on every platform. On macOS it kept credentials through
+Local-Server was built with `CGO_ENABLED=0` on every platform. On macOS it kept credentials through
 `zalando/go-keyring`, which runs `/usr/bin/security`. A Keychain item trusts the program that
 created it, so every item trusted `security`, and any process of the user could read it back with
-no prompt. Storing an item that trusts the Local Server, and checking the code signature of the process
+no prompt. Storing an item that trusts Local-Server, and checking the code signature of the process
 that connects to it, both need Security.framework, which Go reaches only through cgo.
 
 The release builds each macOS architecture on a macOS runner of its own, so the host's clang
@@ -43,7 +43,7 @@ CI vets darwin on a macOS runner, with cgo on (`ci-desktop.yml`), and staticchec
 there with the unused-code check off. Staticcheck's Linux job checks every build at once, darwin's
 through the cgo-free files, with the unused-code check on: the code the cgo files share with the
 rest is used by tests on every platform. The coverage run's macOS leg builds with cgo, as the
-release does. `scripts/check-macos-app.sh` checks that each slice of the shipped Local Server runs on
+release does. `scripts/check-macos-app.sh` checks that each slice of the shipped Local-Server runs on
 the bundle's minimum macOS.
 
 The toolchain pin does not cover Xcode's clang. The runner image's Xcode builds the C side, which
@@ -77,4 +77,4 @@ is a few calls into system frameworks whose ABI Apple keeps stable.
 ## Revisit when
 
 Go gains a supported way to call system frameworks without cgo, or the CLI starts to run the
-Local Server, whose darwin build is cross-compiled from Linux today.
+Local-Server, whose darwin build is cross-compiled from Linux today.

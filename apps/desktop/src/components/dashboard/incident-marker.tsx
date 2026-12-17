@@ -14,7 +14,7 @@
 
 // The mark beside an object's status that a monitor incident is open on it, which opens that
 // incident. The status beside it keeps its own verdict, which says whether the problem goes on;
-// the tooltip lists each incident with its state. Signal labels are the Local Server's fixed text.
+// the tooltip lists each incident with its state. Signal labels are Local-Server's fixed text.
 import { Button } from '@kubetail/ui/elements/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
 import { cn } from '@kubetail/ui/lib/utils';

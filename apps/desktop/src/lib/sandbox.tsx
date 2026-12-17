@@ -14,7 +14,7 @@
 
 // Whether this machine offers sandboxed Bash, and whether a sandboxed command can
 // be given the internet. A query, not a watch: the answer is fixed for the
-// Local Server's life, so it is asked once and never polled.
+// Local-Server's life, so it is asked once and never polled.
 import { useCallback, useMemo } from 'react';
 import { useQuery } from 'urql';
 
@@ -32,9 +32,9 @@ const SandboxStateGetDocument = graphql(`
 `);
 
 /**
- * `available` is undefined until the Local Server has answered, and after a failure:
- * a Local Server that could not be reached has not said there is no sandbox.
- * `reason` is what the probe found, or why there is none, in the Local Server's words.
+ * `available` is undefined until Local-Server has answered, and after a failure:
+ * a Local-Server that could not be reached has not said there is no sandbox.
+ * `reason` is what the probe found, or why there is none, in Local-Server's words.
  * `networkAvailable` is the same for the network, and `networkReason` why not.
  * `failed` is that failure, and `retry` the only way back, since a query re-runs
  * for nobody.

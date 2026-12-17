@@ -1,6 +1,6 @@
 # Kubetail Desktop ADRs
 
-These ADRs record the desktop app's decisions: the webview, the Tauri host and the tooling and jobs only the app has. The Local Server's decisions are in [`local-server/docs/adr/`](../../../../local-server/docs/adr/README.md); one that spans it and the desktop stays here. A decision that holds for the whole repo, the desktop included, goes in the repo's [`docs/adr/`](../../../../docs/adr/README.md), whose README sets the rules both sequences follow: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
+These ADRs record the desktop app's decisions: the webview, the Tauri host and the tooling and jobs only the app has. Local-Server's decisions are in [`local-server/docs/adr/`](../../../../local-server/docs/adr/README.md); one that spans it and the desktop stays here. A decision that holds for the whole repo, the desktop included, goes in the repo's [`docs/adr/`](../../../../docs/adr/README.md), whose README sets the rules both sequences follow: filenames, frontmatter, sections, status and the exemption from "describe the present". [`TEMPLATE.md`](TEMPLATE.md) is this sequence's copy of the template.
 
 What differs here:
 
@@ -88,7 +88,7 @@ What differs here:
 | 2026-11-21 | [Keep host.json in the Kubetail config directory](2026-11-21-host-json-lives-under-the-kubetail-config-directory.md) | host | Accepted |
 | 2026-11-21 | [Linux folders follow XDG](2026-11-21-linux-folders-follow-xdg.md) | host | Accepted |
 | 2026-11-22 | [Each folder kind has its own folder on every platform](2026-11-22-each-folder-kind-has-its-own-folder-on-every-platform.md) | host | Accepted |
-| 2026-11-23 | [The Local Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md) | cross-cutting | Accepted |
+| 2026-11-23 | [Local-Server places Kubetail's folders itself](2026-11-23-the-local-server-places-kubetails-folders-itself.md) | cross-cutting | Accepted |
 | 2026-11-24 | [Follow a link to a Kubetail folder once, at start, and refuse one below it](2026-11-24-follow-a-link-to-a-kubetail-folder-once-at-start-and-refuse-one-below-it.md) | cross-cutting | Accepted |
 | 2026-11-24 | [A sandboxed command's PATH is one setting the user writes](2026-11-24-the-sandbox-path-is-one-setting-the-user-writes.md) | local-server, webview | Accepted |
 | 2026-11-25 | [The security model is a file per subject, checked against the code](2026-11-25-the-security-model-is-a-file-per-subject-checked-against-the-code.md) | repo | Accepted |
@@ -103,8 +103,8 @@ What differs here:
 | 2026-11-28 | [Detect failures without a model, and triage on request](2026-11-28-detect-failures-without-a-model-and-triage-on-request.md) | cross-cutting | Accepted |
 | 2026-11-28 | [Raise an alert from the host, with fixed text](2026-11-28-the-host-raises-an-alert-with-fixed-text.md) | cross-cutting | Superseded by [raise-an-os-notification-from-the-host-with-text-fixed-per-event-type](2026-12-02-raise-an-os-notification-from-the-host-with-text-fixed-per-event-type.md) |
 | 2026-11-28 | [Gate detection with the target's switch, and unattended runs with the triage setting](2026-11-28-the-target-switch-gates-detection-and-the-triage-setting-gates-unattended-runs.md) | cross-cutting | Accepted |
-| 2026-11-30 | [Serve the Dashboard Overview from one Local Server read, over a stored pod status](2026-11-30-serve-the-dashboard-overview-from-one-local-server-read.md) | cross-cutting | Accepted |
-| 2026-12-01 | [Judge each object's status in the Local Server, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-local-server.md) | cross-cutting | Superseded by [2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) |
+| 2026-11-30 | [Serve the Dashboard Overview from one Local-Server read, over a stored pod status](2026-11-30-serve-the-dashboard-overview-from-one-local-server-read.md) | cross-cutting | Accepted |
+| 2026-12-01 | [Judge each object's status in Local-Server, with one set of verdicts for every kind](2026-12-01-judge-each-objects-status-in-the-local-server.md) | cross-cutting | Superseded by [2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) |
 | 2026-12-01 | [Name a model provider ModelProvider where it is saved or on the wire](2026-12-01-name-a-model-provider-modelprovider-where-it-is-saved-or-on-the-wire.md) | cross-cutting | Accepted |
 | 2026-12-01 | [A chat's revision orders a read against a commit, and rides the Bookmark](2026-12-01-a-chats-revision-orders-a-read-against-a-commit-and-rides-the-bookmark.md) | cross-cutting | Accepted |
 | 2026-12-02 | [Each worktree runs its dev build under its own profile](2026-12-02-each-worktree-runs-its-dev-build-under-its-own-profile.md) | cross-cutting | Accepted |
@@ -125,13 +125,13 @@ What differs here:
 | 2026-12-05 | [Enforce Trusted Types where the engine has them](2026-12-05-enforce-trusted-types-where-the-engine-has-them.md) | cross-cutting | Accepted |
 | 2026-12-05 | [The PPA publishes for Ubuntu 26.10 and drops 25.10](2026-12-05-the-ppa-publishes-for-ubuntu-26-10-and-drops-25-10.md) | repo | Accepted |
 | 2026-12-06 | [The updater trusts ML-DSA-87 and ECDSA P-384 pairs, and a manifest signed at publication](2026-12-06-the-updater-trusts-ml-dsa-87-and-ecdsa-p384-pairs-and-a-manifest-signed-at-publication.md) | cross-cutting | Accepted |
-| 2026-12-06 | [Judge each object's status in the Local Server, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) | cross-cutting | Accepted |
+| 2026-12-06 | [Judge each object's status in Local-Server, with labels and verdicts that agree across kinds](2026-12-06-judge-each-objects-status-with-labels-and-verdicts-that-agree-across-kinds.md) | cross-cutting | Accepted |
 | 2026-12-06 | [Keep an object's status in one label, with no detail column](2026-12-06-keep-an-objects-status-in-one-label.md) | cross-cutting | Accepted |
 | 2026-12-07 | [An open incident marks its object's status and never changes it](2026-12-07-an-open-incident-marks-its-objects-status-and-never-changes-it.md) | frontend | Accepted |
 | 2026-12-07 | [Read a status per container, and a pod's from its worst](2026-12-07-read-a-status-per-container-and-the-pods-from-its-worst.md) | cross-cutting | Accepted |
 | 2026-12-07 | [Alert at an incident's first occurrence, with no baseline](2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md) | cross-cutting | Accepted |
 | 2026-12-09 | [Grant a folder to every chat on one cluster](2026-12-09-grant-a-folder-to-every-chat-on-one-cluster.md) | cross-cutting | Accepted |
-| 2026-12-11 | [Open every Local Server connection with a challenge the host echoes](2026-12-11-every-local-server-connection-opens-with-a-challenge.md) | cross-cutting | Accepted |
+| 2026-12-11 | [Open every Local-Server connection with a challenge the host echoes](2026-12-11-every-local-server-connection-opens-with-a-challenge.md) | cross-cutting | Accepted |
 | 2026-12-11 | [The COPR package builds for rawhide, EPEL 10 and Mageia](2026-12-11-the-copr-package-builds-for-rawhide-epel-10-and-mageia.md) | repo | Accepted |
 | 2026-12-11 | [CI builds the COPR package on each chroot it publishes for](2026-12-11-ci-builds-the-copr-package-on-each-chroot-it-publishes-for.md) | repo | Accepted |
 | 2026-12-11 | [The host checks for updates on every platform, and the webview shows its offer](2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md) | cross-cutting | Accepted |
@@ -141,5 +141,5 @@ What differs here:
 | 2026-12-13 | [The updater trusts a list of update key pairs](2026-12-13-the-updater-trusts-a-list-of-update-key-pairs.md) | cross-cutting | Accepted |
 | 2026-12-14 | [Each component keeps its files in a subfolder of the shared roots](2026-12-14-each-component-keeps-its-files-in-a-subfolder-of-the-shared-roots.md) | cross-cutting | Accepted |
 | 2026-12-15 | [Count each kind's failing objects on read](2026-12-15-count-each-kinds-failing-objects-on-read.md) | cross-cutting | Accepted |
-| 2026-12-15 | [Name the Local Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md) | cross-cutting | Accepted |
+| 2026-12-15 | [Name Local-Server's binary kubetail-local-server](2026-12-15-name-the-local-server-binary-kubetail-local-server.md) | cross-cutting | Accepted |
 | 2026-12-17 | [Say how a subscription failed, and give its readers one phase](2026-12-17-say-how-a-subscription-failed-and-give-its-readers-one-phase.md) | cross-cutting | Accepted |

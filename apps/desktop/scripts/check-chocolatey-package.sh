@@ -45,7 +45,7 @@ if [ -z "$package_version" ] || [ "$msi_version" != "$package_version" ]; then
   exit 1
 fi
 
-# The host spawns the Local Server in its setup, so a running Local Server means the
+# The host spawns Local-Server in its setup, so a running Local-Server means the
 # app started.
 dir="$(cygpath -u "$PROGRAMFILES")/Kubetail"
 mapfile -t apps < <(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'kubetail-local-server.exe')

@@ -8,15 +8,15 @@
 #   cli, libs, cluster-api        the area's whole suite, each test binary
 #                                 counting every package of the area
 #   cluster-agent, desktop-host   cargo llvm-cov, which must be installed;
-#                                 desktop-host builds the Local Server first
+#                                 desktop-host builds Local-Server first
 #                                 (scripts/build-desktop-server.sh)
 #   web, desktop-webview          vitest run, with coverage
 #   local-server                  every package, built as the release is
 #                                 (CGO_ENABLED=1 on macOS, 0 elsewhere), then
 #                                 every package under -tags debug
 #
-# leg is the Local Server's alone, and names this host's GOOS: CI splits the
-# Local Server's suite across one leg per OS. The linux leg runs the whole suite and
+# leg is Local-Server's alone, and names this host's GOOS: CI splits the
+# Local-Server's suite across one leg per OS. The linux leg runs the whole suite and
 # the debug pass. The other legs run only the packages whose Go files differ
 # from Linux's, listed at run time so a new split joins on its own, and no
 # debug pass: no debug-tagged file is OS-specific.

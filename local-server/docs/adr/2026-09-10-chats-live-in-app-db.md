@@ -18,7 +18,7 @@ something.
 
 The requirement that decides it is that **a chat belongs to the app, not to a window**. Two
 windows can be looking at one chat, a window can be closed mid-answer, and an answer that was
-being written when the app quit has to still be there at the next launch. The Local Server is the only
+being written when the app quit has to still be there at the next launch. Local-Server is the only
 process that outlives every window, and `internal/appdb` already owned a durable, migrated SQLite
 file — `<data-dir>/app.db` — that nothing had yet put a table in.
 
@@ -36,7 +36,7 @@ the existing `cloud/mutationqueue` and `cloud/syncstore` machinery later without
 ## Alternatives considered
 
 **The webview's `localStorage`.** It is per-origin and never synchronises between windows, and it
-is unreachable from the Local Server — so the process that writes an answer could not write it where
+is unreachable from Local-Server — so the process that writes an answer could not write it where
 the answer is kept. Two windows on one chat is the ordinary case, not the exotic one.
 
 **`host.json`.** That file is the settings source of truth (→ [host.json

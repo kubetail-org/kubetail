@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What the Local Server can answer with: a state watch, since the ChatGPT plan's models come
+// What Local-Server can answer with: a state watch, since the ChatGPT plan's models come
 // and go with its connection, and every window's picker follows them. The one reader
 // of it is `ModelsProvider`, mounted once per window at the root.
 import { createContext, useContext, useMemo } from 'react';
@@ -44,7 +44,7 @@ export type ModelRef = { providerID: string; id: string };
 
 /**
  * The catalog. `loaded` is the watch's first frame: before it nothing has been
- * answered; after it an empty catalog is a Local Server with no provider, which disables
+ * answered; after it an empty catalog is a Local-Server with no provider, which disables
  * Send with a placeholder.
  */
 export type Catalog = { models: Model[]; snapshotComplete: boolean };
@@ -116,7 +116,7 @@ export function shortLabel(model: Model): string {
 
 /**
  * Whether the catalog runs a pick: it offers the model, and the model lists the
- * effort, or takes none when it lists no levels, as the Local Server checks a send.
+ * effort, or takes none when it lists no levels, as Local-Server checks a send.
  */
 export function catalogRuns(models: Model[], pick: ModelPick): boolean {
   const model = modelOf(models, pick.model);

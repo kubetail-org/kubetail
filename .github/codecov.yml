@@ -73,7 +73,7 @@ component_management:
       paths:
         - apps/web/**
     - component_id: local-server
-      name: Local Server
+      name: Local-Server
       paths:
         - local-server/**
     - component_id: desktop
@@ -111,7 +111,7 @@ ignore:
   - apps/web/src/mocks/**
   - apps/web/src/test-utils.tsx
   - apps/desktop/src/test-utils.tsx
-  # The Local Server's scripts, run by hand, by make or by go run.
+  # Local-Server's scripts, run by hand, by make or by go run.
   - local-server/scripts/**
   # The webview's entry point.
   - apps/desktop/src/main.tsx

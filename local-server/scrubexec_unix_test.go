@@ -43,7 +43,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/providercredentials/providercredentialstest"
 )
 
-// The test binary is started as a Local Server by the tests that need one of its
+// The test binary is started as a Local-Server by the tests that need one of its
 // own: "main" runs main, "scrub" runs the re-exec and reports what it yields.
 const childEnv = "KUBETAIL_SERVER_TEST_CHILD"
 
@@ -98,7 +98,7 @@ func scrubChild() int {
 
 const fakeKey = "sk-ant-test-0123456789abcdef"
 
-// The re-exec'd Local Server carries no key in the strings the kernel kept from the
+// The re-exec'd Local-Server carries no key in the strings the kernel kept from the
 // launch, and still holds the key as its provider's environment key.
 func TestTheReexecKeepsTheKeyOutOfTheLaunchStrings(t *testing.T) {
 	exe, err := os.Executable()
@@ -128,7 +128,7 @@ func TestTheReexecKeepsTheKeyOutOfTheLaunchStrings(t *testing.T) {
 	assert.NotContains(t, launch, "ANTHROPIC_API_KEY", "and so is the name")
 }
 
-// A --keys-fd that is not a readable pipe stops the Local Server with an error, in
+// A --keys-fd that is not a readable pipe stops Local-Server with an error, in
 // main, rather than start it without the keys.
 func TestABadKeysFDStopsTheServer(t *testing.T) {
 	exe, err := os.Executable()

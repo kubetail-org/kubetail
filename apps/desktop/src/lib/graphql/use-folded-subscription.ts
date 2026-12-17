@@ -84,13 +84,13 @@ export type UseFoldedSubscriptionResponse<Result> = {
   data: Result | undefined;
   connected: boolean;
   /**
-   * Why the subscription is failing: the Local Server's reason (`graphQLErrors`), until
+   * Why the subscription is failing: Local-Server's reason (`graphQLErrors`), until
    * the next healthy frame, or the transport's (`networkError`), until it opens again.
    * Set, it tells a broken subscription from one still loading: it keeps reconnecting
    * meanwhile, and `data`, if any, is last-known.
    */
   error: CombinedError | undefined;
-  /** The connection the data folded under; it moves on every reconnect, a restarted Local Server's included. */
+  /** The connection the data folded under; it moves on every reconnect, a restarted Local-Server's included. */
   generation: number;
   /** Closes the stream and opens one of this instance's own, whose replay folds onto nothing. */
   reopen: () => void;

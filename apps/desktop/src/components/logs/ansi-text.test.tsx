@@ -69,7 +69,7 @@ describe('ansiRuns', () => {
   });
 
   // Copy and the wrap estimate read a message through stripAnsi, the runs draw it: the forms the
-  // Local Server keeps (`isSGR`) must mean the same text to both.
+  // Local-Server keeps (`isSGR`) must mean the same text to both.
   it('reads the same text stripAnsi leaves', () => {
     ['\x1b[1;38;2;255;0;0mred\x1b[0m', '\x1b[mbare', '\x1b[;1;mempty', '\x1b[0001;0000mfour'].forEach((message) => {
       expect(

@@ -129,7 +129,7 @@ These are this project's rules, not properties of the contracts.
 - **A query with no caller is removed.**
 - **A mutation that writes a Get's value returns that value**, so the caller needs no second
   read: setting an environment variable returns what the Get of the environment variables does.
-- **Notifications stay inside the Local Server.** Nothing on the wire tells a client to re-read.
+- **Notifications stay inside Local-Server.** Nothing on the wire tells a client to re-read.
 - **A collection never embeds another.** The consumer joins collections by id.
 - **A collection watch never filters.** An item awaiting deletion arrives as an ordinary
   `Modified` carrying its mark. `Deleted` means it is gone, and only the `Deleted` is promised.

@@ -26,7 +26,7 @@ import (
 const pPID = 1
 
 // waitExited returns once the child pid has exited, leaving it unreaped. The
-// released macOS Local Server is built with cgo and calls libSystem's waitid
+// released macOS Local-Server is built with cgo and calls libSystem's waitid
 // (waitexited_darwin.go); this build without cgo makes the system call.
 func waitExited(pid int) error {
 	var info [128]byte // a siginfo_t, 104 bytes on macOS, never read

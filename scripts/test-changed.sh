@@ -12,7 +12,7 @@
 #   cluster-agent  cargo test, when cluster/agent/ or libs/proto/ changed
 #   web            the tests vitest relates to the changed files in src/ and
 #                  lint/, or the whole suite when the toolchain changed
-#   local-server   the Local Server, as the Go areas
+#   local-server   Local-Server, as the Go areas
 #   desktop        its host and webview parts:
 #   -host          the host's cargo test, when its inputs changed
 #   -webview       vitest, as web
@@ -69,7 +69,7 @@ local_server() {
 
 desktop_host() {
   if desktop_host_reached; then
-    # tauri-build fails without the bundled Local Server binary, which make
+    # tauri-build fails without the bundled Local-Server binary, which make
     # vet-desktop-host and test-desktop-host build first.
     run_in apps/desktop/src-tauri cargo test
   else

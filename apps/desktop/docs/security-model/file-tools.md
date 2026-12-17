@@ -37,7 +37,7 @@
 | FILE-27 | `Write` replaces only a file the chat read whole and unchanged since. A replace needs a matching `Whole` stamp. | **Enforced** | — |
 | FILE-28 | `Write` replaces only a file that the user owns, in a group the new file can be given, and that the user can write in a directory they can write. `Replaceable` refuses another owner, a group the new file cannot be given, and what the user cannot write, opening nothing. | **Enforced** | — |
 | FILE-29 | The write is a rename that keeps the permission bits and the group. | **Enforced** | A file changed, or a link swapped into a parent, between the check and the rename. The temporary file a crash leaves. Hard links, xattrs and ACLs the rename drops. |
-| FILE-30 | A new file never replaces one, and takes the Local Server's starting umask. | **Enforced** | A non-atomic write of a new file on FAT or exFAT. Setgid dropped from a directory made under a setgid parent whose group the user is not in. |
+| FILE-30 | A new file never replaces one, and takes Local-Server's starting umask. | **Enforced** | A non-atomic write of a new file on FAT or exFAT. Setgid dropped from a directory made under a setgid parent whose group the user is not in. |
 | FILE-31 | A link in a new file's way is never followed. | **Enforced** | — |
 | FILE-32 | `Write` never writes under Kubetail's directories but the chat's workspace. The data directory is fenced by name and through a link. | **Enforced** | — |
 | FILE-33 | The chat's workspace is reached by name. The rest of the data directory is refused. | **Enforced** | — |
@@ -263,7 +263,7 @@
 - **Where:** `local-server/internal/tools/write`, `local-server/internal/tools/internal/fileguard/write*.go`, `src/components/chat/chat-transcript/transcript.tsx`
 - **Records:** [the write tool](../security/2026-09-24-write-tool.md), [the workspace](../security/2026-09-27-the-workspace.md), [Bash runs in a sandbox](../security/2026-09-28-bash-runs-in-a-sandbox.md)
 - `TestCreateRefusesAnExistingFile` — a new file never replaces one.
-- `TestCreateAppliesTheUmask` — a new file takes the Local Server's starting umask.
+- `TestCreateAppliesTheUmask` — a new file takes Local-Server's starting umask.
 
 ### FILE-31
 

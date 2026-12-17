@@ -2778,7 +2778,7 @@ func (r requeueRecorder) Requeue(_ context.Context, id beehive.ObjectID, _ ...be
 
 // The sentinel for this subsystem: a client-go error carries the request URL it failed on,
 // and a URL can carry a token. What reaches the record must carry no part of it — the host
-// forwards every Local Server line into its own log sink, so the rendering has to happen here.
+// forwards every Local-Server line into its own log sink, so the rendering has to happen here.
 func TestCachePassLogsAFailureWithoutTheCredential(t *testing.T) {
 	// CaptureLogs swaps the process's default logger, so this test stays serial.
 	logs := testutil.CaptureLogs(t)

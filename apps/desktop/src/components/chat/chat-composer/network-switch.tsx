@@ -26,7 +26,7 @@ import { Dialog } from '@/components/primitives/dialog';
 type NetworkSwitchProps = {
   /** The chat's switch. Undefined until the list watch delivers the chat. */
   networkEnabled: boolean | undefined;
-  /** Whether the machine can give a sandboxed command the internet. Undefined until the Local Server says. */
+  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
   available: boolean | undefined;
   switching: boolean;
   onSwitch: (enabled: boolean) => void;

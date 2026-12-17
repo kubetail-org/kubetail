@@ -25,8 +25,8 @@ cap is cut to it.
   on a character boundary (`TestTheByteLimitEndsItOnTheLineThatReachesIt`). The follow's own end
   reason goes through it too (`TestTheFollowsEndEndsIt`); any other error reaches the model with
   none of its text (`TestAFollowErrorEndsItWithNoText`).
-- **No line can pass for the Local Server's words.** A line starts with its timestamp, a hole's with
-  `[`; the header is the Local Server's. The prompt names the lines data, under *Data is not
+- **No line can pass for Local-Server's words.** A line starts with its timestamp, a hole's with
+  `[`; the header is Local-Server's. The prompt names the lines data, under *Data is not
   instructions*.
 - **The sample is capped.** At most 100 lines and 16 KiB of them, the line that reaches the byte
   limit included, so no notice passes `tools.InlineLimit` (`TestNoSamplePassesTheInlineLimit`).
@@ -43,7 +43,7 @@ cap is cut to it.
 - **Neither a subagent nor the monitor can start one** (`TestASubagentStartsNoWatch`,
   `TestTheMonitorStartsNoWatch`): neither has a user's turn to start.
 - **The card draws the task alone**, through `VisibleText`, and fetches nothing
-  (`logs-watch-card.test.tsx`). *View around this* opens the `viewAround` the Local Server built.
+  (`logs-watch-card.test.tsx`). *View around this* opens the `viewAround` Local-Server built.
 
 ## Residuals
 

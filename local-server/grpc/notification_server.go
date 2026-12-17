@@ -41,7 +41,7 @@ type notificationServer struct {
 }
 
 // WatchUnreadNotificationsState relays the unread state until the client
-// cancels, the Local Server shuts down or the watch ends. A service that is stopping
+// cancels, Local-Server shuts down or the watch ends. A service that is stopping
 // refuses it Unavailable; a watch that fails ends it Internal.
 func (s *notificationServer) WatchUnreadNotificationsState(_ *notificationpb.WatchUnreadNotificationsStateRequest, out notificationpb.NotificationService_WatchUnreadNotificationsStateServer) error {
 	if s.notifications == nil {

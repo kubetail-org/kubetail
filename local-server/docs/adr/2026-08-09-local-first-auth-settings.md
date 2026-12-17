@@ -1,5 +1,5 @@
 ---
-title: Local-first auth owned by the Local Server; cloud settings sync depends on auth, not the reverse
+title: Local-first auth owned by Local-Server; cloud settings sync depends on auth, not the reverse
 date: 2026-08-09
 scope: local-server
 status: Accepted
@@ -8,7 +8,7 @@ amended_by:
   - [The Kubetail sign-in is a connector on the OAuth engine](2026-11-19-the-kubetail-sign-in-is-a-connector-on-the-oauth-engine.md)
 ---
 
-# Local-first auth owned by the Local Server; cloud settings sync depends on auth, not the reverse
+# Local-first auth owned by Local-Server; cloud settings sync depends on auth, not the reverse
 
 ## Context
 
@@ -20,7 +20,7 @@ secure storage.
 
 ## Decision
 
-**The Local Server owns the whole OAuth flow** (`internal/services/auth`): the Local Server opens the system
+**Local-Server owns the whole OAuth flow** (`internal/services/auth`): Local-Server opens the system
 browser (auth-code + PKCE, ephemeral 127.0.0.1 loopback redirect), runs the loopback
 listener, exchanges and verifies the code, and persists the refresh token in the OS keyring
 itself (`keyringStore` over `zalando/go-keyring`). Loopback OAuth already pins the browser to
@@ -47,7 +47,7 @@ real flow. External consumers fake the `Service` interface instead.
 
 ## Alternatives considered
 
-**Host-owned auth (Rust runs the flow, passes tokens over gRPC).** Rejected: the Local Server is
+**Host-owned auth (Rust runs the flow, passes tokens over gRPC).** Rejected: Local-Server is
 the token consumer (cloud API calls), so host ownership adds a credentials channel — the
 most sensitive data on the wire — purely to move the loopback listener to the wrong process.
 

@@ -1,9 +1,9 @@
-# Security record — the Local Server binary's signing identifier, 15 December 2026
+# Security record — the Local-Server binary's signing identifier, 15 December 2026
 
 **Subject:** the binary the host starts, and every package installs, is `kubetail-local-server`.
 On macOS a binary's name is its signing identifier, and every keychain item the server stores
 trusts its designated requirement, which names that identifier. The decision is
-[ADR: name the Local Server's binary kubetail-local-server](../adr/2026-12-15-name-the-local-server-binary-kubetail-local-server.md);
+[ADR: name Local-Server's binary kubetail-local-server](../adr/2026-12-15-name-the-local-server-binary-kubetail-local-server.md);
 the earlier record is [the server binary's signing identifier](2026-12-14-the-server-binary-signing-identifier.md);
 the living model is [credentials.md](../security-model/credentials.md) (CRED-34).
 
@@ -26,7 +26,7 @@ the living model is [credentials.md](../security-model/credentials.md) (CRED-34)
   the binary that created it. Only the identifier in it moves.
 - **The keyring service.** Items keep the service `Kubetail` (`Kubetail-<profile>` for a dev
   build), so on Linux and Windows a build finds the entries an earlier one saved.
-- **The Local Server's check of its host.** It still accepts only a peer signed as
+- **Local-Server's check of its host.** It still accepts only a peer signed as
   `com.kubetail.desktop` under the team (`local-server/internal/lib/ipc/hostcheck.go`).
 
 ## What it does not hold

@@ -33,7 +33,7 @@ The desktop app was built in `kstackhq/kstack` as Kstack Desktop. In November 20
 | Endpoints | `updates.kubetail.com`, `oauth.kubetail.com`, `app.kubetail.com`, `hello@kubetail.com` |
 | Tags | `desktop/v<semver>`, starting at `desktop/v0.1.0`; Kstack's tags are not carried over |
 
-**The Local Server reserves only the variables it sets**: `KUBETAIL`, `KUBETAIL_SERVER_PID` and `KUBETAIL_DESKTOP_PID`. Kstack reserved the whole `KSTACK` prefix; renamed, that prefix would claim the CLI's own variables.
+**Local-Server reserves only the variables it sets**: `KUBETAIL`, `KUBETAIL_SERVER_PID` and `KUBETAIL_DESKTOP_PID`. Kstack reserved the whole `KSTACK` prefix; renamed, that prefix would claim the CLI's own variables.
 
 **Linux takes its own `productName`, `kubetail-desktop`**, in `tauri.linux.conf.json`. Tauri names the deb's `Package:` and the rpm's `Name:` after `productName` and has no setting for either. A `desktopTemplate` keeps the entry's `Name=Kubetail`. This replaces the part of [Release files are named kubetail-\<product\>-\<version\>-\<os\>-\<arch\>](2026-11-08-release-files-are-named-kubetail-product-version-os-arch.md) that kept the packages' name `kubetail`.
 

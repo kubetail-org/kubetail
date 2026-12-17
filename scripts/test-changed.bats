@@ -33,10 +33,10 @@ workspace() {
   commit_to_main
 }
 
-# Local Server: commits to main the desktop's Local Server, a module outside go.work. Its
+# Local-Server: commits to main the desktop's Local-Server, a module outside go.work. Its
 # root package imports internal/p; internal/q stands alone.
 # scripts/build-server.go prints that it ran, which no case expects: make
-# builds the Local Server.
+# builds Local-Server.
 server() {
   command -v go >/dev/null || skip "needs go"
   mkdir -p "$repo/local-server"

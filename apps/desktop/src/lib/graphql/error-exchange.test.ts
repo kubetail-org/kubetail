@@ -48,7 +48,7 @@ describe('errorReportExchange', () => {
   });
 
   it('prefers the network message, which names the actual failure', () => {
-    // "Local Server unreachable" beats urql's "an error occurred".
+    // "Local-Server unreachable" beats urql's "an error occurred".
     report(
       { message: '[Network] an error occurred', networkError: { message: 'server unreachable' } },
       {

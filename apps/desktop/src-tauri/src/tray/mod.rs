@@ -332,7 +332,7 @@ pub fn watch_unread_notifications<R: Runtime>(
     )
 }
 
-/// Follows a server-streamed watch the Local Server serves, handing each frame to
+/// Follows a server-streamed watch Local-Server serves, handing each frame to
 /// `take`, until [`AppState::shutdown`] is cancelled. Failed opens retry with
 /// capped backoff; a stream that ends after delivering data reconnects
 /// promptly, one that ends without data backs off (no busy-loop). `name` leads
@@ -445,7 +445,7 @@ mod tests {
         assert!(!out.contains("never written"), "got: {out}");
     }
 
-    /// Opening the watch fails at once with no Local Server, so each attempt waits
+    /// Opening the watch fails at once with no Local-Server, so each attempt waits
     /// out the next backoff; the shutdown ends the task in the middle of one.
     #[tokio::test(start_paused = true)]
     async fn the_auth_state_watch_backs_off_until_shutdown() {

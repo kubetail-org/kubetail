@@ -1,6 +1,6 @@
 name: ci-local-server
 
-# The Local Server in local-server/, a Go module outside go.work. It ships inside
+# Local-Server in local-server/, a Go module outside go.work. It ships inside
 # Kubetail Desktop, so it is tested on the desktop's runners.
 
 permissions:
@@ -109,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Keep in step with scripts/lib/go-builds.sh's Local Server platforms but
+        # Keep in step with scripts/lib/go-builds.sh's Local-Server platforms but
         # darwin, which local-server-vet-darwin vets.
         include:
           - {goos: linux, goarch: amd64, staticcheck: true}

@@ -62,7 +62,7 @@ func TestInitArgsTakeNeitherFlag(t *testing.T) {
 	assert.Equal(t, initArgs{lifeline: -1, listener: -1, argv: []string{"/bin/sh", "-c", "true"}}, got)
 }
 
-// A run the Local Server's lifeline reaches names its descriptor.
+// A run Local-Server's lifeline reaches names its descriptor.
 func TestInitArgsTakeTheLifeline(t *testing.T) {
 	t.Parallel()
 
