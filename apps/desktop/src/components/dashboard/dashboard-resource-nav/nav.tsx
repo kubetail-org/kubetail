@@ -26,6 +26,7 @@ import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
 import { PINNED_ICON, SECTION_ICON, useDashboardNav } from '@/lib/dashboard-nav';
 import { filterNav, groupCounts, PINNED, resolveDashboardResource } from '@/lib/dashboard-resources';
 import type { DashboardResource, NavGroup as Group, NavSection } from '@/lib/dashboard-resources';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 
 import { NavGroup } from './nav-group';
@@ -86,7 +87,7 @@ export function DashboardResourceNav() {
   // leaves the curated kinds standing, which is not a fault.
   let status: string | null = null;
   if (watchActive && phase === 'reconnecting') status = 'Reconnecting…';
-  else if (watchActive && phase === 'connecting') status = 'Loading resources…';
+  else if (watchActive && !hasSnapshot(phase)) status = 'Loading resources…';
 
   return (
     <nav aria-label="Resources" className="flex flex-col gap-0.5">

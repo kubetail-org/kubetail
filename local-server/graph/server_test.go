@@ -278,7 +278,13 @@ type sseEvent struct {
 // shared with queries and mutations.
 func openSSESubscription(t *testing.T, srvURL, token, query string) *http.Response {
 	t.Helper()
-	body := fmt.Sprintf(`{"query":%q}`, query)
+	return openSSERequest(t, srvURL, token, fmt.Sprintf(`{"query":%q}`, query))
+}
+
+// openSSERequest is openSSESubscription with the whole request body, for one that
+// carries variables.
+func openSSERequest(t *testing.T, srvURL, token, body string) *http.Response {
+	t.Helper()
 	req, err := http.NewRequest(http.MethodPost, srvURL+"/graphql", strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("new SSE request: %v", err)

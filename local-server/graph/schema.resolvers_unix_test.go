@@ -224,7 +224,7 @@ func TestAStoredGrantOutlivesABoundariesTimeout(t *testing.T) {
 	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxReadsStateWatch `+readsFields+` }`)
 	defer resp.Body.Close()
 	ev := testutil.Recv(t, sseEvents(t, resp), "the failure frame")
-	assert.Contains(t, ev.data, `"subscriptionFailed":true`)
+	assert.Contains(t, ev.data, `"subscriptionFailed":"stream"`)
 	assert.Contains(t, ev.data, "read what every sandboxed run reads")
 }
 
@@ -515,7 +515,7 @@ func TestFolderGrantsFailWithTheirRead(t *testing.T) {
 	resp := openSSESubscription(t, srv.URL, "", `subscription { folderGrantsStateWatch(chatID: "`+chatID+`") { always { id } } }`)
 	defer resp.Body.Close()
 	ev := testutil.Recv(t, sseEvents(t, resp), "the failure frame")
-	assert.Contains(t, ev.data, `"subscriptionFailed":true`)
+	assert.Contains(t, ev.data, `"subscriptionFailed":"stream"`)
 	assert.Contains(t, ev.data, "read the folder grants")
 
 	res := post(t, srv, `mutation { folderRevoke(id: "gone") }`)

@@ -33,7 +33,7 @@ const { state, watched, instructions, instructionsChanged, saveMock, clearMock }
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 vi.mock('@/lib/kube-config', () => ({
   useKubeConfig: () => ({ kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name })) } }),

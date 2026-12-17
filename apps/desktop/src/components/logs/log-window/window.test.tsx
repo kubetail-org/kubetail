@@ -40,13 +40,13 @@ vi.mock('@tauri-apps/api/core', () => coreFactory());
 type Watched = {
   chats: { chats: Chat[]; phase: SubscriptionPhase };
   messages: { messages: ChatMessage[]; phase: SubscriptionPhase };
-  clusters: { clusters: Cluster[] | null; connected: boolean };
+  clusters: { clusters: Cluster[] | null; phase: SubscriptionPhase };
 };
 const { state, listeners } = vi.hoisted(() => {
   const watched: Watched = {
     chats: { chats: [], phase: 'connecting' },
     messages: { messages: [], phase: 'connecting' },
-    clusters: { clusters: null, connected: true },
+    clusters: { clusters: null, phase: 'connecting' },
   };
   return { state: watched, listeners: new Set<() => void>() };
 });
@@ -165,7 +165,7 @@ const chat = (title = 'Why is web down') => ({ id: 'chat-1', title, clusterID: p
 function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCall[]; title?: string } = {}) {
   state.chats = { chats: [chat(title)], phase: 'live' };
   state.messages = { messages: [{ id: 'm1', toolCalls: calls } as unknown as ChatMessage], phase: 'live' };
-  state.clusters = { clusters: [prod], connected: true };
+  state.clusters = { clusters: [prod], phase: 'live' };
 }
 
 type Answer = { chatId: string; callId: string; grep: string | null; generation: number };
@@ -203,7 +203,7 @@ beforeEach(() => {
   setUserAgent(NON_MAC_USER_AGENT);
   state.chats = { chats: [], phase: 'connecting' };
   state.messages = { messages: [], phase: 'connecting' };
-  state.clusters = { clusters: null, connected: true };
+  state.clusters = { clusters: null, phase: 'connecting' };
 });
 
 afterEach(() => {
@@ -235,7 +235,7 @@ describe('LogsWindow', () => {
     [
       'clusters',
       () => {
-        state.clusters = { clusters: null, connected: true };
+        state.clusters = { clusters: null, phase: 'connecting' };
       },
     ],
   ])('draws Loading… until the %s bookmark lands', async (_, unbooked) => {
@@ -348,7 +348,7 @@ describe('LogsWindow', () => {
 
   it('draws no cluster in the bar when the map lacks it', async () => {
     live();
-    state.clusters = { clusters: [], connected: true };
+    state.clusters = { clusters: [], phase: 'live' };
     render(<LogsWindow />);
     await screen.findByTestId('log-viewer');
     expect(screen.queryByTestId('logs-window-cluster')).not.toBeInTheDocument();
@@ -361,7 +361,7 @@ describe('LogsWindow across a reconnect', () => {
     publish(() => {
       state.chats = { chats: [], phase: 'connecting' };
       state.messages = { messages: [], phase: 'connecting' };
-      state.clusters = { clusters: null, connected: false };
+      state.clusters = { clusters: null, phase: 'connecting' };
     });
 
   it('keeps the view mounted, with the bar and the grep applied here, until the snapshots land', async () => {
@@ -437,7 +437,7 @@ describe("LogsWindow's title", () => {
 
   it('sends an empty part for a missing cluster', async () => {
     live();
-    state.clusters = { clusters: [], connected: true };
+    state.clusters = { clusters: [], phase: 'live' };
     render(<LogsWindow />);
     await viewerShown();
     expect(titles()).toEqual([{ parts: ['Deployment web in prod', 'Why is web down', ''] }]);

@@ -57,7 +57,7 @@ export function useMemories(clusterID: string | undefined): {
   memories: Memory[];
   phase: SubscriptionPhase;
 } {
-  const { data, connected } = useFoldedSubscription(
+  const { data, connected, error } = useFoldedSubscription(
     { query: MemoryCollectionWatchDocument, variables: { clusterID: clusterID ?? '' }, pause: !clusterID },
     reduceMemories,
   );
@@ -65,5 +65,5 @@ export function useMemories(clusterID: string | undefined): {
   const items = data?.items;
   const memories = useMemo(() => [...(items?.values() ?? [])].toSorted(clusterFirstByName), [items]);
 
-  return { memories, phase: subscriptionPhase(!!data?.snapshotComplete, connected) };
+  return { memories, phase: subscriptionPhase(!!data?.snapshotComplete, connected, error) };
 }

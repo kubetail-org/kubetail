@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PAGE_SIZE } from '@/components/shell/notifications/list';
 import type { Cluster } from '@/lib/clusters';
-import type { Incident } from '@/lib/incidents';
+import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { Notification, PressOutcome, UnreadNotifications } from '@/lib/notifications';
 import { clusterRecord, incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
@@ -65,12 +65,15 @@ vi.mock('@/lib/incidents', async (importOriginal) => {
   return {
     ...(await importOriginal<typeof import('@/lib/incidents')>()),
     // Re-renders what reads it when `landIncidents` runs, as the real watch does.
-    useIncidents: () => useSyncExternalStore(subscribe, () => state.incidents),
+    useIncidents: (): IncidentsRead => {
+      const incidents = useSyncExternalStore(subscribe, () => state.incidents);
+      return { incidents, phase: incidents === null ? 'connecting' : 'live' };
+    },
   };
 });
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),

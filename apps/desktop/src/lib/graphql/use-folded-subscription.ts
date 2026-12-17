@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // App-wide wrapper over an urql subscription: folds frames through a caller's reducer,
-// exposes `connected` from the transport-status side-channel, and resets the
-// accumulator across reconnects.
+// exposes `connected` and `error` from the transport-status side-channel, and resets
+// the accumulator across reconnects.
 //
 // Frames arrive one per IPC task — a snapshot of N objects is N frames — so they are
 // collected as they land and reduced once per animation frame, as a batch. A reducer
@@ -27,7 +27,7 @@
 // See docs/adr/2026-08-09-transport-status-generation.md
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { createRequest, useClient } from 'urql';
-import type { AnyVariables, UseSubscriptionArgs } from 'urql';
+import type { AnyVariables, CombinedError, UseSubscriptionArgs } from 'urql';
 import { pipe, subscribe } from 'wonka';
 
 import { getStatus, subscribeStatus } from './transport-status';
@@ -83,6 +83,13 @@ type Store<Data, Result> = {
 export type UseFoldedSubscriptionResponse<Result> = {
   data: Result | undefined;
   connected: boolean;
+  /**
+   * Why the subscription is failing: the Local Server's reason (`graphQLErrors`), until
+   * the next healthy frame, or the transport's (`networkError`), until it opens again.
+   * Set, it tells a broken subscription from one still loading: it keeps reconnecting
+   * meanwhile, and `data`, if any, is last-known.
+   */
+  error: CombinedError | undefined;
   /** The connection the data folded under; it moves on every reconnect, a restarted Local Server's included. */
   generation: number;
   /** Closes the stream and opens one of this instance's own, whose replay folds onto nothing. */
@@ -215,20 +222,36 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
   // never will be) back to "no data yet".
   const data = published && published.generation === status.generation ? published.result : undefined;
 
-  return { data, connected: status.connected, generation: status.generation, reopen };
+  return { data, connected: status.connected, error: status.error, generation: status.generation, reopen };
 }
 
-// A subscription's rendering state. `connecting` covers everything before the first
-// delivery is complete — transport still dialing, or its snapshot still arriving — so a
-// consumer renders an empty state only from `live`/`reconnecting`, where empty
-// means empty. `reconnecting` is a drop with last-known data held.
-export type SubscriptionPhase = 'connecting' | 'reconnecting' | 'live';
+// A subscription's rendering state. Before the first delivery is complete — transport
+// still dialing, or its snapshot still arriving — it is `connecting`, or `failed` once
+// the subscription has an error. `reconnecting` is a drop with last-known data held.
+export type SubscriptionPhase = 'connecting' | 'failed' | 'reconnecting' | 'live';
 
 // `snapshotComplete` means the first delivery has arrived: a collection watch's or an
 // event feed's Bookmark. Deriving it from "any data yet" instead would report a populated
 // collection as empty for the whole time the server spends listing it — `connected` flips
 // on the transport's open frame, which precedes the first row.
-export function subscriptionPhase(snapshotComplete: boolean, connected: boolean): SubscriptionPhase {
-  if (!snapshotComplete) return 'connecting';
+export function subscriptionPhase(
+  snapshotComplete: boolean,
+  connected: boolean,
+  error: CombinedError | undefined,
+): SubscriptionPhase {
+  if (!snapshotComplete) return error ? 'failed' : 'connecting';
   return connected ? 'live' : 'reconnecting';
+}
+
+// Whether the first delivery is held. A consumer renders an empty state only then:
+// before it, empty means not known yet.
+export function hasSnapshot(phase: SubscriptionPhase): boolean {
+  return phase === 'live' || phase === 'reconnecting';
+}
+
+const PHASES: SubscriptionPhase[] = ['failed', 'connecting', 'reconnecting', 'live'];
+
+// The phase of a read joined from several subscriptions: that of the one furthest from live.
+export function combinePhases(...phases: SubscriptionPhase[]): SubscriptionPhase {
+  return PHASES.find((phase) => phases.includes(phase)) ?? 'live';
 }

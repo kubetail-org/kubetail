@@ -22,6 +22,7 @@ import { useMemo } from 'react';
 import { useClusterCachedDataKinds } from '@/lib/cluster-cached-data-kinds';
 import { buildDashboardNav, navPlaceOf } from '@/lib/dashboard-resources';
 import type { DashboardNav, DashboardResource, NavPlace, NavSection, ServerKind } from '@/lib/dashboard-resources';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 // A pinned page's icon, by its id; a kind has none of its own.
@@ -51,5 +52,5 @@ export function useDashboardNavPlace(id: DashboardResource, kind?: ServerKind): 
 }
 
 function catalogLanded(active: boolean, phase: SubscriptionPhase): boolean {
-  return active && phase !== 'connecting';
+  return active && hasSnapshot(phase);
 }

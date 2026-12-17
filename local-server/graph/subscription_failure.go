@@ -19,17 +19,33 @@ import (
 	"sync/atomic"
 
 	"github.com/99designs/gqlgen/graphql"
+	"github.com/vektah/gqlparser/v2/ast"
 )
 
-// subscriptionFailure is one operation's terminal-reason slot.
-type subscriptionFailure struct{ err atomic.Pointer[error] }
+// subscriptionFailure is one operation's terminal-reason slot. streamed is set once a
+// response has passed InterceptResponse.
+type subscriptionFailure struct {
+	err      atomic.Pointer[error]
+	streamed atomic.Bool
+}
 
 type subscriptionFailureKey struct{}
 
-// subscriptionFailedExtension marks the terminal frame on the wire. The client keys on it
-// to tell a dead watch from a live frame whose field errored; keep it in step with
+// sseRequestKey marks the context of a request on the SSE transport, which carries
+// the subscriptions.
+type sseRequestKey struct{}
+
+// subscriptionFailedExtension marks the terminal frame on the wire, and its value says
+// how the subscription failed. The client keys on it to tell a dead watch from a live
+// frame whose field errored; keep the three in step with
 // src/lib/graphql/subscribe-exchange.ts.
-const subscriptionFailedExtension = "subscriptionFailed"
+const (
+	subscriptionFailedExtension = "subscriptionFailed"
+	// The resolver returned an error, so no stream opened.
+	subscriptionFailedOnOpen = "open"
+	// The stream opened and its source died.
+	subscriptionFailedInStream = "stream"
+)
 
 // subscriptionStream is ptrSubscription over a failable watch: the same pointer mapping, plus the
 // source's terminal reason filed where InterceptResponse will find it. Every resolver
@@ -66,6 +82,15 @@ func recordSubscriptionFailure(ctx context.Context, err error) {
 // hangs the slot on the operation ctx — which gqlgen threads into both the resolvers
 // and every later frame — and InterceptResponse claims it once the stream is spent,
 // emitting one final errors-only response ahead of the transport's completion.
+//
+// A subscription gqlgen cannot open — an argument it cannot coerce, a resolver that
+// returns an error — never has a stream: gqlgen answers with one errors-only response
+// that bypasses InterceptResponse. InterceptOperation marks the response that did.
+//
+// A request gqlgen rejects before it dispatches — variables that fail validation, a
+// document that does not parse — never reaches InterceptOperation, so it has no slot.
+// InterceptResponse marks its error when it came over SSE, unless gqlgen had already
+// found the operation to be a query or a mutation.
 type SubscriptionFailureExtension struct{}
 
 // gqlgen dispatches these two by runtime type switch, so a signature drift would
@@ -80,16 +105,40 @@ func (SubscriptionFailureExtension) ExtensionName() string { return "Subscriptio
 func (SubscriptionFailureExtension) Validate(graphql.ExecutableSchema) error { return nil }
 
 func (SubscriptionFailureExtension) InterceptOperation(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
-	return next(context.WithValue(ctx, subscriptionFailureKey{}, &subscriptionFailure{}))
+	f := &subscriptionFailure{}
+	responses := next(context.WithValue(ctx, subscriptionFailureKey{}, f))
+	if graphql.GetOperationContext(ctx).Operation.Operation != ast.Subscription {
+		return responses
+	}
+	return func(ctx context.Context) *graphql.Response {
+		resp := responses(ctx)
+		if resp == nil || f.streamed.Load() {
+			return resp
+		}
+		// A request cancelled while its subscription was opening is a teardown, not
+		// a refusal: it ends with no frame, as a cancelled stream does.
+		if ctx.Err() != nil {
+			return nil
+		}
+		markSubscriptionFailed(resp, subscriptionFailedOnOpen)
+		return resp
+	}
 }
 
 func (SubscriptionFailureExtension) InterceptResponse(ctx context.Context, next graphql.ResponseHandler) *graphql.Response {
+	f, ok := ctx.Value(subscriptionFailureKey{}).(*subscriptionFailure)
+	if ok {
+		f.streamed.Store(true)
+	}
 	if resp := next(ctx); resp != nil {
+		// No slot: gqlgen rejected the request before it dispatched.
+		if !ok && rejectedSubscription(ctx) {
+			markSubscriptionFailed(resp, subscriptionFailedOnOpen)
+		}
 		return resp
 	}
 	// nil means the stream is over. Queries and mutations reach here too, having
 	// filed nothing, and fall straight through.
-	f, ok := ctx.Value(subscriptionFailureKey{}).(*subscriptionFailure)
 	if !ok {
 		return nil
 	}
@@ -103,11 +152,30 @@ func (SubscriptionFailureExtension) InterceptResponse(ctx context.Context, next 
 	// AddError runs the reason through the server's error presenter — the one seam
 	// where it gets logged.
 	graphql.AddError(ctx, err)
-	// The extension marks the frame explicitly. A client cannot infer "the watch
-	// died" from shape alone: a non-null field erroring nulls its parent, so an
-	// ordinary frame carrying a field error looks identical.
-	return &graphql.Response{
-		Errors:     graphql.GetErrors(ctx),
-		Extensions: map[string]any{subscriptionFailedExtension: true},
+	resp := &graphql.Response{Errors: graphql.GetErrors(ctx)}
+	markSubscriptionFailed(resp, subscriptionFailedInStream)
+	return resp
+}
+
+// rejectedSubscription reports whether a request rejected before dispatch was a
+// subscription's: it came over SSE, and gqlgen had not found it to be another kind.
+func rejectedSubscription(ctx context.Context) bool {
+	if _, sse := ctx.Value(sseRequestKey{}).(bool); !sse {
+		return false
 	}
+	if !graphql.HasOperationContext(ctx) {
+		return true
+	}
+	op := graphql.GetOperationContext(ctx).Operation
+	return op == nil || op.Operation == ast.Subscription
+}
+
+// markSubscriptionFailed marks resp explicitly. A client cannot infer "the watch died"
+// from shape alone: a non-null field erroring nulls its parent, so an ordinary frame
+// carrying a field error looks identical.
+func markSubscriptionFailed(resp *graphql.Response, how string) {
+	if resp.Extensions == nil {
+		resp.Extensions = map[string]any{}
+	}
+	resp.Extensions[subscriptionFailedExtension] = how
 }

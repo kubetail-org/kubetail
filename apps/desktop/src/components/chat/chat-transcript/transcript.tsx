@@ -59,6 +59,7 @@ import {
 import type { ChatMessage, ChatSandboxAction, ChatToolCall, Source, TaskNotice, TaskNoticeOf } from '@/lib/chats';
 import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
 import { SMALL_ICON_STROKE } from '@/lib/control-style';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
@@ -1777,7 +1778,7 @@ export function ChatTranscript({
   };
 
   let body;
-  if (phase === 'connecting') {
+  if (!hasSnapshot(phase)) {
     body = (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" />

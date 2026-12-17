@@ -323,7 +323,7 @@ function usePressState(notifications: Notification[] | null): PressContextValue 
   const [decided, setDecided] = useState<{ press: Press; outcome: PressOutcome } | null>(null);
   const [details, setDetails] = useState<PressedDetails | null>(null);
   useOSNotificationPresses(setPress);
-  const incidents = useIncidents();
+  const { incidents } = useIncidents();
 
   // Decided in the render the lists it needs land in.
   if (press && decided?.press !== press) {

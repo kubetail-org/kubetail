@@ -62,11 +62,28 @@ it lacks may be the one the revision vouches for.
 **One stream is shared among the consumers of an operation**, so a consumer that mounts late
 joins a stream already past its first delivery. Such a consumer subscribes unshared
 (`useFoldedSubscription`'s `unshared`) or reads from a provider that holds the one
-subscription. A sample feed is always subscribed unshared.
+subscription. A sample feed is always subscribed unshared, and so is a tail: its resume point
+and its `onOpenFailed` are its own.
 
 ## Drops and endings
 
 - **The subscribe exchange treats a `subscriptionFailed` frame, and any completion, as a
   drop**: it reports, marks the subscription disconnected and reconnects.
+- **`useFoldedSubscription`'s `error` is a `CombinedError`.** Its `graphQLErrors` are the
+  `subscriptionFailed` frame's, codes kept, held through the reconnect's `open` and cleared by
+  its first healthy frame. Its `networkError` is a transport that dropped or could not dial,
+  cleared by the reconnect's `open`. A retry that cannot dial carries both. A graceful
+  completion sets none.
+- **A screen reads one `SubscriptionPhase`**, from `subscriptionPhase(snapshotComplete,
+  connected, error)`. Before the first delivery ([Endings and failures](README.md#endings-and-failures))
+  it is `connecting`, or `failed` once there is an `error`. After it, `live` or `reconnecting`.
+  `hasSnapshot(phase)` says whether an empty list means empty. A hook that joins several
+  subscriptions answers `combinePhases` of theirs (`useIncidents()`'s `{ incidents, phase }`).
+- **A `subscriptionFailed` frame says how the subscription failed**: `open` when the Local
+  Server refused it, `stream` when one that opened died. An operation whose context carries
+  `onOpenFailed` gets a refused open there, as a `CombinedError`, and the exchange ends the
+  stream instead of reconnecting. A tail sets it: retrying its cursor would fail the same way,
+  so its window shows the reason and stops following until the user pins it to the end again.
+  → [ADR: say how a subscription failed](../adr/2026-12-17-say-how-a-subscription-failed-and-give-its-readers-one-phase.md)
 - **A tail's subscriber unsubscribes on `Ended`.** The exchange would reconnect on the
   completion that follows it.

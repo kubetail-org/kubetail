@@ -12,17 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { CombinedError } from 'urql';
+
 // Per-operation transport-status registry (keyed by urql `operation.key`), from
 // subscribe-exchange to useFoldedSubscription. `generation` is a process-wide
 // monotonic serial stamped per successful open — global, not per-key, because
 // urql retains accumulators across variable changes and pause/re-execute, where
 // a per-key counter could alias a carried-over tag.
 // See docs/adr/2026-08-09-transport-status-generation.md
-export type TransportStatus = { connected: boolean; generation: number };
+//
+// `error` is why the subscription is failing, and each half has its own life. The
+// Local Server's reason (`graphQLErrors`) is held through the reconnect's `open` and
+// cleared only by a healthy frame: a subscription the server kills on every subscribe
+// opens each time. A transport's (`networkError`) is cleared by the `open` that ends
+// the outage. A retry that cannot dial carries both.
+export type TransportStatus = { connected: boolean; generation: number; error: CombinedError | undefined };
 
 // Shared frozen default: useSyncExternalStore's getSnapshot must return a
 // referentially stable object or it re-renders forever.
-const DEFAULT: TransportStatus = Object.freeze({ connected: false, generation: 0 });
+const DEFAULT: TransportStatus = Object.freeze({ connected: false, generation: 0, error: undefined });
 
 type Entry = {
   // Replaced, not mutated — identity tracks change for useSyncExternalStore.
@@ -45,7 +53,15 @@ function set(key: number, next: TransportStatus) {
   const entry = entryFor(key);
   // No-op on no change: repeated markDisconnected (each failed dial) mustn't
   // churn snapshots and re-render.
-  if (entry.snapshot.connected === next.connected && entry.snapshot.generation === next.generation) return;
+  const prev = entry.snapshot;
+  // Errors compare by message: each retry that dies of the same reason brings a new one.
+  if (
+    prev.connected === next.connected &&
+    prev.generation === next.generation &&
+    prev.error?.message === next.error?.message
+  ) {
+    return;
+  }
   entry.snapshot = next;
   entry.listeners.forEach((cb) => cb());
 }
@@ -72,13 +88,36 @@ let connectionSerial = 0;
 // Fresh globally-unique generation — the hook's reset trigger.
 export function markConnected(key: number) {
   connectionSerial += 1;
-  set(key, { connected: true, generation: connectionSerial });
+  const { error } = getStatus(key);
+  set(key, { connected: true, generation: connectionSerial, error: error?.networkError ? serverError(error) : error });
 }
 
 // Keep the generation: a drop isn't a new connection, so the hook keeps
 // last-known data through the outage.
 export function markDisconnected(key: number) {
-  set(key, { connected: false, generation: getStatus(key).generation });
+  set(key, { ...getStatus(key), connected: false });
+}
+
+// The server's half of `error`, alone.
+function serverError({ graphQLErrors }: CombinedError): CombinedError | undefined {
+  return graphQLErrors.length > 0 ? new CombinedError({ graphQLErrors }) : undefined;
+}
+
+// A drop with the server's reason. The transport delivered it, so no outage stands.
+export function markFailed(key: number, error: CombinedError) {
+  set(key, { ...getStatus(key), connected: false, error });
+}
+
+// A drop the transport caused. The server's reason, if one stands, stays beside it.
+export function markUnreachable(key: number, networkError: Error) {
+  const prev = getStatus(key);
+  const error = new CombinedError({ networkError, graphQLErrors: prev.error?.graphQLErrors });
+  set(key, { ...prev, connected: false, error });
+}
+
+// A healthy frame: the subscription works again.
+export function clearError(key: number) {
+  set(key, { ...getStatus(key), error: undefined });
 }
 
 // Consumer teardown: drop the entry, or if a straggler consumer is still

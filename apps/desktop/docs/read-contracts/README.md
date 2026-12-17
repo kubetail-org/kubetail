@@ -353,6 +353,14 @@ The subscriber is told that something happened, with nothing behind it to re-rea
 
 - **A broken source ends a subscription with an error, which its subscriber treats as a drop.**
   Each surface guide says how the error is reported there.
+- **A collection watch's first `Bookmark` never waits without end.** A publisher sends it after
+  a bounded read of what it holds now, never after a sync, a connection or another signal that
+  may not come. What is not known yet arrives after the `Bookmark`. A source that cannot be
+  read, or a watch that cannot open, ends with an error.
+- **A collection watch's subscriber tells loading, failed and loaded apart.** Until the
+  `Bookmark` arrives it is loading. Once the watch ends with an error, or cannot reach its
+  publisher, it is failed: it keeps what it held as last-known and reconnects. The reconnect's
+  first frame clears the failure, and it is loading again until its `Bookmark` arrives.
 - **A reconnect is a new subscription.** The first delivery is sent again, and the subscriber
   starts from nothing: an empty map, an empty history. A cursor tail is the exception: it
   resumes from its cursor.

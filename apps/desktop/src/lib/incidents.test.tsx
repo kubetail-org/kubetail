@@ -14,9 +14,11 @@
 
 import { act, render, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type {
   Incident,
   IncidentOccurrence,
@@ -29,13 +31,22 @@ import { clusterRecord, incidentRecord, monitorTargetRecord, occurrenceRecord } 
 
 // Stand in for useFoldedSubscription: keep each operation's reducer and accumulator, and
 // fold frames through the reducer directly.
-type Fold = { reduce: (prev: unknown, frames: unknown[]) => unknown; acc: unknown; args: Record<string, unknown> };
+type Fold = {
+  reduce: (prev: unknown, frames: unknown[]) => unknown;
+  acc: unknown;
+  args: Record<string, unknown>;
+  error: CombinedError | undefined;
+};
 const { folds, useFoldedSubscriptionMock, useQueryMock, sendEnabled, state } = vi.hoisted(() => ({
   folds: new Map<string, Fold>(),
   useFoldedSubscriptionMock: vi.fn(),
   useQueryMock: vi.fn(),
   sendEnabled: vi.fn(),
-  state: { clusters: null, signals: undefined } as { clusters: Cluster[] | null; signals: unknown },
+  state: { clusters: null, clustersPhase: 'live', signals: undefined } as {
+    clusters: Cluster[] | null;
+    clustersPhase: SubscriptionPhase;
+    signals: unknown;
+  },
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
@@ -48,7 +59,7 @@ vi.mock('urql', async (importOriginal) => ({
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  useClusters: () => ({ clusters: state.clusters, phase: state.clustersPhase }),
 }));
 
 const {
@@ -72,6 +83,7 @@ beforeEach(() => {
   folds.clear();
   vi.clearAllMocks();
   state.clusters = [clusterRecord({ context: 'prod' })];
+  state.clustersPhase = 'live';
   state.signals = {
     monitorSignalList: [
       { name: 'kubernetes.crash_loop', integration: 'Kubernetes', label: 'Crash loop', severity: 'Critical' },
@@ -79,11 +91,11 @@ beforeEach(() => {
   };
   useFoldedSubscriptionMock.mockImplementation((args, reduce) => {
     const name = operationName(args);
-    const fold = folds.get(name) ?? { reduce, acc: undefined, args };
+    const fold = folds.get(name) ?? { reduce, acc: undefined, args, error: undefined };
     fold.reduce = reduce;
     fold.args = args;
     folds.set(name, fold);
-    return { data: fold.acc, connected: true, generation: 1 };
+    return { data: fold.acc, connected: true, error: fold.error, generation: 1 };
   });
   useQueryMock.mockImplementation(() => [{ data: state.signals }]);
 });
@@ -117,10 +129,17 @@ const occurrenceBookmark = (incidentID: string) => ({ type: 'Bookmark', incident
 const wrapper = ({ children }: { children: ReactNode }) => <IncidentsProvider>{children}</IncidentsProvider>;
 
 function renderProviderHooks(targetID?: string) {
-  return renderHook(
-    () => ({ targets: useMonitorTargets(), incidents: useIncidents(targetID), signals: useMonitorSignals() }),
-    { wrapper },
-  );
+  return renderHook(() => ({ targets: useMonitorTargets(), ...useIncidents(targetID), signals: useMonitorSignals() }), {
+    wrapper,
+  });
+}
+
+// The watch's error as useFoldedSubscription reports it; undefined is its next healthy frame.
+function setError(operation: string, message: string | undefined) {
+  const fold = folds.get(operation)!;
+  act(() => {
+    fold.error = message === undefined ? undefined : new CombinedError({ graphQLErrors: [{ message }] });
+  });
 }
 
 function bookmarkBoth() {
@@ -146,6 +165,41 @@ describe('IncidentsProvider', () => {
     rerender();
     expect(result.current.targets?.map((t) => t.id)).toEqual(['t1']);
     expect(result.current.incidents).toEqual([]);
+  });
+
+  it('tells a failed incident watch from a loading one, until a later snapshot clears its error', () => {
+    const { result, rerender } = renderProviderHooks();
+    pushTargets({ type: 'Bookmark', target: null });
+    rerender();
+    expect(result.current.incidents).toBeNull();
+    expect(result.current.phase).toBe('connecting');
+
+    setError('IncidentCollectionWatch', 'incident store unreadable');
+    rerender();
+    expect(result.current.incidents).toBeNull();
+    expect(result.current.phase).toBe('failed');
+
+    setError('IncidentCollectionWatch', undefined);
+    pushIncidents({ type: 'Bookmark', incident: null });
+    rerender();
+    expect(result.current.incidents).toEqual([]);
+    expect(result.current.phase).toBe('live');
+  });
+
+  it('fails with the target watch or the clusters list it waits on', () => {
+    const { result, rerender } = renderProviderHooks();
+    setError('MonitorTargetCollectionWatch', 'target store unreadable');
+    rerender();
+    expect(result.current.phase).toBe('failed');
+
+    setError('MonitorTargetCollectionWatch', undefined);
+    rerender();
+    expect(result.current.phase).toBe('connecting');
+
+    state.clusters = null;
+    state.clustersPhase = 'failed';
+    rerender();
+    expect(result.current.phase).toBe('failed');
   });
 
   it("leaves out a cluster's target once its cluster leaves the list, and lists a target with no cluster always", () => {

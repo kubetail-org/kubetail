@@ -18,6 +18,7 @@
 import { createContext, useContext, useMemo } from 'react';
 
 import { useClusters } from '@/lib/clusters';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 // One switchable context: name plus the kubeconfig cluster/user it binds to
 // (the omnibox surfaces the latter).
@@ -58,16 +59,16 @@ type KubeConfigContextValue = {
   // null until the cluster snapshot is complete; a present value with no contexts
   // means a genuinely empty kubeconfig.
   kubeConfig: KubeConfig | null;
-  // Registry transport up? Pair with `kubeConfig === null` via `subscriptionPhase`.
-  connected: boolean;
+  // `useClusters()`'s phase.
+  phase: SubscriptionPhase;
 };
 
 const KubeConfigCtx = createContext<KubeConfigContextValue | null>(null);
 
 export function KubeConfigProvider({ children }: { children: React.ReactNode }) {
-  const { clusters, connected } = useClusters();
+  const { clusters, phase } = useClusters();
   const value = useMemo<KubeConfigContextValue>(() => {
-    if (clusters === null) return { kubeConfig: null, connected };
+    if (clusters === null) return { kubeConfig: null, phase };
     // Only enabled, kubeconfig-present, kubeconfig-sourced records are switchable;
     // disabled ones stay tracked but hidden, orphaned ones have nothing to switch to.
     const present = clusters.filter(
@@ -76,7 +77,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
     const currentContext =
       present.find((c) => c.status.source.kubeconfig?.isDefault)?.spec.source.kubeconfig?.context ?? '';
     return {
-      connected,
+      phase,
       kubeConfig: {
         currentContext,
         defaultContext: present.find((c) => c.spec.isDefault)?.spec.source.kubeconfig?.context ?? currentContext,
@@ -88,7 +89,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
         })),
       },
     };
-  }, [clusters, connected]);
+  }, [clusters, phase]);
   return <KubeConfigCtx.Provider value={value}>{children}</KubeConfigCtx.Provider>;
 }
 

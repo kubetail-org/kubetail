@@ -44,6 +44,7 @@ import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf, chatTitleOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
 import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -160,8 +161,8 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   // cluster and no cluster alike. `useChats` holds its rows through a reconnect, and the
   // cluster is held through one of the clusters watch, so an open rename or confirm rides
   // either out; a settled answer naming another cluster re-filters at once.
-  const connecting = phase === 'connecting' || clusterPhase === 'connecting';
-  const scope = useLastSettled(clusterID, clusterPhase !== 'connecting');
+  const connecting = !hasSnapshot(phase) || !hasSnapshot(clusterPhase);
+  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
   const chats = all.filter((chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scope);
   const needle = query.trim().toLowerCase();
   // Chat mode's list has a search box over Recents; the heading then sits its 8px below

@@ -33,7 +33,8 @@ import type {
 import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import type { Keyed } from '@/lib/graphql/collection-watch';
 import { keyedStateWatchReducer } from '@/lib/graphql/keyed-state-watch';
-import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { subscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 // One item on each collection watch (the `cluster` / `cache` payload of a change).
 // NonNullable: the item is null only on a Bookmark, which the reducers fold away,
@@ -145,9 +146,8 @@ type ClustersContextValue = {
   // null until the cluster snapshot's Bookmark lands; [] = no known clusters. The
   // two are distinct on purpose — [] renders "no clusters", null renders a spinner.
   clusters: Cluster[] | null;
-  // Transport up? Sourced from `clusterCollectionWatch`; pair with
-  // `clusters` via `subscriptionPhase` to tell "reconnecting" from "live".
-  connected: boolean;
+  // `clusterCollectionWatch`'s phase: `failed` tells a broken watch from one still loading.
+  phase: SubscriptionPhase;
 };
 
 const ClustersContext = createContext<ClustersContextValue | null>(null);
@@ -182,10 +182,11 @@ const reduceHealth = keyedStateWatchReducer(
 export function ClustersProvider({ children }: { children: React.ReactNode }) {
   // Each subscription reduces into its own id-keyed map; useFoldedSubscription resets it
   // to `undefined` on a transport reconnect.
-  const { data: clusterState, connected } = useFoldedSubscription(
-    { query: ClusterCollectionWatchDocument },
-    reduceClusters,
-  );
+  const {
+    data: clusterState,
+    connected,
+    error,
+  } = useFoldedSubscription({ query: ClusterCollectionWatchDocument }, reduceClusters);
   // Held back until the snapshot is complete, so a half-listed fleet never reads as
   // the whole fleet.
   const clusterMap = clusterState?.snapshotComplete ? clusterState.items : undefined;
@@ -226,8 +227,8 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
     });
   }, [clusterMap, cacheMap, healthMap]);
 
-  // No `error` branch — subscribe-exchange reconnects transport drops internally.
-  const value = useMemo<ClustersContextValue>(() => ({ clusters, connected }), [clusters, connected]);
+  const phase = subscriptionPhase(clusters !== null, connected, error);
+  const value = useMemo<ClustersContextValue>(() => ({ clusters, phase }), [clusters, phase]);
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }
 

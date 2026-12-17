@@ -21,6 +21,7 @@ import ReactTimeAgo from 'react-timeago';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { involvedObjectFor, isEventAbout, useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { FocusedObject } from '@/lib/object-view';
 
 import { ObjectPanelNote } from './note';
@@ -49,7 +50,7 @@ export function ObjectEventsView({ object }: { object: FocusedObject }) {
   }, [events, object]);
 
   if (!active) return <ObjectPanelNote>No synced cache for this cluster.</ObjectPanelNote>;
-  if (phase === 'connecting') {
+  if (!hasSnapshot(phase)) {
     return (
       <ObjectPanelNote>
         <Spinner size="sm" />

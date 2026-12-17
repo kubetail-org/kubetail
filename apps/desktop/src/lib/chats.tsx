@@ -456,7 +456,7 @@ const reduceChatMessages = collectionWatchReducer(
 
 /** The recent list, newest first. */
 export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
-  const { data, connected } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
+  const { data, connected, error } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
     unshared: true,
   });
 
@@ -480,7 +480,7 @@ export function useChats(): { chats: Chat[]; phase: SubscriptionPhase } {
     [items],
   );
 
-  return { chats, phase: subscriptionPhase(!!data?.snapshotComplete, connected) };
+  return { chats, phase: subscriptionPhase(!!data?.snapshotComplete, connected, error) };
 }
 
 /**
@@ -495,7 +495,7 @@ export function useChatMessages(chatID: string): {
   phase: SubscriptionPhase;
   revision: number | null;
 } {
-  const { data, connected, reopen } = useFoldedSubscription(
+  const { data, connected, error, reopen } = useFoldedSubscription(
     { query: ChatMessageCollectionWatchDocument, variables: { chatID } },
     reduceChatMessages,
     { unshared: true },
@@ -519,7 +519,7 @@ export function useChatMessages(chatID: string): {
 
   return {
     messages,
-    phase: subscriptionPhase(!!data?.snapshotComplete, connected),
+    phase: subscriptionPhase(!!data?.snapshotComplete, connected, error),
     revision: data?.revision ?? null,
   };
 }

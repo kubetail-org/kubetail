@@ -17,6 +17,7 @@ import { Layers } from 'lucide-react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusterNamespaces } from '@/lib/cluster-namespaces';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -30,7 +31,7 @@ const ALL = '';
 export function NamespacePicker() {
   const { namespace, setNamespace } = useNamespaceScope();
   const { namespaces, active, phase } = useClusterNamespaces();
-  const loading = active && phase === 'connecting';
+  const loading = active && !hasSnapshot(phase);
   const listed = active && !loading;
 
   const entries = (query: string): ScopeMenuEntry[] => {

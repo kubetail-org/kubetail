@@ -26,6 +26,7 @@ import { chatTitleOf, useChatMessages, useChats } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
 import { reportHostError } from '@/lib/error-bus';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createViewportPublisher } from '@/lib/log-window-push';
@@ -119,7 +120,7 @@ function Paired({ answer }: { answer: Answer }) {
   const cluster = clusters?.find((c) => c.id === chat?.clusterID);
   const call = messages.flatMap((m) => m.toolCalls).find((c) => c.id === answer.callId);
   const action = call && viewOfCall(call);
-  const loading = chatsPhase === 'connecting' || messagesPhase === 'connecting' || clusters === null;
+  const loading = !hasSnapshot(chatsPhase) || !hasSnapshot(messagesPhase) || clusters === null;
   const next =
     !loading && chat && action
       ? {

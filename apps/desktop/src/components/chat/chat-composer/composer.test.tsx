@@ -49,7 +49,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => {
   const { clusterRecord } = await import('@/test-utils');
   return {
     ...(await importOriginal<typeof import('@/lib/clusters')>()),
-    useClusters: () => ({ clusters: [{ ...clusterRecord({ context: 'prod' }), id: '1' }], connected: true }),
+    useClusters: () => ({ clusters: [{ ...clusterRecord({ context: 'prod' }), id: '1' }], phase: 'live' }),
   };
 });
 vi.mock('@/lib/models', async (importOriginal) => ({

@@ -58,7 +58,7 @@ export function IncidentsDialog({ open, onOpenChange }: AppDialogProps) {
 function IncidentsBody() {
   const host = useDialogHost();
   const liveTargets = useMonitorTargets();
-  const liveIncidents = useIncidents();
+  const { incidents: liveIncidents } = useIncidents();
   const { clusters } = useClusters();
   const settled = liveTargets !== null && liveIncidents !== null;
   const heldTargets = useLastSettled(liveTargets, settled);

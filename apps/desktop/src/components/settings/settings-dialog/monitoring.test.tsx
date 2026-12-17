@@ -57,7 +57,7 @@ vi.mock('@/lib/models', async (importOriginal) => ({
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),

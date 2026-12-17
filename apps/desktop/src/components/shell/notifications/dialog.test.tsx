@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
-import type { Incident } from '@/lib/incidents';
+import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { Notification, PressedDetails, UnreadNotifications } from '@/lib/notifications';
 import { clusterRecord, incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
@@ -51,11 +51,14 @@ vi.mock('@/lib/notifications', async (importOriginal) => ({
 }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
-  useIncidents: () => state.incidents,
+  useIncidents: (): IncidentsRead => ({
+    incidents: state.incidents,
+    phase: state.incidents === null ? 'connecting' : 'live',
+  }),
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, connected: true }),
+  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 
 const { NotificationsDialog } = await import('./dialog');

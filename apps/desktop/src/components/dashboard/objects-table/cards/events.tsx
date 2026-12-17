@@ -30,6 +30,7 @@ import {
 } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { GVR } from '@/lib/gvr';
 import { sortRows } from '@/lib/sort-rows';
@@ -86,7 +87,7 @@ export function EventsCard({ gvr, object, events, phase }: EventsCardProps) {
   const shown = all ? about : about.slice(0, FIRST);
 
   let body;
-  if (phase === 'connecting') {
+  if (!hasSnapshot(phase)) {
     body = (
       <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-muted-foreground">
         <Spinner size="sm" />
@@ -121,7 +122,7 @@ export function EventsCard({ gvr, object, events, phase }: EventsCardProps) {
     <DetailCard
       title="Events"
       note={
-        phase === 'connecting' ? undefined : (
+        !hasSnapshot(phase) ? undefined : (
           <>
             {warnings > 0 && (
               <span className="text-destructive">

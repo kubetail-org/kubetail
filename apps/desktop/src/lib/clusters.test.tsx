@@ -237,6 +237,27 @@ describe('useClusters', () => {
     expect(screen.getByTestId('probe')).toHaveTextContent('[]');
   });
 
+  it('reports a failed cluster watch apart from a loading one', async () => {
+    function ErrorProbe() {
+      const { clusters, phase } = useClusters();
+      return <div data-testid="probe">{`${clusters === null ? 'null' : clusters.length}:${phase}`}</div>;
+    }
+    renderProvider(<ErrorProbe />);
+    await flush();
+    expect(screen.getByTestId('probe')).toHaveTextContent('null:connecting');
+
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { errors: [{ message: 'app.db unreadable' }], extensions: { subscriptionFailed: 'open' } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('null:failed');
+  });
+
   it('subscribes to the cluster, cache, and sync collection watches', async () => {
     renderProvider();
     await flush();

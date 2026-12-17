@@ -19,7 +19,7 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
-import { subscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useKubeConfig } from '@/lib/kube-config';
 import type { KubeContextInfo } from '@/lib/kube-config';
@@ -45,11 +45,7 @@ export function useActiveKubeContext(): ActiveKubeContext {
   // `strict: false`: read the merged search of whatever `_app` descendant renders this.
   const { kubeContext: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { kubeConfig, connected } = useKubeConfig();
-
-  // `kubeConfig === null` is exactly "the registry's snapshot is not complete" — it
-  // is derived from `clusters`, which the provider holds back until the Bookmark.
-  const phase = subscriptionPhase(kubeConfig !== null, connected);
+  const { kubeConfig, phase } = useKubeConfig();
   const contexts = kubeConfig?.contexts ?? [];
   // A param naming a gone context yields to the default — a stale deep link
   // never points at nothing.
@@ -79,7 +75,7 @@ export function useFixWindowContext() {
   const { context, phase } = useActiveKubeContext();
 
   useEffect(() => {
-    if (phase === 'connecting' || context === '' || context === param) return;
+    if (!hasSnapshot(phase) || context === '' || context === param) return;
     void navigate({ to: '.', search: (prev) => ({ ...prev, kubeContext: context }), replace: true });
   }, [context, phase, param, navigate]);
 }

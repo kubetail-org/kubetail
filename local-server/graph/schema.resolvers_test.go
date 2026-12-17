@@ -2101,7 +2101,7 @@ func TestAChatCollectionWatchOverAFailedStoreEndsWithItsReason(t *testing.T) {
 	} {
 		resp, events := chatFrames(t, srv, tc.query)
 		ev := testutil.Recv(t, events, "the failure frame")
-		assert.Contains(t, ev.data, `"subscriptionFailed":true`)
+		assert.Contains(t, ev.data, `"subscriptionFailed":"stream"`)
 		assert.Contains(t, ev.data, tc.read)
 		resp.Body.Close()
 	}
@@ -3513,14 +3513,14 @@ func TestAnExecutablesReadThatFailsIsAnError(t *testing.T) {
 	}
 
 	ev := testutil.Recv(t, events, "the failure frame")
-	assert.Contains(t, ev.data, `"subscriptionFailed":true`)
+	assert.Contains(t, ev.data, `"subscriptionFailed":"stream"`)
 	assert.Contains(t, ev.data, "read the executables")
 	testutil.WaitClosed(t, events, "the watch to end")
 
 	resp = openSSESubscription(t, srv.URL, "", `subscription { sandboxExecutablesStateWatch { probing executables { name } } }`)
 	defer resp.Body.Close()
 	events = sseEvents(t, resp)
-	assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":true`, "a watch whose first read fails")
+	assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":"stream"`, "a watch whose first read fails")
 	testutil.WaitClosed(t, events, "the second watch to end")
 }
 
@@ -3699,11 +3699,11 @@ func TestLogsTailReportsItsFailure(t *testing.T) {
 	resp, events := chatFrames(t, srv, `subscription { logsTail(id: "7", request: {scope: `+logsScope+`}) { type } }`)
 	defer resp.Body.Close()
 
-	assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":true`)
+	assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":"stream"`)
 }
 
 // A tail the service refuses at the subscribe carries the refusal's rule, as a
-// fetch's does.
+// fetch's does, in its marked failure frame.
 func TestLogsTailCarriesARefusal(t *testing.T) {
 	fake := &fakeLogs{refused: logsrefusal.New(logsrefusal.CodeCursorInvalid, "read again without the cursor")}
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{Logs: fake}))
@@ -3714,7 +3714,7 @@ func TestLogsTailCarriesARefusal(t *testing.T) {
 
 	ev := testutil.Recv(t, events, "the refusal").data
 	assert.Contains(t, ev, `"rule":"cursor-invalid"`)
-	assert.NotContains(t, ev, `"subscriptionFailed"`)
+	assert.Contains(t, ev, `"subscriptionFailed":"open"`)
 }
 
 // newCloudServer is a resolver over a fresh app.db whose
@@ -3830,7 +3830,7 @@ func TestSandboxDefaultReportsAStoreItCannotRead(t *testing.T) {
 
 	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultStateWatch { sandboxDisabled } }`)
 	defer resp.Body.Close()
-	assert.Contains(t, nextSSE(t, sseEvents(t, resp)).data, `"subscriptionFailed":true`)
+	assert.Contains(t, nextSSE(t, sseEvents(t, resp)).data, `"subscriptionFailed":"stream"`)
 	message, _ := refusalOf(t, srv, `mutation { sandboxDefaultSet(sandboxDisabled: true) { sandboxDisabled } }`)
 	assert.NotEmpty(t, message)
 }
@@ -5449,7 +5449,7 @@ func TestAFailedMonitoringReadEndsTheSubscription(t *testing.T) {
 	} {
 		resp := openSSESubscription(t, srv.URL, "", query)
 		events := sseEvents(t, resp)
-		assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":true`, query)
+		assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":"stream"`, query)
 		resp.Body.Close()
 	}
 
@@ -5752,7 +5752,7 @@ func TestANotificationWatchWhoseSourceFailsEndsSubscriptionFailed(t *testing.T) 
 	for _, query := range notificationWatches {
 		resp := openSSESubscription(t, srv.URL, "", query)
 		events := sseEvents(t, resp)
-		assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":true`, query)
+		assert.Contains(t, testutil.Recv(t, events, "the failure frame").data, `"subscriptionFailed":"stream"`, query)
 		testutil.WaitClosed(t, events, "the watch to end")
 		resp.Body.Close()
 	}

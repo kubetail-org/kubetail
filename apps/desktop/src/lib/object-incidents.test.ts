@@ -15,7 +15,7 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Incident, MonitorTarget } from '@/lib/incidents';
+import type { Incident, IncidentsRead, MonitorTarget } from '@/lib/incidents';
 import { incidentRecord, monitorTargetRecord } from '@/test-utils';
 
 const { reads } = vi.hoisted(() => ({
@@ -34,7 +34,10 @@ vi.mock('@/lib/active-cluster', () => ({
 }));
 vi.mock('@/lib/incidents', () => ({
   useMonitorTargets: () => reads.targets,
-  useIncidents: () => reads.incidents,
+  useIncidents: (): IncidentsRead => ({
+    incidents: reads.incidents,
+    phase: reads.incidents === null ? 'connecting' : 'live',
+  }),
 }));
 
 const { useObjectIncidents } = await import('./object-incidents');

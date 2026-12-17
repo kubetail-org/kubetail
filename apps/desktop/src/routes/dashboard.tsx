@@ -34,6 +34,7 @@ import {
   serverKindForResource,
 } from '@/lib/dashboard-resources';
 import type { ServerKind } from '@/lib/dashboard-resources';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { gvrKey } from '@/lib/gvr';
@@ -80,7 +81,7 @@ function Dashboard() {
   if (serverKind && (held?.kind !== serverKind || held.cacheID !== cacheID || held.resource !== resolved)) {
     setHeld({ cacheID, resource: resolved, kind: serverKind });
   }
-  const holding = held && active && phase === 'connecting' && held.cacheID === cacheID && held.resource === resolved;
+  const holding = held && active && !hasSnapshot(phase) && held.cacheID === cacheID && held.resource === resolved;
   const kind = serverKind ?? (holding ? held.kind : undefined);
   // From the kind the page shows, so the label and the breadcrumb hold through a replay too.
   // Without one, `kinds` was just searched for the id, so neither searches it again.
@@ -141,7 +142,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
   const watch = useClusterCachedDataObjects({ apiVersion: kind.apiVersion, resource: kind.resource });
   // A reconnect replays the watch onto a clean slate. The rows and phase as they last stood
   // whole hold through it, so the table, and an open object's detail, stay mounted.
-  const settled = watch.phase !== 'connecting';
+  const settled = hasSnapshot(watch.phase);
   const objects = useLastSettled(watch.objects, settled);
   const phase = useLastSettled(watch.phase, settled);
   const { active } = watch;
@@ -209,7 +210,7 @@ function EventsPage() {
   const watch = useClusterCachedDataEvents();
   // A reconnect replays the watch onto a clean slate. The rows and phase as they last stood
   // whole hold through it, so the table, and an open event's detail, stay mounted.
-  const settled = watch.phase !== 'connecting';
+  const settled = hasSnapshot(watch.phase);
   const events = useLastSettled(watch.events, settled);
   const phase = useLastSettled(watch.phase, settled);
   const shown = useMemo(() => inScope(events, namespace, (e) => e.involvedNamespace), [events, namespace]);
@@ -243,7 +244,7 @@ type MissingKindPageProps = { label: string; active: boolean; phase: Subscriptio
 function MissingKindPage({ label, active, phase }: MissingKindPageProps) {
   const name = label.toLowerCase();
   if (!active) return <Note>No synced cache for this cluster yet — {name} appear once syncing has started.</Note>;
-  if (phase === 'connecting') {
+  if (!hasSnapshot(phase)) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" />

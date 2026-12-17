@@ -17,7 +17,9 @@
 // errors reach the error bus through `errorReportExchange`; a page's also rejects its fetch, and
 // a tail's calls `onFailed`, for the window to see.
 
-import type { Client as UrqlClient } from 'urql';
+import { createRequest } from 'urql';
+import type { CombinedError, Client as UrqlClient } from 'urql';
+import { pipe, subscribe } from 'wonka';
 
 import { graphql } from '@/gql';
 import type {
@@ -157,6 +159,11 @@ function pageOf({ records, page, notices }: LogsPage): Page {
   };
 }
 
+// Tells one tail's operation from the next. urql keys an operation on query + variables
+// alone, so two tails from one cursor would share a stream and the first one's context:
+// its resume point, and the only `onOpenFailed`.
+let nextTail = 0;
+
 export function createLogsClient(urql: UrqlClient, clusterId: string, action: LogsViewAction): Client {
   const scope = scopeInput(action);
 
@@ -199,26 +206,26 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
       const newest = new Map<string, Cursor>();
       const request = () => ({ cursor, seen: [...seen, ...newest.values()] });
       let ended = false;
-      const subscription = urql
-        .subscription(
-          LogsTailDocument,
-          { id: clusterId, request: request() },
-          { reconnectVariables: () => ({ id: clusterId, request: request() }) },
-        )
-        .subscribe(({ data, error }) => {
+      // A tail that never opened is handed here rather than retried: its cursor would fail
+      // the same way, so the window stops following. A tail that dies once open is
+      // the exchange's to reconnect.
+      const onOpenFailed = (error: CombinedError) => {
+        ended = true;
+        subscription.unsubscribe();
+        // The exchange hands on at least one error.
+        onFailed(new Error(error.graphQLErrors[0].message));
+      };
+      const shared = createRequest(LogsTailDocument, { id: clusterId, request: request() });
+      nextTail += 1;
+      const subscription = pipe(
+        urql.executeSubscription(
+          { ...shared, key: shared.key + nextTail },
+          { reconnectVariables: () => ({ id: clusterId, request: request() }), onOpenFailed },
+        ),
+        subscribe(({ data }) => {
           if (ended) return;
           const frame = data?.logsTail;
-          if (!frame) {
-            // A tail the Local Server could not open answers errors and no frame, then completes.
-            // Stop here, before the reconnect the `complete` brings: the window reopens it
-            // from a page. A tail that dies once open is the exchange's to reconnect.
-            if (error) {
-              ended = true;
-              subscription.unsubscribe();
-              onFailed(new Error(refusalOf(error) ?? error.message));
-            }
-            return;
-          }
+          if (!frame) return;
           if (frame.type === 'Line') {
             if (frame.record) {
               const line = lineOf(frame.record);
@@ -235,7 +242,8 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
             onFrame({ kind: 'Ended', reason: frame.ended?.message ?? '' });
             subscription.unsubscribe();
           }
-        });
+        }),
+      );
       return () => {
         ended = true;
         subscription.unsubscribe();

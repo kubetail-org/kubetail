@@ -31,6 +31,7 @@ import { SearchBox } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { lastSeenSortValue } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { sortRows } from '@/lib/sort-rows';
 import { arrange, useTableColumns } from '@/lib/table-columns';
@@ -127,7 +128,7 @@ export function EventsTable({ events, active, phase, namespace, openUid, onOpen 
   }
 
   // Distinct from a genuinely empty snapshot (below).
-  if (phase === 'connecting') {
+  if (!hasSnapshot(phase)) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" />
