@@ -48,7 +48,12 @@ fi
 # The host spawns Local-Server in its setup, so a running Local-Server means the
 # app started.
 dir="$(cygpath -u "$PROGRAMFILES")/Kubetail"
-mapfile -t apps < <(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname 'kubetail-local-server.exe')
+# The published 0.1.0 MSI shipped Local-Server under its former name.
+server=kubetail-local-server.exe
+if [ ! -f "$dir/$server" ] && [ -f "$dir/kubetail-sidecar.exe" ]; then
+  server=kubetail-sidecar.exe
+fi
+mapfile -t apps < <(find "$dir" -maxdepth 1 -iname '*.exe' ! -iname "$server")
 if [ "${#apps[@]}" -ne 1 ]; then
   echo "expected one app binary in $dir, found: ${apps[*]}" >&2
   exit 1
@@ -56,7 +61,7 @@ fi
 "${apps[0]}" &
 app=$!
 deadline=$((SECONDS + 60))
-until tasklist //FI "IMAGENAME eq kubetail-local-server.exe" //NH | grep -qi kubetail-local-server; do
+until tasklist //FI "IMAGENAME eq $server" //FO CSV //NH | grep -Fi "$server" >/dev/null; do
   if ! kill -0 "$app" 2>/dev/null; then
     echo "the app exited before it started its server" >&2
     exit 1
@@ -71,7 +76,7 @@ echo "the app started its server"
 # taskkill fails when one process in the tree cannot be ended, such as one
 # already exiting; the wait below still waits for the app.
 taskkill //F //T //IM "$(basename "${apps[0]}")" || true
-taskkill //F //IM kubetail-local-server.exe || true
+taskkill //F //IM "$server" || true
 wait "$app" || true
 
 choco uninstall kubetail-desktop --yes --no-progress
