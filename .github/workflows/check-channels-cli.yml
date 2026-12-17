@@ -644,6 +644,14 @@ jobs:
           sparse-checkout: cli/scripts
           sparse-checkout-cone-mode: false
 
+      # The Intel image links python.org's Python into /usr/local/bin, which is
+      # Homebrew's prefix there, so linking python@3.15 fails. A user's Mac
+      # has no such links.
+      - name: Setup
+        if: matrix.arch == 'amd64'
+        run: |
+          find /usr/local/bin -lname '/Library/Frameworks/Python.framework/*' -print -delete
+
       - name: Install
         run: |
           brew update
