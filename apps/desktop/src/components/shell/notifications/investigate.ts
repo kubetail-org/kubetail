@@ -46,21 +46,23 @@ export function investigationDraft(
  * `reachable` is whether the window can switch to a kube context: one the kubeconfig
  * holds and the Local Server keeps enabled. Any other falls back to the default, and
  * the chat would open on another cluster than the draft names. `newChatIdle` is whether
- * the new chat has no send in flight or held: one that lands moves the composer to the
+ * the new chat on `clusterID` has no send in flight or held: one that lands moves the composer to the
  * chat it created and leaves the draft behind, and a held one keeps the box read-only
  * with Retry resending its own text. `investigate` starts a new chat on such a context
- * with `draft` joined onto what is waiting in its box. A switch of cluster leaves the
- * namespace scope and the focused log view, as the cluster picker's does.
+ * with `draft` joined onto what is waiting in that cluster's box. A switch of cluster
+ * leaves the namespace scope and the focused log view, as the cluster picker's does.
  */
-export function useInvestigateInChat() {
+export function useInvestigateInChat(clusterID: string | undefined) {
   const appendDraft = useAppendChatDraft();
-  const newChatIdle = useChatOutbox('chat', null).send.status === 'idle';
+  const newChatIdle = useChatOutbox('chat', null, clusterID).send.status === 'idle';
   const navigate = useNavigate();
   const { context, contexts } = useActiveKubeContext();
   const { clear: clearView } = useLogsView();
   const reachable = (kubeContext: string) => contexts.some((c) => c.name === kubeContext);
   const investigate = (kubeContext: string, draft: string) => {
-    appendDraft('chat', null, draft);
+    /* v8 ignore next -- a reachable context is a cluster's; this narrows its type */
+    if (clusterID === undefined) return;
+    appendDraft('chat', clusterID, draft);
     const switching = kubeContext !== context;
     if (switching) clearView();
     void navigate({

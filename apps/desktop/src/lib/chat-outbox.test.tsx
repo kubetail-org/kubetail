@@ -149,19 +149,20 @@ describe('useAppendChatDraft', () => {
 
   it('joins text onto the draft waiting under its key, and sends nothing', () => {
     const { result } = renderBoth();
-    act(() => result.current.append('chat', null, 'first'));
+    act(() => result.current.append('chat', '1', 'first'));
     expect(result.current.outbox.draft).toBe('first');
 
     act(() => result.current.outbox.setDraft('typed'));
-    act(() => result.current.append('chat', null, 'second'));
+    act(() => result.current.append('chat', '1', 'second'));
     expect(result.current.outbox.draft).toBe('typed\n\nsecond');
     expect(result.current.outbox.send).toEqual({ status: 'idle' });
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it('leaves the other mode’s draft alone', () => {
+  it('leaves the other mode’s draft, and another cluster’s, alone', () => {
     const { result } = renderBoth();
-    act(() => result.current.append('dashboard', null, 'elsewhere'));
+    act(() => result.current.append('dashboard', '1', 'elsewhere'));
+    act(() => result.current.append('chat', '2', 'elsewhere'));
     expect(result.current.outbox.draft).toBe('');
   });
 });
@@ -531,7 +532,9 @@ describe('a send', () => {
   // rather than a path a user reaches.
   it('sends nothing for a new chat with no cluster to file it under', async () => {
     // Its own render: `renderOutbox` defaults the cluster, and absent is the case.
-    const { result } = renderHook(() => useChatOutbox('chat', null), { wrapper });
+    // Seeded, so the missing cluster alone is what holds the send.
+    const { result } = renderHook(() => useChatOutbox('chat', null, undefined, seeded), { wrapper });
+    expect(result.current.pick).toEqual(seeded);
     act(() => result.current.setDraft('hello'));
 
     let created;
@@ -545,15 +548,21 @@ describe('a send', () => {
     expect(result.current.draft).toBe('hello');
   });
 
-  // A retry is the same send, so it goes back under the cluster it left with — not
-  // whatever the window has switched to since.
-  it('retries a held send under the cluster it left with', async () => {
+  // A window that moves to another cluster finds that cluster's own entry, so
+  // neither the draft nor a held send can go out under it.
+  it('keeps the draft and held send of a chat not yet started on its cluster', async () => {
     sendMock.mockResolvedValue(dropped());
     const { result, rerender } = renderOutbox(null, 'chat', '1');
     act(() => result.current.setDraft('hello'));
     await submit(result);
 
     rerender(['chat', null, '2', seeded]);
+    expect(result.current.draft).toBe('');
+    expect(result.current.send).toEqual({ status: 'idle' });
+
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe('hello');
+    expect(result.current.send.status).toBe('held');
     sendMock.mockResolvedValue(accepted());
     let created;
     await act(async () => {
@@ -563,6 +572,17 @@ describe('a send', () => {
     expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
     expect(sendMock.mock.calls[1][0].clusterID).toBe('1');
     expect(created).toEqual({ chatID: 'c1', clusterID: '1' });
+  });
+
+  it.each(['chat', 'dashboard'] as const)('keeps a new %s chat’s pick on its cluster', (mode) => {
+    const picked = { model: { providerID: 'anthropic', id: 'claude-opus-5' }, effort: 'low' };
+    const { result, rerender } = renderOutbox(null, mode, '1');
+    act(() => result.current.setPick(picked));
+
+    rerender([mode, null, '2', seeded]);
+    expect(result.current.pick).toEqual(seeded);
+    rerender([mode, null, '1', seeded]);
+    expect(result.current.pick).toEqual(picked);
   });
 
   // The pick is the entry's, so it survives the composer unmounting — and a chat

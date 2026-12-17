@@ -266,12 +266,14 @@ export function ChatComposer({
   const shownNetwork = chatID === null ? false : networkEnabled;
   // The network switch changes nothing outside the sandbox.
   // A held send is drawn as it left, since Retry resends it so, whatever the
-  // window's cluster or the chat's switch says by now.
+  // chat's switch says by now.
   const shownSandboxDisabled = send.status === 'held' ? send.switches.sandboxDisabled : sandboxDisabled;
   const inSandbox = sandboxAvailable === true && shownSandboxDisabled !== true && !sandboxDisabledThisTurn;
   // Drawn only while network is on, so a chat that has it can still turn it off.
   const showNetwork = inSandbox && shownNetwork === true;
   const openChat = chatID !== null;
+  // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
+  const unfiled = !openChat && clusterID === undefined;
   // `streaming` is checked here as well as behind the Cancel button, so Enter refuses
   // for the same reason the button is not a Send: one turn per chat.
   // `picked` is the entry's own pick checked against the list, never a fallback
@@ -418,7 +420,7 @@ export function ChatComposer({
             {...PROSE_TEXT}
             value={draft}
             // What is in flight is what the box shows, so it must not change under it.
-            readOnly={send.status === 'sending' || send.status === 'held'}
+            readOnly={send.status === 'sending' || send.status === 'held' || unfiled}
             placeholder={placeholder}
             rows={1}
             className={`max-h-60 w-full resize-none bg-transparent px-3.5 text-sm/5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${openChat ? 'min-h-12 py-3.5' : 'min-h-15 pt-3.5 pb-1'}`}
@@ -470,7 +472,9 @@ export function ChatComposer({
                 </Button>
               </span>
             )}
-            {pick && models.length > 0 && <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />}
+            {pick && models.length > 0 && !unfiled && (
+              <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />
+            )}
           </div>
         </div>
       </div>
@@ -481,8 +485,8 @@ export function ChatComposer({
   );
 }
 
-// A held send is retried under the cluster it left with, so a window that has
-// moved to another names it.
+// A held send is retried under the cluster it left with, so a composer that does
+// not yet know its chat's cluster names it.
 function RetryOn({ clusterID }: { clusterID: string }) {
   const { clusters } = useClusters();
   const cluster = clusters?.find((c) => c.id === clusterID);

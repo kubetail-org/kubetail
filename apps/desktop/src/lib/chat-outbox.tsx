@@ -194,8 +194,13 @@ type ChatOutboxContextValue = {
 
 const ChatOutboxContext = createContext<ChatOutboxContextValue | null>(null);
 
-/** A chat's key is its id. The chat that has not started gets one per mode, since the two modes start different chats. */
-export const outboxKey = (mode: AppMode, chatID: string | null) => chatID ?? `new:${mode}`;
+/**
+ * A chat's key is its id. The chat that has not started gets one per mode and
+ * cluster: the two modes start different chats, and a draft about one cluster
+ * waits there, never in the box of another.
+ */
+export const outboxKey = (mode: AppMode, chatID: string | null, clusterID?: string) =>
+  chatID ?? `new:${mode}:${clusterID ?? ''}`;
 
 export function ChatOutboxProvider({ children }: { children: ReactNode }) {
   const [entries, setEntries] = useState<Entries>({});
@@ -204,15 +209,16 @@ export function ChatOutboxProvider({ children }: { children: ReactNode }) {
 }
 
 /**
- * Joins text onto a chat's draft from outside its composer, leaving its send alone.
- * The text only waits in the box: nothing sends it but the user's press.
+ * Joins text onto the draft of the chat not yet started on a cluster, from outside
+ * its composer, leaving its send alone. The text only waits in the box: nothing
+ * sends it but the user's press.
  */
 export function useAppendChatDraft() {
   const ctx = useContext(ChatOutboxContext);
   if (!ctx) throw new Error('useAppendChatDraft must be used within a ChatOutboxProvider');
   const { setEntries } = ctx;
-  return (mode: AppMode, chatID: string | null, text: string) =>
-    setEntries((current) => joinDraft(current, outboxKey(mode, chatID), text));
+  return (mode: AppMode, clusterID: string, text: string) =>
+    setEntries((current) => joinDraft(current, outboxKey(mode, null, clusterID), text));
 }
 
 /** The chat a send created, with the cluster it was filed under. */
@@ -231,9 +237,9 @@ const createdOf = (outcome: Outcome) => (outcome.status === 'accepted' ? outcome
 /**
  * One chat's outbox. `submit` and `retry` resolve to the chat the send created, or
  * null; everything else they decide lands in the entry, which outlives the caller.
- * `clusterID` is what a send is filed under and `seed` what an entry not yet picked
- * for runs on; without either `submit` sends nothing, and a caller after `moveDraft`
- * alone leaves both out.
+ * `clusterID` is what a send is filed under, and where the chat that has not
+ * started keeps its entry; `seed` is what an entry not yet picked for runs on.
+ * Without either `submit` sends nothing.
  */
 export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: string, seed?: ModelPick) {
   const ctx = useContext(ChatOutboxContext);
@@ -242,7 +248,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
   const [, chatSend] = useMutation(ChatSendMutation);
   const [, chatResend] = useMutation(ChatResendMutation);
 
-  const key = outboxKey(mode, chatID);
+  const key = outboxKey(mode, chatID, clusterID);
   const entry = entries[key] ?? EMPTY;
 
   const patch = (next: Partial<Entry>) =>
@@ -350,8 +356,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     // A created chat's row arrives with the snapshot its route opens, and the
     // unstarted entry watches no messages that could settle an `awaiting`.
     land((current) => ({ ...sent(current), send: IDLE }));
-    // The cluster rides back with the id: a retry goes under the cluster it was held
-    // with, which by then need not be the one the window is on.
+    // The cluster rides back with the id: the window may be on another by now.
     return { status: 'accepted', created: { chatID: message.chatID, clusterID: cluster } };
   };
 
@@ -445,8 +450,9 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     },
     discard: () => patch({ send: IDLE }),
     /**
-     * Hands this chat's draft, and a held Edit's text, to another, joined onto
-     * whatever is waiting there, and drops the entry with whatever it has in flight.
+     * Hands this chat's draft, and a held Edit's text, to another, or to the one
+     * not yet started on `clusterID`, joined onto whatever is waiting there, and
+     * drops the entry with whatever it has in flight.
      */
     moveDraft: (toChatID: string | null) =>
       setEntries((current) => {
@@ -455,7 +461,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         // Copied and deleted: the React compiler skips a hook that destructures a computed key.
         const rest = { ...current };
         delete rest[key];
-        return joinDraft(rest, outboxKey(mode, toChatID), typedOf(from));
+        return joinDraft(rest, outboxKey(mode, toChatID, clusterID), typedOf(from));
       }),
   };
 }

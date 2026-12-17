@@ -3,6 +3,7 @@ title: Hold each chat's draft and send in an outbox above the routes
 date: 2026-10-17
 scope: frontend
 status: Accepted
+amended_by: 2026-12-17-key-a-new-chats-outbox-entry-by-cluster.md
 ---
 
 # Hold each chat's draft and send in an outbox above the routes

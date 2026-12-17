@@ -39,7 +39,7 @@ const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{
 const seed = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
 const OFF = { sandboxDisabled: false, networkEnabled: false };
 const renderInvestigate = () =>
-  renderHook(() => ({ ...useInvestigateInChat(), newChat: useChatOutbox('chat', null, '1', seed) }), { wrapper });
+  renderHook(() => ({ ...useInvestigateInChat('1'), newChat: useChatOutbox('chat', null, '1', seed) }), { wrapper });
 // What the press wrote into the URL, over a window on `prev`.
 const searchFrom = (prev: Record<string, string>) => navigate.mock.lastCall![0].search(prev);
 
@@ -89,6 +89,21 @@ describe('investigationDraft', () => {
 });
 
 describe('useInvestigateInChat', () => {
+  // The window is on cluster 1 until the navigation lands, and Send there would ask it of cluster 1.
+  it('lands the draft in the new chat on the notification’s cluster, never the one the window is on', () => {
+    const { result } = renderHook(
+      () => ({
+        ...useInvestigateInChat('2'),
+        here: useChatOutbox('chat', null, '1', seed),
+        there: useChatOutbox('chat', null, '2', seed),
+      }),
+      { wrapper },
+    );
+    act(() => result.current.investigate('prod', 'Investigate this'));
+    expect(result.current.here.draft).toBe('');
+    expect(result.current.there.draft).toBe('Investigate this');
+  });
+
   it('reaches only a context the window can switch to', () => {
     const { result } = renderInvestigate();
     expect(result.current.reachable('prod')).toBe(true);
