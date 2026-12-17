@@ -119,7 +119,8 @@ go_code=$'\nfunc batsUncovered() int {\n\treturn 1\n}\n'
 
 @test "FULL=1 notes the run to make before a push, and measures every suite as CI does, with no change" {
   FULL=1 BASE=HEAD run bash "$repo/scripts/cover-changed.sh" libs
-  [ "$status" -eq 0 ]
+  # Bats prints what a failing test echoes: the whole run says which suite failed.
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   [[ "$output" == "note: CI measures the whole area; before a push, run make cover-libs without FULL=1"* ]]
   [[ "$output" == *"bash scripts/cover-profile.sh libs "* ]]
   [[ "$output" == *"ok  "*"/libs/go-common/"* ]]
