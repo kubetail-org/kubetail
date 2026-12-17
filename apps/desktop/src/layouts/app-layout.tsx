@@ -122,10 +122,12 @@ export function AppLayout() {
                         </ClusterNamespacesProvider>
                       </ClusterCachedDataKindsProvider>
                     </LogWindowsProvider>
+                    {/* Inside the focused view's provider: Investigate in chat clears it
+              on a switch of cluster, as the cluster picker does. */}
+                    <AppDialogs />
                   </LogsViewProvider>
                 </ObjectViewProvider>
               </RightSidebarProvider>
-              <AppDialogs />
             </NotificationsProvider>
           </IncidentsProvider>
         </DialogProvider>

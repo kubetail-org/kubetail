@@ -13,11 +13,15 @@
 // limitations under the License.
 
 // The inbox's detail pane: the selected notification's severity and incident, its
-// title, whole body and facts, and Mark as read. Drawn, it marks the notification read.
+// title, whole body and facts, Investigate in chat and Mark as read. Drawn, it marks the
+// notification read. A held Investigate in chat says why in a tooltip and in text
+// under it. It is held by aria-disabled, not disabled: a disabled button takes no hover
+// or focus, so its tooltip would never show.
 import { Badge } from '@kubetail/ui/elements/badge';
 import { Button } from '@kubetail/ui/elements/button';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
 import { cn } from '@kubetail/ui/lib/utils';
-import { useEffect } from 'react';
+import { useEffect, useId } from 'react';
 import type { ReactNode } from 'react';
 
 import { RelativeTime } from '@/components/primitives/relative-time';
@@ -47,21 +51,29 @@ export function NotificationDetails({
   notification,
   clusterName,
   incident,
+  incidentLoading,
   marking,
   error,
   onMarkRead,
   onOpenIncident,
+  investigateHold,
+  onInvestigate,
 }: {
   notification: Notification;
   // Its cluster's current name; undefined for none, or one the app does not know.
   clusterName: string | undefined;
   // Its incident; undefined for none or while the incidents load, null once they land without it.
   incident: Incident | null | undefined;
+  // It has an incident that has not loaded.
+  incidentLoading: boolean;
   marking: boolean;
   // Its last refused mark-read.
   error: string | undefined;
   onMarkRead: () => void;
   onOpenIncident: () => void;
+  // Why Investigate in chat waits; null when it can start a chat on its cluster.
+  investigateHold: string | null;
+  onInvestigate: () => void;
 }) {
   const unread = notification.readAt === null;
   useEffect(() => {
@@ -70,6 +82,7 @@ export function NotificationDetails({
     // oxlint-disable-next-line react/exhaustive-deps -- marking on each redraw would resend a refused mark
   }, [notification.id]);
   const { severity } = notification;
+  const holdID = useId();
   return (
     // A URL, digest or resource name breaks anywhere rather than widen the pane.
     <div className="flex flex-col gap-3 wrap-anywhere">
@@ -122,12 +135,41 @@ export function NotificationDetails({
         )}
       </dl>
       {incident === null && <p className="text-xs text-muted-foreground">Its incident is no longer kept.</p>}
-      {unread && (
-        <div className="flex gap-2 pt-2">
+      {incidentLoading && (
+        <p className="text-xs text-muted-foreground">
+          Its incident has not loaded, so Investigate in chat leaves out its resource.
+        </p>
+      )}
+      {/* Wraps at the narrowest window, where the pane is too narrow for both. */}
+      <div className="flex flex-wrap gap-2 pt-2">
+        <Tooltip disabled={investigateHold === null}>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-disabled={investigateHold !== null || undefined}
+                aria-describedby={investigateHold ? holdID : undefined}
+                className="aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+                onClick={investigateHold === null ? onInvestigate : undefined}
+              />
+            }
+          >
+            Investigate in chat
+          </TooltipTrigger>
+          <TooltipContent>{investigateHold}</TooltipContent>
+        </Tooltip>
+        {unread && (
           <Button type="button" variant="ghost" size="sm" disabled={marking} onClick={onMarkRead}>
             Mark as read
           </Button>
-        </div>
+        )}
+      </div>
+      {investigateHold && (
+        <p id={holdID} className="text-xs text-muted-foreground">
+          {investigateHold}
+        </p>
       )}
       {unread && error && (
         <p role="alert" className="text-xs text-destructive">

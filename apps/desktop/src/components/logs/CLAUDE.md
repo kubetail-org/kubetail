@@ -5,7 +5,7 @@ The log panel, the log windows, the log viewer and its headless core, and the tr
 ## The focused view
 
 - **The focused view is `useLogsView`** (`src/lib/logs-view.tsx`): `{ clusterId, chatId, callId, action, grep? } | null`, chrome, not persisted. `grep` is the user's from the viewer's toolbar, kept while the same call stays focused, so it survives the panel unmounting while the sidebar is collapsed.
-- `set` also opens the right sidebar, so `LogsViewProvider` mounts inside `RightSidebarProvider`. The panel's close collapses the sidebar and leaves the view focused, like the toggle. A cluster switch from the picker clears it, and so does moving it to a log window.
+- `set` also opens the right sidebar, so `LogsViewProvider` mounts inside `RightSidebarProvider`. The panel's close collapses the sidebar and leaves the view focused, like the toggle. A cluster switch from the picker or a notification's *Investigate in chat* clears it (so `AppDialogs` mounts inside the provider), and so does moving it to a log window.
 - **A view opens on a transcript card's button alone**, never by itself. `viewOfCall` (`logs-view.tsx`) is the call → view mapping those buttons make.
 
 ## Log windows

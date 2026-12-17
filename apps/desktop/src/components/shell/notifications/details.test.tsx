@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -24,16 +24,28 @@ import { NotificationDetails } from './details';
 
 const onMarkRead = vi.fn();
 const onOpenIncident = vi.fn();
-type Over = { clusterName?: string; incident?: Incident | null; marking?: boolean; error?: string };
+const onInvestigate = vi.fn();
+type Over = {
+  clusterName?: string;
+  incident?: Incident | null;
+  incidentLoading?: boolean;
+  marking?: boolean;
+  error?: string;
+  // Why Investigate in chat waits.
+  investigateHold?: string;
+};
 const details = (notification: Notification, over: Over = {}) => (
   <NotificationDetails
     notification={notification}
     clusterName={over.clusterName}
     incident={over.incident}
+    incidentLoading={over.incidentLoading ?? false}
     marking={over.marking ?? false}
     error={over.error}
     onMarkRead={onMarkRead}
     onOpenIncident={onOpenIncident}
+    investigateHold={over.investigateHold ?? null}
+    onInvestigate={onInvestigate}
   />
 );
 const fact = (label: string) => screen.queryByText(label, { selector: 'dt' })?.nextElementSibling ?? null;
@@ -120,11 +132,43 @@ describe('NotificationDetails', () => {
     expect(screen.queryByText('Its incident is no longer kept.')).not.toBeInTheDocument();
   });
 
-  it('marks nothing for a read notification and offers no action', () => {
+  it('says Investigate in chat leaves out the resource of an incident not loaded', () => {
+    const { rerender } = render(details(notificationRecord(), { incidentLoading: true }));
+    expect(screen.getByText(/leaves out its resource/)).toBeInTheDocument();
+    rerender(details(notificationRecord()));
+    expect(screen.queryByText(/leaves out its resource/)).not.toBeInTheDocument();
+  });
+
+  it('marks nothing for a read notification and offers Investigate in chat alone', () => {
     render(details(notificationRecord({ readAt: '2026-11-02T00:00:00Z' }), { error: 'refused' }));
     expect(onMarkRead).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Investigate in chat']);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('investigates in chat on a press', async () => {
+    render(details(notificationRecord()));
+    await userEvent.click(screen.getByRole('button', { name: 'Investigate in chat' }));
+    expect(onInvestigate).toHaveBeenCalledTimes(1);
+  });
+
+  it('holds Investigate in chat and says why in text the button is described by', async () => {
+    render(details(notificationRecord(), { investigateHold: 'No cluster to investigate on' }));
+    const button = screen.getByRole('button', { name: 'Investigate in chat' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByText('No cluster to investigate on')).toBeVisible();
+    expect(button).toHaveAccessibleDescription('No cluster to investigate on');
+    await userEvent.click(button);
+    expect(onInvestigate).not.toHaveBeenCalled();
+  });
+
+  // Held, it still takes hover and focus, so its tooltip can say why.
+  it('says why a held Investigate in chat waits in its tooltip', async () => {
+    render(details(notificationRecord(), { investigateHold: 'No cluster to investigate on' }));
+    await userEvent.hover(screen.getByRole('button', { name: 'Investigate in chat' }));
+    await waitFor(() =>
+      expect(document.querySelector('[data-slot=tooltip-content]')).toHaveTextContent('No cluster to investigate on'),
+    );
   });
 
   it('offers Mark as read on an unread one', async () => {

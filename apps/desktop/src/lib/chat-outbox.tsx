@@ -203,6 +203,18 @@ export function ChatOutboxProvider({ children }: { children: ReactNode }) {
   return <ChatOutboxContext.Provider value={value}>{children}</ChatOutboxContext.Provider>;
 }
 
+/**
+ * Joins text onto a chat's draft from outside its composer, leaving its send alone.
+ * The text only waits in the box: nothing sends it but the user's press.
+ */
+export function useAppendChatDraft() {
+  const ctx = useContext(ChatOutboxContext);
+  if (!ctx) throw new Error('useAppendChatDraft must be used within a ChatOutboxProvider');
+  const { setEntries } = ctx;
+  return (mode: AppMode, chatID: string | null, text: string) =>
+    setEntries((current) => joinDraft(current, outboxKey(mode, chatID), text));
+}
+
 /** The chat a send created, with the cluster it was filed under. */
 export type Created = { chatID: string; clusterID: string };
 

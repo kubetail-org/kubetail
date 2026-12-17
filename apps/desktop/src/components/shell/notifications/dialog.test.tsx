@@ -21,21 +21,28 @@ import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { Notification, PressedDetails, UnreadNotifications } from '@/lib/notifications';
 import { clusterRecord, incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
-const { state, markRead, markAllRead, releaseDetails, openDialog } = vi.hoisted(() => ({
+const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } = vi.hoisted(() => ({
   state: {
     notifications: null as Notification[] | null,
     unread: null as UnreadNotifications | null,
     incidents: null as Incident[] | null,
+    // Whether the clusters' read has failed before its snapshot.
+    clustersFailed: false,
     allError: null as string | null,
     marking: new Set<string>(),
     errors: new Map<string, string>(),
     details: null as PressedDetails | null,
     clusters: null as Cluster[] | null,
+    // The kube contexts the window can switch to.
+    reachable: [] as string[],
+    // Whether the new chat has no send in flight or held.
+    newChatIdle: true,
   },
   markRead: vi.fn(),
   markAllRead: vi.fn(),
   releaseDetails: vi.fn(),
   openDialog: vi.fn(),
+  investigate: vi.fn(),
 }));
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),
@@ -58,7 +65,19 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
+  useClusters: () => {
+    if (state.clustersFailed) return { clusters: null, phase: 'failed' };
+    return { clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' };
+  },
+}));
+// The router and the outbox are the hook's own test's; the draft is the real one.
+vi.mock('./investigate', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./investigate')>()),
+  useInvestigateInChat: () => ({
+    reachable: (kubeContext: string) => state.reachable.includes(kubeContext),
+    newChatIdle: state.newChatIdle,
+    investigate,
+  }),
 }));
 
 const { NotificationsDialog } = await import('./dialog');
@@ -93,6 +112,9 @@ beforeEach(() => {
   state.errors = new Map();
   state.details = null;
   state.clusters = null;
+  state.reachable = ['prod'];
+  state.newChatIdle = true;
+  state.clustersFailed = false;
 });
 
 describe('NotificationsDialog', () => {
@@ -323,6 +345,132 @@ describe('NotificationsDialog', () => {
     await userEvent.click(row('On prod'));
     const cluster = within(pane()!).getByText('Cluster', { selector: 'dt' });
     expect(cluster.nextElementSibling).toHaveTextContent('prod');
+  });
+
+  it('closes on Investigate in chat and starts a chat on the notification’s cluster with its draft', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.notifications = [
+      notificationRecord({
+        id: 'on-prod',
+        title: 'On prod',
+        clusterID: 'id-prod',
+        destination: incidentDestination('i1'),
+      }),
+    ];
+    renderDialog();
+    await userEvent.click(row('On prod'));
+    await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(investigate).toHaveBeenCalledWith(
+      'prod',
+      [
+        'Investigate this notification: On prod',
+        'Deployment default/web on prod',
+        'Cluster: prod',
+        'Resource: Node node-3',
+        'Started: 2026-11-01T00:00:00Z',
+      ].join('\n'),
+    );
+  });
+
+  it('holds Investigate in chat while the new chat has a send unsettled', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.newChatIdle = false;
+    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
+    const { rerender } = renderDialog();
+    await userEvent.click(row('On prod'));
+    const button = () => within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveAccessibleDescription('Finish the new chat’s message first');
+
+    state.newChatIdle = true;
+    rerender(dialogElement());
+    expect(button()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('investigates before its incident loads, without its resource, and says so', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.incidents = null;
+    state.notifications = [
+      notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod', destination: incidentDestination('i1') }),
+    ];
+    renderDialog();
+    await userEvent.click(row('On prod'));
+    expect(within(pane()!).getByText(/leaves out its resource/)).toBeInTheDocument();
+    await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
+    expect(investigate).toHaveBeenCalledWith('prod', expect.not.stringContaining('Resource:'));
+  });
+
+  it('drafts the resource of an incident that lands after the notification is selected', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.incidents = null;
+    state.notifications = [
+      notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod', destination: incidentDestination('i1') }),
+    ];
+    const { rerender } = renderDialog();
+    await userEvent.click(row('On prod'));
+
+    state.incidents = [incidentRecord({ id: 'i1', subjectLabel: 'Pod default/web-0' })];
+    rerender(dialogElement());
+    await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
+    expect(investigate).toHaveBeenCalledWith('prod', expect.stringContaining('\nResource: Pod default/web-0\n'));
+  });
+
+  it('holds Investigate in chat while the clusters load, and says when their read fails', async () => {
+    state.clusters = null;
+    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
+    const { rerender } = renderDialog();
+    await userEvent.click(row('On prod'));
+    const button = () => within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button()).toHaveAccessibleDescription('Loading its cluster…');
+
+    state.clustersFailed = true;
+    rerender(dialogElement());
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveAccessibleDescription('Its cluster could not be loaded');
+
+    state.clustersFailed = false;
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    rerender(dialogElement());
+    expect(button()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('holds Investigate in chat while the clusters reconnect, though the pane still names its cluster', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
+    const { rerender } = renderDialog();
+    await userEvent.click(row('On prod'));
+
+    state.clusters = null;
+    rerender(dialogElement());
+    const button = within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button).toHaveAccessibleDescription('Loading its cluster…');
+    expect(within(pane()!).getByText('prod')).toBeInTheDocument();
+  });
+
+  it('says a notification with no cluster has none to investigate on before the clusters load', async () => {
+    state.clusters = null;
+    state.notifications = [notificationRecord({ id: 'n', title: 'Nowhere', clusterID: null })];
+    renderDialog();
+    await userEvent.click(row('Nowhere'));
+    const button = within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button).toHaveAccessibleDescription('No cluster to investigate on');
+  });
+
+  it.each([
+    { name: 'no cluster', clusterID: null },
+    { name: 'a cluster the app does not know', clusterID: 'id-gone' },
+    // Disabled, or gone from the kubeconfig: the window would fall back to the default.
+    { name: 'a cluster the window cannot switch to', clusterID: 'id-prod', reachable: [] },
+  ])('holds Investigate in chat for a notification with $name', async ({ clusterID, reachable = ['prod'] }) => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.reachable = reachable;
+    state.notifications = [notificationRecord({ id: 'n', title: 'Somewhere', clusterID })];
+    renderDialog();
+    await userEvent.click(row('Somewhere'));
+    const button = within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription('No cluster to investigate on');
   });
 
   it('offers Mark all as read under every cluster alone, since it marks every cluster’s', async () => {
