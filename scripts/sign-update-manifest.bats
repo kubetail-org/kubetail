@@ -68,13 +68,13 @@ verify_envelope() {
   [ "$(ls "$dir/out")" = latest.json ]
   [ "$(jq -r .payloadType "$env")" = "$type" ]
   [ "$(jq '.signatures | length' "$env")" -eq $(($# * 2)) ]
-  jq -r .payload "$env" | openssl base64 -d -A >"$dir/payload"
+  decode .payload "$dir/payload"
   { printf 'DSSEv1 %s %s %s ' "${#type}" "$type" "$(wc -c <"$dir/payload" | tr -d ' ')"; cat "$dir/payload"; } >"$dir/signed"
   for pair in "$@"; do
     [ "$(jq -c --argjson at "$at" '[.signatures[$at, $at + 1].keyid]' "$env")" = \
       "$(jq -cn --arg ml "$(key_id "$dir/$pair.pub.pem")" --arg ec "$(key_id "$dir/$pair.p384.pub.pem")" '[$ml, $ec]')" ]
-    jq -r --argjson at "$at" '.signatures[$at].sig' "$env" | openssl base64 -d -A >"$dir/signed.sig"
-    jq -r --argjson at "$at" '.signatures[$at + 1].sig' "$env" | openssl base64 -d -A >"$dir/signed.p384.sig"
+    decode ".signatures[$at].sig" "$dir/signed.sig"
+    decode ".signatures[$((at + 1))].sig" "$dir/signed.p384.sig"
     openssl pkeyutl -verify -rawin -pubin -inkey "$dir/$pair.pub.pem" -in "$dir/signed" -sigfile "$dir/signed.sig"
     openssl pkeyutl -verify -rawin -digest sha384 -pubin -inkey "$dir/$pair.p384.pub.pem" \
       -in "$dir/signed" -sigfile "$dir/signed.p384.sig"
@@ -86,6 +86,14 @@ verify_envelope() {
   fi
   [ "$(jq -r .channel "$dir/payload")" = stable ]
   [ "$(jq -c 'del(.channel)' "$dir/payload")" = "$(jq -c . "$manifest")" ]
+}
+
+# decode <jq filter> <file>: the envelope's base64 string at the filter,
+# decoded to <file>. jq and openssl each read a file: a native Windows
+# openssl can lose the end of a long string that jq pipes to it.
+decode() {
+  jq -j "$1" "$dir/out/latest.json" >"$2.b64"
+  openssl base64 -d -A -in "$2.b64" -out "$2"
 }
 
 # key_id <public key PEM>: the SHA-256 of its DER.
@@ -102,6 +110,25 @@ no_envelope() {
   sign
   [ "$status" -eq 0 ]
   verify_envelope a
+}
+
+@test "sign_update_manifest_refuses_an_envelope_whose_ml_dsa_signature_is_cut_short" {
+  release 1.2.3
+  # An openssl that cuts a base64 encoding off at 4096 characters and still
+  # succeeds. Only an ML-DSA-87 signature's is longer.
+  mkdir "$dir/bin"
+  cat >"$dir/bin/openssl" <<'EOF'
+#!/bin/sh
+case "$*" in
+"base64 -A") "$OPENSSL" "$@" | head -c 4096 ;;
+*) exec "$OPENSSL" "$@" ;;
+esac
+EOF
+  chmod +x "$dir/bin/openssl"
+  OPENSSL=$(command -v openssl) PATH="$dir/bin:$PATH" sign
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"the envelope's ML-DSA-87 signature by slot-1 is 3072 bytes, not 4627"* ]]
+  no_envelope
 }
 
 @test "sign_update_manifest_refuses_a_prerelease_or_a_leading_zero" {

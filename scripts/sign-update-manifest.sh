@@ -235,6 +235,19 @@ for pair in "${pairs[@]}"; do
   )
 done
 dsse_envelope "$payload_type" "$payload" "${signatures[@]}" >"$tmp/latest.json"
+# A client rejects an envelope whose ML-DSA-87 signature is cut short, so each
+# is decoded back out of the envelope and its length checked. jq and openssl
+# each read a file: a native Windows openssl can lose the end of a long
+# string that jq pipes to it.
+for ((a = 0; a < ${#pairs[@]}; a++)); do
+  jq -j --argjson at $((a * 2)) '.signatures[$at].sig' "$tmp/latest.json" >"$tmp/check.b64"
+  openssl base64 -d -A -in "$tmp/check.b64" -out "$tmp/check.sig"
+  bytes=$(wc -c <"$tmp/check.sig" | tr -d ' ')
+  if [ "$bytes" -ne "$ML_DSA_87_SIGNATURE_LENGTH" ]; then
+    echo "the envelope's ML-DSA-87 signature by ${pairs[a]} is $bytes bytes, not $ML_DSA_87_SIGNATURE_LENGTH" >&2
+    exit 1
+  fi
+done
 
 mkdir -p "$out"
 cp "$tmp/latest.json" "$out/"
