@@ -338,10 +338,11 @@ func (s *Store) RemoveRule(ctx context.Context, id string) error {
 	return s.write(ctx, appdb.KeyPermissions, func(st stmts) error { return execOne(ctx, st, stmtDeleteRule, ErrNoRule, id) })
 }
 
-// ListenForPermissionChanges notifies after each write of the modes or the always rules
-// commits. Listen before the first read.
+// ListenForPermissionChanges notifies after each write of the modes, the always
+// rules or the clusters commits: a cluster's row names its account, and its
+// modes and rules go with it. Listen before the first read.
 func (s *Store) ListenForPermissionChanges() ChangeNotifications {
-	return s.db.ListenForChanges(appdb.KeyPermissions)
+	return s.db.ListenForChanges(appdb.KeyPermissions, appdb.KeyClusters)
 }
 
 var validEffects = []permissions.Effect{permissions.Allow, permissions.Deny, permissions.Ask}

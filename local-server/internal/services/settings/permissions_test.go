@@ -615,6 +615,20 @@ func TestEachPermissionWritePublishes(t *testing.T) {
 	assert.ErrorIs(t, err, gobus.ErrEmpty, "a refused write pinged")
 }
 
+// A write of the clusters pings too: a cluster's row names its account, and
+// its modes and rules go with it.
+func TestAClusterWritePublishesAPermissionChange(t *testing.T) {
+	t.Parallel()
+	s, db := storeWithClusters(t)
+	rx := s.ListenForPermissionChanges()
+	t.Cleanup(rx.Close)
+
+	db.Notify(appdb.KeyClusters)
+
+	_, err := rx.TryRecv()
+	assert.NoError(t, err)
+}
+
 // looseTable replaces table with one of the same columns and no constraints,
 // so a test can store a value no read of the real table meets.
 func looseTable(t *testing.T, db *appdb.DB, table, columns string) {

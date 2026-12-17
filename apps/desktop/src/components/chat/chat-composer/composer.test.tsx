@@ -51,17 +51,13 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
 // The cluster's permission mode, as Settings › Permissions gives it: Manual
 // unless a test says otherwise, and unknown while undefined.
 vi.mock('@/lib/permission-settings', () => ({
-  usePermissionSettings: () => ({
+  usePermissionModes: () => ({
     readError: settingsReadError.current,
     retry: retrySettings,
-    settings:
+    targets:
       clusterMode.current === undefined
         ? undefined
-        : {
-            targets: [
-              { target: 'Kubernetes', defaultMode: 'Ask', accounts: [{ clusterID: '1', mode: clusterMode.current }] },
-            ],
-          },
+        : [{ target: 'Kubernetes', defaultMode: 'Ask', accounts: [{ clusterID: '1', mode: clusterMode.current }] }],
   }),
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt' }));

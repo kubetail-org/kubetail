@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -1135,7 +1136,7 @@ func (r *permissionRuleResolver) Target(ctx context.Context, obj *permissions.Ru
 
 // Line is the resolver for the line field.
 func (r *permissionRuleResolver) Line(ctx context.Context, obj *permissions.Rule) (string, error) {
-	return r.ruleLine(ctx, *obj)
+	return r.ruleLine(ctx, *obj), nil
 }
 
 // SandboxStateGet is the resolver for the sandboxStateGet field.
@@ -1501,6 +1502,47 @@ func (r *subscriptionResolver) LogsTail(ctx context.Context, id apimeta.ClusterI
 	}
 	st := resp.Frames
 	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, st.Err()) }, frameOf), nil
+}
+
+// PermissionSettingsStateWatch is the resolver for the permissionSettingsStateWatch field:
+// the settings, read once, then again on each write of a mode, an always rule
+// or a cluster. A read that fails ends the watch with its reason.
+func (r *subscriptionResolver) PermissionSettingsStateWatch(ctx context.Context) (<-chan *model.PermissionSettings, error) {
+	// Subscribed before the first read, so a write between the two is not
+	// missed.
+	changes := r.Settings.ListenForPermissionChanges()
+	out := make(chan *model.PermissionSettings)
+	go func() {
+		defer close(out)
+		defer changes.Close()
+		changesC := changes.Chan()
+		var sent *model.PermissionSettings
+		for {
+			s, err := r.permissionSettings(ctx)
+			if err != nil {
+				recordSubscriptionFailure(ctx, fmt.Errorf("read the permission settings: %w", err))
+				return
+			}
+			// Most writes of a cluster leave the settings as they were.
+			if !reflect.DeepEqual(s, sent) {
+				select {
+				case out <- s:
+					sent = s
+				case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-changesC:
+				if !ok { // coverage:ignore only the database closing under a subscriber
+					return
+				}
+			}
+		}
+	}()
+	return out, nil
 }
 
 // SandboxExecutablesStateWatch is the resolver for the sandboxExecutablesStateWatch field: the

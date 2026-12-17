@@ -21,8 +21,8 @@ import { clusterRecord } from '@/test-utils';
 
 // The cluster's mode, as Settings › Permissions gives it: an entry of its own
 // for cluster 1, the default for every other.
-const { usePermissionSettingsMock } = vi.hoisted(() => ({ usePermissionSettingsMock: vi.fn() }));
-vi.mock('@/lib/permission-settings', () => ({ usePermissionSettings: usePermissionSettingsMock }));
+const { usePermissionModesMock } = vi.hoisted(() => ({ usePermissionModesMock: vi.fn() }));
+vi.mock('@/lib/permission-settings', () => ({ usePermissionModes: usePermissionModesMock }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
   useClusters: () => ({ clusters: [{ ...clusterRecord({ context: 'prod' }), id: '1' }] }),
@@ -36,12 +36,8 @@ function Harness(props: Omit<Parameters<typeof ModePopover>[0], 'clusterMode'>) 
 }
 
 const clusterAt = (mode: PermissionMode, defaultMode: PermissionMode = 'Ask') => {
-  usePermissionSettingsMock.mockReturnValue({
-    settings: {
-      targets: [
-        { target: 'Kubernetes', defaultMode, accounts: [{ account: 'prod', clusterID: '1', mode, source: 'Entry' }] },
-      ],
-    },
+  usePermissionModesMock.mockReturnValue({
+    targets: [{ target: 'Kubernetes', defaultMode, accounts: [{ clusterID: '1', mode }] }],
   });
 };
 
@@ -74,15 +70,15 @@ describe('ModePopover', () => {
   });
 
   it("takes a cluster without a mode of its own at the default's", () => {
-    usePermissionSettingsMock.mockReturnValue({
-      settings: { targets: [{ target: 'Kubernetes', defaultMode: 'ReadOnly', accounts: [] }] },
+    usePermissionModesMock.mockReturnValue({
+      targets: [{ target: 'Kubernetes', defaultMode: 'ReadOnly', accounts: [] }],
     });
     render(<Harness clusterID="1" mode={null} onPick={onPick} />);
     expect(trigger()).toHaveTextContent('Read-only');
   });
 
   it('draws nothing until both modes are known', () => {
-    usePermissionSettingsMock.mockReturnValue({ settings: undefined });
+    usePermissionModesMock.mockReturnValue({ targets: undefined });
     const view = render(<Harness clusterID="1" mode={null} onPick={onPick} />);
     expect(screen.queryByRole('button')).toBeNull();
     clusterAt('Ask');

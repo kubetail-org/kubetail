@@ -27,12 +27,16 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import type { PermissionMode } from '@/gql/graphql';
 import { displayName, useClusters } from '@/lib/clusters';
 import { looser, MODES, stricter } from '@/lib/permission-modes';
-import { usePermissionSettings } from '@/lib/permission-settings';
+import { usePermissionModes } from '@/lib/permission-settings';
 
 const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
 
 type ClusterMode = {
-  /** The mode Settings › Permissions gives the cluster, undefined until the Local Server says. */
+  /**
+   * The mode Settings › Permissions gives the cluster: undefined until the
+   * Local Server says, and while its watch reconnects, since a change made
+   * meanwhile in any window would not be drawn.
+   */
   clusterMode: PermissionMode | undefined;
   /** Why the settings could not be read, while they cannot. */
   readError: string | null;
@@ -40,8 +44,8 @@ type ClusterMode = {
 };
 
 export function useClusterMode(clusterID: string | undefined): ClusterMode {
-  const { settings, readError, retry } = usePermissionSettings(null);
-  const kube = settings?.targets.find((t) => t.target === 'Kubernetes');
+  const { targets, readError, retry } = usePermissionModes();
+  const kube = targets?.find((t) => t.target === 'Kubernetes');
   const clusterMode =
     !kube || clusterID === undefined
       ? undefined
