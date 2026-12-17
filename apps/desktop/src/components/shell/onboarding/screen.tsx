@@ -14,10 +14,10 @@
 
 // The first-launch welcome: the window's whole content, with no app bar. A top band
 // to drag the window by, holding the color scheme (and the caption buttons off
-// macOS), the hero and the provider tiles in a centred column, and a footer with
-// *Skip for now* and *Get started*, which waits for a provider. Both buttons finish
-// onboarding. Off macOS it registers the app's shortcuts, as the app bar's menu
-// does once the app shows.
+// macOS), the hero, the provider tiles and the clusters pill in a centred column,
+// and a footer with *Skip for now* and *Get started*, which waits for a provider.
+// Both buttons finish onboarding. Off macOS it registers the app's shortcuts, as
+// the app bar's menu does once the app shows.
 import { Button } from '@kubetail/ui/elements/button';
 
 import { AppMark } from '@/components/primitives/app-mark';
@@ -28,6 +28,7 @@ import { useModels } from '@/lib/models';
 import { isMacOS } from '@/lib/platform';
 import { dismissPopupsOnWindowDrag } from '@/lib/window-drag';
 
+import { ClustersReview } from './clusters-review';
 import { ColorSchemeMenu } from './color-scheme-menu';
 import { ProviderTiles } from './provider-tiles';
 
@@ -71,6 +72,7 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
             </div>
             <ProviderTiles />
           </section>
+          <ClustersReview />
         </div>
       </div>
       <div className="flex h-16 shrink-0 items-center justify-between px-6 py-4">
