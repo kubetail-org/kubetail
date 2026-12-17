@@ -1597,6 +1597,8 @@ type LogsViewSource {
   allContainers: Boolean!
   "The instance before the last restart, rather than the running one. Finished: nothing arrives on it."
   previous: Boolean!
+  "The UID of the object the source reads, empty for whichever holds the name: see LogsViewSourceInput."
+  uid: String!
 }
 
 "The kinds the log backend reads: a pod, or a workload whose pods it follows."
@@ -1952,6 +1954,8 @@ input LogsViewSourceInput {
   containers: [String!]!
   allContainers: Boolean!
   previous: Boolean!
+  "The UID of the object the source reads: one recreated under its name reads as missing. Null for whichever holds the name."
+  uid: String
 }
 
 input LogsViewFilterInput {

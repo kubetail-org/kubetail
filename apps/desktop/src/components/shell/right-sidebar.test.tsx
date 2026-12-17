@@ -126,7 +126,15 @@ const logsView: LogsView = {
   callId: 'call-1',
   action: {
     sources: [
-      { namespace: 'prod', kind: 'Deployment', name: 'webapp', containers: [], allContainers: false, previous: false },
+      {
+        namespace: 'prod',
+        kind: 'Deployment',
+        name: 'webapp',
+        containers: [],
+        allContainers: false,
+        previous: false,
+        uid: '',
+      },
     ],
     filters: [],
     grep: '',

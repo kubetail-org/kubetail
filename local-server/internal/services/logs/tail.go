@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -125,8 +126,8 @@ const (
 //
 // A tail that ends for a reason the user can read — the claim revoked, the
 // cluster refusing the user's credentials, every container of the scope stopped,
-// every source of it a Pod whose pod was deleted, a label filter with no nodes
-// to apply it over, the scope grown past what
+// every source of it a Pod whose pod was deleted or a workload bound to a UID
+// gone, a label filter with no nodes to apply it over, the scope grown past what
 // Kubetail reads at once, a kind the cache no longer mirrors — sends one Ended frame
 // saying so and ends clean, since tailing again would end the same way. Any
 // other ending sets Err, the log file closing under it included, and its context
@@ -155,7 +156,7 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q Ta
 	f := &cursorTail{
 		s: s, id: id, scope: scope, start: start, maxMessage: maxMessage, forModel: q.ForModel, grep: grep, tails: s.registryFor(id, t), target: t,
 		streams: map[logline.StreamKey]*tracked{}, nodes: map[string]logline.Place{},
-		deleted: map[string]string{}, podUIDs: map[string]string{}, gone: map[string]bool{}, held: map[int64]func(){},
+		deleted: map[int]string{}, podUIDs: map[int]string{}, gone: map[int]bool{}, listed: map[string]bool{}, held: map[int64]func(){},
 		dueHub: mpsc.New[logline.StreamKey](0, mpsc.WithKeepOpen()), endedHub: mpsc.New[*handle](0, mpsc.WithKeepOpen()),
 		filled: make(chan fillDone),
 	}
@@ -298,11 +299,13 @@ type watches struct {
 	stop        context.CancelFunc
 }
 
-// workloadEvent is a frame of the workload watch w past its snapshot, the bookmark
-// closing it included, or w's end.
+// workloadEvent is frame, of the workload watch w on resource past its snapshot,
+// the bookmark closing it included, or w's end.
 type workloadEvent struct {
-	w     objectWatch
-	ended bool
+	w        objectWatch
+	resource string
+	frame    cluster.ClusterCachedDataObjectCollectionWatchFrame
+	ended    bool
 }
 
 // watch opens the tail's mirror watches on cacheID. A node's labels moving sends
@@ -327,7 +330,7 @@ func (f *cursorTail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) 
 		var kw objectWatch
 		kw, err = data.WatchObjectCollectionByNamespaces(ctx, f.id, cacheID, kind.apiVersion, kind.resource, namespaces)
 		if err == nil {
-			w.forward(ctx, kw)
+			w.forward(ctx, kw, kind.resource)
 		}
 	}
 	if err != nil {
@@ -340,18 +343,18 @@ func (f *cursorTail) watch(ctx context.Context, cacheID cluster.ClusterCacheID) 
 
 // forward sends kw's frames past its snapshot on workloads, then its end. It stops
 // once ctx ends, which ends kw too.
-func (w *watches) forward(ctx context.Context, kw objectWatch) {
+func (w *watches) forward(ctx context.Context, kw objectWatch, resource string) {
 	events := w.workloads.Sender()
 	go func() {
 		defer events.Close()
 		synced := false
 		for frame := range kw.Frames {
 			synced = synced || frame.Type == cluster.CollectionWatchFrameBookmark
-			if synced && events.SendContext(ctx, workloadEvent{w: kw}) != nil { // coverage:ignore only the tail ending while a frame is in flight
+			if synced && events.SendContext(ctx, workloadEvent{w: kw, resource: resource, frame: frame}) != nil { // coverage:ignore only the tail ending while a frame is in flight
 				return
 			}
 		}
-		_ = events.SendContext(ctx, workloadEvent{w: kw, ended: true}) // an error is the watches stopping, which no longer read it
+		_ = events.SendContext(ctx, workloadEvent{w: kw, resource: resource, ended: true}) // an error is the watches stopping, which no longer read it
 	}()
 }
 
@@ -364,6 +367,9 @@ func (f *cursorTail) watchEnded(w objectWatch) error {
 	}
 	f.w.stop()
 	f.w, f.synced, f.nodesSynced, f.nodes = nil, false, false, map[string]logline.Place{}
+	// A snapshot of a watch now closed says nothing of the mirror its replacement lists.
+	f.snapshot = false
+	clear(f.listed)
 	f.askAgain()
 	return nil
 }
@@ -432,22 +438,30 @@ type cursorTail struct {
 	synced, nodesSynced bool
 	// nodes is each node's place a line carries, as the nodes watch last sent it.
 	nodes map[string]logline.Place
-	// deleted is each Pod source's pod the pods watch deleted, by "<ns>/<name>",
-	// with its UID, for the next resolve to judge: gone unless the mirror holds that
-	// pod again, as a cache's clear and relist leave it.
-	deleted map[string]string
-	// podUIDs is the UID of each Pod source's pod as a resolve first read it, by
-	// "<ns>/<name>", so a pod of its name with another UID, or none in a snapshot,
-	// reads as gone even when no Deleted frame came, as across a cache's clear.
-	podUIDs map[string]string
+	// deleted is the UID of each source's object a watch deleted, by the source's
+	// index in scope, for the next resolve to judge: gone unless the mirror holds
+	// that object again, as a cache's clear and relist leave it.
+	deleted map[int]string
+	// podUIDs is the UID of each unbound Pod source's pod as a resolve first read
+	// it, by the source's index, so a pod of its name with another UID, or none in a
+	// snapshot, reads as gone even when no Deleted frame came, as across a cache's
+	// clear.
+	podUIDs map[int]string
 	// snapshot is whether a pods watch's snapshot has closed since a resolve last
 	// judged the pods: only then is a pod the mirror lacks known to be gone, not
 	// yet to be listed again.
 	snapshot bool
-	// gone is each Pod source's pod that is gone, by "<ns>/<name>". Its source
-	// leaves the view, and a pod of the same name later is another pod, which only
-	// another source can read.
-	gone map[string]bool
+	// listed is each workload resource whose watch's snapshot has closed since a
+	// resolve last judged the sources: a workload of it the mirror lacks is gone,
+	// though the pods' snapshot closed before it was deleted.
+	listed map[string]bool
+	// gone is each source that is gone, by its index in scope: a Pod source's pod,
+	// or a workload bound to a UID. It leaves the view, and an object of the same
+	// name later is another object, which only another source can read.
+	gone map[int]bool
+	// unbrought is whether a source went gone since the streams were last brought
+	// to the view: until the view resolves again, the tail reads none of them.
+	unbrought bool
 }
 
 // tracked is one stream as the tail knows it: the stream as the view last wanted
@@ -537,8 +551,8 @@ func (f *cursorTail) run(ctx context.Context) error {
 		return err
 	}
 	if f.target.noNodes != nil {
-		// No resolve judges a pod gone without nodes, so a scope of gone pods alone
-		// would wait for nodes forever.
+		// A scope of gone pods alone has nothing a node could bring back: it ends
+		// no-nodes, as a page is refused.
 		if f.onlyGonePods() {
 			return f.target.noNodes
 		}
@@ -655,6 +669,10 @@ func (f *cursorTail) relay(ctx context.Context) error {
 			if e.ended {
 				err = f.watchEnded(e.w)
 			} else {
+				if e.frame.Type == cluster.CollectionWatchFrameBookmark {
+					f.listed[e.resource] = true
+				}
+				f.noteDeleted(e.frame, false)
 				again = f.settle()
 			}
 		}
@@ -870,7 +888,7 @@ func (f *cursorTail) podsMoved(frame cluster.ClusterCachedDataObjectCollectionWa
 		case frame.Type == cluster.CollectionWatchFrameBookmark:
 			f.synced, f.snapshot, relevant = true, true, true
 		case f.synced:
-			f.noteDeleted(frame)
+			f.noteDeleted(frame, true)
 			relevant = relevant || frame.Object != nil
 		}
 		select {
@@ -960,19 +978,51 @@ func placeOf(name, raw string) (logline.Place, bool) {
 // reconcile resolves the view and brings the streams to it. A mirror with no cache,
 // or still syncing, or holding no node a label filter reads, is asked again after
 // the service's retry, since its recovery sends no pod frame. Closed mirror watches
-// open again on the cache the view resolved against.
+// open again on the cache the view resolved against, nodes or none, since only
+// they say a source is gone.
 func (f *cursorTail) reconcile(ctx context.Context) error {
 	f.again, f.settled, f.rejudge = nil, nil, false
 	t, ok, err := f.resolve(ctx)
-	if !ok || err != nil {
+	if err != nil {
 		return err
 	}
-	if f.w == nil {
+	if ok && f.w == nil {
 		if err := f.watch(ctx, t.cacheID); err != nil {
 			return err
 		}
 	}
+	if !ok || t.noNodes != nil {
+		f.askAgain()
+		if f.unbrought {
+			return f.dropStreams()
+		}
+		return nil
+	}
 	return f.bring(ctx, t)
+}
+
+// dropStreams lets go of every stream, its tailer and any fill in flight, so
+// none of a gone source's lines reaches the view while it cannot be resolved to
+// say which streams the other sources read. The next bring takes up each stream
+// still wanted from its watermark, and fills what it missed. A tailer that has
+// ended has its end waiting for the loop, which a detach unhooks: when it was the
+// cluster refusing the user's credentials, the tail ends here instead.
+func (f *cursorTail) dropStreams() error {
+	for _, tr := range f.streams {
+		if tr.h == nil {
+			continue
+		}
+		select {
+		case <-tr.h.Done():
+			if err := kubelet.FatalError(tr.h.Err()); err != nil {
+				return err
+			}
+		default:
+		}
+		f.detach(tr)
+	}
+	f.wanted = f.wanted[:0]
+	return nil
 }
 
 // bring brings the streams to t: each is filed in the file; a stream that left the
@@ -1030,7 +1080,7 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 	if err != nil { // coverage:ignore only the file closing between filing the streams and subscribing
 		return err
 	}
-	f.wanted = f.wanted[:0]
+	f.wanted, f.unbrought = f.wanted[:0], false
 	var drain []*tracked
 	var attached []int64
 	for i, st := range t.streams {
@@ -1348,6 +1398,14 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 		f.s.afterFill()
 	}
 	switch {
+	case !slices.Contains(f.wanted, tr.st.key):
+		// The view let the stream go while it filled: nothing of it reaches the
+		// view but the cluster refusing the user's credentials, which ends the tail.
+		d.release()
+		if !d.out.fromKey && kubelet.FailureKind(d.out.err) == kubelet.FailFatal {
+			return kubelet.FatalError(d.out.err)
+		}
+		return nil
 	case d.out.gone: // coverage:ignore only a sweep between filing the row and the tail holding it
 		// The row went before the tail held it: its pod is gone.
 		d.release()
@@ -1360,7 +1418,7 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 			cause = kubelet.ErrRetired
 		}
 		return f.failed(ctx, tr, cause)
-	case !slices.Contains(f.wanted, tr.st.key), tr.h == nil && !tr.st.finished():
+	case tr.h == nil && !tr.st.finished():
 		d.release()
 		return nil
 	}
@@ -1399,28 +1457,38 @@ func (f *cursorTail) stopped(streams []stream) error {
 	return errStopped
 }
 
-// noteDeleted keeps the pod frame deletes when it is a live Pod source's.
-func (f *cursorTail) noteDeleted(frame cluster.ClusterCachedDataObjectCollectionWatchFrame) {
+// noteDeleted keeps the object frame deletes for each live source it is: a
+// source bound to its UID, or, on the pods watch, an unbound Pod source of its
+// name.
+func (f *cursorTail) noteDeleted(frame cluster.ClusterCachedDataObjectCollectionWatchFrame, pods bool) {
 	if frame.Type != cluster.CollectionWatchFrameDeleted || frame.Object == nil {
 		return
 	}
-	for _, src := range f.scope.Sources {
-		key := src.Namespace + "/" + src.Name
-		if src.Kind == SourcePod && !f.gone[key] && src.Namespace == frame.Object.Namespace && src.Name == frame.Object.Name {
-			f.deleted[key] = frame.Object.UID
-			return
+	o := frame.Object
+	for i, src := range f.scope.Sources {
+		switch {
+		case f.gone[i]:
+		case src.UID != "":
+			if src.UID == o.UID {
+				f.deleted[i] = o.UID
+			}
+		case pods && src.Kind == SourcePod && src.Namespace == o.Namespace && src.Name == o.Name:
+			f.deleted[i] = o.UID
 		}
 	}
 }
 
-// resolve resolves the view less each Pod source whose pod is gone, and is false
-// when the mirror is to be asked again. A resolve that finds a pod newly gone is
-// run again without its source, since another source may read a pod of its name.
+// resolve resolves the view less each source that is gone, and is false when the
+// mirror is to be asked again. A resolve that finds a source newly gone is run
+// again without it, since another source may read a pod of its name. Sources are
+// judged though a label filter has no nodes to apply it over: whether an object
+// is gone does not wait for nodes.
 func (f *cursorTail) resolve(ctx context.Context) (target, bool, error) {
 	for {
-		t, err := resolve(ctx, f.s.clusters, f.id, "", f.live(), true)
+		live, index := f.live()
+		t, err := resolve(ctx, f.s.clusters, f.id, "", live, true)
 		switch {
-		case errors.Is(err, ErrNoCache), errors.Is(err, ErrSyncing), err == nil && t.noNodes != nil:
+		case errors.Is(err, ErrNoCache), errors.Is(err, ErrSyncing):
 			f.askAgain()
 			return target{}, false, nil
 		case err != nil:
@@ -1428,69 +1496,96 @@ func (f *cursorTail) resolve(ctx context.Context) (target, bool, error) {
 		case t.serverUID != f.target.serverUID:
 			return target{}, false, kubelet.ErrRevoked
 		}
-		gone, err := f.podsGone(t)
-		if err != nil || !gone {
-			f.snapshot = false
-			return t, err == nil, err
-		}
-	}
-}
-
-// live is the view less each Pod source whose pod is gone.
-func (f *cursorTail) live() Scope {
-	v := f.scope
-	v.Sources = slices.DeleteFunc(slices.Clone(v.Sources), func(src ScopeSource) bool {
-		return src.Kind == SourcePod && f.gone[src.Namespace+"/"+src.Name]
-	})
-	return v
-}
-
-// notePods keeps the UID of each Pod source's pod t holds, unless one is kept.
-func (f *cursorTail) notePods(t target) {
-	for key, uid := range t.pods {
-		if f.podUIDs[key] == "" {
-			f.podUIDs[key] = uid
-		}
-	}
-}
-
-// podsGone is whether t, resolved over the live view, shows a Pod source's pod
-// newly gone: one deleted that t does not hold again by its UID, one whose name t
-// holds under another UID than the first, or, after a snapshot, one t no longer
-// holds. A view whose every source is a pod gone ends the tail; any other
-// follows its other sources.
-func (f *cursorTail) podsGone(t target) (bool, error) {
-	newly := false
-	for _, src := range f.scope.Sources {
-		key := src.Namespace + "/" + src.Name
-		if src.Kind != SourcePod || f.gone[key] {
+		gone, err := f.sourcesGone(index, t)
+		switch {
+		case err != nil:
+			return target{}, false, err
+		case gone:
 			continue
 		}
-		uid, deleted := f.deleted[key]
-		delete(f.deleted, key)
-		held, first := t.pods[key], f.podUIDs[key]
-		switch {
-		case deleted && (held == "" || held != uid),
-			first != "" && held != "" && held != first,
-			first != "" && held == "" && f.snapshot:
-			f.gone[key], newly = true, true
+		f.snapshot = false
+		clear(f.listed)
+		return t, true, nil
+	}
+}
+
+// live is the view less each source that is gone, and the index in scope of each
+// source it keeps.
+func (f *cursorTail) live() (Scope, []int) {
+	v := f.scope
+	v.Sources = nil
+	var index []int
+	for i, src := range f.scope.Sources {
+		if !f.gone[i] {
+			v.Sources, index = append(v.Sources, src), append(index, i)
+		}
+	}
+	return v, index
+}
+
+// notePods keeps the UID of each unbound Pod source's pod t holds, unless one is
+// kept.
+func (f *cursorTail) notePods(t target) {
+	for i, src := range f.scope.Sources {
+		if src.Kind == SourcePod && src.UID == "" && f.podUIDs[i] == "" {
+			f.podUIDs[i] = t.pods[src.Namespace+"/"+src.Name]
+		}
+	}
+}
+
+// sourcesGone is whether t, resolved over the live sources at index in scope,
+// shows a source newly gone. A Pod source's pod is gone once deleted and t does
+// not hold it again by its UID, once t holds its name under another UID than the
+// first, or, after a snapshot, once t no longer holds it; a source bound to a UID
+// holds no other. A workload bound to a UID is gone once t lacks it after a watch
+// deleted it, the pods' snapshot or its own kind's, since no object of that UID
+// comes back. A view whose every source is gone ends the tail; any other follows
+// its other sources.
+func (f *cursorTail) sourcesGone(index []int, t target) (bool, error) {
+	newly := false
+	for j, i := range index {
+		src := f.scope.Sources[i]
+		uid, deleted := f.deleted[i]
+		delete(f.deleted, i)
+		var gone bool
+		if src.Kind == SourcePod {
+			held, first := t.pods[src.Namespace+"/"+src.Name], cmp.Or(src.UID, f.podUIDs[i])
+			if src.UID != "" && held != src.UID {
+				// Another source's read of a pod of its name.
+				held = ""
+			}
+			gone = deleted && (held == "" || held != uid) ||
+				first != "" && held != "" && held != first ||
+				first != "" && held == "" && f.snapshot
+		} else {
+			gone = src.UID != "" && t.sourceUIDs[j] == "" && (deleted || f.snapshot || f.listed[mirrorKinds[src.Kind].resource])
+		}
+		if gone {
+			f.gone[i], newly, f.unbrought = true, true, true
 		}
 	}
 	f.notePods(t)
-	var keys []string
-	for _, src := range f.scope.Sources {
-		key := src.Namespace + "/" + src.Name
-		if src.Kind != SourcePod || !f.gone[key] {
+	var names, podNames []string
+	for i, src := range f.scope.Sources {
+		if !f.gone[i] {
 			return newly, nil
 		}
-		if !slices.Contains(keys, key) {
-			keys = append(keys, key)
+		name := string(src.Kind) + " " + src.Namespace + "/" + src.Name
+		if slices.Contains(names, name) {
+			continue
+		}
+		names = append(names, name)
+		if src.Kind == SourcePod {
+			podNames = append(podNames, src.Namespace+"/"+src.Name)
 		}
 	}
-	if len(keys) == 1 {
-		return true, refusal.New(refusal.CodeFinished, "pod "+keys[0]+" was deleted")
+	switch {
+	case len(names) == 1:
+		return true, refusal.New(refusal.CodeFinished, names[0]+" was deleted")
+	case len(podNames) == len(names):
+		return true, refusal.New(refusal.CodeFinished, "pods "+strings.Join(podNames, ", ")+" were deleted")
 	}
-	return true, refusal.New(refusal.CodeFinished, "pods "+strings.Join(keys, ", ")+" were deleted")
+	return true, refusal.New(refusal.CodeFinished, strings.Join(names, ", ")+" were deleted")
 }
 
 // ===== The tailer =====

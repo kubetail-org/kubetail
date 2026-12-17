@@ -196,6 +196,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [LOG-17](logs.md#log-17), residual. Redaction is hygiene, never a boundary: the boundary is the user's selection.
 - [LOG-19](logs.md#log-19), residual. Redaction is hygiene, never a boundary: the lines are the ones `kubectl logs` would show.
 - [LOG-25](logs.md#log-25), residual. A pattern that matches at once costs one turn.
+- [LOG-36](logs.md#log-36), residual. The window's page holds `graphql_query`, as every window's does.
 - [LOG-34](logs.md#log-34), By decision. A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. Residual: A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote.
 - [LOG-35](logs.md#log-35), By decision. A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. Residual: A reservation is charged, not enforced, and a window is not stopped in its last second.
 

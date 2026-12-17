@@ -4,7 +4,7 @@
 
 Two kinds of log are covered here: the logs Kubetail writes about itself, and the container logs it reads from a cluster. Both carry attacker-controlled text. Kubetail's own records are written one per line, redacted and bounded at the sink, and a page's reports go to a file of their own, so cluster or page text cannot forge a line or evict the host's history. A container's log line leaves Local-Server with no terminal control sequence but its SGR ones, the viewer draws it as text, and the model reads it stripped, redacted and capped. Redaction there is hygiene, never a boundary: the lines are the ones `kubectl logs` would show. A log window reaches only its paired app window, through the host. The log cache holds lines in the clear, and a loud container can slow the pages that read it; both are decisions.
 
-A log view in a window of its own is reviewed in [log windows](../security/2026-11-04-log-windows.md).
+A log view in a window of its own is reviewed in [log windows](../security/2026-11-04-log-windows.md), and an object's logs in one in [object log windows](../security/2026-12-16-object-log-windows.md).
 
 ## Protections
 
@@ -43,6 +43,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-31 | A log window's viewport, selected log lines included, reaches its paired app window alone. | **Enforced** | — |
 | LOG-32 | A log window's viewport is bounded: 192 KiB of lines by the page, 256 KiB in all by the host. | **Enforced** | — |
 | LOG-33 | A log window's viewport is stamped with a generation only the host steps, so a reloaded page's old lines cannot ride. | **Enforced** | — |
+| LOG-36 | A log window on an object attaches none of its lines through its paired app window: the host refuses its viewport push and its *Show chat*. | **Enforced** | The window's page holds `graphql_query`, as every window's does. |
 | LOG-34 | A cluster cache's log file holds the log lines its pages read, in the clear, under `<cache>/server/logs/`, a secret a container wrote included, as `kubectl logs` would show it. | **By decision** | A line reaches the model through `LogsRead` and the View section. The grep a page or a follow runs is the user's or the model's pattern over text the cluster wrote. |
 | LOG-35 | A container's log can stop its own stream and slow the pages that read it, and can make a page read about one second, at most 1 MiB, past a window's reservation; no more. | **By decision** | A reservation is charged, not enforced, and a window is not stopped in its last second. |
 
@@ -223,12 +224,14 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 - **Where:** `src-tauri/src/log_windows.rs`
 - `page_an_ended_page_is_refused_by_every_app_window_call`, `page_a_rebuilt_main_gets_a_new_page_and_the_old_one_stays_ended` — a request from a page that is gone changes nothing.
+- `page_an_ended_page_cannot_open_an_object_window` — nor opens a window on an object.
 
 ### LOG-29
 
 - **Where:** `src-tauri/src/window_title.rs`, `src-tauri/src/log_windows.rs`
 - `window_title.rs` — `window_title`'s tests.
 - `own_every_bound_is_refused` — the bounds on the parts.
+- `object_every_bound_is_refused` — the bounds on an object's strings, which its page draws.
 
 ### LOG-30
 
@@ -275,3 +278,11 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 - Note: a reservation is charged, not enforced, and a window is not stopped in its last second.
 - Note: a second past 1 MiB stops its stream and names it in `skipped`, and the rest of the view goes on.
 - Note: the `tailLines` window stays within its allowance.
+
+### LOG-36
+
+- **Where:** `src-tauri/src/log_windows.rs`, `src-tauri/src/commands.rs`
+- **Records:** [object log windows](../security/2026-12-16-object-log-windows.md)
+- `object_a_window_on_an_object_reaches_no_chat` — the push and *Show chat* are refused.
+- `log_window_open_builds_once_per_object` — through the commands.
+- Note: the page builds no publisher for an object's window.

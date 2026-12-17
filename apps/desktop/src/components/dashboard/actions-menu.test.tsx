@@ -45,6 +45,17 @@ describe('ActionsMenu', () => {
     expect(onAction.mock.calls).toEqual([['yaml'], ['events'], ['logs']]);
   });
 
+  it('draws a disabled action disabled, handing nothing on', async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+    render(<ActionsMenu items={POD_ITEMS} name="web-1" onAction={onAction} disabled={['logs']} />);
+    await user.click(screen.getByRole('button', { name: 'Actions for web-1' }));
+    expect(await screen.findByRole('menuitem', { name: 'View logs' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'View YAML' })).not.toHaveAttribute('aria-disabled');
+    await user.click(screen.getByRole('menuitem', { name: 'View logs' }));
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
   it('copies the name itself, handing nothing on', async () => {
     const user = userEvent.setup();
     const onAction = vi.fn();

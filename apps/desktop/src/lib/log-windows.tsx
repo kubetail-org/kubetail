@@ -14,7 +14,8 @@
 
 // The app window's side of its log windows. The host keeps the pair (`log_windows.rs`):
 // this provider subscribes to it, folds its frames into one map by label, and sends
-// the app window's commands, each naming the page the subscribe answered.
+// the app window's commands, each naming the page the subscribe answered. A window shows
+// a chat's tool call or an object's logs; only a call's has a chat, which reads its push.
 import { useNavigate } from '@tanstack/react-router';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -27,10 +28,35 @@ import { createMirror } from '@/lib/log-window-push';
 import type { ViewportMirror, ViewportPush } from '@/lib/log-window-push';
 import { useLogsView } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
+import type { FocusedObject } from '@/lib/object-view';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
+/** A chat's tool call, as a log window shows it. */
+export type CallSource = { type: 'call'; clusterId: string; chatId: string; callId: string };
+
+/** An object whose logs a log window shows, all its containers from the newest line. */
+export type ObjectSource = {
+  type: 'object';
+  clusterId: string;
+  apiVersion: string;
+  resource: string;
+  kind: string;
+  namespace: string;
+  name: string;
+  uid: string;
+};
+
+/** What a log window shows, on one cluster. The host keeps one window per source. */
+export type LogWindowSource = CallSource | ObjectSource;
+
 /** One live log window of this app window. `focusSeq` rises each time one is focused. */
-export type LogWindow = { label: string; clusterId: string; chatId: string; callId: string; focusSeq: number };
+export type LogWindow<S extends LogWindowSource = LogWindowSource> = S & { label: string; focusSeq: number };
+
+const isCall = (w: LogWindow): w is LogWindow<CallSource> => w.type === 'call';
+
+// Whether two views are of one call: a call id names a call only within its chat.
+const sameCall = (a: LogsView, b: LogsView) =>
+  a.clusterId === b.clusterId && a.chatId === b.chatId && a.callId === b.callId;
 
 /** A window as the host's frames carry it: with its last push, which goes to its mirror. */
 type Pushed = LogWindow & { push: ViewportPush | null };
@@ -47,13 +73,15 @@ type LogWindowsContextValue = {
   /** Whether a command can be sent: the subscribe has answered and the cluster is known. */
   ready: boolean;
   /** The window on a chat's call, if it has one. */
-  windowOf: (chatId: string, callId: string) => LogWindow | undefined;
+  windowOf: (chatId: string, callId: string) => LogWindow<CallSource> | undefined;
   /** Moves a view into a window of its own, or surfaces the one it has. */
   open: (view: LogsView) => void;
-  /** Surfaces the window on a call. */
-  focus: (callId: string) => void;
+  /** Opens an object's logs in a window on the app window's cluster, or surfaces the one it has. */
+  openObject: (object: FocusedObject) => void;
+  /** Surfaces the window on a chat's call. */
+  focus: (chatId: string, callId: string) => void;
   /** A chat's window focused last, and its mirror, if it has one. */
-  shownWindowOf: (chatId: string) => { window: LogWindow; viewport: LogViewportHandle } | null;
+  shownWindowOf: (chatId: string) => { window: LogWindow<CallSource>; viewport: LogViewportHandle } | null;
 };
 
 export const LogWindowsContext = createContext<LogWindowsContextValue | null>(null);
@@ -165,21 +193,21 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       if (page === null) return;
       // A collapsed sidebar keeps its view and its grep, so a card's open carries them.
       const was = latest.current.focused.view;
-      const grep = was?.callId === view.callId ? (was.grep ?? null) : null;
+      const grep = was && sameCall(was, view) ? (was.grep ?? null) : null;
       enqueue(async () => {
         // A card drawn before a cluster change opens nothing.
         if (view.clusterId !== checked.current.cluster) return;
-        await invoke('log_window_open', {
-          page,
+        const source: CallSource = {
+          type: 'call',
           clusterId: view.clusterId,
           chatId: view.chatId,
           callId: view.callId,
-          grep,
-        });
+        };
+        await invoke('log_window_open', { page, source, grep });
         // The view moved, so the sidebar lets it go, unless the user focused another
         // call while the window built. The sidebar's open state is per mode.
         const now = latest.current;
-        if (now.focused.view?.callId !== view.callId) return;
+        if (!now.focused.view || !sameCall(now.focused.view, view)) return;
         now.focused.clear();
         if (now.sidebar.mode === 'chat' && now.sidebar.open) now.sidebar.close();
       });
@@ -187,20 +215,40 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
     [page, enqueue],
   );
 
-  const focus = useCallback(
-    (callId: string) => {
-      if (page !== null) invoke('log_window_focus', { page, callId }).catch(reportHostError);
+  const openObject = useCallback(
+    (object: FocusedObject) => {
+      const clusterId = clusterID;
+      if (page === null || clusterId === undefined) return;
+      const { apiVersion, resource, kind, namespace, name, uid } = object;
+      const source: ObjectSource = { type: 'object', clusterId, apiVersion, resource, kind, namespace, name, uid };
+      enqueue(async () => {
+        // An object drawn before a cluster change opens nothing.
+        if (clusterId !== checked.current.cluster) return;
+        await invoke('log_window_open', { page, source, grep: null });
+      });
     },
-    [page],
+    [page, clusterID, enqueue],
+  );
+
+  const focus = useCallback(
+    (chatId: string, callId: string) => {
+      const clusterId = clusterID;
+      if (page === null || clusterId === undefined) return;
+      // The source an open names, so a call id in another chat names another window.
+      const source: CallSource = { type: 'call', clusterId, chatId, callId };
+      invoke('log_window_focus', { page, source }).catch(reportHostError);
+    },
+    [page, clusterID],
   );
 
   // Every card asks on every render, so the windows are keyed by call once per change.
   const ready = page !== null && clusterID !== undefined;
   const value = useMemo<LogWindowsContextValue>(() => {
-    const byCall = new Map([...windows.values()].map((w) => [`${w.chatId}/${w.callId}`, w]));
+    const calls = [...windows.values()].filter(isCall);
+    const byCall = new Map(calls.map((w) => [`${w.chatId}/${w.callId}`, w]));
     // Each chat's window focused last.
-    const shownByChat = new Map<string, LogWindow>();
-    windows.forEach((w) => {
+    const shownByChat = new Map<string, LogWindow<CallSource>>();
+    calls.forEach((w) => {
       const last = shownByChat.get(w.chatId);
       if (!last || w.focusSeq > last.focusSeq) shownByChat.set(w.chatId, w);
     });
@@ -211,8 +259,15 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       const mirror = shown && mirrors.get(shown.label);
       return shown && mirror ? { window: shown, viewport: mirror.viewport } : null;
     };
-    return { ready, windowOf: (chatId, callId) => byCall.get(`${chatId}/${callId}`), open, focus, shownWindowOf };
-  }, [ready, windows, mirrors, open, focus]);
+    return {
+      ready,
+      windowOf: (chatId, callId) => byCall.get(`${chatId}/${callId}`),
+      open,
+      openObject,
+      focus,
+      shownWindowOf,
+    };
+  }, [ready, windows, mirrors, open, openObject, focus]);
   return <LogWindowsContext.Provider value={value}>{children}</LogWindowsContext.Provider>;
 }
 

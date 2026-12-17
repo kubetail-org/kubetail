@@ -56,8 +56,9 @@ const action: LogsViewAction = {
       containers: ['app'],
       allContainers: false,
       previous: false,
+      uid: '',
     },
-    { namespace: 'prod', kind: 'Pod', name: 'db-0', containers: [], allContainers: false, previous: true },
+    { namespace: 'prod', kind: 'Pod', name: 'db-0', containers: [], allContainers: false, previous: true, uid: '' },
   ],
   filters: [],
   grep: 'error',
@@ -183,13 +184,20 @@ describe('LogsViewCard', () => {
   });
 
   it('says the view is in a window, with Show window and no preview, while its call has one', () => {
-    windows.push({ label: 'logs-1', clusterId: 'cluster-1', chatId: 'chat-1', callId: 'call-1', focusSeq: 1 });
+    windows.push({
+      type: 'call',
+      label: 'logs-1',
+      clusterId: 'cluster-1',
+      chatId: 'chat-1',
+      callId: 'call-1',
+      focusSeq: 1,
+    });
     draw();
     expect(screen.getByText('Showing in a window')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Expand' })).not.toBeInTheDocument();
     expect(inline()).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show window' }));
-    expect(logWindows.focus).toHaveBeenCalledWith('call-1');
+    expect(logWindows.focus).toHaveBeenCalledWith('chat-1', 'call-1');
   });
 
   it('holds Expand until the chat’s cluster is known', () => {

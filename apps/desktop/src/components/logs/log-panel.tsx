@@ -33,7 +33,7 @@ export function LogsViewHeader({
   onClose,
   onOpenInWindow,
 }: {
-  view: LogsView;
+  view: Pick<LogsView, 'action'>;
   grep: string;
   onClose?: () => void;
   onOpenInWindow?: () => void;

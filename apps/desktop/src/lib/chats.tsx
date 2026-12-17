@@ -134,6 +134,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
                 containers
                 allContainers
                 previous
+                uid
               }
               filters {
                 field
@@ -155,6 +156,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
                 containers
                 allContainers
                 previous
+                uid
               }
               filters {
                 field
@@ -200,6 +202,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
                   containers
                   allContainers
                   previous
+                  uid
                 }
                 filters {
                   field
@@ -222,6 +225,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
                 containers
                 allContainers
                 previous
+                uid
               }
               filters {
                 field
@@ -320,6 +324,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
                 containers
                 allContainers
                 previous
+                uid
               }
               filters {
                 field

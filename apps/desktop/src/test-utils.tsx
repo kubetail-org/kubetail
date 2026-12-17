@@ -20,7 +20,7 @@ import { expect, vi } from 'vitest';
 import type { Cluster } from '@/lib/clusters';
 import { setSubscriptionFlushScheduler } from '@/lib/graphql/use-folded-subscription';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
-import type { LogWindow } from '@/lib/log-windows';
+import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { Notification } from '@/lib/notifications';
 
 export type FakeChannel = { onmessage?: (raw: string) => void };
@@ -468,13 +468,14 @@ export function expectProseText(el: HTMLElement) {
 // A `LogWindowsContext` value for a suite that draws what reads the app window's log
 // windows: `windows` holds the calls that have one; `open` and `focus` record calls.
 export function fakeLogWindows() {
-  const windows: LogWindow[] = [];
+  const windows: LogWindow<CallSource>[] = [];
   return {
     windows,
     value: {
       ready: true,
       windowOf: (chatId: string, callId: string) => windows.find((w) => w.chatId === chatId && w.callId === callId),
       open: vi.fn(),
+      openObject: vi.fn(),
       focus: vi.fn(),
       shownWindowOf: () => null,
     },

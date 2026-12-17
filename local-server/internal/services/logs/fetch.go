@@ -1585,13 +1585,18 @@ func (s *Service) fileOnlyStreams(ctx context.Context, file *logstore.Store, t t
 	var maybeGone []podRows
 	for i, src := range scope.Sources {
 		if src.Kind == SourcePod {
-			held, err := file.PodStreams(ctx, src.Namespace, src.Name, t.pods[src.Namespace+"/"+src.Name])
+			// A bound source's pod is its UID's alone, held by the mirror or not; the
+			// file's rows match its namespace and name too.
+			pod := cmp.Or(src.UID, t.pods[src.Namespace+"/"+src.Name])
+			held, err := file.PodStreams(ctx, src.Namespace, src.Name, pod)
 			if err != nil {
 				return nil, release, err
 			}
 			add(src, held)
 			continue
 		}
+		// The resolved object alone: the file's chains keep every owner a pod ever had,
+		// and name no namespace, kind or name to check a caller's UID against.
 		if t.sourceUIDs[i] == "" {
 			continue
 		}

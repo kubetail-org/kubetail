@@ -21,7 +21,9 @@ import type { LogsViewAction } from '@/lib/logs-view';
 import { LineRow, LogsViewInline } from './inline';
 
 const action = (over: Partial<LogsViewAction> = {}): LogsViewAction => ({
-  sources: [{ namespace: 'prod', kind: 'Pod', name: 'web-0', containers: [], allContainers: false, previous: false }],
+  sources: [
+    { namespace: 'prod', kind: 'Pod', name: 'web-0', containers: [], allContainers: false, previous: false, uid: '' },
+  ],
   filters: [],
   grep: '',
   anchor: { kind: 'Tail', at: null },
@@ -32,7 +34,15 @@ const action = (over: Partial<LogsViewAction> = {}): LogsViewAction => ({
 
 const deployment = action({
   sources: [
-    { namespace: 'prod', kind: 'Deployment', name: 'web', containers: [], allContainers: false, previous: false },
+    {
+      namespace: 'prod',
+      kind: 'Deployment',
+      name: 'web',
+      containers: [],
+      allContainers: false,
+      previous: false,
+      uid: '',
+    },
   ],
 });
 const head = action({ anchor: { kind: 'Head', at: null } });

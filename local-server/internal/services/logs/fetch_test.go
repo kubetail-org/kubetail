@@ -2534,6 +2534,51 @@ func TestAGonePodKeepsItsFiledPlaceUnderARunningPodOfItsName(t *testing.T) {
 	assert.Equal(t, logline.Place{NodeName: "node-a", Region: "eu", Zone: "eu-1a", OS: "linux", Arch: "amd64"}, page.Records[0].Place)
 }
 
+// A source bound to a UID reads its object's lines alone: once a StatefulSet and its
+// pod are recreated under their names, a bound Pod source reads the gone pod's lines
+// from the file, a bound StatefulSet source reads nothing, and an unbound source
+// reads the new pod.
+func TestABoundSourceReadsNothingOfAnObjectRecreatedUnderItsName(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/db-0/app", logstest.Stamped(time.Second, "d1"))
+	statefulSet := workload("apps/v1", "StatefulSet", "db", "sts-db", nil)
+	old := pod("db-0", "uid-db-0", "node-a", controller("apps/v1", "StatefulSet", "db", "sts-db"), container{name: "app"})
+	svc, f := serviceOver(t, newMirror(t, append(webNodes(), statefulSet, old)...), s)
+	podSource := ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "db-0", UID: "uid-db-0"}
+	setSource := ScopeSource{Namespace: "prod", Kind: SourceStatefulSet, Name: "db", UID: "sts-db"}
+	for _, src := range []ScopeSource{podSource, setSource} {
+		require.Equal(t, []string{containerID("uid-db-0", "app", 0)}, idsOf(fetch(t, svc, FetchRequest{Sources: []ScopeSource{src}, PageFrom: PageFromFirst}).Records))
+	}
+
+	f.store.Delete(t, statefulSet)
+	f.store.Delete(t, old)
+	f.store.Apply(t, workload("apps/v1", "StatefulSet", "db", "sts-db-b", nil))
+	f.store.Apply(t, pod("db-0", "uid-db-0-b", "node-a", controller("apps/v1", "StatefulSet", "db", "sts-db-b"), container{name: "app"}))
+
+	page := fetch(t, svc, FetchRequest{Sources: []ScopeSource{podSource}, PageFrom: PageFromFirst})
+	assert.Equal(t, []string{containerID("uid-db-0", "app", 0)}, idsOf(page.Records))
+	assert.Empty(t, fetch(t, svc, FetchRequest{Sources: []ScopeSource{setSource}, PageFrom: PageFromFirst}).Records)
+	unbound := ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "db-0"}
+	page = fetch(t, svc, FetchRequest{Sources: []ScopeSource{unbound}, PageFrom: PageFromFirst})
+	assert.Equal(t, []string{containerID("uid-db-0-b", "app", 0)}, idsOf(page.Records))
+}
+
+// A bound workload's UID reads nothing of the file under another name: a source
+// naming one workload with another's UID reads no gone pod of the other.
+func TestABoundWorkloadReadsNoGonePodOfAnotherName(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add("prod/web-1/app", logstest.Stamped(time.Second, "a1"))
+	s.Add("prod/web-2/app", logstest.Stamped(2*time.Second, "b2"))
+	svc, f := serviceOver(t, webMirror(t), s)
+	require.Len(t, fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst}).Records, 2)
+	f.store.Delete(t, web1())
+
+	other := ScopeSource{Namespace: "prod", Kind: SourceDeployment, Name: "api", Containers: []string{"app"}, UID: "dep-web"}
+	assert.Empty(t, fetch(t, svc, FetchRequest{Sources: []ScopeSource{other}, PageFrom: PageFromFirst}).Records)
+}
+
 // goneWeb is a service over web whose replica set ran a pod for each entry of gone
 // besides web-1 and web-2, its app's lines stamped at those seconds, each named
 // "<pod>@<second>"; web-1 logs at live. The gone pods run a batch at a time, under

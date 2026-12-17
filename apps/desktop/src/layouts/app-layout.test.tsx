@@ -67,7 +67,14 @@ vi.mock('@/components/shell/update-notice', () => ({
 const { logWindowsMounted } = vi.hoisted(() => ({ logWindowsMounted: { current: false } }));
 vi.mock('@/lib/log-windows', async (importOriginal) => {
   const { LogWindowsContext, useLogWindows } = await importOriginal<typeof import('@/lib/log-windows')>();
-  const value = { ready: true, windowOf: () => undefined, open: () => {}, focus: () => {}, shownWindowOf: () => null };
+  const value = {
+    ready: true,
+    windowOf: () => undefined,
+    open: () => {},
+    openObject: () => {},
+    focus: () => {},
+    shownWindowOf: () => null,
+  };
   return {
     useLogWindows,
     LogWindowsProvider: ({ children }: { children: import('react').ReactNode }) => {

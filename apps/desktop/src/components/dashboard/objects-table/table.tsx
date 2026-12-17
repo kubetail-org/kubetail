@@ -68,6 +68,8 @@ export type ObjectsTableProps = {
   // The namespace the rows are filtered to, if any.
   namespace?: string;
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void;
+  // The actions that cannot run yet, drawn disabled in each row's menu and the detail.
+  disabledActions?: readonly ObjectAction[];
   // The object open in the detail, and the press that opens one or, with none, closes it.
   openUid?: string;
   onOpen: (uid: string | undefined) => void;
@@ -180,6 +182,7 @@ export function ObjectsTable({
   phase,
   namespace,
   onAction,
+  disabledActions,
   openUid,
   onOpen,
   incidentsOf,
@@ -206,8 +209,8 @@ export function ObjectsTable({
   const open = useCallback((o: ClusterCachedDataObject) => onOpen(o.uid), [onOpen]);
   // The actions stay out of the picker: always drawn, always last.
   const columns = useMemo(
-    () => [...allColumns.filter((c) => isShown(c, choices.shown)), actionsColumn(gvr, onAction, open)],
-    [allColumns, choices.shown, gvr, onAction, open],
+    () => [...allColumns.filter((c) => isShown(c, choices.shown)), actionsColumn(gvr, onAction, open, disabledActions)],
+    [allColumns, choices.shown, gvr, onAction, open, disabledActions],
   );
   const namespaceShown = showNamespace && isShown(NAMESPACE_COLUMN, choices.shown);
 
@@ -370,6 +373,7 @@ export function ObjectsTable({
           statusOf={statusForKind(gvr)}
           incidentsOf={incidentsOf}
           onAction={onAction}
+          disabledActions={disabledActions}
           onClose={onClose}
         />
       </div>

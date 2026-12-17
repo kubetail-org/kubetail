@@ -27,6 +27,7 @@ describe('SourceLine', () => {
           containers: ['app', 'istio-proxy'],
           allContainers: false,
           previous: true,
+          uid: '',
         }}
       />,
     );
@@ -37,7 +38,7 @@ describe('SourceLine', () => {
   });
 
   it('says every container for one that reads them all, and nothing for the default', () => {
-    const source = { namespace: 'prod', kind: 'Pod' as const, name: 'db-0', containers: [], previous: false };
+    const source = { namespace: 'prod', kind: 'Pod' as const, name: 'db-0', containers: [], previous: false, uid: '' };
     const { container, rerender } = render(<SourceLine source={{ ...source, allContainers: true }} />);
     expect(container).toHaveTextContent(/^Pod db-0 in prod \(every container\)$/);
     rerender(<SourceLine source={{ ...source, allContainers: false }} />);

@@ -170,10 +170,24 @@ describe('ObjectDetail', () => {
     expect(screen.getByTestId('cards').parentElement).toHaveClass('overflow-auto');
   });
 
-  it('opens a log kind’s logs in the right sidebar', () => {
+  it('asks for a log kind’s logs from its Logs button', () => {
     const { onAction } = show();
-    fireEvent.click(screen.getByRole('button', { name: 'Logs for worker-r7tnv' }));
+    const logs = screen.getByRole('button', { name: 'Logs for worker-r7tnv' });
+    expect(logs).toHaveTextContent('Logs');
+    fireEvent.click(logs);
     expect(onAction).toHaveBeenCalledWith('logs', POD);
+  });
+
+  it('draws Logs and the menu’s disabled actions disabled', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    const { onAction } = show({ disabledActions: ['logs', 'yaml'] });
+    const logs = screen.getByRole('button', { name: 'Logs for worker-r7tnv' });
+    expect(logs).toBeDisabled();
+    fireEvent.click(logs);
+    await user.click(screen.getByRole('button', { name: 'Actions for worker-r7tnv' }));
+    expect(await screen.findByRole('menuitem', { name: 'View YAML' })).toHaveAttribute('aria-disabled', 'true');
+    expect(onAction).not.toHaveBeenCalled();
   });
 
   it('offers no logs for a kind a log view cannot follow', () => {

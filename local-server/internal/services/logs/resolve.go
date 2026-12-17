@@ -391,9 +391,11 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 	return streams, Reading, uid, nil
 }
 
-// uidOf is the UID of src's object, empty when the mirror does not hold it.
+// uidOf is the UID of src's object, empty when the mirror does not hold it, or
+// holds another than the one src is bound to.
 func (r reading) uidOf(src ScopeSource, kind mirrorKind) (string, error) {
-	rows, err := r.rows(`SELECT uid FROM objects WHERE api_version = ? AND kind = ? AND namespace = ? AND name = ?`, kind.apiVersion, kind.kind, src.Namespace, src.Name)
+	bound, boundArgs := boundTo("uid", src)
+	rows, err := r.rows(`SELECT uid FROM objects WHERE api_version = ? AND kind = ? AND namespace = ? AND name = ?`+bound, append([]any{kind.apiVersion, kind.kind, src.Namespace, src.Name}, boundArgs...)...)
 	if err != nil || len(rows) == 0 {
 		return "", err
 	}
@@ -609,15 +611,27 @@ func unixNano(t time.Time) int64 {
 // args it binds: the pod itself, or the pods walked down from a workload through
 // controller references alone, so the walk reads only the objects it controls.
 // Depth 8 bounds the walk, as the ancestors view's does, so an owner cycle ends.
+// A source bound to a UID reads its object alone, never one recreated under its name.
 func podsOf(src ScopeSource, kind mirrorKind) (string, []any) {
 	if src.Kind == SourcePod {
-		return "p.namespace = ? AND p.name = ?", []any{src.Namespace, src.Name}
+		bound, boundArgs := boundTo("p.uid", src)
+		return "p.namespace = ? AND p.name = ?" + bound, append([]any{src.Namespace, src.Name}, boundArgs...)
 	}
+	bound, boundArgs := boundTo("o.uid", src)
 	return `p.namespace = ? AND p.uid IN (WITH RECURSIVE down(uid, depth) AS (
-SELECT o.uid, 0 FROM objects o WHERE o.api_version = ? AND o.kind = ? AND o.namespace = ? AND o.name = ?
+SELECT o.uid, 0 FROM objects o WHERE o.api_version = ? AND o.kind = ? AND o.namespace = ? AND o.name = ?` + bound + `
 UNION ALL
 SELECT r.object_uid, down.depth + 1 FROM down JOIN owners r ON r.owner_uid = down.uid WHERE r.is_controller = 1 AND down.depth < 8
-) SELECT uid FROM down)`, []any{src.Namespace, kind.apiVersion, kind.kind, src.Namespace, src.Name}
+) SELECT uid FROM down)`, append([]any{src.Namespace, kind.apiVersion, kind.kind, src.Namespace, src.Name}, boundArgs...)
+}
+
+// boundTo is the condition that column holds the UID src is bound to, with the args
+// it binds; none for a source bound to no UID.
+func boundTo(column string, src ScopeSource) (string, []any) {
+	if src.UID == "" {
+		return "", nil
+	}
+	return " AND " + column + " = ?", []any{src.UID}
 }
 
 // containersOf is the condition on the container c of the pod p that src reads

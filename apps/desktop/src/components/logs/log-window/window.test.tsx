@@ -19,6 +19,7 @@ import type { Cluster } from '@/lib/clusters';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import type { ViewportPush } from '@/lib/log-window-push';
+import type { LogWindowSource } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
 import {
   clusterRecord,
@@ -96,7 +97,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       onGrepApplied,
     }: {
       clusterId: string;
-      query: { grep: string };
+      query: { grep: string; sources: { uid?: string }[] };
       viewport: LogViewportHandle;
       onGrepApplied: (grep: string) => void;
     }) => {
@@ -109,13 +110,13 @@ vi.mock('@/components/logs/log-viewer', async () => {
       const select = (messages: string[]) => {
         const selection = messages.map((message) => ({
           timestamp: '2026-10-08T14:04:00Z',
-          stream: { namespace: 'prod', podName: 'web-0', containerName: 'app', previous: false },
+          stream: { namespace: 'prod', podName: 'web-0', containerName: 'app', previous: false, uid: '' },
           message,
         }));
         viewport.set({ ...viewport.get(), selection, selectedCount: selection.length });
       };
       return (
-        <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep}>
+        <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
           <button type="button" onClick={() => onGrepApplied('panic')}>
             apply panic
           </button>
@@ -142,7 +143,15 @@ const { LogsWindow } = await import('./window');
 
 const action: LogsViewAction = {
   sources: [
-    { namespace: 'prod', kind: 'Deployment', name: 'web', containers: [], allContainers: false, previous: false },
+    {
+      namespace: 'prod',
+      kind: 'Deployment',
+      name: 'web',
+      containers: [],
+      allContainers: false,
+      previous: false,
+      uid: '',
+    },
   ],
   filters: [],
   grep: 'error',
@@ -168,8 +177,27 @@ function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCal
   state.clusters = { clusters: [prod], phase: 'live' };
 }
 
-type Answer = { chatId: string; callId: string; grep: string | null; generation: number };
-const answer: Answer = { chatId: 'chat-1', callId: 'call-1', grep: null, generation: 1 };
+type Answer = LogWindowSource & { grep: string | null; generation: number };
+const answer: Answer = {
+  type: 'call',
+  clusterId: prod.id,
+  chatId: 'chat-1',
+  callId: 'call-1',
+  grep: null,
+  generation: 1,
+};
+const objectAnswer: Answer = {
+  type: 'object',
+  clusterId: prod.id,
+  apiVersion: 'v1',
+  resource: 'pods',
+  kind: 'Pod',
+  namespace: 'prod',
+  name: 'web-0',
+  uid: 'u1',
+  grep: null,
+  generation: 1,
+};
 
 function answering(view: () => Promise<Answer>) {
   invokeMock.mockImplementation((cmd: string) => (cmd === 'log_window_view' ? view() : Promise.resolve()));
@@ -211,12 +239,14 @@ afterEach(() => {
 });
 
 describe('LogsWindow', () => {
-  it('draws the bar and Loading… before the answer', () => {
+  it('draws a bar that names nothing and offers no Show chat, and Loading…, before the answer', () => {
     answering(() => new Promise(() => {}));
     live();
     render(<LogsWindow />);
     expect(screen.getByTestId('logs-window-bar')).toBeInTheDocument();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByTestId('logs-window-chat')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show chat' })).not.toBeInTheDocument();
   });
 
   it.each([
@@ -270,6 +300,7 @@ describe('LogsWindow', () => {
     answering(() => Promise.reject(new Error('ipc down')));
     render(<LogsWindow />);
     expect(await screen.findByText('This log window could not load.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show chat' })).not.toBeInTheDocument();
     expect(reported).toHaveBeenCalledWith(expect.objectContaining({ source: 'network', message: 'ipc down' }));
     off();
 
@@ -558,5 +589,55 @@ describe("LogsWindow's viewport push", () => {
     await blur();
     expect(reported).toHaveBeenCalledWith(expect.objectContaining({ message: 'a push over its bound' }));
     off();
+  });
+});
+
+describe('LogsWindow on an object', () => {
+  beforeEach(() => {
+    answering(() => Promise.resolve(objectAnswer));
+    state.clusters = { clusters: [prod], phase: 'live' };
+  });
+
+  it('tails the object on its cluster, naming it and the cluster in a bar with no Show chat', async () => {
+    render(<LogsWindow />);
+    const viewer = await screen.findByTestId('log-viewer');
+    expect(viewer).toHaveAttribute('data-cluster', prod.id);
+    expect(viewer).toHaveAttribute('data-grep', '');
+    expect(viewer).toHaveAttribute('data-uid', 'u1');
+    expect(screen.getByRole('heading')).toHaveTextContent('Logs: Pod web-0 in prod');
+    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
+    expect(screen.getByTestId('logs-window-object')).toHaveTextContent('web-0');
+    expect(screen.queryByRole('button', { name: 'Show chat' })).not.toBeInTheDocument();
+  });
+
+  it('sends the source and the cluster name as its title, with no chat part', async () => {
+    render(<LogsWindow />);
+    await viewerShown();
+    expect(titles()).toEqual([{ parts: ['Pod web-0 in prod', 'prod'] }]);
+  });
+
+  it("runs the user's grep, and pushes no viewport, since no chat reads it", async () => {
+    render(<LogsWindow />);
+    await viewerShown();
+    fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
+    expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
+    fireEvent.click(screen.getByRole('button', { name: 'select two' }));
+    await blur();
+    expect(pushes()).toEqual([]);
+  });
+
+  it('draws no cluster for one the map lacks', async () => {
+    state.clusters = { clusters: [], phase: 'live' };
+    render(<LogsWindow />);
+    await viewerShown();
+    expect(screen.queryByTestId('logs-window-cluster')).not.toBeInTheDocument();
+    expect(titles()).toEqual([{ parts: ['Pod web-0 in prod', ''] }]);
+  });
+
+  it('says the view is not available for a kind with no logs', async () => {
+    answering(() => Promise.resolve({ ...objectAnswer, resource: 'nodes', kind: 'Node' }));
+    render(<LogsWindow />);
+    expect(await screen.findByText('This log view is not available.')).toBeInTheDocument();
+    expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
   });
 });

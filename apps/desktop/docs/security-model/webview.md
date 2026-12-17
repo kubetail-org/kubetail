@@ -96,8 +96,9 @@ This page covers what keeps hostile code and markup out of the webview, and what
 
 ### WEB-11
 
-- **Where:** `src-tauri/src/commands.rs`
+- **Where:** `src-tauri/src/commands.rs`, `src-tauri/src/log_windows.rs`
 - `a_log_window_command_is_refused_to_the_wrong_kind_of_window` — each log-window command checks its caller's window kind.
+- `page_a_log_window_cannot_open_an_object_window` — a log window opens no window on an object.
 
 ### WEB-12
 

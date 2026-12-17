@@ -15,7 +15,7 @@
 // An open object in full, in the column beside the list: a header that stays put over the
 // kind's cards, which scroll.
 import { Button } from '@kubetail/ui/elements/button';
-import { ScrollText } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 
 import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { Age, timestampMs } from '@/components/dashboard/age';
@@ -56,6 +56,8 @@ type ObjectDetailProps = {
   // Each object's open monitor incidents, marked beside its status.
   incidentsOf?: ObjectIncidents;
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void;
+  // The actions that cannot run yet, drawn disabled.
+  disabledActions?: readonly ObjectAction[];
   onClose: () => void;
   className?: string;
 };
@@ -77,6 +79,7 @@ function OpenObject({
   statusOf,
   incidentsOf,
   onAction,
+  disabledActions,
   onClose,
   className,
   events,
@@ -97,7 +100,7 @@ function OpenObject({
         )
       }
       // An object gone may come back under the same name as another, which a log view would follow.
-      actions={shown && !gone && <Actions gvr={gvr} object={shown} onAction={onAction} />}
+      actions={shown && !gone && <Actions gvr={gvr} object={shown} onAction={onAction} disabled={disabledActions} />}
       closeLabel={shown ? `Close ${visibleTitle(shown.name)}` : 'Close'}
       note={gone ? 'This object no longer exists.' : undefined}
       onClose={onClose}
@@ -156,25 +159,34 @@ function Actions({
   gvr,
   object,
   onAction,
+  disabled,
 }: {
   gvr: GVR;
   object: ClusterCachedDataObject;
   onAction: (action: ObjectAction, object: ClusterCachedDataObject) => void;
+  disabled?: readonly ObjectAction[];
 }) {
   return (
     <>
       {logsSourceKind(gvr) && (
         <Button
           type="button"
-          variant="ghost"
-          size="icon-sm"
+          variant="outline"
+          size="sm"
           aria-label={`Logs for ${visibleTitle(object.name)}`}
+          disabled={disabled?.includes('logs')}
           onClick={() => onAction('logs', object)}
         >
-          <ScrollText className="size-4" aria-hidden />
+          Logs
+          <ExternalLink className="size-3.5" aria-hidden />
         </Button>
       )}
-      <ActionsMenu items={HEADER_MENU_ITEMS} name={object.name} onAction={(action) => onAction(action, object)} />
+      <ActionsMenu
+        items={HEADER_MENU_ITEMS}
+        name={object.name}
+        onAction={(action) => onAction(action, object)}
+        disabled={disabled}
+      />
       <div aria-hidden className="h-4.5 w-px bg-border" />
     </>
   );
