@@ -105,7 +105,7 @@ const (
 // order scanChat scans it. title is nullable in the table and a string in Go;
 // permission_mode is scanned as it is, since only NULL follows the cluster. The
 // last is whether any run of the chat waits on the user.
-const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, created_at, updated_at,
+const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, revision, created_at, updated_at,
 	EXISTS (SELECT 1 FROM agent_runs w WHERE w.chat_id = chats.id AND w.status = 'waiting_approval')`
 
 // The insert projections, in the order the helpers bind them.
@@ -179,10 +179,12 @@ var statements = []sqlstmt.Statement{
 	// RETURNING, so the renamed row comes back from the write itself: a read beside it
 	// is a second statement a concurrent delete can land between.
 	stmtRenameChat: sqlstmt.OnWriter(`UPDATE chats SET title = ?, updated_at = ? WHERE id = ? RETURNING ` + chatColumns),
+	// A switch bumps the revision, so a window that set it knows its list watch
+	// holds the write once it shows that revision or a later one.
 	// Leaving the sandbox turns the network switch off: it is on only in the sandbox.
-	stmtSetSandboxDisabled: sqlstmt.OnWriter(`UPDATE chats SET is_sandbox_disabled = ?1, is_network_enabled = is_network_enabled AND NOT ?1 WHERE id = ?2 RETURNING ` + chatColumns),
-	stmtSetNetworkEnabled:  sqlstmt.OnWriter(`UPDATE chats SET is_network_enabled = ? WHERE id = ? RETURNING ` + chatColumns),
-	stmtSetPermissionMode:  sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ? WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetSandboxDisabled: sqlstmt.OnWriter(`UPDATE chats SET is_sandbox_disabled = ?1, is_network_enabled = is_network_enabled AND NOT ?1, revision = revision + 1 WHERE id = ?2 RETURNING ` + chatColumns),
+	stmtSetNetworkEnabled:  sqlstmt.OnWriter(`UPDATE chats SET is_network_enabled = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetPermissionMode:  sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	// The messages and runs go with the chat: ON DELETE CASCADE, and
 	// foreign_keys(on) is in the writer's DSN. One statement, so the two tables'
 	// references to each other are checked once both are gone.

@@ -30,12 +30,15 @@ beforeEach(() => {
 });
 
 describe('useNetworkSwitch', () => {
-  const renderSwitch = (watched: boolean | undefined) =>
-    renderHook(({ enabled }) => useNetworkSwitch('c1', enabled), { wrapper, initialProps: { enabled: watched } });
+  const renderSwitch = (watchedRevision: number | undefined) =>
+    renderHook(({ revision }) => useNetworkSwitch('c1', revision), {
+      wrapper,
+      initialProps: { revision: watchedRevision },
+    });
 
-  it("sets the chat's network switch, and is switching until the watch shows what it committed", async () => {
-    setMock.mockResolvedValue({ data: { chatNetworkEnabledSet: { id: 'c1', networkEnabled: true } } });
-    const { result, rerender } = renderSwitch(false);
+  it("sets the chat's network switch, and is switching until the watch shows the revision it committed", async () => {
+    setMock.mockResolvedValue({ data: { chatNetworkEnabledSet: { id: 'c1', networkEnabled: true, revision: 2 } } });
+    const { result, rerender } = renderSwitch(1);
 
     await act(async () => {
       result.current.setNetworkEnabled(true);
@@ -43,13 +46,13 @@ describe('useNetworkSwitch', () => {
     expect(setMock).toHaveBeenCalledWith({ id: 'c1', enabled: true });
     expect(result.current.switching).toBe(true);
 
-    rerender({ enabled: true });
+    rerender({ revision: 2 });
     expect(result.current.switching).toBe(false);
   });
 
   it('stops switching when the mutation fails', async () => {
     setMock.mockResolvedValue({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
-    const { result } = renderSwitch(false);
+    const { result } = renderSwitch(1);
 
     await act(async () => {
       result.current.setNetworkEnabled(true);

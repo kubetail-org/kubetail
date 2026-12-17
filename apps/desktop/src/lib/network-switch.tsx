@@ -23,6 +23,7 @@ const ChatNetworkEnabledSetMutation = graphql(`
     chatNetworkEnabledSet(id: $id, enabled: $enabled) {
       id
       networkEnabled
+      revision
     }
   }
 `);
@@ -33,13 +34,13 @@ export type NetworkSwitching = {
   setNetworkEnabled: (enabled: boolean) => void;
 };
 
-/** The chat's network switch, given the value the pane's list watch shows. */
-export function useNetworkSwitch(chatID: string, watched: boolean | undefined): NetworkSwitching {
+/** The chat's network switch, given the chat's revision the pane's list watch shows. */
+export function useNetworkSwitch(chatID: string, watchedRevision: number | undefined): NetworkSwitching {
   const [, set] = useMutation(ChatNetworkEnabledSetMutation);
-  const { switching, switchTo } = useChatSwitch(
+  const { switching, switchTo } = useChatSwitch<boolean>(
     `network:${chatID}`,
-    watched,
-    async (enabled) => (await set({ id: chatID, enabled })).data?.chatNetworkEnabledSet.networkEnabled,
+    watchedRevision,
+    async (enabled) => (await set({ id: chatID, enabled })).data?.chatNetworkEnabledSet.revision,
   );
   return { switching, setNetworkEnabled: switchTo };
 }

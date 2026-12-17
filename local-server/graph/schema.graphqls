@@ -1235,6 +1235,8 @@ type Chat {
   networkEnabled: Boolean!
   "The user's permission mode for this chat alone; null while it follows its cluster. The chat's actions are decided under the stricter of this and their account's mode, so it never loosens the account's: a stored `Auto` under an account at `Ask` decides as `Ask`."
   permissionMode: PermissionMode
+  "The chat's revision. A message commit and a change to `sandboxDisabled`, `networkEnabled` or `permissionMode` move it up, so a `chatCollectionWatch` frame at or past the revision a switch's mutation returned holds that change or a later one."
+  revision: Int!
 }
 
 "The sandbox switch a new chat starts with, in one scope. A chat copies it when it is created; changing it leaves every chat that exists alone."

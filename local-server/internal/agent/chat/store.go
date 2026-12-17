@@ -259,7 +259,7 @@ func scanChat(s scanner) (Chat, error) {
 		mode                 sql.NullString
 		createdAt, updatedAt int64
 	)
-	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
+	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
 		return Chat{}, err
 	}
 	c.PermissionMode = storedPermissionMode(mode)
@@ -450,7 +450,8 @@ func nextSeq(ctx context.Context, st stmts, id ChatID) (int64, error) {
 }
 
 // bumpRevision adds one to the chat's revision and answers the new one. A
-// transaction that inserts or deletes the chat's message rows calls it once.
+// transaction that inserts or deletes the chat's message rows calls it once; a
+// switch's UPDATE bumps it in place.
 func bumpRevision(ctx context.Context, st stmts, id ChatID) (int64, error) {
 	var rev int64
 	if err := st.QueryRow(ctx, stmtBumpRevision, string(id)).Scan(&rev); err != nil {

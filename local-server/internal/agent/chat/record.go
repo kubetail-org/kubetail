@@ -149,8 +149,11 @@ type Chat struct {
 	// their account's mode, so it never loosens the account's. One Kubetail
 	// cannot use reads as read-only.
 	PermissionMode permissions.Mode
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// Revision moves up with each write to the chat's messages or to a switch,
+	// so a read that shows it holds every such write at or before it.
+	Revision  int64
+	CreatedAt time.Time
+	UpdatedAt time.Time
 	// AwaitingApproval is whether any run of the chat waits on the user. Every
 	// write that moves a run into or out of waiting_approval pings the list.
 	AwaitingApproval bool

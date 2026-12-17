@@ -115,6 +115,7 @@ type ComplexityRoot struct {
 		Mode             func(childComplexity int) int
 		NetworkEnabled   func(childComplexity int) int
 		PermissionMode   func(childComplexity int) int
+		Revision         func(childComplexity int) int
 		SandboxDisabled  func(childComplexity int) int
 		Title            func(childComplexity int) int
 		UpdatedAt        func(childComplexity int) int
@@ -1714,6 +1715,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Chat.PermissionMode(childComplexity), true
+	case "Chat.revision":
+		if e.ComplexityRoot.Chat.Revision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Chat.Revision(childComplexity), true
 	case "Chat.sandboxDisabled":
 		if e.ComplexityRoot.Chat.SandboxDisabled == nil {
 			break
@@ -7214,6 +7221,8 @@ func (ec *executionContext) childFields_Chat(ctx context.Context, field graphql.
 		return ec.fieldContext_Chat_networkEnabled(ctx, field)
 	case "permissionMode":
 		return ec.fieldContext_Chat_permissionMode(ctx, field)
+	case "revision":
+		return ec.fieldContext_Chat_revision(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Chat", field.Name)
 }
@@ -11847,6 +11856,29 @@ func (ec *executionContext) _Chat_permissionMode(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_Chat_permissionMode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Chat", field, true, true, "PermissionMode")
+}
+
+func (ec *executionContext) _Chat_revision(ctx context.Context, field graphql.CollectedField, obj *chat.Chat) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Chat_revision(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Revision, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt2int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Chat_revision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Chat", field, false, false, "Int")
 }
 
 func (ec *executionContext) _ChatCollectionWatchFrame_type(ctx context.Context, field graphql.CollectedField, obj *chat.ChatCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -35249,6 +35281,11 @@ func (ec *executionContext) _Chat(ctx context.Context, sel ast.SelectionSet, obj
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Chat_permissionMode(ctx, field, obj)
 				})
+		case "revision":
+			out.Values[i] = ec._Chat_revision(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
 		default:
 			panic("unknown field " + strconv.Quote(field.Name))
 		}

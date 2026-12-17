@@ -90,11 +90,11 @@ describe('useChats', () => {
   const renderChats = () => render(() => useChats());
 
   // The composer's sandbox button reads the chat's switch off the list, so every
-  // window sees a switch another one made.
-  it("selects each chat's switches", () => {
+  // window sees a switch another one made, and a switch settles on its revision.
+  it("selects each chat's switches and revision", () => {
     renderChats();
     expect(print(lastArgs!.query!)).toMatch(
-      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+\}/,
+      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+revision\s+\}/,
     );
   });
 

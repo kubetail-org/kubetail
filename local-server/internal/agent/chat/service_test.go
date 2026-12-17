@@ -2798,6 +2798,34 @@ func TestTheSwitchIsWrittenAndWatched(t *testing.T) {
 	assert.ErrorIs(t, err, ErrChatGone)
 }
 
+// Each switch moves the chat's revision up, so a window that set one knows its
+// list watch holds the write at that revision, or another window's after it.
+func TestEachSwitchMovesTheChatsRevision(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+	w, err := s.WatchCollection(t.Context())
+	require.NoError(t, err)
+	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
+
+	network, err := s.SetNetworkEnabled(t.Context(), c.ID, true)
+	require.NoError(t, err)
+	assert.Equal(t, c.Revision+1, network.Revision)
+	assert.Equal(t, network.Revision, testutil.Recv(t, w.Frames, "the network switch").Chat.Revision)
+
+	outside, err := s.SetSandboxDisabled(t.Context(), c.ID, true)
+	require.NoError(t, err)
+	assert.Equal(t, network.Revision+1, outside.Revision)
+	assert.Equal(t, outside.Revision, testutil.Recv(t, w.Frames, "the sandbox switch").Chat.Revision)
+
+	mode, err := s.SetPermissionMode(t.Context(), c.ID, permissions.ModeReadOnly)
+	require.NoError(t, err)
+	assert.Equal(t, outside.Revision+1, mode.Revision)
+	assert.Equal(t, mode.Revision, testutil.Recv(t, w.Frames, "the permission mode").Chat.Revision)
+}
+
 // A send carries the switch its sender saw, and the turn runs only where they saw
 // it would: another window can switch the chat in between.
 func TestASendThatSawTheOtherSwitchIsRefused(t *testing.T) {

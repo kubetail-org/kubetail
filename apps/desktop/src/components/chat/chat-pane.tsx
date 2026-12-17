@@ -168,8 +168,8 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const chat = chats.find((c) => c.id === chatID);
   // Held here, since the composer's Send and the transcript's Ask again both wait
   // for either switch in flight.
-  const sandboxSwitch = useSandboxSwitch(chatID, chat?.sandboxDisabled);
-  const networkSwitch = useNetworkSwitch(chatID, chat?.networkEnabled);
+  const sandboxSwitch = useSandboxSwitch(chatID, chat?.revision);
+  const networkSwitch = useNetworkSwitch(chatID, chat?.revision);
   const switching = sandboxSwitch.switching || networkSwitch.switching;
   const waiting = firstWaitingEarlier(messages);
   // The title bar's chat: one the chat list would list, in scope and of this mode, since a
