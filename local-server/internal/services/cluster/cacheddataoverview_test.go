@@ -339,11 +339,11 @@ type overviewStores struct {
 	onListen func()
 }
 
-func (o *overviewStores) OpenExisting(cacheID int64) (*kubestore.Store, bool, error) {
+func (o *overviewStores) OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error) {
 	if o.openErr != nil {
 		return nil, false, o.openErr
 	}
-	return o.Manager.OpenExisting(cacheID)
+	return o.Manager.OpenExisting(ctx, cacheID)
 }
 
 func (o *overviewStores) ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications {

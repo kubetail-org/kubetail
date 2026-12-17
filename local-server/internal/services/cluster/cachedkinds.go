@@ -278,7 +278,7 @@ func wrapKindErr(verb string, id ClusterCachedKindID, err error) error {
 // removing, which is why this goes through OpenExisting rather than claiming a store
 // outright.
 func clearKindRows(ctx context.Context, mgr kubestoreManager, cacheID int64, spec ClusterCachedKindSpec) error {
-	store, ok, err := mgr.OpenExisting(cacheID)
+	store, ok, err := mgr.OpenExisting(ctx, cacheID)
 	if err != nil || !ok {
 		return err
 	}

@@ -852,7 +852,7 @@ func syncFake(d deps) *fakeKubesync { return d.kubesyncSvc.(*fakeKubesync) }
 // own file, which is where the mirror pass reads its desired set.
 func writeCatalog(t *testing.T, d deps, cacheID ClusterCacheID, rows ...kubestore.KindCatalogRow) {
 	t.Helper()
-	store, ok, err := d.kubestoreMgr.OpenExisting(int64(cacheID))
+	store, ok, err := d.kubestoreMgr.OpenExisting(t.Context(), int64(cacheID))
 	require.NoError(t, err)
 	require.True(t, ok)
 	defer store.Release()

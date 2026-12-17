@@ -46,7 +46,7 @@ import (
 // or learn when one is created or the cache is cleared or removed. **Never a create** — a read that created a file would
 // resurrect a cache being torn down as an orphan nothing will ever name again.
 type cachedDataWatchStores interface {
-	OpenExisting(cacheID int64) (*kubestore.Store, bool, error)
+	OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error)
 	ListenForCacheOpenChanges(cacheID int64) kubestore.CacheOpenChangeNotifications
 	Removed(cacheID int64) bool
 	Clears(cacheID int64) uint64
@@ -103,7 +103,7 @@ func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error
 	// Counted before the bind, so a clear that comes while there is no file ends the watch
 	// rather than carrying it onto the replacement file without a new snapshot.
 	clears := w.stores.Clears(w.cacheID)
-	store, sub, err := bind(w.stores, w.cacheID, w.busKeys...)
+	store, sub, err := bind(ctx, w.stores, w.cacheID, w.busKeys...)
 	if err != nil {
 		return watchEnd(err)
 	}
@@ -321,8 +321,8 @@ func (w cachedDataWatchSpec[T, F]) sendDiff(ctx context.Context, out chan<- F, s
 // error is terminal — cacheGone tells the expected endings from the broken ones — because
 // no wait resolves them: ListenForCacheOpenChanges fires when a file is CREATED, so a cache whose file is
 // already there and will not open would park on a signal that never comes.
-func bind(stores cachedDataWatchStores, cacheID int64, busKeys ...string) (*kubestore.Store, kubestore.ChangeNotifications, error) {
-	store, ok, err := stores.OpenExisting(cacheID)
+func bind(ctx context.Context, stores cachedDataWatchStores, cacheID int64, busKeys ...string) (*kubestore.Store, kubestore.ChangeNotifications, error) {
+	store, ok, err := stores.OpenExisting(ctx, cacheID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -346,8 +346,8 @@ func bind(stores cachedDataWatchStores, cacheID int64, busKeys ...string) (*kube
 // cleared says one has come since, and the reader ends. Counted after the bind, whatever it
 // answered: a clear before it ends the reader, even when the file made after the clear is there
 // or will not open.
-func bindUncleared(stores cachedDataWatchStores, cacheID int64, clears uint64, busKeys ...string) (store *kubestore.Store, sub kubestore.ChangeNotifications, cleared bool, err error) {
-	store, sub, err = bind(stores, cacheID, busKeys...)
+func bindUncleared(ctx context.Context, stores cachedDataWatchStores, cacheID int64, clears uint64, busKeys ...string) (store *kubestore.Store, sub kubestore.ChangeNotifications, cleared bool, err error) {
+	store, sub, err = bind(ctx, stores, cacheID, busKeys...)
 	if stores.Clears(cacheID) != clears {
 		if store != nil {
 			store.Release()
@@ -366,7 +366,7 @@ func (w cachedDataWatchSpec[T, F]) awaitOpen(ctx context.Context, clears uint64)
 	opens := w.stores.ListenForCacheOpenChanges(w.cacheID)
 	defer opens.Close()
 	for {
-		store, sub, cleared, err := bindUncleared(w.stores, w.cacheID, clears, w.busKeys...)
+		store, sub, cleared, err := bindUncleared(ctx, w.stores, w.cacheID, clears, w.busKeys...)
 		if cleared || err != nil {
 			return nil, nil, err
 		}

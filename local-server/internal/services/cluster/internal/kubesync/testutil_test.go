@@ -828,7 +828,7 @@ func awaitKindState(t *testing.T, svc *Service, cacheID int64, k kubestore.Kind,
 
 func objectNames(t *testing.T, svc *Service, cacheID int64, k kubestore.Kind) []string {
 	t.Helper()
-	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(cacheID)
+	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(t.Context(), cacheID)
 	require.NoError(t, err)
 	require.True(t, ok, "the cache is open")
 	defer store.Release()
@@ -844,7 +844,7 @@ func objectNames(t *testing.T, svc *Service, cacheID int64, k kubestore.Kind) []
 
 func eventsOf(t *testing.T, svc *Service, cacheID int64) []kubestore.EventRow {
 	t.Helper()
-	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(cacheID)
+	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(t.Context(), cacheID)
 	require.NoError(t, err)
 	require.True(t, ok, "the cache is open")
 	defer store.Release()
@@ -856,7 +856,7 @@ func eventsOf(t *testing.T, svc *Service, cacheID int64) []kubestore.EventRow {
 
 func cookieOf(t *testing.T, svc *Service, cacheID int64, k kubestore.Kind) (string, bool) {
 	t.Helper()
-	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(cacheID)
+	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(t.Context(), cacheID)
 	require.NoError(t, err)
 	require.True(t, ok, "the cache is open")
 	defer store.Release()
@@ -978,7 +978,7 @@ func awaitNewsQuiet(t *testing.T, svc *Service) {
 // reached off the service because a test owns both ends of this seam.
 func catalogOf(t *testing.T, svc *Service, cacheID int64) []kubestore.KindCatalogRow {
 	t.Helper()
-	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(cacheID)
+	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(t.Context(), cacheID)
 	require.NoError(t, err)
 	if !ok {
 		return nil
@@ -1015,7 +1015,7 @@ func awaitDialsQuiet(t *testing.T, l *fakeLease) {
 // change bus — the same ping a kind sync's own write leaves behind.
 func writeRow(t *testing.T, svc *Service, cacheID int64, k kubestore.Kind) {
 	t.Helper()
-	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(cacheID)
+	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(t.Context(), cacheID)
 	require.NoError(t, err)
 	require.True(t, ok, "the cache is open")
 	defer store.Release()

@@ -63,8 +63,10 @@ type Manager struct {
 	after func(time.Duration) <-chan time.Time
 
 	// mu guards entries, stale and removed, and is what serializes Clear against
-	// OpenOrCreate/Release: a swap must never race a Store resolving its file.
-	mu      sync.Mutex
+	// OpenOrCreate/Release: a swap must never race a Store resolving its file. A clear
+	// holds it across delete → create → migrate, so OpenExisting's wait for it ends with
+	// its caller's context.
+	mu      lock
 	entries map[int64]*entry
 	// stale is each cache's file whose close ran out of budget, so a connection of it may
 	// still be open. SQLite's close of a file's last connection deletes the WAL by path,
@@ -81,11 +83,13 @@ type Manager struct {
 	// rather than a file's: the reader watches every cache, and the file a verdict is about
 	// is the one a Clear replaces.
 	sizeLimitHub *conflate.Hub[int64, struct{}]
-	// deleteFiles is the unlink step both clears go through, and closeFile the close they
-	// and the last release go through: seams, so a white-box test can drive a clear whose
-	// files will not go or whose database will not close.
+	// deleteFiles is the unlink step both clears go through, closeFile the close they and
+	// the last release go through, and openFile every open of a file: seams, so a white-box
+	// test can drive a clear whose files will not go or whose database will not close, and
+	// an open its caller gives up on.
 	deleteFiles func(path string) error
 	closeFile   func(f *file) error
+	openFile    func(cacheID int64) (*file, error)
 	// removed is the caches Remove has retired. A beehive ObjectID is never reused, so
 	// refusing one forever is the whole rule — and it is what stops a straggler pass,
 	// holding a view of the cache from before its teardown, from opening a fresh file
@@ -162,6 +166,12 @@ func withDeleteFiles(f func(path string) error) Option {
 	return func(m *Manager) { m.deleteFiles = f }
 }
 
+// withOpenFile substitutes every open of a file. fn is handed the manager, whose
+// openStoreFile it may call.
+func withOpenFile(fn func(m *Manager, cacheID int64) (*file, error)) Option {
+	return func(m *Manager) { m.openFile = func(cacheID int64) (*file, error) { return fn(m, cacheID) } }
+}
+
 // withCloseFile substitutes the close both clears and the last release go through.
 // Close calls it once per open file, at once.
 func withCloseFile(fn func(f *file) error) Option {
@@ -183,6 +193,7 @@ func withClock(now func() int64, after func(time.Duration) <-chan time.Time) Opt
 func newManagerWithOptions(dir string, opts ...Option) *Manager {
 	m := &Manager{
 		dir:           dir,
+		mu:            newLock(),
 		closeBudget:   sqlitepool.CloseBudget,
 		entries:       map[int64]*entry{},
 		stale:         map[int64]*file{},
@@ -195,6 +206,7 @@ func newManagerWithOptions(dir string, opts ...Option) *Manager {
 		fingerprinter: func() *Fingerprinter { return nil },
 	}
 	m.queryDriver = newQueryDriver(&m.bodyCalls)
+	m.openFile = m.openStoreFile
 	for _, opt := range opts {
 		opt(m)
 	}
@@ -308,11 +320,18 @@ func (m *Manager) ListenForChanges(cacheID int64, keys ...string) (ChangeNotific
 //
 // A cache removed between the check and the claim answers ErrRemoved, which the caller
 // retries; its file is going with the record either way.
-func (m *Manager) OpenExisting(cacheID int64) (*Store, bool, error) {
+//
+// **ctx bounds the wait for the lock**, so a reader with a deadline is not held past it by a
+// clear. A ctx that ends before it claims gets ctx's error and no claim. A file it
+// opens is opened and migrated without ctx: a connection a cancel interrupts can outlive the
+// close budget, and a pool the manager has not installed is never kept as stale.
+func (m *Manager) OpenExisting(ctx context.Context, cacheID int64) (*Store, bool, error) {
 	// One critical section: a clear holds the lock across delete → create → migrate, and
 	// a look outside it would find no file mid-window and report a cache that is very
 	// much there as gone — a clear of one kind reporting success for nothing done.
-	m.mu.Lock()
+	if err := m.mu.LockContext(ctx); err != nil {
+		return nil, false, fmt.Errorf("open cache %d: %w", cacheID, err)
+	}
 	defer m.mu.Unlock()
 
 	if _, err := os.Stat(m.path(cacheID)); err != nil {
@@ -323,7 +342,13 @@ func (m *Manager) OpenExisting(cacheID int64) (*Store, bool, error) {
 	}
 	store, err := m.openOrCreateLocked(cacheID)
 	if err != nil {
-		return nil, false, err
+		// The caller's ending is what it acts on, so it is kept beside the open's failure.
+		return nil, false, errors.Join(err, ctx.Err())
+	}
+	// The open can outlast ctx: the caller has given up, so the claim is given back.
+	if err := ctx.Err(); err != nil {
+		store.releaseLocked()
+		return nil, false, fmt.Errorf("open cache %d: %w", cacheID, err)
 	}
 	store.bound = store.e.file
 	return store, true, nil
@@ -610,12 +635,12 @@ func deleteStoreFiles(path string) error {
 	return nil
 }
 
-// openFile opens cacheID's writer pool, applies the schema, and starts the file's janitor.
+// openStoreFile opens cacheID's writer pool, applies the schema, and starts the file's janitor.
 //
 // The janitor starts HERE rather than at either call site: Clear reopens a fresh file for the
 // claims still held, and a start at the open alone would leave a cleared cache without a
 // sweeper — the cache most likely to need one, since a clear is what frees the pages.
-func (m *Manager) openFile(cacheID int64) (*file, error) {
+func (m *Manager) openStoreFile(cacheID int64) (*file, error) {
 	path := m.path(cacheID)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("mkdir: %w", err)
