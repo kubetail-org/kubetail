@@ -17,18 +17,22 @@
 // and a re-render of the same call moves nothing) and again for each grep the toolbar
 // submits, lands at `openAt`, starts pinned as `pinToEnd` says, draws each line as a row,
 // and writes what is on screen and what is selected into `viewport` for whoever pulls it.
+// Given a `toolbarSlot`, it portals its toolbar into that element, a log window's bar.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { cn } from '@kubetail/ui/lib/utils';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useClient } from 'urql';
 
 import { VisibleText } from '@/components/primitives/visible-text';
+import { type StreamCounts, createStreamCounter } from '@/lib/log-stream-counts';
 import {
   type Client,
   type CoreHandle,
   type CoreRow,
   type CoreRows,
+  type CoreState,
   type Edge,
   type EdgeState,
   type LogLine,
@@ -40,6 +44,7 @@ import { EMPTY_LOG_VIEWPORT, type LogViewportHandle } from '@/lib/log-viewport';
 import { createLogsClient } from '@/lib/logs-client';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
+import { visibleSegments } from '@/lib/visible-text';
 
 import { type Column, useLogViewerColumns } from './columns';
 import { LogViewerHeader } from './header';
@@ -60,7 +65,42 @@ export type LogViewerProps = {
   viewport: LogViewportHandle;
   /** Called with each grep the toolbar submits and Local-Server accepts. */
   onGrepApplied: (grep: string) => void;
+  /**
+   * Where the toolbar goes in the `bar` layout, null until it is mounted. Without it the
+   * toolbar draws as a row over the lines.
+   */
+  toolbarSlot?: HTMLElement | null;
+  /** Called with the feed's state and its counts whenever one changes. */
+  onFeed?: (feed: LogFeed) => void;
 };
+
+/**
+ * What the lines held come from, and whether new ones arrive: `loading` while a landing is in
+ * flight, `failed` once one has failed, `live` while following, `paused` while not (paused, or
+ * scrolled off the end), `ended` once the follow has ended.
+ */
+export type LogFeed = {
+  state: 'loading' | 'failed' | 'live' | 'paused' | 'ended';
+  pods: number;
+  containers: number;
+};
+
+const NO_STREAMS: StreamCounts = { pods: 0, containers: 0 };
+
+// Only a landing at the end follows, so one in flight is neither live nor paused yet.
+function feedState({
+  ended,
+  failed,
+  following,
+  loading,
+}: Pick<CoreState, 'ended' | 'failed' | 'following' | 'loading'>): LogFeed['state'] {
+  if (ended !== null) return 'ended';
+  if (loading) return 'loading';
+  if (failed) return 'failed';
+  return following ? 'live' : 'paused';
+}
+
+const hasInvisible = (text: string) => visibleSegments(text).some((segment) => segment.spelled);
 
 const measureHeight = (el: Element) => el.getBoundingClientRect().height;
 
@@ -184,6 +224,8 @@ type RowsProps = {
   scroller: HTMLDivElement | null;
   onSelectionChange: (lines: LogLine[]) => void;
   onRetry: () => void;
+  /** Called with the streams the lines held come from, when they may have changed. */
+  onCounts?: (counts: StreamCounts) => void;
 };
 
 // Drawn by the core's render function under the landing's key, so a landing — whose keys
@@ -197,6 +239,7 @@ function Rows({
   scroller,
   onSelectionChange,
   onRetry,
+  onCounts,
 }: RowsProps) {
   const {
     selectedKeys,
@@ -208,6 +251,12 @@ function Rows({
     handleCellMouseDown,
   } = useSelection(rows, scroller, columns, onSelectionChange);
   const isMultiCellSelection = hasMultipleSelectedCells(selectedCells);
+
+  // A landing mounts its own rows, so its counter starts empty.
+  const [countStreams] = useState(createStreamCounter);
+  useEffect(() => {
+    if (onCounts) onCounts(countStreams(rows));
+  });
 
   // While loading, the overlay over the header and the rows says so.
   let status = null;
@@ -276,9 +325,18 @@ function Rows({
 }
 
 /** What the viewer draws from the core's state; the visible range is the viewport's alone. */
-const VIEWER_FIELDS = ['loading', 'failed', 'ended', 'notices'] as const;
+const VIEWER_FIELDS = ['loading', 'failed', 'ended', 'notices', 'following'] as const;
 
-export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrepApplied }: LogViewerProps) {
+export function LogViewer({
+  clusterId,
+  query,
+  openAt,
+  pinToEnd,
+  viewport,
+  onGrepApplied,
+  toolbarSlot,
+  onFeed,
+}: LogViewerProps) {
   // Built once per mount, and again per accepted grep; it opens nothing until the core asks.
   const urql = useClient();
   const [error, setError] = useState<string | null>(null);
@@ -342,6 +400,8 @@ export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrep
   // alone counts.
   const [grep, setGrep] = useState(query.grep);
   const [grepError, setGrepError] = useState<string | null>(null);
+  // The box's text, which the bar's search box alone does not tell apart from the grep in effect.
+  const [grepDraft, setGrepDraft] = useState(query.grep);
   const submissions = useRef(0);
   const onGrepChange = (next: string) => {
     submissions.current += 1;
@@ -375,6 +435,16 @@ export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrep
     );
   };
 
+  // The feed, for a caller that draws it.
+  const [counts, setCounts] = useState(NO_STREAMS);
+  const onCounts = useCallback(
+    (next: StreamCounts) =>
+      setCounts((prev) => (prev.pods === next.pods && prev.containers === next.containers ? prev : next)),
+    [],
+  );
+  const feed = feedState(state);
+  useEffect(() => onFeed?.({ state: feed, ...counts }), [onFeed, feed, counts]);
+
   // A closed view leaves no range behind for the composer to pull.
   useEffect(() => {
     writeViewport();
@@ -393,24 +463,54 @@ export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrep
     [],
   );
 
+  const grepErrorId = useId();
+  const inBar = toolbarSlot !== undefined;
+  const toolbar = (
+    <LogViewerToolbar
+      layout={inBar ? 'bar' : 'panel'}
+      grepErrorId={grepErrorId}
+      loading={state.loading}
+      paused={paused}
+      columns={columns}
+      wrap={wrap}
+      grep={grep}
+      grepError={grepError}
+      onJumpTo={(at) => core.current?.jumpTo({ kind: 'At', at: at.toISOString() })}
+      onStart={() => core.current?.jumpTo({ kind: 'Head', at: null })}
+      onEnd={() => core.current?.jumpTo({ kind: 'Tail', at: null })}
+      onPausedChange={onPausedChange}
+      onColumnsChange={setColumns}
+      onWrapChange={setWrap}
+      onGrepChange={onGrepChange}
+      onGrepDraftChange={setGrepDraft}
+    />
+  );
+
   const muted = 'border-b px-3 py-1 text-xs text-muted-foreground';
   return (
     <>
-      <LogViewerToolbar
-        loading={state.loading}
-        paused={paused}
-        columns={columns}
-        wrap={wrap}
-        grep={grep}
-        grepError={grepError}
-        onJumpTo={(at) => core.current?.jumpTo({ kind: 'At', at: at.toISOString() })}
-        onStart={() => core.current?.jumpTo({ kind: 'Head', at: null })}
-        onEnd={() => core.current?.jumpTo({ kind: 'Tail', at: null })}
-        onPausedChange={onPausedChange}
-        onColumnsChange={setColumns}
-        onWrapChange={setWrap}
-        onGrepChange={onGrepChange}
-      />
+      {inBar ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
+      {/* Under the bar, so the box's refusal is said where the panel's toolbar would. */}
+      {inBar && grepError !== null && (
+        <p id={grepErrorId} className="border-b px-3 py-1 text-xs text-destructive">
+          <VisibleText text={grepError} />
+        </p>
+      )}
+      {/* The box cannot spell an invisible character, so a grep with one is named here too. */}
+      {inBar && (grepDraft !== grep || hasInvisible(grep)) && (
+        <p data-testid="log-viewer-grep-applied" className={muted}>
+          {grep === '' ? (
+            'No search applied'
+          ) : (
+            <>
+              Showing lines matching{' '}
+              <span className="font-mono whitespace-pre-wrap">
+                /<VisibleText text={grep} />/
+              </span>
+            </>
+          )}
+        </p>
+      )}
       {state.notices.map(({ code, message }) => (
         <p key={`${code}:${message}`} className={muted} title={code}>
           <VisibleText text={message} />
@@ -464,6 +564,7 @@ export function LogViewer({ clusterId, query, openAt, pinToEnd, viewport, onGrep
               scroller={scroller}
               onSelectionChange={onSelectionChange}
               onRetry={() => core.current?.retry()}
+              onCounts={onFeed ? onCounts : undefined}
             />
           )}
         </LogViewerCore>

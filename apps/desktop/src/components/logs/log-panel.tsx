@@ -13,9 +13,9 @@
 // limitations under the License.
 // The log view the right sidebar draws in chat mode: a header naming what the
 // focused view reads, *Open in window*, a close that collapses the sidebar, and the
-// viewer under them. The panel does not scroll; the viewer owns its scroller. A log
-// window draws the same header, without the buttons.
+// viewer under them. The panel does not scroll; the viewer owns its scroller.
 import { Button } from '@kubetail/ui/elements/button';
+import { cn } from '@kubetail/ui/lib/utils';
 import { ExternalLink, X } from 'lucide-react';
 
 import { Names, SourceLine } from '@/components/logs/log-source-line';
@@ -23,7 +23,36 @@ import { LogViewer } from '@/components/logs/log-viewer';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { anchorLine } from '@/lib/logs-view';
-import type { LogsView } from '@/lib/logs-view';
+import type { LogsView, LogsViewAction } from '@/lib/logs-view';
+
+// What the action reads beyond its first source's name: every source, the filters and
+// where it opens. The header lists it, and a log window's bar shows it in a popover.
+// `wrap` breaks a long line instead of cutting it short.
+export function LogsViewDetails({ action, wrap = false }: { action: LogsViewAction; wrap?: boolean }) {
+  const { sources, filters, anchor, pinToEnd } = action;
+  const line = wrap ? 'break-words' : 'truncate';
+  const detail = cn(line, 'text-xs text-muted-foreground');
+  return (
+    <>
+      <ul className="text-xs text-muted-foreground">
+        {sources.map((source) => (
+          <li key={`${source.namespace}/${source.kind}/${source.name}`} className={line}>
+            <SourceLine source={source} />
+          </li>
+        ))}
+      </ul>
+      {filters.map(({ field, values }) => (
+        <p key={field} className={detail}>
+          {field.toLowerCase()}: <Names names={values} />
+        </p>
+      ))}
+      <p className={detail}>
+        {anchorLine(anchor)}
+        {pinToEnd && ', pinned to the end'}
+      </p>
+    </>
+  );
+}
 
 // `grep` is the viewer's, which its toolbar can change from the action's. Each button
 // draws only with its handler.
@@ -38,10 +67,9 @@ export function LogsViewHeader({
   onClose?: () => void;
   onOpenInWindow?: () => void;
 }) {
-  const { sources, filters, anchor, pinToEnd } = view.action;
+  const { sources } = view.action;
   const [first] = sources;
   const more = sources.length - 1;
-  const detail = 'truncate text-xs text-muted-foreground';
   return (
     <header className="flex items-start gap-2 border-b p-4">
       <div className="min-w-0 flex-1 text-sm">
@@ -49,24 +77,9 @@ export function LogsViewHeader({
           Logs: <SourceLine source={first} />
           {more > 0 && ` and ${more} more`}
         </h2>
-        <ul className="text-xs text-muted-foreground">
-          {sources.map((source) => (
-            <li key={`${source.namespace}/${source.kind}/${source.name}`} className="truncate">
-              <SourceLine source={source} />
-            </li>
-          ))}
-        </ul>
-        {filters.map(({ field, values }) => (
-          <p key={field} className={detail}>
-            {field.toLowerCase()}: <Names names={values} />
-          </p>
-        ))}
-        <p className={detail}>
-          {anchorLine(anchor)}
-          {pinToEnd && ', pinned to the end'}
-        </p>
+        <LogsViewDetails action={view.action} />
         {grep !== '' && (
-          <p className={detail}>
+          <p className="truncate text-xs text-muted-foreground">
             matching{' '}
             <span className="font-mono">
               /<VisibleText text={grep} />/

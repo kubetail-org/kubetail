@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { Client as UrqlClient, Provider as UrqlProvider } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,8 @@ import {
   createLogViewportHandle,
 } from '@/lib/log-viewport';
 import type { LogsViewAction } from '@/lib/logs-view';
+
+import type { LogViewerProps } from './log-viewer';
 
 // The seam: the client the viewer builds is the test's.
 const { built } = vi.hoisted(() => ({ built: { current: null as Client | null, calls: [] as unknown[][] } }));
@@ -199,7 +201,9 @@ const action = (over: Partial<LogsViewAction> = {}): LogsViewAction => ({
 // The viewer hands the app's urql client to `createLogsClient`, which the test replaces.
 const urql = new UrqlClient({ url: 'tauri://graphql', exchanges: [] });
 
-function tree(query: LogsViewAction, viewport: LogViewportHandle) {
+type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'onFeed'>;
+
+function tree(query: LogsViewAction, viewport: LogViewportHandle, extra: WindowProps = {}) {
   return (
     <StrictMode>
       <UrqlProvider value={urql}>
@@ -210,15 +214,16 @@ function tree(query: LogsViewAction, viewport: LogViewportHandle) {
           pinToEnd={query.pinToEnd}
           viewport={viewport}
           onGrepApplied={onGrepApplied}
+          {...extra}
         />
       </UrqlProvider>
     </StrictMode>
   );
 }
 
-function mount(query: LogsViewAction = action()) {
+function mount(query: LogsViewAction = action(), extra: WindowProps = {}) {
   const viewport = createLogViewportHandle();
-  const view = render(tree(query, viewport));
+  const view = render(tree(query, viewport, extra));
   return { ...view, viewport };
 }
 
@@ -1043,6 +1048,132 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       await answer(s.last(), page(5, 5, { edges: { prev: 'live-end', ...END } }));
       expect(viewport.get().selection).toEqual([line(4)]);
       expect(viewport.get().pinnedToEnd).toBe(false);
+    });
+  });
+  describe('in a log window', () => {
+    // The bar's slot: an element outside the viewer's tree, as the bar's is.
+    let slot: HTMLElement;
+    beforeEach(() => {
+      slot = document.createElement('div');
+      document.body.append(slot);
+    });
+    afterEach(() => slot.remove());
+
+    it("portals the toolbar into the bar's slot, in the bar layout", async () => {
+      const s = scripted();
+      mount(action(), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(within(slot).getByRole('textbox', { name: 'Grep' })).toHaveAttribute('placeholder', 'Search');
+      expect(within(slot).getByRole('button', { name: 'Jump to the start' })).toBeInTheDocument();
+    });
+
+    it('draws no toolbar until the slot is mounted', () => {
+      scripted();
+      mount(action(), { toolbarSlot: null });
+      expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+    });
+
+    it('says why a grep was refused in a line under the bar, which describes the box', async () => {
+      const s = scripted();
+      mount(action(), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const box = within(slot).getByRole('textbox', { name: 'Grep' });
+      fireEvent.change(box, { target: { value: '(a' } });
+      fireEvent.keyDown(box, { key: 'Enter' });
+      await frame();
+      await refuse(s.last());
+      expect(box).toHaveAccessibleDescription('fetch refused');
+      const said = screen.getByText('fetch refused').closest('p');
+      expect(said).toHaveClass('text-destructive');
+      expect(slot).not.toContainElement(said);
+    });
+
+    it('reports the feed: loading, live with its pods and containers, then paused, then ended', async () => {
+      const s = scripted();
+      const onFeed = vi.fn();
+      mount(action(), { onFeed });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'loading', pods: 0, containers: 0 });
+
+      const held = [line(0), line(1, { podName: 'worker' }), line(2, { podName: 'worker', containerName: 'sidecar' })];
+      await answer(s.fetches[0], { ...page(0, 3, { edges: { ...START, ...END } }), lines: held });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', pods: 2, containers: 3 });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+      await frame();
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'paused', pods: 2, containers: 3 });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Play' }));
+      await frame();
+      await act(async () => {
+        s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
+      });
+      await frame(2);
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'ended', pods: 2, containers: 3 });
+    });
+
+    it('reports loading, never live, while a jump to the start lands', async () => {
+      const s = scripted();
+      const onFeed = vi.fn();
+      mount(action(), { onFeed });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'live' }));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Jump to the start' }));
+      await frame();
+      expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'loading' }));
+      await answer(s.last(), page(0, 20, { edges: { ...START, ...END } }));
+      expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'paused' }));
+    });
+
+    it('names the grep in effect under the bar while the box holds other text', async () => {
+      const s = scripted();
+      mount(action({ grep: 'error' }), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const box = within(slot).getByRole('textbox', { name: 'Grep' });
+      expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
+
+      fireEvent.change(box, { target: { value: '' } });
+      expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('Showing lines matching /error/');
+      fireEvent.change(box, { target: { value: 'error' } });
+      expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
+    });
+
+    it('names a grep with an invisible character even while the box holds it', async () => {
+      const s = scripted();
+      mount(action({ grep: 'err\u200Bor' }), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      const named = screen.getByTestId('log-viewer-grep-applied');
+      expect(within(named).getByTitle('An invisible character')).toBeInTheDocument();
+    });
+
+    it('reports the feed as failed when the landing fails', async () => {
+      const s = scripted();
+      const onFeed = vi.fn();
+      mount(action(), { onFeed });
+      await refuse(s.fetches[0]);
+      expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'failed' }));
+    });
+
+    it('says no search is applied while the box holds a pattern not yet applied', async () => {
+      const s = scripted();
+      mount(action(), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      fireEvent.change(within(slot).getByRole('textbox', { name: 'Grep' }), { target: { value: 'panic' } });
+      expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('No search applied');
+    });
+
+    it('counts the pod a new line brings', async () => {
+      const s = scripted();
+      const onFeed = vi.fn();
+      mount(action(), { onFeed });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', pods: 1, containers: 1 });
+
+      await act(async () => {
+        s.follows.at(-1)!.onFrame({ kind: 'Line', line: line(20, { podName: 'worker' }) });
+      });
+      await frame(2);
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', pods: 2, containers: 2 });
     });
   });
 });

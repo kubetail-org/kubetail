@@ -12,76 +12,95 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's title bar: the cluster's dot and name and the chat's title, then
-// *Show chat*; an object's window names the object instead, and has no chat to show. Until
-// the host has said which, the bar names neither and offers nothing. It has no menu,
-// omnibox or history. macOS keeps its traffic lights, which `window_manager.rs` centres in
-// this bar's 40px; the frameless platforms get `WindowControls` and no `AppMenu`, so
-// `Ctrl+N`/`Ctrl+Q` do nothing here.
+// A log window's title bar: the cluster's name and the view's sources, around the viewer's
+// toolbar, which the viewer portals into the bar's slot. The slot is `display: contents`, so
+// its parts are items of the bar's row and `order` places them: the jump and the playback
+// pill before the title, the grep box and the View popover after it. The sources open a
+// popover with what the view reads. It has no menu, omnibox or history. macOS keeps its
+// traffic lights, which `window_manager.rs` centres in this bar's 40px; the frameless
+// platforms get `WindowControls` and no `AppMenu`, so `Ctrl+N`/`Ctrl+Q` do nothing here.
 import { Button } from '@kubetail/ui/elements/button';
-import { invoke } from '@tauri-apps/api/core';
+import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
+import { cn } from '@kubetail/ui/lib/utils';
 
-import { ClusterDot } from '@/components/cluster/cluster-dot';
+import { LogsViewDetails } from '@/components/logs/log-panel';
 import { TrafficLightGutter } from '@/components/primitives/traffic-light-gutter';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { WindowControls } from '@/components/primitives/window-controls';
-import { clusterHealth } from '@/lib/cluster-health';
 import { displayName } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
-import { reportHostError } from '@/lib/error-bus';
+import type { LogsViewAction } from '@/lib/logs-view';
 import { isMacOS } from '@/lib/platform';
+import { dismissPopupsOnNativeWindowDrag } from '@/lib/window-drag';
 
-function showChat() {
-  invoke('log_window_show_chat').catch(reportHostError);
+function listenForDragPresses(el: HTMLDivElement) {
+  el.addEventListener('pointerdown', dismissPopupsOnNativeWindowDrag);
+  return () => el.removeEventListener('pointerdown', dismissPopupsOnNativeWindowDrag);
 }
 
-function ClusterName({ cluster }: { cluster: Cluster }) {
-  const health = clusterHealth(cluster);
-  return (
-    <>
-      <ClusterDot tone={health.tone} title={health.summary} />
-      <span data-testid="logs-window-cluster" className="shrink-0 font-medium">
-        <VisibleText text={displayName(cluster)} />
-      </span>
-    </>
-  );
-}
+type LogsWindowBarProps = {
+  cluster: Cluster | undefined;
+  /** What the view reads, undefined while it has none to show. */
+  action: LogsViewAction | undefined;
+  /** Named in place of the sources while there is no action, as for an object with no log view. */
+  name?: string;
+  /** Takes the element the viewer portals its toolbar into. */
+  toolbarSlotRef?: (el: HTMLDivElement | null) => void;
+};
 
-// A call's window passes `chatTitle`, an object's `objectName`; a window not yet known, neither.
-type LogsWindowBarProps = { cluster: Cluster | undefined; chatTitle?: string; objectName?: string };
-
-export function LogsWindowBar({ cluster, chatTitle, objectName }: LogsWindowBarProps) {
+export function LogsWindowBar({ cluster, action, name, toolbarSlotRef }: LogsWindowBarProps) {
   const mac = isMacOS();
-  const chat = chatTitle !== undefined;
+  // `deep`, as the app bar is: every pixel drags, and the buttons still click. A press
+  // that drags never ends in a click, so `dismissPopupsOnNativeWindowDrag` clicks for it,
+  // closing the toolbar's open popover. It listens natively: React bubbles a press on the
+  // portaled toolbar through the viewer, never through this bar.
+  const sources = action?.sources ?? [];
+  const [first] = sources;
   return (
-    // `deep`, as the app bar is: every pixel drags, and the button still clicks.
     <div
+      ref={listenForDragPresses}
       data-testid="logs-window-bar"
       data-tauri-drag-region="deep"
-      className="flex h-10 shrink-0 transform-gpu items-stretch bg-app-bar"
+      className={cn('flex h-10 shrink-0 transform-gpu items-center bg-app-bar', mac ? 'pr-2' : 'pl-2')}
     >
       {mac && <TrafficLightGutter />}
-      <div className="ml-4 flex min-w-0 flex-1 items-center gap-2 text-sm">
-        {cluster && <ClusterName cluster={cluster} />}
-        {chat && (
-          <span data-testid="logs-window-chat" className="truncate text-muted-foreground">
-            <VisibleText text={chatTitle} />
+      <div ref={toolbarSlotRef} data-testid="logs-window-toolbar" className="contents" />
+      <div className="order-3 flex min-w-0 flex-1 items-center gap-1 pl-3 text-sm">
+        {cluster && (
+          <span data-testid="logs-window-cluster" className="min-w-0 truncate font-medium text-foreground">
+            <VisibleText text={displayName(cluster)} />
           </span>
         )}
-        {objectName !== undefined && (
-          <span data-testid="logs-window-object" className="truncate font-mono text-muted-foreground">
-            <VisibleText text={objectName} />
+        {action && first && (
+          <Popover>
+            <PopoverTrigger
+              render={<Button variant="ghost" size="sm" className="h-7 min-w-0 shrink px-1.5 font-normal" />}
+            >
+              <span data-testid="logs-window-sources" className="truncate text-muted-foreground">
+                <VisibleText text={first.name} />
+                {sources.length > 1 && ` and ${sources.length - 1} more`}
+              </span>
+            </PopoverTrigger>
+            <PopoverContent
+              align="start"
+              data-testid="logs-window-details"
+              className="max-h-(--available-height) w-auto max-w-120 overflow-y-auto"
+            >
+              <LogsViewDetails action={action} wrap />
+            </PopoverContent>
+          </Popover>
+        )}
+        {!action && name !== undefined && (
+          <span data-testid="logs-window-sources" className="min-w-0 truncate px-1.5 text-muted-foreground">
+            <VisibleText text={name} />
           </span>
         )}
       </div>
-      {chat && (
-        <div className="mr-3 flex items-center">
-          <Button variant="ghost" size="sm" data-tauri-drag-region="false" onClick={showChat}>
-            Show chat
-          </Button>
+      {!mac && (
+        <div className="order-last ml-2 flex self-stretch">
+          <WindowControls />
         </div>
       )}
-      {!mac && <WindowControls />}
     </div>
   );
 }
