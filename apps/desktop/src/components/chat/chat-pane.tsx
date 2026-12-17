@@ -174,6 +174,9 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const modeSwitch = usePermissionModeSwitch(chatID, chat?.revision);
   const switching = sandboxSwitch.switching || networkSwitch.switching || modeSwitch.switching;
   const waiting = firstWaitingEarlier(messages);
+  // Unknown while the list reconnects: another window can set the mode meanwhile,
+  // and a send naming the held one would be refused.
+  const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
   // The title bar's chat: one the chat list would list, in scope and of this mode, since a
   // link can name any chat's id. `useChats` holds the chat through a reconnect, and the
   // cluster is held through one of the clusters watch, so an open rename or confirm in the
@@ -226,7 +229,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
       sandboxAvailable={sandbox.available}
       sandboxDisabled={chat?.sandboxDisabled}
       networkEnabled={chat?.networkEnabled}
-      permissionMode={chat?.permissionMode}
+      permissionMode={permissionMode}
       switching={switching}
       footer={
         // The chat's own cluster, so a send into it needs no active one.
@@ -243,7 +246,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           networkAvailable={sandbox.networkAvailable}
           networkReason={sandbox.networkReason}
           networkEnabled={chat?.networkEnabled}
-          permissionMode={chat?.permissionMode}
+          permissionMode={permissionMode}
           switching={switching}
           onSwitchSandbox={sandboxSwitch.setSandboxDisabled}
           onSwitchNetwork={networkSwitch.setNetworkEnabled}
