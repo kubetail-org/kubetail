@@ -18,17 +18,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ChatSwitchProvider, useChatSwitch, usePendingSwitch, useSwitchingAny } from './chat-switch';
 
-const commit = vi.fn<(value: boolean) => Promise<boolean | undefined>>();
+const commit = vi.fn<(value: boolean) => Promise<number | undefined>>();
 
 // The commit's answer, held until the test lets it go.
 function deferred() {
-  let resolve!: (result: boolean | undefined) => void;
+  let resolve!: (result: number | undefined) => void;
   commit.mockReturnValueOnce(
     new Promise((r) => {
       resolve = r;
     }),
   );
-  return (result: boolean | undefined) => act(async () => resolve(result));
+  return (result: number | undefined) => act(async () => resolve(result));
 }
 
 const wrapper = ({ children }: { children: ReactNode }) => <ChatSwitchProvider>{children}</ChatSwitchProvider>;
@@ -38,15 +38,15 @@ beforeEach(() => {
 });
 
 describe('useChatSwitch', () => {
-  const renderSwitch = (watched: boolean | undefined) =>
-    renderHook(({ value }) => useChatSwitch('sandbox:c1', value, commit), {
+  const renderSwitch = (watchedRevision: number | undefined) =>
+    renderHook(({ revision }) => useChatSwitch('sandbox:c1', revision, commit), {
       wrapper,
-      initialProps: { value: watched },
+      initialProps: { revision: watchedRevision },
     });
 
-  it('commits the switch, and is switching until the watch shows what it committed', async () => {
+  it('commits the switch, and is switching until the watch shows the revision it committed', async () => {
     const answer = deferred();
-    const { result, rerender } = renderSwitch(false);
+    const { result, rerender } = renderSwitch(1);
     expect(result.current.switching).toBe(false);
 
     act(() => {
@@ -57,33 +57,58 @@ describe('useChatSwitch', () => {
 
     // The mutation's answer comes before the watch's frame: a send now would pass
     // the old value.
-    await answer(true);
+    await answer(2);
     expect(result.current.switching).toBe(true);
 
-    rerender({ value: true });
+    rerender({ revision: 2 });
     expect(result.current.switching).toBe(false);
 
     // Settled: a later switch from another window is not this one's to wait on.
-    rerender({ value: false });
+    rerender({ revision: 3 });
     expect(result.current.switching).toBe(false);
   });
 
   it('stops switching once the mutation answers when the watch got there first', async () => {
     const answer = deferred();
-    const { result, rerender } = renderSwitch(false);
+    const { result, rerender } = renderSwitch(1);
     act(() => {
       result.current.switchTo(true);
     });
-    rerender({ value: true });
+    rerender({ revision: 2 });
     expect(result.current.switching).toBe(true);
 
-    await answer(true);
+    await answer(2);
     expect(result.current.switching).toBe(false);
+  });
+
+  // Another window's commit lands in the same batch of frames, so this window
+  // never sees its own revision, or the value it set.
+  it('settles when a later commit supersedes it before its frame renders', async () => {
+    const answer = deferred();
+    const { result, rerender } = renderSwitch(1);
+    act(() => {
+      result.current.switchTo(true);
+    });
+    await answer(2);
+    expect(result.current.switching).toBe(true);
+
+    rerender({ revision: 3 });
+    expect(result.current.switching).toBe(false);
+  });
+
+  it('is switching while the watch shows no chat', async () => {
+    const answer = deferred();
+    const { result } = renderSwitch(undefined);
+    act(() => {
+      result.current.switchTo(true);
+    });
+    await answer(2);
+    expect(result.current.switching).toBe(true);
   });
 
   it('stops switching when the mutation fails', async () => {
     const answer = deferred();
-    const { result } = renderSwitch(false);
+    const { result } = renderSwitch(1);
     act(() => {
       result.current.switchTo(true);
     });
@@ -96,8 +121,8 @@ describe('useChatSwitch', () => {
   it('is still switching in a pane that remounts meanwhile', async () => {
     const answer = deferred();
     const seen: boolean[] = [];
-    function Pane({ value }: { value: boolean }) {
-      const { switching, switchTo } = useChatSwitch('sandbox:c1', value, commit);
+    function Pane({ revision }: { revision: number }) {
+      const { switching, switchTo } = useChatSwitch('sandbox:c1', revision, commit);
       seen.push(switching);
       return (
         <button type="button" onClick={() => switchTo(true)}>
@@ -107,24 +132,24 @@ describe('useChatSwitch', () => {
     }
     const view = render(
       <ChatSwitchProvider>
-        <Pane key="a" value={false} />
+        <Pane key="a" revision={1} />
       </ChatSwitchProvider>,
     );
     act(() => view.getByRole('button').click());
 
     view.rerender(
       <ChatSwitchProvider>
-        <Pane key="b" value={false} />
+        <Pane key="b" revision={1} />
       </ChatSwitchProvider>,
     );
     expect(seen.at(-1)).toBe(true);
 
-    await answer(true);
+    await answer(2);
     expect(seen.at(-1)).toBe(true);
 
     view.rerender(
       <ChatSwitchProvider>
-        <Pane key="b" value />
+        <Pane key="b" revision={2} />
       </ChatSwitchProvider>,
     );
     expect(seen.at(-1)).toBe(false);
@@ -135,8 +160,8 @@ describe('useChatSwitch', () => {
   it('leaves a committed switch behind with the pane that started it', async () => {
     const answer = deferred();
     const seen: boolean[] = [];
-    function Pane({ value }: { value: boolean }) {
-      const { switching, switchTo } = useChatSwitch('sandbox:c1', value, commit);
+    function Pane({ revision }: { revision: number }) {
+      const { switching, switchTo } = useChatSwitch('sandbox:c1', revision, commit);
       seen.push(switching);
       return (
         <button type="button" onClick={() => switchTo(true)}>
@@ -146,15 +171,15 @@ describe('useChatSwitch', () => {
     }
     const view = render(
       <ChatSwitchProvider>
-        <Pane key="a" value={false} />
+        <Pane key="a" revision={1} />
       </ChatSwitchProvider>,
     );
     act(() => view.getByRole('button').click());
-    await answer(true);
+    await answer(2);
 
     view.rerender(
       <ChatSwitchProvider>
-        <Pane key="b" value={false} />
+        <Pane key="b" revision={1} />
       </ChatSwitchProvider>,
     );
     expect(seen.at(-1)).toBe(false);
@@ -165,9 +190,9 @@ describe('useChatSwitch', () => {
     deferred();
     const { result } = renderHook(
       () => ({
-        sandbox: useChatSwitch('sandbox:c1', false, commit),
-        network: useChatSwitch('network:c1', false, commit),
-        other: useChatSwitch('sandbox:c2', false, commit),
+        sandbox: useChatSwitch('sandbox:c1', 1, commit),
+        network: useChatSwitch('network:c1', 1, commit),
+        other: useChatSwitch('sandbox:c2', 1, commit),
       }),
       { wrapper },
     );
@@ -185,7 +210,7 @@ describe('useSwitchingAny', () => {
     const release = deferred();
     const { result } = renderHook(
       () => ({
-        change: useChatSwitch('default:c1', false, commit),
+        change: useChatSwitch('default:c1', 1, commit),
         named: useSwitchingAny(['default:', 'default:c1']),
         other: useSwitchingAny(['default:c2']),
       }),

@@ -30,12 +30,15 @@ beforeEach(() => {
 });
 
 describe('useSandboxSwitch', () => {
-  const renderSwitch = (watched: boolean | undefined) =>
-    renderHook(({ outside }) => useSandboxSwitch('c1', outside), { wrapper, initialProps: { outside: watched } });
+  const renderSwitch = (watchedRevision: number | undefined) =>
+    renderHook(({ revision }) => useSandboxSwitch('c1', revision), {
+      wrapper,
+      initialProps: { revision: watchedRevision },
+    });
 
-  it("sets the chat's switch, and is switching until the watch shows what it committed", async () => {
-    setMock.mockResolvedValue({ data: { chatSandboxDisabledSet: { id: 'c1', sandboxDisabled: true } } });
-    const { result, rerender } = renderSwitch(false);
+  it("sets the chat's switch, and is switching until the watch shows the revision it committed", async () => {
+    setMock.mockResolvedValue({ data: { chatSandboxDisabledSet: { id: 'c1', sandboxDisabled: true, revision: 2 } } });
+    const { result, rerender } = renderSwitch(1);
 
     await act(async () => {
       result.current.setSandboxDisabled(true);
@@ -43,13 +46,13 @@ describe('useSandboxSwitch', () => {
     expect(setMock).toHaveBeenCalledWith({ id: 'c1', sandboxDisabled: true });
     expect(result.current.switching).toBe(true);
 
-    rerender({ outside: true });
+    rerender({ revision: 2 });
     expect(result.current.switching).toBe(false);
   });
 
   it('stops switching when the mutation fails', async () => {
     setMock.mockResolvedValue({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
-    const { result } = renderSwitch(false);
+    const { result } = renderSwitch(1);
 
     await act(async () => {
       result.current.setSandboxDisabled(true);

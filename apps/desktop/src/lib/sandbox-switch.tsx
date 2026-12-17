@@ -23,6 +23,7 @@ const ChatSandboxDisabledSetMutation = graphql(`
     chatSandboxDisabledSet(id: $id, sandboxDisabled: $sandboxDisabled) {
       id
       sandboxDisabled
+      revision
     }
   }
 `);
@@ -33,14 +34,13 @@ export type SandboxSwitching = {
   setSandboxDisabled: (disabled: boolean) => void;
 };
 
-/** The chat's sandbox switch, given the value the pane's list watch shows. */
-export function useSandboxSwitch(chatID: string, watched: boolean | undefined): SandboxSwitching {
+/** The chat's sandbox switch, given the chat's revision the pane's list watch shows. */
+export function useSandboxSwitch(chatID: string, watchedRevision: number | undefined): SandboxSwitching {
   const [, set] = useMutation(ChatSandboxDisabledSetMutation);
-  const { switching, switchTo } = useChatSwitch(
+  const { switching, switchTo } = useChatSwitch<boolean>(
     `sandbox:${chatID}`,
-    watched,
-    async (disabled) =>
-      (await set({ id: chatID, sandboxDisabled: disabled })).data?.chatSandboxDisabledSet.sandboxDisabled,
+    watchedRevision,
+    async (disabled) => (await set({ id: chatID, sandboxDisabled: disabled })).data?.chatSandboxDisabledSet.revision,
   );
   return { switching, setSandboxDisabled: switchTo };
 }

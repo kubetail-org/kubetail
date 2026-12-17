@@ -15,17 +15,18 @@
 // A switch in flight: a chat's sandbox and network switches, and the sandbox
 // default a new chat starts with. A send says which switches its sender saw and
 // Local-Server refuses one that differs, so Send and Ask again hold off from the
-// press until the watch shows the value the mutation committed: the mutation's
-// answer and the watch's frame are separate streams, and a send between them
-// would pass the old value.
+// press until the watch shows the chat at the revision the mutation committed,
+// or a later one: the mutation's answer and the watch's frame are separate
+// streams, and a send between them would pass the old value. A later revision
+// may hold another window's switch over this one's.
 // The provider sits above the routes, like the outbox, so a pane that remounts
 // meanwhile still waits.
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-// By switch: null while the mutation is in flight, then the value it committed
-// until the watch shows it.
-type InFlight = Record<string, boolean | null>;
+// By switch: null while the mutation is in flight, then the chat's revision it
+// committed until the watch shows it.
+type InFlight = Record<string, number | null>;
 
 type ChatSwitchContextValue = {
   inFlight: InFlight;
@@ -46,27 +47,29 @@ function without(current: InFlight, key: string): InFlight {
   return next;
 }
 
-export type ChatSwitching = {
+export type ChatSwitching<T> = {
   /** Whether a switch is in flight, or committed and not yet watched. */
   switching: boolean;
-  switchTo: (value: boolean) => void;
+  switchTo: (value: T) => void;
 };
 
 /**
- * One switch of one chat, named by `key`, given the value the pane's list watch
- * shows. `commit` runs the mutation and answers the value it committed, or
- * undefined when it failed; errorReportExchange reports the failure.
+ * One switch of one chat, named by `key`, given the chat's revision the pane's
+ * list watch shows. `commit` runs the mutation and answers the revision it
+ * committed, or undefined when it failed; errorReportExchange reports the
+ * failure.
  */
-export function useChatSwitch(
+export function useChatSwitch<T>(
   key: string,
-  watched: boolean | undefined,
-  commit: (value: boolean) => Promise<boolean | undefined>,
-): ChatSwitching {
+  watchedRevision: number | undefined,
+  commit: (value: T) => Promise<number | undefined>,
+): ChatSwitching<T> {
   const ctx = useContext(ChatSwitchContext);
   if (!ctx) throw new Error('useChatSwitch must be used within a ChatSwitchProvider');
   const { inFlight, setInFlight } = ctx;
   const committed = inFlight[key];
-  const landed = committed !== undefined && committed !== null && committed === watched;
+  const landed =
+    committed !== undefined && committed !== null && watchedRevision !== undefined && watchedRevision >= committed;
 
   useEffect(() => {
     if (landed) setInFlight((current) => without(current, key));
@@ -80,7 +83,7 @@ export function useChatSwitch(
     [key, setInFlight],
   );
 
-  const switchTo = (value: boolean) => {
+  const switchTo = (value: T) => {
     setInFlight((current) => ({ ...current, [key]: null }));
     void commit(value).then((result) =>
       setInFlight((current) => (result === undefined ? without(current, key) : { ...current, [key]: result })),
