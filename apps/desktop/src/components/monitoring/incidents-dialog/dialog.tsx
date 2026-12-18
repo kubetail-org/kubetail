@@ -14,9 +14,10 @@
 
 // The Incidents dialog: the filter's target lines and incidents beside one incident's
 // detail. The selection and the filter are its own state, so each window keeps its
-// own and both start over at each opening. A filter or selection whose target or
-// incident leaves the provider's lists is dropped in the render that sees it. An
-// incident opened on that held lists lack waits for the next live ones.
+// own and both start over at each opening. A filter whose target leaves the
+// provider's lists is dropped in the render that sees it, a selection once the reads
+// know its incident gone. An incident opened on that the lists lack waits until they
+// bring it or know it absent, or until the user picks.
 import { Button } from '@kubetail/ui/elements/button';
 import { X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -24,8 +25,7 @@ import { useMemo, useState } from 'react';
 import { DialogClose, DialogTitle, PanelDialog } from '@/components/primitives/dialog';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { type AppDialogProps, useDialogHost } from '@/lib/dialog';
-import { useIncidents, useMonitorTargets } from '@/lib/incidents';
-import type { Incident, MonitorTarget } from '@/lib/incidents';
+import { incidentOf, useIncidents, useMonitorTargets } from '@/lib/incidents';
 
 import { MonitorTargetStatus } from '../target-status';
 import { IncidentDetail } from './detail';
@@ -33,6 +33,7 @@ import { ALL_TARGETS, TargetFilter } from './filter';
 import { IncidentList } from './list';
 
 export function IncidentsDialog({ open, onOpenChange }: AppDialogProps) {
+  const host = useDialogHost();
   return (
     <PanelDialog
       open={open}
@@ -45,79 +46,66 @@ export function IncidentsDialog({ open, onOpenChange }: AppDialogProps) {
           <X className="size-4" />
         </DialogClose>
       </div>
-      <IncidentsBody />
+      {/* An open while open chooses its filter and selection afresh; a reconnect keeps them. */}
+      <IncidentsBody key={host?.openSeq} open={open} />
     </PanelDialog>
   );
 }
 
-// Waits for the provider's snapshots, so the opening's filter and selection are
-// chosen once, against whole lists. The provider holds its lists through a
-// reconnect, so the panes stay mounted with what the user picked.
-function IncidentsBody() {
-  const host = useDialogHost();
-  const targets = useMonitorTargets();
-  const { incidents, phase } = useIncidents();
-  if (!targets || !incidents) return <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>;
-  // An open while open chooses its filter and selection afresh; a reconnect keeps them.
-  return <IncidentsPanes key={host?.openSeq} targets={targets} incidents={incidents} live={phase === 'live'} />;
-}
-
-function IncidentsPanes({
-  targets,
-  incidents,
-  live,
-}: {
-  targets: MonitorTarget[];
-  incidents: Incident[];
-  // Whether the lists are current, not held through a reconnect.
-  live: boolean;
-}) {
+// Holds the opening's state through a lost snapshot, so what was opened on or picked
+// outlives the lists.
+function IncidentsBody({ open }: { open: boolean }) {
   const host = useDialogHost();
   const { clusterID } = useActiveCluster();
-  const findOpenedOn = () => incidents.find((i) => i.id === host?.incidentID);
-  // A target's id, or ALL_TARGETS.
-  const [filter, setFilter] = useState(
-    () =>
-      findOpenedOn()?.targetID ??
-      targets.find((t) => clusterID !== undefined && t.clusterID === clusterID)?.id ??
-      ALL_TARGETS,
-  );
-  const [selectedID, setSelectedID] = useState(() => findOpenedOn()?.id ?? null);
-  // The incident opened on, while held lists lack it: a press can name one newer
-  // than they are. Selected when it appears; dropped once live lists lack it.
-  const [awaitedID, setAwaitedID] = useState(() => (live || findOpenedOn() ? null : (host?.incidentID ?? null)));
-  if (awaitedID !== null) {
-    const awaited = incidents.find((i) => i.id === awaitedID);
-    if (awaited) {
-      setAwaitedID(null);
-      setFilter(awaited.targetID);
-      setSelectedID(awaited.id);
-    } else if (live) {
-      setAwaitedID(null);
-    }
+  const targets = useMonitorTargets();
+  const read = useIncidents();
+  const { incidents } = read;
+  // The incident opened on, until the lists bring it, the reads know it gone or the
+  // user picks: a press can name one newer than the lists, or whose row is unread.
+  const [awaitedID, setAwaitedID] = useState(host?.incidentID ?? null);
+  // A target's id, or ALL_TARGETS; null until it is chosen, against whole lists.
+  const [filter, setFilter] = useState<string | null>(null);
+  const [selectedID, setSelectedID] = useState<string | null>(null);
+  const targetsByID = useMemo(() => new Map(targets?.map((t) => [t.id, t])), [targets]);
+
+  // An incident is forgotten only once the reads know it gone, which they can say of
+  // one id while a list is missing. One they cannot yet speak for is kept.
+  const awaited = incidentOf(read, awaitedID);
+  if (awaited === null) setAwaitedID(null);
+  if (incidentOf(read, selectedID) === null) setSelectedID(null);
+  if (!targets || !incidents) return <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>;
+
+  if (awaited) {
+    setAwaitedID(null);
+    setFilter(awaited.targetID);
+    setSelectedID(awaited.id);
+  } else if (filter === null) {
+    setFilter(targets.find((t) => clusterID !== undefined && t.clusterID === clusterID)?.id ?? ALL_TARGETS);
+  } else if (filter !== ALL_TARGETS && !targetsByID.has(filter)) {
+    // Dropped for good: a target that returns is not picked again.
+    setFilter(ALL_TARGETS);
   }
 
-  const targetsByID = useMemo(() => new Map(targets.map((t) => [t.id, t])), [targets]);
-  const filterTarget = targetsByID.get(filter);
-  const selected = incidents.find((i) => i.id === selectedID);
-  // Dropped for good: a target or incident that returns is not picked again.
-  if (filter !== ALL_TARGETS && !filterTarget) setFilter(ALL_TARGETS);
-  if (selectedID !== null && !selected) setSelectedID(null);
-
+  const filterTarget = filter === null ? undefined : targetsByID.get(filter);
   const shownIncidents = filterTarget ? incidents.filter((i) => i.targetID === filterTarget.id) : incidents;
+  // From the list shown, so the detail never draws a row the list does not. A filter
+  // that hides the selection hides its detail until a filter shows it again.
+  const selected = shownIncidents.find((i) => i.id === selectedID);
 
-  // A filter that leaves the selection out clears it, so the detail never shows a
-  // row the list does not.
   const pickFilter = (next: string) => {
+    setAwaitedID(null);
     setFilter(next);
-    if (selected && next !== ALL_TARGETS && selected.targetID !== next) setSelectedID(null);
+  };
+  const pickIncident = (id: string) => {
+    setAwaitedID(null);
+    setSelectedID(id);
   };
   const selectedTarget = selected && targetsByID.get(selected.targetID);
 
   return (
     <div className="flex min-h-0 flex-1">
       <div className="flex w-96 min-w-56 shrink flex-col gap-3 overflow-y-auto border-r px-4 py-3">
-        <TargetFilter targets={targets} value={filter} onPick={pickFilter} />
+        <TargetFilter targets={targets} value={filter ?? ALL_TARGETS} onPick={pickFilter} />
         <div className="flex flex-col gap-1.5 px-2">
           {(filterTarget ? [filterTarget] : targets).map((t) => (
             <MonitorTargetStatus key={t.id} target={t} />
@@ -130,13 +118,13 @@ function IncidentsPanes({
             incidents={shownIncidents}
             targets={targetsByID}
             selectedID={selectedID}
-            onSelect={setSelectedID}
+            onSelect={pickIncident}
           />
         )}
       </div>
       <div className="min-w-0 flex-1 overflow-y-auto px-6 py-4">
         {selected && selectedTarget ? (
-          <IncidentDetail incident={selected} target={selectedTarget} />
+          <IncidentDetail incident={selected} target={selectedTarget} open={open} />
         ) : (
           <p className="text-sm text-muted-foreground">Select an incident to see its occurrences.</p>
         )}
