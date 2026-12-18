@@ -601,11 +601,8 @@ func (a cachesAPI) readCacheHealth(
 		// otherwise read as merely paused — which is the one thing the two reasons are
 		// kept apart to prevent.
 		health.Reason = ReasonSizeLimit
-	case health.PausedKinds == health.TotalKinds && health.TotalKinds > 0:
-		// Ahead of every arm below: paused kinds are skipped, so a fully paused cache has
-		// no offenders and nothing unanswered — and the Watching arm would call it healthy.
-		health.Reason = ReasonPaused
-	// The cache's own verdicts, above the per-kind fold. Each arm sends a constant, never the
+	// The cache's own verdicts, above Paused and the per-kind fold: a cache whose kinds are all
+	// paused is still armed, and Paused reads as trusted. Each arm sends a constant, never the
 	// sweep's reason, so every reason the fold can send is named here and in
 	// cacheHealthReasons.
 	case discovery.Reason == kubesync.ReasonStoreFailed:
@@ -617,6 +614,10 @@ func (a cachesAPI) readCacheHealth(
 		// the sweep, or one kind while others have not answered. Read as Connecting, the
 		// cache would answer from the other cluster's rows.
 		health.Reason = kubesync.ReasonIdentityMismatch
+	case health.PausedKinds == health.TotalKinds && health.TotalKinds > 0:
+		// Ahead of the per-kind fold: paused kinds are skipped, so a fully paused cache has no
+		// offenders and nothing unanswered — and the Watching arm would call it healthy.
+		health.Reason = ReasonPaused
 	case health.TotalKinds == 0 && discovery.Reason == kubesync.ReasonDiscoveryFailed:
 		// No kind to sync until a sweep answers, so the sweep's failure is the cache's: read
 		// as Connecting, a cache blocked on a failing sweep would look like one still starting.

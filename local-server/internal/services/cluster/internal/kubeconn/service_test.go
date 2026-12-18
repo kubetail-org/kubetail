@@ -100,6 +100,14 @@ func (f *fakeKubeconfig) setErr(err error) {
 	f.err = err
 }
 
+// setTLS is the user pointing the context at other TLS material.
+func (f *fakeKubeconfig) setTLS(tls rest.TLSClientConfig) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.tls = tls
+}
+
 // duringRead runs fn inside the next read, so a test can interleave an event with a read in
 // flight. Latency in the code under test on purpose — the test's own assertions stay immediate.
 func (f *fakeKubeconfig) duringRead(fn func()) {
@@ -1438,4 +1446,251 @@ func (s *Service) newsFor(conn *Connection) news {
 		n.vouchedFor, _ = conn.ServerUID()
 	}
 	return n
+}
+
+// --- identity with no connection ---
+
+// departed is the user taking the context out of their file, and the wait for the pool to see
+// it: the claim then has no connection.
+func departed(t *testing.T, cfg *fakeKubeconfig, lease Lease) {
+	t.Helper()
+	cfg.rotate("prod", "")
+	cfg.setErr(nil)
+	cfg.changed()
+	require.Eventually(t, lease.Departed, testutil.Timeout, time.Millisecond, "the departure")
+	_, err := lease.ConnFor(t.Context(), "uid-1")
+	require.ErrorIs(t, err, ErrNoConnection, "a departed context hands out no connection")
+}
+
+// identifiedAs is a started pool whose claim on "prod" is a connection the UID probe stamped
+// as uid.
+func identifiedAs(t *testing.T, uid string) (*cluster, *fakeKubeconfig, *Service, Lease) {
+	t.Helper()
+	cs := serveCluster(t)
+	cs.answer(kubeSystemPath, kubeSystemAs(uid))
+	cfg := serving(cs.Server, "prod", "key-1")
+	s := New(cfg)
+	startService(t, s)
+	lease := s.Acquire("prod")
+	t.Cleanup(lease.Release)
+	watched := lease.WatchState()
+	defer watched.Close()
+	awaitState(t, watched, func(st State) bool { return st.ServerUID.Value == uid })
+	_, err := lease.ConnFor(t.Context(), uid)
+	require.NoError(t, err, "the connection is stamped as %s", uid)
+	return cs, cfg, s, lease
+}
+
+// conflictedAfter is identifiedAs(first), then the server behind the connection answering as
+// second. A file that stops resolving keeps the conflicted connection standing: the run the
+// conflict wakes returns before the rebuild arm.
+func conflictedAfter(t *testing.T, first, second string) (*cluster, *fakeKubeconfig, *Service, Lease) {
+	t.Helper()
+	cs, cfg, s, lease := identifiedAs(t, first)
+	cfg.setErr(errors.New("open ca.crt: no such file"))
+	cs.answer(kubeSystemPath, kubeSystemAs(second))
+	s.supervisor.Wake("prod", nameServerUID)
+	watched := lease.WatchState()
+	defer watched.Close()
+	awaitState(t, watched, func(st State) bool { return st.ServerUID.Value == second })
+	return cs, cfg, s, lease
+}
+
+// The kube-context's identity record decides once its connection has gone, for uid-1's caller.
+func TestAContextAnswersByItsIdentityRecordOnceItHasNoConnection(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name string
+		// connect leaves the claim with the connection it has before the context departs.
+		connect func(t *testing.T) (*fakeKubeconfig, Lease)
+		want    error
+	}{
+		{
+			name: "vouched for uid-1",
+			connect: func(t *testing.T) (*fakeKubeconfig, Lease) {
+				_, cfg, _, lease := identifiedAs(t, "uid-1")
+				return cfg, lease
+			},
+		},
+		{
+			name: "vouched for uid-other",
+			connect: func(t *testing.T) (*fakeKubeconfig, Lease) {
+				_, cfg, _, lease := identifiedAs(t, "uid-other")
+				return cfg, lease
+			},
+			want: ErrIdentityMismatch,
+		},
+		{
+			name: "vouched for uid-other, then read uid-1",
+			connect: func(t *testing.T) (*fakeKubeconfig, Lease) {
+				_, cfg, _, lease := conflictedAfter(t, "uid-other", "uid-1")
+				return cfg, lease
+			},
+			want: ErrIdentityMismatch,
+		},
+		{
+			name: "never identified",
+			connect: func(t *testing.T) (*fakeKubeconfig, Lease) {
+				// serveAPI 404s kube-system, so the UID probe never stamps the connection.
+				cfg := serving(serveAPI(t), "prod", "key-1")
+				s := New(cfg)
+				startService(t, s)
+				lease := s.Acquire("prod")
+				t.Cleanup(lease.Release)
+				probed(t, lease)
+				return cfg, lease
+			},
+			// It said nothing, so it vouches for nothing, and refuses as no other server either.
+			want: ErrNotIdentified,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, lease := tc.connect(t)
+			departed(t, cfg, lease)
+
+			err := lease.IdentityFor("uid-1")
+
+			switch tc.want {
+			case nil:
+				assert.NoError(t, err)
+			case ErrIdentityMismatch:
+				assert.ErrorIs(t, err, ErrIdentityMismatch)
+				assert.NotErrorIs(t, err, ErrNotIdentified, "a refusal by evidence, not silence")
+			default:
+				assert.ErrorIs(t, err, tc.want)
+			}
+		})
+	}
+
+	t.Run("the context never had one", func(t *testing.T) {
+		t.Parallel()
+
+		s := New(&fakeKubeconfig{})
+		lease := s.Acquire("prod")
+		defer lease.Release()
+
+		assert.ErrorIs(t, lease.IdentityFor("uid-1"), ErrNoConnection)
+	})
+}
+
+// The trap State().ServerUID sets: the probe commits the second UID it read over a conflicted
+// connection, so it names the cache's own server though no connection vouched for it.
+func TestAConflictedConnectionThatWentAwayVouchesForNeither(t *testing.T) {
+	t.Parallel()
+
+	_, cfg, _, lease := conflictedAfter(t, "uid-other", "uid-1")
+	departed(t, cfg, lease)
+
+	require.Equal(t, "uid-1", lease.State().ServerUID.Value, "the probe's observable reads uid-1")
+	assert.ErrorIs(t, lease.IdentityFor("uid-1"), ErrIdentityMismatch)
+	assert.ErrorIs(t, lease.IdentityFor("uid-other"), ErrIdentityMismatch)
+}
+
+// A failed rebuild leaves the context no connection and its identity record as the conflicted
+// one wrote it, so it refuses both clusters until a new connection answers for itself.
+func TestARebuildThatFailsKeepsTheIdentityRecord(t *testing.T) {
+	t.Parallel()
+
+	cs, cfg, s, lease := conflictedAfter(t, "uid-other", "uid-1")
+	good := rest.TLSClientConfig{CAData: caPEM(cs.Server)}
+
+	// The file resolves again, to TLS material the rebuild cannot load.
+	cfg.setTLS(rest.TLSClientConfig{CAFile: "/nonexistent/ca.crt"})
+	cfg.setErr(nil)
+	cfg.changed()
+	require.Eventually(t, func() bool {
+		_, err := lease.Conn(t.Context())
+		return errors.Is(err, ErrNoConnection)
+	}, testutil.Timeout, time.Millisecond, "the failed rebuild")
+
+	for _, uid := range []string{"uid-1", "uid-other"} {
+		err := lease.IdentityFor(uid)
+		assert.ErrorIs(t, err, ErrIdentityMismatch, uid)
+		assert.NotErrorIs(t, err, ErrNotIdentified, "%s: the recorded conflict refuses, not silence", uid)
+	}
+
+	cfg.setTLS(good)
+	cfg.changed()
+	s.supervisor.Wake("prod", nameConnection)
+	require.Eventually(t, func() bool { return lease.IdentityFor("uid-1") == nil },
+		testutil.Timeout, time.Millisecond, "the new connection stamped as uid-1")
+}
+
+// A context that comes back has a new connection, which has said nothing yet: the context still
+// answers by its identity record until it does, then by the new one's. No work runs over it before.
+func TestAFreshConnectionAnswersForItselfOnceIdentified(t *testing.T) {
+	t.Parallel()
+
+	cs, cfg, s, lease := identifiedAs(t, "uid-1")
+	departed(t, cfg, lease)
+	require.NoError(t, lease.IdentityFor("uid-1"), "the departed connection vouched for uid-1")
+
+	cs.fail(kubeSystemPath, http.StatusServiceUnavailable, "")
+	cfg.rotate("prod", "key-2")
+	cfg.changed()
+	require.Eventually(t, func() bool {
+		_, err := lease.Conn(t.Context())
+		return err == nil
+	}, testutil.Timeout, time.Millisecond, "the context's new connection")
+
+	assert.NoError(t, lease.IdentityFor("uid-1"), "the recorded identity, until the new one says")
+	_, err := lease.ConnFor(t.Context(), "uid-1")
+	assert.ErrorIs(t, err, ErrNotIdentified, "no work over a connection nothing identified")
+
+	cs.answer(kubeSystemPath, kubeSystemAs("uid-other"))
+	s.supervisor.Wake("prod", nameServerUID)
+	require.Eventually(t, func() bool { return lease.IdentityFor("uid-other") == nil },
+		testutil.Timeout, time.Millisecond, "the new connection vouching for uid-other")
+	assert.ErrorIs(t, lease.IdentityFor("uid-1"), ErrIdentityMismatch, "its stamp supersedes the older connection's")
+}
+
+// A rebuild does not lift a refusal on its own: the connection it builds has said nothing, so the
+// kube-context's identity record still refuses.
+func TestARebuildKeepsARefusalUntilTheNewConnectionVouches(t *testing.T) {
+	t.Parallel()
+
+	cs, cfg, s, lease := identifiedAs(t, "uid-other")
+	first, err := lease.Conn(t.Context())
+	require.NoError(t, err)
+
+	cs.fail(kubeSystemPath, http.StatusServiceUnavailable, "")
+	cfg.rotate("prod", "key-2")
+	cfg.changed()
+	require.Eventually(t, func() bool {
+		conn, err := lease.Conn(t.Context())
+		return err == nil && conn != first
+	}, testutil.Timeout, time.Millisecond, "the rebuilt connection")
+
+	err = lease.IdentityFor("uid-1")
+	assert.ErrorIs(t, err, ErrIdentityMismatch)
+	assert.NotErrorIs(t, err, ErrNotIdentified, "the refusal is the recorded identity's, not the new connection's silence")
+
+	cs.answer(kubeSystemPath, kubeSystemAs("uid-1"))
+	s.supervisor.Wake("prod", nameServerUID)
+	require.Eventually(t, func() bool { return lease.IdentityFor("uid-1") == nil },
+		testutil.Timeout, time.Millisecond, "the new connection vouching")
+}
+
+// A probe that was running over the connection when the context gave it up still reports its
+// stamp to the kube-context's identity record, so a conflict it reads late refuses.
+func TestAConflictReadAfterTheLossStillRefuses(t *testing.T) {
+	t.Parallel()
+
+	_, cfg, _, lease := identifiedAs(t, "uid-1")
+	retired, err := lease.Conn(t.Context())
+	require.NoError(t, err)
+	departed(t, cfg, lease)
+	require.NoError(t, lease.IdentityFor("uid-1"))
+
+	retired.setServerUID("uid-2")
+
+	for _, uid := range []string{"uid-1", "uid-2"} {
+		err := lease.IdentityFor(uid)
+		assert.ErrorIs(t, err, ErrIdentityMismatch, uid)
+		assert.NotErrorIs(t, err, ErrNotIdentified, uid)
+	}
 }

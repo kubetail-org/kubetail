@@ -330,7 +330,7 @@ func TestACacheWhoseStoreWillNotOpenArmsNothing(t *testing.T) {
 
 	svc.TrackDiscovery(1, testParams)
 
-	assert.Equal(t, 0, pool.lease("prod").held(), "the context is claimed only once the file is open")
+	assert.Equal(t, 0, pool.lease("prod").held(), "an arm that failed gives its claim back")
 
 	svc.TrackDiscovery(1, testParams)
 	assert.Equal(t, 2, stores.attempts, "the next pass retries rather than reading the cache as armed")
@@ -350,6 +350,77 @@ func (r *refusingStores) OpenOrCreate(int64) (*kubestore.Store, error) {
 	return nil, r.err
 }
 
+// gatedStores holds an arm inside OpenOrCreate: it closes entered, then answers with what the
+// test sends on release, a real store for nil.
+type gatedStores struct {
+	mgr     *kubestore.Manager
+	entered chan struct{}
+	release chan error
+}
+
+func newGatedStores(t *testing.T) *gatedStores {
+	t.Helper()
+	mgr := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { _ = mgr.Close() })
+	return &gatedStores{mgr: mgr, entered: make(chan struct{}), release: make(chan error, 1)}
+}
+
+func (g *gatedStores) OpenOrCreate(cacheID int64) (*kubestore.Store, error) {
+	close(g.entered)
+	if err := <-g.release; err != nil {
+		return nil, err
+	}
+	return g.mgr.OpenOrCreate(cacheID)
+}
+
+// A session is visible to readers while its store opens, so it holds its lease by then: read
+// without one, a cache whose context reaches another server would answer as merely starting.
+func TestACacheBeingArmedIsAlreadyRefused(t *testing.T) {
+	t.Parallel()
+
+	stores := newGatedStores(t)
+	svc, pool := newTestServiceOverStore(t, stores)
+	pool.lease("prod").vouch(t, "uid-other")
+
+	armed := make(chan struct{})
+	go func() {
+		defer close(armed)
+		svc.TrackDiscovery(1, testParams)
+	}()
+	// The arm holds armMu, which Close takes: release it on every way out of the test.
+	defer func() {
+		select {
+		case stores.release <- nil:
+		default:
+		}
+	}()
+	testutil.Wait(t, stores.entered, "the arm to open the store")
+
+	state, ok := svc.GetDiscoveryState(1)
+	assert.True(t, ok)
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason, "while the store opens")
+
+	stores.release <- nil
+	testutil.Wait(t, armed, "the arm")
+	state, _ = svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason, "once armed")
+}
+
+// The lease is taken before the store opens, so an arm whose store will not open has one to
+// give back.
+func TestAnArmThatFailsGivesItsLeaseBack(t *testing.T) {
+	t.Parallel()
+
+	svc, pool := newTestServiceOverStore(t, refusing("disk full"))
+
+	svc.TrackDiscovery(1, testParams)
+
+	assert.Equal(t, 0, pool.lease("prod").held())
+	state, ok := svc.GetDiscoveryState(1)
+	assert.True(t, ok)
+	assert.Equal(t, ReasonStoreFailed, state.Reason)
+}
+
 func TestForgettingACacheNobodyArmedIsANoOp(t *testing.T) {
 	t.Parallel()
 
@@ -367,7 +438,11 @@ func TestAStoppedServiceArmsNothing(t *testing.T) {
 
 	svc.TrackDiscovery(1, testParams)
 
-	assert.Equal(t, 0, pool.lease("prod").held(), "a stopped service takes no claim")
+	lease := pool.lease("prod")
+	lease.mu.Lock()
+	claims := lease.claims
+	lease.mu.Unlock()
+	assert.Zero(t, claims, "a stopped service takes no claim, which would queue a probe")
 	assert.Nil(t, svc.sessionOf(1), "and arms nothing")
 }
 
@@ -396,24 +471,42 @@ func TestAPassPublishesNothingForASubjectThatIsNotACache(t *testing.T) {
 	svc.publishDiscovery(discoverySubject(404), supervisor.Snapshot{})
 }
 
-func TestAStoppedSessionsAnswerIsDropped(t *testing.T) {
+func TestAReArmedCacheCarriesNoAnswerFromTheSessionBeforeIt(t *testing.T) {
 	t.Parallel()
 
-	svc, _ := newTestService(t)
-	kind := testKind("apps/v1", "Deployment", "deployments")
-	svc.TrackDiscovery(1, testParams)
-	sess := svc.sessionOf(1)
+	svc, _, cluster := newTrackingService(t, "uid-1")
+	awaitDiscovered(t, svc, 1)
 
-	// The session a run committed against is gone, which is what a commit racing its own
-	// teardown looks like: the answer belongs to nobody and is dropped.
+	// The new session's sweep is held mid-read, so it cannot settle on an answer of its own.
+	release := cluster.hold("/api")
+	defer release()
 	svc.ForgetDiscovery(1)
-	svc.commitDiscovery(sess, DiscoveryState{Reason: ReasonDiscovered})
-
 	svc.TrackDiscovery(1, testParams)
-	_, ok := svc.GetDiscoveryState(1)
-	assert.False(t, ok, "the re-armed cache carries no answer from the session before it")
-	_, ok = svc.GetKindState(1, kind)
-	assert.False(t, ok, "nor one for its kinds")
+
+	state, ok := svc.GetDiscoveryState(1)
+	require.True(t, ok)
+	assert.Equal(t, ReasonDiscovering, state.Reason, "the re-armed cache carries no answer from the session before it")
+}
+
+// A pass that began before a clear can deliver its snapshot after it. The answer is read off
+// the current sweep, so the late snapshot has nothing to overwrite.
+func TestASnapshotFromBeforeAClearChangesNothingAfterIt(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, _ := newTrackingService(t, "uid-1")
+	awaitDiscovered(t, svc, 1)
+	snap, ok := svc.discoverySupervisor.Read(discoverySubject(1))
+	require.True(t, ok)
+
+	// With no connection, the sweep the clear arms cannot settle on Discovered.
+	lease.drop()
+	awaitReason(t, svc, 1, ReasonNoConnection)
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error { return nil }))
+
+	svc.publishDiscovery(discoverySubject(1), snap)
+
+	state, _ := svc.GetDiscoveryState(1)
+	assert.NotEqual(t, ReasonDiscovered, state.Reason, "the old sweep's answer for the new sweep")
 }
 
 func TestStoppingWithNoTimeLeftReportsTheEngineRefusing(t *testing.T) {
@@ -659,8 +752,8 @@ func TestACRDWrittenAfterAClearWakesTheDiscoverySweep(t *testing.T) {
 		return svc.storeMgr.(*kubestore.Manager).Clear(1)
 	}))
 	// The re-armed sweep runs once on its own; the wake under test is the one after it. Its
-	// catalog in the new generation is what marks it done: the session's verdict and the first
-	// sweep's queued read both predate the clear.
+	// catalog in the new generation is what marks it done: the first sweep's queued read
+	// predates the clear.
 	require.Eventually(t, func() bool { return len(catalogOf(t, svc, 1)) > 0 },
 		testutil.Timeout, 10*time.Millisecond, "the re-armed sweep to write the new generation's catalog")
 	awaitNewsQuiet(t, svc)
@@ -790,4 +883,40 @@ func TestAKindUnderAnUnarmedCacheHasNoState(t *testing.T) {
 	_, ok := svc.GetKindState(7, podKind)
 
 	assert.False(t, ok)
+}
+
+// The sweep is read by a name the next session reuses, and the lease outlives its session, so a
+// read that spans a replacement could join the new sweep with the old session's lease and
+// server. The read starts again on the session that is the cache's now.
+func TestAReadSpanningASessionReplacementAnswersForTheNewSession(t *testing.T) {
+	t.Parallel()
+
+	// Not started: no pass and no frame but the first may reach the old session's read, which
+	// holds announceMu while it is parked and would stall the teardown joining its frame loop.
+	svc, pool := newTestService(t)
+	lease := pool.lease("prod")
+	lease.vouch(t, "uid-1")
+	svc.TrackDiscovery(1, testParams)
+	lease.identityAsked.Await(t, "the frame loop's first read")
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	lease.parkNextIdentity(entered, release)
+	type answer struct {
+		state DiscoveryState
+		ok    bool
+	}
+	answered := make(chan answer, 1)
+	go func() {
+		state, ok := svc.GetDiscoveryState(1)
+		answered <- answer{state, ok}
+	}()
+	testutil.Wait(t, entered, "the read to hold the first session")
+
+	// The same context, a server it does not vouch for.
+	svc.TrackDiscovery(1, Params{ContextName: "prod", ServerUID: "uid-2"})
+	close(release)
+
+	got := testutil.Recv(t, answered, "the read's answer")
+	assert.True(t, got.ok)
+	assert.Equal(t, ReasonIdentityMismatch, got.state.Reason, "the new session's refusal")
 }

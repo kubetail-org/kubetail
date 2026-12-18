@@ -1814,6 +1814,30 @@ func TestCachesWatchHealthKeyedStateReadsAFullyPausedCacheAsPaused(t *testing.T)
 	assert.Equal(t, 2, got.PausedKinds)
 }
 
+// A cache whose kinds are all paused is still armed, and Paused reads as trusted: a context
+// reaching another server, or a file that will not open, must withhold its rows all the same.
+func TestCachesWatchHealthKeyedStateLetsARefusalOutrankPaused(t *testing.T) {
+	t.Parallel()
+
+	for _, reason := range []string{kubesync.ReasonIdentityMismatch, kubesync.ReasonStoreFailed} {
+		t.Run(reason, func(t *testing.T) {
+			t.Parallel()
+
+			d, cacheID := syncingCacheWithKinds(t)
+			pauseKind(t, d, beehive.ObjectID(cacheID), podsSpec.APIVersion, podsSpec.Resource)
+			pauseKind(t, d, beehive.ObjectID(cacheID), deploymentsSpec.APIVersion, deploymentsSpec.Resource)
+			syncFake(d).setDiscoveryState(int64(cacheID), kubesync.DiscoveryState{Reason: reason})
+
+			stream, err := serviceOver(t, d).Caches().WatchHealthKeyedState(context.Background())
+			require.NoError(t, err)
+
+			got := testutil.Recv(t, stream.Frames, "the cache's verdict")
+			assert.Equal(t, reason, got.Reason)
+			assert.False(t, got.Trusted())
+		})
+	}
+}
+
 // A cache whose file will not open has no session behind it, so every kind reads as
 // unanswered and the per-kind fold sits at Connecting for good — an amber badge with no
 // reason anywhere. The store's verdict is the cache's own, and it decides above the fold.

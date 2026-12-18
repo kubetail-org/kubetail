@@ -109,12 +109,23 @@ type DiscoveryState struct {
 	Reason  string
 	Message string
 
-	// What each read commits is what the next one needs, and no more. Resources commits
-	// the HASH it wrote to kind_catalog rather than the catalog itself: the rows
-	// belong on disk, and a hash is all "the answer moved" requires.
-	APIVersions Observation[[]string] // GET /api — the core group's versions
-	APIGroups   Observation[[]string] // GET /apis — the group-versions served, the fan-out's input
-	Resources   Observation[uint64]   // the fan-out — the kinds hash it committed
+	// What each read commits is what the next one needs, and no more.
+	APIVersions Observation[[]string]    // GET /api — the core group's versions
+	APIGroups   Observation[[]string]    // GET /apis — the group-versions served, the fan-out's input
+	Resources   Observation[SweepAnswer] // the fan-out
+}
+
+// SweepAnswer is what the fan-out commits, as one value, so a reader never pairs one sweep's hash
+// with another's completeness.
+type SweepAnswer struct {
+	// KindsHash is the hash of what the sweep wrote to kind_catalog, not the catalog itself:
+	// the rows belong on disk, and a hash is all "the answer moved" requires.
+	KindsHash uint64
+	// Partial is a sweep that succeeded without answering for every group-version, and Message
+	// names the ones that did not. A Result cannot carry it: Succeeded takes no reason, and
+	// Fail would climb the backoff ladder over an aggregated API that is down.
+	Partial bool
+	Message string
 }
 
 // KindState is one kind's standing answer — a live stream's, where DiscoveryState is a

@@ -80,7 +80,10 @@ func (p *fakePool) lease(contextName string) *fakeLease {
 	defer p.mu.Unlock()
 	l, ok := p.leases[contextName]
 	if !ok {
-		l = &fakeLease{contextName: contextName, hub: p.hub, dialed: testutil.NewProbe[string](64)}
+		l = &fakeLease{
+			contextName: contextName, hub: p.hub,
+			dialed: testutil.NewProbe[string](64), identityAsked: testutil.NewProbe[string](64),
+		}
 		p.leases[contextName] = l
 	}
 	return l
@@ -93,23 +96,49 @@ type fakeLease struct {
 	hub         *gobuswatch.Hub[string, kubeconn.State]
 	// dialed carries every ConnFor: the wake loop looking at a frame, and the runs it wakes.
 	dialed *testutil.Probe[string]
+	// identityAsked carries every IdentityFor, and parkIdentity, when set, is run by the next
+	// one before it answers.
+	identityAsked *testutil.Probe[string]
+	parkIdentity  func()
 
 	mu       sync.Mutex
 	claims   int
 	released int
-	uid      string
+	// id is what conn answers as, and recorded what the connection taken away answered as:
+	// what IdentityFor answers by while there is none. Nil until one goes away.
+	id       fakeIdentity
+	recorded *fakeIdentity
 	conn     *kubeconn.Connection
 	err      error
 	watches  int
 }
 
+// fakeIdentity is what a connection answers as: one server, or, once it has answered as two,
+// neither.
+type fakeIdentity struct {
+	uid        string
+	conflicted bool
+}
+
+func (id fakeIdentity) identityFor(serverUID string) error {
+	if id.conflicted || id.uid != serverUID {
+		return kubeconn.ErrIdentityMismatch
+	}
+	return nil
+}
+
 // refuse makes this lease answer with err — the pool reporting something that is neither
 // "no connection yet" nor a mismatched identity.
 func (l *fakeLease) refuse(err error) {
+	l.refuseQuietly(err)
+	l.publish()
+}
+
+// refuseQuietly is refuse with no frame sent.
+func (l *fakeLease) refuseQuietly(err error) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.err = err
-	l.mu.Unlock()
-	_ = l.hub.Sender().Send(l.contextName, kubeconn.State{})
 }
 
 // vouch makes this lease answer for serverUID over an api server serving nothing, for a
@@ -127,7 +156,7 @@ func (l *fakeLease) connect(t *testing.T, cluster *fakeCluster, serverUID string
 func (l *fakeLease) hand(conn *kubeconn.Connection, serverUID string) {
 	l.mu.Lock()
 	prev := l.conn
-	l.uid, l.conn = serverUID, conn
+	l.id, l.conn = fakeIdentity{uid: serverUID}, conn
 	l.mu.Unlock()
 	if prev != nil {
 		prev.Retire()
@@ -141,7 +170,46 @@ func (l *fakeLease) hand(conn *kubeconn.Connection, serverUID string) {
 func (l *fakeLease) setQuietly(conn *kubeconn.Connection, serverUID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.conn, l.uid = conn, serverUID
+	if conn == nil {
+		l.recordIdentity_UNSAFE()
+	}
+	l.conn, l.id = conn, fakeIdentity{uid: serverUID}
+}
+
+// answerQuietlyAs is setQuietly over the connection the lease already has: the server behind it
+// now answers as serverUID.
+func (l *fakeLease) answerQuietlyAs(serverUID string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.id = fakeIdentity{uid: serverUID}
+}
+
+// recordIdentity_UNSAFE records what the connection about to go away answered as.
+func (l *fakeLease) recordIdentity_UNSAFE() {
+	if l.conn != nil {
+		id := l.id
+		l.recorded = &id
+	}
+}
+
+// conflictWith is the server behind the connection answering as serverUID once it has
+// answered as another, and the frame the pool sends for it.
+func (l *fakeLease) conflictWith(serverUID string) {
+	l.mu.Lock()
+	l.id = fakeIdentity{uid: serverUID, conflicted: true}
+	l.mu.Unlock()
+	l.publish()
+}
+
+// parkNextIdentity parks the next IdentityFor: it closes entered once inside, then waits for
+// release. Latency in the fake on purpose, to hold one read across a move the test makes.
+func (l *fakeLease) parkNextIdentity(entered, release chan struct{}) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.parkIdentity = func() {
+		close(entered)
+		<-release
+	}
 }
 
 func (l *fakeLease) publish() { _ = l.hub.Sender().Send(l.contextName, kubeconn.State{}) }
@@ -150,7 +218,8 @@ func (l *fakeLease) publish() { _ = l.hub.Sender().Send(l.contextName, kubeconn.
 func (l *fakeLease) drop() {
 	l.mu.Lock()
 	prev := l.conn
-	l.conn, l.uid = nil, ""
+	l.recordIdentity_UNSAFE()
+	l.conn, l.id = nil, fakeIdentity{}
 	l.mu.Unlock()
 	if prev != nil {
 		prev.Retire()
@@ -184,10 +253,37 @@ func (l *fakeLease) ConnFor(ctx context.Context, serverUID string) (*kubeconn.Co
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.uid != serverUID {
-		return nil, kubeconn.ErrIdentityMismatch
+	if err := l.id.identityFor(serverUID); err != nil {
+		return nil, err
 	}
 	return conn, nil
+}
+
+// IdentityFor is the connection's answer, or with none, the recorded answer of the one taken
+// away; ErrNoConnection for a lease never handed one. It never dials.
+func (l *fakeLease) IdentityFor(serverUID string) error {
+	l.mu.Lock()
+	park := l.parkIdentity
+	l.parkIdentity = nil
+	l.mu.Unlock()
+	// Fired once the hook is claimed, so a test that arms the next park on this signal never
+	// has its hook taken by the call that sent it.
+	l.identityAsked.Fire(serverUID)
+	if park != nil {
+		park()
+	}
+
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch {
+	case l.err != nil:
+		return l.err
+	case l.conn != nil:
+		return l.id.identityFor(serverUID)
+	case l.recorded != nil:
+		return l.recorded.identityFor(serverUID)
+	}
+	return kubeconn.ErrNoConnection
 }
 
 func (l *fakeLease) State() kubeconn.State { return kubeconn.State{} }
@@ -926,6 +1022,20 @@ func start(t *testing.T, svc *Service) {
 	stop, err := svc.Start(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = stop(context.Background()) })
+}
+
+// newTrackingService is a started service tracking cache 1 (testParams, for uid-1) over a lease
+// that answers as uid, on a cluster serving pods.
+func newTrackingService(t *testing.T, uid string) (*Service, *fakeLease, *fakeCluster) {
+	t.Helper()
+	cluster := newFakeCluster(t)
+	cluster.serve("v1", listable("Pod", "pods", true))
+	svc, pool := newTestService(t)
+	lease := pool.lease("prod")
+	lease.connect(t, cluster, uid)
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	return svc, lease, cluster
 }
 
 // awaitDiscovered settles on a sweep that answered; awaitReason on whichever verdict a test

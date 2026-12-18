@@ -52,7 +52,8 @@ identity) → the cache pass (discovery, `ClusterCachedKind` records) → each k
 
 ## Identity
 
-A context is not an identity. Ask `Lease.ConnFor(ctx, serverUID)`, which never waits; **never
+A context is not an identity. Ask `Lease.ConnFor(ctx, serverUID)`, which never waits;
+`Lease.IdentityFor` answers with none too, by the kube-context's identity record; **never
 correlate a connection with `State.ServerUID`**, which lags. → [ADR](../../../docs/adr/2026-08-25-connection-carried-identity.md), [ADR](../../../docs/adr/2026-08-27-identity-driven-retirement.md).
 
 ## Events
@@ -78,7 +79,7 @@ within a timeline only. → [ADR](../../../docs/adr/2026-09-02-event-timelines.m
   the pair is checked before a join. → [ADR](../../../../apps/desktop/docs/adr/2026-11-30-serve-the-dashboard-overview-from-one-local-server-read.md).
 - **Under `Connecting`, KubeQuery trusts a kind by its cookie**: `CachedData().ListedKinds` reads
   the catalog kinds with one, against the fold's `UnansweredKindRefs`, which is not on the wire. Discovery's `StoreFailed` and `IdentityMismatch`
-  are the cache's verdict ahead of the per-kind fold. `Trusted()` and `ReadActiveCache` are
+  are the cache's verdict ahead of `Paused` and the per-kind fold. `Trusted()` and `ReadActiveCache` are
   cache-wide and still withhold a `Connecting` cache. → [ADR](../../../docs/adr/2026-11-03-a-connecting-cache-answers-from-the-kinds-that-have-listed.md).
 - The data-rate sample feed holds its own claim and subscribes to
   `Lease.ListenForDataRateChanges` before it sends `Lease.DataRates`; each nudge then sends the
@@ -136,6 +137,8 @@ Speaks cache ids, contexts, server UIDs and GVRs; never records.
   claims the new generation, and subscribes the sweep's wake to it, after `fn`.
 - Two arming levels that AND: `TrackDiscovery` and `TrackKind`.
 - Nothing syncs into a cache whose connection does not vouch for its `ServerUID`.
+  **`GetDiscoveryState` stores no verdict**: it reads the sweep off the supervisor and the
+  identity off the lease, through `readDiscovery` alone. → [ADR](../../../docs/adr/2026-12-18-read-a-caches-verdicts-when-asked.md)
 - A verdict is a state watch; `false` from `Get*State` means not yet observed.
 - Snapshot `s.tracked` under `s.mu`, act outside it.
 - The sweep writes only on a changed kinds hash. → [ADR](../../../docs/adr/2026-09-02-discovery-sweep-rules.md).

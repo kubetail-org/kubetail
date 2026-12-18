@@ -235,9 +235,8 @@ func preferredGroupVersions(doc metav1.APIGroupList) []string {
 }
 
 // probeResources is the fan-out: one document per group-version, filtered to what a kind
-// sync can mirror, written to kind_catalog. Its value is the kinds hash it committed — the rows
-// belong on disk, and a hash is all "the answer moved" requires.
-func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connection, pass *supervisor.JobPass[uint64]) supervisor.Result {
+// sync can mirror, written to kind_catalog. Its value is the SweepAnswer it committed.
+func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connection, pass *supervisor.JobPass[SweepAnswer]) supervisor.Result {
 	gvs, ok := fanOutInput(pass.Snapshot())
 	if !ok {
 		// Neither document has answered yet. The data edge is what brings this back, so a
@@ -265,9 +264,9 @@ func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connectio
 		sess.announce()
 	}
 
-	sess.recordSweep(!complete, strings.Join(failed, "; "))
-	if !pass.Known() || kindsHash != pass.Prev() {
-		pass.Commit(kindsHash)
+	next := SweepAnswer{KindsHash: kindsHash, Partial: !complete, Message: strings.Join(failed, "; ")}
+	if !pass.Known() || next != pass.Prev() {
+		pass.Commit(next)
 	}
 	return supervisor.Succeeded()
 }
@@ -465,22 +464,21 @@ func kindsHashOf(rows []kubestore.KindCatalogRow, prune bool) uint64 {
 	return h.Sum64()
 }
 
-// discoveryStateOf projects the supervisor's snapshot into what the seam serves. partial and
-// message are the session's own record of the last sweep, which no Result can carry.
-func discoveryStateOf(snap supervisor.Snapshot, partial bool, message string) DiscoveryState {
+// discoveryStateOf projects the supervisor's snapshot into what the seam serves.
+func discoveryStateOf(snap supervisor.Snapshot) DiscoveryState {
 	state := DiscoveryState{
 		APIVersions: supervisor.GetJobObservation[[]string](snap, nameAPIVersions),
 		APIGroups:   supervisor.GetJobObservation[[]string](snap, nameAPIGroups),
-		Resources:   supervisor.GetJobObservation[uint64](snap, nameResources),
+		Resources:   supervisor.GetJobObservation[SweepAnswer](snap, nameResources),
 	}
-	state.Reason, state.Message = discoveryVerdict(state, partial, message)
+	state.Reason, state.Message = discoveryVerdict(state)
 	return state
 }
 
 // discoveryVerdict is the precedence rule the seam owes its consumers: a suspended session
 // over a failing read, a failing read over one that has yet to answer. Made here because the
 // news feed gates on it either way, and a boundary folding its own would fold it differently.
-func discoveryVerdict(state DiscoveryState, partial bool, message string) (string, string) {
+func discoveryVerdict(state DiscoveryState) (string, string) {
 	reads := []Attempts{state.APIVersions.Attempts, state.APIGroups.Attempts, state.Resources.Attempts}
 	for _, a := range reads {
 		if a.LastAttempt.Verdict == supervisor.VerdictSuspended {
@@ -495,8 +493,8 @@ func discoveryVerdict(state DiscoveryState, partial bool, message string) (strin
 	switch {
 	case !state.Resources.Known():
 		return ReasonDiscovering, ""
-	case partial:
-		return ReasonPartial, message
+	case state.Resources.Value.Partial:
+		return ReasonPartial, state.Resources.Value.Message
 	}
 	return ReasonDiscovered, ""
 }

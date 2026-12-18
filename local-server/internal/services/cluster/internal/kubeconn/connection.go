@@ -51,6 +51,11 @@ var ErrNoConnection = errors.New("no connection for kube-context")
 // remedy differs: an outage passes on its own, a context now naming another cluster does not.
 var ErrIdentityMismatch = errors.New("connection is not the requested cluster")
 
+// ErrNotIdentified is the ErrIdentityMismatch of a connection that has not said which server it
+// reached: it serves no cluster's work, but unlike another UID it is no evidence of another
+// server. Every new connection passes through it.
+var ErrNotIdentified = fmt.Errorf("%w: the connection has not said which server it reached", ErrIdentityMismatch)
+
 // The tuning every connection carries. The credentials come from the user's file; the budget
 // and the name we dial under are this package's to set.
 const (
@@ -91,6 +96,9 @@ type Connection struct {
 	// over. Anything that pairs the two later is re-deriving it, and a connection replaced
 	// between the two commits pairs a new one with the old one's answer.
 	identity atomic.Pointer[connIdentity]
+	// identityRecord is the identity record of the kube-context this connection was built for,
+	// which each stamp is reported to. Nil in a connection built outside the pool.
+	identityRecord *identityRecord
 
 	// seq identifies this connection among every one this process builds, so that
 	// "the connection was replaced" is a fact a reader can compare rather than infer.
@@ -154,10 +162,14 @@ func (c *Connection) ServerUID() (string, bool) {
 // none yet, vouching for none any more — so a caller cannot re-derive them from the parts and
 // drift.
 func (c *Connection) IdentityFor(serverUID string) error {
-	id := c.identity.Load()
+	return identityFor(c.identity.Load(), serverUID)
+}
+
+// identityFor is id's answer for serverUID; a nil id is one nothing has written.
+func identityFor(id *connIdentity, serverUID string) error {
 	switch {
 	case id == nil:
-		return fmt.Errorf("%w: the connection has not said which server it reached", ErrIdentityMismatch)
+		return ErrNotIdentified
 	case id.conflicted:
 		return fmt.Errorf("%w: the server behind the connection was replaced, so it vouches for neither cluster", ErrIdentityMismatch)
 	case id.uid != serverUID:
@@ -174,7 +186,8 @@ func (c *Connection) conflicted() bool {
 	return id != nil && id.conflicted
 }
 
-// setServerUID records the cluster a probe reached over this connection.
+// setServerUID records the cluster a probe reached over this connection, and reports each
+// stamp it writes to its kube-context's identity record.
 //
 // The stamp is never overwritten. A second, different uid is the server being replaced behind
 // unchanged credentials, and **both identities become untrustworthy over this connection**:
@@ -182,16 +195,23 @@ func (c *Connection) conflicted() bool {
 // vouched for by a connection that has already answered as something else. So the conflict is
 // recorded and the connection stops vouching, which refuses every caller.
 //
-// Refusing is the whole of what this does. What clears it is the connection probe's rebuild arm,
+// Refusing is the whole of what a conflict does. What clears it is the connection probe's rebuild arm,
 // which reads the conflict back through conflicted(); retiring the old connection belongs to the
 // pool, and alone would not help, since Conn hands out a retired connection too (Done is how a
 // holder hears about one).
 func (c *Connection) setServerUID(uid string) {
+	// Held across the stamp and the record, so no read of the record still vouches once the
+	// connection refuses.
+	if rec := c.identityRecord; rec != nil {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+	}
 	for {
 		id := c.identity.Load()
 		switch {
 		case id == nil:
 			if c.identity.CompareAndSwap(nil, &connIdentity{uid: uid}) {
+				c.identityRecord.record_UNSAFE(c)
 				return
 			}
 			// Another run stamped first; re-read and judge against what it wrote.
@@ -200,9 +220,44 @@ func (c *Connection) setServerUID(uid string) {
 			return
 		}
 		if c.identity.CompareAndSwap(id, &connIdentity{uid: id.uid, conflicted: true}) {
+			c.identityRecord.record_UNSAFE(c)
 			return
 		}
 	}
+}
+
+// identityRecord is what a kube-context's connections have said about the server they reach: the
+// stamp of the newest of them to write one. The kube-context answers by it while its connection
+// is gone or has said nothing. One per kube-context, shared by every connection the pool builds
+// for it; it holds no connection.
+type identityRecord struct {
+	mu sync.Mutex
+	// seq is the seq of the connection id came from. A connection's seq is never reused, and a
+	// newer connection's is higher.
+	seq uint64
+	id  *connIdentity
+}
+
+// record_UNSAFE takes conn's stamp unless a newer connection has written one: a probe that was
+// running over an outgoing connection still counts until the connection that replaced it
+// answers. The caller holds mu, and wrote the stamp under it.
+func (rec *identityRecord) record_UNSAFE(conn *Connection) {
+	if rec == nil {
+		return
+	}
+	if conn.seq < rec.seq {
+		return
+	}
+	rec.seq, rec.id = conn.seq, conn.identity.Load()
+}
+
+// identityFor is the kube-context's answer for serverUID: ErrNotIdentified while none of its
+// connections has said which server it reached.
+func (rec *identityRecord) identityFor(serverUID string) error {
+	rec.mu.Lock()
+	id := rec.id
+	rec.mu.Unlock()
+	return identityFor(id, serverUID)
 }
 
 // dynamicBuilder builds a connection's dynamic client.

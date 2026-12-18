@@ -24,6 +24,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"k8s.io/client-go/rest"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/supervisor"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
@@ -300,6 +301,75 @@ func TestConnectionDropsItsConnectionWhenTheContextDeparts(t *testing.T) {
 	assert.True(t, second.departed)
 	assert.Nil(t, second.conn)
 	assert.Empty(t, second.endpoint)
+}
+
+// The kube-context's identity record outlives its connection: a departure and a failed rebuild
+// keep it, and the connection a rebuild makes reports to the same one.
+func TestEveryValueOfAContextCarriesOneIdentityRecord(t *testing.T) {
+	t.Parallel()
+
+	cfg := serving(serveAPI(t), "prod", "key-1")
+	_, first := connect(t, cfg, connInfo{})
+	require.NotNil(t, first.identityRecord)
+	require.True(t, first.conn.identityRecord == first.identityRecord)
+	first.conn.setServerUID("uid-1")
+
+	cfg.rotate("prod", "")
+	_, departed := connect(t, cfg, first)
+	assert.Nil(t, departed.conn)
+	assert.True(t, departed.identityRecord == first.identityRecord, "a departure keeps the record")
+	pass := supervisor.NewJobPass("prod", &departed, supervisor.Snapshot{})
+	(&connectionProbe{kubecfgSvc: cfg}).Run(t.Context(), pass)
+	_, recorded := pass.Updated()
+	assert.False(t, recorded, "a second departure commits nothing")
+
+	cfg.setTLS(rest.TLSClientConfig{CAFile: "/nonexistent/ca.crt"})
+	cfg.rotate("prod", "key-2")
+	res, failed := connect(t, cfg, departed)
+	require.Equal(t, ReasonResolveFailed, res.Reason())
+	assert.True(t, failed.identityRecord == first.identityRecord, "a failed rebuild keeps the record")
+	assert.NoError(t, failed.identityRecord.identityFor("uid-1"), "and what it recorded")
+
+	cfg.setTLS(rest.TLSClientConfig{})
+	_, back := connect(t, cfg, failed)
+	require.NotNil(t, back.conn)
+	assert.True(t, back.identityRecord == first.identityRecord, "a rebuild keeps the record")
+	assert.True(t, back.conn.identityRecord == first.identityRecord, "and its connection reports to it")
+	assert.NoError(t, back.identityRecord.identityFor("uid-1"), "the identity before answers")
+	assert.ErrorIs(t, back.conn.IdentityFor("uid-1"), ErrNotIdentified, "but holds no work to it")
+}
+
+// A context's first connection has no record to inherit, so it starts one: nothing has said
+// which server the context reaches yet.
+func TestAContextsFirstConnectionStartsItsRecord(t *testing.T) {
+	t.Parallel()
+
+	cfg := serving(serveAPI(t), "prod", "key-1")
+	_, first := connect(t, cfg, connInfo{})
+
+	assert.ErrorIs(t, first.identityRecord.identityFor("uid-1"), ErrNotIdentified)
+}
+
+// The newest connection to write answers for the context, whenever its write lands: a late
+// first UID over an outgoing connection counts until the one that replaced it answers, and a
+// late write over an older connection never overrides a newer one's.
+func TestTheNewestConnectionToWriteAnswersForTheContext(t *testing.T) {
+	t.Parallel()
+
+	record := &identityRecord{}
+	first := &Connection{seq: connSeq.Add(1), identityRecord: record}
+	outgoing := &Connection{seq: connSeq.Add(1), identityRecord: record}
+	replacement := &Connection{seq: connSeq.Add(1), identityRecord: record}
+	first.setServerUID("uid-1")
+
+	outgoing.setServerUID("uid-other")
+	assert.NoError(t, record.identityFor("uid-other"), "the outgoing connection's late UID counts")
+	assert.ErrorIs(t, record.identityFor("uid-1"), ErrIdentityMismatch)
+
+	replacement.setServerUID("uid-1")
+	outgoing.setServerUID("uid-2")
+	assert.NoError(t, record.identityFor("uid-1"), "an older connection's late conflict does not override it")
+	assert.ErrorIs(t, outgoing.IdentityFor("uid-other"), ErrIdentityMismatch, "though it refuses its own work")
 }
 
 // The trap: a build that fails commits the new fingerprint, so a run keyed on the fingerprint
@@ -850,4 +920,32 @@ func runCanceled[T any](t *testing.T, ctx context.Context, p supervisor.Job[T], 
 	t.Helper()
 	snap := supervisor.NewSnapshot(map[string]any{nameConnection: connInfo{conn: conn}})
 	return p.Run(ctx, supervisor.NewJobPass[T]("prod", nil, snap))
+}
+
+// A conflict lands on the connection and in its kube-context's identity record as one step: no
+// read of the record may still vouch once ConnFor refuses.
+func TestAConflictReachesTheConnectionAndTheRecordTogether(t *testing.T) {
+	t.Parallel()
+
+	record := &identityRecord{}
+	conn := &Connection{seq: connSeq.Add(1), identityRecord: record}
+	conn.setServerUID("uid-1")
+
+	record.mu.Lock()
+	done := make(chan struct{})
+	go func() {
+		conn.setServerUID("uid-2")
+		close(done)
+	}()
+	// A negative assertion, bounded: the write waits on the record before it touches the
+	// connection.
+	testutil.NoRecv(t, done, 50*time.Millisecond, "a write while the record is held")
+	assert.NoError(t, conn.IdentityFor("uid-1"), "the connection's stamp is unchanged")
+	record.mu.Unlock()
+	testutil.Wait(t, done, "the write")
+
+	assert.ErrorIs(t, conn.IdentityFor("uid-1"), ErrIdentityMismatch)
+	err := record.identityFor("uid-1")
+	assert.ErrorIs(t, err, ErrIdentityMismatch)
+	assert.NotErrorIs(t, err, ErrNotIdentified)
 }
