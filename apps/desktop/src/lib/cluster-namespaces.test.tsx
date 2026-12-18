@@ -50,7 +50,7 @@ beforeEach(() => {
     absent: () => false,
     active: true,
     phase: 'connecting',
-    lineage: undefined,
+    followed: undefined,
   });
 });
 
@@ -61,7 +61,7 @@ describe('ClusterNamespacesProvider', () => {
       absent: () => false,
       active: true,
       phase: 'live',
-      lineage: 1,
+      followed: undefined,
     });
     const { result } = renderHook(useClusterNamespaces, { wrapper: wrapper(true) });
     expect(result.current).toEqual({ namespaces: ['checkout', 'default', 'kube-system'], active: true, phase: 'live' });

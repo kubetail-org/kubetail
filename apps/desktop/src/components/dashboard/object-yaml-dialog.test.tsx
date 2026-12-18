@@ -40,11 +40,11 @@ const row = (phase: string, uid = 'u1') => ({
   rawJSON: { apiVersion: 'v1', kind: 'Pod', status: { phase } },
 });
 
-// `lineage` null is a watch that holds no list.
-const watch = (objects: unknown[], phase = 'live', lineage: number | null = 1, active = true) =>
+// `followed` is the fold's last body for the object, which the hook reads once `objects` lacks it.
+const watch = (objects: unknown[], phase = 'live', followed?: unknown, active = true) =>
   act(() => {
     // A live watch lacking the object says it is absent.
-    store.watched = { objects, absent: () => phase === 'live', active, phase, lineage: lineage ?? undefined };
+    store.watched = { objects, absent: () => phase === 'live', active, phase, followed };
     store.listeners.forEach((listener) => listener());
   });
 
@@ -108,12 +108,12 @@ describe('ObjectYamlDialog', () => {
     watch([row('Running')]);
     render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
     await screen.findByRole('dialog');
-    watch([], 'reconnecting');
+    watch([], 'reconnecting', row('Running'));
     expect(code()).toHaveTextContent('phase: Running');
     expect(within(dialog()).getByText('Reconnecting · showing the last version')).toBeInTheDocument();
     expect(dialog()).toHaveAccessibleDescription('Pod · default · YAML');
 
-    watch([]);
+    watch([], 'live', row('Running'));
     expect(code()).toHaveTextContent('phase: Running');
     expect(within(dialog()).getByText('Deleted · its last version').parentElement).toHaveClass('text-destructive');
     expect(dialog()).toHaveAccessibleDescription('Pod · default · YAML · deleted');
@@ -123,7 +123,7 @@ describe('ObjectYamlDialog', () => {
     watch([row('Running')]);
     render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
     await screen.findByRole('dialog');
-    watch([], 'failed', null);
+    watch([], 'failed');
     expect(code()).toBeNull();
     expect(within(dialog()).getByText('Couldn’t read this object from the cache.')).toBeInTheDocument();
     expect(within(dialog()).getByRole('button', { name: 'Copy' })).toBeDisabled();
@@ -134,11 +134,11 @@ describe('ObjectYamlDialog', () => {
     watch([row('Running')]);
     render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
     await screen.findByRole('dialog');
-    watch([], 'connecting', null);
+    watch([], 'connecting');
     expect(code()).toBeNull();
     expect(within(dialog()).getByText('Loading…')).toBeInTheDocument();
     expect(within(dialog()).getByRole('button', { name: 'Copy' })).toBeDisabled();
-    watch([], 'live', 2);
+    watch([], 'live');
     expect(within(dialog()).getByText('This object is no longer in the cluster.')).toBeInTheDocument();
     expect(within(dialog()).queryByText('Deleted · its last version')).not.toBeInTheDocument();
   });
@@ -161,7 +161,7 @@ describe('ObjectYamlDialog', () => {
     expect(useObjectsMock).not.toHaveBeenCalled();
     rerender(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
     await screen.findByRole('dialog');
-    expect(useObjectsMock).toHaveBeenCalledWith(POD, { unshared: true });
+    expect(useObjectsMock).toHaveBeenCalledWith(POD, { unshared: true, follow: 'u1' });
   });
 
   it('lets the keyboard reach and scroll the YAML', async () => {
@@ -179,7 +179,7 @@ describe('ObjectYamlDialog', () => {
   });
 
   it('says so without an active cache', async () => {
-    watch([], 'connecting', null, false);
+    watch([], 'connecting', undefined, false);
     render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
     await screen.findByRole('dialog');
     expect(within(dialog()).getByText('No synced cache for this cluster.')).toBeInTheDocument();

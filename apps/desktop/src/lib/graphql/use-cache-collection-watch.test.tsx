@@ -38,7 +38,7 @@ const push = (...frames: Frame[]) => {
   acc = reduce!(acc, frames);
 };
 
-function renderWatch(cacheID = 'c1') {
+function renderWatch(cacheID = 'c1', follow?: string) {
   return renderHook(
     ({ cache }: { cache: string }) =>
       useCacheCollectionWatch<Frame, Row>(
@@ -51,6 +51,7 @@ function renderWatch(cacheID = 'c1') {
             provenance: joinProvenance(d.watch.cacheID),
           }),
           currentProvenance: joinProvenance(cache),
+          follow,
         },
       ),
     { initialProps: { cache: cacheID } },
@@ -155,5 +156,75 @@ describe('useCacheCollectionWatch', () => {
     push(frame('Bookmark', null, 'c2'));
     rerender({ cache: 'c2' });
     expect(result.current.items).toEqual([]);
+  });
+
+  it('follows an item to its last change, though its deletion lands in the same batch', () => {
+    const { result, rerender } = renderWatch('c1', 'a');
+    push(frame('Added', { uid: 'a', name: 'a1' }), frame('Added', { uid: 'b', name: 'b1' }), frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+    expect(result.current.followed).toEqual({ uid: 'a', name: 'a1' });
+
+    push(
+      frame('Modified', { uid: 'a', name: 'a2' }),
+      frame('Deleted', { uid: 'a', name: '' }),
+      frame('Modified', { uid: 'b', name: 'b2' }),
+    );
+    rerender({ cache: 'c1' });
+    expect(result.current.items.map((r) => r.uid)).toEqual(['b']);
+    expect(result.current.followed).toEqual({ uid: 'a', name: 'a2' });
+  });
+
+  it('keeps the followed item through a reconnect, and drops it once the fold starts from nothing', () => {
+    const { result, rerender } = renderWatch('c1', 'a');
+    push(frame('Added', { uid: 'a', name: 'a1' }), frame('Bookmark', null));
+    acc = restart!(acc);
+    push(frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+    expect(result.current.items).toEqual([]);
+    expect(result.current.followed).toEqual({ uid: 'a', name: 'a1' });
+
+    rerender({ cache: 'c2' });
+    push(frame('Bookmark', null, 'c2'));
+    rerender({ cache: 'c2' });
+    expect(result.current.followed).toBeUndefined();
+  });
+
+  it('holds a snapshot’s followed item until its Bookmark', () => {
+    const { result, rerender } = renderWatch('c1', 'a');
+    push(frame('Added', { uid: 'a', name: 'a1' }));
+    rerender({ cache: 'c1' });
+    expect(result.current.phase).toBe('connecting');
+    expect(result.current.followed).toBeUndefined();
+
+    push(frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+    expect(result.current.followed).toEqual({ uid: 'a', name: 'a1' });
+
+    // A reconnect's replay replaces it at its own Bookmark.
+    acc = restart!(acc);
+    push(frame('Added', { uid: 'a', name: 'a2' }));
+    rerender({ cache: 'c1' });
+    expect(result.current.followed).toEqual({ uid: 'a', name: 'a1' });
+    push(frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+    expect(result.current.followed).toEqual({ uid: 'a', name: 'a2' });
+  });
+
+  it('drops an interrupted snapshot’s followed item', () => {
+    const { result, rerender } = renderWatch('c1', 'a');
+    push(frame('Added', { uid: 'a', name: 'a1' }));
+    acc = restart!(acc);
+    push(frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+    expect(result.current.phase).toBe('live');
+    expect(result.current.items).toEqual([]);
+    expect(result.current.followed).toBeUndefined();
+  });
+
+  it('follows nothing without an id to follow', () => {
+    const { result, rerender } = renderWatch();
+    push(frame('Added', { uid: 'a', name: 'a1' }), frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+    expect(result.current.followed).toBeUndefined();
   });
 });

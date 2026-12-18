@@ -169,6 +169,52 @@ describe('restartCollectionWatch', () => {
   });
 });
 
+describe('collectionWatchReducer follow', () => {
+  const follow = collectionWatchReducer(
+    (frame: Frame) => ({ type: frame.type, id: frame.id ?? frame.item?.id, item: frame.item }),
+    'a',
+  );
+  // A Deleted frame's item is the identity alone, without the body.
+  const deleted = (id: string): Frame => ({ type: 'Deleted', id, item: null });
+
+  it('commits a snapshot’s item at its Bookmark', () => {
+    const listing = follow(undefined, [added('a', 1), added('b')]);
+    expect(listing.followed).toBeUndefined();
+    expect(follow(listing, [BOOKMARK]).followed).toEqual({ id: 'a', v: 1 });
+  });
+
+  it('keeps the last change through a deletion in the same batch', () => {
+    const synced = follow(undefined, [added('a', 1), BOOKMARK]);
+    const gone = follow(synced, [modified('a', 2), deleted('a'), modified('b', 1)]);
+    expect(gone.items.has('a')).toBe(false);
+    expect(gone.followed).toEqual({ id: 'a', v: 2 });
+  });
+
+  it('keeps the committed item when a replay lacks it, and drops an interrupted replay’s', () => {
+    const synced = follow(undefined, [added('a', 1), BOOKMARK]);
+    const interrupted = follow(restartCollectionWatch(synced), [added('a', 2)]);
+    expect(interrupted.followed).toEqual({ id: 'a', v: 1 });
+    expect(follow(restartCollectionWatch(interrupted), [BOOKMARK]).followed).toEqual({ id: 'a', v: 1 });
+  });
+
+  it('commits a replay’s last item at its Bookmark, though the replay then deletes it', () => {
+    const synced = follow(undefined, [added('a', 1), BOOKMARK]);
+    const replaying = follow(restartCollectionWatch(synced), [added('a', 2), deleted('a')]);
+    expect(replaying.items.has('a')).toBe(false);
+    expect(replaying.followed).toEqual({ id: 'a', v: 1 });
+
+    const whole = follow(replaying, [BOOKMARK]);
+    expect(whole.items.has('a')).toBe(false);
+    expect(whole.followed).toEqual({ id: 'a', v: 2 });
+    expect(whole.staged).toBeUndefined();
+  });
+
+  it('drops a first snapshot’s item when the stream drops before its Bookmark', () => {
+    const interrupted = follow(undefined, [added('a', 1)]);
+    expect(follow(restartCollectionWatch(interrupted), [BOOKMARK]).followed).toBeUndefined();
+  });
+});
+
 describe('collectionWatchReducer delivery', () => {
   const synced = reduce(undefined, [added('x'), BOOKMARK]);
 

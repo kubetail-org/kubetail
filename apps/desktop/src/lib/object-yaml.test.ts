@@ -63,22 +63,23 @@ describe('objectYaml', () => {
 describe('useObjectYaml', () => {
   const POD = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u1', namespace: 'shop', name: 'web-1' };
   const row = (phase: string, uid = 'u1') => ({ uid, name: 'web-1', rawJSON: { status: { phase } } });
-  // `lineage` null is a watch that holds no list. A live watch lacking an object says it is
-  // absent, as one that holds a row for every object it names does.
-  const watch = (objects: { uid: string }[], phase = 'live', lineage: number | null = 1, active = true) =>
+  // `followed` is the fold's last body for the object, which the hook reads once `objects` lacks it.
+  // A live watch lacking an object says it is absent, as one that holds a row for every object
+  // it names does.
+  const watch = (objects: { uid: string }[], phase = 'live', followed?: unknown, active = true) =>
     useObjectsMock.mockReturnValue({
       objects,
       absent: (uid: string) => phase === 'live' && !objects.some((o) => o.uid === uid),
       active,
       phase,
-      lineage: lineage ?? undefined,
+      followed,
     });
   const RUNNING = 'status:\n  phase: Running\n';
 
-  it('watches the object’s kind on a connection of its own', () => {
+  it('follows the object’s uid on a connection of its own', () => {
     watch([]);
     renderHook(() => useObjectYaml(POD));
-    expect(useObjectsMock).toHaveBeenCalledWith(POD, { unshared: true });
+    expect(useObjectsMock).toHaveBeenCalledWith(POD, { unshared: true, follow: 'u1' });
   });
 
   it('follows the body live as it changes', () => {
@@ -90,47 +91,19 @@ describe('useObjectYaml', () => {
     expect(result.current).toEqual({ state: 'live', yaml: RUNNING });
   });
 
-  it('keeps the last body through a reconnect, and marks it deleted once the live watch lacks it', () => {
-    watch([row('Running')]);
+  it('shows the fold’s last body through a reconnect, and marks it deleted once the live watch lacks it', () => {
+    watch([], 'reconnecting', row('Running'));
     const { result, rerender } = renderHook(() => useObjectYaml(POD));
-    watch([], 'reconnecting');
-    rerender();
     expect(result.current).toEqual({ state: 'reconnecting', yaml: RUNNING });
-    watch([row('Running', 'other')]);
+    watch([row('Running', 'other')], 'live', row('Running'));
     rerender();
     expect(result.current).toEqual({ state: 'deleted', yaml: RUNNING });
   });
 
-  it('drops the last body when the watch’s replay is refused', () => {
-    watch([row('Running')]);
-    const { result, rerender } = renderHook(() => useObjectYaml(POD));
-    watch([], 'failed', null);
-    rerender();
+  it('shows no body when the watch’s replay is refused', () => {
+    watch([], 'failed');
+    const { result } = renderHook(() => useObjectYaml(POD));
     expect(result.current).toEqual({ state: 'failed', yaml: undefined });
-    // Nothing of the refused object comes back once the watch is live again without it.
-    watch([], 'live', 2);
-    rerender();
-    expect(result.current).toEqual({ state: 'missing', yaml: undefined });
-  });
-
-  it('drops the last body once the fold starts again from nothing, though no render saw it start', () => {
-    watch([row('Running')]);
-    const { result, rerender } = renderHook(() => useObjectYaml(POD));
-    // A refused replay and its whole retry, or another cache's listing, in one batch.
-    watch([row('Running', 'other')], 'live', 2);
-    rerender();
-    expect(result.current).toEqual({ state: 'missing', yaml: undefined });
-  });
-
-  it('keeps a deleted object’s body after the deletion', () => {
-    watch([row('Running')]);
-    const { result, rerender } = renderHook(() => useObjectYaml(POD));
-    watch([]);
-    rerender();
-    expect(result.current).toEqual({ state: 'deleted', yaml: RUNNING });
-    watch([], 'reconnecting');
-    rerender();
-    expect(result.current).toEqual({ state: 'reconnecting', yaml: RUNNING });
   });
 
   it('waits for the snapshot, then says the object is missing from it', () => {
@@ -143,7 +116,13 @@ describe('useObjectYaml', () => {
   });
 
   it('waits while the live watch names the object but could not read it', () => {
-    useObjectsMock.mockReturnValue({ objects: [], absent: () => false, active: true, phase: 'live', lineage: 1 });
+    useObjectsMock.mockReturnValue({
+      objects: [],
+      absent: () => false,
+      active: true,
+      phase: 'live',
+      followed: undefined,
+    });
     const { result, rerender } = renderHook(() => useObjectYaml(POD));
     expect(result.current).toEqual({ state: 'loading', yaml: undefined });
     watch([row('Running')]);
@@ -152,7 +131,7 @@ describe('useObjectYaml', () => {
   });
 
   it('says there is no cache without an active one', () => {
-    watch([row('Running')], 'live', 1, false);
+    watch([row('Running')], 'live', row('Running'), false);
     const { result } = renderHook(() => useObjectYaml(POD));
     expect(result.current).toEqual({ state: 'no-cache', yaml: undefined });
   });
@@ -182,7 +161,8 @@ describe('useObjectYaml over the real watch', () => {
     type: 'next',
     payload: { errors: [{ message: 'forbidden' }], data: null, extensions: { subscriptionFailed: 'stream' } },
   });
-  const ADDED = frame('Added', { ...POD, creationTimestamp: '', rawJSON: { previous: true }, status: null });
+  const body = (rawJSON: unknown) => ({ ...POD, creationTimestamp: '', rawJSON, status: null });
+  const ADDED = frame('Added', body({ previous: true }));
   const BOOKMARK = frame('Bookmark', null);
   const emit = (raw: string) => liveChannel().onmessage!(raw);
 
@@ -190,24 +170,55 @@ describe('useObjectYaml over the real watch', () => {
     vi.useRealTimers();
   });
 
-  // The hook over the real watch, once its first channel is open.
-  async function mount() {
+  function renderOverRealWatch() {
     flushSubscriptionsSynchronously();
-    vi.useFakeTimers();
     channels.length = 0;
     invokeMock.mockReset();
     invokeMock.mockImplementation(async () => channels.length);
     useObjectsMock.mockImplementation(actual.useClusterCachedDataObjects);
     const client = new Client({ url: 'tauri://graphql', exchanges: [tauriSubscriptionExchange] });
     const wrapper = ({ children }: { children: ReactNode }) => createElement(Provider, { value: client }, children);
-    const { result } = renderHook(() => useObjectYaml(POD), { wrapper });
-
-    await vi.waitFor(() => expect(channels).toHaveLength(1));
-    return result;
+    return renderHook(() => useObjectYaml(POD), { wrapper });
   }
 
+  it('shows the modified body as the last version when the change and the deletion land in one batch', async () => {
+    const { result } = renderOverRealWatch();
+    await vi.waitFor(() => expect(channels).toHaveLength(1));
+    await act(async () => [OPEN, ADDED, BOOKMARK].forEach(emit));
+    expect(result.current).toEqual({ state: 'live', yaml: 'previous: true\n' });
+
+    await act(async () => [frame('Modified', body({ last: true })), frame('Deleted', body(null))].forEach(emit));
+    expect(result.current).toEqual({ state: 'deleted', yaml: 'last: true\n' });
+  });
+
+  it('shows no body before the snapshot’s Bookmark', async () => {
+    const { result } = renderOverRealWatch();
+    await vi.waitFor(() => expect(channels).toHaveLength(1));
+    await act(async () => [OPEN, ADDED].forEach(emit));
+    expect(result.current).toEqual({ state: 'loading', yaml: undefined });
+    await act(async () => emit(BOOKMARK));
+    expect(result.current).toEqual({ state: 'live', yaml: 'previous: true\n' });
+  });
+
+  it('calls the object missing, not deleted, when its first snapshot is interrupted', async () => {
+    vi.useFakeTimers();
+    const { result } = renderOverRealWatch();
+    await vi.waitFor(() => expect(channels).toHaveLength(1));
+    await act(async () => [OPEN, ADDED].forEach(emit));
+
+    // The stream drops before its Bookmark, and the retry lists nothing.
+    await act(async () => emit(COMPLETE));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(channels).toHaveLength(2));
+    await act(async () => [OPEN, BOOKMARK].forEach(emit));
+    expect(result.current).toEqual({ state: 'missing', yaml: undefined });
+  });
+
   it('shows no refused body when the refusal and a whole retry land in one batch', async () => {
-    const result = await mount();
+    vi.useFakeTimers();
+    const { result } = renderOverRealWatch();
+
+    await vi.waitFor(() => expect(channels).toHaveLength(1));
     await act(async () => [OPEN, ADDED, BOOKMARK].forEach(emit));
     expect(result.current).toEqual({ state: 'live', yaml: 'previous: true\n' });
 
@@ -229,7 +240,8 @@ describe('useObjectYaml over the real watch', () => {
   });
 
   it('waits on an object the snapshot names but could not read', async () => {
-    const result = await mount();
+    const { result } = renderOverRealWatch();
+    await vi.waitFor(() => expect(channels).toHaveLength(1));
     await act(async () => [OPEN, frame('Added', null, 'u1'), BOOKMARK].forEach(emit));
     expect(result.current).toEqual({ state: 'loading', yaml: undefined });
     await act(async () =>

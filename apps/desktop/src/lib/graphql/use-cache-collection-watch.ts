@@ -40,12 +40,9 @@ import type {
   SubscriptionReducer,
 } from '@/lib/graphql/use-folded-subscription';
 
-// The reduced set, tagged with the provenance its items were folded under, and its lineage:
-// a number that is new each time the fold starts from nothing, and that a reconnect's
-// restart keeps. A refused replay and a provenance change both start from nothing.
-type CollectionSnapshot<T> = CollectionState<T> & { provenance: string; lineage: number };
-
-let nextLineage = 0;
+// The reduced set, tagged with the provenance its items were folded under. A refused replay
+// and a provenance change fold from nothing, which drops the followed item.
+type CollectionSnapshot<T> = CollectionState<T> & { provenance: string };
 
 // One frame as `select`ed: its change, and the frame's own provenance (built off the same
 // dimensions as `currentProvenance`).
@@ -62,16 +59,15 @@ export function joinProvenance(...parts: string[]): string {
 function provenanceReducer<Data, T>(
   select: (data: Data) => CacheCollectionChange<T>,
   currentProvenance: string,
+  follow: string | undefined,
 ): SubscriptionReducer<Data, CollectionSnapshot<T>> {
-  const fold = collectionWatchReducer((change: CacheCollectionChange<T>) => change);
+  const fold = collectionWatchReducer((change: CacheCollectionChange<T>) => change, follow);
   const reduce: SubscriptionReducer<Data, CollectionSnapshot<T>> = (prev, frames) => {
     // Fold onto nothing when the current provenance changed under us (cache swap / kind switch).
     const base = prev && prev.provenance === currentProvenance ? prev : undefined;
     // Drop stragglers from a superseded subscription.
     const current = frames.map(select).filter((change) => change.provenance === currentProvenance);
-    if (!base) nextLineage += 1;
-    const lineage = base ? base.lineage : nextLineage;
-    return { ...fold(base, current), provenance: currentProvenance, lineage };
+    return { ...fold(base, current), provenance: currentProvenance };
   };
   // A reconnect keeps the last whole set on show; the fold drops it if its provenance moved.
   reduce.restart = restartCollectionWatch;
@@ -80,8 +76,8 @@ function provenanceReducer<Data, T>(
 }
 
 // Runs a per-cache collection watch; returns reduced items (insertion order), whether the
-// item an id names does not exist (`absent`, as `isAbsent`), `phase`, and the items'
-// `lineage`, undefined while the fold holds no list.
+// item an id names does not exist (`absent`, as `isAbsent`), `phase`, and `followed`, the
+// list on show's last item for the id `follow` names, deleted or not.
 // Liveness (`active`) stays with the caller, which derived `pause` from it.
 export function useCacheCollectionWatch<Data, T>(
   args: UseSubscriptionArgs<AnyVariables, Data>,
@@ -90,16 +86,19 @@ export function useCacheCollectionWatch<Data, T>(
     select: (data: Data) => CacheCollectionChange<T>;
     // The active subscription's provenance — built off the same dimensions `select` reads.
     currentProvenance: string;
+    // The id of one item to follow through its deletion, on an `unshared` watch: a shared
+    // fold runs one consumer's reducer for all. Fixed for the watch's life.
+    follow?: string;
   } & SubscriptionOptions,
 ): {
   items: T[];
   absent: (id: string) => boolean;
   phase: SubscriptionPhase;
-  lineage: number | undefined;
+  followed: T | undefined;
 } {
-  const { select, currentProvenance, unshared } = opts;
+  const { select, currentProvenance, follow, unshared } = opts;
 
-  const reduce = provenanceReducer(select, currentProvenance);
+  const reduce = provenanceReducer(select, currentProvenance, follow);
   const { data, connected, error, phase } = useFoldedSubscription(args, reduce, { unshared });
 
   // Read only a set tagged for the current provenance: on a swap/switch the accumulator
@@ -111,5 +110,5 @@ export function useCacheCollectionWatch<Data, T>(
   const activePhase = active ? phase : phaseOf(reduce, undefined, { connected, error });
   const absent = useCallback((id: string) => isAbsent(active, activePhase, id), [active, activePhase]);
 
-  return { items, absent, phase: activePhase, lineage: active?.lineage };
+  return { items, absent, phase: activePhase, followed: active?.followed };
 }

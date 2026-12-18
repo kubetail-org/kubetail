@@ -114,22 +114,22 @@ function byNamespaceThenName(a: ClusterCachedDataObject, b: ClusterCachedDataObj
 // apiVersion + resource key (see file header). `unshared` is for a watch that can mount
 // into a running one of the same kind, which would never see its snapshot. `absent` says
 // whether the object a uid names does not exist (`isAbsent`): one the list names but could
-// not read exists, though `objects` lacks it. `lineage` is the objects' lineage in the fold
-// (`useCacheCollectionWatch`).
+// not read exists, though `objects` lacks it. `followed` is the list on show's last body for
+// the uid `follow` names, kept once the object is deleted.
 export function useClusterCachedDataObjects(
   kind: GVR,
-  { enabled = true, unshared = false }: { enabled?: boolean; unshared?: boolean } = {},
+  { enabled = true, unshared = false, follow }: { enabled?: boolean; unshared?: boolean; follow?: string } = {},
 ): {
   objects: ClusterCachedDataObject[];
   absent: (uid: string) => boolean;
   active: boolean;
   phase: SubscriptionPhase;
-  lineage: number | undefined;
+  followed: ClusterCachedDataObject | undefined;
 } {
   const { clusterID, cacheID, active: cacheActive } = useActiveCluster();
   const active = enabled && cacheActive;
 
-  const { items, absent, phase, lineage } = useCacheCollectionWatch<
+  const { items, absent, phase, followed } = useCacheCollectionWatch<
     ClusterCachedDataObjectCollectionWatchSubscription,
     ClusterCachedDataObject
   >(
@@ -144,6 +144,7 @@ export function useClusterCachedDataObjects(
         return { type: f.type, id: f.id, item: f.object, provenance: joinProvenance(f.cacheID, gvrKey(f)) };
       },
       currentProvenance: joinProvenance(cacheID ?? '', gvrKey(kind)),
+      follow,
       unshared,
     },
   );
@@ -151,5 +152,5 @@ export function useClusterCachedDataObjects(
   // Sort by (namespace, name) so the table order is stable across delta churn.
   const objects = useMemo(() => items.toSorted(byNamespaceThenName), [items]);
 
-  return { objects, absent, active, phase, lineage };
+  return { objects, absent, active, phase, followed };
 }

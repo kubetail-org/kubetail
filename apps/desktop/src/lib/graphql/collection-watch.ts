@@ -26,10 +26,14 @@ type Listing<T> = { items: Keyed<T>; unread: ReadonlySet<string> };
 // `items` and `unread` are the last whole list, with the changes since: a stream's snapshot
 // builds in `replay` and replaces them at the stream's first Bookmark. `snapshotComplete`
 // says they are a whole list. `revision` is the last Bookmark's, null until one carries one.
+// `followed` is the last item the list on show had for the followed id, kept once the item
+// is deleted; `staged` is the replay's, which replaces it at the Bookmark.
 export type CollectionState<T> = Listing<T> & {
   snapshotComplete: boolean;
   revision: number | null;
   replay: Listing<T> | null;
+  followed?: T;
+  staged?: T;
 };
 
 // One frame as a collection watch delivers it: the change type, the item's id and the item,
@@ -50,14 +54,18 @@ const emptyListing = <T>(): Listing<T> => ({ items: new Map(), unread: new Set()
 // marks the id unread and keeps the item's last row. The Bookmark is detected by `type`,
 // never by a missing item. A later Bookmark moves the revision alone. A listing is copied
 // on its first write in a batch, so a batch that writes nothing to the shown list leaves it.
+// `follow` names an id whose last item outlives its deletion, as `followed`.
 export function collectionWatchReducer<Data, T>(
   select: (data: Data) => CollectionChange<T>,
+  follow?: string,
 ): SubscriptionReducer<Data, CollectionState<T>> {
   const reduce: SubscriptionReducer<Data, CollectionState<T>> = (prev, frames) => {
     let shown: Listing<T> = prev ?? emptyListing();
     let snapshotComplete = prev?.snapshotComplete ?? false;
     let revision = prev?.revision ?? null;
     let replay = prev ? prev.replay : emptyListing<T>();
+    let followed = prev?.followed;
+    let staged = prev?.staged;
     const copied = new Set<Listing<T>>();
     const copyOf = (listing: Listing<T>): WritableListing<T> => {
       if (copied.has(listing)) return listing as WritableListing<T>;
@@ -79,6 +87,9 @@ export function collectionWatchReducer<Data, T>(
           shown = replay;
           replay = null;
           snapshotComplete = true;
+          // An item the replay lacks keeps its last body: it was deleted while disconnected.
+          followed = staged ?? followed;
+          staged = undefined;
         }
         revision = at ?? revision;
         return;
@@ -101,6 +112,10 @@ export function collectionWatchReducer<Data, T>(
         const { items, unread } = writable();
         items.set(id, item);
         unread.delete(id);
+        if (id === follow) {
+          if (replay) staged = item;
+          else followed = item;
+        }
         return;
       }
       // The last row: the replay's, else the shown list's.
@@ -109,7 +124,7 @@ export function collectionWatchReducer<Data, T>(
       if (last) items.set(id, last);
       unread.add(id);
     });
-    return { items: shown.items, unread: shown.unread, snapshotComplete, revision, replay };
+    return { items: shown.items, unread: shown.unread, snapshotComplete, revision, replay, followed, staged };
   };
   reduce.restart = restartCollectionWatch;
   reduce.delivery = collectionDelivery;
@@ -123,9 +138,9 @@ export function collectionDelivery(state: CollectionState<unknown>): Delivery {
 }
 
 // What a reconnect's stream folds onto: the last whole list stays on show while the
-// replay builds beside it.
+// replay builds beside it. An interrupted replay's staged item goes with it.
 export function restartCollectionWatch<S extends CollectionState<unknown>>(last: S): S {
-  return { ...last, replay: emptyListing() };
+  return { ...last, replay: emptyListing(), staged: undefined };
 }
 
 // Whether what the list lacks does not exist: it is live, and holds a row for every item
