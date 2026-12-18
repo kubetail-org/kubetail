@@ -24,9 +24,10 @@ const { useChatsMock, renameMock, deleteMock } = vi.hoisted(() => ({
   deleteMock: vi.fn(),
 }));
 
+// The list read every chat unless a test says otherwise.
 vi.mock('@/lib/chats', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/chats')>()),
-  useChats: useChatsMock,
+  useChats: () => ({ unread: new Set(), ...useChatsMock() }),
 }));
 vi.mock('urql', () => ({
   useMutation: (doc: { kind?: string }) => [{ fetching: false }, doc.kind === 'delete' ? deleteMock : renameMock],
@@ -137,6 +138,29 @@ describe('ChatNav', () => {
     expect(screen.getByText(/Your chats will show up here/)).toBeInTheDocument();
   });
 
+  it('says nothing of an empty list while it names a chat it holds no row for', () => {
+    useChatsMock.mockReturnValue({ chats: [], unread: new Set(['c9']), phase: 'live' });
+    const view = render(<ChatNav mode="chat" />);
+    expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
+    expect(screen.getByText('Some chats cannot be read right now.')).toBeInTheDocument();
+
+    useChatsMock.mockReturnValue({ chats: [], phase: 'live' });
+    view.rerender(<ChatNav mode="chat" />);
+    expect(screen.getByText(/No chats yet/)).toBeInTheDocument();
+  });
+
+  // A chat's cluster and mode are fixed at creation, so a held row places it for good.
+  it('says there are no chats while the chat it could not read is held in another scope', () => {
+    useChatsMock.mockReturnValue({
+      chats: [chat('c9', 'Theirs', 'Chat', '2')],
+      unread: new Set(['c9']),
+      phase: 'live',
+    });
+    render(<ChatNav mode="chat" />);
+    expect(screen.getByText(/No chats yet/)).toBeInTheDocument();
+    expect(screen.queryByText('Some chats cannot be read right now.')).not.toBeInTheDocument();
+  });
+
   // The panel has no New chat link to point at: its composer is right there.
   it('keeps the dashboard’s empty state to one line', () => {
     renderNav([], 'live', 'dashboard');
@@ -219,6 +243,30 @@ describe('ChatNav', () => {
     expect(screen.getByText('No chats match.')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Recents' })).not.toBeInTheDocument();
     expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
+  });
+
+  // A rename the list could not read leaves the held row's old title.
+  it.each([
+    ['holds no row for', [chat('c1', 'First chat')]],
+    ['holds an old title of', [chat('c1', 'First chat'), chat('c9', 'Old title')]],
+  ])('claims no match while the list names a chat in scope it %s', async (_, chats) => {
+    const user = userEvent.setup();
+    useChatsMock.mockReturnValue({ chats, unread: new Set(['c9']), phase: 'live' });
+    render(<ChatNav mode="chat" />);
+    await user.type(screen.getByRole('searchbox', { name: 'Search chats' }), 'nothing');
+
+    expect(screen.queryByText('No chats match.')).not.toBeInTheDocument();
+    expect(screen.getByText('Some chats cannot be read right now.')).toBeInTheDocument();
+  });
+
+  it('says no chat matches while the chat it could not read is held in another scope', async () => {
+    const user = userEvent.setup();
+    const chats = [chat('c1', 'First chat'), chat('c9', 'Theirs', 'Dashboard')];
+    useChatsMock.mockReturnValue({ chats, unread: new Set(['c9']), phase: 'live' });
+    render(<ChatNav mode="chat" />);
+    await user.type(screen.getByRole('searchbox', { name: 'Search chats' }), 'nothing');
+
+    expect(screen.getByText('No chats match.')).toBeInTheDocument();
   });
 
   describe('on a chat not yet started', () => {

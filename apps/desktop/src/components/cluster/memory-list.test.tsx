@@ -49,6 +49,7 @@ function List({
   failing = false,
   saves = [],
   pending,
+  everyRowRead = true,
 }: {
   initial?: Memory[];
   adding?: boolean;
@@ -57,6 +58,7 @@ function List({
   saves?: Saved[];
   // Holds every save until it resolves.
   pending?: Promise<void>;
+  everyRowRead?: boolean;
 }) {
   const [memories, setMemories] = useState(initial);
   const [stuck, setStuck] = useState(failing);
@@ -66,6 +68,7 @@ function List({
       <MemoryList
         scope="Minikube"
         memories={memories}
+        everyRowRead={everyRowRead}
         adding={adding}
         onSave={async (m, name, body) => {
           saves.push({ memory: m, name, body });
@@ -107,6 +110,12 @@ describe('MemoryList', () => {
   it('says so when there are no memories', () => {
     render(<List initial={[]} />);
     expect(screen.getByText('No memories yet.')).toBeInTheDocument();
+  });
+
+  it('claims none while the list names a memory it could not read', () => {
+    render(<List initial={[]} everyRowRead={false} />);
+    expect(screen.queryByText('No memories yet.')).not.toBeInTheDocument();
+    expect(screen.getByText('Some memories cannot be read right now.')).toBeInTheDocument();
   });
 
   it('draws who wrote each memory and how long ago, never its name', () => {
@@ -265,7 +274,14 @@ describe('MemoryList', () => {
     it('saves nothing on a blur when only the watch changed the memory', async () => {
       const user = userEvent.setup();
       const onSave = vi.fn(async () => null);
-      const props = { scope: 'Minikube', adding: false, onSave, onAddDone: () => {}, onDelete: async () => true };
+      const props = {
+        scope: 'Minikube',
+        everyRowRead: true,
+        adding: false,
+        onSave,
+        onAddDone: () => {},
+        onDelete: async () => true,
+      };
       const { rerender } = render(
         <>
           <MemoryList {...props} memories={[memory(0)]} />

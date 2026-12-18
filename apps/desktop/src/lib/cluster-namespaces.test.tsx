@@ -47,6 +47,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   useClusterCachedDataObjectsMock.mockReturnValue({
     objects: [],
+    absent: () => false,
     active: true,
     phase: 'connecting',
     lineage: undefined,
@@ -57,6 +58,7 @@ describe('ClusterNamespacesProvider', () => {
   it('lists the namespaces by name, with the watch’s phase', () => {
     useClusterCachedDataObjectsMock.mockReturnValue({
       objects: [ns('checkout'), ns('default'), ns('kube-system')],
+      absent: () => false,
       active: true,
       phase: 'live',
       lineage: 1,

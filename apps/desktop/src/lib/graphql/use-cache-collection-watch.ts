@@ -23,10 +23,15 @@
 // See docs/read-contracts/README.md, *Collection watch*.
 //
 // Items are returned in insertion order; sorting stays with the caller.
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { AnyVariables, UseSubscriptionArgs } from 'urql';
 
-import { collectionDelivery, collectionWatchReducer, restartCollectionWatch } from '@/lib/graphql/collection-watch';
+import {
+  collectionDelivery,
+  collectionWatchReducer,
+  isAbsent,
+  restartCollectionWatch,
+} from '@/lib/graphql/collection-watch';
 import type { CollectionChange, CollectionState } from '@/lib/graphql/collection-watch';
 import { phaseOf, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type {
@@ -74,8 +79,9 @@ function provenanceReducer<Data, T>(
   return reduce;
 }
 
-// Runs a per-cache collection watch; returns reduced items (insertion order), `phase`, and
-// the items' `lineage`, undefined while the fold holds no list.
+// Runs a per-cache collection watch; returns reduced items (insertion order), whether the
+// item an id names does not exist (`absent`, as `isAbsent`), `phase`, and the items'
+// `lineage`, undefined while the fold holds no list.
 // Liveness (`active`) stays with the caller, which derived `pause` from it.
 export function useCacheCollectionWatch<Data, T>(
   args: UseSubscriptionArgs<AnyVariables, Data>,
@@ -85,7 +91,12 @@ export function useCacheCollectionWatch<Data, T>(
     // The active subscription's provenance — built off the same dimensions `select` reads.
     currentProvenance: string;
   } & SubscriptionOptions,
-): { items: T[]; phase: SubscriptionPhase; lineage: number | undefined } {
+): {
+  items: T[];
+  absent: (id: string) => boolean;
+  phase: SubscriptionPhase;
+  lineage: number | undefined;
+} {
   const { select, currentProvenance, unshared } = opts;
 
   const reduce = provenanceReducer(select, currentProvenance);
@@ -97,10 +108,8 @@ export function useCacheCollectionWatch<Data, T>(
   const active = data && data.provenance === currentProvenance ? data : undefined;
   const activeItems = active?.items;
   const items = useMemo(() => (activeItems ? [...activeItems.values()] : []), [activeItems]);
+  const activePhase = active ? phase : phaseOf(reduce, undefined, { connected, error });
+  const absent = useCallback((id: string) => isAbsent(active, activePhase, id), [active, activePhase]);
 
-  return {
-    items,
-    phase: active ? phase : phaseOf(reduce, undefined, { connected, error }),
-    lineage: active?.lineage,
-  };
+  return { items, absent, phase: activePhase, lineage: active?.lineage };
 }
