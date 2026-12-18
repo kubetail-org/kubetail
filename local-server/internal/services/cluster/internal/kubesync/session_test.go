@@ -622,6 +622,68 @@ func TestAReopenThatFailsAfterAClearLeavesTheCacheArmed(t *testing.T) {
 	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error { return first.Remove(1) }))
 
 	assert.Same(t, retired, sess.store)
-	_, swept := svc.discoverySupervisor.Read(discoverySubject(1))
+	_, swept := svc.discoverySupervisor.Read(sess.discoverySubject())
 	assert.True(t, swept, "the sweep is armed again")
+}
+
+// A clear re-arms the sweep, whose first answer is Discovering, so the refusal has to stand on
+// the session: otherwise the cache would read Connecting and answer from the other cluster's rows.
+func TestAnIdentityRefusalStandsAcrossAClearUntilTheServerVouchesAgain(t *testing.T) {
+	t.Parallel()
+
+	cluster := newFakeCluster(t)
+	cluster.serve("v1", listable("Pod", "pods", true))
+	svc, pool := newTestService(t)
+	lease := pool.lease("prod")
+	lease.connect(t, cluster, "another-uid")
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	awaitReason(t, svc, 1, ReasonIdentityMismatch)
+
+	// A connection that goes away proves nothing about the server behind the next one.
+	lease.drop()
+	sess := svc.sessionOf(1)
+	require.Eventually(t, func() bool { return sess.discoveryReason() == ReasonNoConnection },
+		testutil.Timeout, time.Millisecond, "the sweep to report the lost connection")
+	state, _ := svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason, "a lost connection does not lift the refusal")
+
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error {
+		return svc.storeMgr.(*kubestore.Manager).Clear(1)
+	}))
+	awaitDialsQuiet(t, lease)
+	state, _ = svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason, "a clear does not lift the refusal")
+
+	lease.connect(t, cluster, "uid-1")
+	awaitDiscovered(t, svc, 1)
+}
+
+// A kind's refusal is the cache's too, and it outlives a clear whose new file will not open,
+// which leaves the old file's rows current.
+func TestAKindsIdentityRefusalStandsAcrossAClearWhoseNewFileWillNotOpen(t *testing.T) {
+	t.Parallel()
+
+	first := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { _ = first.Close() })
+	svc, pool := newTestServiceOverStore(t, &scriptedStores{next: []storeManager{first, refusing("disk full")}})
+	pool.lease("prod").vouch(t, "another-uid")
+	svc.TrackDiscovery(1, testParams)
+	sess := svc.sessionOf(1)
+
+	_, err := sess.connFor(t.Context(), kindGateKey(idOf(podKind)), ReasonSyncFailed)
+	require.ErrorIs(t, err, kubeconn.ErrIdentityMismatch)
+	state, ok := svc.GetDiscoveryState(1)
+	require.True(t, ok, "a refusal is an answer though the sweep has given none")
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason)
+
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error { return first.Clear(1) }))
+	state, _ = svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason, "a failed reopen does not lift the refusal")
+
+	pool.lease("prod").vouch(t, "uid-1")
+	_, err = sess.connFor(t.Context(), kindGateKey(idOf(podKind)), ReasonSyncFailed)
+	require.NoError(t, err)
+	_, ok = svc.GetDiscoveryState(1)
+	assert.False(t, ok, "a gate that vouches again lifts the refusal")
 }

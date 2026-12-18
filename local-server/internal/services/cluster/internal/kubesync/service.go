@@ -199,8 +199,11 @@ func registerKindSync(e *supervisor.Supervisor, s *Service) {
 // publishDiscovery projects what a pass left and records it, which is what wakes the cache
 // when its verdict moved. Every pass, because the supervisor cannot tell a new answer from the
 // same one re-confirmed — commitDiscovery is where that is decided.
+//
+// The supervisor publishes outside its lock, so a pass of a subject a clear has just removed can
+// land after the clear: the subject's sweep number is what refuses it.
 func (s *Service) publishDiscovery(subject string, snap supervisor.Snapshot) {
-	cacheID, ok := parseDiscoverySubject(subject)
+	cacheID, sweep, ok := parseDiscoverySubject(subject)
 	if !ok {
 		return
 	}
@@ -209,7 +212,7 @@ func (s *Service) publishDiscovery(subject string, snap supervisor.Snapshot) {
 		return
 	}
 	partial, message := sess.lastSweep()
-	s.commitDiscovery(sess, discoveryStateOf(snap, partial, message))
+	s.commitDiscovery(sess, sweep, discoveryStateOf(snap, partial, message))
 }
 
 // TrackDiscovery arms cacheID's sweep, or updates it in place when the params move.
@@ -398,8 +401,10 @@ func (s *Service) RunWithCacheSyncStopped(cacheID int64, fn func() error) error 
 		return fn()
 	}
 
-	// The sweep too: kind_catalog is written through the same file.
+	// The sweep too: kind_catalog is written through the same file. It comes back under a new
+	// subject, so nothing the old one publishes from here on is committed.
 	s.discoverySupervisor.Remove(sess.discoverySubject())
+	sess.nextSweep()
 	kinds := sess.trackedKinds()
 	for _, k := range kinds {
 		s.stopKind(sess, idOf(k))
@@ -473,6 +478,13 @@ func (s *Service) GetDiscoveryState(cacheID int64) (DiscoveryState, bool) {
 			return DiscoveryState{Reason: ReasonStoreFailed, Message: msg}, true
 		}
 		return DiscoveryState{}, false
+	}
+	if sess.identityRefused {
+		// Ahead of the sweep's verdict, which a clear re-arms to Discovering: the cache stays
+		// refused until a run's gate vouches for ServerUID again.
+		state := sess.discoveryState
+		state.Reason, state.Message = ReasonIdentityMismatch, sess.identityRefusal
+		return state, true
 	}
 	if !sess.hasDiscoveryState {
 		return DiscoveryState{}, false
@@ -738,10 +750,11 @@ func (s *Service) sessionOf(cacheID int64) *session {
 }
 
 // commitDiscovery records a sweep's answer and wakes the cache when its reason moved. A
-// run that outlived its session commits nothing: the claims it wrote through are gone.
-func (s *Service) commitDiscovery(sess *session, state DiscoveryState) {
+// run that outlived its session or its sweep commits nothing: the claims it wrote through are
+// gone, or a clear has started the sweep again.
+func (s *Service) commitDiscovery(sess *session, sweep uint64, state DiscoveryState) {
 	s.mu.Lock()
-	if s.sessions[sess.cacheID] != sess {
+	if s.sessions[sess.cacheID] != sess || sess.sweep != sweep {
 		s.mu.Unlock()
 		return
 	}

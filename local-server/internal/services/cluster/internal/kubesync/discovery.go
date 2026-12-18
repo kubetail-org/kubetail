@@ -136,7 +136,7 @@ func underSession[T any](s *Service, name string, body func(context.Context, *se
 }
 
 func (p sessionScoped[T]) Run(ctx context.Context, pass *supervisor.JobPass[T]) supervisor.Result {
-	cacheID, ok := parseDiscoverySubject(pass.Subject())
+	cacheID, _, ok := parseDiscoverySubject(pass.Subject())
 	if !ok {
 		return supervisor.Skip()
 	}
@@ -181,13 +181,23 @@ func connectionReason(err error, failed Reason) Reason {
 	}
 }
 
-// discoverySubject is one cache's name on the discovery supervisor, and parseDiscoverySubject
-// reads it back.
-func discoverySubject(cacheID int64) string { return strconv.FormatInt(cacheID, 10) }
+// discoverySubject is one cache's sweep's name on the discovery supervisor, and
+// parseDiscoverySubject reads it back.
+func discoverySubject(cacheID int64, sweep uint64) string {
+	return strconv.FormatInt(cacheID, 10) + "/" + strconv.FormatUint(sweep, 10)
+}
 
-func parseDiscoverySubject(subject string) (int64, bool) {
-	n, err := strconv.ParseInt(subject, 10, 64)
-	return n, err == nil
+func parseDiscoverySubject(subject string) (cacheID int64, sweep uint64, ok bool) {
+	id, n, found := strings.Cut(subject, "/")
+	if !found {
+		return 0, 0, false
+	}
+	cacheID, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0, 0, false
+	}
+	sweep, err = strconv.ParseUint(n, 10, 64)
+	return cacheID, sweep, err == nil
 }
 
 // probeAPIVersions reads GET /api: the core group's versions, and half the fan-out's input.

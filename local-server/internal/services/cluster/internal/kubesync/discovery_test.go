@@ -469,11 +469,25 @@ func TestASweepSkipsASubjectThatIsNotAnArmedCache(t *testing.T) {
 
 	// A subject this package did not name, and one whose cache nobody armed. Neither is a
 	// state a caller can reach — both are runs that must record nothing.
-	for _, subject := range []string{"not-a-cache", discoverySubject(404)} {
+	for _, subject := range []string{"not-a-cache", discoverySubject(404, 0)} {
 		result := underSession(svc, nameResources, body).Run(t.Context(), supervisor.NewJobPass[uint64](subject, nil, supervisor.Snapshot{}))
 		assert.True(t, result.IsSkip(), "a run against %s records nothing", subject)
 	}
 	assert.False(t, ran, "and never reaches the body")
+}
+
+func TestADiscoverySubjectReadsBackOnlyANameItMade(t *testing.T) {
+	t.Parallel()
+
+	cacheID, sweep, ok := parseDiscoverySubject(discoverySubject(7, 3))
+	require.True(t, ok)
+	assert.Equal(t, int64(7), cacheID)
+	assert.Equal(t, uint64(3), sweep)
+
+	for _, subject := range []string{"7", "x/3", "7/x"} {
+		_, _, ok := parseDiscoverySubject(subject)
+		assert.False(t, ok, "%q is not a discovery subject", subject)
+	}
 }
 
 func TestAPoolThatWillNotAnswerFailsTheSweep(t *testing.T) {

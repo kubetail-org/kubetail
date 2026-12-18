@@ -393,7 +393,7 @@ func TestAPassPublishesNothingForASubjectThatIsNotACache(t *testing.T) {
 	// The supervisor names its own subjects, so both of these are reads the seam must survive
 	// rather than states it can reach: one not this package's, one whose cache is gone.
 	svc.publishDiscovery("not-a-cache", supervisor.Snapshot{})
-	svc.publishDiscovery(discoverySubject(404), supervisor.Snapshot{})
+	svc.publishDiscovery(discoverySubject(404, 0), supervisor.Snapshot{})
 }
 
 func TestAStoppedSessionsAnswerIsDropped(t *testing.T) {
@@ -407,7 +407,7 @@ func TestAStoppedSessionsAnswerIsDropped(t *testing.T) {
 	// The session a run committed against is gone, which is what a commit racing its own
 	// teardown looks like: the answer belongs to nobody and is dropped.
 	svc.ForgetDiscovery(1)
-	svc.commitDiscovery(sess, DiscoveryState{Reason: ReasonDiscovered})
+	svc.commitDiscovery(sess, 0, DiscoveryState{Reason: ReasonDiscovered})
 
 	svc.TrackDiscovery(1, testParams)
 	_, ok := svc.GetDiscoveryState(1)
@@ -630,14 +630,14 @@ func TestRunWithCacheSyncStoppedJoinsEveryKindAndTheSweep(t *testing.T) {
 	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error {
 		assert.Zero(t, fake.liveRuns(), "every worker under the cache is joined before the clear runs")
 		testutil.NoRecv(t, fake.runs.Chan(), quietWindow, "a worker starting inside the clear")
-		_, swept := svc.discoverySupervisor.Read(discoverySubject(1))
+		_, swept := svc.discoverySupervisor.Read(svc.sessionOf(1).discoverySubject())
 		assert.False(t, swept, "the sweep is down too")
 		return nil
 	}))
 
 	fake.established.Await(t, "the first stream to be standing again")
 	fake.established.Await(t, "the second stream to be standing again")
-	_, swept := svc.discoverySupervisor.Read(discoverySubject(1))
+	_, swept := svc.discoverySupervisor.Read(svc.sessionOf(1).discoverySubject())
 	assert.True(t, swept, "the sweep is armed again")
 }
 
@@ -668,6 +668,47 @@ func TestACRDWrittenAfterAClearWakesTheDiscoverySweep(t *testing.T) {
 
 	writeRow(t, svc, 1, testKind("apiextensions.k8s.io/v1", "CustomResourceDefinition", "customresourcedefinitions"))
 	cluster.awaitRead(t, "/api/v1")
+}
+
+// The supervisor publishes a pass outside its lock, so one of the subject a clear removed can
+// land after the clear has armed the sweep again.
+func TestASweepPassFromBeforeAClearCommitsNothingAfterIt(t *testing.T) {
+	t.Parallel()
+
+	cluster := newFakeCluster(t)
+	cluster.serve("v1", listable("Pod", "pods", true))
+
+	svc, pool := newTestService(t)
+	lease := pool.lease("prod")
+	lease.connect(t, cluster, "uid-1")
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	awaitDiscovered(t, svc, 1)
+
+	// A pass whose verdict differs from the one the re-armed sweep settles on, so a commit
+	// would show.
+	lease.drop()
+	awaitReason(t, svc, 1, ReasonNoConnection)
+	stale := svc.sessionOf(1).discoverySubject()
+	staleSnap, ok := svc.discoverySupervisor.Read(stale)
+	require.True(t, ok)
+	lease.connect(t, cluster, "uid-1")
+	awaitDiscovered(t, svc, 1)
+
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error {
+		return svc.storeMgr.(*kubestore.Manager).Clear(1)
+	}))
+	require.Eventually(t, func() bool { return len(catalogOf(t, svc, 1)) > 0 },
+		testutil.Timeout, 10*time.Millisecond, "the re-armed sweep to write the new generation's catalog")
+	awaitDiscovered(t, svc, 1)
+
+	svc.publishDiscovery(stale, staleSnap)
+	state, _ := svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonDiscovered, state.Reason, "a pass of the removed subject is not committed")
+
+	svc.publishDiscovery(svc.sessionOf(1).discoverySubject(), staleSnap)
+	state, _ = svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonNoConnection, state.Reason, "a pass of the current subject is")
 }
 
 // A second Start would put a second pair of loops on the same wait group, so the first stop

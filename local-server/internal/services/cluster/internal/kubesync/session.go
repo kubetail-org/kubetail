@@ -63,6 +63,15 @@ type session struct {
 	stopping          bool
 	discoveryState    DiscoveryState
 	hasDiscoveryState bool
+	// sweep numbers the sweep's subject. A clear re-arms the sweep under the next number, so a
+	// pass the supervisor published for the old subject commits nothing.
+	sweep uint64
+	// identityRefused stands from the first run the gate refuses as another server until a
+	// run's gate vouches for ServerUID again, and identityRefusal is that refusal's message.
+	// Kept apart from the sweep's verdict and the kinds' because a clear stops every run and
+	// re-arms the sweep, and neither of their records outlives that.
+	identityRefused bool
+	identityRefusal string
 	// kindStamps is the half of a kind's answer the supervisor does not hold: the two liveness
 	// stamps, which move on every frame. The verdict is the worker's committed value, and
 	// GetKindState joins the two.
@@ -171,15 +180,55 @@ func (sess *session) connFor(ctx context.Context, key gateKey, failed Reason) (*
 	sess.setWaiting(key)
 	conn, err := sess.lease.ConnFor(ctx, sess.params.ServerUID)
 	if err != nil {
-		sess.waitingOn(key, connectionReason(err, failed))
+		reason := connectionReason(err, failed)
+		sess.waitingOn(key, reason)
+		if reason == ReasonIdentityMismatch {
+			sess.refuseIdentity(err.Error())
+		}
 		return nil, err
 	}
 	sess.clearWaiting(key)
+	sess.vouchIdentity()
 	return conn, nil
 }
 
-// discoverySubject is this cache's name on the discovery supervisor.
-func (sess *session) discoverySubject() string { return discoverySubject(sess.cacheID) }
+// refuseIdentity records that the gate refused this cache's connection as another server, and
+// vouchIdentity that it answered as ServerUID. Each move wakes the cache: a kind's run publishes
+// to its own kind alone.
+func (sess *session) refuseIdentity(message string) {
+	sess.s.mu.Lock()
+	moved := !sess.identityRefused
+	sess.identityRefused, sess.identityRefusal = true, message
+	sess.s.mu.Unlock()
+	if moved {
+		sess.announce()
+	}
+}
+
+func (sess *session) vouchIdentity() {
+	sess.s.mu.Lock()
+	moved := sess.identityRefused
+	sess.identityRefused, sess.identityRefusal = false, ""
+	sess.s.mu.Unlock()
+	if moved {
+		sess.announce()
+	}
+}
+
+// discoverySubject is this cache's name on the discovery supervisor, for its current sweep.
+func (sess *session) discoverySubject() string {
+	sess.s.mu.Lock()
+	defer sess.s.mu.Unlock()
+	return discoverySubject(sess.cacheID, sess.sweep)
+}
+
+// nextSweep moves the sweep to a new subject. Called between the old subject's Remove and the
+// new one's Add.
+func (sess *session) nextSweep() {
+	sess.s.mu.Lock()
+	defer sess.s.mu.Unlock()
+	sess.sweep++
+}
 
 // start takes the two claims, then arms the sweep and the two things that wake it. The
 // supervisor owns the sweep's cadence and its backoff ladder, so there is no loop here — only
