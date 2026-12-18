@@ -1141,6 +1141,47 @@ describe('ChatComposer', () => {
     expect(button('Send')).toBeEnabled();
   });
 
+  // Local-Server refuses a send whose model no longer offers its effort, and another
+  // level would cost another amount, so the pick stays and Send waits for a new one.
+  it('holds Send while the live catalog no longer offers the picked effort', async () => {
+    const user = userEvent.setup();
+    catalog.current = { fetching: false, data: { models: [fake] } };
+    const view = renderComposer();
+    await pickOption(user, 'Effort', 'low');
+    type('hello');
+    expect(button('Send')).toBeEnabled();
+
+    catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
+    view.rerender({ replaced: true });
+    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low');
+    expect(button('Send')).toBeDisabled();
+    expect(screen.getByRole('textbox')).toHaveAttribute(
+      'placeholder',
+      'This model no longer offers this effort. Pick another effort',
+    );
+
+    await pickOption(user, 'Effort', 'high');
+    expect(button('Send')).toBeEnabled();
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ modelID: 'fake', effort: 'high' });
+  });
+
+  // The picker offers no effort for a model that lists none, so the pick takes none.
+  it('drops the effort of a model that no longer lists any', async () => {
+    const user = userEvent.setup();
+    catalog.current = { fetching: false, data: { models: [fake] } };
+    const view = renderComposer();
+    await pickOption(user, 'Effort', 'low');
+
+    catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: [], defaultEffort: '' }] } };
+    view.rerender({ replaced: true });
+    type('hello');
+    expect(picker()).toHaveAccessibleName('Model: Fake model');
+    expect(button('Send')).toBeEnabled();
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ modelID: 'fake', effort: '' });
+  });
+
   // No action in a session stores a pick the list lacks, so the state is set
   // directly: a pick made under one catalog, then a composer mounted under another.
   // The guard is what makes the composer correct whatever the outbox holds.
