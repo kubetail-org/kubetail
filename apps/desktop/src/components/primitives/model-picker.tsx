@@ -29,7 +29,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { type Model, type ModelPick, providersOf, shortLabel } from '@/lib/models';
+import { catalogRuns, type Model, type ModelPick, providersOf, shortLabel } from '@/lib/models';
 import { visibleTitle } from '@/lib/visible-text';
 
 // The rows are Base UI's own items: the library's paint every descendant in its
@@ -92,13 +92,21 @@ const keyOf = (providerID: string, id: string) => `${providerID}/${id}`;
 type ModelPickerProps = {
   /** The catalog. */
   models: Model[];
+  /**
+   * Whether a pick the catalog does not run is drawn unavailable, and the selected
+   * model can be picked again to replace it with the model's default. Off, only a
+   * pick whose model the catalog lacks is unavailable.
+   */
+  checksRuns?: boolean;
+  /** Whether `models` is the current catalog. Under `checksRuns`, a held one marks nothing unavailable. */
+  live?: boolean;
   pick: ModelPick;
   /** The catalog's entry for `pick`, or null while its provider lists nothing. */
   picked: Model | null;
   onPick: (next: ModelPick) => void;
 };
 
-export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) {
+export function ModelPicker({ models, checksRuns = false, live = true, pick, picked, onPick }: ModelPickerProps) {
   // The provider browsed, apart from the pick: browsing another provider changes
   // nothing until a model is picked there.
   const providers = providersOf(models);
@@ -109,23 +117,35 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
   // reopened.
   const browsed = providers.find((p) => p.id === browsedID) ?? providers.find((p) => p.id === pickedProviderID);
   const hasEffort = picked !== null && picked.efforts.length > 0;
+  // Under `checksRuns`, a pick the live catalog no longer runs is unavailable: the
+  // model gone, or its effort, or the model now listing no levels under a pick that
+  // names one.
+  const unavailable = checksRuns ? live && !catalogRuns(models, pick) : picked === null;
   const label = picked ? shortLabel(picked) : '';
+  // Under `checksRuns`, a pick shows the effort it names, though the model lists none.
+  const showEffort = checksRuns ? picked !== null && pick.effort !== '' : hasEffort;
   // An aria-label replaces the drawn text, so it spells what VisibleText spells.
-  let name = `Model: ${visibleTitle(pick.model.id)}, unavailable`;
-  if (picked) {
-    name = hasEffort ? `Model: ${visibleTitle(label)}, effort: ${pick.effort}` : `Model: ${visibleTitle(label)}`;
-  }
+  let name = `Model: ${visibleTitle(picked ? label : pick.model.id)}`;
+  if (showEffort) name += `, effort: ${pick.effort}`;
+  if (unavailable) name += ', unavailable';
 
   // Another model may not have the level this one is at, so the pick moves to the
   // new model's default rather than to a name it happens to share. The group calls
-  // this for the picked model too, which keeps its effort.
+  // this for the picked model too. Under `checksRuns` that is a pick like any other,
+  // keeping the effort while the model runs it: an explicit choice of what was only
+  // shown, and how a pick the catalog no longer runs is taken back.
   const pickedKey = keyOf(pick.model.providerID, pick.model.id);
   const selectModel = (key: string) => {
-    if (key === pickedKey) return;
+    const again = key === pickedKey;
+    if (again && !checksRuns) return;
     const next = models.find((m) => keyOf(m.provider.id, m.id) === key);
     /* v8 ignore next -- the group offers only the catalog's keys */
     if (!next) return;
-    onPick({ model: { providerID: next.provider.id, id: next.id }, effort: next.defaultEffort });
+    onPick(
+      again && catalogRuns(models, pick)
+        ? pick
+        : { model: { providerID: next.provider.id, id: next.id }, effort: next.defaultEffort },
+    );
   };
 
   const providerRow = browsed && (
@@ -156,16 +176,14 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
             <span className="truncate">
               <VisibleText text={label} />
             </span>
-            {hasEffort && <span className="shrink-0 capitalize">{pick.effort}</span>}
+            {showEffort && <span className="shrink-0 capitalize">{pick.effort}</span>}
           </>
         ) : (
-          <>
-            <span className="truncate">
-              <VisibleText text={pick.model.id} />
-            </span>
-            <span className="shrink-0">unavailable</span>
-          </>
+          <span className="truncate">
+            <VisibleText text={pick.model.id} />
+          </span>
         )}
+        {unavailable && <span className="shrink-0">unavailable</span>}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"

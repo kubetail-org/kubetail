@@ -66,7 +66,7 @@ beforeEach(() => {
 describe('useModels', () => {
   it('has answered nothing before the first frame', () => {
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [], snapshotComplete: false, live: false });
+    expect(result.current).toEqual({ models: [], snapshotComplete: false, live: false, failed: false });
   });
 
   it('serves the catalog in the order the server sent it', () => {
@@ -81,7 +81,7 @@ describe('useModels', () => {
   it('has answered an empty catalog', () => {
     watch.frames = [{ modelsStateWatch: [] }];
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [], snapshotComplete: true, live: true });
+    expect(result.current).toEqual({ models: [], snapshotComplete: true, live: true, failed: false });
   });
 
   // A catalog held through a reconnect still names its models, but may list one that left
@@ -90,11 +90,17 @@ describe('useModels', () => {
     watch.frames = [{ modelsStateWatch: [opus] }];
     watch.phase = 'reconnecting';
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [opus], snapshotComplete: true, live: false });
+    expect(result.current).toEqual({ models: [opus], snapshotComplete: true, live: false, failed: false });
   });
 
   // A connection that comes or goes changes the list: the latest frame is the
   // catalog.
+  it('says a watch failed before its first frame', () => {
+    watch.phase = 'failed';
+    const { result } = renderHook(() => useModels(), { wrapper });
+    expect(result.current).toEqual({ models: [], snapshotComplete: false, live: false, failed: true });
+  });
+
   it('follows the latest frame', () => {
     watch.frames = [{ modelsStateWatch: [opus] }, { modelsStateWatch: [opus, fake] }];
     const { result } = renderHook(() => useModels(), { wrapper });
@@ -153,31 +159,25 @@ describe('seedPick', () => {
     });
   });
 
-  // The levels are the provider's own words, so the same name on another model is
-  // not the same level — and inheriting it would quietly change what a turn costs.
-  it("takes the fallback model's own default when the answer's model is gone", () => {
-    const cheap = { ...opus, id: 'claude-sonnet-5', defaultEffort: 'low' };
-    expect(seedPick([cheap, fake], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'high' })).toEqual({
-      model: { providerID: 'anthropic', id: 'claude-sonnet-5' },
+  // A pick moves only by the user's hand: a chat whose last answer's model, provider
+  // or effort the catalog dropped stays on it, and its composer holds Send.
+  it.each([
+    { what: 'a model the catalog dropped', answer: { providerID: 'anthropic', id: 'claude-sonnet-5', effort: 'low' } },
+    { what: 'a provider that lists nothing', answer: { providerID: 'chatgpt', id: 'gpt-6.1-sol', effort: 'medium' } },
+    { what: 'an effort the model dropped', answer: { providerID: 'anthropic', id: 'claude-opus-5', effort: 'xhigh' } },
+  ])('keeps the last answer on $what', ({ answer }) => {
+    expect(seedPick([opus, fake], answer)).toEqual({
+      model: { providerID: answer.providerID, id: answer.id },
+      effort: answer.effort,
+    });
+  });
+
+  it('has nothing to pick from in an empty catalog but the last answer', () => {
+    expect(seedPick([], null)).toBeUndefined();
+    expect(seedPick([], { providerID: 'fake', id: 'fake', effort: 'low' })).toEqual({
+      model: { providerID: 'fake', id: 'fake' },
       effort: 'low',
     });
-  });
-
-  // A disconnected ChatGPT plan lists nothing: the chat stays on it, unavailable,
-  // rather than moving to another provider unasked.
-  it('keeps the answer whose provider lists nothing', () => {
-    expect(seedPick([opus], { providerID: 'chatgpt', id: 'gpt-6.1-sol', effort: 'medium' })).toEqual({
-      model: { providerID: 'chatgpt', id: 'gpt-6.1-sol' },
-      effort: 'medium',
-    });
-  });
-
-  it("takes the model's default when the effort it ran is gone", () => {
-    expect(seedPick([opus], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'xhigh' })?.effort).toBe('high');
-  });
-
-  it('has nothing to pick from in an empty catalog', () => {
-    expect(seedPick([], null)).toBeUndefined();
   });
 });
 

@@ -62,7 +62,7 @@ vi.mock('@/lib/permission-settings', () => ({
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt' }));
 // What a turn waits on: the window's cluster, ready on a live list.
-const { activeCluster } = vi.hoisted(() => ({ activeCluster: { ready: true, standing: 'ready' } }));
+const { activeCluster } = vi.hoisted(() => ({ activeCluster: { ready: true, standing: 'ready', phase: 'live' } }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => activeCluster }));
 // The cluster a held send is retried under, named before the chat's own is known.
 vi.mock('@/lib/clusters', async (importOriginal) => {
@@ -76,11 +76,21 @@ vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
   // The catalog's watch, as the stub's last frame: none until it holds models.
   useModels: () => {
-    const { data, live = true } = catalog.current as {
+    const {
+      data,
+      live = true,
+      failed = false,
+    } = catalog.current as {
       data?: { models: import('@/lib/models').Model[] };
       live?: boolean;
+      failed?: boolean;
     };
-    return { models: data?.models ?? [], snapshotComplete: data !== undefined, live: data !== undefined && live };
+    return {
+      models: data?.models ?? [],
+      snapshotComplete: data !== undefined,
+      live: data !== undefined && live,
+      failed,
+    };
   },
 }));
 vi.mock('@/gql', () => ({
@@ -268,12 +278,15 @@ function renderComposer(props: Props & { replaced?: boolean } = {}) {
 }
 
 // An open chat's box, or a new chat's.
-const box = () => screen.getByPlaceholderText(/^(Reply|How can I help\?)$/);
+const box = () => screen.getByRole('textbox');
 const button = (name: string) => screen.getByRole('button', { name });
 
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
 
 const picker = () => screen.getByRole('button', { name: /^Model:/ });
+
+// The line under the box saying why Send is held.
+const holdLine = () => screen.getByRole('status');
 
 // Opens the model picker's menu, waiting for it to portal in.
 async function openPicker(user: ReturnType<typeof userEvent.setup>) {
@@ -337,10 +350,11 @@ const opus = {
 
 const answered = { fetching: false, data: { models: [fake, plain] } };
 
-// Sets what the window's cluster reads as; `ready` only at 'ready'.
-const standAt = (standing: string) => {
+// Sets what the window's cluster reads as; `ready` only at 'ready' on a live list.
+const standAt = (standing: string, phase = 'live') => {
   activeCluster.standing = standing;
-  activeCluster.ready = standing === 'ready';
+  activeCluster.phase = phase;
+  activeCluster.ready = standing === 'ready' && phase === 'live';
 };
 
 beforeEach(() => {
@@ -621,6 +635,7 @@ describe('ChatComposer', () => {
     const view = renderComposer();
     type('a question');
     expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent('Waiting for this cluster…');
 
     standAt('disabled');
     view.rerender({});
@@ -630,6 +645,77 @@ describe('ChatComposer', () => {
     standAt('ready');
     view.rerender({});
     expect(button('Send')).toBeEnabled();
+    expect(holdLine()).toBeEmptyDOMElement();
+  });
+
+  // An open chat belongs to its cluster, so the words name it and offer no other.
+  it.each([
+    { standing: 'disabled', reason: 'This cluster is disabled' },
+    { standing: 'context-gone', reason: 'This cluster isn’t in your kubeconfig' },
+    { standing: 'not-from-kubeconfig', reason: 'This cluster isn’t in your kubeconfig' },
+    { standing: 'unreadable', reason: 'Kubetail can’t read this cluster’s settings' },
+  ])('says why an open chat at $standing holds Send, with and without a draft', ({ standing, reason }) => {
+    standAt(standing);
+    renderComposer();
+    expect(box()).toHaveAttribute('placeholder', reason);
+    expect(holdLine()).toBeEmptyDOMElement();
+
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent(reason);
+    expect(box()).toHaveAccessibleDescription(reason);
+  });
+
+  // A new chat on a cluster reported unreadable before its record arrived has no id.
+  it('says an unreadable cluster with no record yet cannot be read', () => {
+    standAt('unreadable');
+    renderComposer({ chatID: null, clusterID: undefined });
+    expect(box()).toHaveAttribute(
+      'placeholder',
+      'Kubetail can’t read this cluster’s settings. Pick another to start a chat',
+    );
+  });
+
+  // What the cluster and the catalog say needs no last answer, so it is said while
+  // the messages are still on their way; only the pick waits for them.
+  it.each([
+    { what: 'a disabled cluster', set: () => standAt('disabled'), reason: 'This cluster is disabled' },
+    {
+      what: 'an empty catalog',
+      set: () => {
+        catalog.current = { fetching: false, data: { models: [] } };
+      },
+      reason: 'Connect ChatGPT, or set an API key and restart Kubetail',
+    },
+    {
+      what: 'a failed models watch',
+      set: () => {
+        catalog.current = { failed: true };
+      },
+      reason: 'The models could not be read',
+    },
+    { what: 'nothing yet', set: () => {}, reason: 'Reply' },
+  ])('says what $what holds before the messages answer', ({ set, reason }) => {
+    set();
+    renderComposer({ phase: 'connecting' });
+    expect(box()).toHaveAttribute('placeholder', reason);
+  });
+
+  // A held record says what the cluster was: another window may have enabled it since.
+  it('only waits for a cluster the list holds through a reconnect', () => {
+    standAt('disabled', 'reconnecting');
+    renderComposer();
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent('Waiting for this cluster…');
+  });
+
+  // A send that cannot run on the cluster says so before a pick it cannot run on.
+  it('names the cluster before the pick', () => {
+    standAt('disabled');
+    catalog.current = { fetching: false, data: { models: [] } };
+    renderComposer();
+    expect(box()).toHaveAttribute('placeholder', 'This cluster is disabled');
   });
 
   // The new chat's draft is filed under the window's cluster, which may yet prove absent.
@@ -678,6 +764,8 @@ describe('ChatComposer', () => {
 
     standAt('disabled');
     view.rerender({});
+    // Retry waits on the cluster too, so the line says why.
+    expect(holdLine()).toHaveTextContent('This cluster is disabled');
     await click('Discard');
     expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
     expect(box()).toHaveValue('hello');
@@ -1213,11 +1301,16 @@ describe('ChatComposer', () => {
     view.rerender({ replaced: true });
     expect(picker()).toHaveAccessibleName('Model: Fake model, effort: high');
     expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent('Waiting for the models…');
 
     catalog.current = { fetching: false, data: { models: [fake] } };
     view.rerender({ replaced: true });
     expect(button('Send')).toBeEnabled();
   });
+
+  const EFFORT_GONE = 'This model no longer offers this effort. Pick another effort';
+  const NO_EFFORTS = 'This model no longer offers effort levels. Pick it again';
+  const MODEL_GONE = 'This model is unavailable. Pick another model';
 
   // Local-Server refuses a send whose model no longer offers its effort, and another
   // level would cost another amount, so the pick stays and Send waits for a new one.
@@ -1231,29 +1324,35 @@ describe('ChatComposer', () => {
 
     catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
     view.rerender({ replaced: true });
-    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low');
+    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low, unavailable');
     expect(button('Send')).toBeDisabled();
-    expect(screen.getByRole('textbox')).toHaveAttribute(
-      'placeholder',
-      'This model no longer offers this effort. Pick another effort',
-    );
+    expect(box()).toHaveAttribute('placeholder', EFFORT_GONE);
+    // The draft hides the placeholder, so the line under the box says it.
+    expect(holdLine()).toHaveTextContent(EFFORT_GONE);
 
     await pickOption(user, 'Effort', 'high');
     expect(button('Send')).toBeEnabled();
+    expect(holdLine()).toBeEmptyDOMElement();
     await click('Send');
     expect(sendMock.mock.calls[0][0]).toMatchObject({ modelID: 'fake', effort: 'high' });
   });
 
-  // The picker offers no effort for a model that lists none, so the pick takes none.
-  it('drops the effort of a model that no longer lists any', async () => {
+  // The model lists no levels to pick from, so picking it again is how the user
+  // takes the pick back, though it is the only model.
+  it('holds Send under a draft once the model lists no efforts, until it is picked again', async () => {
     const user = userEvent.setup();
     catalog.current = { fetching: false, data: { models: [fake] } };
     const view = renderComposer();
     await pickOption(user, 'Effort', 'low');
+    type('hello');
 
     catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: [], defaultEffort: '' }] } };
-    view.rerender({ replaced: true });
-    type('hello');
+    view.rerender({});
+    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low, unavailable');
+    expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent(NO_EFFORTS);
+
+    await pickOption(user, 'Model', 'Fake model');
     expect(picker()).toHaveAccessibleName('Model: Fake model');
     expect(button('Send')).toBeEnabled();
     await click('Send');
@@ -1271,16 +1370,25 @@ describe('ChatComposer', () => {
       return view;
     };
 
-    it('is written back to the seed, and Send waits on the write-back', async () => {
+    // Erasing the draft writes nothing either: the pick stays the user's to change.
+    it('stays, unavailable, holding Send with and without a draft until picked again', async () => {
+      const user = userEvent.setup();
       catalog.current = { fetching: false, data: { models: [fake, plain] } };
       const view = await picked(renderComposer());
+      type('hello');
 
       catalog.current = { fetching: false, data: { models: [fake] } };
       view.rerender({ replaced: true });
-      type('hello');
+      expect(picker()).toHaveAccessibleName('Model: plain, unavailable');
+      expect(button('Send')).toBeDisabled();
+      expect(holdLine()).toHaveTextContent(MODEL_GONE);
 
-      expect(picker()).toHaveAccessibleName('Model: Fake model, effort: high');
-      expect(screen.getByTestId('pick')).toHaveTextContent('fake');
+      type('');
+      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
+      expect(box()).toHaveAttribute('placeholder', MODEL_GONE);
+
+      await pickOption(user, 'Model', 'Fake model');
+      type('hello');
       expect(button('Send')).toBeEnabled();
       await click('Send');
       expect(sendMock.mock.calls[0][0]).toMatchObject({ providerID: 'fake', modelID: 'fake', effort: 'high' });
@@ -1305,14 +1413,15 @@ describe('ChatComposer', () => {
 
       catalog.current = { fetching: false, data: { models: [] } };
       view.rerender({ replaced: true });
-      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'hello' } });
+      type('hello');
 
       expect(button('Send')).toBeDisabled();
-      expect(screen.queryByRole('button', { name: /^Model:/ })).toBeNull();
+      expect(picker()).toHaveAccessibleName('Model: plain, unavailable');
       expect(screen.getByTestId('pick')).toHaveTextContent('plain');
     });
 
-    it('retries a held send with the model it holds', async () => {
+    // Retry resends the pick the send left with, so nothing asks for another.
+    it('retries a held send with the model it holds, asking for no other', async () => {
       catalog.current = { fetching: false, data: { models: [fake, plain] } };
       const view = await picked(renderComposer());
       sendMock.mockResolvedValue(dropped());
@@ -1321,6 +1430,8 @@ describe('ChatComposer', () => {
 
       catalog.current = { fetching: false, data: { models: [fake] } };
       view.rerender({ replaced: true });
+      expect(holdLine()).toBeEmptyDOMElement();
+      expect(box()).toHaveAttribute('placeholder', 'Reply');
       sendMock.mockResolvedValue(accepted());
       await click('Retry');
 
@@ -1328,6 +1439,164 @@ describe('ChatComposer', () => {
       expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
       expect(sendMock.mock.calls[1][0]).toMatchObject({ modelID: 'plain' });
     });
+  });
+
+  // A chat starts on its last answer as it ran: a catalog that dropped its model or
+  // its effort leaves the pick where it was and holds Send, never moving it unasked.
+  describe("a last answer's pick the catalog dropped", () => {
+    it.each([
+      {
+        what: 'model',
+        lastAnswer: { provider: plain.provider, model: 'plain', effort: '' },
+        name: 'Model: plain, unavailable',
+        reason: MODEL_GONE,
+        menu: 'Model' as const,
+        option: 'Fake model',
+      },
+      {
+        what: 'unleveled effort',
+        lastAnswer: { provider: fake.provider, model: 'fake', effort: '' },
+        name: 'Model: Fake model, unavailable',
+        reason: 'This model now offers effort levels. Pick one',
+        menu: 'Effort' as const,
+        option: 'low',
+      },
+      {
+        what: 'effort',
+        lastAnswer: { provider: fake.provider, model: 'fake', effort: 'medium' },
+        name: 'Model: Fake model, effort: medium, unavailable',
+        reason: EFFORT_GONE,
+        menu: 'Effort' as const,
+        option: 'low',
+      },
+    ])(
+      'stays on its $what, holding Send with and without a draft',
+      async ({ lastAnswer, name, reason, menu, option }) => {
+        catalog.current = { fetching: false, data: { models: [fake] } };
+        renderComposer({ lastAnswer });
+        expect(picker()).toHaveAccessibleName(name);
+        expect(box()).toHaveAttribute('placeholder', reason);
+        expect(holdLine()).toBeEmptyDOMElement();
+
+        type('hello');
+        expect(button('Send')).toBeDisabled();
+        expect(holdLine()).toHaveTextContent(reason);
+
+        await pickOption(userEvent.setup(), menu, option);
+        expect(button('Send')).toBeEnabled();
+        expect(holdLine()).toBeEmptyDOMElement();
+      },
+    );
+
+    // The draft was typed for the effort on show, so dropping it moves nothing.
+    it('holds Send under a draft typed without touching the picker', () => {
+      const lastAnswer = { provider: fake.provider, model: 'fake', effort: 'low' };
+      catalog.current = { fetching: false, data: { models: [fake] } };
+      const view = renderComposer({ lastAnswer });
+      type('hello');
+      expect(button('Send')).toBeEnabled();
+
+      catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
+      view.rerender({});
+      expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low, unavailable');
+      expect(button('Send')).toBeDisabled();
+      expect(holdLine()).toHaveTextContent(EFFORT_GONE);
+    });
+  });
+
+  // Only the user's pick is stored, so until there is one the picker shows the seed,
+  // which follows its source, and Send sends what the picker shows.
+  describe('a draft typed under the seed', () => {
+    it("shows and sends a new chat's next first model once its provider leaves", async () => {
+      catalog.current = { fetching: false, data: { models: [opus, fake] } };
+      const view = renderComposer({ chatID: null });
+      type('hello');
+      catalog.current = { fetching: false, data: { models: [fake] } };
+      view.rerender({});
+      expect(picker()).toHaveAccessibleName('Model: Fake model, effort: high');
+      await click('Send');
+      expect(sendMock.mock.calls[0][0]).toMatchObject({ modelID: 'fake', effort: 'high' });
+    });
+
+    it("follows an open chat's last answer to another model", async () => {
+      catalog.current = { fetching: false, data: { models: [fake, plain] } };
+      const view = renderComposer({ lastAnswer: { provider: fake.provider, model: 'fake', effort: 'low' } });
+      type('hello');
+      view.rerender({ lastAnswer: { provider: plain.provider, model: 'plain', effort: '' } });
+      expect(picker()).toHaveAccessibleName('Model: Plain model');
+      await click('Send');
+      expect(sendMock.mock.calls[0][0]).toMatchObject({ modelID: 'plain', effort: '' });
+    });
+
+    // Picking the model on show makes it the user's, so it no longer follows.
+    it('stays once the model on show is picked again', async () => {
+      catalog.current = { fetching: false, data: { models: [fake, plain] } };
+      const view = renderComposer({ lastAnswer: { provider: fake.provider, model: 'fake', effort: 'low' } });
+      await pickOption(userEvent.setup(), 'Model', 'Fake model');
+      view.rerender({ lastAnswer: { provider: plain.provider, model: 'plain', effort: '' } });
+      expect(picker()).toHaveAccessibleName('Model: Fake model, effort: low');
+    });
+  });
+
+  // The last answer is the seed whatever the catalog holds, and before it answers.
+  it("shows an open chat's last answer through an empty or unanswered catalog", () => {
+    catalog.current = {};
+    const view = renderComposer({ lastAnswer: { provider: fake.provider, model: 'fake', effort: 'low' } });
+    expect(picker()).toHaveAccessibleName('Model: fake');
+    expect(box()).toHaveAttribute('placeholder', 'Waiting for the models…');
+
+    catalog.current = { fetching: false, data: { models: [] } };
+    view.rerender({});
+    expect(picker()).toHaveAccessibleName('Model: fake, unavailable');
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+  });
+
+  // A watch that failed before its first frame holds no catalog to wait on.
+  it('says the models could not be read when the watch failed', () => {
+    catalog.current = { failed: true };
+    renderComposer();
+    expect(box()).toHaveAttribute('placeholder', 'The models could not be read');
+    type('hello');
+    expect(holdLine()).toHaveTextContent('The models could not be read');
+  });
+
+  // A screen reader announces a live region's change, not its arrival: the line is
+  // there before its first reason and keeps its node as the reason changes.
+  it('keeps the line under the box mounted as its reason comes and changes', () => {
+    catalog.current = { fetching: false, data: { models: [fake] } };
+    const view = renderComposer({ lastAnswer: { provider: fake.provider, model: 'fake', effort: 'low' } });
+    type('hello');
+    const line = holdLine();
+    expect(line).toBeEmptyDOMElement();
+    expect(box()).not.toHaveAttribute('aria-describedby');
+
+    catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
+    view.rerender({});
+    expect(holdLine()).toBe(line);
+    expect(line).toHaveTextContent(EFFORT_GONE);
+    expect(box()).toHaveAccessibleDescription(EFFORT_GONE);
+
+    catalog.current = { fetching: false, data: { models: [plain] } };
+    view.rerender({});
+    expect(holdLine()).toBe(line);
+    expect(line).toHaveTextContent(MODEL_GONE);
+  });
+
+  // A catalog held through a reconnect may be the setup's last state, so it asks the
+  // user for nothing, though Send still says why it waits.
+  it('gives no setup instructions while the catalog reconnects, and says Send waits', () => {
+    catalog.current = { fetching: false, data: { models: [] } };
+    const view = renderComposer();
+    expect(box()).toHaveAttribute('placeholder', 'Connect ChatGPT, or set an API key and restart Kubetail');
+
+    catalog.current = { fetching: false, data: { models: [] }, live: false };
+    view.rerender({});
+    expect(box()).toHaveAttribute('placeholder', 'Waiting for the models…');
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent('Waiting for the models…');
+    expect(screen.queryByText(/Connect ChatGPT/)).toBeNull();
   });
 
   // An empty catalog means no key is set and no local daemon answered at startup,
@@ -1353,6 +1622,8 @@ describe('the ChatGPT plan', () => {
     defaultEffort: '',
   };
 
+  const DISCONNECTED = 'ChatGPT isn’t connected. Connect it in Settings, or pick another model';
+
   // Disconnected, the plan lists no models: the pick stays, so a send never moves
   // to another provider unasked, and it is the pick again once the plan returns.
   const pickSol = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -1373,15 +1644,25 @@ describe('the ChatGPT plan', () => {
     expect(screen.getByTestId('pick')).toHaveTextContent('gpt-6.1-sol');
     expect(picker()).toHaveAccessibleName('Model: gpt-6.1-sol, unavailable');
     expect(button('Send')).toBeDisabled();
-    expect(screen.getByRole('textbox')).toHaveAttribute(
-      'placeholder',
-      'ChatGPT isn’t connected. Connect it in Settings, or pick another model',
-    );
+    expect(box()).toHaveAttribute('placeholder', DISCONNECTED);
+    expect(holdLine()).toHaveTextContent(DISCONNECTED);
 
     catalog.current = { fetching: false, data: { models: [fake, sol] } };
     view.rerender({ replaced: true });
     expect(picker()).toHaveAccessibleName('Model: GPT-6.1 Sol');
     expect(button('Send')).toBeEnabled();
+  });
+
+  it('says only that Send waits while the catalog reconnects', async () => {
+    catalog.current = { fetching: false, data: { models: [fake, sol] } };
+    const view = renderComposer();
+    await pickSol(userEvent.setup());
+    type('hello');
+
+    catalog.current = { fetching: false, data: { models: [fake] }, live: false };
+    view.rerender({ replaced: true });
+    expect(button('Send')).toBeDisabled();
+    expect(holdLine()).toHaveTextContent('Waiting for the models…');
   });
 
   it('lets another model be picked while the plan lists nothing', async () => {

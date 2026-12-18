@@ -18,7 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextPopover } from '@/components/chat/context-popover';
@@ -43,7 +43,8 @@ import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
-import { catalogRuns, modelOf, seedPick, useModels } from '@/lib/models';
+import { modelOf, seedPick, useModels } from '@/lib/models';
+import type { Catalog, ModelPick } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
@@ -180,19 +181,19 @@ export function ChatComposer({
   onSwitchPermissionMode = noop,
   oneLine = false,
 }: ChatComposerProps) {
-  const { models, snapshotComplete, live: catalogLive } = useModels();
-  // Seeded only once both things it depends on have answered: before the messages
-  // watch's Bookmark the last answer is whichever row arrived first, and before the
-  // catalog there is nothing to check a pick against.
-  const seed =
-    snapshotComplete && hasSnapshot(phase)
-      ? seedPick(
-          models,
-          lastAnswer?.provider
-            ? { providerID: lastAnswer.provider.id, id: lastAnswer.model, effort: lastAnswer.effort }
-            : null,
-        )
-      : undefined;
+  const catalog = useModels();
+  const { models } = catalog;
+  // Seeded only once the messages watch's Bookmark has answered: before it the last
+  // answer is whichever row arrived first. A chat with no last answer waits on the
+  // catalog too, which `seedPick` gives nothing from while it is empty.
+  const seed = hasSnapshot(phase)
+    ? seedPick(
+        models,
+        lastAnswer?.provider
+          ? { providerID: lastAnswer.provider.id, id: lastAnswer.model, effort: lastAnswer.effort }
+          : null,
+      )
+    : undefined;
   const {
     draft,
     send,
@@ -222,23 +223,9 @@ export function ChatComposer({
     el.setSelectionRange(el.value.length, el.value.length);
     clearFocusRequest();
   }, [focusRequested, clearFocusRequest]);
+  // Only the user writes the pick: one the catalog no longer runs stays, drawn
+  // unavailable, and holds Send until the user picks again (`holdReason`).
   const picked = modelOf(models, pick?.model ?? null);
-  // A pick whose provider still lists models, but not this one, moves to the seed:
-  // a model can leave the catalog, and the outbox outlives the composer. A pick
-  // whose provider lists none (the ChatGPT plan, disconnected) stays, so a send
-  // never moves to another provider unasked and the pick returns with its
-  // provider. Either way, without `picked` Send stays shut. An effort the model no
-  // longer offers stays too, Send shut, since another level costs another amount,
-  // unless the model lists no levels: the picker then offers none to pick, so the
-  // pick takes none. Only a live catalog moves it: a held one may lack a model that
-  // has since come back.
-  const providerGone = pick != null && !models.some((m) => m.provider.id === pick.model.providerID);
-  useEffect(() => {
-    if (!catalogLive || !pick) return;
-    if (!picked && seed && !providerGone) setPick(seed);
-    else if (picked?.efforts.length === 0 && pick.effort !== '') setPick({ ...pick, effort: '' });
-  });
-  const runs = catalogLive && pick != null && catalogRuns(models, pick);
   const [, chatCancel] = useMutation(ChatCancelMutation);
 
   // What the user looks at rides the send, in chat mode on a chat: the focused view
@@ -350,18 +337,29 @@ export function ChatComposer({
   // A turn starts only on a record that is ready on a live list: the URL names the cluster
   // before its record arrives, and a held row says what it was. A new chat's draft is filed
   // under the cluster, so its box waits too.
-  const { ready, standing } = useActiveCluster();
+  const { ready, standing, phase: clustersPhase } = useActiveCluster();
   const waiting = !openChat && !ready;
+  // Why Send is held, said in the placeholder and, under a draft, in the line under
+  // the box. `canSend` needs none, so no send goes out against a reason. What else
+  // holds Send shows already: an empty box, a turn running (Cancel), a send out or
+  // held (Retry), a switch in flight, a watch yet to answer.
+  const hold = holdReason({
+    openChat,
+    clusterID,
+    ready,
+    standing,
+    clustersLive: clustersPhase === 'live',
+    settled,
+    catalog,
+    pick,
+  });
+  const holdShown = draft !== '' ? hold : null;
+  const holdID = useId();
   // `streaming` is checked here as well as behind the Cancel button, so Enter refuses
   // for the same reason the button is not a Send: one turn per chat.
-  // `runs` is the entry's own pick checked against the list, never a fallback
-  // computed here: what `submit` sends is the entry's, so a stale one holds Send shut.
-  // A catalog held through a reconnect may still list a model that left meanwhile.
   const canSend =
+    hold === null &&
     settled &&
-    ready &&
-    clusterID !== undefined &&
-    runs &&
     hasSnapshot(phase) &&
     !streaming &&
     !switching &&
@@ -369,17 +367,7 @@ export function ChatComposer({
     shownNetwork !== undefined &&
     chatMode !== undefined &&
     draft.trim() !== '';
-  // All only once the watch they wait on has answered: a window at startup has not
-  // failed to pick anything, and a catalog still in flight is not an empty one.
-  let placeholder = openChat ? 'Reply' : 'How can I help?';
-  if (snapshotComplete && models.length === 0) placeholder = 'Connect ChatGPT, or set an API key and restart Kubetail';
-  else if (snapshotComplete && providerGone)
-    placeholder =
-      pick.model.providerID === CHATGPT_ID
-        ? 'ChatGPT isn’t connected. Connect it in Settings, or pick another model'
-        : 'This model is unavailable. Pick another model';
-  else if (catalogLive && picked && !runs) placeholder = 'This model no longer offers this effort. Pick another effort';
-  else if ((unfiled || waiting) && hasSnapshot(phase)) placeholder = newChatWaitingWords(standing, clusterID);
+  const placeholder = hold ?? (openChat ? 'Reply' : 'How can I help?');
 
   const follow = async (outcome: Promise<Created | null>) => {
     const created = await outcome;
@@ -537,6 +525,7 @@ export function ChatComposer({
             // What is in flight is what the box shows, so it must not change under it.
             readOnly={send.status === 'sending' || send.status === 'held' || unfiled || waiting}
             placeholder={placeholder}
+            aria-describedby={holdShown !== null ? holdID : undefined}
             rows={1}
             className={`max-h-60 w-full resize-none bg-transparent px-3.5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 text-base/5' : 'min-h-21 pt-3.5 pb-1 text-sm/5'}`}
             onChange={(e) => setDraft(e.target.value)}
@@ -579,8 +568,15 @@ export function ChatComposer({
             {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-1">
-            {pick && models.length > 0 && !unfiled && (
-              <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />
+            {pick && !unfiled && (
+              <ModelPicker
+                models={models}
+                checksRuns
+                live={catalog.live}
+                pick={pick}
+                picked={picked}
+                onPick={setPick}
+              />
             )}
             {/* Modes decide only what sandboxed commands send, as Settings › Permissions says. */}
             {inSandbox && !unfiled && (
@@ -597,6 +593,11 @@ export function ChatComposer({
           </div>
         </div>
       </div>
+      {/* Mounted while empty, and out of the flow then, so a screen reader hears
+          the reason the moment it appears. The placeholder says it with no draft. */}
+      <p id={holdID} role="status" className="self-end px-1 text-xs text-destructive empty:sr-only">
+        {holdShown}
+      </p>
       {showNetwork && networkAvailable === false && (
         <p className="px-1 text-xs text-muted-foreground">No network on this machine: {networkReason}</p>
       )}
@@ -604,13 +605,61 @@ export function ChatComposer({
   );
 }
 
-// Why a new chat's box takes no text: the window has no cluster to file it under, or its
-// cluster cannot start a turn.
-function newChatWaitingWords(standing: ClusterStanding, clusterID: string | undefined): string {
-  if (clusterID === undefined) return 'Pick a cluster to start a chat';
-  if (standing === 'disabled') return 'This cluster is disabled. Pick another to start a chat';
+type HoldInputs = {
+  openChat: boolean;
+  clusterID: string | undefined;
+  ready: boolean;
+  standing: ClusterStanding;
+  /** Whether the clusters watch is live: a held record says what the cluster was. */
+  clustersLive: boolean;
+  /** Whether the entry's send is idle. */
+  settled: boolean;
+  catalog: Catalog;
+  pick: ModelPick | null;
+};
+
+// Why Send is held, or null when nothing the composer does not already draw holds
+// it. The cluster comes first, since nothing starts a turn without it: its reason
+// shows beside a send out or held too, as Retry waits on it. Such a send gets no
+// catalog or pick reason, since Retry resends the pick it left with. The pick comes
+// last: it waits for the seed,
+// which waits for the messages. Each reason waits for the watch it reads to answer:
+// a window at startup has not failed to pick anything, and a catalog held through a
+// reconnect may be the setup's last state, not its current one.
+function holdReason(inputs: HoldInputs) {
+  const { clusterID, ready, settled, catalog, pick } = inputs;
+  if (clusterID === undefined || !ready) return clusterWaitingWords(inputs);
+  if (!settled) return null;
+  if (catalog.failed) return 'The models could not be read';
+  if (!catalog.live) return 'Waiting for the models…';
+  const { models } = catalog;
+  if (models.length === 0) return 'Connect ChatGPT, or set an API key and restart Kubetail';
+  if (pick === null) return null;
+  if (pick.model.providerID === CHATGPT_ID && !models.some((m) => m.provider.id === CHATGPT_ID))
+    return 'ChatGPT isn’t connected. Connect it in Settings, or pick another model';
+  const picked = modelOf(models, pick.model);
+  if (!picked) return 'This model is unavailable. Pick another model';
+  if (picked.efforts.length === 0)
+    return pick.effort === '' ? null : 'This model no longer offers effort levels. Pick it again';
+  if (picked.efforts.includes(pick.effort)) return null;
+  // A last answer from before the model had levels names none.
+  return pick.effort === ''
+    ? 'This model now offers effort levels. Pick one'
+    : 'This model no longer offers this effort. Pick another effort';
+}
+
+// Why the box's cluster cannot start a turn: the window has none to file a new chat
+// under, or the cluster is not ready. Only a live list says what to do about it, and
+// only a new chat can move to another.
+function clusterWaitingWords({ standing, clusterID, clustersLive, openChat }: HoldInputs): string {
+  if (!clustersLive) return 'Waiting for this cluster…';
+  // The standing first: an unreadable cluster has no record, so no id.
+  const pickAnother = openChat ? '' : '. Pick another to start a chat';
+  if (standing === 'disabled') return `This cluster is disabled${pickAnother}`;
   if (standing === 'not-from-kubeconfig' || standing === 'context-gone')
-    return 'This cluster isn’t in your kubeconfig. Pick another to start a chat';
+    return `This cluster isn’t in your kubeconfig${pickAnother}`;
+  if (standing === 'unreadable') return `Kubetail can’t read this cluster’s settings${pickAnother}`;
+  if (clusterID === undefined && !openChat) return 'Pick a cluster to start a chat';
   return 'Waiting for this cluster…';
 }
 

@@ -786,6 +786,32 @@ describe('a send', () => {
     expect(result.current.pick).toEqual(seeded);
   });
 
+  // Only the user's pick is stored: typing, sending or moving a draft stores none, so
+  // the next draft runs on the entry's own pick or follows the seed.
+  it('stores no pick for a send of the seed', async () => {
+    const low: Pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'low' };
+    const { result, rerender } = renderOutbox('c1', 'chat', '1', low);
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ effort: 'low' });
+
+    rerender(['chat', 'c1', '1', seeded]);
+    expect(result.current.draft).toBe('');
+    expect(result.current.pick).toEqual(seeded);
+  });
+
+  it("runs a moved draft on its new entry's pick, never the one it left", () => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.setPick({ model: { providerID: 'anthropic', id: 'claude-opus-5' }, effort: 'low' }));
+    act(() => result.current.setDraft('what is a pod'));
+    act(() => result.current.moveDraft(null));
+
+    const low: Pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'low' };
+    rerender(['chat', null, '1', low]);
+    expect(result.current.draft).toBe('what is a pod');
+    expect(result.current.pick).toEqual(low);
+  });
+
   // Nothing to seed with means the catalog has not answered, and a send with no
   // model is one Local-Server would refuse.
   it('sends nothing with no pick', async () => {

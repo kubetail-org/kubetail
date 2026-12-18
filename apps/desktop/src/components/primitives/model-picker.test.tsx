@@ -15,7 +15,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Model, ModelPick } from '@/lib/models';
 import { modelOf } from '@/lib/models';
@@ -61,9 +61,20 @@ const llama: Model = {
 };
 
 // The picker holds no pick of its own, so the harness keeps it as the outbox would.
-function Harness({ models, initial }: { models: Model[]; initial?: ModelPick }) {
+type HarnessProps = { models: Model[]; checksRuns?: boolean; live?: boolean; initial?: ModelPick };
+
+function Harness({ models, checksRuns, live, initial }: HarnessProps) {
   const [pick, setPick] = useState<ModelPick>(initial ?? { model: { providerID: 'fake', id: 'fake' }, effort: 'high' });
-  return <ModelPicker models={models} pick={pick} picked={modelOf(models, pick.model)} onPick={setPick} />;
+  return (
+    <ModelPicker
+      models={models}
+      checksRuns={checksRuns}
+      live={live}
+      pick={pick}
+      picked={modelOf(models, pick.model)}
+      onPick={setPick}
+    />
+  );
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -301,6 +312,101 @@ describe('ModelPicker', () => {
     expect(within(providerLabel()!).getByText('Fake')).toBeInTheDocument();
     expect(within(group('Model')).queryByRole('menuitemradio', { checked: true })).toBeNull();
     expect(screen.queryByRole('menuitem', { name: /^Effort/ })).toBeNull();
+  });
+
+  // The chat's composer holds Send on a pick the catalog no longer runs, so it asks
+  // the picker to mark one, and to take it back when the same model is picked again.
+  describe('checking that the catalog runs the pick', () => {
+    it.each([
+      { what: 'an effort the model dropped', model: fake, effort: 'medium', after: 'Model: Fake model, effort: high' },
+      { what: 'an effort a model with no levels names', model: plain, effort: 'low', after: 'Model: Plain model' },
+    ])('marks $what unavailable, and takes it back by the model', async ({ model, effort, after }) => {
+      const user = userEvent.setup();
+      render(<Harness models={[model]} checksRuns initial={{ model: { providerID: 'fake', id: model.id }, effort }} />);
+      expect(trigger()).toHaveAccessibleName(`Model: ${model.label}, effort: ${effort}, unavailable`);
+      expect(trigger()).toHaveTextContent(`${model.label}${effort}unavailable`);
+
+      await open(user);
+      await user.click(option('Model', model.label));
+      expect(trigger()).toHaveAccessibleName(after);
+      await waitClosed();
+    });
+
+    it('picks the selected model again with its effort while the model runs it', async () => {
+      const user = userEvent.setup();
+      const onPick = vi.fn();
+      const pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'low' };
+      render(<ModelPicker models={[fake]} checksRuns pick={pick} picked={fake} onPick={onPick} />);
+      await open(user);
+      await user.click(option('Model', 'Fake model'));
+      expect(onPick).toHaveBeenCalledWith(pick);
+    });
+
+    // A catalog held through a reconnect may lack what has since come back.
+    it.each([
+      {
+        what: 'model',
+        initial: { model: { providerID: 'fake', id: 'gone' }, effort: 'high' },
+        name: 'Model: gone',
+        text: 'gone',
+      },
+      {
+        what: 'effort',
+        initial: { model: { providerID: 'fake', id: 'fake' }, effort: 'medium' },
+        name: 'Model: Fake model, effort: medium',
+        text: 'Fake modelmedium',
+      },
+    ])('marks no missing $what unavailable against a held catalog', ({ initial, name, text }) => {
+      render(<Harness models={[fake]} checksRuns live={false} initial={initial} />);
+      expect(trigger()).toHaveAccessibleName(name);
+      expect(trigger()).toHaveTextContent(text);
+      expect(trigger()).not.toHaveTextContent('unavailable');
+    });
+
+    it('takes back a dropped effort by another effort', async () => {
+      const user = userEvent.setup();
+      render(
+        <Harness
+          models={[fake]}
+          checksRuns
+          initial={{ model: { providerID: 'fake', id: 'fake' }, effort: 'medium' }}
+        />,
+      );
+      await open(user);
+      await openSub(user, 'Effort');
+      expect(within(group('Effort')).queryByRole('menuitemradio', { checked: true })).toBeNull();
+
+      await clickInSubmenu(option('Effort', 'low'));
+      expect(trigger()).toHaveAccessibleName('Model: Fake model, effort: low');
+    });
+  });
+
+  // Without the check, the incident triage's picker marks only a missing model, and a
+  // click on the selected model changes nothing.
+  it('marks a dropped effort nothing, and keeps it when the model is picked again, by default', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        models={[fake]}
+        live={false}
+        initial={{ model: { providerID: 'fake', id: 'fake' }, effort: 'medium' }}
+      />,
+    );
+    expect(trigger()).toHaveAccessibleName('Model: Fake model, effort: medium');
+    expect(trigger()).not.toHaveTextContent('unavailable');
+
+    await open(user);
+    await user.click(option('Model', 'Fake model'));
+    expect(trigger()).toHaveAccessibleName('Model: Fake model, effort: medium');
+    await waitClosed();
+  });
+
+  it('marks a missing model unavailable from a held catalog by default', () => {
+    render(
+      <Harness models={[fake]} live={false} initial={{ model: { providerID: 'gone', id: 'gone' }, effort: 'high' }} />,
+    );
+    expect(trigger()).toHaveAccessibleName('Model: gone, unavailable');
+    expect(trigger()).toHaveTextContent('goneunavailable');
   });
 
   // An aria-label replaces the drawn text, so it must spell what VisibleText spells.

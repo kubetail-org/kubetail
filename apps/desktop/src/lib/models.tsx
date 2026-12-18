@@ -47,8 +47,10 @@ export type ModelRef = { providerID: string; id: string };
  * answered; after it an empty catalog is a Local-Server with no provider, which disables
  * Send with a placeholder. `live` is the current catalog, not the last one held through a
  * reconnect: a send checks its pick against that alone, since a model may have left meanwhile.
+ * `failed` is a watch that failed before its first frame, which holds no catalog at all;
+ * absent is false.
  */
-export type Catalog = { models: Model[]; snapshotComplete: boolean; live: boolean };
+export type Catalog = { models: Model[]; snapshotComplete: boolean; live: boolean; failed?: boolean };
 
 const NONE: Model[] = [];
 
@@ -65,7 +67,11 @@ export function ModelsProvider({ children }: { children: React.ReactNode }) {
     stateWatchReducer((next) => next.modelsStateWatch),
   );
   const live = phase === 'live';
-  const value = useMemo(() => ({ models: data ?? NONE, snapshotComplete: data !== undefined, live }), [data, live]);
+  const failed = phase === 'failed';
+  const value = useMemo(
+    () => ({ models: data ?? NONE, snapshotComplete: data !== undefined, live, failed }),
+    [data, live, failed],
+  );
   return <ModelsContext.Provider value={value}>{children}</ModelsContext.Provider>;
 }
 
@@ -79,25 +85,17 @@ export function useModels(): Catalog {
 export type ModelPick = { model: ModelRef; effort: string };
 
 /**
- * What a chat's composer starts on: the chat's last answer, or the catalog's first
- * model when there is none or the catalog no longer offers it. A last answer whose
- * provider lists nothing now (the ChatGPT plan, disconnected) is kept, unavailable,
- * so the chat never moves to another provider unasked. Undefined for an empty
- * catalog, which is nothing to pick from.
+ * What a chat's composer starts on: the chat's last answer's model and effort as they
+ * ran, whatever the catalog holds now, so a chat never moves to another pick unasked;
+ * the composer holds Send on it until the user picks again. A chat with no last answer
+ * starts on the catalog's first model at its default effort, and on nothing while the
+ * catalog is empty.
  */
 export function seedPick(models: Model[], lastAnswer: (ModelRef & { effort: string }) | null): ModelPick | undefined {
+  if (lastAnswer) return { model: { providerID: lastAnswer.providerID, id: lastAnswer.id }, effort: lastAnswer.effort };
   if (models.length === 0) return undefined;
-  if (lastAnswer && !models.some((m) => m.provider.id === lastAnswer.providerID)) {
-    return { model: { providerID: lastAnswer.providerID, id: lastAnswer.id }, effort: lastAnswer.effort };
-  }
-  // The effort belongs to the model that ran it: another model spelling the same
-  // level is not the same level, and carrying it over would quietly change what a
-  // turn costs.
-  const answered = modelOf(models, lastAnswer);
-  const model = answered ?? models[0];
-  const effort =
-    answered && model.efforts.includes(lastAnswer?.effort ?? '') ? lastAnswer!.effort : model.defaultEffort;
-  return { model: { providerID: model.provider.id, id: model.id }, effort };
+  const [first] = models;
+  return { model: { providerID: first.provider.id, id: first.id }, effort: first.defaultEffort };
 }
 
 /** The catalog's entry for a ref, or null when it no longer offers it. */
