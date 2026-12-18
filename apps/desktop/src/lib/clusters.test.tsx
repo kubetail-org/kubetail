@@ -607,6 +607,38 @@ describe('useClusters', () => {
     expect(screen.getByTestId('probe')).toHaveTextContent('false');
   });
 
+  function UnreadProbe() {
+    const { unread } = useClusters();
+    return <div data-testid="probe">{JSON.stringify(['u-a', 'u-gone'].map(unread))}</div>;
+  }
+
+  it('says a cluster is unread while its latest frame could not be read, its last row kept', async () => {
+    vi.useFakeTimers();
+    renderProvider(<UnreadProbe />);
+    await flush();
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false]');
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+      pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false]');
+
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Modified', id: 'u-a', cluster: null } } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false]');
+
+    await act(async () => {
+      pushClusterChange('Modified', clusterOf({ id: 'u-a', name: 'prod-us' }));
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false]');
+  });
+
   function AbsentProbe() {
     const { absent } = useClusters();
     return <div data-testid="probe">{JSON.stringify(['u-a', 'u-b', 'u-gone'].map(absent))}</div>;

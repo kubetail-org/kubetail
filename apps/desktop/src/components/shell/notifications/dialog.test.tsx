@@ -18,6 +18,7 @@ import { useEffect, useRef, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { Notification, PressedDetails, UnreadNotifications } from '@/lib/notifications';
 import { clusterRecord, incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
@@ -35,6 +36,10 @@ const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } 
     errors: new Map<string, string>(),
     details: null as PressedDetails | null,
     clusters: null as Cluster[] | null,
+    // The clusters' phase while `clusters` holds a list; live when unset.
+    clustersPhase: undefined as SubscriptionPhase | undefined,
+    // The ids a live clusters list names but could not read.
+    unreadClusterIDs: [] as string[],
     // The kube contexts the window can switch to.
     reachable: [] as string[],
     // The cluster the dialog asked to investigate on.
@@ -71,8 +76,13 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
   useClusters: () => {
-    if (state.clustersFailed) return { clusters: null, phase: 'failed' };
-    return { clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' };
+    const unread = (id: string) => state.unreadClusterIDs.includes(id);
+    if (state.clustersFailed) return { clusters: null, phase: 'failed', absent: () => false, unread };
+    const { clusters, unreadClusterIDs } = state;
+    const phase = clusters === null ? 'connecting' : (state.clustersPhase ?? 'live');
+    const absent = (id: string) =>
+      phase === 'live' && !clusters?.some((c) => c.id === id) && !unreadClusterIDs.includes(id);
+    return { clusters, phase, absent, unread };
   },
 }));
 // The router and the outbox are the hook's own test's; the draft is the real one.
@@ -145,6 +155,8 @@ beforeEach(() => {
   state.errors = new Map();
   state.details = null;
   state.clusters = null;
+  state.clustersPhase = undefined;
+  state.unreadClusterIDs = [];
   state.reachable = ['prod'];
   state.newChatIdle = true;
   state.clustersFailed = false;
@@ -478,6 +490,58 @@ describe('NotificationsDialog', () => {
 
     state.clustersFailed = false;
     state.clusters = [clusterRecord({ context: 'prod' })];
+    rerender(dialogElement());
+    expect(button()).not.toHaveAttribute('aria-disabled');
+  });
+
+  // A replay's list is the last one held: its cluster may have been disabled since.
+  it('holds Investigate in chat while the clusters reconnect, and appends nothing', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.clustersPhase = 'reconnecting';
+    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
+    const { rerender } = renderDialog();
+    await userEvent.click(row('On prod'));
+    const button = () => within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveAccessibleDescription('Loading its cluster…');
+    await userEvent.click(button());
+    expect(investigate).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    state.clustersPhase = 'live';
+    rerender(dialogElement());
+    expect(button()).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('holds Investigate in chat for a cluster a live list names but could not read', async () => {
+    state.clusters = [];
+    state.unreadClusterIDs = ['id-prod'];
+    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
+    renderDialog();
+    await userEvent.click(row('On prod'));
+    const button = within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toHaveAccessibleDescription('Loading its cluster…');
+  });
+
+  // An unreadable frame keeps the cluster's last row, which may say a context since disabled.
+  it('holds Investigate in chat while its cluster’s kept row is stale, and appends nothing', async () => {
+    state.clusters = [clusterRecord({ context: 'prod' })];
+    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
+    const { rerender } = renderDialog();
+    await userEvent.click(row('On prod'));
+    const button = () => within(pane()!).getByRole('button', { name: 'Investigate in chat' });
+    expect(button()).not.toHaveAttribute('aria-disabled');
+
+    state.unreadClusterIDs = ['id-prod'];
+    rerender(dialogElement());
+    expect(button()).toHaveAttribute('aria-disabled', 'true');
+    expect(button()).toHaveAccessibleDescription('Loading its cluster…');
+    await userEvent.click(button());
+    expect(investigate).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    state.unreadClusterIDs = [];
     rerender(dialogElement());
     expect(button()).not.toHaveAttribute('aria-disabled');
   });
