@@ -41,7 +41,7 @@ import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
-import { modelOf, seedPick, useModels } from '@/lib/models';
+import { catalogRuns, modelOf, seedPick, useModels } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
@@ -225,12 +225,18 @@ export function ChatComposer({
   // a model can leave the catalog, and the outbox outlives the composer. A pick
   // whose provider lists none (the ChatGPT plan, disconnected) stays, so a send
   // never moves to another provider unasked and the pick returns with its
-  // provider. Either way, without `picked` Send stays shut. Only a live catalog moves
-  // it: a held one may lack a model that has since come back.
+  // provider. Either way, without `picked` Send stays shut. An effort the model no
+  // longer offers stays too, Send shut, since another level costs another amount,
+  // unless the model lists no levels: the picker then offers none to pick, so the
+  // pick takes none. Only a live catalog moves it: a held one may lack a model that
+  // has since come back.
   const providerGone = pick != null && !models.some((m) => m.provider.id === pick.model.providerID);
   useEffect(() => {
-    if (catalogLive && pick && !picked && seed && !providerGone) setPick(seed);
+    if (!catalogLive || !pick) return;
+    if (!picked && seed && !providerGone) setPick(seed);
+    else if (picked?.efforts.length === 0 && pick.effort !== '') setPick({ ...pick, effort: '' });
   });
+  const runs = catalogLive && pick != null && catalogRuns(models, pick);
   const [, chatCancel] = useMutation(ChatCancelMutation);
 
   // What the user looks at rides the send, in chat mode on a chat: the focused view
@@ -341,14 +347,13 @@ export function ChatComposer({
   const unfiled = !openChat && clusterID === undefined;
   // `streaming` is checked here as well as behind the Cancel button, so Enter refuses
   // for the same reason the button is not a Send: one turn per chat.
-  // `picked` is the entry's own pick checked against the list, never a fallback
+  // `runs` is the entry's own pick checked against the list, never a fallback
   // computed here: what `submit` sends is the entry's, so a stale one holds Send shut.
   // A catalog held through a reconnect may still list a model that left meanwhile.
   const canSend =
     settled &&
     clusterID !== undefined &&
-    picked !== null &&
-    catalogLive &&
+    runs &&
     hasSnapshot(phase) &&
     !streaming &&
     !switching &&
@@ -365,6 +370,7 @@ export function ChatComposer({
       pick.model.providerID === CHATGPT_ID
         ? 'ChatGPT isn’t connected. Connect it in Settings, or pick another model'
         : 'This model is unavailable. Pick another model';
+  else if (catalogLive && picked && !runs) placeholder = 'This model no longer offers this effort. Pick another effort';
   else if (clusterID === undefined && hasSnapshot(phase)) placeholder = 'Pick a cluster to start a chat';
 
   const follow = async (outcome: Promise<Created | null>) => {
