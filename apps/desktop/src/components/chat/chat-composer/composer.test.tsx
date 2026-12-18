@@ -1619,6 +1619,43 @@ describe('ChatComposer, the permission mode', () => {
     expect(retrySettings).toHaveBeenCalled();
   });
 
+  // The pick outlives the composer, and the menu is drawn only in the sandbox, so
+  // the read Send waits on says how to recover wherever the sandbox stands.
+  it.each([undefined, false])(
+    "keeps a new chat's pick across a remount, and offers the failed read again while the sandbox is %s",
+    async (sandboxAvailable) => {
+      const user = userEvent.setup();
+      const view = renderComposer({ chatID: null, sandboxAvailable: true });
+      await user.click(modeButton()!);
+      await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+      type('hello');
+
+      clusterMode.current = undefined;
+      settingsReadError.current = 'unreachable';
+      view.rerender({ chatID: null, sandboxAvailable, replaced: true });
+      expect(box()).toHaveValue('hello');
+      expect(button('Send')).toBeDisabled();
+      expect(screen.getByText("The cluster's permission mode could not be read.")).toBeInTheDocument();
+      await click('Try again');
+      expect(retrySettings).toHaveBeenCalled();
+
+      clusterMode.current = 'Ask';
+      settingsReadError.current = null;
+      view.rerender({ chatID: null, sandboxAvailable, replaced: true });
+      expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
+      await click('Send');
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }));
+    },
+  );
+
+  // A chat that follows its cluster waits on nothing the menu would show.
+  it('says nothing of a failed read outside the sandbox while no pick waits on it', () => {
+    clusterMode.current = undefined;
+    settingsReadError.current = 'unreachable';
+    renderComposer({ chatID: null, sandboxAvailable: false });
+    expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
+  });
+
   it('fixes the mode of a held send, which Retry resends as it is', async () => {
     sendMock.mockResolvedValue(dropped());
     renderComposer({ sandboxAvailable: true, permissionMode: 'ReadOnly' });
