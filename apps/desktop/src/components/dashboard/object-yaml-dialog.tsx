@@ -115,6 +115,7 @@ const DESCRIPTION: Record<ObjectYaml['state'], string> = {
   loading: ' · YAML',
   missing: ' · YAML',
   reconnecting: ' · YAML',
+  failed: ' · YAML · unavailable',
   live: ' · YAML · live',
   deleted: ' · YAML · deleted',
 };
@@ -122,6 +123,7 @@ const DESCRIPTION: Record<ObjectYaml['state'], string> = {
 function Note({ body }: { body: ObjectYaml }) {
   if (body.state === 'no-cache') return <NoteBox>No synced cache for this cluster.</NoteBox>;
   if (body.state === 'missing') return <NoteBox>This object is no longer in the cluster.</NoteBox>;
+  if (body.state === 'failed') return <NoteBox>Couldn’t read this object from the cache.</NoteBox>;
   return (
     <NoteBox>
       <Spinner size="sm" />

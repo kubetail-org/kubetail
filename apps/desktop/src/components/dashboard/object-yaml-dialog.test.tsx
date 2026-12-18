@@ -40,9 +40,10 @@ const row = (phase: string, uid = 'u1') => ({
   rawJSON: { apiVersion: 'v1', kind: 'Pod', status: { phase } },
 });
 
-const watch = (objects: unknown[], phase = 'live', active = true) =>
+// `lineage` null is a watch that holds no list.
+const watch = (objects: unknown[], phase = 'live', lineage: number | null = 1, active = true) =>
   act(() => {
-    store.watched = { objects, active, phase };
+    store.watched = { objects, active, phase, lineage: lineage ?? undefined };
     store.listeners.forEach((listener) => listener());
   });
 
@@ -117,6 +118,30 @@ describe('ObjectYamlDialog', () => {
     expect(dialog()).toHaveAccessibleDescription('Pod · default · YAML · deleted');
   });
 
+  it('drops the last version and disables Copy when the watch is refused', async () => {
+    watch([row('Running')]);
+    render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
+    await screen.findByRole('dialog');
+    watch([], 'failed', null);
+    expect(code()).toBeNull();
+    expect(within(dialog()).getByText('Couldn’t read this object from the cache.')).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'Copy' })).toBeDisabled();
+    expect(dialog()).toHaveAccessibleDescription('Pod · default · YAML · unavailable');
+  });
+
+  it('drops the last version while another cache of the cluster loads, and never calls it deleted', async () => {
+    watch([row('Running')]);
+    render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
+    await screen.findByRole('dialog');
+    watch([], 'connecting', null);
+    expect(code()).toBeNull();
+    expect(within(dialog()).getByText('Loading…')).toBeInTheDocument();
+    expect(within(dialog()).getByRole('button', { name: 'Copy' })).toBeDisabled();
+    watch([], 'live', 2);
+    expect(within(dialog()).getByText('This object is no longer in the cluster.')).toBeInTheDocument();
+    expect(within(dialog()).queryByText('Deleted · its last version')).not.toBeInTheDocument();
+  });
+
   it('waits for the snapshot, then says so when the object is not in it', async () => {
     watch([], 'connecting');
     render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
@@ -153,7 +178,7 @@ describe('ObjectYamlDialog', () => {
   });
 
   it('says so without an active cache', async () => {
-    watch([], 'connecting', false);
+    watch([], 'connecting', null, false);
     render(<ObjectYamlDialog object={POD} onClose={vi.fn()} />);
     await screen.findByRole('dialog');
     expect(within(dialog()).getByText('No synced cache for this cluster.')).toBeInTheDocument();
