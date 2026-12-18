@@ -394,8 +394,7 @@ func (a cachesAPI) WatchStatsState(ctx context.Context, clusterID ClusterID, cac
 
 		for {
 			// Bind late and re-bind freely: the store opens when a worker arms, and a
-			// clear swaps it for a fresh one whose pings the old subscription never
-			// carries.
+			// clear starts a new file whose pings the old subscription never carries.
 			if sub == nil {
 				if changes, ok := a.s.kubestoreMgr.ListenForChanges(int64(cacheID)); ok {
 					sub = changes
@@ -788,9 +787,9 @@ func optionalTime(t time.Time) *time.Time {
 	return &t
 }
 
-// Clear empties a cache's log file, then its store, swapping the file under whoever holds
-// it open. The workers writing through the store are stopped for the whole swap and
-// started again after — a clear that failed leaves a cache that still syncs.
+// Clear empties a cache's log file, then its store, by starting a new file. The workers
+// writing through the store are stopped for the clear and started again after, on the new
+// file — a clear that failed leaves a cache that still syncs.
 func (a cachesAPI) Clear(ctx context.Context, id ClusterCacheID) (*ClusterCache, error) {
 	obj, err := a.s.cacheClient.Get(ctx, beehive.ObjectID(id), beehive.LoadOwner())
 	if errors.Is(err, beehive.ErrNotFound) {
@@ -806,22 +805,24 @@ func (a cachesAPI) Clear(ctx context.Context, id ClusterCacheID) (*ClusterCache,
 		return nil, fmt.Errorf("clear cluster cache %d log file: %w", id, err)
 	}
 
-	// Inside the sync's hold: the manager swaps the file under whoever holds it open, and a
-	// relist page or a catalog write landing across that swap goes into a file nothing holds.
-	// The claims stay taken throughout, which is what the manager reopens a fresh file for.
-	if err := a.s.kubesyncSvc.RunWithCacheSyncStopped(int64(id), func() error {
+	// Inside the sync's hold: the clear ends the session's claim, and a relist page or a
+	// catalog write landing across it would fail its run. The session claims the new file
+	// once fn returns.
+	clearErr := a.s.kubesyncSvc.RunWithCacheSyncStopped(int64(id), func() error {
 		return a.s.kubestoreMgr.Clear(int64(id))
-	}); err != nil {
-		return nil, fmt.Errorf("clear cluster cache %d: %w", id, err)
-	}
+	})
 
 	// The pass has to be told: an empty file wakes nothing on its own, and a cache stopped
 	// at its ceiling holds no claim — so nothing reopens it, no janitor sweeps it, and no
-	// verdict follows. The backoff goes with the requeue, since a clear is precisely what
-	// proves an earlier pass's verdict stale. Logged rather than returned: the clear landed,
-	// and a failure here is a record already gone or a process already stopping.
+	// verdict follows. Also after a clear that failed: one whose old file would not close or
+	// delete has still emptied the cache for every reader. The backoff goes with the requeue,
+	// since a clear is precisely what proves an earlier pass's verdict stale. Logged rather
+	// than returned: a failure here is a record already gone or a process already stopping.
 	if err := a.s.cacheClient.Requeue(ctx, beehive.ObjectID(id), beehive.WithResetBackoff()); err != nil {
 		slog.Warn("cluster cache: requeue after clear failed", "cacheID", id, "err", err)
+	}
+	if clearErr != nil {
+		return nil, fmt.Errorf("clear cluster cache %d: %w", id, clearErr)
 	}
 
 	return toClusterCache(obj), nil

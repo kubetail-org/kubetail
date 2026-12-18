@@ -301,7 +301,7 @@ func (s *Store) withFile(ctx context.Context, use func(context.Context, *file) e
 	defer context.AfterFunc(f.queryCtx, cancel)()
 	err = use(ctx, f)
 	if err != nil && f.queryCtx.Err() != nil {
-		return fmt.Errorf("cache %d: %w", s.cacheID, ErrClosed)
+		return f.endedErr()
 	}
 	return err
 }

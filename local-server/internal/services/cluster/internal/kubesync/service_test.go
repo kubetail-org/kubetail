@@ -20,6 +20,7 @@ import (
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -638,6 +639,35 @@ func TestRunWithCacheSyncStoppedJoinsEveryKindAndTheSweep(t *testing.T) {
 	fake.established.Await(t, "the second stream to be standing again")
 	_, swept := svc.discoverySupervisor.Read(discoverySubject(1))
 	assert.True(t, swept, "the sweep is armed again")
+}
+
+// A clear ends the file the session's catalog subscription rides, so the session subscribes
+// again on its way out: otherwise a new CRD waits for the sweep's next scheduled run.
+func TestACRDWrittenAfterAClearWakesTheDiscoverySweep(t *testing.T) {
+	t.Parallel()
+
+	cluster := newFakeCluster(t)
+	cluster.serve("v1", listable("Pod", "pods", true))
+
+	svc, pool := newTestService(t)
+	pool.lease("prod").connect(t, cluster, "uid-1")
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	awaitDiscovered(t, svc, 1)
+
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error {
+		return svc.storeMgr.(*kubestore.Manager).Clear(1)
+	}))
+	// The re-armed sweep runs once on its own; the wake under test is the one after it. Its
+	// catalog in the new generation is what marks it done: the session's verdict and the first
+	// sweep's queued read both predate the clear.
+	require.Eventually(t, func() bool { return len(catalogOf(t, svc, 1)) > 0 },
+		testutil.Timeout, 10*time.Millisecond, "the re-armed sweep to write the new generation's catalog")
+	awaitNewsQuiet(t, svc)
+	cluster.reads.Drain()
+
+	writeRow(t, svc, 1, testKind("apiextensions.k8s.io/v1", "CustomResourceDefinition", "customresourcedefinitions"))
+	cluster.awaitRead(t, "/api/v1")
 }
 
 // A second Start would put a second pair of loops on the same wait group, so the first stop

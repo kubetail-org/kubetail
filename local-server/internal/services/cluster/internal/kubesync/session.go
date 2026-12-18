@@ -36,7 +36,13 @@ type session struct {
 
 	// Held from start until close.
 	lease kubeconn.Lease
-	store *kubestore.Store
+
+	// storeMu guards store and catalogSub: a clear retires the store's file, and the first run
+	// to find it retired swaps in a claim on the current one.
+	storeMu sync.Mutex
+	store   *kubestore.Store
+	// catalogSub is what the sweep's wake loop reads, on store's file.
+	catalogSub kubestore.ChangeNotifications
 
 	// ctx bounds every run and every stream under this session; cancel ends them all.
 	ctx    context.Context
@@ -197,20 +203,58 @@ func (sess *session) start() error {
 	connStateSub := sess.lease.WatchState()
 	sess.wakeLoops.Go(func() { sess.wakeOnConnectionChange(sess.ctx, connStateSub) })
 
-	// Writes to this cache's own CustomResourceDefinition and APIService rows — the synced
-	// objects, not the kind_catalog the sweep itself writes, so a sweep cannot wake itself.
-	//
-	// Promptness alone, so a store that will not subscribe costs a wake rather than the
-	// sweep: a cache is armed below whether or not this attaches.
-	catalogChangeSub, err := sess.store.ListenForChanges(
-		kubestore.ObjectsKey(crdGVR.GroupVersion().String(), crdGVR.Resource),
-		kubestore.ObjectsKey(apiServiceAPIVersion, apiServiceResource))
-	if err == nil {
-		sess.wakeLoops.Go(func() { sess.wakeDiscoverySweepOnCatalogChange(sess.ctx, catalogChangeSub) })
-	}
+	sess.storeMu.Lock()
+	sess.resubscribe()
+	sess.storeMu.Unlock()
 
 	sess.s.discoverySupervisor.Add(sess.discoverySubject())
 	return nil
+}
+
+// liveStore answers the session's store, opening the current file in its place once a clear,
+// a remove or a shutdown has retired the one it holds. A reopen that fails keeps the old store
+// and answers the error, which fails the caller's run.
+func (sess *session) liveStore() (*kubestore.Store, error) {
+	sess.storeMu.Lock()
+	defer sess.storeMu.Unlock()
+	if sess.store.Err() == nil {
+		return sess.store, nil
+	}
+	store, err := sess.s.storeMgr.OpenOrCreate(sess.cacheID)
+	if err != nil {
+		return nil, err
+	}
+	sess.store.Release()
+	sess.store = store
+	// Retiring the old store ended its subscription.
+	sess.resubscribe()
+	return sess.store, nil
+}
+
+// resubscribe moves the sweep's wake to the session's store: writes to this cache's own
+// CustomResourceDefinition and APIService rows, the synced objects rather than the kind_catalog
+// the sweep itself writes, so a sweep cannot wake itself. Under storeMu.
+//
+// The held subscription is closed first, so one wake loop runs at most, and a session that is
+// closing starts none.
+func (sess *session) resubscribe() {
+	if sess.catalogSub != nil {
+		sess.catalogSub.Close()
+		sess.catalogSub = nil
+	}
+	sub := sess.store.ListenForChanges(
+		kubestore.ObjectsKey(crdGVR.GroupVersion().String(), crdGVR.Resource),
+		kubestore.ObjectsKey(apiServiceAPIVersion, apiServiceResource))
+
+	// Under s.mu, as wait sets stopping, so the loop never joins the group after its wait began.
+	sess.s.mu.Lock()
+	defer sess.s.mu.Unlock()
+	if sess.stopping {
+		sub.Close()
+		return
+	}
+	sess.catalogSub = sub
+	sess.wakeLoops.Go(func() { sess.wakeDiscoverySweepOnCatalogChange(sess.ctx, sub) })
 }
 
 // wakeOnConnectionChange is the session's one connection bridge, and it carries both directions
@@ -435,7 +479,9 @@ func (sess *session) close() {
 	sess.cancel()
 	sess.wait()
 
+	sess.storeMu.Lock()
 	sess.store.Release()
+	sess.storeMu.Unlock()
 	sess.lease.Release()
 }
 

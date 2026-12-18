@@ -11,7 +11,7 @@ amended_by: [One statement set prepares and routes every store's statements](202
 ## Context
 
 `internal/kubestore` is one SQLite file per cache (→ [one store per
-cache](2026-08-26-cache-store-per-cache.md)) driven through `modernc.org/sqlite`, which compiles
+cache](2026-12-18-give-each-cache-clear-a-new-file.md)) driven through `modernc.org/sqlite`, which compiles
 and finalizes a statement on every `database/sql` call and caches nothing. A kind sync writes one
 object per delta and a relist rewrites a whole collection, so the write path's per-call cost is
 the cache's throughput. The read side re-reads on every change ping, so it must never queue

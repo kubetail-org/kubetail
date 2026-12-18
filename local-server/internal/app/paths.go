@@ -41,7 +41,7 @@ import (
 //	  chats/<chat id>/                     chat: results/, tasks/, workspace/
 //	  monitor/<cluster id>/                chat: a monitor's results/, workspace/, toolhome/
 //	<cache>/server/                        what Kubetail rebuilds
-//	  kube/<cache id>.db                   cluster: the mirror
+//	  kube/<cache id>.g<generation>.db     cluster: the mirror
 //	  logs/<cache id>.db                   logs: the cache's log lines
 //	  kubectl/<cluster id>/<server>/       bash: the kubectl cache
 //	  tmp/<pid>-*/, tmp/<pid>.lock         app: a sandboxed run's TMPDIR, Local-Server's lock

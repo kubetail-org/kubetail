@@ -344,6 +344,32 @@ func TestClearKindRowsSkipsACacheWithNoFile(t *testing.T) {
 	require.NoError(t, clearKindRows(context.Background(), stores, 1, deploymentsSpec))
 }
 
+// A removed cache's kinds are torn down after it, and this is how each one finishes.
+func TestClearingAKindOfARemovedCacheSucceeds(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeKubestore(t)
+	store, err := stores.mgr.OpenOrCreate(1)
+	require.NoError(t, err)
+	store.Release()
+	require.NoError(t, stores.mgr.Remove(1))
+
+	require.NoError(t, clearKindRows(context.Background(), stores, 1, deploymentsSpec))
+}
+
+// A clear of an idle cache leaves it an empty file, so a kind has no rows left to clear.
+func TestClearingAKindOfAClearedCacheSucceeds(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeKubestore(t)
+	store, err := stores.mgr.OpenOrCreate(1)
+	require.NoError(t, err)
+	store.Release()
+	require.NoError(t, stores.mgr.Clear(1))
+
+	require.NoError(t, clearKindRows(context.Background(), stores, 1, deploymentsSpec))
+}
+
 // The per-kind clear owes the same re-arm as the cache-wide one: the worker is stopped
 // before the rows are touched, so a clear that fails has to ask the record to reconcile
 // anyway — its pass is what arms the worker again, and the rows it failed to remove are

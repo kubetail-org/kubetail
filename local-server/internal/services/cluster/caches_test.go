@@ -2763,6 +2763,26 @@ func TestClearingACacheRequeuesItsRecord(t *testing.T) {
 	assert.Equal(t, cache.ID, requeued)
 }
 
+// A store clear that fails has still moved the cache to an empty generation, which every
+// reader sees, so the pass is owed the same requeue: a cache stopped at its ceiling would
+// otherwise stay stopped over an empty file.
+func TestAClearThatFailsStillRequeuesItsRecord(t *testing.T) {
+	t.Parallel()
+
+	d, status := newClusterStatusDeps(t)
+	cluster := storedCluster(t, d, status, true, "uid-1")
+	cache := createCache(t, d.cacheClient, cluster, "uid-1")
+	boom := errors.New("delete files: access denied")
+	kubestoreFake(d).err = boom
+	var requeued beehive.ObjectID
+	d.cacheClient = requeueRecorder{Client: d.cacheClient, requeued: func(id beehive.ObjectID) { requeued = id }}
+
+	_, err := serviceOver(t, d).Caches().Clear(context.Background(), ClusterCacheID(cache.ID))
+
+	require.ErrorIs(t, err, boom)
+	assert.Equal(t, cache.ID, requeued)
+}
+
 // requeueRecorder is a cache client whose requeues are recorded rather than run.
 type requeueRecorder struct {
 	beehive.Client[ClusterCacheSpec, ClusterCacheStatus]
@@ -3097,4 +3117,23 @@ func TestCachesWatchHealthKeyedStateGivesALateSubscriberEveryVerdict(t *testing.
 	}
 	assert.ElementsMatch(t, []ClusterCacheID{ClusterCacheID(first.ID), ClusterCacheID(second.ID)}, got)
 	assert.Equal(t, ClusterCacheID(second.ID), testutil.Recv(t, early.Frames, "the join's read, early").CacheID)
+}
+
+// A removed cache's catalog is absent, not an error: the pass that reads it tears the cache
+// down after the remove.
+func TestTheControllersCatalogReadOfARemovedCacheIsAbsent(t *testing.T) {
+	t.Parallel()
+
+	stores := newFakeKubestore(t)
+	store, err := stores.mgr.OpenOrCreate(1)
+	require.NoError(t, err)
+	store.Release()
+	require.NoError(t, stores.mgr.Remove(1))
+	c := &clusterCacheController{kubestoreMgr: stores}
+
+	rows, everSwept, err := c.readKindCatalog(context.Background(), 1)
+
+	require.NoError(t, err)
+	assert.Nil(t, rows)
+	assert.False(t, everSwept)
 }

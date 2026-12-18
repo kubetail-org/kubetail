@@ -1331,7 +1331,7 @@ func TestACacheRemovedUnderAQuietKindFailsItsReopen(t *testing.T) {
 	state := awaitKindState(t, svc, 1, podKind, "the reopen to fail on the removed file", func(state KindState) bool {
 		return state.Reason == ReasonSyncFailed
 	})
-	assert.Contains(t, state.Message, kubestore.ErrClosed.Error())
+	assert.Contains(t, state.Message, kubestore.ErrRemoved.Error())
 	_, reopened := stream.opened.TryAwait()
 	assert.False(t, reopened, "a watch was opened from a position nothing holds")
 }

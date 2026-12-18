@@ -253,7 +253,11 @@ func probeResources(ctx context.Context, sess *session, conn *kubeconn.Connectio
 
 	complete := len(failed) == 0
 	kindsHash := kindsHashOf(rows, complete)
-	wrote, err := commitCatalog(ctx, sess.store, rows, complete, kindsHash)
+	store, err := sess.liveStore()
+	if err != nil {
+		return supervisor.Fail(ReasonDiscoveryFailed, err)
+	}
+	wrote, err := commitCatalog(ctx, store, rows, complete, kindsHash)
 	if err != nil {
 		return supervisor.Fail(ReasonDiscoveryFailed, err)
 	}

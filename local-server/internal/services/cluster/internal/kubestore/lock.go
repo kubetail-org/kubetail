@@ -26,6 +26,16 @@ func (l lock) Lock() { l <- struct{}{} }
 
 func (l lock) Unlock() { <-l }
 
+// TryLock takes the lock if it is free, and never waits.
+func (l lock) TryLock() bool {
+	select {
+	case l <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
 // LockContext takes the lock, or answers ctx's error and holds nothing if ctx ends first.
 func (l lock) LockContext(ctx context.Context) error {
 	// An ended ctx answers even when the lock is free: select picks among ready cases at random.

@@ -79,3 +79,13 @@ func (c *endsAtSelect) Done() <-chan struct{} {
 	c.cancel()
 	return nil
 }
+
+func TestTryLockTakesAFreeLock(t *testing.T) {
+	t.Parallel()
+
+	l := newLock()
+	require.True(t, l.TryLock())
+	assert.False(t, l.TryLock(), "a held lock was taken twice")
+	l.Unlock()
+	assert.True(t, l.TryLock(), "an unlocked lock stayed held")
+}

@@ -215,13 +215,14 @@ func (a cachedDataAPI) gate(ctx context.Context, clusterID ClusterID, cacheID Cl
 	return a.s.cacheBelongsTo(ctx, clusterID, cacheID)
 }
 
-// cacheGone reports the two sentinels that mean a cache went away rather than broke: a
-// clear or a teardown took it. Both are expected, so a read answers empty and a watch ends
-// clean. **Every other open failure is a storage fault** — a corrupt file, a permission,
-// a migration that would not run — and reporting it as an empty cache would tell a user
-// their cluster serves nothing, with nothing to act on.
+// cacheGone reports the sentinels that mean a cache went away rather than broke: a clear, a
+// remove or a shutdown took the file a claim was bound to. Each is expected, so a read
+// answers empty and a watch ends clean. **Every other open failure is a storage fault** — a
+// corrupt file, a permission, a migration that would not run — and reporting it as an empty
+// cache would tell a user their cluster serves nothing, with nothing to act on.
 func cacheGone(err error) bool {
-	return errors.Is(err, kubestore.ErrRemoved) || errors.Is(err, kubestore.ErrClosed)
+	return errors.Is(err, kubestore.ErrCleared) || errors.Is(err, kubestore.ErrRemoved) ||
+		errors.Is(err, kubestore.ErrClosed)
 }
 
 func (a cachedDataAPI) ListKinds(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) ([]ClusterCachedDataKind, error) {
@@ -611,7 +612,7 @@ func (a cachedDataAPI) ReadOwn(ctx context.Context, clusterID ClusterID, cacheID
 	err = store.ReadOwn(ctx, func(r kubestore.Reading) error {
 		return read(func(sql string, maxRows, maxBytes int, args ...any) (ClusterCachedDataQueryResult, error) {
 			res, err := r.Query(sql, maxRows, maxBytes, args...)
-			if cacheGone(err) { // coverage:ignore a reading holds its file, so a clear or teardown waits for it to end
+			if cacheGone(err) { // coverage:ignore a statement a clear interrupts answers the driver's error; ReadOwn answers the clear
 				return ClusterCachedDataQueryResult{}, ErrNoCache
 			}
 			return queryResult(cacheID, res, err)

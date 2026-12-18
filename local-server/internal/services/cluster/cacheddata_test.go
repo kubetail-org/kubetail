@@ -1045,6 +1045,22 @@ func TestAQueryAClearEndsIsNotOK(t *testing.T) {
 	assert.False(t, ok)
 }
 
+// A claim a clear retired before its query ran answers ErrCleared, which reads as the cache
+// gone. A query a clear interrupts mid-run answers the same (kubestore's
+// TestAQueryInterruptedByAClearAnswersErrCleared).
+func TestAQueryOnAStoreAClearRetiredReadsAsAbsent(t *testing.T) {
+	t.Parallel()
+
+	f := newDataFixture(t)
+	store := kubestoreFake(f.d)
+	store.afterOpen = func(cacheID int64) { require.NoError(t, store.mgr.Clear(cacheID)) }
+
+	_, ok, err := f.data().Query(context.Background(), f.clusterID, f.cacheID, `SELECT 1`, 10, 1<<20)
+
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
 func TestAStatementErrorIsAClusterQueryError(t *testing.T) {
 	t.Parallel()
 
