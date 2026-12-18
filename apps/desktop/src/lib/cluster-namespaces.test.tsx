@@ -45,7 +45,12 @@ function wrapper(enabled: boolean) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: true, phase: 'connecting' });
+  useClusterCachedDataObjectsMock.mockReturnValue({
+    objects: [],
+    active: true,
+    phase: 'connecting',
+    lineage: undefined,
+  });
 });
 
 describe('ClusterNamespacesProvider', () => {
@@ -54,6 +59,7 @@ describe('ClusterNamespacesProvider', () => {
       objects: [ns('checkout'), ns('default'), ns('kube-system')],
       active: true,
       phase: 'live',
+      lineage: 1,
     });
     const { result } = renderHook(useClusterNamespaces, { wrapper: wrapper(true) });
     expect(result.current).toEqual({ namespaces: ['checkout', 'default', 'kube-system'], active: true, phase: 'live' });

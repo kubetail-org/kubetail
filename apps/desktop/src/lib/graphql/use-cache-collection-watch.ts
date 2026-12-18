@@ -35,8 +35,12 @@ import type {
   SubscriptionReducer,
 } from '@/lib/graphql/use-folded-subscription';
 
-// The reduced set, tagged with the provenance its items were folded under.
-type CollectionSnapshot<T> = CollectionState<T> & { provenance: string };
+// The reduced set, tagged with the provenance its items were folded under, and its lineage:
+// a number that is new each time the fold starts from nothing, and that a reconnect's
+// restart keeps. A refused replay and a provenance change both start from nothing.
+type CollectionSnapshot<T> = CollectionState<T> & { provenance: string; lineage: number };
+
+let nextLineage = 0;
 
 // One frame as `select`ed: its change, and the frame's own provenance (built off the same
 // dimensions as `currentProvenance`).
@@ -60,7 +64,9 @@ function provenanceReducer<Data, T>(
     const base = prev && prev.provenance === currentProvenance ? prev : undefined;
     // Drop stragglers from a superseded subscription.
     const current = frames.map(select).filter((change) => change.provenance === currentProvenance);
-    return { ...fold(base, current), provenance: currentProvenance };
+    if (!base) nextLineage += 1;
+    const lineage = base ? base.lineage : nextLineage;
+    return { ...fold(base, current), provenance: currentProvenance, lineage };
   };
   // A reconnect keeps the last whole set on show; the fold drops it if its provenance moved.
   reduce.restart = restartCollectionWatch;
@@ -68,7 +74,8 @@ function provenanceReducer<Data, T>(
   return reduce;
 }
 
-// Runs a per-cache collection watch; returns reduced items (insertion order) plus `phase`.
+// Runs a per-cache collection watch; returns reduced items (insertion order), `phase`, and
+// the items' `lineage`, undefined while the fold holds no list.
 // Liveness (`active`) stays with the caller, which derived `pause` from it.
 export function useCacheCollectionWatch<Data, T>(
   args: UseSubscriptionArgs<AnyVariables, Data>,
@@ -78,7 +85,7 @@ export function useCacheCollectionWatch<Data, T>(
     // The active subscription's provenance — built off the same dimensions `select` reads.
     currentProvenance: string;
   } & SubscriptionOptions,
-): { items: T[]; phase: SubscriptionPhase } {
+): { items: T[]; phase: SubscriptionPhase; lineage: number | undefined } {
   const { select, currentProvenance, unshared } = opts;
 
   const reduce = provenanceReducer(select, currentProvenance);
@@ -91,5 +98,9 @@ export function useCacheCollectionWatch<Data, T>(
   const activeItems = active?.items;
   const items = useMemo(() => (activeItems ? [...activeItems.values()] : []), [activeItems]);
 
-  return { items, phase: active ? phase : phaseOf(reduce, undefined, { connected, error }) };
+  return {
+    items,
+    phase: active ? phase : phaseOf(reduce, undefined, { connected, error }),
+    lineage: active?.lineage,
+  };
 }
