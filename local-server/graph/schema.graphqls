@@ -2000,6 +2000,52 @@ input LogsViewSelectedLineInput {
   message: String!
 }
 
+"What the user's dashboard shows as they send. The Local Server reads the kind and the open object itself, from the chat's cluster's cache. At least one of `view` and `object` is set."
+input DashboardContextInput {
+  "The page and its controls. Null when the user removed the view chip."
+  view: DashboardViewInput
+  "The object open in the page's detail. Null with none open, or when the user removed its chip."
+  object: DashboardObjectInput
+}
+
+"A dashboard page and its controls."
+input DashboardViewInput {
+  page: DashboardPage!
+  "A `KIND` page's kind. Both set on a `KIND` page, both null on any other. The View names it only as the chat's cluster's cache does."
+  apiVersion: String
+  resource: String
+  "The namespace scope, a DNS-1123 label. Null is all namespaces."
+  namespace: String
+  "The status tab. Null where the page has no tabs: set only on a `KIND` page."
+  status: DashboardStatusTab
+  "The text filter as typed, empty for none. At most 256 bytes."
+  filter: String!
+}
+
+"A dashboard page: the overview, the events, or one kind's objects."
+enum DashboardPage {
+  OVERVIEW
+  EVENTS
+  KIND
+}
+
+"A `KIND` page's status tab."
+enum DashboardStatusTab {
+  ALL
+  OK
+  FAILING
+  PENDING
+  PAUSED
+}
+
+"An object by its identity alone. The Local Server reads everything else from the cache."
+input DashboardObjectInput {
+  apiVersion: String!
+  resource: String!
+  "The object's UID: hex digits and `-`, at most 64 bytes."
+  uid: String!
+}
+
 "One tail: what to tail, and where it starts. With neither `since` nor `cursor` it starts from now."
 input LogsTailInput {
   "What is tailed. Omitted beside `cursor`, which holds it."
@@ -3002,8 +3048,8 @@ type Mutation {
   clusterCachedKindSyncEnabledSet(id: ObjectID!, syncEnabled: Boolean!): ClusterCachedKind!
 
   # --- Chat ---
-  "Save a user message and start the assistant's turn. Returns the assistant's message as accepted, not as finished — the answer arrives on chatMessageCollectionWatch. A null `chatID` creates the chat; a chat already running a turn is refused. `requestID` makes the send idempotent for as long as its chat lives, and a repeat is answered by that id alone: this call's `chatID`, `model`, `effort` and `content` are ignored. The key goes with the chat, so a repeat after its delete is a new send. A repeat whose question a `chatResend` has since deleted is refused with `KUBETAIL_RECORD_NOT_FOUND` and runs nothing. A null `chatID` creates the chat in `mode` and under `clusterID`, which must name an existing cluster; otherwise both are ignored, and on a `requestID` replay they are ignored like `chatID` and `content`. `sandboxDisabled` is the chat's switch as the sender saw it, or, for a chat the send creates, the default it saw for `clusterID` (`sandboxDefaultStateWatch`), which the chat copies; a send whose value differs from the chat's, or from the default the create resolves, is refused with `KUBETAIL_CHAT_SANDBOX_CHANGED`, and a replay ignores it too. `networkEnabled` is the chat's network switch as the sender saw it, `false` for a chat the send creates; a send whose switch differs from the chat's is refused with `KUBETAIL_CHAT_NETWORK_CHANGED`, and a replay ignores it. `networkThisTurn` gives every command of this turn the internet, its subagents' included; refused with `KUBETAIL_VALIDATION_ERROR` where network is unavailable. `sandboxDisabledThisTurn` runs every command of this turn outside the sandbox, its subagents' included, and is never stored on the chat; refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox and together with `networkThisTurn`, since network is a setting of the sandbox. `snapshot` is what the user's open log view shows, which rides the question as its context's View; a snapshot naming no `LogsView`, `LogsRead` or `LogsWatch` call of this chat, or on a send that creates one, is refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. `permissionMode` is the chat's mode as the sender saw it, null for one that follows its cluster; a send whose mode differs from the chat's is refused with `KUBETAIL_CHAT_PERMISSION_MODE_CHANGED`. For a chat the send creates it is the mode the chat starts with, refused with `KUBETAIL_VALIDATION_ERROR` when it is looser than `clusterID`'s account allows, as `chatPermissionModeSet` refuses it. A replay ignores it."
-  chatSend(chatID: ChatID, mode: ChatMode!, clusterID: ClusterID!, sandboxDisabled: Boolean!, networkEnabled: Boolean!, networkThisTurn: Boolean!, sandboxDisabledThisTurn: Boolean!, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, snapshot: LogsViewSnapshotInput, permissionMode: PermissionMode): ChatMessage!
+  "Save a user message and start the assistant's turn. Returns the assistant's message as accepted, not as finished — the answer arrives on chatMessageCollectionWatch. A null `chatID` creates the chat; a chat already running a turn is refused. `requestID` makes the send idempotent for as long as its chat lives, and a repeat is answered by that id alone: this call's `chatID`, `model`, `effort` and `content` are ignored. The key goes with the chat, so a repeat after its delete is a new send. A repeat whose question a `chatResend` has since deleted is refused with `KUBETAIL_RECORD_NOT_FOUND` and runs nothing. A null `chatID` creates the chat in `mode` and under `clusterID`, which must name an existing cluster; otherwise both are ignored, and on a `requestID` replay they are ignored like `chatID` and `content`. `sandboxDisabled` is the chat's switch as the sender saw it, or, for a chat the send creates, the default it saw for `clusterID` (`sandboxDefaultStateWatch`), which the chat copies; a send whose value differs from the chat's, or from the default the create resolves, is refused with `KUBETAIL_CHAT_SANDBOX_CHANGED`, and a replay ignores it too. `networkEnabled` is the chat's network switch as the sender saw it, `false` for a chat the send creates; a send whose switch differs from the chat's is refused with `KUBETAIL_CHAT_NETWORK_CHANGED`, and a replay ignores it. `networkThisTurn` gives every command of this turn the internet, its subagents' included; refused with `KUBETAIL_VALIDATION_ERROR` where network is unavailable. `sandboxDisabledThisTurn` runs every command of this turn outside the sandbox, its subagents' included, and is never stored on the chat; refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox and together with `networkThisTurn`, since network is a setting of the sandbox. `snapshot` is what the user's open log view shows, which rides the question as its context's View; a snapshot naming no `LogsView`, `LogsRead` or `LogsWatch` call of this chat, or on a send that creates one, is refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. `permissionMode` is the chat's mode as the sender saw it, null for one that follows its cluster; a send whose mode differs from the chat's is refused with `KUBETAIL_CHAT_PERMISSION_MODE_CHANGED`. For a chat the send creates it is the mode the chat starts with, refused with `KUBETAIL_VALIDATION_ERROR` when it is looser than `clusterID`'s account allows, as `chatPermissionModeSet` refuses it. A replay ignores it. `dashboard` is what the user's dashboard shows, which rides the question in its context's View, a send that creates a chat included; one outside `Dashboard` mode and one that fails its input's rules are refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. An object the cache no longer holds is named not found. A kind the cache cannot say of, or not in time, is left out, as is all but an object's uid, and the View says it was cut; the send goes ahead."
+  chatSend(chatID: ChatID, mode: ChatMode!, clusterID: ClusterID!, sandboxDisabled: Boolean!, networkEnabled: Boolean!, networkThisTurn: Boolean!, sandboxDisabledThisTurn: Boolean!, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, snapshot: LogsViewSnapshotInput, permissionMode: PermissionMode, dashboard: DashboardContextInput): ChatMessage!
 
   "Ask a chat again from one of its questions: delete `fromID` and every message after it, with their runs, and save `content` in its place as a fresh turn. Returns the new answer as accepted, as `chatSend` does, and every window watching the chat sees the old rows go. The background tasks the deleted turns started are stopped first; what they ran, the files they wrote and the cluster changes they made stay done. Refused with `KUBETAIL_CONFLICT` while a turn is in flight or the chat's sandbox or network switch is being set, `KUBETAIL_VALIDATION_ERROR` for an answer's id, and `KUBETAIL_RECORD_NOT_FOUND` for a chat or a message it does not hold. `requestID` makes it idempotent as `chatSend`'s does: a repeat returns the first attempt's answer and deletes nothing, and one whose question a later `chatResend` deleted is refused with `KUBETAIL_RECORD_NOT_FOUND`. `sandboxDisabled`, `networkEnabled`, the model and `content` are checked as `chatSend` checks them."
   chatResend(chatID: ChatID!, fromID: MessageID!, sandboxDisabled: Boolean!, networkEnabled: Boolean!, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!): ChatMessage!

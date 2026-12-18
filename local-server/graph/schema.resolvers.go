@@ -486,14 +486,14 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, chat.SendSwitches{
 		SandboxDisabled:         sandboxDisabled,
 		NetworkEnabled:          networkEnabled,
 		NetworkThisTurn:         networkThisTurn,
 		SandboxDisabledThisTurn: sandboxDisabledThisTurn,
 		PermissionMode:          valueOf(permissionMode),
-	}, providerID, modelID, effort, requestID, content, snapshotOf(snapshot))
+	}, providerID, modelID, effort, requestID, content, snapshotOf(snapshot), dashboardOf(dashboard))
 	if err != nil {
 		return nil, chatErr(err)
 	}

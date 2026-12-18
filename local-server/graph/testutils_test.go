@@ -157,7 +157,7 @@ type refusingChat struct {
 	err error
 }
 
-func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.ClusterID, chat.SendSwitches, string, string, string, string, string, *chat.Snapshot) (chat.ChatMessage, error) {
+func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.ClusterID, chat.SendSwitches, string, string, string, string, string, *chat.Snapshot, *chat.DashboardContext) (chat.ChatMessage, error) {
 	return chat.ChatMessage{}, c.err
 }
 
@@ -187,15 +187,22 @@ func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.M
 	return chat.ChatMessage{}, nil
 }
 
-// recordingChat hands each send's snapshot to snaps and answers an empty message.
-// Like refusingChat, any other call panics.
+// recordingChat hands each send's snapshot to snaps and its dashboard context to
+// dashboards, each when set, and answers an empty message. Like refusingChat, any
+// other call panics.
 type recordingChat struct {
 	chat.Service
-	snaps chan *chat.Snapshot
+	snaps      chan *chat.Snapshot
+	dashboards chan *chat.DashboardContext
 }
 
-func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _ chat.SendSwitches, _, _, _, _, _ string, snap *chat.Snapshot) (chat.ChatMessage, error) {
-	c.snaps <- snap
+func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _ chat.SendSwitches, _, _, _, _, _ string, snap *chat.Snapshot, dash *chat.DashboardContext) (chat.ChatMessage, error) {
+	if c.snaps != nil {
+		c.snaps <- snap
+	}
+	if c.dashboards != nil {
+		c.dashboards <- dash
+	}
 	return chat.ChatMessage{}, nil
 }
 
@@ -206,7 +213,7 @@ type switchesChat struct {
 	switches chan chat.SendSwitches
 }
 
-func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, _ *chat.Snapshot) (chat.ChatMessage, error) {
+func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, _ *chat.Snapshot, _ *chat.DashboardContext) (chat.ChatMessage, error) {
 	c.switches <- switches
 	return chat.ChatMessage{}, nil
 }

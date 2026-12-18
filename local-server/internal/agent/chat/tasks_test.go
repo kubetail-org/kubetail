@@ -1195,7 +1195,7 @@ func TestASendThatCannotTakeItsNoticesIsRefused(t *testing.T) {
 	testutil.Wait(t, tk.done, "the row")
 	refuse(t, s, "UPDATE", "background_tasks")
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
 	require.ErrorContains(t, err, "mark notified")
 	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)

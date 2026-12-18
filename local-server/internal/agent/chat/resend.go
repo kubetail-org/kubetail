@@ -108,7 +108,7 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	// The mode is a create's alone, and this chat exists. The seq holds until the
 	// transaction: only a turn or a resend adds or deletes a message, and the
 	// guard holds both off; a delete of the chat fails the transaction's check.
-	return s.send(ctx, &chatID, ModeChat, "", switches, providerID, modelID, effort, requestID, content, nil, hold)
+	return s.send(ctx, &chatID, ModeChat, "", switches, providerID, modelID, effort, requestID, content, nil, nil, hold)
 }
 
 // checkResend refuses, before any task is stopped, what send would refuse for

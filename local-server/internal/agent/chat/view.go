@@ -89,17 +89,33 @@ func (s Snapshot) check() error {
 	return nil
 }
 
-// withView is card with the View section appended: toolUseID, the id the model's
-// own tool_use block carries; the call's stored action, under the grep snap names;
-// and what snap says was on screen. Every message reaches the model through logline.ForModel. Selected lines
+// logView is a log view a send names: toolUseID, the id the model's own tool_use
+// block carries; the call's stored action; and what snap says was on screen.
+type logView struct {
+	toolUseID string
+	action    tools.LogsViewAction
+	snap      Snapshot
+}
+
+// withView is card with the View section appended: the log view logs names, nil
+// with none, under the grep its snapshot names, and the dashboard part, nil with
+// none. Every message reaches the model through logline.ForModel. Selected lines
 // go in order while the section stays under viewBudget; the rest are counted.
-// Without them the section is under it by its shares: the call, the view and
-// the shown span.
-func withView(card, toolUseID string, action tools.LogsViewAction, snap Snapshot) string {
+// Without them the section is under it by its shares: the call, the view, the
+// shown span and the dashboard.
+func withView(card string, logs *logView, dashboard map[string]any) string {
+	fields := map[string]any{}
+	if dashboard != nil {
+		fields["dashboard"] = dashboard
+	}
+	if logs == nil {
+		return withSection(card, "View", fields)
+	}
+	action, snap := logs.action, logs.snap
 	if snap.Grep != nil {
 		action.Grep = *snap.Grep
 	}
-	fields := map[string]any{"call": cutTo(toolUseID, maxViewCall), "view": viewFields(action), "shown": shownFields(snap)}
+	fields["call"], fields["view"], fields["shown"] = cutTo(logs.toolUseID, maxViewCall), viewFields(action), shownFields(snap)
 	var kept []map[string]any
 	for _, l := range snap.Selected {
 		next := append(kept, selectedFields(l))

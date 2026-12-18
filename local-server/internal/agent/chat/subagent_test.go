@@ -1617,7 +1617,7 @@ func TestASubagentsRuntimeIsItsChatsCluster(t *testing.T) {
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("k"), "look", nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("k"), "look", nil, nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1661,7 +1661,7 @@ func TestASubagentOfAnOverriddenTurnRunsOutside(t *testing.T) {
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("look"), "look", nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("look"), "look", nil, nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1694,7 +1694,7 @@ func TestTheTurnsToggleReachesItsCommandsAndItsSubagents(t *testing.T) {
 	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`), agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("net", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("k"), "look", nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("k"), "look", nil, nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1742,6 +1742,31 @@ func TestTheSubagentsBriefCarriesNoView(t *testing.T) {
 		llm.ContextBlock(withoutView(parent)),
 		llm.TextBlock("Read the lines."),
 	}}}, sub.LastRequest().Messages)
+}
+
+// A subagent's brief drops the dashboard's view too: the page and the open object
+// are the user's screen, not the parent's task.
+func TestTheSubagentsBriefCarriesNoDashboardView(t *testing.T) {
+	t.Parallel()
+
+	box, lists := testBox(agent.New())
+	s := startServiceWith(t, t.TempDir(), fakeLLM(), &stubClusterCards{card: "card"}, box, lists)
+	s.dashboardObjects = podsCache()
+
+	sub := subagentFake(s, "Read the pod.")
+	fakeOf(s).SetToolCalls(agentCall("Read the pod."))
+	msg, err := sendDashboard(t, s, nil, ModeDashboard, "k1", &DashboardContext{View: podsPage(), Object: aPod()})
+	require.NoError(t, err)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+	awaitTasks(t, s, msg.ChatID)
+
+	parent := questionOf(t, s, msg)[0].Text
+	require.Contains(t, parent, `"name":"webapp-1"`)
+	assert.Equal(t, []llm.Message{{Role: "user", Blocks: []llm.Block{
+		llm.ContextBlock(withoutView(parent)),
+		llm.TextBlock("Read the pod."),
+	}}}, sub.LastRequest().Messages)
+	assert.NotContains(t, withoutView(parent), "webapp-1")
 }
 
 // A subagent reads logs, with no screen behind the read, and opens no view, which is

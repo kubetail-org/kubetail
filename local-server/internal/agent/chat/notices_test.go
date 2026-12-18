@@ -307,6 +307,37 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 	}
 }
 
+// A notice turn drops the dashboard's view as it drops a log view's: the page
+// was the user's screen, which no notice turn has behind it.
+func TestANoticeTurnDropsTheDashboardView(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	s.sandboxState = sandbox.State{Available: true}
+	s.dashboardObjects = podsCache()
+	first, err := sendDashboard(t, s, nil, ModeDashboard, "1", &DashboardContext{View: &DashboardView{Page: DashboardPageOverview}})
+	require.NoError(t, err)
+	awaitSettled(t, s, first.ChatID, first.ID)
+
+	fakeOf(s).SetToolCalls(taskCall())
+	msg, err := sendDashboard(t, s, &first.ChatID, ModeDashboard, "2", &DashboardContext{View: podsPage(), Object: aPod()})
+	require.NoError(t, err)
+	ft := testutil.Recv(t, tt.ready, "the task to start")
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+	before := newestContextOf(t, s, first.ChatID)
+	require.Contains(t, before, viewHeading+`{"dashboard":`)
+
+	seen := answersOf(t, s, first.ChatID)
+	ft.exit(0)
+	answer := awaitNoticeTurn(t, s, first.ChatID, seen...)
+
+	q := questionOf(t, s, answer)
+	require.Equal(t, llm.BlockContext, q[0].Type)
+	assert.Equal(t, s.withSandboxReplaced(withoutView(before), sandboxState{}), newestContextOf(t, s, first.ChatID))
+	assert.NotContains(t, newestContextOf(t, s, first.ChatID), "webapp-1")
+}
+
 // A watch's notice carries its sample whatever its status, names no file, since
 // its file is empty, and counts the lines it held; a failed watch's reason is its
 // error, and a lost watch has neither.

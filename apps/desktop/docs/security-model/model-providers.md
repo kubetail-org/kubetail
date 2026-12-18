@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A chat sends its transcript to the model provider the user picked for that send. The user's own send is the gesture that lets data leave, and the transcript shows what the model read, searched and ran. This subject lists what rides along with a send: the cluster card, KubeQuery results, a subagent's brief and a web search's query. It also covers how a provider key is read, kept out of the environment and the launch strings, and redacted wherever it appears. The defence is against text an attacker plants in cluster data or model output, and against another process of this user reading a key. It assumes the user trusts the provider they picked, under that provider's or their own account's retention terms.
+A chat sends its transcript to the model provider the user picked for that send. The user's own send is the gesture that lets data leave, and the transcript shows what the model read, searched and ran. This subject lists what rides along with a send: the cluster card, the dashboard's view, KubeQuery results, a subagent's brief and a web search's query. It also covers how a provider key is read, kept out of the environment and the launch strings, and redacted wherever it appears. The defence is against text an attacker plants in cluster data or model output, and against another process of this user reading a key. It assumes the user trusts the provider they picked, under that provider's or their own account's retention terms.
 
 The first subagent's review is [the general agent](../security/2026-09-17-spawn-agent.md).
 
@@ -65,6 +65,9 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-53 | A background agent's end starts a turn only under a user's send, and no chain runs past the turn an agent's end starts. | **By decision** | — |
 | MODEL-54 | A Cancel leaves a background agent running. | **By decision** | The model can speak again after a Cancel, when an agent the send launched ends after it. |
 | MODEL-55 | A subagent's `TaskStop` reaches only its own tasks. | **By decision** | — |
+| MODEL-56 | A dashboard send's View names a kind and an open object only as the chat's cluster's cache holds them. The webview sends the kind's name and the object's uid. An object the cache no longer holds is named not found. A kind the cache cannot say of, or not in time, is left out, an object so is named by its uid alone, and the part says it was cut. The page, the namespace scope, the tab and the filter are the send's. | **Enforced** | A script in the webview could still name any kind and object the cache holds. |
+| MODEL-57 | A dashboard send's status labels and event messages reach the model stripped, redacted, escaped and capped, its whole dashboard part at 2 KiB. | **Enforced** | Redaction is hygiene, never a boundary: the object is the one the user opened. |
+| MODEL-58 | A dashboard's view goes into its send's context block, which a question stores only when the whole rendered context differs from the chat's newest block. A subagent's brief and a notice turn drop it, and a replay ignores it. | **Enforced** | The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3). |
 
 ## Evidence
 
@@ -448,3 +451,31 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - **Where:** `local-server/internal/agent/chat/tasks.go`
 - **Records:** [an agent runs in the background](../adr/2026-09-25-an-agent-runs-in-the-background.md), recorded in [background agents](../security/2026-09-25-background-agents.md)
 - `TestASubagentStopsOnlyWhatItStarted` — a subagent's `TaskStop` reaches only its own tasks.
+
+### MODEL-56
+
+- **Where:** `local-server/internal/agent/chat/dashboard.go`, `local-server/internal/app/dashboard_objects.go`
+- **Records:** [the dashboard view rides the question](../security/2026-12-16-the-dashboard-view-rides-the-question.md)
+- `TestTheDashboardSectionNamesOnlyWhatTheCacheHolds` — the kind and the object's namespace, name and status are the cache's, read for the chat's stored cluster; the view's namespace and filter are the send's.
+- `TestASendLeavesOutAKindTheCacheDoesNotList`, `TestADashboardKindTheCacheCannotNameIsUnread`, `TestADashboardKindPastTheByteBoundIsUnread` — a kind the catalog lacks or has not listed is left out, never refused or taken from the webview's spelling.
+- `TestAnUnreadCacheLeavesTheKindAndObjectOut`, `TestADashboardReadPastItsTimeoutReadsNothing` — a cache that cannot say, or not in time, names nothing in the webview's spelling.
+- `TestADashboardReadOfAWithheldCacheReadsNothing` — a cache still connecting, answering as another cluster or failed sends nothing of its rows, even of a kind that has listed.
+- `TestADashboardReadOfAnotherServerIsDropped` — the card and the dashboard part describe one server: a reading of another is dropped, leaving the send's view and the object's uid, marked cut.
+- `TestADashboardObjectIsItsRow`, `TestTheDashboardSectionSaysAGoneObjectIsNotFound`, `TestADashboardObjectOfAKindNotYetListedIsUnread`, `TestADashboardObjectPastTheByteBoundIsUnread` — an object is its row, of the kind the send names, or not found only once that kind has listed.
+- `TestDashboardContextCheckRefusesWhatTheWebviewNeverBuilds`, `TestASendRefusesADashboardContextOutsideDashboardMode` — the input's bounds, and dashboard mode alone.
+
+### MODEL-57
+
+- **Where:** `local-server/internal/agent/chat/dashboard.go`, `local-server/internal/services/logs/logline/formodel.go`
+- **Records:** [the dashboard view rides the question](../security/2026-12-16-the-dashboard-view-rides-the-question.md)
+- `TestTheDashboardSectionKeepsClusterTextInsideItsFence` — cluster text stays one escaped JSON value inside the fence.
+- `TestTheDashboardSectionRedactsAnEventMessage`, `TestTheDashboardSectionRedactsAName`, `TestASendRedactsASecretShapedNamespace` — the redaction, before the cut, of names too, the selected namespace included.
+- `TestTheDashboardSectionStaysUnderItsBudget` — the caps.
+
+### MODEL-58
+
+- **Where:** `local-server/internal/agent/chat/view.go`, `local-server/internal/agent/chat/service.go`
+- **Records:** [the dashboard view rides the question](../security/2026-12-16-the-dashboard-view-rides-the-question.md)
+- `TestTheSubagentsBriefCarriesNoDashboardView`, `TestANoticeTurnDropsTheDashboardView` — `withoutView` drops it.
+- `TestAReplayIgnoresTheDashboardContext` — a replay is answered by its key.
+- `TestALaterSendCarriesTheDashboardViewOnlyInItsQuestion` — a later send without the view carries the part only in the earlier question that stored it.

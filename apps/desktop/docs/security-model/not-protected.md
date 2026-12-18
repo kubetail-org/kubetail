@@ -251,6 +251,9 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-53](model-providers.md#model-53), By decision. A background agent's end starts a turn only under a user's send, and no chain runs past the turn an agent's end starts.
 - [MODEL-54](model-providers.md#model-54), By decision. A Cancel leaves a background agent running. Residual: The model can speak again after a Cancel, when an agent the send launched ends after it.
 - [MODEL-55](model-providers.md#model-55), By decision. A subagent's `TaskStop` reaches only its own tasks.
+- [MODEL-56](model-providers.md#model-56), residual. A script in the webview could still name any kind and object the cache holds.
+- [MODEL-57](model-providers.md#model-57), residual. Redaction is hygiene, never a boundary: the object is the one the user opened.
+- [MODEL-58](model-providers.md#model-58), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
 
 ## Monitoring
 

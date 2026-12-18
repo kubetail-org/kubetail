@@ -47,6 +47,36 @@ type ClusterPermissions struct {
 	Incomplete bool `json:"incomplete"`
 }
 
+// What the user's dashboard shows as they send. The Local Server reads the kind and the open object itself, from the chat's cluster's cache. At least one of `view` and `object` is set.
+type DashboardContextInput struct {
+	// The page and its controls. Null when the user removed the view chip.
+	View *DashboardViewInput `json:"view,omitempty"`
+	// The object open in the page's detail. Null with none open, or when the user removed its chip.
+	Object *DashboardObjectInput `json:"object,omitempty"`
+}
+
+// An object by its identity alone. The Local Server reads everything else from the cache.
+type DashboardObjectInput struct {
+	APIVersion string `json:"apiVersion"`
+	Resource   string `json:"resource"`
+	// The object's UID: hex digits and `-`, at most 64 bytes.
+	UID string `json:"uid"`
+}
+
+// A dashboard page and its controls.
+type DashboardViewInput struct {
+	Page DashboardPage `json:"page"`
+	// A `KIND` page's kind. Both set on a `KIND` page, both null on any other. The View names it only as the chat's cluster's cache does.
+	APIVersion *string `json:"apiVersion,omitempty"`
+	Resource   *string `json:"resource,omitempty"`
+	// The namespace scope, a DNS-1123 label. Null is all namespaces.
+	Namespace *string `json:"namespace,omitempty"`
+	// The status tab. Null where the page has no tabs: set only on a `KIND` page.
+	Status *DashboardStatusTab `json:"status,omitempty"`
+	// The text filter as typed, empty for none. At most 256 bytes.
+	Filter string `json:"filter"`
+}
+
 // A variable the user's login shell exports that `envVarsImport` may add, by name: `envVarShellValueGet` reads its value.
 type EnvVarShellCandidate struct {
 	// The variable's name. User text: draw it through VisibleText.
@@ -449,6 +479,126 @@ type SandboxToolchain struct {
 }
 
 type Subscription struct {
+}
+
+// A dashboard page: the overview, the events, or one kind's objects.
+type DashboardPage string
+
+const (
+	DashboardPageOverview DashboardPage = "OVERVIEW"
+	DashboardPageEvents   DashboardPage = "EVENTS"
+	DashboardPageKind     DashboardPage = "KIND"
+)
+
+var AllDashboardPage = []DashboardPage{
+	DashboardPageOverview,
+	DashboardPageEvents,
+	DashboardPageKind,
+}
+
+func (e DashboardPage) IsValid() bool {
+	switch e {
+	case DashboardPageOverview, DashboardPageEvents, DashboardPageKind:
+		return true
+	}
+	return false
+}
+
+func (e DashboardPage) String() string {
+	return string(e)
+}
+
+func (e *DashboardPage) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = DashboardPage(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid DashboardPage", str)
+	}
+	return nil
+}
+
+func (e DashboardPage) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *DashboardPage) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e DashboardPage) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
+}
+
+// A `KIND` page's status tab.
+type DashboardStatusTab string
+
+const (
+	DashboardStatusTabAll     DashboardStatusTab = "ALL"
+	DashboardStatusTabOk      DashboardStatusTab = "OK"
+	DashboardStatusTabFailing DashboardStatusTab = "FAILING"
+	DashboardStatusTabPending DashboardStatusTab = "PENDING"
+	DashboardStatusTabPaused  DashboardStatusTab = "PAUSED"
+)
+
+var AllDashboardStatusTab = []DashboardStatusTab{
+	DashboardStatusTabAll,
+	DashboardStatusTabOk,
+	DashboardStatusTabFailing,
+	DashboardStatusTabPending,
+	DashboardStatusTabPaused,
+}
+
+func (e DashboardStatusTab) IsValid() bool {
+	switch e {
+	case DashboardStatusTabAll, DashboardStatusTabOk, DashboardStatusTabFailing, DashboardStatusTabPending, DashboardStatusTabPaused:
+		return true
+	}
+	return false
+}
+
+func (e DashboardStatusTab) String() string {
+	return string(e)
+}
+
+func (e *DashboardStatusTab) UnmarshalGQL(v any) error {
+	str, ok := v.(string)
+	if !ok {
+		return fmt.Errorf("enums must be strings")
+	}
+
+	*e = DashboardStatusTab(str)
+	if !e.IsValid() {
+		return fmt.Errorf("%s is not a valid DashboardStatusTab", str)
+	}
+	return nil
+}
+
+func (e DashboardStatusTab) MarshalGQL(w io.Writer) {
+	_, _ = fmt.Fprint(w, strconv.Quote(e.String()))
+}
+
+func (e *DashboardStatusTab) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		return err
+	}
+	return e.UnmarshalGQL(s)
+}
+
+func (e DashboardStatusTab) MarshalJSON() ([]byte, error) {
+	var buf bytes.Buffer
+	e.MarshalGQL(&buf)
+	return buf.Bytes(), nil
 }
 
 type LogsTailFrameType string

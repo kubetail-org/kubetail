@@ -286,6 +286,55 @@ var noLists = stubLists(nil)
 // noClusterCards is the card source of a test that never sends: no card at all.
 var noClusterCards = &stubClusterCards{}
 
+// stubDashboardObjects is a cache that lists kinds and holds objects, each by
+// what a send names, and records the clusters it was asked about. Any other kind
+// it lists as absent, any other object it no longer holds; with unread set it
+// cannot say of either, and with hang set a read waits out its context. Server
+// is the server it mirrors. The zero value lists and holds nothing.
+type stubDashboardObjects struct {
+	mu      sync.Mutex
+	kinds   map[[2]string]DashboardKind
+	objects map[string]DashboardObject
+	server  string
+	unread  bool
+	hang    bool
+	err     error
+	asked   []apimeta.ClusterID
+}
+
+func (d *stubDashboardObjects) Read(ctx context.Context, clusterID apimeta.ClusterID, dc DashboardContext) (DashboardReading, error) {
+	d.mu.Lock()
+	d.asked = append(d.asked, clusterID)
+	hang, unread, err := d.hang, d.unread, d.err
+	d.mu.Unlock()
+	switch {
+	case hang:
+		<-ctx.Done()
+		return DashboardReading{}, ctx.Err()
+	case err != nil:
+		return DashboardReading{}, err
+	case unread:
+		return DashboardReading{}, nil
+	}
+	r := DashboardReading{ServerUID: d.server}
+	answer := func(found bool) DashboardRead {
+		if found {
+			return DashboardFound
+		}
+		return DashboardAbsent
+	}
+	if v := dc.View; v != nil && v.Page == DashboardPageKind {
+		if k, ok := d.kinds[[2]string{v.APIVersion, v.Resource}]; ok {
+			r.Kind, r.KindRead = k, DashboardFound
+		}
+	}
+	if o := dc.Object; o != nil {
+		obj, ok := d.objects[o.UID]
+		r.Object, r.ObjectRead = obj, answer(ok)
+	}
+	return r, nil
+}
+
 // stubClusterCards answers a fixed cluster card and remembers which cluster it was
 // asked for.
 type stubClusterCards struct {
@@ -307,7 +356,7 @@ func (c *stubClusterCards) ClusterCardAt(_ context.Context, clusterID apimeta.Cl
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.asked = append(c.asked, clusterID)
-	if c.server != "" && c.server != serverUID {
+	if serverUID != "" && c.server != "" && c.server != serverUID {
 		return "", false
 	}
 	return c.card, true
@@ -428,7 +477,7 @@ func reqID(name string) string {
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, nil)
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, nil, nil)
 	require.NoError(t, err)
 	return msg
 }
@@ -849,7 +898,7 @@ func grantClusterFolder(t *testing.T, grants *foldergrants.Service, clusterID ap
 func newServiceOn(t *testing.T, db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, clusterCards ClusterCards, memories Memories, box tools.Box, lists ToolLists) (*service, error) {
 	t.Helper()
 	settingsSvc := testSettings(t, db)
-	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, memories, box, lists, sandbox.State{}, settingsSvc, grantsOn(t, db, settingsSvc, false), nil)
+	return newService(db, chatsDir, monitorDir, llmSvc, clusterCards, &stubDashboardObjects{}, memories, box, lists, sandbox.State{}, settingsSvc, grantsOn(t, db, settingsSvc, false), nil)
 }
 
 // testSettings is a settings service over a file not yet written and db:
