@@ -71,6 +71,8 @@ type fakeService struct {
 	podNamespaces []string
 	// podsDone closes once the pods watch's context has ended.
 	podsDone chan struct{}
+	// podsOpened, when set, fires as each pods watch opens.
+	podsOpened *testutil.Probe[struct{}]
 	// nodes is what the nodes watch sends; closing it ends the watch with nodesErr.
 	nodes    chan cluster.ClusterCachedDataObjectCollectionWatchFrame
 	nodesErr error
@@ -250,17 +252,20 @@ func (fc fakeCachedData) WatchObjectCollectionByNamespaces(ctx context.Context, 
 
 func (fc fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.ClusterID, _ cluster.ClusterCacheID, _, resource string) (*cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame], error) {
 	fc.f.mu.Lock()
-	watchErr, frames, framesErr, podsDone := fc.f.watchObjectsErr, fc.f.pods, fc.f.podsErr, fc.f.podsDone
+	watchErr, frames, framesErr, podsDone, opened := fc.f.watchObjectsErr, fc.f.pods, fc.f.podsErr, fc.f.podsDone, fc.f.podsOpened
 	switch resource {
 	case "pods":
 	case "nodes":
-		frames, framesErr, podsDone = fc.f.nodes, fc.f.nodesErr, nil
+		frames, framesErr, podsDone, opened = fc.f.nodes, fc.f.nodesErr, nil, nil
 	default:
-		frames, framesErr, podsDone = fc.f.workloadLocked(resource), fc.f.workloadsErr, nil
+		frames, framesErr, podsDone, opened = fc.f.workloadLocked(resource), fc.f.workloadsErr, nil, nil
 	}
 	fc.f.mu.Unlock()
 	if watchErr != nil {
 		return nil, watchErr
+	}
+	if opened != nil {
+		opened.Fire(struct{}{})
 	}
 	if podsDone != nil {
 		context.AfterFunc(ctx, func() { close(podsDone) })

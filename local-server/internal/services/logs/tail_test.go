@@ -268,7 +268,9 @@ func openEndingTail(t *testing.T, svc *Service) *cluster.Stream[TailFrame] {
 }
 
 // closeSnapshot closes watch's snapshot and returns once the resolve that starts
-// has read the mirror, so a change the test makes next cannot race that read.
+// has read the mirror, so a change the test makes next cannot race that read. A
+// tail that retries, as one with no nodes does, can read the mirror on a retry
+// first, and then the snapshot's resolve may read after that change.
 func closeSnapshot(t *testing.T, f *fakeService, watch chan<- cluster.ClusterCachedDataObjectCollectionWatchFrame) {
 	t.Helper()
 	read := testutil.NewProbe[struct{}](1)
@@ -1156,15 +1158,19 @@ func TestATailWithNoNodesWatchesAgainAfterACacheClear(t *testing.T) {
 	recvLine(t, stream, "the gone pod's line")
 	closeSnapshot(t, f, f.pods)
 	pods := make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame)
+	opened := testutil.NewProbe[struct{}](1)
 	var cleared chan cluster.ClusterCachedDataObjectCollectionWatchFrame
-	f.set(func() { cleared, f.pods = f.pods, pods })
+	f.set(func() { cleared, f.pods, f.podsOpened = f.pods, pods, opened })
 
-	f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
 	close(cleared)
+	opened.Await(t, "the pods watch to open again")
+	// Deleted only once the watch has opened again: closeSnapshot can return before
+	// the old snapshot's resolve, which would then judge the deployment gone itself.
+	f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
 	select {
 	case pods <- bookmark:
 	case <-time.After(testutil.Timeout):
-		t.Fatal("the pods watch never opened again")
+		t.Fatal("the new pods watch never read its snapshot")
 	}
 
 	assert.Equal(t, refusal.New(refusal.CodeFinished, "deployment prod/web was deleted"), endedWith(t, stream))
