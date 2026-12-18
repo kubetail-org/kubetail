@@ -551,6 +551,7 @@ func TestCheck_AResultWriteInTheWaitLandsBeforeTheNotice(t *testing.T) {
 			h := newTestHome(t, signer.pair)
 			h.endpoint.serveEnvelope(signedEnvelope(t, "0.13.0", signer))
 			held := make(chan struct{})
+			resultWriteStarted := make(chan struct{})
 			writes := 0
 			h.write = func(path string, data []byte) error {
 				writes++
@@ -558,6 +559,7 @@ func TestCheck_AResultWriteInTheWaitLandsBeforeTheNotice(t *testing.T) {
 					if releaseInTheWait {
 						<-held
 					} else {
+						close(resultWriteStarted)
 						// Injected latency: holds the result write past the wait.
 						<-time.After(500 * time.Millisecond)
 					}
@@ -571,6 +573,14 @@ func TestCheck_AResultWriteInTheWaitLandsBeforeTheNotice(t *testing.T) {
 				c.wait = 50 * time.Millisecond
 			}
 			c.Start()
+			if !releaseInTheWait {
+				// The wait starts only once the result write is under way.
+				select {
+				case <-resultWriteStarted:
+				case <-time.After(10 * time.Second):
+					t.Fatal("the result write did not start")
+				}
+			}
 			c.Finish(true)
 			assert.Equal(t, notice("0.13.0", "0.12.1"), h.stderr.String())
 		})
