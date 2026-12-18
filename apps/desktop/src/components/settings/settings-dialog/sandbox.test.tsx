@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useReducer } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Sandbox } from '@/lib/sandbox';
@@ -21,10 +22,13 @@ import type { SandboxExecutable, SandboxExecutables } from '@/lib/sandbox-execut
 import type { SandboxPath, SandboxPathFolder } from '@/lib/sandbox-path';
 import { expectCodeText } from '@/test-utils';
 
-const { sandbox, path, executables, everyCluster, setDefaultMock } = vi.hoisted(() => ({
+const { sandbox, path, executables, watch, probeMutation, everyCluster, setDefaultMock } = vi.hoisted(() => ({
   sandbox: { current: {} as Sandbox },
   path: { current: {} as SandboxPath },
-  executables: { current: {} as SandboxExecutables },
+  // `real` draws the pane over the real hook, fed by `watch` and `probeMutation`.
+  executables: { current: {} as SandboxExecutables, real: false },
+  watch: { current: { data: null as object | null, phase: 'live', generation: 1 }, push: (_next: object) => {} },
+  probeMutation: vi.fn(),
   everyCluster: {
     current: { sandboxDisabled: false, clusterOverride: false },
     switching: false,
@@ -41,7 +45,25 @@ vi.mock('@/lib/sandbox-default', () => ({
   }),
 }));
 vi.mock('@/lib/sandbox-path', () => ({ useSandboxPath: () => path.current }));
-vi.mock('@/lib/sandbox-executables', () => ({ useSandboxExecutables: () => executables.current }));
+vi.mock('@/lib/sandbox-executables', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/sandbox-executables')>();
+  return {
+    useSandboxExecutables: () => (executables.real ? real.useSandboxExecutables() : executables.current),
+  };
+});
+vi.mock('urql', () => ({ useMutation: () => [{}, probeMutation] }));
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
+  // The pane's sections redraw only when a hook's state moves, as the real watch's does.
+  useFoldedSubscription: () => {
+    const [, redraw] = useReducer((n: number) => n + 1, 0);
+    watch.push = (next) => {
+      watch.current = { ...watch.current, ...next };
+      redraw();
+    };
+    return watch.current;
+  },
+}));
 // Each section's own behavior is its test's; here a stub says it is drawn.
 vi.mock('./sandbox-folders', () => ({
   SandboxFolderGroups: ({ path: drawn }: { path: SandboxPath }) => (
@@ -130,6 +152,8 @@ beforeEach(() => {
   };
   withPath({});
   withExecutables({});
+  executables.real = false;
+  probeMutation.mockReset();
   everyCluster.current = { sandboxDisabled: false, clusterOverride: false };
   everyCluster.switching = false;
   setDefaultMock.mockClear();
@@ -302,6 +326,12 @@ describe('SandboxSettings: Executables', () => {
     expect(screen.getByText('This machine has no sandbox.')).toBeInTheDocument();
   });
 
+  it('holds Probe again until the report is live', () => {
+    withExecutables({ report: [probed('kubectl')], live: false });
+    render(<SandboxSettings />);
+    expect(screen.getByRole('button', { name: 'Probe again' })).toBeDisabled();
+  });
+
   it('probes once Import from shell answers, and not when it is refused', async () => {
     const { unmount } = render(<SandboxSettings />);
     await userEvent.click(screen.getByRole('button', { name: 'Import from shell' }));
@@ -313,6 +343,29 @@ describe('SandboxSettings: Executables', () => {
     render(<SandboxSettings />);
     await userEvent.click(screen.getByRole('button', { name: 'Import from shell' }));
     expect(executables.current.probe).not.toHaveBeenCalled();
+  });
+
+  it('holds Probe again for an import that answers after the report goes live', async () => {
+    let refreshed!: (ok: boolean) => void;
+    withPath({
+      refresh: () =>
+        new Promise<boolean>((resolve) => {
+          refreshed = resolve;
+        }),
+    });
+    executables.real = true;
+    probeMutation.mockReturnValue(new Promise(() => {}));
+    const idle = (probes: number) => ({ probing: false, probes, executables: [] });
+    watch.current = { data: idle(5), phase: 'reconnecting', generation: 1 };
+    render(<SandboxSettings />);
+    await userEvent.click(screen.getByRole('button', { name: 'Import from shell' }));
+
+    // A restarted Local-Server's first report, before the refresh answers.
+    act(() => watch.push({ data: idle(0), phase: 'live', generation: 2 }));
+    expect(screen.getByRole('button', { name: 'Probe again' })).toBeEnabled();
+    await act(async () => refreshed(true));
+    expect(probeMutation).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: /Probing…/ })).toBeDisabled();
   });
 
   it('lists the registered executables with Remove, and adds one', async () => {

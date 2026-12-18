@@ -18,7 +18,7 @@
 // starts one and answers at once, and the watch carries its end — a fresh
 // value on each start, each end and each change to the registered executables,
 // from every window, so nothing is asked again.
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
@@ -84,7 +84,7 @@ const lastReport = stateWatchReducer(
 export type SandboxExecutables = {
   /** Every executable the probe checks, as the last probe found each; undefined until Local-Server has answered. */
   report: SandboxExecutable[] | undefined;
-  /** Whether `report` is current, not held through a reconnect: a remove acts on it only then. */
+  /** Whether `report` is current, not held through a reconnect: a probe or a remove acts on it only then. */
   live: boolean;
   /** A probe runs, or has been asked for and not yet started. */
   probing: boolean;
@@ -94,6 +94,7 @@ export type SandboxExecutables = {
   probeError: string | null;
   registerError: string | null;
   removeError: string | null;
+  /** Asks for a probe; held as `probing` only when pressed over a live report, which it counts from. */
   probe: () => Promise<void>;
   /** Registers name with invocation, or `<name> --version` when it is empty; true once it is taken, even when its answer could not be read. */
   register: (name: string, invocation: string) => Promise<boolean>;
@@ -101,30 +102,51 @@ export type SandboxExecutables = {
 };
 
 export function useSandboxExecutables(): SandboxExecutables {
-  const { data, phase } = useFoldedSubscription({ query: SandboxExecutablesStateWatchDocument }, lastReport);
+  const { data, phase, generation } = useFoldedSubscription(
+    { query: SandboxExecutablesStateWatchDocument },
+    lastReport,
+  );
   const [, probeMutation] = useMutation(SandboxExecutablesProbeMutation);
   const [, registerMutation] = useMutation(SandboxExecutableRegisterMutation);
   const [, removeMutation] = useMutation(SandboxExecutableRemoveMutation);
-  // The mutation's answer and the watch's frame arrive in no fixed order, and
-  // the state watch can fold a short probe's start into its end, so from the press
-  // the button is held down until the watch's count of probes moves past the
-  // one seen at the press, or the mutation is refused.
-  // The count is read only off a live report: a held one can come from a Local-Server
-  // since restarted, and the new one counts from zero.
-  const [startedAt, setStartedAt] = useState<number | null>(null);
+  // The watch can fold a short probe's start into its end, so a press is held
+  // down by the count of probes, not by `probing`. The mutation answers once the
+  // probe has started, so after the answer a live report shows the start when it
+  // counts past the press's baseline, or when it comes on a newer connection
+  // (a reconnect, or a restarted Local-Server that counts from zero). From there
+  // the report's own `probing` drives the indicator.
+  const [press, setPress] = useState<{ id: number; baseline: number; answeredAt?: number } | null>(null);
+  const pressSeq = useRef(0);
   const probes = phase === 'live' ? data?.probes : undefined;
-  const starting = startedAt !== null && (probes === undefined || probes <= startedAt);
+  // What a press reads when it is made and when it is answered, not when its
+  // callback was made: an import calls a `probe` from before its refresh.
+  const latest = useRef({ probes, generation });
+  useEffect(() => {
+    latest.current = { probes, generation };
+  });
+  const released =
+    press?.answeredAt !== undefined &&
+    probes !== undefined &&
+    (probes > press.baseline || generation !== press.answeredAt);
+  // Once released, a later reconnect must not hold the button again.
+  if (released) setPress(null);
   const [changing, setChanging] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [removeError, setRemoveError] = useState<string | null>(null);
 
   const probe = useCallback(async () => {
-    setStartedAt(probes ?? 0);
+    // Without a live report (an import's probe; the button waits for one) nothing
+    // is held, and the report's own `probing` drives the indicator.
+    const id = ++pressSeq.current;
+    const baseline = latest.current.probes;
+    setPress(baseline === undefined ? null : { id, baseline });
     const { error } = await probeMutation({});
-    if (error) setStartedAt(null);
+    // A newer press owns the button and the message.
+    if (pressSeq.current !== id) return;
+    setPress(error || baseline === undefined ? null : { id, baseline, answeredAt: latest.current.generation });
     setProbeError(refusalOf(error));
-  }, [probeMutation, probes]);
+  }, [probeMutation]);
 
   const register = useCallback(
     async (name: string, invocation: string) => {
@@ -151,7 +173,7 @@ export function useSandboxExecutables(): SandboxExecutables {
   return {
     report: data?.executables,
     live: phase === 'live',
-    probing: starting || (data?.probing ?? false),
+    probing: (press !== null && !released) || (data?.probing ?? false),
     changing,
     probeError,
     registerError,
