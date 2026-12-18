@@ -219,8 +219,8 @@ importers:
         specifier: ^1.9.0
         version: 1.9.0(@date-fns/tz@1.5.0)(@types/react@19.3.3)(date-fns@4.4.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@fontsource-variable/roboto-flex':
-        specifier: ^5.3.0
-        version: 5.3.0
+        specifier: ^5.3.2
+        version: 5.3.2
       '@hookform/resolvers':
         specifier: ^7.0.12
         version: 7.0.12(react-hook-form@7.93.0(@types/react@19.3.3)(react@19.3.1))(valibot@1.5.0(typescript@7.0.2))(zod@4.6.7)
@@ -624,8 +624,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/roboto-flex@5.3.0':
-    resolution: {integrity: sha512-bOxckUy0qXNRjhV6e4pcHGSvptix4ZRD1uaj5Za8h+p3qrb2GL4U4TQdpVmPSy0SmqwldfD+JJqEKdF68EyiAw==}
+  '@fontsource-variable/roboto-flex@5.3.2':
+    resolution: {integrity: sha512-hRQUzyHXn/zsy0O1Ibwt7iR1STmAars/CoIKvCmriz/MACxgygIbOVhlPPg/iE4WigEdXW0FIB4KE+mE8lb4sg==}
 
   '@graphql-codegen/add@8.0.0':
     resolution: {integrity: sha512-V6P890QPPvafeKM+uU+3u4NAqpGmtcWE5tHYl7KPjvlUKul4g5Ou4uKvTrlVchM3aR2E4LgX4dR7K9lPxDJntQ==}
@@ -3753,7 +3753,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/roboto-flex@5.3.0': {}
+  '@fontsource-variable/roboto-flex@5.3.2': {}
 
   '@graphql-codegen/add@8.0.0(graphql@17.1.0)':
     dependencies:
