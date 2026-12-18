@@ -3,6 +3,7 @@ title: Cache health is a read-side fold over the records, with paused kinds reso
 date: 2026-09-02
 scope: local-server
 status: Accepted
+amended_by: [Read a cache's verdicts when asked](2026-12-18-read-a-caches-verdicts-when-asked.md)
 ---
 
 # Cache health is a read-side fold over the records, with paused kinds resolved first

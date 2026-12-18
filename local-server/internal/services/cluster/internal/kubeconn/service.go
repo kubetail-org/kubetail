@@ -83,6 +83,11 @@ type Lease interface {
 	// it, so a fresh connection sits beside the previous one's UID until that probe re-runs.
 	// A connection nobody has identified yet is refused for the same reason.
 	ConnFor(ctx context.Context, serverUID string) (*Connection, error)
+	// IdentityFor reports whether the kube-context vouches for serverUID, by the stamp of the
+	// newest of its connections to write one: it answers while the connection is gone or has
+	// said nothing. ErrNotIdentified while none has written, ErrNoConnection for a kube-context
+	// no connection was ever built for. It never dials and never waits.
+	IdentityFor(serverUID string) error
 	// WatchState is a state watch of this claim: its State now, then every State published
 	// for it.
 	//
@@ -560,10 +565,31 @@ func (c *claim) ConnFor(ctx context.Context, serverUID string) (*Connection, err
 		return nil, err
 	}
 
-	if err := conn.IdentityFor(serverUID); err != nil {
-		return nil, fmt.Errorf("context %q: %w", c.contextName, err)
+	if err := c.inContext(conn.IdentityFor(serverUID)); err != nil {
+		return nil, err
 	}
 	return conn, nil
+}
+
+// IdentityFor answers by the kube-context's identity record, where ConnFor asks only the
+// connection: work waits on ConnFor.
+func (c *claim) IdentityFor(serverUID string) error {
+	var record *identityRecord
+	if v, ok := c.svc.read(c.contextName, c.entry); ok {
+		record = keyConnection.From(v).Value.identityRecord
+	}
+	if record == nil {
+		return fmt.Errorf("%w: %q", ErrNoConnection, c.contextName)
+	}
+	return c.inContext(record.identityFor(serverUID))
+}
+
+// inContext names the claim's context on an identity refusal.
+func (c *claim) inContext(err error) error {
+	if err != nil {
+		return fmt.Errorf("context %q: %w", c.contextName, err)
+	}
+	return nil
 }
 
 func (c *claim) Departed() bool {

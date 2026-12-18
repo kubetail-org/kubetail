@@ -16,6 +16,7 @@ package kubesync
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -24,24 +25,22 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/supervisor"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/internal/kubeconn"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/internal/kubestore"
 )
 
-func TestASessionTakesItsClaimsInStartAndGivesThemBackInClose(t *testing.T) {
+func TestASessionHoldsItsClaimsFromArmUntilClose(t *testing.T) {
 	t.Parallel()
 
 	svc, pool := newTestService(t)
 
-	sess := newSession(svc, 1, testParams)
-	require.Equal(t, 0, pool.lease("prod").held(), "a session holds nothing before it starts")
+	svc.TrackDiscovery(1, testParams)
+	assert.Equal(t, 1, pool.lease("prod").held(), "arm claims the context")
+	assert.NotNil(t, svc.sessionOf(1).store, "start opens the cache file")
 
-	require.NoError(t, sess.start())
-	assert.Equal(t, 1, pool.lease("prod").held(), "start claims the context")
-	assert.NotNil(t, sess.store, "start opens the cache file")
-
-	sess.close()
+	svc.ForgetDiscovery(1)
 	assert.Equal(t, 0, pool.lease("prod").held(), "close gives the claim back")
 }
 
@@ -247,9 +246,29 @@ func TestALostConnectionReportedOnceIsNotWokenAgain(t *testing.T) {
 	t.Parallel()
 
 	svc, _ := newTestService(t)
-	sess := newSession(svc, 1, testParams)
-	sess.discoveryState, sess.hasDiscoveryState = DiscoveryState{Reason: ReasonNoConnection}, true
-	sess.waitingOn(probeGateKey(nameResources), ReasonNoConnection)
+	stop, err := svc.Start(t.Context())
+	require.NoError(t, err)
+	svc.TrackDiscovery(1, testParams)
+	sess := svc.sessionOf(1)
+	// Every probe suspended, as the supervisor records it: a probe marks the gate before it
+	// returns, and the sweep reads Discovering until the last one has.
+	require.Eventually(t, func() bool {
+		snap, ok := svc.discoverySupervisor.Read(sess.discoverySubject())
+		if !ok {
+			return false
+		}
+		state := discoveryStateOf(snap)
+		for _, a := range []Attempts{state.APIVersions.Attempts, state.APIGroups.Attempts, state.Resources.Attempts} {
+			if a.LastAttempt.Verdict != supervisor.VerdictSuspended || a.LastAttempt.Reason != ReasonNoConnection {
+				return false
+			}
+		}
+		return true
+	}, testutil.Timeout, time.Millisecond, "every discovery probe suspended on the lost connection")
+	// Then stopped, which joins the bridge and every run: a wake the first frame was still
+	// deciding on could otherwise rerun a probe, which marks the gate afresh under the
+	// assertions below. The session and the sweep's record stay.
+	require.NoError(t, stop(t.Context()))
 	sess.waitingOn(kindGateKey(idOf(podKind)), ReasonNoConnection)
 
 	assert.False(t, sess.needsWake(kubeconn.ErrNoConnection),
@@ -288,14 +307,14 @@ func TestAKindParkedAtTheGateReportsWhyItWaits(t *testing.T) {
 	awaitKindReason(t, svc, 1, podKind, ReasonWatching)
 }
 
-func TestACacheStandsBehindNoReasonUntilARunCommitsOne(t *testing.T) {
+func TestACacheWhoseSweepIsNotArmedNamesNoReason(t *testing.T) {
 	t.Parallel()
 
 	svc, _ := newTestService(t)
 
 	sess := newSession(svc, 1, testParams)
 	assert.Empty(t, sess.discoveryReason(),
-		"a cache whose sweep has not answered names no reason, so the first frame is news")
+		"a cache with no sweep names no reason, so the first frame is news")
 }
 
 // The admission is one critical section: it checks the cache is armed and reads the kind
@@ -624,4 +643,221 @@ func TestAReopenThatFailsAfterAClearLeavesTheCacheArmed(t *testing.T) {
 	assert.Same(t, retired, sess.store)
 	_, swept := svc.discoverySupervisor.Read(discoverySubject(1))
 	assert.True(t, swept, "the sweep is armed again")
+}
+
+// --- the identity refusal ---
+
+// newRefusedService is newTrackingService over a context that answers as another server: cache
+// 1, with one kind, refused.
+func newRefusedService(t *testing.T) (*Service, *fakeLease, *fakeCluster) {
+	t.Helper()
+	svc, lease, cluster := newTrackingService(t, "uid-other")
+	svc.TrackKind(1, podKind)
+	awaitReason(t, svc, 1, ReasonIdentityMismatch)
+	return svc, lease, cluster
+}
+
+// assertRefused reads the cache's answer once, with no wait.
+func assertRefused(t *testing.T, svc *Service, msg string) {
+	t.Helper()
+	state, ok := svc.GetDiscoveryState(1)
+	assert.True(t, ok, msg)
+	assert.Equal(t, ReasonIdentityMismatch, state.Reason, msg)
+}
+
+// assertRefusedAcrossAClear reads the refusal inside a clear and after it, with no wait.
+func assertRefusedAcrossAClear(t *testing.T, svc *Service) {
+	t.Helper()
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error {
+		assertRefused(t, svc, "inside the clear")
+		return nil
+	}))
+	assertRefused(t, svc, "after the clear")
+}
+
+// assertRefusalLiftsWhenVouched hands the lease a new connection that vouches for the cache,
+// and waits for the news that the refusal lifted.
+func assertRefusalLiftsWhenVouched(t *testing.T, svc *Service, lease *fakeLease, cluster *fakeCluster) {
+	t.Helper()
+	news := svc.ListenForDiscoveryChanges()
+	defer news.Close()
+	lease.connect(t, cluster, "uid-1")
+
+	testutil.Recv(t, news.Chan(), "the news that the refusal lifted")
+	state, _ := svc.GetDiscoveryState(1)
+	assert.NotEqual(t, ReasonIdentityMismatch, state.Reason)
+}
+
+// The lease is a level, so the refusal is read when asked: no run has to reach the gate and no
+// frame has to arrive.
+func TestAnIdentityRefusalIsReadWithoutARunReachingTheGate(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, _ := newTrackingService(t, "uid-1")
+	awaitDiscovered(t, svc, 1)
+
+	lease.answerQuietlyAs("uid-other")
+
+	assertRefused(t, svc, "with no frame sent")
+}
+
+// A connection that has not said which server it reached serves no cache's work, but it is no
+// evidence of another server: every start and every rebuild passes through it.
+func TestAConnectionNotYetIdentifiedRefusesNoCache(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, _ := newTrackingService(t, "uid-1")
+	awaitDiscovered(t, svc, 1)
+
+	lease.refuseQuietly(fmt.Errorf("context %q: %w", "prod", kubeconn.ErrNotIdentified))
+
+	state, ok := svc.GetDiscoveryState(1)
+	require.True(t, ok)
+	assert.Equal(t, ReasonDiscovered, state.Reason)
+}
+
+func TestAnIdentityRefusalHoldsAcrossAClear(t *testing.T) {
+	t.Parallel()
+
+	svc, _, _ := newRefusedService(t)
+
+	assertRefusedAcrossAClear(t, svc)
+}
+
+// A connection going away says nothing about the server it reached, so the context still
+// refuses this cache, and a clear, which removes every run, changes nothing either.
+func TestAnIdentityRefusalHoldsAcrossALostConnectionAndAClear(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, _ := newRefusedService(t)
+
+	lease.drop()
+	assertRefused(t, svc, "after the connection went away")
+	assertRefusedAcrossAClear(t, svc)
+}
+
+// The pool's trap, through the lease: a connection that answered as another server and then as
+// this cache's vouches for neither, and still does once it has gone.
+func TestAConflictedConnectionThatWentAwayStillRefusesItsCache(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, cluster := newRefusedService(t)
+
+	lease.conflictWith("uid-1")
+	lease.drop()
+	assertRefused(t, svc, "after the conflicted connection went away")
+	assertRefusedAcrossAClear(t, svc)
+	assertRefusalLiftsWhenVouched(t, svc, lease, cluster)
+}
+
+func TestAnIdentityRefusalLiftsWhenTheConnectionVouchesAgain(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, cluster := newRefusedService(t)
+	lease.drop()
+	assertRefused(t, svc, "after the connection went away")
+
+	assertRefusalLiftsWhenVouched(t, svc, lease, cluster)
+}
+
+// A clear whose new file cannot be made clears nothing: the old file stays current with every
+// kind it listed, which is what a reader trusting the cache would answer from.
+func TestAnIdentityRefusalHoldsAcrossAClearThatClearedNothing(t *testing.T) {
+	t.Parallel()
+
+	cluster := newFakeCluster(t)
+	cluster.serveKind(podKind, true)
+	cluster.hasObjects(podKind, "10", object("v1", "Pod", "one", "1"))
+	cluster.streamKind(podKind)
+	svc := newSyncingService(t, cluster)
+	syncKind(t, svc, 1, podKind)
+	awaitKindReason(t, svc, 1, podKind, ReasonWatching)
+
+	svc.connSvc.(*fakePool).lease("prod").connect(t, cluster, "uid-other")
+	awaitReason(t, svc, 1, ReasonIdentityMismatch)
+
+	failed := errors.New("create the new generation")
+	err := svc.RunWithCacheSyncStopped(1, func() error { return failed })
+	require.ErrorIs(t, err, failed)
+
+	store, ok, err := svc.storeMgr.(*kubestore.Manager).OpenExisting(t.Context(), 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	defer store.Release()
+	listed, err := store.ListedKinds(t.Context())
+	require.NoError(t, err)
+	require.Contains(t, listed, podKind, "the old file still lists the kind")
+	assertRefused(t, svc, "after the clear that cleared nothing")
+}
+
+// A lost connection is an outage, not a refusal, and so is one nothing has handed out yet.
+func TestACacheThatLostAVouchingConnectionIsNotRefused(t *testing.T) {
+	t.Parallel()
+
+	cluster := newFakeCluster(t)
+	cluster.serve("v1", listable("Pod", "pods", true))
+	svc, pool := newTestService(t)
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	awaitReason(t, svc, 1, ReasonNoConnection)
+
+	lease := pool.lease("prod")
+	lease.connect(t, cluster, "uid-1")
+	awaitDiscovered(t, svc, 1)
+	lease.drop()
+
+	awaitReason(t, svc, 1, ReasonNoConnection)
+}
+
+// The bridge reads on every frame, and the pool sends one every pass whether or not anything
+// moved, so the wake rests on the baseline: a run of frames carrying one move is one wake.
+func TestTheDiscoveryNewsFiresOncePerMove(t *testing.T) {
+	t.Parallel()
+
+	// Not started, so no probe runs: the bridge is the one caller of ConnFor, once per frame,
+	// after any news that frame sends.
+	svc, pool := newTestService(t)
+	lease := pool.lease("prod")
+	lease.vouch(t, "uid-1")
+	svc.TrackDiscovery(1, testParams)
+	lease.dialed.Await(t, "the bridge reading the first frame")
+
+	news := svc.ListenForDiscoveryChanges()
+	defer news.Close()
+	lease.answerQuietlyAs("uid-other")
+	lease.publish()
+	lease.dialed.Await(t, "the bridge reading the move")
+	testutil.Recv(t, news.Chan(), "the news of the refusal")
+
+	// Each frame read before the next is sent, so the frames cannot coalesce.
+	for range 2 {
+		lease.publish()
+		lease.dialed.Await(t, "the bridge reading a frame that carries no move")
+		// A negative assertion, bounded: a frame that carries no move.
+		testutil.NoRecv(t, news.Chan(), quietWindow, "a second wake for the same move")
+	}
+}
+
+// The baseline is the last answer handed out, not the last a pass or a frame saw. The lease is a
+// level, so a reader can be handed a refusal no frame was delivered for; the one frame that
+// arrives for both moves must still tell it the refusal lifted.
+func TestAReaderHandedATransientRefusalHearsItLift(t *testing.T) {
+	t.Parallel()
+
+	svc, lease, _ := newTrackingService(t, "uid-1")
+	awaitDiscovered(t, svc, 1)
+	awaitNewsQuiet(t, svc)
+
+	news := svc.ListenForDiscoveryChanges()
+	defer news.Close()
+	lease.answerQuietlyAs("uid-other")
+	assertRefused(t, svc, "the transient refusal")
+	testutil.Recv(t, news.Chan(), "the news the read sent")
+
+	lease.answerQuietlyAs("uid-1")
+	lease.publish()
+
+	testutil.Recv(t, news.Chan(), "the news that the refusal lifted")
+	state, _ := svc.GetDiscoveryState(1)
+	assert.Equal(t, ReasonDiscovered, state.Reason)
 }

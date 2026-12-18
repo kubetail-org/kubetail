@@ -66,6 +66,10 @@ type connInfo struct {
 	// fingerprint describes the credentials conn was built from — what tells a rotation
 	// from a kubeconfig write that changed nothing.
 	fingerprint string
+	// identityRecord is the kube-context's identity record, carried across every value from
+	// its first build on: what it answers by while conn is gone or has said nothing. Nil until
+	// a connection is built.
+	identityRecord *identityRecord
 }
 
 // connectionTimeout is how long one dial may take. Named because a caller waiting on a probe
@@ -167,7 +171,7 @@ func (p *connectionProbe) Run(ctx context.Context, pass *supervisor.JobPass[conn
 	}()
 
 	if errors.Is(err, kubeconfig.ErrContextNotFound) {
-		next = connInfo{departed: true}
+		next = connInfo{departed: true, identityRecord: next.identityRecord}
 		return supervisor.Suspend(ReasonContextNotFound, "kubeconfig no longer names this context")
 	}
 	next.departed = false
@@ -193,13 +197,19 @@ func (p *connectionProbe) Run(ctx context.Context, pass *supervisor.JobPass[conn
 	// rebuilds a connection merely because the probe behind it answered.
 	if next.conn == nil || next.fingerprint != fingerprint || next.conn.conflicted() {
 		conn, err := NewConnection(cfg, p.connOpts...)
-		next = connInfo{conn: conn, fingerprint: fingerprint}
 		if err != nil {
+			next = connInfo{fingerprint: fingerprint, identityRecord: next.identityRecord}
 			// Nothing was dialed; the remedy is the same file fix a context that will
 			// not resolve needs.
 			return supervisor.Fail(ReasonResolveFailed, err)
 		}
-		next.endpoint = conn.BaseURL.String()
+		record := next.identityRecord
+		if record == nil {
+			record = &identityRecord{}
+		}
+		// Before anything can stamp it, so no stamp of this connection's misses the record.
+		conn.identityRecord = record
+		next = connInfo{conn: conn, fingerprint: fingerprint, endpoint: conn.BaseURL.String(), identityRecord: record}
 	}
 
 	var discovery struct {

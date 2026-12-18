@@ -205,6 +205,9 @@ func (l *fakeLease) ConnFor(context.Context, string) (*kubeconn.Connection, erro
 	return nil, kubeconn.ErrIdentityMismatch
 }
 
+// IdentityFor refuses everything, as ConnFor does and for the same reason.
+func (l *fakeLease) IdentityFor(string) error { return kubeconn.ErrIdentityMismatch }
+
 func (l *fakeLease) State() kubeconn.State { return l.state }
 
 func (l *fakeLease) Departed() bool { return l.departed }

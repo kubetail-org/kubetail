@@ -475,6 +475,9 @@ func TestIdentityForTellsTheThreeRefusalsApart(t *testing.T) {
 	} {
 		assert.ErrorIs(t, err, ErrIdentityMismatch)
 	}
+	assert.ErrorIs(t, unidentified.IdentityFor("uid-1"), ErrNotIdentified)
+	assert.NotErrorIs(t, identified.IdentityFor("uid-2"), ErrNotIdentified)
+	assert.NotErrorIs(t, conflicted.IdentityFor("uid-1"), ErrNotIdentified)
 }
 
 // conflicted is what the rebuild reads, and it has to tell the two ways a connection vouches for

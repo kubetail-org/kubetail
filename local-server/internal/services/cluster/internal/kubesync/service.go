@@ -196,20 +196,17 @@ func registerKindSync(e *supervisor.Supervisor, s *Service) {
 		supervisor.WithBackoff(s.pacing.backoff.Base, s.pacing.backoff.Factor, s.pacing.backoff.Cap))
 }
 
-// publishDiscovery projects what a pass left and records it, which is what wakes the cache
-// when its verdict moved. Every pass, because the supervisor cannot tell a new answer from the
-// same one re-confirmed — commitDiscovery is where that is decided.
-func (s *Service) publishDiscovery(subject string, snap supervisor.Snapshot) {
+// publishDiscovery reads the cache's answer after every pass, which is what wakes the cache when
+// it moved. It ignores snap: a pass that began before a clear delivers the removed subject's
+// snapshot, and the answer is read again off the current one.
+func (s *Service) publishDiscovery(subject string, _ supervisor.Snapshot) {
 	cacheID, ok := parseDiscoverySubject(subject)
 	if !ok {
 		return
 	}
-	sess := s.sessionOf(cacheID)
-	if sess == nil {
-		return
+	if sess := s.sessionOf(cacheID); sess != nil {
+		sess.readDiscovery()
 	}
-	partial, message := sess.lastSweep()
-	s.commitDiscovery(sess, discoveryStateOf(snap, partial, message))
 }
 
 // TrackDiscovery arms cacheID's sweep, or updates it in place when the params move.
@@ -457,27 +454,32 @@ func (s *Service) RestartAll() {
 	}
 }
 
-// GetDiscoveryState is cacheID's standing sweep answer. It reports false for what has not
-// answered yet — a cache nobody has armed, or one whose sweep has committed nothing — and
-// a caller that folds that into "serves no kinds" deletes a record set that was only
+// GetDiscoveryState is cacheID's discovery answer, assembled at read by readDiscovery. It
+// reports false for a cache nobody has armed and for one whose sweep is not armed, inside a
+// clear; a caller that folds that into "serves no kinds" deletes a record set that was only
 // waiting.
 func (s *Service) GetDiscoveryState(cacheID int64) (DiscoveryState, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	sess, ok := s.sessions[cacheID]
-	if !ok {
-		// The one verdict that lives outside a session, because a store that would not open
-		// is why there is none. Belt-and-braces against the invariant above it: a session
-		// exists only where the last arm succeeded, so a stale entry cannot be read here.
-		if msg, failed := s.storeFailures[cacheID]; failed {
-			return DiscoveryState{Reason: ReasonStoreFailed, Message: msg}, true
+	// Retried until the session it read is still the cache's: the sweep is read by a name the
+	// next session reuses, and the lease outlives its session, so a read spanning a replacement
+	// would join the new sweep with the old session's lease and server.
+	for {
+		s.mu.Lock()
+		sess, armed := s.sessions[cacheID]
+		message, storeFailed := s.storeFailures[cacheID]
+		s.mu.Unlock()
+		if !armed {
+			// The one verdict that lives outside a session, because a store that would not
+			// open is why there is none. Read only with no session: one exists only where the
+			// last arm succeeded, so a stale entry is never served.
+			if storeFailed {
+				return DiscoveryState{Reason: ReasonStoreFailed, Message: message}, true
+			}
+			return DiscoveryState{}, false
 		}
-		return DiscoveryState{}, false
+		if state, ok, current := sess.readDiscovery(); current {
+			return state, ok
+		}
 	}
-	if !sess.hasDiscoveryState {
-		return DiscoveryState{}, false
-	}
-	return sess.discoveryState, true
 }
 
 // GetKindState is one kind's standing answer, false until something has answered. **Assembled at
@@ -659,15 +661,19 @@ func (s *Service) Close() error {
 // this again: no session means no answer, and "no answer" is what a caller must not fold
 // into "serves no kinds" anyway. It is logged because nothing else would report it.
 func (s *Service) arm(cacheID int64, p Params) {
+	// Before the session is built, which takes its lease: a lease nobody else holds queues a
+	// probe. stopped moves only under armMu, which the caller holds.
+	s.mu.Lock()
+	stopped := s.stopped
+	s.mu.Unlock()
+	if stopped {
+		return
+	}
 	sess := newSession(s, cacheID, p)
 
 	// The kinds and the session under one hold, so the replay below covers exactly the
 	// registrations this session did not see arrive.
 	s.mu.Lock()
-	if s.stopped {
-		s.mu.Unlock()
-		return
-	}
 	kinds := make([]kubestore.Kind, 0, len(s.tracked[cacheID]))
 	for _, k := range s.tracked[cacheID] {
 		kinds = append(kinds, k)
@@ -679,11 +685,11 @@ func (s *Service) arm(cacheID int64, p Params) {
 	s.sessions[cacheID] = sess
 	s.mu.Unlock()
 
-	// Published before it holds anything, so a start that fails takes the entry back out —
-	// a session in the map is what a run the supervisor schedules during start resolves through.
-	// The context is the one thing a failed start leaves behind: nothing else was claimed,
-	// but the child stays on s.ctx until it is cancelled, and this cache is armed again on
-	// every pass.
+	// Published holding only its lease, so a start that fails takes the entry back out and
+	// gives the lease back — a session in the map is what a run the supervisor schedules during
+	// start resolves through. arm is the one owner of a lease whose session never started;
+	// close releases every other. The context is cancelled too: the child stays on s.ctx until
+	// it is, and this cache is armed again on every pass.
 	if err := sess.start(); err != nil {
 		slog.Error("kubesync: arm cache", "cacheID", cacheID, "err", err)
 		sess.cancel()
@@ -691,6 +697,7 @@ func (s *Service) arm(cacheID int64, p Params) {
 		delete(s.sessions, cacheID)
 		s.storeFailures[cacheID] = capStoreFailure(safe.Safe(err))
 		s.mu.Unlock()
+		sess.lease.Release()
 		return
 	}
 
@@ -735,21 +742,4 @@ func (s *Service) sessionOf(cacheID int64) *session {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.sessions[cacheID]
-}
-
-// commitDiscovery records a sweep's answer and wakes the cache when its reason moved. A
-// run that outlived its session commits nothing: the claims it wrote through are gone.
-func (s *Service) commitDiscovery(sess *session, state DiscoveryState) {
-	s.mu.Lock()
-	if s.sessions[sess.cacheID] != sess {
-		s.mu.Unlock()
-		return
-	}
-	moved := !sess.hasDiscoveryState || sess.discoveryState.Reason != state.Reason
-	sess.discoveryState, sess.hasDiscoveryState = state, true
-	s.mu.Unlock()
-
-	if moved {
-		_ = s.discoveryHub.Sender().Send(sess.cacheID, struct{}{})
-	}
 }

@@ -115,6 +115,24 @@ func TestAGroupThatWillNotAnswerIsPartialAndPrunesNothing(t *testing.T) {
 	assert.Len(t, catalogOf(t, svc, 1), 2, "a partial answer keeps what it could not confirm")
 }
 
+// A sweep's completeness is part of the answer it commits, so the verdict is read from that
+// answer alone: a reader cannot pair one sweep's hash with the next one's completeness.
+func TestASweepsVerdictIsReadFromTheAnswerItCommitted(t *testing.T) {
+	t.Parallel()
+
+	answered := func(answer SweepAnswer) DiscoveryState {
+		return DiscoveryState{Resources: Observation[SweepAnswer]{Value: answer, LastSeenAt: time.Now()}}
+	}
+
+	reason, message := discoveryVerdict(answered(SweepAnswer{KindsHash: 1, Partial: true, Message: "metrics.k8s.io/v1beta1: 503"}))
+	assert.Equal(t, ReasonPartial, reason)
+	assert.Equal(t, "metrics.k8s.io/v1beta1: 503", message)
+
+	reason, message = discoveryVerdict(answered(SweepAnswer{KindsHash: 2}))
+	assert.Equal(t, ReasonDiscovered, reason)
+	assert.Empty(t, message)
+}
+
 func TestAnUnchangedCatalogIsWrittenOnceAndAnnouncedOnce(t *testing.T) {
 	t.Parallel()
 

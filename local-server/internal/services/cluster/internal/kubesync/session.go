@@ -18,6 +18,7 @@ package kubesync
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -27,15 +28,23 @@ import (
 
 // session is one tracked cache. Its two claims are the session's rather than each run's: a
 // tracked cache has a file the moment it is armed, which is what Manager.ListenForCacheOpenChanges readers
-// are waiting on, and one lease is what everything under it dials over. It takes them in start
-// and gives them back in close — both halves here, so neither can outlive the other.
+// are waiting on, and one lease is what everything under it dials over. It takes the lease when
+// it is built and the file in start, and gives both back in close — so neither can outlive the
+// other.
 type session struct {
 	s       *Service
 	cacheID int64
 	params  Params
 
-	// Held from start until close.
+	// Taken by newSession, before the session is visible, so no reader finds one without the
+	// lease that answers for its identity. Released by close, or by arm when it never starts.
 	lease kubeconn.Lease
+
+	// announceMu makes readDiscovery one step: the read, the comparison with
+	// publishedDiscovery and the wake. Released between them, a caller that read an older reason
+	// could store it after one that read a newer, and the next move back to it would wake
+	// nobody. Taken before Supervisor.Read and Lease.IdentityFor, and both before Service.mu.
+	announceMu sync.Mutex
 
 	// storeMu guards store and catalogSub: a clear retires the store's file, and the first run
 	// to find it retired swaps in a claim on the current one.
@@ -60,9 +69,10 @@ type session struct {
 	//
 	// stopping closes runs to new registrations, so nothing joins the group after the wait
 	// on it has begun.
-	stopping          bool
-	discoveryState    DiscoveryState
-	hasDiscoveryState bool
+	stopping bool
+	// publishedDiscovery is the reason of the last discovery answer handed out: the baseline
+	// readDiscovery wakes the cache against. It is never served.
+	publishedDiscovery Reason
 	// kindStamps is the half of a kind's answer the supervisor does not hold: the two liveness
 	// stamps, which move on every frame. The verdict is the worker's committed value, and
 	// GetKindState joins the two.
@@ -87,12 +97,6 @@ type session struct {
 	// bridge judges each against what the pool now says rather than taking the sweep's verdict
 	// as evidence about registrations that were never asked.
 	waiting map[gateKey]Reason
-	// sweepPartial and sweepMessage are the one thing a probe Result cannot carry: a run
-	// that succeeded without answering for every group-version. Succeeded takes no reason,
-	// and both neighbours are wrong — Fail would climb the backoff ladder over an aggregated
-	// API that is down, and a plain success would read as Discovered.
-	sweepPartial bool
-	sweepMessage string
 }
 
 func newSession(s *Service, cacheID int64, p Params) *session {
@@ -103,6 +107,7 @@ func newSession(s *Service, cacheID int64, p Params) *session {
 		params:       p,
 		ctx:          ctx,
 		cancel:       cancel,
+		lease:        s.connSvc.Acquire(p.ContextName),
 		kindStamps:   map[kindID]kindStamps{},
 		published:    map[kindID]Reason{},
 		relistNeeded: map[kindID]bool{},
@@ -181,12 +186,11 @@ func (sess *session) connFor(ctx context.Context, key gateKey, failed Reason) (*
 // discoverySubject is this cache's name on the discovery supervisor.
 func (sess *session) discoverySubject() string { return discoverySubject(sess.cacheID) }
 
-// start takes the two claims, then arms the sweep and the two things that wake it. The
-// supervisor owns the sweep's cadence and its backoff ladder, so there is no loop here — only
-// the wakes it cannot derive.
+// start opens the store, then arms the sweep and the two things that wake it, over the lease
+// newSession took. The supervisor owns the sweep's cadence and its backoff ladder, so there is
+// no loop here — only the wakes it cannot derive.
 //
-// A store that will not open arms nothing, and the caller retries on its next pass: there
-// is nothing to unwind, because the lease is taken only once the file is open.
+// A store that will not open arms nothing, and the caller retries on its next pass.
 //
 // Both subscriptions are taken before the goroutines that read them, never inside: a value
 // published in the gap reaches nobody, and the sweep suspends rather than polling.
@@ -196,7 +200,6 @@ func (sess *session) start() error {
 		return err
 	}
 	sess.store = store
-	sess.lease = sess.s.connSvc.Acquire(sess.params.ContextName)
 
 	// Every move in this lease's connection: one appearing or going away, and the identity
 	// it answers as.
@@ -277,6 +280,7 @@ func (sess *session) wakeOnConnectionChange(ctx context.Context, connStateSub *k
 		if _, err := connStateSub.RecvContext(ctx); err != nil {
 			return
 		}
+		sess.readDiscovery()
 		if _, err := sess.lease.ConnFor(ctx, sess.params.ServerUID); sess.needsWake(err) {
 			sess.wakeAll()
 		}
@@ -310,14 +314,61 @@ func (sess *session) wakeAll() {
 	}
 }
 
-// discoveryReason is the verdict this cache stands behind, empty until a run commits one.
+// discoveryReason is the sweep's own verdict, with no identity overlay: empty while the sweep
+// is not armed.
 func (sess *session) discoveryReason() Reason {
-	sess.s.mu.Lock()
-	defer sess.s.mu.Unlock()
-	if !sess.hasDiscoveryState {
-		return ""
+	state, _ := sess.sweepState()
+	return Reason(state.Reason)
+}
+
+// sweepState is the sweep's own answer, read off the supervisor: false while the sweep is not
+// armed, which is the inside of a clear.
+func (sess *session) sweepState() (DiscoveryState, bool) {
+	snap, ok := sess.s.discoverySupervisor.Read(sess.discoverySubject())
+	if !ok {
+		return DiscoveryState{}, false
 	}
-	return Reason(sess.discoveryState.Reason)
+	return discoveryStateOf(snap), true
+}
+
+// identityRefusal reports that the cache's kube-context does not vouch for its server, and with
+// what message. A kube-context none of whose connections is identified yet refuses nothing:
+// every start passes through it.
+func (sess *session) identityRefusal() (string, bool) {
+	err := sess.lease.IdentityFor(sess.params.ServerUID)
+	if errors.Is(err, kubeconn.ErrIdentityMismatch) && !errors.Is(err, kubeconn.ErrNotIdentified) {
+		return err.Error(), true
+	}
+	return "", false
+}
+
+// readDiscovery is this cache's discovery answer, and the one place it is assembled: the
+// sweep's, overruled by an identity refusal. It wakes the cache when the reason moved since the
+// last answer handed out. current is false for a session that has been replaced or torn down,
+// whose answer the caller drops.
+func (sess *session) readDiscovery() (state DiscoveryState, ok, current bool) {
+	sess.announceMu.Lock()
+	defer sess.announceMu.Unlock()
+
+	state, ok = sess.sweepState()
+	// The refusal needs no sweep, so it holds inside a clear.
+	if message, refused := sess.identityRefusal(); refused {
+		state.Reason, state.Message = ReasonIdentityMismatch, message
+		ok = true
+	}
+
+	s := sess.s
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sessions[sess.cacheID] != sess {
+		return DiscoveryState{}, false, false
+	}
+	// Sent under the lock, as publishKind does, so a move anyone can read has been sent.
+	if reason := Reason(state.Reason); reason != sess.publishedDiscovery {
+		sess.publishedDiscovery = reason
+		_ = s.discoveryHub.Sender().Send(sess.cacheID, struct{}{})
+	}
+	return state, ok, true
 }
 
 // wakeDiscoverySweepOnCatalogChange rides the cache's own CustomResourceDefinition and
@@ -352,20 +403,6 @@ func (sess *session) wakeDiscoverySweepOnCatalogChange(ctx context.Context, cata
 // reason-only feed would leave the new kind unsynced until something unrelated moved.
 func (sess *session) announce() {
 	_ = sess.s.discoveryHub.Sender().Send(sess.cacheID, struct{}{})
-}
-
-// recordSweep and lastSweep carry what a Result cannot: whether the last fan-out answered
-// for every group-version.
-func (sess *session) recordSweep(partial bool, message string) {
-	sess.s.mu.Lock()
-	defer sess.s.mu.Unlock()
-	sess.sweepPartial, sess.sweepMessage = partial, message
-}
-
-func (sess *session) lastSweep() (bool, string) {
-	sess.s.mu.Lock()
-	defer sess.s.mu.Unlock()
-	return sess.sweepPartial, sess.sweepMessage
 }
 
 // trackedKinds is what this session should be syncing: the kinds registered against its
