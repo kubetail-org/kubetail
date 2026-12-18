@@ -146,13 +146,13 @@ function kubectlMissing(report: SandboxExecutable[] | undefined): boolean {
 }
 
 function SandboxExecutableSection({ executables }: { executables: SandboxExecutables }) {
-  const { report, probing, probeError, probe } = executables;
+  const { report, live, probing, probeError, probe } = executables;
   return (
     <Group
       title="Executables"
       lede="Kubetail runs each executable once in the sandbox, with no cluster and no network, to see what it needs."
       action={
-        <Button size="sm" variant="outline" disabled={probing} onClick={() => probe()}>
+        <Button size="sm" variant="outline" disabled={probing || !live} onClick={() => probe()}>
           {probing ? (
             <>
               <Spinner size="xs" className="mr-0" />
