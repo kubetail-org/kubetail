@@ -652,6 +652,40 @@ func TestWatchProbeStateSeesAProbeStartAndEnd(t *testing.T) {
 	assert.True(t, end.Last[0].OK)
 }
 
+// A probe asked while one runs starts in the frame that ends the running one,
+// so a watcher never sees probing drop between the two.
+func TestAQueuedProbeStartsAsTheRunningOneEnds(t *testing.T) {
+	t.Parallel()
+
+	tl, fake, bin := probingTool(t)
+	writeExecutable(t, bin, "kubectl", "true")
+	fake.entered, fake.gate = make(chan struct{}, 2), make(chan struct{})
+	// Each probe publishes its start and at most one end.
+	states := make(chan ProbeState, 4)
+	tl.probe.published = func(state ProbeState) { states <- state }
+
+	tl.StartProbe(nil)
+	testutil.Recv(t, fake.entered, "the first probe's run")
+	tl.StartProbe(nil)
+	close(fake.gate)
+
+	var got []ProbeState
+	for len(got) == 0 || got[len(got)-1].Probing {
+		got = append(got, testutil.Recv(t, states, "a state"))
+	}
+	assert.Equal(t, []bool{true, true, false}, probingOf(got), "the first probe's end is the second's start")
+	assert.Equal(t, 2, got[1].Probes)
+}
+
+// probingOf is each state's Probing.
+func probingOf(states []ProbeState) []bool {
+	var probing []bool
+	for _, state := range states {
+		probing = append(probing, state.Probing)
+	}
+	return probing
+}
+
 // Where no sandbox confines a run, nothing is probed.
 func TestNoSandboxProbesNothing(t *testing.T) {
 	t.Parallel()

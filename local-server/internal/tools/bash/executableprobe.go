@@ -158,6 +158,9 @@ type executableProbe struct {
 	// watcher sees the end of a probe the mutation only started.
 	hub *watch.Hub[ProbeState]
 	tx  *watch.Sender[ProbeState]
+	// published sees every state sent, in order, for a test: the hub's
+	// receivers keep the latest alone. Nil in production; called under mu.
+	published func(ProbeState)
 }
 
 // probeBatch is one probe, which every caller that asked for it shares.
@@ -179,7 +182,11 @@ func newExecutableProbe() *executableProbe {
 
 // publish sends the probe's state. Called under mu.
 func (p *executableProbe) publish() {
-	p.tx.Send(ProbeState{Probing: p.running, Probes: p.started, Last: slices.Clone(p.last)}) //nolint:errcheck // Send never blocks, and the hub closes with the probe
+	state := ProbeState{Probing: p.running, Probes: p.started, Last: slices.Clone(p.last)}
+	if p.published != nil {
+		p.published(state)
+	}
+	p.tx.Send(state) //nolint:errcheck // Send never blocks, and the hub closes with the probe
 }
 
 // ProbeExecutables runs each curated tool's invocation, then each registered

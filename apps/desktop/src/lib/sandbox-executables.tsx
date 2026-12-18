@@ -15,7 +15,7 @@
 // The executables the sandbox probe checks, as the last probe found each, and the
 // user's three changes: Probe again, register and remove. The one reader of
 // the watch and the mutations. A probe can outlast a request, so the mutation
-// starts one and answers at once, and the watch carries its end — a fresh
+// asks for one and answers at once, and the watch carries its end — a fresh
 // value on each start, each end and each change to the registered executables,
 // from every window, so nothing is asked again.
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -110,11 +110,12 @@ export function useSandboxExecutables(): SandboxExecutables {
   const [, registerMutation] = useMutation(SandboxExecutableRegisterMutation);
   const [, removeMutation] = useMutation(SandboxExecutableRemoveMutation);
   // The watch can fold a short probe's start into its end, so a press is held
-  // down by the count of probes, not by `probing`. The mutation answers once the
-  // probe has started, so after the answer a live report shows the start when it
-  // counts past the press's baseline, or when it comes on a newer connection
-  // (a reconnect, or a restarted Local-Server that counts from zero). From there
-  // the report's own `probing` drives the indicator.
+  // down by the count of probes, not by `probing`. The mutation answers at once,
+  // before its probe starts when one runs, so the press waits for a live report
+  // that counts past its baseline, or that comes on a newer connection (a
+  // reconnect, or a restarted Local-Server that counts from zero). From there
+  // the report's own `probing` drives the indicator: a probe queued behind
+  // another starts in the frame that ends it, so `probing` stays true between.
   const [press, setPress] = useState<{ id: number; baseline: number; answeredAt?: number } | null>(null);
   const pressSeq = useRef(0);
   const probes = phase === 'live' ? data?.probes : undefined;
