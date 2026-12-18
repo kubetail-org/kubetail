@@ -26,14 +26,13 @@ import { LogViewer } from '@/components/logs/log-viewer';
 import type { LogFeed } from '@/components/logs/log-viewer';
 import { chatTitleOf, useChatMessages, useChats } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
-import type { Cluster } from '@/lib/clusters';
 import { reportHostError } from '@/lib/error-bus';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import { createLogViewportHandle } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createViewportPublisher } from '@/lib/log-window-push';
+import { callStatus, callWindowState, chatStatus, clusterStatus } from '@/lib/log-window-state';
 import type { CallSource, LogWindowSource, ObjectSource } from '@/lib/log-windows';
-import { objectLogsAction, viewOfCall } from '@/lib/logs-view';
+import { objectLogsAction } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
 
 import { LogsWindowBar } from './bar';
@@ -101,48 +100,16 @@ export function LogsWindow() {
   );
 }
 
-// What the view was last drawn from. `chatTitle` is the chat's own, empty for none: the
-// native title takes it as is, and the footer names it.
-type Shown = { view: LogsView; chatTitle: string; cluster: Cluster | undefined };
-
-function sameShown(a: Shown | null, b: Shown | null) {
-  if (a === null || b === null) return a === b;
-  return (
-    a.view.action === b.view.action &&
-    a.view.clusterId === b.view.clusterId &&
-    a.chatTitle === b.chatTitle &&
-    a.cluster === b.cluster
-  );
-}
-
 function CallPaired({ answer }: { answer: Answer<CallSource> }) {
-  const { chats, unread: unreadChats, phase: chatsPhase } = useChats();
+  const { chats, unread, phase: chatsPhase } = useChats();
   const { messages, phase: messagesPhase } = useChatMessages(answer.chatId);
-  const { clusters } = useClusters();
-
-  const chat = chats.find((c) => c.id === answer.chatId);
-  // Named by a whole list but never read: the chat is there, its cluster unknown. The list
-  // alone says so, so the messages watch is not waited on.
-  const unread = hasSnapshot(chatsPhase) && !chat && unreadChats.has(answer.chatId);
-  const cluster = clusters?.find((c) => c.id === chat?.clusterID);
-  const call = messages.flatMap((m) => m.toolCalls).find((c) => c.id === answer.callId);
-  const action = call && viewOfCall(call);
-  const loading = !hasSnapshot(chatsPhase) || !hasSnapshot(messagesPhase) || clusters === null;
-  const next =
-    !loading && chat && action
-      ? {
-          view: { clusterId: chat.clusterID, chatId: chat.id, callId: answer.callId, action },
-          chatTitle: chat.title,
-          cluster,
-        }
-      : null;
-
-  // A reconnect masks a watch's data until its new snapshot lands. The view drawn
-  // before it stays up through that, so the viewer keeps its grep, scroll, pause and
-  // selection; a settled snapshot that draws a notice lets it go.
-  const [shown, setShown] = useState<Shown | null>(null);
-  if (!loading && !sameShown(shown, next)) setShown(next);
-  const drawn = loading ? shown : next;
+  const { clusters, phase: clustersPhase } = useClusters();
+  const state = callWindowState(
+    chatStatus(chats, unread, chatsPhase, answer.chatId),
+    callStatus(messages, messagesPhase, answer.callId),
+    clusterStatus(clusters, clustersPhase),
+  );
+  const view = state.kind === 'view' ? state.view : null;
 
   // The viewport and the grep applied here outlive the viewer, which a notice unmounts,
   // so the push keeps the grep and a viewer mounted again continues the revisions.
@@ -150,7 +117,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   const [applied, setApplied] = useState<string | null>(null);
   // The grep in effect: applied here, else the open's, else the action's.
   const chosen = applied ?? answer.grep;
-  const grep = chosen ?? drawn?.view.action.grep ?? null;
+  const grep = chosen ?? view?.action.grep ?? null;
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
   const [publisher] = useState(() =>
@@ -171,43 +138,46 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   }, [publisher]);
 
   let body: ReactNode;
-  if (drawn) {
-    body = (
-      <View
-        view={drawn.view}
-        viewKey={drawn.view.callId}
-        grep={chosen ?? drawn.view.action.grep}
-        viewport={viewport}
-        onGrepApplied={setApplied}
-        toolbarSlot={toolbarSlot}
-        onFeed={setFeed}
-        chatTitle={drawn.chatTitle}
-        clusterName={drawn.cluster ? displayName(drawn.cluster) : ''}
-      />
-    );
-  } else if (unread) {
-    body = <Notice>This chat cannot be read right now.</Notice>;
-  } else if (loading) {
-    body = <Notice>Loading…</Notice>;
-  } else if (!chat) {
-    body = <Notice>This chat was deleted.</Notice>;
-  } else {
-    body = <Notice>This log view is not available.</Notice>;
+  switch (state.kind) {
+    case 'view':
+      body = (
+        <View
+          view={state.view}
+          viewKey={state.view.callId}
+          grep={chosen ?? state.view.action.grep}
+          viewport={viewport}
+          onGrepApplied={setApplied}
+          toolbarSlot={toolbarSlot}
+          onFeed={setFeed}
+          chatTitle={state.chatTitle}
+          clusterName={state.cluster ? displayName(state.cluster) : ''}
+        />
+      );
+      break;
+    case 'loading':
+      body = <Notice>Loading…</Notice>;
+      break;
+    case 'failed':
+      body = <Notice>This log view could not be read.</Notice>;
+      break;
+    case 'deleted':
+      body = <Notice>This chat was deleted.</Notice>;
+      break;
+    case 'unread':
+      body = <Notice>This chat cannot be read right now.</Notice>;
+      break;
+    case 'unavailable':
+      body = <Notice>This log view is not available.</Notice>;
+      break;
   }
-  // The answer names the chat, so the link draws from the first: with the chat's title once
-  // one has loaded, else with none (null). A chat a settled snapshot lacks has no link.
-  const chatTitle = loading || unread ? (chat?.title ?? shown?.chatTitle ?? null) : chat?.title;
+  const { chatLink } = state;
   return (
     <>
-      <LogsWindowBar
-        cluster={loading ? shown?.cluster : cluster}
-        action={drawn?.view.action}
-        toolbarSlotRef={setToolbarSlot}
-      />
+      <LogsWindowBar cluster={state.cluster} action={view?.action} toolbarSlotRef={setToolbarSlot} />
       {body}
       <LogsWindowFooter
-        feed={drawn ? feed : null}
-        chatTitle={chatTitle === undefined || chatTitle === null ? chatTitle : chatTitleOf(chatTitle)}
+        feed={view ? feed : null}
+        chatTitle={chatLink === undefined || chatLink === null ? chatLink : chatTitleOf(chatLink)}
       />
     </>
   );
@@ -277,6 +247,13 @@ function View({
     const parts = chatTitle === undefined ? [source, clusterName] : [source, chatTitle, clusterName];
     invoke('log_window_title', { parts }).catch(reportHostError);
   }, [source, chatTitle, clusterName]);
+  // A notice that replaces the view names nothing, so the window takes the generic title.
+  useEffect(
+    () => () => {
+      invoke('log_window_title', { parts: [] }).catch(reportHostError);
+    },
+    [],
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

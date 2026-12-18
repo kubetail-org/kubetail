@@ -1,6 +1,6 @@
 # src/components/logs — log views
 
-The log panel, the log windows, the log viewer and its headless core, and the transcript's log cards (`components/chat/log-cards/`). Also owns `src/lib/`'s `logs-view.tsx`, `log-windows.tsx`, `log-window-push.ts`, `logs-client.ts`, `log-viewport.ts`, `log-stream-counts.ts` and `log-viewer/`. How each card draws in the transcript is in the chat guide ([`../chat/CLAUDE.md`](../chat/CLAUDE.md), *Tool calls*).
+The log panel, the log windows, the log viewer and its headless core, and the transcript's log cards (`components/chat/log-cards/`). Also owns `src/lib/`'s `logs-view.tsx`, `log-windows.tsx`, `log-window-push.ts`, `log-window-state.ts`, `logs-client.ts`, `log-viewport.ts`, `log-stream-counts.ts` and `log-viewer/`. How each card draws in the transcript is in the chat guide ([`../chat/CLAUDE.md`](../chat/CLAUDE.md), *Tool calls*).
 
 ## The focused view
 
@@ -22,9 +22,9 @@ The log panel, the log windows, the log viewer and its headless core, and the tr
 
 ## The log window's page
 
-`log-window/window.tsx` asks the host `log_window_view` once per mount. A call's page then reads the chat, its messages and the clusters; an object's tails all its containers, bound to its uid, and pushes no viewport, as no chat reads it.
+`log-window/window.tsx` asks the host `log_window_view` once per mount. A call's page joins its three watches into one state (`callWindowState`) for the body, footer and title; an object's tails all its containers, bound to its uid, and pushes no viewport, as no chat reads it.
 
-- A reconnect masks a watch's data until its new bookmark, so the view drawn before it stays mounted through that, keeping the viewer's grep, scroll and selection.
+- A watch's fold holds its last result, so the viewer outlives a reconnect; a refused replay drops it.
 - The grep is the user's from this window, else the open's, else the action's.
 - **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
