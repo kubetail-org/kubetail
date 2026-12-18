@@ -72,13 +72,24 @@ func TestBlocksOfRefusesAColumnThatIsNotJSON(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// Citations that are not JSON are the read's error, never a message citing nothing.
-func TestCitationListRefusesAStringThatIsNotJSON(t *testing.T) {
+// Citations that do not parse read as none, so a stored row never nulls its message
+// on the wire: a frame is the whole message or nothing.
+func TestCitationListReadsAStringItCannotParseAsNone(t *testing.T) {
 	t.Parallel()
 
-	_, err := ChatMessage{Citations: "not json"}.CitationList()
+	for _, citations := range []rawjson.RawJSON{"not json", "null", ""} {
+		assert.Equal(t, []*llm.Citation{}, ChatMessage{Citations: citations}.CitationList(), citations)
+	}
+}
 
-	assert.ErrorContains(t, err, "citations")
+// A null element is left out, since the wire's list holds no null.
+func TestAMessagesListsLeaveOutANullElement(t *testing.T) {
+	t.Parallel()
+
+	assert.Equal(t, []*llm.Citation{{URL: "u"}}, ChatMessage{Citations: `[null,{"url":"u"}]`}.CitationList())
+	calls := ChatMessage{ToolCalls: `[null,{"id":"t"},null]`}.ToolCallList()
+	require.Len(t, calls, 1)
+	assert.Equal(t, ToolCallID("t"), calls[0].ID)
 }
 
 // Only a failed answer has a kind, and an error runOutcome did not name is Other.
@@ -102,23 +113,19 @@ func TestContentOfABlockWithBrokenInputPanics(t *testing.T) {
 }
 
 // The list a message carries parses back into its calls, and a string that is not
-// a list is an error rather than an empty list.
+// a list reads as none, so a stored row never nulls its message on the wire.
 func TestAToolCallListRoundTrips(t *testing.T) {
 	t.Parallel()
 
 	msg := ChatMessage{ToolCalls: marshalToolCalls([]toolCallEntry{{ID: "t", Name: "bash", Arguments: `{}`, Status: toolSucceeded, Result: "ok"}}, tools.Box{})}
-	calls, err := msg.ToolCallList()
-	require.NoError(t, err)
+	calls := msg.ToolCallList()
 	require.Len(t, calls, 1)
 	assert.Equal(t, ToolCallSucceeded, calls[0].Status)
 	assert.Equal(t, "ok", calls[0].Output)
 
-	calls, err = ChatMessage{ToolCalls: emptyToolCalls}.ToolCallList()
-	require.NoError(t, err)
-	assert.Empty(t, calls)
-
-	_, err = ChatMessage{}.ToolCallList()
-	assert.Error(t, err)
+	for _, unread := range []rawjson.RawJSON{emptyToolCalls, "not json", "null", ""} {
+		assert.Equal(t, []*ToolCall{}, ChatMessage{ToolCalls: unread}.ToolCallList(), unread)
+	}
 }
 
 // A row reads whatever it holds: arguments that do not parse are the text as a

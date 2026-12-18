@@ -15,7 +15,7 @@
 import { createRootRoute, createRoute, Link, Outlet, retainSearchParams } from '@tanstack/react-router';
 import { act, screen, waitFor } from '@testing-library/react';
 import { Provider as UrqlProvider } from 'urql';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   flushSubscriptionsSynchronously,
@@ -29,6 +29,18 @@ import {
 
 // Frames pushed here are asserted on immediately.
 flushSubscriptionsSynchronously();
+
+// Lists the clusters on a stream the transport has opened, as it always is first: the
+// list reads live only once its connection is up.
+const opened = new WeakSet<object>();
+function listClusters(clusters: Parameters<typeof pushClusters>[1]) {
+  const channel = channelFor('clusterCollectionWatch');
+  if (!opened.has(channel)) {
+    opened.add(channel);
+    channel.onmessage!(JSON.stringify({ type: 'open' }));
+  }
+  pushClusters(channelFor, clusters);
+}
 
 const { invokeMock, channels, channelFor, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
@@ -108,6 +120,10 @@ function buildTree({ fix = false } = {}) {
   return root.addChildren([app.addChildren([chat, dashboard])]);
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   invokeMock.mockReset();
   channels.length = 0;
@@ -126,7 +142,7 @@ describe('useActiveKubeContext', () => {
   it('resolves to the default context when no ?kubeContext= param is present', async () => {
     await renderWithRouter(buildTree(), '/chat');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -137,7 +153,7 @@ describe('useActiveKubeContext', () => {
   it("resolves to the user's default cluster ahead of the kubeconfig's current context", async () => {
     await renderWithRouter(buildTree(), '/chat');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging', isDefault: true },
       ]);
@@ -148,7 +164,7 @@ describe('useActiveKubeContext', () => {
   it('resolves to the ?kubeContext= param when it names a present context', async () => {
     await renderWithRouter(buildTree(), '/chat?kubeContext=staging');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -159,7 +175,7 @@ describe('useActiveKubeContext', () => {
   it('falls back to the default when the ?kubeContext= param names a gone context', async () => {
     await renderWithRouter(buildTree(), '/chat?kubeContext=ghost');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -170,7 +186,7 @@ describe('useActiveKubeContext', () => {
   it('setContext writes the choice to the URL search param', async () => {
     const { router } = await renderWithRouter(buildTree(), '/chat');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -189,7 +205,7 @@ describe('useActiveKubeContext', () => {
   it('retains the picked context across a chat -> dashboard navigation', async () => {
     const { router } = await renderWithRouter(buildTree(), '/chat');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -223,7 +239,7 @@ describe('useFixWindowContext', () => {
     const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat');
     const entries = router.history.length;
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -236,7 +252,7 @@ describe('useFixWindowContext', () => {
   it('keeps the window where it is when the default changes', async () => {
     const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat');
     await act(async () => {
-      pushClusters(channelFor, [
+      listClusters([
         { id: 'a', name: 'prod', current: true },
         { id: 'b', name: 'staging' },
       ]);
@@ -251,10 +267,41 @@ describe('useFixWindowContext', () => {
     expect(screen.getByTestId('active')).toHaveTextContent('prod');
   });
 
+  // A reconnect's replay may yet name a context the last list lacks.
+  it('rewrites no param while the clusters list replays a reconnect', async () => {
+    vi.useFakeTimers();
+    const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat');
+    await act(async () => {
+      listClusters([{ id: 'a', name: 'prod', current: true }]);
+    });
+    expect(param(router)).toBe('prod');
+
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'complete' }));
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+    });
+    await act(async () => {
+      await router.navigate({ to: '.', search: (prev) => ({ ...prev, kubeContext: 'staging' }) });
+    });
+    expect(param(router)).toBe('staging');
+
+    await act(async () => {
+      pushClusters(channelFor, [
+        { id: 'a', name: 'prod', current: true },
+        { id: 'b', name: 'staging' },
+      ]);
+    });
+    expect(param(router)).toBe('staging');
+    expect(screen.getByTestId('active')).toHaveTextContent('staging');
+  });
+
   it('writes nothing while no cluster resolves, then fixes the one that does', async () => {
     const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat');
     await act(async () => {
-      pushClusters(channelFor, [{ id: 'a', name: 'prod' }]);
+      listClusters([{ id: 'a', name: 'prod' }]);
     });
     expect(param(router)).toBeUndefined();
     expect(screen.getByTestId('active')).toHaveTextContent('');
@@ -270,7 +317,7 @@ describe('useFixWindowContext', () => {
   it('rewrites a param naming a gone context to the default', async () => {
     const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat?kubeContext=ghost');
     await act(async () => {
-      pushClusters(channelFor, [{ id: 'a', name: 'prod', current: true }]);
+      listClusters([{ id: 'a', name: 'prod', current: true }]);
     });
 
     await waitFor(() => expect(param(router)).toBe('prod'));

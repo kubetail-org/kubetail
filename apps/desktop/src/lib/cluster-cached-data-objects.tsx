@@ -41,6 +41,7 @@ const ClusterCachedDataObjectCollectionWatchDocument = graphql(`
   ) {
     clusterCachedDataObjectCollectionWatch(id: $id, cacheID: $cacheID, apiVersion: $apiVersion, resource: $resource) {
       type
+      id
       cacheID
       apiVersion
       resource
@@ -135,9 +136,8 @@ export function useClusterCachedDataObjects(
     {
       select: (d) => {
         const f = d.clusterCachedDataObjectCollectionWatch;
-        return { type: f.type, item: f.object, provenance: joinProvenance(f.cacheID, gvrKey(f)) };
+        return { type: f.type, id: f.id, item: f.object, provenance: joinProvenance(f.cacheID, gvrKey(f)) };
       },
-      keyOf: (o) => o.uid,
       currentProvenance: joinProvenance(cacheID ?? '', gvrKey(kind)),
       unshared,
     },

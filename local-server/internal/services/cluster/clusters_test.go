@@ -2603,3 +2603,11 @@ func TestReadActiveReturnsAFailedRuntimeRead(t *testing.T) {
 	require.ErrorContains(t, err, "runtime object")
 	assert.Empty(t, handed)
 }
+
+func TestClusterCollectionWatchFrameIDIsItsClusters(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, ClusterCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+	frame := ClusterCollectionWatchFrame{Type: CollectionWatchFrameAdded, Cluster: &Cluster{ID: "c1"}}
+	assert.Equal(t, new(ClusterID("c1")), frame.ID())
+}

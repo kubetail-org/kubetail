@@ -626,8 +626,7 @@ func TestAnInFlightAnswerServesItsAgentsCalls(t *testing.T) {
 	require.NoError(t, err)
 	answer := live[len(live)-1]
 	assert.Equal(t, StatusStreaming, answer.Status)
-	calls, err := answer.ToolCallList()
-	require.NoError(t, err)
+	calls := answer.ToolCallList()
 	require.Len(t, calls, 3)
 	assert.Equal(t, []string{agent.Name, "hold", "wait"}, []string{calls[0].Name, calls[1].Name, calls[2].Name})
 	assert.Nil(t, calls[1].AgentCallID)
@@ -885,8 +884,7 @@ func TestASubagentsCallsAreReadUnderItsAgentCall(t *testing.T) {
 	stored, _, err := s.readMessages(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 
-	calls, err := stored[1].ToolCallList()
-	require.NoError(t, err)
+	calls := stored[1].ToolCallList()
 	require.Len(t, calls, 3)
 	assert.Equal(t, []string{agent.Name, "echo", "echo"}, []string{calls[0].Name, calls[1].Name, calls[2].Name})
 	assert.Nil(t, calls[1].AgentCallID)
@@ -911,8 +909,7 @@ func TestARepeatedSendReadsTheSubagentsCalls(t *testing.T) {
 	again := send(t, s, nil, "k", "how many pods?")
 
 	assert.Equal(t, msg.ID, again.ID)
-	calls, err := again.ToolCallList()
-	require.NoError(t, err)
+	calls := again.ToolCallList()
 	require.Len(t, calls, 2)
 	assert.Equal(t, "echo", calls[1].Name)
 	require.NotNil(t, calls[1].AgentCallID)

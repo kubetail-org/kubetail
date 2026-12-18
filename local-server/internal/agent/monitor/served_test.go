@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb/appdbtest"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 )
 
 // newTestMonitor is a monitor over a fresh app.db and the fake registration,
@@ -96,4 +97,17 @@ func TestARetiredSignalsEntryLeavesTheTargetEqual(t *testing.T) {
 	b, err := m.servedTarget(storedTarget{id: "t1", integration: "fake", read: true, unknown: `{"fake.gone":"unavailable","fake.flip":"timeout"}`})
 	require.NoError(t, err)
 	assert.True(t, a == b)
+}
+
+func TestCollectionWatchFrameIDIsItsItems(t *testing.T) {
+	t.Run("target", func(t *testing.T) {
+		assert.Nil(t, MonitorTargetCollectionWatchFrame{Type: apimeta.CollectionWatchFrameBookmark}.ID())
+		frame := MonitorTargetCollectionWatchFrame{Type: apimeta.CollectionWatchFrameAdded, Target: &MonitorTarget{ID: "t1"}}
+		assert.Equal(t, new(MonitorTargetID("t1")), frame.ID())
+	})
+	t.Run("incident", func(t *testing.T) {
+		assert.Nil(t, IncidentCollectionWatchFrame{Type: apimeta.CollectionWatchFrameBookmark}.ID())
+		frame := IncidentCollectionWatchFrame{Type: apimeta.CollectionWatchFrameAdded, Incident: &Incident{ID: "i1"}}
+		assert.Equal(t, new(IncidentID("i1")), frame.ID())
+	})
 }

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { createElement } from 'react';
+import { createElement, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { Client, CombinedError, gql, Provider } from 'urql';
 import type { Exchange, OperationContext, OperationResult } from 'urql';
@@ -306,6 +306,62 @@ describe('useFoldedSubscription', () => {
 
     await emit(NEXT(7)); // replayed snapshot has only object 7
     expect(state(r).data).toEqual([7]); // [1,2] are gone, not [1,2,7]
+  });
+
+  it("shows what its reducer's restart makes of the last result through a reconnect, and folds onto it", async () => {
+    vi.useFakeTimers();
+    const appendRestarting = Object.assign(
+      (prev: number[] | undefined, frames: { tick: number }[]) => appendTick(prev, frames),
+      {
+        restart: (last: number[]) => [...last, 0],
+      },
+    );
+    const r = renderHook(
+      () => useFoldedSubscription<{ tick: number }, number[]>({ query: TICK, variables: {} }, appendRestarting),
+      { wrapper: makeWrapper() },
+    );
+    await vi.waitFor(() => expect(channels.length).toBeGreaterThan(0));
+    await emit(OPEN);
+    await emit(NEXT(1));
+
+    await emit(JSON.stringify({ type: 'complete' }));
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    await emit(OPEN);
+    expect(state(r).data).toEqual([1, 0]);
+
+    await emit(NEXT(7));
+    expect(state(r).data).toEqual([1, 0, 7]);
+  });
+
+  it("masks the last variables' result once the variables change, restart or not", async () => {
+    vi.useFakeTimers();
+    const appendRestarting = Object.assign(
+      (prev: number[] | undefined, frames: { tick: number }[]) => appendTick(prev, frames),
+      { restart: (last: number[]) => last },
+    );
+    const shownFor: [string, number[] | undefined][] = [];
+    const r = renderHook(
+      ({ id }: { id: string }) => {
+        const watch = useFoldedSubscription<{ tick: number }, number[]>(
+          { query: TICK, variables: { id } },
+          appendRestarting,
+        );
+        // Committed renders alone: a render the request key's update restarts is discarded.
+        useEffect(() => {
+          shownFor.push([id, watch.data]);
+        });
+        return watch;
+      },
+      { wrapper: makeWrapper(), initialProps: { id: 'a' } },
+    );
+    await vi.waitFor(() => expect(channels.length).toBeGreaterThan(0));
+    await emit(OPEN);
+    await emit(NEXT(1));
+    expect(state(r).data).toEqual([1]);
+
+    r.rerender({ id: 'b' });
+    expect(shownFor.filter(([id, data]) => id === 'b' && data)).toEqual([]);
   });
 
   it('resets to empty on a reconnect whose replayed snapshot is empty', async () => {

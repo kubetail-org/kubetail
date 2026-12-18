@@ -271,6 +271,15 @@ type ClusterCollectionWatchFrame struct {
 	Cluster *Cluster
 }
 
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ClusterCollectionWatchFrame) ID() *ClusterID {
+	if f.Cluster == nil {
+		return nil
+	}
+	return &f.Cluster.ID
+}
+
 // toCluster builds the served record: the row, and the runtime object's status and
 // conditions when there is one. Conditions come off the object rows rather than the
 // status blob, which is where beehive keeps them. The mark is the row's — the

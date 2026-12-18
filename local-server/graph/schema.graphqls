@@ -443,6 +443,8 @@ type NonResourceRule {
 type ClusterCollectionWatchFrame {
   "Whether this cluster was added (incl. the on-subscribe snapshot), modified, or deleted."
   type: CollectionWatchFrameType!
+  "The cluster's `id`, set on every frame but the `Bookmark`, whether or not `cluster` resolved. The client keys on it."
+  id: ClusterID
   "The affected cluster. On `Deleted`, its last-known state; the client removes it by `id`. Null on `Bookmark`."
   cluster: Cluster
 }
@@ -576,6 +578,8 @@ type ClusterCacheStats {
 type ClusterCacheCollectionWatchFrame {
   "Whether this cache was added (incl. the on-subscribe snapshot), modified, or deleted."
   type: CollectionWatchFrameType!
+  "The cache's `id`, set on every frame but the `Bookmark`, whether or not `cache` resolved. The client keys on it."
+  id: ObjectID
   "The affected cache. On `Deleted`, its last-known state; the client removes it by `id`. Null on `Bookmark`."
   cache: ClusterCache
 }
@@ -645,6 +649,8 @@ type ClusterCachedKindSpec {
 type ClusterCachedKindCollectionWatchFrame {
   "Whether this record was added (incl. the on-subscribe snapshot), modified, or deleted."
   type: CollectionWatchFrameType!
+  "The kind's `id`, set on every frame but the `Bookmark`, whether or not `kind` resolved. The client keys on it."
+  id: ObjectID
   "The affected record. On `Deleted`, its last-known state; the client removes it by `id`. Null on `Bookmark`."
   kind: ClusterCachedKind
 }
@@ -1030,6 +1036,8 @@ type ClusterCachedDataOverviewWarning {
 type ClusterCachedDataKindCollectionWatchFrame {
   "Whether this kind was added (incl. the on-subscribe snapshot), modified (chiefly a change of `count` or `failingCount`), or deleted."
   type: CollectionWatchFrameType!
+  "The kind's `apiVersion` and `resource` joined by `/`, set on every frame but the `Bookmark`, whether or not `kind` resolved. The client keys on it."
+  id: String
   "The affected kind. On `Deleted`, its last-known row; the client keys on `apiVersion` + `resource`. Null on `Bookmark`."
   kind: ClusterCachedDataKind
   """
@@ -1046,6 +1054,8 @@ type ClusterCachedDataKindCollectionWatchFrame {
 type ClusterCachedDataEventCollectionWatchFrame {
   "Whether this event was added (incl. the on-subscribe snapshot), modified (chiefly a `count`/`lastSeen` change as it re-fires), or deleted."
   type: CollectionWatchFrameType!
+  "The event's `uid`, set on every frame but the `Bookmark`, whether or not `event` resolved. The client keys on it."
+  id: String
   "The affected event. On `Deleted`, its last-known row; the client keys on `uid`. Null on `Bookmark`."
   event: ClusterCachedDataEvent
   """
@@ -1060,6 +1070,8 @@ type ClusterCachedDataEventCollectionWatchFrame {
 type ClusterCachedDataObjectCollectionWatchFrame {
   "Whether this object was added (incl. the on-subscribe snapshot), modified, or deleted."
   type: CollectionWatchFrameType!
+  "The object's `uid`, set on every frame but the `Bookmark`, whether or not `object` resolved. The client keys on it."
+  id: String
   "The affected object. On `Deleted`, its last-known identity with a null `rawJSON` — the client keys the removal on `uid` and never reads the body. Null on `Bookmark`."
   object: ClusterCachedDataObject
   """
@@ -1795,12 +1807,16 @@ enum ToolCallStatus {
 
 type ChatCollectionWatchFrame {
   type: CollectionWatchFrameType!
+  "The chat's `id`, set on every frame but the `Bookmark`, whether or not `chat` resolved. The client keys on it."
+  id: ChatID
   "The affected chat. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   chat: Chat
 }
 
 type ChatMessageCollectionWatchFrame {
   type: CollectionWatchFrameType!
+  "The message's `id`, set on every frame but the `Bookmark`, whether or not `message` resolved. The client keys on it."
+  id: MessageID
   "The affected message. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   message: ChatMessage
   """
@@ -2119,6 +2135,8 @@ type Memory {
 
 type MemoryCollectionWatchFrame {
   type: CollectionWatchFrameType!
+  "The memory's `id`, set on every frame but the `Bookmark`, whether or not `memory` resolved. The client keys on it."
+  id: MemoryID
   "The affected memory. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   memory: Memory
 }
@@ -2720,6 +2738,8 @@ type MonitorTarget {
 
 type MonitorTargetCollectionWatchFrame {
   type: CollectionWatchFrameType!
+  "The target's `id`, set on every frame but the `Bookmark`, whether or not `target` resolved. The client keys on it."
+  id: MonitorTargetID
   "The affected target. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   target: MonitorTarget
 }
@@ -2850,6 +2870,8 @@ input MonitoringTriageModelInput {
 
 type IncidentCollectionWatchFrame {
   type: CollectionWatchFrameType!
+  "The incident's `id`, set on every frame but the `Bookmark`, whether or not `incident` resolved. The client keys on it."
+  id: IncidentID
   "The affected incident. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   incident: Incident
 }
@@ -2946,6 +2968,8 @@ type Notification {
 
 type NotificationCollectionWatchFrame {
   type: CollectionWatchFrameType!
+  "The notification's `id`, set on every frame but the `Bookmark`, whether or not `notification` resolved. The client keys on it."
+  id: NotificationID
   "The affected notification. On `Deleted`, its last-known state; remove by `id`. Null on `Bookmark`."
   notification: Notification
 }

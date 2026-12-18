@@ -111,9 +111,15 @@ function push(operation: string, field: string, ...frames: unknown[]) {
   });
 }
 
-const pushTargets = (...frames: unknown[]) =>
-  push('MonitorTargetCollectionWatch', 'monitorTargetCollectionWatch', ...frames);
-const pushIncidents = (...frames: unknown[]) => push('IncidentCollectionWatch', 'incidentCollectionWatch', ...frames);
+// A collection watch's frame names its item beside it, unless the test names it.
+const withID = (field: string) => (frame: Record<string, unknown>) => ({
+  id: (frame[field] as { id: string } | null)?.id,
+  ...frame,
+});
+const pushTargets = (...frames: Record<string, unknown>[]) =>
+  push('MonitorTargetCollectionWatch', 'monitorTargetCollectionWatch', ...frames.map(withID('target')));
+const pushIncidents = (...frames: Record<string, unknown>[]) =>
+  push('IncidentCollectionWatch', 'incidentCollectionWatch', ...frames.map(withID('incident')));
 const pushOccurrences = (...frames: unknown[]) =>
   push('IncidentOccurrenceEventFeed', 'incidentOccurrenceEventFeed', ...frames);
 
@@ -219,15 +225,15 @@ describe('IncidentsProvider', () => {
     expect(result.current.incidents?.map((i) => i.id)).toEqual(['i2']);
   });
 
-  it('drops a frame whose item is null, and folds each change by id', () => {
+  it('keeps the last row of a frame whose item is null, and folds each change by id', () => {
     const { result, rerender } = renderProviderHooks();
     pushTargets(targetAdded({ id: 't1', clusterID: 'id-prod', label: 'prod' }));
     bookmarkBoth();
     pushTargets(
-      { type: 'Added', target: null },
       { type: 'Modified', target: monitorTargetRecord({ id: 't1', clusterID: 'id-prod', label: 'renamed' }) },
+      { type: 'Modified', id: 't1', target: null },
     );
-    pushIncidents({ type: 'Added', incident: null });
+    pushIncidents({ type: 'Added', id: 'i1', incident: null });
     rerender();
     expect(result.current.targets?.map((t) => t.label)).toEqual(['renamed']);
     expect(result.current.incidents).toEqual([]);

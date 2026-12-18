@@ -10,7 +10,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 
 ## Reads
 
-**Reads are `src/lib/chats.tsx`.** `useChats` sorts by `Date.parse(updatedAt)` desc, then `id` desc on a millisecond tie. `useChatMessages(chatId)` orders by `seq`; ids order nothing. `useChats` and `useChatMessages` are `unshared: true`, fold an id-keyed map over `useFoldedSubscription` (no `useCacheCollectionWatch`: no cache provenance), and gate on `type === 'Bookmark'`. `useChats` holds its last synced list through a reconnect's replay, each record replaced as it lands.
+**Reads are `src/lib/chats.tsx`.** `useChats` sorts by `Date.parse(updatedAt)` desc, then `id` desc on a millisecond tie. `useChatMessages(chatId)` orders by `seq`; ids order nothing. `useChats` and `useChatMessages` are `unshared: true`, fold an id-keyed map over `useFoldedSubscription` (no `useCacheCollectionWatch`: no cache provenance), and gate on `type === 'Bookmark'`. Both keep the last whole list through a reconnect's replay (`restartCollectionWatch`).
 
 **Each part of a message has one reader in that file** (`textOf`, `noticesOf`, `searchesOf`, `sourcesOf`, `summaryOf`, `toolCallTag`, `grantOffered`, `waitingRequestsOf`, `inFlight`, `queryResultOf`). Keep it that way: a second, laxer narrowing of `content: JSON!` is how a tool block reaches the screen. `textOf` reads text blocks only; tool rounds, thinking, `context` and notice blocks draw nothing. Web text is data, drawn as text. `chatModeOf` is the one `AppMode` → wire mapping, so the list filter and the send agree.
 

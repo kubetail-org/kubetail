@@ -40,6 +40,15 @@ type ChatCollectionWatchFrame struct {
 	Chat *Chat
 }
 
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ChatCollectionWatchFrame) ID() *ChatID {
+	if f.Chat == nil {
+		return nil
+	}
+	return &f.Chat.ID
+}
+
 // ChatMessageCollectionWatchFrame is one frame on a chat's transcript watch. Message is nil
 // on a Bookmark, and Revision is set on a Bookmark alone: the revision of the read
 // whose frames it follows. A Bookmark after the snapshot's adds no loading boundary.
@@ -47,6 +56,15 @@ type ChatMessageCollectionWatchFrame struct {
 	Type     CollectionWatchFrameType
 	Message  *ChatMessage
 	Revision *int64
+}
+
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ChatMessageCollectionWatchFrame) ID() *MessageID {
+	if f.Message == nil {
+		return nil
+	}
+	return &f.Message.ID
 }
 
 // Stream is a watch: its frames, and why they stopped. Frames closes on every exit,

@@ -47,15 +47,19 @@ scope is not the one now subscribed to.
 
 **Detect a frame by its `type`, never by which field is missing.** A nested non-null field that
 errors nulls its parent, so a null item also arrives on ordinary changes: a `Bookmark` is
-`type === 'Bookmark'`. A change that carries no item is dropped, not folded.
+`type === 'Bookmark'`. A collection watch's change is keyed by the frame's `id`; one that
+carries no item keeps the item's last row and puts its id in `unread`. A consumer that judges
+a deletion by absence reads `unread` too: an id there is in the list.
 
 **Draw what a frame read together from that frame.** A pod's container pills come from its
 `status.containers`, which Local-Server read with the pod's own status in one statement, never
 from its body.
 
-`collectionWatchReducer` keeps the last `Bookmark`'s revision, null until one carries one. A
-dropped change sets `dropped` and costs the fold its revision for the rest of the stream: the item
-it lacks may be the one the revision vouches for.
+`collectionWatchReducer` keeps the last `Bookmark`'s revision, null until one carries one. It
+folds a stream's snapshot beside the list it shows and swaps it in at the `Bookmark`, so rows
+show at the `Bookmark`, not one by one. Its `restart`, which `useFoldedSubscription` reads off
+the reducer, keeps the last whole list on show through a reconnect's replay, and
+`collectionPhase` reads `reconnecting` until the replay's `Bookmark`.
 
 ## Shared and unshared streams
 

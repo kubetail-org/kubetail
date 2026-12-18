@@ -26,13 +26,13 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import type { ServerKind } from '@/lib/dashboard-resources';
 import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache-collection-watch';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
-import { gvrKey } from '@/lib/gvr';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 
 const ClusterCachedDataKindCollectionWatchDocument = graphql(`
   subscription ClusterCachedDataKindCollectionWatch($id: ClusterID!, $cacheID: ObjectID!, $namespace: String!) {
     clusterCachedDataKindCollectionWatch(id: $id, cacheID: $cacheID, namespace: $namespace) {
       type
+      id
       cacheID
       namespace
       kind {
@@ -88,9 +88,8 @@ export function ClusterCachedDataKindsProvider({ enabled, children }: { enabled:
     {
       select: (d) => {
         const f = d.clusterCachedDataKindCollectionWatch;
-        return { type: f.type, item: f.kind, provenance: joinProvenance(f.cacheID, f.namespace) };
+        return { type: f.type, id: f.id, item: f.kind, provenance: joinProvenance(f.cacheID, f.namespace) };
       },
-      keyOf: gvrKey,
       currentProvenance: joinProvenance(cacheID ?? '', namespace ?? ''),
     },
   );

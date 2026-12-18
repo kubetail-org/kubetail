@@ -921,3 +921,11 @@ func TestKindPassFailsWhenItsCacheCannotBeRead(t *testing.T) {
 
 	assert.NotEqual(t, beehive.Settled(), res)
 }
+
+func TestClusterCachedKindCollectionWatchFrameIDIsItsKinds(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, ClusterCachedKindCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+	frame := ClusterCachedKindCollectionWatchFrame{Type: CollectionWatchFrameAdded, Kind: &ClusterCachedKind{ID: 9}}
+	assert.Equal(t, new(ObjectID(9)), frame.ID())
+}

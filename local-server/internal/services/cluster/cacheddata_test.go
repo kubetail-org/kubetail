@@ -1153,3 +1153,29 @@ func TestAPausedStatusIsServedAsPaused(t *testing.T) {
 
 	assert.Equal(t, ClusterCachedDataObjectStatusVerdictPaused, objectStatusOf("Suspended", "paused", 0, 0).Verdict)
 }
+
+func TestClusterCachedDataCollectionWatchFrameIDs(t *testing.T) {
+	t.Parallel()
+
+	t.Run("kind", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, ClusterCachedDataKindCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+		frame := ClusterCachedDataKindCollectionWatchFrame{
+			Type: CollectionWatchFrameAdded,
+			Kind: &ClusterCachedDataKind{APIVersion: "apps/v1", Resource: "deployments"},
+		}
+		assert.Equal(t, new("apps/v1/deployments"), frame.ID())
+	})
+	t.Run("event", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, ClusterCachedDataEventCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+		frame := ClusterCachedDataEventCollectionWatchFrame{Type: CollectionWatchFrameAdded, Event: &ClusterCachedDataEvent{UID: "e1"}}
+		assert.Equal(t, new("e1"), frame.ID())
+	})
+	t.Run("object", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, ClusterCachedDataObjectCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+		frame := ClusterCachedDataObjectCollectionWatchFrame{Type: CollectionWatchFrameAdded, Object: &ClusterCachedDataObject{UID: "o1"}}
+		assert.Equal(t, new("o1"), frame.ID())
+	})
+}

@@ -19,8 +19,8 @@ package chat
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/agent/loop"
@@ -223,13 +223,15 @@ func (m ChatMessage) Failure() *AnswerFailure {
 	return new(FailureOther)
 }
 
-// CitationList is the message's citations, parsed from the string it carries.
-func (m ChatMessage) CitationList() ([]*llm.Citation, error) {
+// CitationList is the message's citations, parsed from the string it carries:
+// none when it does not parse, as Thinking reads content, and no null element, so
+// a stored row never nulls its message on the wire.
+func (m ChatMessage) CitationList() []*llm.Citation {
 	var citations []*llm.Citation
-	if err := json.Unmarshal([]byte(m.Citations), &citations); err != nil {
-		return nil, fmt.Errorf("citations: %w", err)
+	if err := json.Unmarshal([]byte(m.Citations), &citations); err != nil || citations == nil {
+		return []*llm.Citation{}
 	}
-	return citations, nil
+	return slices.DeleteFunc(citations, func(x *llm.Citation) bool { return x == nil })
 }
 
 // emptyCitations is a message that cites nothing.
@@ -245,13 +247,14 @@ func marshalCitations(citations []llm.Citation) rawjson.RawJSON {
 	return rawjson.RawJSON(b)
 }
 
-// ToolCallList is the message's calls, parsed from the string it carries.
-func (m ChatMessage) ToolCallList() ([]*ToolCall, error) {
+// ToolCallList is the message's calls, parsed from the string it carries: none
+// when it does not parse, as CitationList reads.
+func (m ChatMessage) ToolCallList() []*ToolCall {
 	var calls []*ToolCall
-	if err := json.Unmarshal([]byte(m.ToolCalls), &calls); err != nil {
-		return nil, fmt.Errorf("tool calls: %w", err)
+	if err := json.Unmarshal([]byte(m.ToolCalls), &calls); err != nil || calls == nil {
+		return []*ToolCall{}
 	}
-	return calls, nil
+	return slices.DeleteFunc(calls, func(x *ToolCall) bool { return x == nil })
 }
 
 // Thinking is what the message holds of the model's thinking: empty for a

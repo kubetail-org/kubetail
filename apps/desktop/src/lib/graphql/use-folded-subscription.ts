@@ -14,7 +14,7 @@
 
 // App-wide wrapper over an urql subscription: folds frames through a caller's reducer,
 // exposes `connected` and `error` from the transport-status side-channel, and resets
-// the accumulator across reconnects.
+// the accumulator across reconnects, or restarts it where the caller says how.
 //
 // Frames arrive one per IPC task — a snapshot of N objects is N frames — so they are
 // collected as they land and reduced once per animation frame, as a batch. A reducer
@@ -25,7 +25,7 @@
 // tag mismatch; exposed `data` masked while the tag is stale), so it's order-independent
 // between side-channel notify and frame.
 // See docs/adr/2026-08-09-transport-status-generation.md
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRequest, useClient } from 'urql';
 import type { AnyVariables, CombinedError, UseSubscriptionArgs } from 'urql';
 import { pipe, subscribe } from 'wonka';
@@ -34,7 +34,8 @@ import { getStatus, subscribeStatus } from './transport-status';
 
 // Reduced value tagged with the connection generation it folded under; comparing
 // tags is how a reconnect's snapshot replaces prior state without a synthetic frame.
-type Generational<Result> = { generation: number; result: Result };
+// A result and the request key and connection it folded under.
+type Generational<Result> = { key: number; generation: number; result: Result };
 
 // Runs `flush` later, once; returns a cancel.
 type FlushScheduler = (flush: () => void) => () => void;
@@ -112,8 +113,13 @@ export type SubscriptionOptions = {
 // is no more collision-prone than the hashing already is.
 let nextInstance = 0;
 
-// Folds the frames received since the last flush — never empty — onto `prev`.
-export type SubscriptionReducer<Data, Result> = (prev: Result | undefined, frames: Data[]) => Result;
+// Folds the frames received since the last flush — never empty — onto `prev`. `restart`,
+// where set, is what a reconnect's stream folds onto, given the last stream's result, which
+// stays on show meanwhile. Without it, a reconnect folds onto nothing and masks the last result.
+export type SubscriptionReducer<Data, Result> = {
+  (prev: Result | undefined, frames: Data[]): Result;
+  restart?: (last: Result) => Result;
+};
 
 // Lifts a per-frame step to a batch, for folds that are cheap per frame.
 export function perFrame<Data, Result>(
@@ -176,9 +182,12 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
       const frames = store.pending;
       store.pending = [];
       const { published, pendingGeneration: generation } = store;
-      // Frames from a newer connection than the accumulator ⇒ fold onto a clean slate.
-      const base = published && published.generation === generation ? published.result : undefined;
-      store.published = { generation, result: reduceRef.current(base, frames) };
+      // Frames from a newer connection than the accumulator ⇒ fold onto a restart.
+      let base: Result | undefined;
+      if (published) {
+        base = published.generation === generation ? published.result : reduceRef.current.restart?.(published.result);
+      }
+      store.published = { key, generation, result: reduceRef.current(base, frames) };
       store.listeners.forEach((notify) => notify());
     };
     const { unsubscribe } = pipe(
@@ -218,9 +227,17 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
     () => store.published,
   );
 
-  // Mask a prior-connection accumulator (snapshot not yet folded, or empty and
-  // never will be) back to "no data yet".
-  const data = published && published.generation === status.generation ? published.result : undefined;
+  // A result folded under other variables is no data yet. One folded under a dropped
+  // connection is too (its snapshot not yet folded, or empty and never will be), unless
+  // the reducer restarts it: then it shows restarted at once, so it reads as replaying.
+  const shown = published?.key === key ? published : undefined;
+  const stale = shown !== undefined && shown.generation !== status.generation;
+  const { restart } = reduce;
+  const data = useMemo(() => {
+    if (!shown) return undefined;
+    if (!stale) return shown.result;
+    return restart?.(shown.result);
+  }, [shown, stale, restart]);
 
   return { data, connected: status.connected, error: status.error, generation: status.generation, reopen };
 }

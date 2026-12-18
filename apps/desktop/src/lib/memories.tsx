@@ -19,14 +19,15 @@ import { useMemo } from 'react';
 
 import { graphql } from '@/gql';
 import type { MemoryCollectionWatchSubscription } from '@/gql/graphql';
-import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
-import { useFoldedSubscription, subscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 const MemoryCollectionWatchDocument = graphql(`
   subscription MemoryCollectionWatch($clusterID: ClusterID!) {
     memoryCollectionWatch(clusterID: $clusterID) {
       type
+      id
       memory {
         id
         clusterID
@@ -46,7 +47,7 @@ function clusterFirstByName(a: Memory, b: Memory): number {
 }
 
 const reduceMemories = collectionWatchReducer(
-  ({ memoryCollectionWatch: { type, memory } }: MemoryCollectionWatchSubscription) => ({ type, item: memory }),
+  ({ memoryCollectionWatch: { type, id, memory } }: MemoryCollectionWatchSubscription) => ({ type, id, item: memory }),
 );
 
 /**
@@ -68,5 +69,5 @@ export function useMemories(clusterID: string | undefined): {
   const items = data?.items;
   const memories = useMemo(() => [...(items?.values() ?? [])].toSorted(clusterFirstByName), [items]);
 
-  return { memories, phase: subscriptionPhase(!!data?.snapshotComplete, connected, error) };
+  return { memories, phase: collectionPhase(data, connected, error) };
 }

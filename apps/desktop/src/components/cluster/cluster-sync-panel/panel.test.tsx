@@ -172,6 +172,7 @@ function pushClusters(rows: Row[]) {
           data: {
             clusterCollectionWatch: {
               type: 'Added',
+              id,
               cluster: {
                 id,
                 spec: {
@@ -216,6 +217,7 @@ function pushClusters(rows: Row[]) {
           data: {
             clusterCacheCollectionWatch: {
               type: 'Added',
+              id: `cache-${r.uuid}`,
               cache: {
                 id: `cache-${r.uuid}`,
                 clusterID: id,
@@ -393,15 +395,18 @@ function pushHealth(cacheId: string, over: Record<string, unknown>) {
   );
 }
 
-// One per-kind sync record on the cache-scoped stream.
+// One per-kind sync record on the cache-scoped stream, then a Bookmark: rows show once a
+// snapshot closes, and a later Bookmark folds away.
 function pushCachedKind(id: string, resource: string, reason: string, apiVersion = 'v1') {
-  channelFor('clusterCachedKindCollectionWatch').onmessage!(
+  const ch = channelFor('clusterCachedKindCollectionWatch');
+  ch.onmessage!(
     JSON.stringify({
       type: 'next',
       payload: {
         data: {
           clusterCachedKindCollectionWatch: {
             type: 'Added',
+            id,
             kind: {
               id,
               spec: { apiVersion, resource },
@@ -418,6 +423,12 @@ function pushCachedKind(id: string, resource: string, reason: string, apiVersion
           },
         },
       },
+    }),
+  );
+  ch.onmessage!(
+    JSON.stringify({
+      type: 'next',
+      payload: { data: { clusterCachedKindCollectionWatch: { type: 'Bookmark', id: null, kind: null } } },
     }),
   );
 }

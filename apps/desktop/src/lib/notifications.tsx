@@ -39,7 +39,6 @@ import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { type Send, useSend } from '@/lib/graphql/use-send';
 import { useIncidents } from '@/lib/incidents';
 import type { Incident } from '@/lib/incidents';
@@ -48,6 +47,7 @@ const NotificationCollectionWatchDocument = graphql(`
   subscription NotificationCollectionWatch {
     notificationCollectionWatch {
       type
+      id
       notification {
         id
         category
@@ -199,8 +199,9 @@ function compareNewestFirst(a: Notification, b: Notification): number {
 }
 
 const reduceNotifications = collectionWatchReducer(
-  ({ notificationCollectionWatch: { type, notification } }: NotificationCollectionWatchSubscription) => ({
+  ({ notificationCollectionWatch: { type, id, notification } }: NotificationCollectionWatchSubscription) => ({
     type,
+    id,
     item: notification,
   }),
 );
@@ -385,8 +386,7 @@ export function useOpenNotificationDetails(): (notificationID: string) => void {
 
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
   const { data } = useFoldedSubscription({ query: NotificationCollectionWatchDocument }, reduceNotifications);
-  const settled = data?.snapshotComplete ?? false;
-  const items = useLastSettled(settled ? data?.items : undefined, settled);
+  const items = data?.snapshotComplete ? data.items : undefined;
 
   const value = useMemo(() => {
     if (!items) return { notifications: null, unread: null };

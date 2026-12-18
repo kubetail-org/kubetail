@@ -30,6 +30,15 @@ type MemoryCollectionWatchFrame struct {
 	Memory *Memory
 }
 
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f MemoryCollectionWatchFrame) ID() *MemoryID {
+	if f.Memory == nil {
+		return nil
+	}
+	return &f.Memory.ID
+}
+
 // Stream is a watch: its frames, and why they stopped. Frames closes on every exit,
 // so Err is what tells a failure from an ordinary teardown. The same shape as
 // chat.Stream.

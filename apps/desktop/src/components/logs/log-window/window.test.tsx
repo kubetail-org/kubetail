@@ -40,7 +40,7 @@ vi.mock('@tauri-apps/api/core', () => coreFactory());
 // The watches, as the route reads them. A change through `publish` re-renders their
 // readers, as a frame does.
 type Watched = {
-  chats: { chats: Chat[]; phase: SubscriptionPhase };
+  chats: { chats: Chat[]; unread?: ReadonlySet<string>; phase: SubscriptionPhase };
   messages: { messages: ChatMessage[]; phase: SubscriptionPhase };
   clusters: { clusters: Cluster[] | null; phase: SubscriptionPhase };
 };
@@ -60,7 +60,7 @@ vi.mock('@/lib/chats', async (importOriginal) => {
   };
   return {
     ...(await importOriginal<typeof import('@/lib/chats')>()),
-    useChats: () => useSyncExternalStore(subscribe, () => state.chats),
+    useChats: () => ({ unread: new Set<string>(), ...useSyncExternalStore(subscribe, () => state.chats) }),
     useChatMessages: () => useSyncExternalStore(subscribe, () => state.messages),
   };
 });
@@ -365,6 +365,22 @@ describe('LogsWindow', () => {
     state.chats = { chats: [], phase: 'live' };
     render(<LogsWindow />);
     expect(await screen.findByText('This chat was deleted.')).toBeInTheDocument();
+  });
+
+  it('says a chat its list could not read cannot be read while its messages still load', async () => {
+    live();
+    state.chats = { chats: [], unread: new Set(['chat-1']), phase: 'live' };
+    state.messages = { messages: [], phase: 'failed' };
+    render(<LogsWindow />);
+    expect(await screen.findByText('This chat cannot be read right now.')).toBeInTheDocument();
+  });
+
+  it('says a chat its list names but could not read cannot be read, not deleted', async () => {
+    live();
+    state.chats = { chats: [], unread: new Set(['chat-1']), phase: 'live' };
+    render(<LogsWindow />);
+    expect(await screen.findByText('This chat cannot be read right now.')).toBeInTheDocument();
+    expect(screen.queryByText('This chat was deleted.')).not.toBeInTheDocument();
   });
 
   it('says the view is not available for a call the chat lacks, or one with no view', async () => {

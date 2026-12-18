@@ -155,7 +155,7 @@ function firstWaitingEarlier(messages: ChatMessage[]): string | undefined {
 function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
-  const { chats, phase: listPhase, dropped: listDropped } = useChats();
+  const { chats, unread: unreadChats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
   const { clusterID, phase: clusterPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
@@ -185,8 +185,8 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const titled = chat && chat.clusterID === scope && chat.mode === chatModeOf(mode) ? chat : null;
 
   // Absence is gated on the list's Bookmark: before it, an id the map does not hold
-  // is one the snapshot has yet to reach.
-  const deleted = hasSnapshot(listPhase) && !chat;
+  // is one the snapshot has yet to reach. A chat the list names but could not read exists.
+  const deleted = hasSnapshot(listPhase) && !chat && !unreadChats.has(chatID);
   // The cluster the chat is drawn in, gated on the clusters snapshot for the same
   // reason: before it, every chat looks like another cluster's.
   const drawnIn =
@@ -194,8 +194,8 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   useReportRoutedChat(chatID, drawnIn, mode === 'chat');
   // The dashboard's tabs forget a chat on this report, so only a whole list makes it.
   useEffect(() => {
-    if (deleted && !listDropped) onDeleted?.();
-  }, [deleted, listDropped, onDeleted]);
+    if (deleted) onDeleted?.();
+  }, [deleted, onDeleted]);
 
   if (deleted) {
     const leave = () => {
@@ -211,6 +211,15 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
         <button type="button" className="text-sm underline" disabled={clusters === null} onClick={leave}>
           Start a new one
         </button>
+      </div>
+    );
+  }
+
+  // Named by the list but never read: its cluster is unknown, so nothing of it draws.
+  if (!chat && unreadChats.has(chatID)) {
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-2">
+        <p className="text-sm text-muted-foreground">This chat cannot be read right now.</p>
       </div>
     );
   }

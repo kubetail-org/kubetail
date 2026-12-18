@@ -24,7 +24,7 @@ import { incidentDestination, incidentRecord, mockTauriCore, notificationRecord 
 // Stand in for useFoldedSubscription: keep each operation's reducer and accumulator, and
 // fold frames through the reducer directly, redrawing its consumer.
 type Fold = {
-  reduce: (prev: unknown, frames: unknown[]) => unknown;
+  reduce: { (prev: unknown, frames: unknown[]): unknown; restart?: (last: unknown) => unknown };
   acc: unknown;
   options: unknown;
   redraw: () => void;
@@ -123,7 +123,10 @@ function push(operation: string, field: string, ...frames: unknown[]) {
 }
 const pushNotifications = (...frames: unknown[]) =>
   push('NotificationCollectionWatch', 'notificationCollectionWatch', ...frames);
-const added = (over: Partial<Notification>) => ({ type: 'Added', notification: notificationRecord(over) });
+function added(over: Partial<Notification>) {
+  const notification = notificationRecord(over);
+  return { type: 'Added', id: notification.id, notification };
+}
 const bookmark = { type: 'Bookmark', notification: null };
 
 describe('useNotifications', () => {
@@ -144,7 +147,7 @@ describe('useNotifications', () => {
     pushNotifications(added({ id: 'a' }), bookmark);
     act(() => {
       const fold = folds.get('NotificationCollectionWatch')!;
-      fold.acc = undefined;
+      fold.acc = fold.reduce.restart!(fold.acc);
       fold.redraw();
     });
     pushNotifications(added({ id: 'b' }));

@@ -104,11 +104,29 @@ type MonitorTargetCollectionWatchFrame struct {
 	Target *MonitorTarget
 }
 
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f MonitorTargetCollectionWatchFrame) ID() *MonitorTargetID {
+	if f.Target == nil {
+		return nil
+	}
+	return &f.Target.ID
+}
+
 // IncidentCollectionWatchFrame is one frame on the incidents watch. Incident is
 // nil on the Bookmark.
 type IncidentCollectionWatchFrame struct {
 	Type     apimeta.CollectionWatchFrameType
 	Incident *Incident
+}
+
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f IncidentCollectionWatchFrame) ID() *IncidentID {
+	if f.Incident == nil {
+		return nil
+	}
+	return &f.Incident.ID
 }
 
 // IncidentOccurrenceEventFeedFrameType classifies a frame on the occurrence feed.

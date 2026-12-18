@@ -172,6 +172,14 @@ describe('ChatTabs', () => {
     expect(tab('New chat')).toHaveAttribute('aria-controls', PANEL_ID);
   });
 
+  it('names an active chat its list could not read as no chat in particular', () => {
+    tabsState.tabs = [chat('c1')];
+    tabsState.active = 'c7';
+    tabsState.activeAbsence = 'unread';
+    render(<ChatTabs />);
+    expect(tab('Chat')).toHaveAttribute('aria-selected', 'true');
+  });
+
   // Another cluster's chat, or another mode's, opened by the URL: its title and status
   // stay out of this cluster's strip.
   it('keeps a neutral, closable tab for an active chat the strip does not draw', async () => {

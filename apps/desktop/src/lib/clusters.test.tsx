@@ -61,14 +61,20 @@ async function reconnectBothStreams() {
 // Push one Cluster change on clusterCollectionWatch.
 function pushClusterChange(type: 'Added' | 'Modified' | 'Deleted', cluster: object) {
   channelFor('clusterCollectionWatch').onmessage!(
-    JSON.stringify({ type: 'next', payload: { data: { clusterCollectionWatch: { type, cluster } } } }),
+    JSON.stringify({
+      type: 'next',
+      payload: { data: { clusterCollectionWatch: { type, id: (cluster as { id: string } | null)?.id, cluster } } },
+    }),
   );
 }
 
 // Push one ClusterCache change on clusterCacheCollectionWatch.
 function pushCacheChange(type: 'Added' | 'Modified' | 'Deleted', cache: object) {
   channelFor('clusterCacheCollectionWatch').onmessage!(
-    JSON.stringify({ type: 'next', payload: { data: { clusterCacheCollectionWatch: { type, cache } } } }),
+    JSON.stringify({
+      type: 'next',
+      payload: { data: { clusterCacheCollectionWatch: { type, id: (cache as { id: string }).id, cache } } },
+    }),
   );
 }
 
@@ -354,6 +360,7 @@ describe('useClusters', () => {
     // Its cache lands on the other stream and is joined as the active cache.
     await act(async () => {
       pushCacheChange('Added', cacheOf({ id: 'u-a', name: 'prod-us' }));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:cache-u-a"]');
   });
@@ -367,6 +374,7 @@ describe('useClusters', () => {
     await act(async () => {
       pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
       pushCacheChange('Added', cacheOf({ id: 'u-a', name: 'prod-us' }));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:-"]');
 
@@ -399,6 +407,7 @@ describe('useClusters', () => {
       pushClusters(channelFor, [a, b]);
       pushCacheChange('Added', cacheOf(a));
       pushCacheChange('Added', cacheOf(b));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
       pushSyncChange('Added', syncOf(a));
       pushSyncChange('Added', syncOf(b));
     });
@@ -428,6 +437,7 @@ describe('useClusters', () => {
       pushClusters(channelFor, [a, b]);
       pushCacheChange('Added', cacheOf(a));
       pushCacheChange('Added', cacheOf(b));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
       pushSyncChange('Added', syncOf(a));
       pushSyncChange('Added', syncOf(b));
     });
@@ -456,6 +466,7 @@ describe('useClusters', () => {
     });
     await act(async () => {
       pushCacheChange('Added', cacheOf(a));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
     });
 
     expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:Watching"]');
@@ -472,6 +483,7 @@ describe('useClusters', () => {
         { id: 'u-b', name: 'staging' },
       ]);
       pushCacheChange('Added', cacheOf({ id: 'u-a', name: 'prod-us' }));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:cache-u-a","staging:-"]');
 
@@ -486,7 +498,7 @@ describe('useClusters', () => {
     expect(screen.getByTestId('probe')).toHaveTextContent('["staging:-"]');
   });
 
-  it('resets to the not-reported state when the reconnect snapshot is empty', async () => {
+  it('keeps the last list through a reconnect until its replay closes, even empty', async () => {
     vi.useFakeTimers();
     renderProvider();
     await flush();
@@ -496,10 +508,13 @@ describe('useClusters', () => {
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us"]');
 
-    // Everything was deleted during the outage: the reconnected stream
-    // replays nothing, so no frame ever arrives to displace the stale map —
-    // the reset alone must clear it.
+    // Everything was deleted during the outage: the reconnected stream replays nothing
+    // but its Bookmark, which is what clears the last list.
     await reconnectBothStreams();
-    expect(screen.getByTestId('probe')).toHaveTextContent('null');
+    expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us"]');
+    await act(async () => {
+      pushCollectionWatchBookmark(channelFor, 'clusterCollectionWatch', 'cluster');
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[]');
   });
 });
