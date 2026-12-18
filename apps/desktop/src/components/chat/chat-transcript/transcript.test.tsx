@@ -1072,12 +1072,7 @@ describe('ChatTranscript', () => {
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
       unmount();
 
-      for (const props of [
-        { switching: true },
-        { sandboxDisabled: undefined },
-        { networkEnabled: undefined },
-        { permissionMode: undefined },
-      ]) {
+      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { networkEnabled: undefined }]) {
         const view = draw(turns, { sandboxAvailable: true, ...props });
         for (const button of reloads()) expect(button).toBeDisabled();
         view.unmount();
@@ -1087,6 +1082,29 @@ describe('ChatTranscript', () => {
       fireEvent.click(reloads()[3]);
       await confirm('Ask again');
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
+    });
+
+    // A resend names no mode, so a reconnect of the chat list, which hides the
+    // mode, keeps Ask again alone from sending.
+    it('sends while the chat list reconnects, and Ask again waits for it', async () => {
+      const failedLast = [
+        ...turns.slice(0, 3),
+        msg({ id: 'a2', seq: 4, status: 'Failed', content: [], error: 'boom' }),
+      ];
+      draw(failedLast, { sandboxAvailable: true, permissionMode: undefined });
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeEnabled();
+
+      fireEvent.click(edits()[0]);
+      expect(screen.queryByText('This chat is busy. You can send once it is done.')).toBeNull();
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
+        target: { value: 'what is a deployment?' },
+      });
+      await confirm('Send');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', sandboxDisabled: false }),
+      );
+      expect(sendMock.mock.calls[0][0]).not.toHaveProperty('permissionMode');
     });
 
     // A question of notices alone has nothing to ask, and a question with no

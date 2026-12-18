@@ -297,6 +297,9 @@ export function ChatComposer({
   // which can have tightened since the pick. A pick waits for the cluster's.
   const shownNetwork = chatID === null ? false : networkEnabled;
   let chatMode = permissionMode;
+  // The pick outlives the composer and the sandbox's state, so Send can wait on a
+  // read whose menu is not drawn.
+  const modeWaits = chatID === null && newChatMode !== null;
   if (chatID === null) {
     if (newChatMode === null) chatMode = null;
     else chatMode = clusterMode === undefined ? undefined : stricter(newChatMode, clusterMode);
@@ -426,8 +429,8 @@ export function ChatComposer({
       {refusal?.kind === 'permission-mode-changed' && (
         <p className="text-xs text-destructive">This chat&apos;s permission mode changed. Check it, then send again.</p>
       )}
-      {/* A pick for a new chat waits on its cluster's mode, so Send does too. */}
-      {sandboxAvailable === true && clusterMode === undefined && clusterModeReadError !== null && (
+      {/* A pick for a new chat waits on its cluster's mode, so Send does too, wherever the sandbox stands. */}
+      {(sandboxAvailable === true || modeWaits) && clusterMode === undefined && clusterModeReadError !== null && (
         <p className="flex items-center gap-2 text-xs text-destructive">
           <span>The cluster&apos;s permission mode could not be read.</span>
           <Button type="button" size="xs" variant="outline" onClick={retryClusterMode}>
