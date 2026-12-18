@@ -19,18 +19,26 @@ import type { ClusterCachedDataOverview } from '@/lib/cluster-cached-data-overvi
 
 const { overviewMock, scope, activeCluster } = vi.hoisted(() => {
   const namespace: { namespace?: string } = {};
-  // The active cache, and its health's reason; `null` is a cache with no rollup yet.
-  const cluster: { active: boolean; reason: string | null } = { active: true, reason: 'Watching' };
+  // The active cache, its health's reason (`null` is a cache with no rollup yet) and the
+  // cluster's `Connected` condition.
+  const cluster: { active: boolean; reason: string | null; connected: 'True' | 'False' } = {
+    active: true,
+    reason: 'Watching',
+    connected: 'True',
+  };
   return { overviewMock: vi.fn(), scope: namespace, activeCluster: cluster };
 });
 vi.mock('@/lib/cluster-cached-data-overview', () => ({ useClusterCachedDataOverviewStateWatch: overviewMock }));
 vi.mock('@/lib/namespace-scope', () => ({ useNamespaceScope: () => scope }));
-vi.mock('@/lib/active-cluster', () => ({
-  useActiveCluster: () => ({
-    active: activeCluster.active,
-    cluster: { activeCache: { health: activeCluster.reason === null ? null : { reason: activeCluster.reason } } },
-  }),
-}));
+vi.mock('@/lib/active-cluster', async () => {
+  const { clusterRecord } = await import('@/test-utils');
+  return {
+    useActiveCluster: () => ({
+      active: activeCluster.active,
+      cluster: clusterRecord({ context: 'prod', reason: activeCluster.reason, connected: activeCluster.connected }),
+    }),
+  };
+});
 
 const { podOwnerLine, useOverview } = await import('./overview');
 
@@ -88,7 +96,7 @@ const OVERVIEW: ClusterCachedDataOverview = {
 beforeEach(() => {
   vi.clearAllMocks();
   scope.namespace = undefined;
-  Object.assign(activeCluster, { active: true, reason: 'Watching' });
+  Object.assign(activeCluster, { active: true, reason: 'Watching', connected: 'True' });
   overviewMock.mockReturnValue(OVERVIEW);
 });
 
@@ -172,14 +180,21 @@ describe('useOverview', () => {
 
   it.each([
     [null, true],
+    ['Connecting', true],
     ['Syncing', true],
-    ['Unknown', true],
+    ['Resyncing', true],
+    ['Resuming', true],
     ['Watching', false],
     ['Stale', false],
   ])('reads a cache whose health is %s as syncing: %s', (reason, syncing) => {
     activeCluster.reason = reason;
     const { result } = renderHook(() => useOverview());
     expect(result.current.syncing).toBe(syncing);
+  });
+
+  it('reads a disconnected cluster’s catching-up cache as stalled, not syncing', () => {
+    Object.assign(activeCluster, { reason: 'Resuming', connected: 'False' });
+    expect(renderHook(() => useOverview()).result.current.syncing).toBe(false);
   });
 });
 

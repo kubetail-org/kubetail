@@ -18,6 +18,7 @@
 import { Link } from '@tanstack/react-router';
 
 import { whyDraft } from '@/components/dashboard/ask-about-object';
+import { SyncingIcon } from '@/components/primitives/syncing-icon';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { displayName } from '@/lib/clusters';
@@ -69,7 +70,12 @@ export function OverviewGlance({ onAsk, canAsk }: OverviewGlanceProps) {
         </div>
         <hr className="border-border" />
         {/* As on the Overview page: until the cache catches up, no count is final. */}
-        {syncing && <p className="px-1 text-xs/4.5 text-muted-foreground">Still syncing — counts may be incomplete.</p>}
+        {syncing && (
+          <p className="flex items-center gap-1.5 px-1 text-xs/4.5 text-muted-foreground">
+            <SyncingIcon className="size-3" />
+            Still syncing — counts may be incomplete.
+          </p>
+        )}
       </div>
       <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} compact />
       <CompactNeedsAttention

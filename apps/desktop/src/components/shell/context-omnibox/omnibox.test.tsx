@@ -307,6 +307,21 @@ describe('ContextOmnibox', () => {
     expect(dot()).toHaveAttribute('title', 'Not reached');
   });
 
+  it('turns an arrow in place of the dot while the cluster syncs, held still under reduced motion', () => {
+    records.current = [clusterRecord({ context: 'prod', reason: 'Syncing' })];
+    const { unmount } = render(<ContextOmnibox />);
+    const dot = within(statusButton()).getByTestId('cluster-dot');
+    expect(dot).toHaveAttribute('data-syncing');
+    expect(dot).toHaveAttribute('data-tone', 'ok');
+    expect(dot).toHaveAttribute('title', 'Active · Syncing');
+    expect(dot.querySelector('svg')).toHaveClass('animate-spin', 'motion-reduce:animate-none');
+    unmount();
+
+    records.current = [clusterRecord({ context: 'prod' })];
+    render(<ContextOmnibox />);
+    expect(within(statusButton()).getByTestId('cluster-dot')).not.toHaveAttribute('data-syncing');
+  });
+
   it('warns when the cluster is reached with its certificate unchecked', () => {
     serveContexts(['prod'], { clusterEntry: { server: 'https://prod:6443', insecureSkipTLSVerify: true } });
     render(<ContextOmnibox />);

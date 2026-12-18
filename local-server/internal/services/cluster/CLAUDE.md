@@ -41,7 +41,9 @@ identity) → the cache pass (discovery, `ClusterCachedKind` records) → each k
   the webview names each. → [ADR](../../../../apps/desktop/docs/adr/2026-11-03-connected-carries-the-probes-class-of-failure.md).
 - **A failed kind keeps the reason `SyncFailed` and carries its class as `KindState.Failure`**
   (`kubeconn.ClassifyRequest`, empty when the failure is not a request's); the health fold passes
-  the first offender's on as `failure`. → [ADR](../../../../apps/desktop/docs/adr/2026-11-03-a-failed-sync-carries-its-class-of-failure.md).
+  the worst offender's on as `failure`. → [ADR](../../../../apps/desktop/docs/adr/2026-11-03-a-failed-sync-carries-its-class-of-failure.md)
+- **The health verdict is the worst kind's** (`offenderSeverity`), the first in sorted order among
+  equals; every reason it can send is in `cacheHealthReasons`. → [ADR](../../../docs/adr/2026-12-18-fold-a-caches-health-by-its-worst-kind.md).
 - Neither cache controller writes a condition. → [ADR](../../../docs/adr/2026-09-02-kind-records-mirror-the-catalog.md).
 - Shared dependencies are fields of `deps`, never constructor parameters (`testutil_test.go`). A
   test fails one store call by swapping the client for a wrapper that embeds the real one

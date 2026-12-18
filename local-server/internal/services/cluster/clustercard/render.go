@@ -234,7 +234,7 @@ func build(f Facts) card {
 // Freshness is the health verdict as the card states it, syncing for a cluster
 // with no cache (nil). A cache whose rows are not Trusted is syncing until it has
 // listed, else unknown. The cache-wide arms read the rollup's reason; past them
-// the reason is only the first offender's, so whether every kind is behind is
+// the reason is only the worst offender's, so whether every kind is behind is
 // decided by count. A cluster with sync switched off reads Paused with no counts,
 // which answers before any count is read.
 func Freshness(h *cluster.ClusterCacheHealth) FreshnessSection {

@@ -16,9 +16,16 @@ package cluster
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -116,6 +123,116 @@ func TestClusterCacheHealthTrusted(t *testing.T) {
 	} {
 		assert.Equal(t, refused, RefusedCacheWide(reason), reason)
 	}
+}
+
+// The webview labels each reason the health fold can send from this file, so a reason the
+// fold gains reaches the webview's test, which fails until the reason has a label.
+func TestCacheHealthReasonsMatchTheWebviewsList(t *testing.T) {
+	t.Parallel()
+
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "graph", "cluster-cache-health-reasons.json"))
+	require.NoError(t, err)
+	var listed []string
+	require.NoError(t, json.Unmarshal(data, &listed))
+
+	want := slices.Clone(cacheHealthReasons)
+	slices.Sort(want)
+	assert.Equal(t, slices.Compact(want), listed, "sorted, each reason once")
+}
+
+// The fold sends only what cacheHealthReasons lists: every reason it writes in caches.go is a
+// constant in that list, or a kind's own reason, which kubesync.KindReasons covers. A new
+// cache-wide verdict fails here until it is listed, and so reaches the webview's test.
+func TestCacheHealthReasonsCoverEveryVerdictTheFoldSends(t *testing.T) {
+	t.Parallel()
+
+	consts := stringConsts(t, ".", filepath.Join("internal", "kubesync"))
+	file, err := parser.ParseFile(token.NewFileSet(), "caches.go", nil, 0)
+	require.NoError(t, err)
+
+	// sent checks one expression the fold writes as a cache's reason.
+	var checked int
+	sent := func(expr ast.Expr) {
+		checked++
+		if sel, ok := expr.(*ast.SelectorExpr); ok && sel.Sel.Name == "Reason" {
+			if index, ok := sel.X.(*ast.IndexExpr); ok {
+				if ident, ok := index.X.(*ast.Ident); ok && ident.Name == "stateByRef" {
+					return // a kind's own reason
+				}
+			}
+		}
+		var name string
+		switch e := expr.(type) {
+		case *ast.Ident:
+			name = e.Name
+		case *ast.SelectorExpr:
+			name = e.Sel.Name
+		}
+		value, ok := consts[name]
+		if assert.True(t, ok, "the fold sends %T %v, which is not a reason constant", expr, expr) {
+			assert.Contains(t, cacheHealthReasons, value)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.CompositeLit:
+			if ident, ok := n.Type.(*ast.Ident); ok && ident.Name == "ClusterCacheHealth" {
+				for _, elt := range n.Elts {
+					if kv, ok := elt.(*ast.KeyValueExpr); ok && kv.Key.(*ast.Ident).Name == "Reason" {
+						sent(kv.Value)
+					}
+				}
+			}
+		case *ast.AssignStmt:
+			for i, lhs := range n.Lhs {
+				sel, ok := lhs.(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "Reason" {
+					continue
+				}
+				if ident, ok := sel.X.(*ast.Ident); ok && ident.Name == "health" {
+					sent(n.Rhs[i])
+				}
+			}
+		}
+		return true
+	})
+	assert.Greater(t, checked, 5, "the walk found the fold's verdicts")
+}
+
+// stringConsts reads every string constant the non-test files in dirs declare, by name.
+func stringConsts(t *testing.T, dirs ...string) map[string]string {
+	t.Helper()
+	consts := map[string]string{}
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		require.NoError(t, err)
+		for _, entry := range entries {
+			if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, 0)
+			require.NoError(t, err)
+			for _, decl := range file.Decls {
+				gen, ok := decl.(*ast.GenDecl)
+				if !ok || gen.Tok != token.CONST {
+					continue
+				}
+				for _, spec := range gen.Specs {
+					value := spec.(*ast.ValueSpec)
+					for i, name := range value.Names {
+						if i >= len(value.Values) {
+							continue
+						}
+						if lit, ok := value.Values[i].(*ast.BasicLit); ok && lit.Kind == token.STRING {
+							consts[name.Name], err = strconv.Unquote(lit.Value)
+							require.NoError(t, err)
+						}
+					}
+				}
+			}
+		}
+	}
+	return consts
 }
 
 func TestCachesGet(t *testing.T) {
@@ -1732,6 +1849,133 @@ func TestCachesWatchHealthKeyedStateReportsAnIdentityMismatchBeforeAnyKindAnswer
 	assert.Equal(t, kubesync.ReasonIdentityMismatch, got.Reason)
 	assert.False(t, got.Trusted())
 	assert.Equal(t, []KindRef{kindRefOf(deploymentsSpec), kindRefOf(podsSpec)}, got.UnansweredKindRefs)
+}
+
+// The verdict is the worst offender's, not the first in sorted order: a kind still resuming
+// must not hide one that is failing and sorts after it.
+func TestCachesWatchHealthKeyedStateTakesTheWorstOffendersReason(t *testing.T) {
+	t.Parallel()
+
+	d, cacheID := syncingCacheWithKinds(t)
+	setKindReason(d, cacheID, deploymentsSpec, kubesync.KindState{Reason: kubesync.ReasonResuming})
+	setKindReason(d, cacheID, podsSpec, kubesync.KindState{
+		Reason: kubesync.ReasonSyncFailed, Failure: kubeconn.ReasonForbidden,
+	})
+
+	stream, err := serviceOver(t, d).Caches().WatchHealthKeyedState(context.Background())
+	require.NoError(t, err)
+
+	got := testutil.Recv(t, stream.Frames, "the cache's folded verdict")
+	assert.Equal(t, kubesync.ReasonSyncFailed, got.Reason)
+	assert.Equal(t, "Forbidden", got.Failure, "the worst offender's class of failure")
+	assert.Equal(t, []UnhealthyKindRef{
+		{APIVersion: "apps/v1", Resource: "deployments", Reason: kubesync.ReasonResuming},
+		{APIVersion: "v1", Resource: "pods", Reason: kubesync.ReasonSyncFailed, Failure: "Forbidden"},
+	}, got.UnhealthyKindRefs, "still in sorted order")
+}
+
+func TestOffenderSeverityRanksARefusalOverAFailureOverAStallOverAWaitOverACatchUp(t *testing.T) {
+	t.Parallel()
+
+	ranked := [][]string{
+		{kubesync.ReasonSyncing, kubesync.ReasonResyncing, kubesync.ReasonResuming},
+		{kubesync.ReasonNoConnection},
+		{kubesync.ReasonStale},
+		{kubesync.ReasonSyncFailed, "SomeNewReason"},
+		{kubesync.ReasonIdentityMismatch},
+	}
+	for rank, reasons := range ranked {
+		for _, reason := range reasons {
+			assert.Equal(t, rank, offenderSeverity(reason), reason)
+		}
+	}
+}
+
+// A kind that found another server behind the context withholds every row, so its refusal is
+// the verdict over another kind's failure, whichever sorts first.
+func TestCachesWatchHealthKeyedStateLetsARefusalOutrankAFailure(t *testing.T) {
+	t.Parallel()
+
+	for name, refusing := range map[string]ClusterCachedKindSpec{
+		"refusal sorts first":  deploymentsSpec,
+		"refusal sorts second": podsSpec,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			d, cacheID := syncingCacheWithKinds(t)
+			for _, spec := range []ClusterCachedKindSpec{podsSpec, deploymentsSpec} {
+				state := kubesync.KindState{Reason: kubesync.ReasonSyncFailed, Failure: kubeconn.ReasonForbidden}
+				if spec == refusing {
+					state = kubesync.KindState{Reason: kubesync.ReasonIdentityMismatch}
+				}
+				setKindReason(d, cacheID, spec, state)
+			}
+
+			stream, err := serviceOver(t, d).Caches().WatchHealthKeyedState(context.Background())
+			require.NoError(t, err)
+
+			got := testutil.Recv(t, stream.Frames, "the cache's folded verdict")
+			assert.Equal(t, kubesync.ReasonIdentityMismatch, got.Reason)
+			assert.Empty(t, got.Failure)
+			assert.False(t, got.Trusted(), "a refusing kind withholds every row")
+		})
+	}
+}
+
+// One kind's refusal is the cache's before every kind has answered and before the sweep has
+// seen it: read as Connecting, the cache would answer from a kind listed in an earlier session.
+func TestCachesWatchHealthKeyedStateReportsAKindsRefusalBeforeEveryKindAnswers(t *testing.T) {
+	t.Parallel()
+
+	d, cacheID := syncingCacheWithKinds(t)
+	syncFake(d).setDiscoveryState(int64(cacheID), kubesync.DiscoveryState{Reason: kubesync.ReasonDiscovered})
+	setKindReason(d, cacheID, podsSpec, kubesync.KindState{Reason: kubesync.ReasonIdentityMismatch})
+
+	stream, err := serviceOver(t, d).Caches().WatchHealthKeyedState(context.Background())
+	require.NoError(t, err)
+
+	got := testutil.Recv(t, stream.Frames, "the cache's verdict")
+	assert.Equal(t, kubesync.ReasonIdentityMismatch, got.Reason)
+	assert.Equal(t, []KindRef{kindRefOf(deploymentsSpec)}, got.UnansweredKindRefs)
+	assert.False(t, got.Trusted())
+}
+
+// A cache with no kinds yet waits on its discovery sweep, so a failing sweep is its verdict:
+// read as Connecting, it would look like a cache still starting for as long as the sweep fails.
+func TestCachesWatchHealthKeyedStateReportsAFailingSweepBeforeAnyKindExists(t *testing.T) {
+	t.Parallel()
+
+	d, status := newClusterStatusDeps(t)
+	cluster := storedCluster(t, d, status, true, "uid-1")
+	cache := createCache(t, d.cacheClient, cluster, "uid-1")
+	syncFake(d).setDiscoveryState(int64(cache.ID), kubesync.DiscoveryState{Reason: kubesync.ReasonDiscoveryFailed})
+
+	stream, err := serviceOver(t, d).Caches().WatchHealthKeyedState(context.Background())
+	require.NoError(t, err)
+
+	got := testutil.Recv(t, stream.Frames, "the cache's verdict")
+	assert.Equal(t, ConditionFalse, got.Status)
+	assert.Equal(t, kubesync.ReasonDiscoveryFailed, got.Reason)
+	assert.False(t, got.Trusted(), "nothing has been listed")
+}
+
+// A failing sweep over a cache that has kinds leaves the verdict to them: they sync from the
+// catalog the last sweep wrote.
+func TestCachesWatchHealthKeyedStateLeavesAFailingSweepToTheKinds(t *testing.T) {
+	t.Parallel()
+
+	d, cacheID := syncingCacheWithKinds(t)
+	syncFake(d).setDiscoveryState(int64(cacheID), kubesync.DiscoveryState{Reason: kubesync.ReasonDiscoveryFailed})
+	for _, spec := range []ClusterCachedKindSpec{podsSpec, deploymentsSpec} {
+		setKindReason(d, cacheID, spec, kubesync.KindState{Reason: kubesync.ReasonWatching, Live: true})
+	}
+
+	stream, err := serviceOver(t, d).Caches().WatchHealthKeyedState(context.Background())
+	require.NoError(t, err)
+
+	got := testutil.Recv(t, stream.Frames, "the cache's verdict")
+	assert.Equal(t, kubesync.ReasonWatching, got.Reason)
 }
 
 // --- the per-cache sync detail ---

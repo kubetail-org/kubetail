@@ -82,6 +82,13 @@ const (
 	ReasonSyncFailed = "SyncFailed"
 )
 
+// KindReasons is every reason a kind's state can carry: the per-kind vocabulary and the two
+// it reports from the session's gate. Add a reason here when a kind starts sending it.
+var KindReasons = []string{
+	ReasonResyncing, ReasonSyncing, ReasonResuming, ReasonWatching, ReasonStale, ReasonSyncFailed,
+	ReasonNoConnection, ReasonIdentityMismatch,
+}
+
 // DiscoveryState is the sweep's standing answer for one cache: a verdict, and the three
 // reads behind it.
 //

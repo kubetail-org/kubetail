@@ -671,27 +671,34 @@ type ClusterCacheHealth {
   cacheID: ObjectID!
   status: ConditionStatus!
   """
-  A cache-level verdict where there is one, and otherwise the dominant per-kind reason.
-  Two are cache-level: `Paused` when every kind this cache mirrors has been paused (a
-  paused kind is skipped by the fold, so without this arm a fully paused cache would read
-  as healthy), and `StoreFailed` when its file will not open, so nothing under it is
-  syncing and no kind is in a position to say so. Failing those, the per-kind fold — a hard
-  failure beats a stall beats a wait beats a catch-up. `Unknown`/`Syncing` with
-  `totalKinds: 0` means the discovery pass has not landed yet — not a fault, and not health
-  either.
+  A cache-level verdict where there is one, and otherwise the worst kind's reason.
+  The cache-level verdicts: `SizeLimit` when its file is at its size ceiling; `Paused` when
+  the cluster's sync is switched off, whatever its kinds say, or when every kind this cache
+  mirrors has been paused (a paused kind is skipped by the fold, so without this arm a fully
+  paused cache would read as healthy); `StoreFailed` when its file
+  will not open, so nothing under it is syncing and no kind is in a position to say so;
+  `IdentityMismatch` when discovery or any kind finds another server behind the context,
+  even before every kind has answered; and
+  `DiscoveryFailed` when the cache has no kinds yet and its discovery sweep is failing.
+  Failing those, the worst kind's reason — a refusal (`IdentityMismatch`) beats a hard
+  failure beats a stall beats a wait beats a catch-up — and among equals, the first kind in
+  `unhealthyKindRefs`' order. `Connecting` means the cache has no kinds yet or a kind has
+  not answered — not a fault, and not health either. Every reason this can carry is in
+  `cluster-cache-health-reasons.json`, beside this schema.
   """
   reason: String!
   """
-  Every kind that is not Watching, sorted, each with its own `reason`. Empty when healthy.
-  Only the entries whose `reason` is this verdict's are behind it; the rest are catching
-  up. A list rather than a rendered phrase: truncation ("+N more") is a layout decision, and
-  a client that keys a subscription on the first offender must not have to parse it back out
+  Every kind that has answered and is neither Watching nor paused, sorted, each with its own
+  `reason`. Empty when healthy. Only the entries whose `reason` is this verdict's are behind
+  it; each other entry's own `reason` says what it is doing, which may be a failure that
+  ranked below the verdict. A list rather than a rendered phrase: truncation ("+N more") is a layout decision, and
+  a client that keys a subscription on an offender must not have to parse it back out
   of prose — which is also why each entry carries its `apiVersion`, since the plural alone
   does not identify a kind.
   """
   unhealthyKindRefs: [UnhealthyKindRef!]!
   """
-  Why a `SyncFailed` verdict's first offender failed, as a class: `Forbidden`,
+  Why the kind behind a `SyncFailed` verdict failed, as a class: `Forbidden`,
   `Unauthorized`, `NotFound`, `Throttled`, `InternalError`, `ServiceUnavailable`,
   `Unreachable`, `TLSInvalid` or `Timeout`. Empty when the failure is not a request's or
   the verdict is not `SyncFailed`.

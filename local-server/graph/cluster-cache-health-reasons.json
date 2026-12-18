@@ -1,0 +1,15 @@
+[
+  "Connecting",
+  "DiscoveryFailed",
+  "IdentityMismatch",
+  "NoConnection",
+  "Paused",
+  "Resuming",
+  "Resyncing",
+  "SizeLimit",
+  "Stale",
+  "StoreFailed",
+  "SyncFailed",
+  "Syncing",
+  "Watching"
+]

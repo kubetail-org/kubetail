@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // A cluster record's health: a connection axis and a sync axis, each a word with a
-// tone, and the overall tone, the worse of the two. The Clusters dialog draws the
+// tone, and the overall tone, the worse of the two, flagged while the cache syncs. The Clusters dialog draws the
 // axes as columns and the overall tone as its leading circle; the cluster picker
 // and the omnibox's dot show the overall tone per kubeconfig context.
 import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
@@ -40,8 +40,16 @@ export const VERDICT_TONE: Record<StatusVerdict, Tone> = {
   paused: 'muted',
 };
 
-export type Status = { label: string; tone: Tone };
-export type Health = { tone: Tone; summary: string };
+// `syncing` sits beside the tone, not in it: tones rank by severity, and a cache can be
+// catching up at any severity.
+export type Status = { label: string; tone: Tone; syncing?: boolean };
+export type Health = { tone: Tone; summary: string; syncing: boolean };
+
+// The tone a status is drawn in. A cache catching up at `ok` is drawn muted, since green
+// says caught up; a worse tone keeps its colour, which may be the only place it shows.
+export function drawnTone(tone: Tone, syncing: boolean): Tone {
+  return syncing && tone === 'ok' ? 'muted' : tone;
+}
 
 export function overallTone(connection: Tone, sync: Tone): Tone {
   return TONE[connection].severity >= TONE[sync].severity ? connection : sync;
@@ -64,7 +72,8 @@ export function connectionStatus(c: Cluster, group: Group): Status {
   const connected = findCondition(c.conditions, 'Connected');
   if (connected?.status === 'True') return { label: 'Active', tone: 'ok' };
   if (connected?.status === 'False') return { label: 'Disconnected', tone: 'error' };
-  return { label: 'Connecting', tone: 'attention' };
+  // Muted, not amber: no probe has answered yet, which is every start, not a fault.
+  return { label: 'Connecting', tone: 'muted' };
 }
 
 // A request's class of failure (Local-Server's kubeconn.Reason), in a few words: a failed
@@ -93,19 +102,20 @@ export function connectionFailureSummary(reason: string | undefined): string {
 export function cacheFailureSummary(reason: string | undefined, failure?: string): string {
   if (reason === 'SyncFailed') return FAILURES.get(failure ?? '') ?? 'Some kinds aren’t syncing';
   if (reason === 'StoreFailed') return 'Cache storage failed';
+  if (reason === 'DiscoveryFailed') return 'Can’t list the cluster’s kinds';
   return 'Cache error';
 }
 
-// Catching up, or discovery hasn't landed: not a fault.
-const CATCHING_UP = new Set(['Syncing', 'Unknown']);
+// Catching up: a cache whose kinds have not all answered (Connecting), a kind listing
+// (Syncing), relisting under its rows (Resyncing) or reopening its watch (Resuming). Not a
+// fault.
+const CATCHING_UP = new Set(['Connecting', 'Syncing', 'Resyncing', 'Resuming']);
 
 // Whether the active cache is still catching up with the cluster, so its rows may not hold
-// every object yet. Reads Local-Server's per-kind rollup, dominated by the worst kind: neither
-// the cache's coarse Synced condition nor any single kind's would do. No rollup yet means
-// nothing observed, only work in progress.
+// every object yet: the sync verdict's own flag, so a disconnected or paused cluster that the
+// status reads as Stalled or Paused is not drawn as syncing anywhere else.
 export function cacheCatchingUp(c: Cluster): boolean {
-  const health = c.activeCache?.health;
-  return !health || CATCHING_UP.has(health.reason);
+  return syncStatus(c, 'active').syncing === true;
 }
 
 // Gates on the live `Connected` condition first (a dropped connection leaves the
@@ -113,13 +123,15 @@ export function cacheCatchingUp(c: Cluster): boolean {
 export function syncStatus(c: Cluster, group: Group): Status {
   if (group === 'orphaned') return { label: 'Stopped', tone: 'muted' };
   if (isPending(c)) return { label: 'Not synced', tone: 'muted' };
-  if (!c.spec.syncEnabled) return { label: 'Paused', tone: 'muted' };
+  // The cluster's own switch, off, stops its sync too. Read from the spec, which moves at once,
+  // not the health, which reads its last frame until the runtime catches up.
+  if (!c.spec.enabled || !c.spec.syncEnabled) return { label: 'Paused', tone: 'muted' };
   const connected = findCondition(c.conditions, 'Connected');
   // Muted, not amber: the fault is on the connection axis, and graying the gated
   // sync value keeps it reading as a downstream symptom.
   if (connected?.status === 'False') return { label: 'Stalled', tone: 'muted' };
   const health = c.activeCache?.health;
-  if (!health || CATCHING_UP.has(health.reason)) return { label: 'Syncing', tone: 'ok' };
+  if (!health || CATCHING_UP.has(health.reason)) return { label: 'Syncing', tone: 'ok', syncing: true };
   switch (health.reason) {
     case 'SyncFailed':
       return { label: 'Error', tone: 'error' };
@@ -128,12 +140,22 @@ export function syncStatus(c: Cluster, group: Group): Status {
     // reads as hard as a failing kind rather than as a stall.
     case 'StoreFailed':
       return { label: 'Storage error', tone: 'error' };
+    // The cache has no kinds yet and its discovery sweep is failing, so nothing will sync
+    // until a sweep answers.
+    case 'DiscoveryFailed':
+      return { label: 'Discovery failed', tone: 'error' };
     // A watch went quiet past the freshness threshold: amber, not a hard error.
     case 'Stale':
       return { label: 'Stale', tone: 'attention' };
     // Steady state: all kinds caught up and streaming deltas.
     case 'Watching':
       return { label: 'Current', tone: 'ok' };
+    // The cache's file reached its size ceiling, so nothing under it syncs.
+    case 'SizeLimit':
+      return { label: 'Size limit reached', tone: 'attention' };
+    // The context now reaches another cluster than the one this cache mirrors.
+    case 'IdentityMismatch':
+      return { label: 'Different cluster', tone: 'attention' };
     // Waiting on credentials; muted like Stalled, since the sync itself is fine.
     case 'NoConnection':
       return { label: 'Connecting', tone: 'muted' };
@@ -149,7 +171,11 @@ export function syncStatus(c: Cluster, group: Group): Status {
 }
 
 export function overallStatus(connection: Status, sync: Status): Health {
-  return { tone: overallTone(connection.tone, sync.tone), summary: `${connection.label} · ${sync.label}` };
+  return {
+    tone: overallTone(connection.tone, sync.tone),
+    summary: `${connection.label} · ${sync.label}`,
+    syncing: sync.syncing === true,
+  };
 }
 
 // A cluster record's health, as its active cache and connection give it.
@@ -161,7 +187,7 @@ export function clusterHealth(record: Cluster): Health {
 // which is also every context's before the clusters snapshot lands.
 export function contextHealth(clusters: Cluster[] | null, context: string): Health {
   const record = clusterForContext(clusters, context);
-  if (!record) return { tone: 'muted', summary: 'Not reached' };
+  if (!record) return { tone: 'muted', summary: 'Not reached', syncing: false };
   return clusterHealth(record);
 }
 
@@ -214,6 +240,9 @@ export function syncReason(status: Status, health: ClusterCacheHealth | null | u
     return offenders ? `${offenders} not receiving updates.` : 'The watch may have stopped delivering updates.';
   }
   if (health.reason === 'StoreFailed') return 'The cache file will not open.';
+  if (health.reason === 'DiscoveryFailed') return 'Nothing syncs until the cluster’s kinds can be listed.';
+  if (health.reason === 'SizeLimit') return 'The cache file reached its size limit.';
+  if (health.reason === 'IdentityMismatch') return 'The context now reaches a different cluster.';
   if (health.unhealthyKinds > 0) return kindsSyncingLabel(health);
   return null;
 }

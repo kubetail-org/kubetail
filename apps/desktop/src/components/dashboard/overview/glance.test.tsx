@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Overview, ProblemPod } from '@/lib/overview';
@@ -98,7 +98,9 @@ describe('OverviewGlance', () => {
   it('says its counts may be short while the cache catches up, and only then', async () => {
     overview.current = { active: true, syncing: true };
     const view = await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    expect(screen.getByText('Still syncing — counts may be incomplete.')).toBeInTheDocument();
+    expect(
+      within(screen.getByText('Still syncing — counts may be incomplete.')).getByTestId('syncing-icon'),
+    ).toBeVisible();
     view.unmount();
 
     overview.current = { active: true, syncing: false };

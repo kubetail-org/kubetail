@@ -56,7 +56,15 @@ function ServerGlyph({ health }: { health?: Health }) {
   return (
     <span data-testid="cluster-glyph" className="relative flex">
       <Server aria-hidden className="size-4" style={health ? DOT_CUTOUT : undefined} />
-      {health && <ClusterDot tone={health.tone} title={health.summary} className="absolute -right-1 -bottom-1" />}
+      {health && (
+        <ClusterDot
+          tone={health.tone}
+          syncing={health.syncing}
+          title={health.summary}
+          // Centred on the icon's corner, whichever size it draws at.
+          className={cn('absolute', health.syncing ? '-right-1.25 -bottom-1.25' : '-right-1 -bottom-1')}
+        />
+      )}
     </span>
   );
 }

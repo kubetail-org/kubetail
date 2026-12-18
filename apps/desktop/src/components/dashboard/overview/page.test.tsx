@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ObjectRef } from '@/lib/object-actions';
@@ -125,7 +125,9 @@ describe('OverviewPage', () => {
       problems: { count: 0, rows: [] },
     };
     render(<OverviewPage />);
-    expect(screen.getByText('Still syncing — counts may be incomplete.')).toBeInTheDocument();
+    expect(
+      within(screen.getByText('Still syncing — counts may be incomplete.')).getByTestId('syncing-icon'),
+    ).toBeVisible();
     expect(propsOf('needs-attention')).toEqual({ problems: { count: 0, rows: [] }, syncing: true });
     expect(propsOf('recent-warnings')).toEqual({ syncing: true });
   });

@@ -244,6 +244,22 @@ func TestAConnectingCacheWithNothingListedWithholds(t *testing.T) {
 	assert.Empty(t, f.queried)
 }
 
+// A refused cache withholds even with a kind listed in an earlier session: the rows may be
+// another cluster's.
+func TestARefusedCacheWithholdsAKindListedBefore(t *testing.T) {
+	f := connecting()
+	f.health.Reason = "IdentityMismatch"
+	f.listed = map[cluster.KindRef]bool{{APIVersion: "apps/v1", Resource: "deployments"}: true}
+
+	got, err := dataQuery(f, `SELECT 1`)
+
+	require.NoError(t, err)
+	assert.Equal(t, answer{
+		cluster: "prod", freshness: []byte(`{"status":"unknown","reason":"IdentityMismatch"}`), withheld: true,
+	}, got)
+	assert.Empty(t, f.queried)
+}
+
 func TestNoCacheWithholdsAndRunsNothing(t *testing.T) {
 	f := healthy()
 	f.active.Cache = nil
