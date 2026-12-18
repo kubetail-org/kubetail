@@ -457,12 +457,12 @@ describe('LogsWindow', () => {
 });
 
 describe('LogsWindow across a reconnect', () => {
-  // A reconnect masks a watch's data until its new snapshot's bookmark lands.
+  // A watch holds its last result through a replay, until the new snapshot's bookmark lands.
   const reconnect = () =>
     publish(() => {
-      state.chats = { chats: [], phase: 'connecting' };
-      state.messages = { messages: [], phase: 'connecting' };
-      state.clusters = { clusters: null, phase: 'connecting' };
+      state.chats = { ...state.chats, phase: 'reconnecting' };
+      state.messages = { ...state.messages, phase: 'reconnecting' };
+      state.clusters = { ...state.clusters, phase: 'reconnecting' };
     });
 
   it('keeps the view mounted, with the bar, the footer and the grep applied here, until the snapshots land', async () => {
@@ -493,16 +493,100 @@ describe('LogsWindow across a reconnect', () => {
     expect(titles()).toEqual([{ parts: ['Deployment web in prod', '', 'prod'] }]);
   });
 
-  it('draws Loading…, not a view it let go of, when a notice was up', async () => {
+  it('unmounts the viewer and says so when the messages replay is refused', async () => {
     live();
-    state.chats = { chats: [], phase: 'live' };
     render(<LogsWindow />);
-    await screen.findByText('This chat was deleted.');
+    await screen.findByTestId('log-viewer');
+    await subscribed();
+    fireEvent.click(screen.getByRole('button', { name: 'feed' }));
+
+    reconnect();
+    publish(() => {
+      state.messages = { messages: [], phase: 'failed' };
+    });
+    expect(screen.getByText('This log view could not be read.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('logs-window-sources')).not.toBeInTheDocument();
+    expect(screen.getByTestId('logs-window-feed')).toBeEmptyDOMElement();
+    expect(screen.getByRole('button', { name: 'Why is web down' })).toBeInTheDocument();
+  });
+
+  it('says so, and links the chat by Show chat, when the chats replay is refused', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
     await subscribed();
 
     reconnect();
-    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    publish(() => {
+      state.chats = { chats: [], phase: 'failed' };
+    });
+    expect(screen.getByText('This log view could not be read.')).toBeInTheDocument();
     expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show chat' })).toBeInTheDocument();
+  });
+
+  it('says so when the clusters replay is refused', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    await subscribed();
+
+    reconnect();
+    publish(() => {
+      state.clusters = { clusters: null, phase: 'failed' };
+    });
+    expect(screen.getByText('This log view could not be read.')).toBeInTheDocument();
+    expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Why is web down' })).toBeInTheDocument();
+  });
+
+  it('draws Loading…, and still links the chat, while a list held through a replay lacks it', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    await subscribed();
+
+    reconnect();
+    publish(() => {
+      state.chats = { chats: [], phase: 'reconnecting' };
+    });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText('This chat was deleted.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show chat' })).toBeInTheDocument();
+  });
+
+  it('draws Loading…, not unavailable, while a transcript held through a replay lacks the view', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    await subscribed();
+
+    reconnect();
+    publish(() => {
+      state.messages = { messages: [{ id: 'm1', toolCalls: [] } as unknown as ChatMessage], phase: 'reconnecting' };
+    });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText('This log view is not available.')).not.toBeInTheDocument();
+
+    publish(() => live());
+    expect(screen.getByTestId('log-viewer')).toBeInTheDocument();
+  });
+
+  it('says a chat a live list lacks was deleted, with no link, though its messages failed', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    await subscribed();
+
+    publish(() => {
+      state.chats = { chats: [], phase: 'live' };
+      state.messages = { messages: [], phase: 'failed' };
+    });
+    expect(screen.getByText('This chat was deleted.')).toBeInTheDocument();
+    expect(screen.queryByText('This log view could not be read.')).not.toBeInTheDocument();
+    expect(screen.queryByText('From chat:')).not.toBeInTheDocument();
   });
 
   it('lets go of the view once the snapshots say its chat is gone', async () => {
@@ -519,10 +603,24 @@ describe('LogsWindow across a reconnect', () => {
 
     reconnect();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
   });
 });
 
 describe("LogsWindow's title", () => {
+  it('takes the generic title when a refused replay replaces the view', async () => {
+    live();
+    render(<LogsWindow />);
+    await viewerShown();
+    await subscribed();
+
+    publish(() => {
+      state.messages = { messages: [], phase: 'failed' };
+    });
+    expect(screen.getByText('This log view could not be read.')).toBeInTheDocument();
+    expect(titles()).toEqual([{ parts: ['Deployment web in prod', 'Why is web down', 'prod'] }, { parts: [] }]);
+  });
+
   it('sends the first source, the chat title and the cluster name, and again when one changes', async () => {
     live();
     render(<LogsWindow />);
