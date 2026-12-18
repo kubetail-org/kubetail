@@ -483,8 +483,13 @@ const reduceSettings = stateWatchReducer(
 );
 
 export type NotificationSettingsControl = {
-  /** The settings as Local-Server holds them; undefined until the first frame. */
+  /**
+   * The settings as Local-Server holds them, held through a replay; undefined until the
+   * first frame, and once Local-Server refuses a replay.
+   */
   settings: NotificationSettings | undefined;
+  /** Whether `settings` is current: a value held through a replay may miss a write since. */
+  live: boolean;
   osEnabled: Send<boolean>;
   retentionDays: Send<number>;
 };
@@ -496,12 +501,12 @@ export type NotificationSettingsControl = {
 export function useNotificationSettings(): NotificationSettingsControl {
   // Unshared: the Settings tab mounts late, and a late consumer of a shared stream
   // never gets its first frame.
-  const { data } = useFoldedSubscription({ query: NotificationSettingsStateWatchDocument }, reduceSettings, {
+  const { data, phase } = useFoldedSubscription({ query: NotificationSettingsStateWatchDocument }, reduceSettings, {
     unshared: true,
   });
   const [, sendOSEnabled] = useMutation(NotificationOSEnabledSetDocument);
   const [, sendRetentionDays] = useMutation(NotificationRetentionDaysSetDocument);
   const osEnabled = useSend(useCallback((enabled: boolean) => sendOSEnabled({ enabled }), [sendOSEnabled]));
   const retentionDays = useSend(useCallback((days: number) => sendRetentionDays({ days }), [sendRetentionDays]));
-  return { settings: data, osEnabled, retentionDays };
+  return { settings: data, live: phase === 'live', osEnabled, retentionDays };
 }
