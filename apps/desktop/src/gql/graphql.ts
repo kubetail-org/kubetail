@@ -187,7 +187,7 @@ export type DashboardStatusTab =
 
 /** A dashboard page and its controls. */
 export type DashboardViewInput = {
-  /** A `KIND` page's kind, which the chat's cluster's cache must list. Both set on a `KIND` page, both null on any other. */
+  /** A `KIND` page's kind. Both set on a `KIND` page, both null on any other. The View names it only as the chat's cluster's cache does. */
   apiVersion?: string | null | undefined;
   /** The text filter as typed, empty for none. At most 256 bytes. */
   filter: string;
