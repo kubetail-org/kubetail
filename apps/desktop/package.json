@@ -26,7 +26,7 @@
     "@graphql-typed-document-node/core": "^3.2.0",
     "@kubetail/ui": "3.1.1",
     "@tanstack/react-router": "^1.171.0",
-    "@tanstack/react-virtual": "^3.14.32",
+    "@tanstack/react-virtual": "^3.14.33",
     "@tauri-apps/api": "^2.12.5",
     "@urql/exchange-retry": "^2.0.0",
     "fancy-ansi": "0.3.0",
