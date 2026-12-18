@@ -1747,13 +1747,10 @@ export function ChatTranscript({
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
   const question = failed ? questionBefore(messages, messages.indexOf(last)) : null;
   // What Ask again, Reload and Edit each wait for: the entry's one send, and the
-  // switches a send names.
-  const canAsk =
-    send.status === 'idle' &&
-    !switching &&
-    sandboxDisabled !== undefined &&
-    networkEnabled !== undefined &&
-    permissionMode !== undefined;
+  // switches a send names. Only Ask again names the mode: a resend names none.
+  const canResend =
+    send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
+  const canAsk = canResend && permissionMode !== undefined;
   // A question is asked again on what its answer ran on, which the catalog may no
   // longer offer: a provider disconnected, a model withdrawn.
   const runs = (pick: ModelPick) => catalogRuns(models, pick);
@@ -1767,7 +1764,7 @@ export function ChatTranscript({
   // delete; only a delivered snapshot can say so, since before it a question
   // missing is one the snapshot has yet to reach.
   const { questions, fromIDs } = useMemo(() => rewindsOf(messages), [messages]);
-  const canRewind = canAsk && !(last && inFlight(last.status));
+  const canRewind = canResend && !(last && inFlight(last.status));
   const asking = rewinding ? questions.get(rewinding.fromID) : undefined;
   if (rewinding && phase === 'live' && !asking) setRewinding(null);
   else if (rewinding && rewinding.question === null && asking) setRewinding({ ...rewinding, question: asking.text });
@@ -1786,7 +1783,7 @@ export function ChatTranscript({
   const confirmRewind = async (content: string) => {
     if (!rewind || !asking || !canRewind || unavailable !== null) return;
     setRefused(false);
-    const switches = { sandboxDisabled, networkEnabled, permissionMode };
+    const switches = { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null };
     const outcome = await resend(rewind.fromID, content, asking.pick, switches, rewind.edit);
     // A held send is the outbox's now, behind Retry.
     if (outcome.status === 'refused') setRefused(true);
