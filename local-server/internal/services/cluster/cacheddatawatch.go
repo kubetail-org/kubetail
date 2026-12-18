@@ -128,7 +128,8 @@ func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error
 	if store != nil {
 		rows, at, err := w.read(ctx, store)
 		if err != nil {
-			return err
+			// A clear or a teardown since the bind ends the watch as one before it does.
+			return watchEnd(err)
 		}
 		var ok bool
 		if prev, ok = w.sendDiff(ctx, out, store, prev, rows); !ok {
@@ -345,9 +346,13 @@ func bind(ctx context.Context, stores cachedDataWatchStores, cacheID int64, busK
 // bindUncleared is bind for a reader that counted the cache's clears, as clears, before it:
 // cleared says one has come since, and the reader ends. Counted after the bind, whatever it
 // answered: a clear before it ends the reader, even when the file made after the clear is there
-// or will not open.
+// or will not open. A bind that failed once ctx ended answers that failure, never a clear: the
+// reader gave up, which is not the cache going.
 func bindUncleared(ctx context.Context, stores cachedDataWatchStores, cacheID int64, clears uint64, busKeys ...string) (store *kubestore.Store, sub kubestore.ChangeNotifications, cleared bool, err error) {
 	store, sub, err = bind(ctx, stores, cacheID, busKeys...)
+	if err != nil && ctx.Err() != nil {
+		return nil, nil, false, err
+	}
 	if stores.Clears(cacheID) != clears {
 		if store != nil {
 			store.Release()
