@@ -206,10 +206,114 @@ describe('useChats', () => {
     rerender();
     expect(result.current.dropped).toBe(false);
 
+    // The first drop reopens; the replay drops too, and is left.
+    pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
+    rerender();
     pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
     rerender();
     expect(result.current.phase).toBe('live');
     expect(result.current.dropped).toBe(true);
+  });
+
+  // A reconnect's replay drops Y's frame: the reopened stream's replay brings Y back.
+  it('opens its stream again when a replay drops a chat, holding the chat meanwhile', () => {
+    const { result, rerender } = renderChats();
+    const x = chat('x', '2026-09-01T12:00:00Z');
+    const y = chat('y', '2026-09-01T11:00:00Z');
+    const z = chat('z', '2026-09-01T10:00:00Z');
+    pushChats(
+      { type: 'Added', chat: x },
+      { type: 'Added', chat: y },
+      { type: 'Added', chat: z },
+      { type: 'Bookmark', chat: null },
+    );
+    rerender();
+
+    acc = undefined;
+    pushChats(
+      { type: 'Added', chat: x },
+      { type: 'Added', chat: null },
+      { type: 'Added', chat: z },
+      { type: 'Bookmark', chat: null },
+    );
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+    expect(result.current.chats.map((c) => c.id)).toEqual(['x', 'y', 'z']);
+
+    pushChats(
+      { type: 'Added', chat: x },
+      { type: 'Added', chat: y },
+      { type: 'Added', chat: z },
+      { type: 'Bookmark', chat: null },
+    );
+    rerender();
+    expect(result.current.phase).toBe('live');
+    expect(result.current.dropped).toBe(false);
+    expect(result.current.chats.map((c) => c.id)).toEqual(['x', 'y', 'z']);
+  });
+
+  // The batch that drops Z also adds Y and renames X: both outlive the reopen.
+  it('keeps the rows a dropped batch did fold until the reopened replay sends them', () => {
+    const { result, rerender } = renderChats();
+    const x = chat('x', '2026-09-01T12:00:00Z');
+    pushChats({ type: 'Added', chat: x }, { type: 'Bookmark', chat: null });
+    rerender();
+
+    pushChats(
+      { type: 'Modified', chat: { ...x, title: 'renamed' } },
+      { type: 'Added', chat: chat('y', '2026-09-01T11:00:00Z') },
+      { type: 'Added', chat: null },
+    );
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+    rerender();
+    expect(result.current.chats.map((c) => [c.id, c.title])).toEqual([
+      ['x', 'renamed'],
+      ['y', 'chat y'],
+    ]);
+  });
+
+  it('keeps a chat deleted in a dropped batch out of the list through the reopen', () => {
+    const { result, rerender } = renderChats();
+    const x = chat('x', '2026-09-01T12:00:00Z');
+    const y = chat('y', '2026-09-01T11:00:00Z');
+    pushChats({ type: 'Added', chat: x }, { type: 'Added', chat: y }, { type: 'Bookmark', chat: null });
+    rerender();
+
+    pushChats({ type: 'Deleted', chat: x }, { type: 'Modified', chat: null });
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+    rerender();
+    expect(result.current.chats.map((c) => c.id)).toEqual(['y']);
+
+    // The replay's rows land on the held list until its Bookmark.
+    pushChats({ type: 'Added', chat: y });
+    rerender();
+    expect(result.current.chats.map((c) => c.id)).toEqual(['y']);
+  });
+
+  it('opens no third stream when the replay drops a chat too', () => {
+    const { rerender } = renderChats();
+    pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+
+    pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
+    rerender();
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(1);
+  });
+
+  it('reopens again once a replay folds whole to its Bookmark', () => {
+    const { rerender } = renderChats();
+    pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
+    rerender();
+    pushChats({ type: 'Added', chat: chat('a', '2026-09-01T10:00:00Z') }, { type: 'Bookmark', chat: null });
+    rerender();
+
+    pushChats({ type: 'Modified', chat: null });
+    rerender();
+    expect(reopen).toHaveBeenCalledTimes(2);
   });
 
   // The list is unscoped and the mode rides on every row; filtering is the caller's.

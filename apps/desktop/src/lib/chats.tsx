@@ -26,7 +26,7 @@ import type {
 } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
-import type { Keyed } from '@/lib/graphql/collection-watch';
+import type { CollectionState, Keyed } from '@/lib/graphql/collection-watch';
 import { useFoldedSubscription, subscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
@@ -457,6 +457,23 @@ const reduceChatMessages = collectionWatchReducer(
   }),
 );
 
+/**
+ * Opens a watch's stream again when a change is dropped, so its replay folds onto
+ * nothing. Once: a replay that drops too is left as it is, never reopened in a loop.
+ * A snapshot folded whole arms it again. Returns whether this render reopened it.
+ */
+function useReopenOnDrop(data: CollectionState<unknown> | undefined, reopen: () => void): boolean {
+  const dropped = data?.dropped ?? false;
+  const [armed, setArmed] = useState(true);
+  if (dropped && armed) {
+    setArmed(false);
+    reopen();
+    return true;
+  }
+  if (!dropped && !armed && data?.snapshotComplete) setArmed(true);
+  return false;
+}
+
 // Both watches are `unshared`: a consumer can mount into a stream already running
 // (the sidebar's list when the card reopens, a chat another window is streaming),
 // and a shared stream never replays the snapshot that opened it.
@@ -470,19 +487,35 @@ type ChatList = {
 
 /** The recent list, newest first. */
 export function useChats(): ChatList {
-  const { data, connected, error } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
-    unshared: true,
-  });
+  const { data, connected, error, reopen } = useFoldedSubscription(
+    { query: ChatCollectionWatchDocument },
+    reduceChats,
+    { unshared: true },
+  );
 
-  // A reconnect replays the list from nothing. Until its Bookmark, the last synced list
-  // stands in for the rows the replay has yet to reach, each replaced as its own record
-  // lands: only the Bookmark can say a chat is gone.
-  const [lastSynced, setLastSynced] = useState<Keyed<Chat>>();
-  if (data?.snapshotComplete && data.items !== lastSynced) setLastSynced(data.items);
+  // A dropped change hides a chat until it next changes; the reopened stream's replay
+  // sends the whole list.
+  const reopened = useReopenOnDrop(data, reopen);
+
+  // A replay folds the list from nothing. Until its Bookmark, the last whole list stands
+  // in for the rows the replay has yet to reach, each replaced as its own record lands:
+  // only the Bookmark can say a chat is gone. A snapshot that dropped a change is no
+  // whole list, so the fold being reopened adds its rows to the last one. `from` is the
+  // fold `items` was taken from, which stays in `data` until the new stream's first frame.
+  const [fallback, setFallback] = useState<{ from: typeof data; items: Keyed<Chat> }>();
+  if (data && data !== fallback?.from) {
+    if (reopened && data.droppedInSnapshot) {
+      setFallback({ from: data, items: new Map([...(fallback?.items ?? []), ...data.items]) });
+    } else if (data.snapshotComplete) {
+      setFallback({ from: data, items: data.items });
+    }
+  }
   const items = useMemo(() => {
-    if (data?.snapshotComplete || !lastSynced) return data?.items;
-    return new Map([...lastSynced, ...(data?.items ?? [])]);
-  }, [data, lastSynced]);
+    if (!fallback) return data?.items;
+    if (!data || data === fallback.from) return fallback.items;
+    if (data.snapshotComplete) return data.items;
+    return new Map([...fallback.items, ...data.items]);
+  }, [data, fallback]);
   // `updatedAt` is an ISO string, so it is parsed rather than compared as text. The
   // Local-Server stores millis, so two chats can share one; the id (opaque text) breaks the
   // tie, so the order is at least stable.
@@ -519,17 +552,9 @@ export function useChatMessages(chatID: string): {
     { unshared: true },
   );
 
-  // A dropped change may be the answer a send awaits, so the stream opens again and
-  // its replay folds onto nothing. Once: a replay that drops too is left without a
-  // revision, never reopened in a loop. A snapshot folded whole arms it again.
-  const dropped = data?.dropped ?? false;
-  const [armed, setArmed] = useState(true);
-  if (dropped && armed) {
-    setArmed(false);
-    reopen();
-  } else if (!dropped && !armed && data?.snapshotComplete) {
-    setArmed(true);
-  }
+  // A dropped change may be the answer a send awaits. A replay that drops too is left
+  // without a revision.
+  useReopenOnDrop(data, reopen);
 
   const items = data?.items;
   // `seq` is the order; `createdAt` is not, since two windows can send into one chat.

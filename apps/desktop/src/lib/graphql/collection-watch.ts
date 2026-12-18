@@ -22,12 +22,15 @@ export type Keyed<T> = ReadonlyMap<string, T>;
 // snapshot, not the collection. `revision` is the last Bookmark's, null until one
 // carries one. `dropped` says a change arrived with no item; from then on the fold
 // holds no revision, since the item it lacks may be the one a revision vouches for.
-// Only a new stream, which folds onto nothing, clears it.
+// Only a new stream, which folds onto nothing, clears it. `droppedInSnapshot` says one
+// was dropped before the first Bookmark, so `items` may lack an item the snapshot listed;
+// a change dropped later leaves every listed item in place.
 export type CollectionState<T> = {
   items: Keyed<T>;
   snapshotComplete: boolean;
   revision: number | null;
   dropped: boolean;
+  droppedInSnapshot: boolean;
 };
 
 // One frame as a collection watch delivers it: the change type and its item, null on the
@@ -55,6 +58,7 @@ export function collectionWatchReducer<Data, T>(
     let snapshotComplete = prev?.snapshotComplete ?? false;
     let revision = prev?.revision ?? null;
     let dropped = prev?.dropped ?? false;
+    let droppedInSnapshot = prev?.droppedInSnapshot ?? false;
     frames.forEach((data) => {
       const { type, item, revision: at } = select(data);
       if (type === 'Bookmark') {
@@ -62,12 +66,13 @@ export function collectionWatchReducer<Data, T>(
         revision = at ?? revision;
       } else if (!item) {
         dropped = true;
+        droppedInSnapshot ||= !snapshotComplete;
       } else if (type === 'Deleted') {
         items.delete(keyOf(item));
       } else {
         items.set(keyOf(item), item);
       }
     });
-    return { items, snapshotComplete, revision: dropped ? null : revision, dropped };
+    return { items, snapshotComplete, revision: dropped ? null : revision, dropped, droppedInSnapshot };
   };
 }

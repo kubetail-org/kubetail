@@ -41,6 +41,7 @@ describe('collectionWatchReducer', () => {
       snapshotComplete: true,
       revision: null,
       dropped: false,
+      droppedInSnapshot: false,
     });
   });
 
@@ -58,7 +59,13 @@ describe('collectionWatchReducer', () => {
   // ordinary changes: it is dropped, never read as the Bookmark.
   it('drops a change that carries no item', () => {
     const state = reduce(undefined, [{ type: 'Modified', item: null }]);
-    expect(state).toEqual({ items: new Map(), snapshotComplete: false, revision: null, dropped: true });
+    expect(state).toEqual({
+      items: new Map(),
+      snapshotComplete: false,
+      revision: null,
+      dropped: true,
+      droppedInSnapshot: true,
+    });
   });
 
   it('keeps the last Bookmark’s revision, and none until one carries it', () => {
@@ -83,6 +90,15 @@ describe('collectionWatchReducer', () => {
     const dropped = reduce(first, [{ type: 'Added', item: null }]);
     expect(dropped).toMatchObject({ dropped: true, revision: null });
     expect(reduce(dropped, [bookmarkAt(2)])).toMatchObject({ dropped: true, revision: null });
+  });
+
+  // A batch can carry the drop and the Bookmark together, so the order within it decides.
+  it('tells a change dropped before the first Bookmark from one dropped after', () => {
+    const inSnapshot = reduce(undefined, [added('a'), { type: 'Added', item: null }, BOOKMARK]);
+    expect(inSnapshot).toMatchObject({ snapshotComplete: true, dropped: true, droppedInSnapshot: true });
+
+    const live = reduce(undefined, [added('a'), BOOKMARK, { type: 'Added', item: null }]);
+    expect(live).toMatchObject({ dropped: true, droppedInSnapshot: false });
   });
 
   it('leaves the previous state untouched', () => {
