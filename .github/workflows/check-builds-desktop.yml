@@ -14,8 +14,8 @@ name: check-builds-desktop
 # no network, as the build farms do. On macOS it builds and installs the
 # MacPorts port from that source, and builds the app signed ad hoc and checks
 # its hardening, each on arm64 and on x86_64. On Windows it validates the
-# WinGet manifests, builds the MSI unsigned, and installs the Chocolatey
-# package from it on amd64 and arm64.
+# WinGet manifests, builds the MSI unsigned and checks its hardening, and
+# installs the Chocolatey package from it on amd64 and arm64.
 
 # check-builds.yml calls this daily, holds the concurrency group and skips a
 # fork's scheduled run; a dispatch runs it alone.
@@ -864,6 +864,12 @@ jobs:
           pnpm tauri build --target "$TRIPLE" -c "{\"version\":\"$VERSION\",\"build\":{\"beforeBuildCommand\":\"pnpm build\"},\"bundle\":{\"targets\":[\"msi\"],\"windows\":{\"wix\":{\"version\":\"$MSI_VERSION\"}}}}"
           mkdir -p ../../bin/desktop-msi
           mv src-tauri/target/"$TRIPLE"/release/bundle/msi/*.msi "../../bin/desktop-msi/kubetail-desktop-$MSI_VERSION-windows-$ARCH.msi"
+
+      # Each PE file with ASLR, its 64-bit range, DEP and base relocations,
+      # importing only API sets and listed Windows system DLLs.
+      - name: Check the MSI's hardening
+        shell: bash
+        run: bash apps/desktop/scripts/check-windows-hardening.sh bin/desktop-msi/*.msi
 
       - name: Upload MSI
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

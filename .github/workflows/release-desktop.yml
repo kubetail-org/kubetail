@@ -573,14 +573,20 @@ jobs:
           path: assets
           name: assets-bundle-windows-${{ matrix.arch }}
 
-  # On Windows, where Get-AuthenticodeSignature reads an MSI.
-  # write-updater-manifest waits for it, so the manifest names only an MSI
-  # SignPath signed.
+  # On Windows, where Get-AuthenticodeSignature reads an MSI, and where it
+  # checks each binary's hardening (scripts/check-windows-hardening.sh) in the
+  # signed MSIs. write-updater-manifest waits for it, so the manifest names only
+  # an MSI SignPath signed.
   check-bundle-windows:
     name: Check · Bundle (windows)
     needs: [config, sign-bundle-windows]
     runs-on: windows-2025-vs2026
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/desktop/v${{ needs.config.outputs.version }}
+          persist-credentials: false
+
       - name: Download the signed MSIs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -610,6 +616,13 @@ jobs:
             if (-not $ok) { $failed = $true }
           }
           if ($failed) { exit 1 }
+
+      # Each PE file with ASLR, its 64-bit range, DEP and base relocations,
+      # importing only API sets and listed Windows system DLLs
+      # (scripts/check-windows-hardening.sh).
+      - name: Verify the binaries' hardening
+        shell: bash
+        run: bash apps/desktop/scripts/check-windows-hardening.sh assets/*.msi
 
   # The unsigned update manifest: each bundle's size and SHA-512, and a
   # throwaway minisign key's signatures, which the plugin's install demands. It
