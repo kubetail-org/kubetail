@@ -150,7 +150,8 @@ func (k *integration) ListenForTargetChanges(ctx context.Context) <-chan struct{
 
 // Read takes one reading of the cluster t names. A cluster disabled, awaiting
 // deletion or with its sync off fails with disabled; one with no trusted cache
-// yet with not_ready.
+// yet with not_ready; one whose cache a cache-wide failure holds untrusted, such
+// as a failing discovery sweep, with unavailable.
 func (k *integration) Read(ctx context.Context, t monitor.Target) (monitor.Reading, error) {
 	id := ClusterOf(t.Key)
 	c, err := k.svc.Clusters().Get(ctx, id)
@@ -168,11 +169,21 @@ func (k *integration) Read(ctx context.Context, t monitor.Target) (monitor.Readi
 		r, err = read(q, active.Cache.Spec.ServerUID, k.now())
 		return err
 	})
-	if errors.Is(err, cluster.ErrNoCache) || errors.Is(err, cluster.ErrSyncing) {
+	switch {
+	case blocked(err):
+		return monitor.Reading{}, &monitor.ReadError{Code: monitor.CodeUnavailable, Err: err}
+	case errors.Is(err, cluster.ErrNoCache) || errors.Is(err, cluster.ErrSyncing):
 		return monitor.Reading{}, &monitor.ReadError{Code: monitor.CodeNotReady, Err: err}
 	}
 	if err != nil {
 		return monitor.Reading{}, err
 	}
 	return r, nil
+}
+
+// blocked reports whether err is a cache held untrusted by a cache-wide failure
+// rather than by a start still under way.
+func blocked(err error) bool {
+	e, ok := errors.AsType[*cluster.UntrustedCacheError](err)
+	return ok && e.Reason != "" && e.Reason != cluster.ReasonConnecting
 }

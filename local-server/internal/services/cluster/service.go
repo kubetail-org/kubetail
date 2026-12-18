@@ -354,7 +354,8 @@ type CachedData interface {
 	ReadOwn(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, read func(OwnQuery) error) (bool, error)
 	// ReadActive runs read over one reading of cluster id's active cache, whose rows
 	// must be trusted, its statements bounded by maxRows and maxBytes: ErrNoCache for
-	// a cluster with no cache, ErrSyncing for one whose rows are not. A reading pinned
+	// a cluster with no cache, ErrSyncing for one whose rows are not (an
+	// *UntrustedCacheError, which names the health's reason). A reading pinned
 	// to serverUID ("" for any) is ErrIdentityMismatch, checked before the rest, when
 	// the record names another server or its identity moves under the reading. Every statement
 	// read runs reads that one cache. read may run twice, as Clusters().ReadActive's
