@@ -2,11 +2,13 @@
 #
 # 7z and llvm-readobj are stubs. 7z copies $TREE into the folder it unpacks to;
 # llvm-readobj reads each file's image type, file flags, mitigations, base
-# relocations, imports and delay-loaded imports from MAGIC_<name>, FILE_<name>,
-# CHARS_<name>, RELOCS_<name>, IMPORTS_<name> and DELAY_<name>, the file's name
-# with dots and dashes as underscores, and defaults to a hardened 64-bit file
-# that imports system DLLs. FAIL names a tool by what it reads (unpack,
-# --file-headers, --coff-imports), which then exits nonzero with no output.
+# relocation directory and entries, imports and delay-loaded imports from
+# MAGIC_<name>, FILE_<name>, CHARS_<name>, RELOC_RVA_<name>, RELOCS_<name>,
+# RELOC_TYPES_<name> (separated by commas), IMPORTS_<name> and DELAY_<name>,
+# the file's name with dots and dashes as underscores, and defaults to a hardened 64-bit file that
+# imports listed DLLs. FAIL names a tool by what it reads (unpack,
+# --file-headers, --coff-basereloc, --coff-imports), which then exits nonzero
+# with no output.
 
 setup() {
   bin="$BATS_TEST_TMPDIR/bin"
@@ -31,6 +33,7 @@ case "$1" in
   eval "magic=\${MAGIC_$name-0x20B}"
   eval "flags=\"\${FILE_$name-EXECUTABLE_IMAGE LARGE_ADDRESS_AWARE}\""
   eval "chars=\"\${CHARS_$name-DYNAMIC_BASE HIGH_ENTROPY_VA NX_COMPAT}\""
+  eval "reloc_rva=\${RELOC_RVA_$name-0x1FD000}"
   eval "relocs=\${RELOCS_$name-0xE13C}"
   echo "ImageFileHeader {"
   echo "  Characteristics [ (0x0)"
@@ -43,9 +46,17 @@ case "$1" in
   for c in $chars; do echo "    IMAGE_DLL_CHARACTERISTICS_$c (0x0)"; done
   echo "  ]"
   echo "  DataDirectory {"
+  echo "    BaseRelocationTableRVA: $reloc_rva"
   echo "    BaseRelocationTableSize: $relocs"
   echo "  }"
   echo "}"
+  ;;
+--coff-basereloc)
+  eval "types=\"\${RELOC_TYPES_$name-DIR64,ABSOLUTE}\""
+  echo "BaseReloc ["
+  IFS=,
+  for t in $types; do printf '  Entry {\n    Type: %s\n    Address: 0x1000\n  }\n' "$t"; done
+  echo "]"
   ;;
 --coff-imports)
   eval "imports=\"\${IMPORTS_$name-kernel32.dll ADVAPI32.dll api-ms-win-crt-heap-l1-1-0.dll}\""
@@ -73,7 +84,7 @@ check() {
   run bash "$(dirname "$BATS_TEST_FILENAME")/check-windows-hardening.sh" "$@"
 }
 
-@test "MSIs whose binaries are hardened and import only system DLLs pass, whatever their case" {
+@test "MSIs whose binaries are hardened and import only listed DLLs pass, whatever their case" {
   check "$amd64" "$arm64"
   [ "$status" -eq 0 ]
   [[ "$output" == *"$amd64: each PE file has ASLR"* ]]
@@ -108,12 +119,24 @@ check() {
   RELOCS_Path=0x0 check "$amd64"
   [ "$status" -eq 1 ]
   [[ "$output" == *"Path in $amd64 has no base relocations"* ]]
+
+  RELOC_RVA_Path=0x0 check "$amd64"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Path in $amd64 has no base relocations"* ]]
 }
 
-@test "a DLL outside the system fails, imported or delay-loaded" {
+@test "a relocation table without a DIR64 relocation fails" {
+  for types in "" "ABSOLUTE,ABSOLUTE" "unknown (6)" "HIGHLOW"; do
+    RELOC_TYPES_Path=$types check "$amd64"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"llvm-readobj lists no DIR64 base relocation in Path in $amd64"* ]]
+  done
+}
+
+@test "a DLL outside the list fails, imported or delay-loaded" {
   IMPORTS_Path="kernel32.dll WebView2Loader.dll" check "$amd64"
   [ "$status" -eq 1 ]
-  [[ "$output" == *"Path in $amd64 imports webview2loader.dll, which is not a Windows system DLL"* ]]
+  [[ "$output" == *"Path in $amd64 imports webview2loader.dll, which is not on the list of Windows DLLs"* ]]
 
   DELAY_Path=version.dll check "$amd64"
   [ "$status" -eq 1 ]
@@ -122,6 +145,12 @@ check() {
   IMPORTS_Path="kernel32.dll ext-ms-win-ntuser-window-l1-1-0.dll" check "$amd64"
   [ "$status" -eq 1 ]
   [[ "$output" == *"imports ext-ms-win-ntuser-window-l1-1-0.dll"* ]]
+}
+
+@test "an API set outside the list fails" {
+  IMPORTS_Path="kernel32.dll api-ms-win-core-file-l1-1-0.dll" check "$amd64"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"Path in $amd64 imports api-ms-win-core-file-l1-1-0.dll, which is not on the list of Windows DLLs"* ]]
 }
 
 @test "a binary that lists no import fails" {
@@ -155,7 +184,7 @@ check() {
   [ "$status" -eq 1 ]
   [[ "$output" == *"7z cannot unpack $amd64"* ]]
 
-  for what in --file-headers --coff-imports; do
+  for what in --file-headers --coff-basereloc --coff-imports; do
     FAIL=$what check "$amd64"
     [ "$status" -eq 1 ]
     [[ "$output" == *"llvm-readobj cannot read"* ]]

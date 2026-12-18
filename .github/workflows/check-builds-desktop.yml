@@ -866,7 +866,7 @@ jobs:
           mv src-tauri/target/"$TRIPLE"/release/bundle/msi/*.msi "../../bin/desktop-msi/kubetail-desktop-$MSI_VERSION-windows-$ARCH.msi"
 
       # Each PE file with ASLR, its 64-bit range, DEP and base relocations,
-      # importing only API sets and listed Windows system DLLs.
+      # importing only listed API sets and Windows system DLLs.
       - name: Check the MSI's hardening
         shell: bash
         run: bash apps/desktop/scripts/check-windows-hardening.sh bin/desktop-msi/*.msi
