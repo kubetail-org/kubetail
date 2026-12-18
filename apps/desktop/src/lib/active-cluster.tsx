@@ -24,20 +24,29 @@ import { useMemo } from 'react';
 import { useActiveKubeContext } from '@/lib/active-kube-context';
 import { clusterForContext, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
+import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { useLastSettled } from '@/lib/graphql/use-last-settled';
 
 export function useActiveCluster(): {
   cluster: Cluster | undefined;
   clusterID: string | undefined;
   cacheID: string | undefined;
   active: boolean;
+  // `clusterID`, held through a replay of the clusters watch so a view scoped by it
+  // does not empty and refill. Held only while the URL stays on the context it came
+  // from: after Back or Forward to another, it is undefined until the replay ends.
+  scope: string | undefined;
   phase: SubscriptionPhase;
 } {
-  const { context, phase } = useActiveKubeContext();
+  const { context, param, phase } = useActiveKubeContext();
   const { clusters } = useClusters();
 
   const cluster = useMemo(() => clusterForContext(clusters, context), [clusters, context]);
   const clusterID = cluster?.id;
   const cacheID = cluster?.activeCache?.id;
-  return { cluster, clusterID, cacheID, active: !!(clusterID && cacheID), phase };
+  const heldID = useLastSettled(clusterID, hasSnapshot(phase));
+  const heldParam = useLastSettled(param, hasSnapshot(phase));
+  const scope = heldParam === param ? heldID : undefined;
+  return { cluster, clusterID, cacheID, active: !!(clusterID && cacheID), scope, phase };
 }

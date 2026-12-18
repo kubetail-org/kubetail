@@ -31,7 +31,6 @@ import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsO
 import type { ChatMessage } from '@/lib/chats';
 import { useClusters } from '@/lib/clusters';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { useNetworkSwitch } from '@/lib/network-switch';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
@@ -157,7 +156,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // second cold list beside the sidebar's.
   const { chats, phase: listPhase, dropped: listDropped } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
-  const { clusterID, phase: clusterPhase } = useActiveCluster();
+  const { clusterID, scope, phase: clusterPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
   const { clusters } = useClusters();
   const sandbox = useSandbox();
@@ -181,7 +180,6 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // link can name any chat's id. `useChats` holds the chat through a reconnect, and the
   // cluster is held through one of the clusters watch, so an open rename or confirm in the
   // bar rides either out.
-  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
   const titled = chat && chat.clusterID === scope && chat.mode === chatModeOf(mode) ? chat : null;
 
   // Absence is gated on the list's Bookmark: before it, an id the map does not hold

@@ -28,7 +28,13 @@ vi.mock('@/lib/chats', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/chats')>()),
   useChats: useChatsMock,
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
+// `scope` is `clusterID` unless a test holds another through a replay of the clusters watch.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const active = useActiveClusterMock();
+    return { scope: active.clusterID, ...active };
+  },
+}));
 
 const { DASHBOARD_CHAT_TABS_STORAGE_KEY, DashboardChatTabsProvider, useDashboardChatTabs } =
   await import('./dashboard-chat-tabs');
@@ -531,7 +537,7 @@ describe('useDashboardChatTabs', () => {
   it('holds the cluster through a reconnect of the clusters watch', async () => {
     const { router } = await renderWithRouter(buildTree(), '/dashboard');
     await press('open-c1');
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, scope: '1', phase: 'connecting' });
     await press('open-c2');
     expect(tabs()).toBe('c1,c2');
     expect(searchOf(router)).toEqual({ chat: 'c2' });
@@ -541,14 +547,27 @@ describe('useDashboardChatTabs', () => {
     store(['c1', 'c2']);
     await renderWithRouter(buildTree(), '/dashboard');
     expect(tabs()).toBe('c1,c2');
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, scope: '1', phase: 'connecting' });
     await press('open-c1');
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'failed' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, scope: '1', phase: 'failed' });
     await press('open-c2');
     expect(tabs()).toBe('c1,c2');
     useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
     await press('new');
     expect(tabs()).toBe('c1,c2');
+  });
+
+  // Back or Forward to another context mid-replay: `useActiveCluster` holds no cluster.
+  it('draws no tabs, and closing the active one opens none, while no cluster is held', async () => {
+    store(['c1', 'c2']);
+    const { router } = await renderWithRouter(buildTree(), '/dashboard');
+    expect(tabs()).toBe('c1,c2');
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, scope: undefined, phase: 'connecting' });
+    await press('open-c1');
+    expect(tabs()).toBe('');
+    await press('close-c1');
+    expect(tabs()).toBe('');
+    expect(searchOf(router)).toEqual({});
   });
 
   it('gives every reader the same set', async () => {

@@ -25,7 +25,6 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import { chatModeOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { storageKey } from '@/lib/storage-key';
 
 export const DASHBOARD_CHAT_TABS_STORAGE_KEY = storageKey('dashboard-chat-tabs');
@@ -66,8 +65,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   const { chat: active } = useSearch({ strict: false });
   const navigate = useNavigate();
   const { chats, phase, dropped } = useChats();
-  const { clusterID, phase: clusterPhase } = useActiveCluster();
-  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
+  const { scope, phase: clusterPhase } = useActiveCluster();
 
   const [ids, setIDs] = useState(readStoredIDs);
   // The `chat` param as last seen. A tab is added when the param moves to a chat, not

@@ -34,7 +34,13 @@ const { useActiveClusterMock, useClustersMock } = vi.hoisted(() => ({
   useActiveClusterMock: vi.fn(),
   useClustersMock: vi.fn(),
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
+// `scope` is `clusterID` unless a test holds another through a replay of the clusters watch.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const active = useActiveClusterMock();
+    return { scope: active.clusterID, ...active };
+  },
+}));
 vi.mock('@/lib/clusters', () => ({ useClusters: useClustersMock }));
 
 // The picker's contexts are what the out-of-scope button is gated on — a cluster the
@@ -698,7 +704,11 @@ describe('ChatPane', () => {
     open('c1');
     const header = screen.getByTestId('chat-header');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: clusterPhase === 'live' ? '1' : undefined, phase: clusterPhase });
+    useActiveClusterMock.mockReturnValue({
+      clusterID: clusterPhase === 'live' ? '1' : undefined,
+      scope: '1',
+      phase: clusterPhase,
+    });
     open('c1', watches);
     expect(screen.getByTestId('chat-header')).toBe(header);
     expect(header).toHaveTextContent('A chat');

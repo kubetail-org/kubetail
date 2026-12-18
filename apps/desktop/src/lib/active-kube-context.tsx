@@ -35,6 +35,9 @@ type ActiveKubeContext = {
   // Contexts are listed and none resolved: neither the default cluster nor the
   // kubeconfig's current context is usable.
   noneSelected: boolean;
+  // The `kubeContext` param as the URL has it. Unlike `context`, it does not empty
+  // while the clusters watch replays.
+  param: string | undefined;
   // Distinguishes "connecting" from "connected, empty kubeconfig" for the picker.
   phase: SubscriptionPhase;
   // Writes the URL search param, leaving the rest of the window's scope alone.
@@ -60,7 +63,7 @@ export function useActiveKubeContext(): ActiveKubeContext {
     void navigate({ to: '.', search: (prev) => ({ ...prev, kubeContext: name }) });
   };
 
-  return { context, active, contexts, noneSelected: context === '' && contexts.length > 0, phase, setContext };
+  return { context, active, contexts, noneSelected: context === '' && contexts.length > 0, param, phase, setContext };
 }
 
 // Fixes the window's cluster in the `kubeContext` param once one resolves, so a later

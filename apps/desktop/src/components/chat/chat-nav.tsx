@@ -48,7 +48,6 @@ import { chatModeOf, chatTitleOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
 import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { ChatDeleteDialog } from './chat-delete-dialog';
@@ -153,7 +152,7 @@ type ChatNavProps = {
 
 export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   const { chats: all, phase } = useChats();
-  const { clusterID, phase: clusterPhase } = useActiveCluster();
+  const { scope, phase: clusterPhase } = useActiveCluster();
   const [renaming, setRenaming] = useState<string | null>(null);
   // An id, not the chat: the confirm names the chat as the watch has it now.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -178,7 +177,6 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   // cluster is held through one of the clusters watch, so an open rename or confirm rides
   // either out; a settled answer naming another cluster re-filters at once.
   const connecting = !hasSnapshot(phase) || !hasSnapshot(clusterPhase);
-  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
   const chats = all.filter((chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scope);
   const needle = query.trim().toLowerCase();
   // A title matches as stored or as the row spells it, so text copied off a row finds it.

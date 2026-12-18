@@ -43,7 +43,7 @@ function kubeconfigCluster(context: string, cacheID: string | null, id = 'cluste
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useActiveKubeContextMock.mockReturnValue({ context: 'prod' });
+  useActiveKubeContextMock.mockReturnValue({ context: 'prod', param: 'prod', phase: 'live' });
 });
 
 // Tests ---------------------------------------------------------------
@@ -104,5 +104,54 @@ describe('useActiveCluster', () => {
     rerender();
     expect(result.current.clusterID).toBe('cluster-s');
     expect(result.current.cacheID).toBe('cache-s');
+  });
+
+  describe('scope', () => {
+    const clusters = [kubeconfigCluster('prod', 'cache-p'), kubeconfigCluster('staging', 'cache-s', 'cluster-s')];
+
+    // A replay of the clusters watch empties the list, and with it the resolved context.
+    function replay(param: string) {
+      useActiveKubeContextMock.mockReturnValue({ context: '', param, phase: 'connecting' });
+      useClustersMock.mockReturnValue({ clusters: null });
+    }
+
+    it('is the cluster while the clusters watch has a snapshot', () => {
+      useClustersMock.mockReturnValue({ clusters });
+      const { result } = renderHook(() => useActiveCluster());
+      expect(result.current.scope).toBe('cluster-1');
+    });
+
+    it('holds the cluster through a replay while the URL stays on its context', () => {
+      useClustersMock.mockReturnValue({ clusters });
+      const { result, rerender } = renderHook(() => useActiveCluster());
+
+      replay('prod');
+      rerender();
+      expect(result.current.clusterID).toBeUndefined();
+      expect(result.current.scope).toBe('cluster-1');
+    });
+
+    it('holds no cluster once the URL moves to another context mid-replay', () => {
+      useClustersMock.mockReturnValue({ clusters });
+      const { result, rerender } = renderHook(() => useActiveCluster());
+
+      replay('prod');
+      rerender();
+      replay('staging');
+      rerender();
+      expect(result.current.scope).toBeUndefined();
+
+      // Forward again: the held cluster is this context's.
+      replay('prod');
+      rerender();
+      expect(result.current.scope).toBe('cluster-1');
+
+      replay('staging');
+      rerender();
+      useActiveKubeContextMock.mockReturnValue({ context: 'staging', param: 'staging', phase: 'live' });
+      useClustersMock.mockReturnValue({ clusters });
+      rerender();
+      expect(result.current.scope).toBe('cluster-s');
+    });
   });
 });

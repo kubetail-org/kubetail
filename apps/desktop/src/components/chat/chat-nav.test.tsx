@@ -36,7 +36,13 @@ vi.mock('@/gql', () => ({
 }));
 // The window's cluster: the list is the active cluster's chats and nobody else's.
 const { useActiveClusterMock } = vi.hoisted(() => ({ useActiveClusterMock: vi.fn() }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
+// `scope` is `clusterID` unless a test holds another through a replay of the clusters watch.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const active = useActiveClusterMock();
+    return { scope: active.clusterID, ...active };
+  },
+}));
 // The window's path: an open chat's, unless a test puts it on `/chat`.
 const { location } = vi.hoisted(() => ({ location: { pathname: '/chat/c1' } }));
 vi.mock('@tanstack/react-router', () => ({
@@ -583,7 +589,7 @@ describe('ChatNav', () => {
           phase: 'connecting',
         }),
     ],
-    ['clusters', () => useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' })],
+    ['clusters', () => useActiveClusterMock.mockReturnValue({ clusterID: undefined, scope: '1', phase: 'connecting' })],
   ])('keeps the rows and a rename’s draft through a reconnect of the %s watch', async (_, reconnect) => {
     const user = userEvent.setup();
     const view = renderNav([chat('c1', 'First chat'), chat('c2', 'Second chat')]);
