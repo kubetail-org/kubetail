@@ -407,9 +407,9 @@ describe('ChatPane', () => {
     expect(props('composer').permissionMode).toBeUndefined();
     expect(props('transcript').permissionMode).toBeUndefined();
 
-    panes.open('c1', { chats: [chat('c1', '1', false, false, 'Ask')] });
-    expect(props('composer')).toMatchObject({ permissionMode: 'Ask' });
-    expect(props('transcript')).toMatchObject({ permissionMode: 'Ask' });
+    panes.open('c1', { chats: [chat('c1', '1', false, false, 'Manual')] });
+    expect(props('composer')).toMatchObject({ permissionMode: 'Manual' });
+    expect(props('transcript')).toMatchObject({ permissionMode: 'Manual' });
   });
 
   it('hands both a permission mode set in flight', () => {

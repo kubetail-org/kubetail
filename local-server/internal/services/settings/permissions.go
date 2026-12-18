@@ -84,7 +84,7 @@ func readMode(stored string) permissions.Mode {
 }
 
 // ModeFor is the mode of target's account and where it comes from: its own
-// row, else the target's default row, else ask. A mode Kubetail cannot use is
+// row, else the target's default row, else manual. A mode Kubetail cannot use is
 // read-only. A read that fails is an error, which a decision reads as
 // read-only.
 func (s *Store) ModeFor(ctx context.Context, target permissions.Target, account string) (ModeState, error) {
@@ -122,7 +122,7 @@ func ScanModeFor(rows *sql.Rows, target permissions.Target, account string) (Mod
 	if err != nil {
 		return ModeState{}, err
 	}
-	st := ModeState{Mode: permissions.ModeAsk, Source: SourceDefault}
+	st := ModeState{Mode: permissions.ModeManual, Source: SourceDefault}
 	for _, r := range found {
 		if r.Account == account {
 			return ModeState{Mode: r.Mode, Source: SourceEntry}, nil

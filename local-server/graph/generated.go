@@ -46038,12 +46038,12 @@ func (ec *executionContext) marshalNPermissionMode2githubᚗcomᚋkubetailᚑorg
 var (
 	unmarshalNPermissionMode2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode = map[string]permissions.Mode{
 		"ReadOnly": permissions.ModeReadOnly,
-		"Ask":      permissions.ModeAsk,
+		"Manual":   permissions.ModeManual,
 		"Auto":     permissions.ModeAuto,
 	}
 	marshalNPermissionMode2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode = map[permissions.Mode]string{
 		permissions.ModeReadOnly: "ReadOnly",
-		permissions.ModeAsk:      "Ask",
+		permissions.ModeManual:   "Manual",
 		permissions.ModeAuto:     "Auto",
 	}
 )
@@ -47551,12 +47551,12 @@ func (ec *executionContext) marshalOPermissionMode2ᚖgithubᚗcomᚋkubetailᚑ
 var (
 	unmarshalOPermissionMode2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode = map[string]permissions.Mode{
 		"ReadOnly": permissions.ModeReadOnly,
-		"Ask":      permissions.ModeAsk,
+		"Manual":   permissions.ModeManual,
 		"Auto":     permissions.ModeAuto,
 	}
 	marshalOPermissionMode2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode = map[permissions.Mode]string{
 		permissions.ModeReadOnly: "ReadOnly",
-		permissions.ModeAsk:      "Ask",
+		permissions.ModeManual:   "Manual",
 		permissions.ModeAuto:     "Auto",
 	}
 )

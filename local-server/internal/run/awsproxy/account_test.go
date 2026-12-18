@@ -169,7 +169,7 @@ func TestARuleAndAModeDecideAnAWSAction(t *testing.T) {
 	})
 	t.Run("an allow rule forwards", func(t *testing.T) {
 		f := newFixture(t)
-		f.setPolicy(permissions.ModeAsk, allowRule(permissions.Write))
+		f.setPolicy(permissions.ModeManual, allowRule(permissions.Write))
 		require.Equal(t, http.StatusOK, f.serve(start(f)).Code)
 		assert.Equal(t, "a rule allows it: Allow writes anywhere in AWS 123456789012", testutil.Recv(t, f.asker.recorded, "the record").reason)
 		f.sent()

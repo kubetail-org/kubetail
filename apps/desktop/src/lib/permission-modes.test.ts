@@ -19,17 +19,17 @@ import { looser, MODES, stricter } from './permission-modes';
 describe('permission modes', () => {
   it('orders Read-only, Manual, then Auto', () => {
     expect(MODES.map((m) => m.label)).toEqual(['Read-only', 'Manual', 'Auto']);
-    expect(looser('Ask', 'ReadOnly')).toBe(true);
-    expect(looser('Auto', 'Ask')).toBe(true);
+    expect(looser('Manual', 'ReadOnly')).toBe(true);
+    expect(looser('Auto', 'Manual')).toBe(true);
     expect(looser('ReadOnly', 'ReadOnly')).toBe(false);
     expect(looser('ReadOnly', 'Auto')).toBe(false);
   });
 
   it('takes the stricter of two modes, whichever comes first', () => {
-    expect(stricter('Auto', 'Ask')).toBe('Ask');
-    expect(stricter('Ask', 'Auto')).toBe('Ask');
-    expect(stricter('ReadOnly', 'Ask')).toBe('ReadOnly');
-    expect(stricter('Ask', 'Ask')).toBe('Ask');
+    expect(stricter('Auto', 'Manual')).toBe('Manual');
+    expect(stricter('Manual', 'Auto')).toBe('Manual');
+    expect(stricter('ReadOnly', 'Manual')).toBe('ReadOnly');
+    expect(stricter('Manual', 'Manual')).toBe('Manual');
   });
 
   it('offers no Auto yet', () => {

@@ -57,7 +57,7 @@ describe('usePermissionModeSwitch', () => {
     const { result } = renderSwitch(3);
 
     await act(async () => {
-      result.current.setPermissionMode('Ask');
+      result.current.setPermissionMode('Manual');
     });
     expect(result.current.switching).toBe(false);
   });

@@ -119,7 +119,7 @@ func rule(effect permissions.Effect, level permissions.AccessLevel, scope string
 }
 
 // askSession asks for every write, as a fresh Settings does.
-var askSession = sessionIn(permissions.ModeAsk)
+var askSession = sessionIn(permissions.ModeManual)
 
 // serveIn is a grant in context dev under sess that puts each write to asker.
 func serveIn(t *testing.T, up Upstream, sess session.Session, asker Asker) *served {
@@ -960,7 +960,7 @@ func TestABodyWithTrailingDataIsRefused(t *testing.T) {
 // today, under Auto and under an Allow rule alike, and records nothing.
 func TestABackgroundWriteIsRefused(t *testing.T) {
 	allow := rule(permissions.Allow, permissions.Write, "c1/**")
-	for _, sess := range []session.Session{sessionIn(permissions.ModeAuto), sessionIn(permissions.ModeAsk, allow)} {
+	for _, sess := range []session.Session{sessionIn(permissions.ModeAuto), sessionIn(permissions.ModeManual, allow)} {
 		api := newAPIServer(t, func(http.ResponseWriter, *http.Request) {})
 		s := serveGrant(t, NewGrant(api.upstream(), sess, "c1", "dev", nil, noAsker, 1000, 1000, 32))
 
@@ -991,7 +991,7 @@ func TestAnAllowedWriteForwardsUnasked(t *testing.T) {
 	assert.Empty(t, asker.fakeAsker, "nobody was asked")
 
 	allow := rule(permissions.Allow, permissions.Write, "c1/**")
-	s = serveIn(t, api.upstream(), sessionIn(permissions.ModeAsk, allow), asker)
+	s = serveIn(t, api.upstream(), sessionIn(permissions.ModeManual, allow), asker)
 	resp, body = s.do(t, s.writeRequest(t, "DELETE", "/api/v1/namespaces/web/pods/x", "", ""))
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
 	r = testutil.Recv(t, (<-chan recorded)(asker.records), "the record")
@@ -1103,7 +1103,7 @@ func TestDecideRunsUnderTheWriteLock(t *testing.T) {
 	allow := rule(permissions.Allow, permissions.Write, "c1/**")
 	allow.Resource = "configmaps"
 	asker := newRecordingAsker()
-	s, waiters := serveCountingWaitersIn(t, api.upstream(), sessionIn(permissions.ModeAsk, allow), asker)
+	s, waiters := serveCountingWaitersIn(t, api.upstream(), sessionIn(permissions.ModeManual, allow), asker)
 
 	first := s.sendAsync(t, s.writeRequest(t, "DELETE", "/api/v1/namespaces/web/pods/x", "", ""))
 	pending := asker.next(t)
@@ -1221,7 +1221,7 @@ func TestARuleWrittenBetweenTwoWritesAllowsTheSecond(t *testing.T) {
 	var rules atomic.Pointer[[]permissions.Rule]
 	rules.Store(&[]permissions.Rule{})
 	sess := session.Session{Kind: session.Chat, Policy: func(context.Context, permissions.Target, string) permissions.Policy {
-		return permissions.Policy{Mode: permissions.ModeAsk, Rules: *rules.Load()}
+		return permissions.Policy{Mode: permissions.ModeManual, Rules: *rules.Load()}
 	}}
 	asker := newRecordingAsker()
 	s := serveIn(t, api.upstream(), sess, asker)

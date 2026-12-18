@@ -161,7 +161,7 @@ func (a *fakeAsker) Record(_ context.Context, r runproxy.Request, d permissions.
 }
 
 // harness is the proxy over a fake upstream, tokens and asker, in a chat
-// whose every account is in policy, ask mode until a test changes it.
+// whose every account is in policy, manual mode until a test changes it.
 type harness struct {
 	handler  http.Handler
 	grant    *runproxy.Grant
@@ -194,7 +194,7 @@ func newHarness(t *testing.T, limits runproxy.Limits) *harness {
 		limits = runproxy.Limits{QPS: 1000, Burst: 1000, Open: 8, Bodies: 8}
 	}
 	h := &harness{asker: newFakeAsker(), tokens: &fakeTokens{next: []string{"users-own-token"}}, upstream: newUpstream(t),
-		policy: permissions.Policy{Mode: permissions.ModeAsk}}
+		policy: permissions.Policy{Mode: permissions.ModeManual}}
 	sess := session.Session{Kind: session.Chat, Policy: h.readPolicy}
 	h.grant = runproxy.NewGrant(permissions.Azure, func(context.Context) bool { return !h.off.Load() }, sess, h.asker, "", limits)
 	t.Cleanup(h.grant.End)
@@ -712,7 +712,7 @@ func TestARuleAndAModeDecideAnAzureAction(t *testing.T) {
 	})
 	t.Run("an allow rule forwards", func(t *testing.T) {
 		h := newHarness(t, runproxy.Limits{})
-		h.setPolicy(permissions.Policy{Mode: permissions.ModeAsk, Rules: []permissions.Rule{allowWrites}})
+		h.setPolicy(permissions.Policy{Mode: permissions.ModeManual, Rules: []permissions.Rule{allowWrites}})
 		forwards(t, h, http.MethodPost, start, "")
 	})
 	t.Run("a deny rule refuses", func(t *testing.T) {
@@ -732,7 +732,7 @@ func TestARuleAndAModeDecideAnAzureAction(t *testing.T) {
 		h := newHarness(t, runproxy.Limits{})
 		deny := permissions.Rule{ID: "d", Effect: permissions.Deny, AccessLevel: permissions.AccessControl, Principal: "*",
 			Target: "azure", Scope: "**", Service: "*", Operation: "*", Resource: "*"}
-		h.setPolicy(permissions.Policy{Mode: permissions.ModeAsk, Rules: []permissions.Rule{deny}})
+		h.setPolicy(permissions.Policy{Mode: permissions.ModeManual, Rules: []permissions.Rule{deny}})
 		w := serve(h.handler, h.request(http.MethodDelete,
 			"/subscriptions/"+sub+"/providers/Microsoft.Authorization/roleAssignments/ra?api-version=1", ""))
 		assert.Equal(t, http.StatusForbidden, w.Code)

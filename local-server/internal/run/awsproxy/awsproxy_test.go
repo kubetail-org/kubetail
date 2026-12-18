@@ -153,7 +153,7 @@ func newFixture(t *testing.T) *fixture {
 		t: t, id: &identity{}, buckets: NewBuckets(), seen: make(chan received, 32),
 		asker:  &asker{approve: true, asked: make(chan runproxy.Request, 8), recorded: make(chan record, 8)},
 		answer: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") },
-		policy: permissions.Policy{Mode: permissions.ModeAsk}, accountModes: map[string]permissions.Mode{},
+		policy: permissions.Policy{Mode: permissions.ModeManual}, accountModes: map[string]permissions.Mode{},
 	}
 	f.grant = runproxy.NewGrant(permissions.AWS, func(context.Context) bool { return !f.off.Load() }, f.session(session.Chat), f.asker, "",
 		runproxy.Limits{QPS: 1000, Burst: 1000, Open: 8, Bodies: 8})

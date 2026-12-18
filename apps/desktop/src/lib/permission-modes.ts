@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The permission modes as the UI names them, shared by Settings › Permissions
-// and the composer's menu. The backend's `Ask` is `Manual` here.
+// and the composer's menu.
 import type { PermissionMode } from '@/gql/graphql';
 
 type ModeOption = { value: PermissionMode; label: string; line: string; disabled?: boolean };
@@ -27,7 +27,7 @@ export const MODES: ModeOption[] = [
     line: 'Every change to the cluster is refused. Showing Secret data asks you first, unless a rule allows it.',
   },
   {
-    value: 'Ask',
+    value: 'Manual',
     label: 'Manual',
     line: 'Reads run. Changes and showing Secret data ask you first, unless a rule allows them.',
   },
@@ -39,7 +39,7 @@ export const MODES: ModeOption[] = [
   },
 ];
 
-const LOOSENESS: Record<PermissionMode, number> = { ReadOnly: 0, Ask: 1, Auto: 2 };
+const LOOSENESS: Record<PermissionMode, number> = { ReadOnly: 0, Manual: 1, Auto: 2 };
 
 /** Whether `mode` lets through more than `than`. */
 export const looser = (mode: PermissionMode, than: PermissionMode) => LOOSENESS[mode] > LOOSENESS[than];

@@ -168,7 +168,7 @@ func newHarness(t *testing.T, asker runproxy.Asker) *harness {
 }
 
 func newHarnessWith(t *testing.T, asker runproxy.Asker, limits runproxy.Limits) *harness {
-	return newHarnessIn(t, asker, limits, sessionIn(permissions.ModeAsk))
+	return newHarnessIn(t, asker, limits, sessionIn(permissions.ModeManual))
 }
 
 // newHarnessIn is a proxy whose grant runs under sess.
@@ -430,7 +430,7 @@ func TestACredentialPathIsRefusedUnasked(t *testing.T) {
 	assert.Empty(t, h.api.seen)
 }
 
-// A data read asks under ask mode, and once approved its answer's link to
+// A data read asks under manual mode, and once approved its answer's link to
 // another host passes; a read's never does.
 func TestARedirectToAnotherHostNeedsAnApprovedDataRead(t *testing.T) {
 	t.Parallel()
@@ -995,7 +995,7 @@ func TestARuleAndAModeDecideAGitHubAction(t *testing.T) {
 	t.Run("a document mixing a destructive and an access control mutation is refused", func(t *testing.T) {
 		t.Parallel()
 		a := newFakeAsker()
-		h := newHarnessIn(t, a, limits, sessionIn(permissions.ModeAsk))
+		h := newHarnessIn(t, a, limits, sessionIn(permissions.ModeManual))
 		doc := `mutation { deleteRef(input: {}) { clientMutationId } updateBranchProtectionRule(input: {}) { clientMutationId } }`
 		resp, body := h.do(t, http.MethodPost, apiURL+"/graphql", string(graphQLBody(t, doc, "")), jsonType)
 		assert.Equal(t, http.StatusForbidden, resp.StatusCode)
@@ -1016,7 +1016,7 @@ func TestARuleAndAModeDecideAGitHubAction(t *testing.T) {
 	t.Run("an allow rule forwards", func(t *testing.T) {
 		t.Parallel()
 		a := newFakeAsker()
-		h := newHarnessIn(t, a, limits, sessionIn(permissions.ModeAsk, githubRule(permissions.Allow, permissions.Write, "o/**")))
+		h := newHarnessIn(t, a, limits, sessionIn(permissions.ModeManual, githubRule(permissions.Allow, permissions.Write, "o/**")))
 		resp, _ := h.do(t, http.MethodPost, apiURL+issue, "{}", jsonType)
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "a rule allows it: Allow writes anywhere in GitHub o", testutil.Recv(t, a.recorded, "the record").reason)

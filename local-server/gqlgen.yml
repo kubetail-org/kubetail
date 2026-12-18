@@ -981,8 +981,8 @@ models:
     enum_values:
       ReadOnly:
         value: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.ModeReadOnly
-      Ask:
-        value: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.ModeAsk
+      Manual:
+        value: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.ModeManual
       Auto:
         value: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.ModeAuto
   PermissionEffect:

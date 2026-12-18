@@ -310,7 +310,7 @@ func TestAccessControlChanges(t *testing.T) {
 func TestOnlyAConfinedAccessControlActionIsGrantable(t *testing.T) {
 	act := classifyURL(t, "cloudresourcemanager", http.MethodPost, "/v3/projects/my-project:setIamPolicy").act
 	act.Principal, act.Target = permissions.Chat, permissions.GCP
-	for _, mode := range []permissions.Mode{permissions.ModeAsk, permissions.ModeAuto} {
+	for _, mode := range []permissions.Mode{permissions.ModeManual, permissions.ModeAuto} {
 		for _, rules := range [][]permissions.Rule{nil, {permissions.GrantRule(act)}, {permissions.CommandRule(act)}} {
 			v, _ := permissions.Policy{Mode: mode, Rules: rules}.Authorize(act)
 			assert.Equal(t, permissions.Verdict{Effect: permissions.Ask}, v, mode)
@@ -351,7 +351,7 @@ func TestAChangeOffTheOrdinaryTableAsksOnce(t *testing.T) {
 func TestAnUnnamedOperationAsksOnceAndIsNotGranted(t *testing.T) {
 	act := classifyURL(t, "compute", http.MethodPost, project+"/zones/z/instances/vm/stop").act
 	act.Principal, act.Target = permissions.Chat, permissions.GCP
-	for _, mode := range []permissions.Mode{permissions.ModeAsk, permissions.ModeAuto} {
+	for _, mode := range []permissions.Mode{permissions.ModeManual, permissions.ModeAuto} {
 		for _, rules := range [][]permissions.Rule{nil, {permissions.GrantRule(act)}, {permissions.CommandRule(act)}} {
 			v, _ := permissions.Policy{Mode: mode, Rules: rules}.Authorize(act)
 			assert.Equal(t, permissions.Verdict{Effect: permissions.Ask}, v, mode)

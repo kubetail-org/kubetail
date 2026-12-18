@@ -307,7 +307,7 @@ describe('usePermissionSettings', () => {
 });
 
 describe('usePermissionModes', () => {
-  const modes = { targets: [{ target: 'Kubernetes', defaultMode: 'Ask', accounts: [] }] };
+  const modes = { targets: [{ target: 'Kubernetes', defaultMode: 'Manual', accounts: [] }] };
 
   it('holds the modes only while the watch is live', () => {
     watch.data = modes;

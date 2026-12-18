@@ -137,13 +137,13 @@ func TestASessionReadsItsAccountsModeAndRules(t *testing.T) {
 	sess := s.sessionFor(c.ClusterID, c.ID, false, false)
 	k8s := permissions.Kubernetes
 
-	assert.Equal(t, permissions.ModeAsk, sess.Policy(ctx, k8s, "dev").Mode)
+	assert.Equal(t, permissions.ModeManual, sess.Policy(ctx, k8s, "dev").Mode)
 	require.NoError(t, s.settings.SetMode(ctx, k8s, "*", permissions.ModeAuto))
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, k8s, "dev").Mode, "a mode changed in Settings reaches the next write")
 	require.NoError(t, s.settings.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly))
 	assert.Equal(t, permissions.ModeReadOnly, sess.Policy(ctx, k8s, "prod").Mode)
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, k8s, "dev").Mode)
-	assert.Equal(t, permissions.ModeAsk, sess.Policy(ctx, permissions.AWS, "123456789012").Mode, "another target's account has its own")
+	assert.Equal(t, permissions.ModeManual, sess.Policy(ctx, permissions.AWS, "123456789012").Mode, "another target's account has its own")
 	require.NoError(t, s.settings.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeAuto))
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, permissions.AWS, "123456789012").Mode)
 	assert.Empty(t, sess.Policy(ctx, k8s, "dev").Rules)
@@ -533,21 +533,21 @@ func TestChatPermissionMode_NeverLoosensTheAccountMode(t *testing.T) {
 
 	// follows leaves the seeded chat's mode NULL.
 	const follows = "NULL"
-	ro, ask, auto := permissions.ModeReadOnly, permissions.ModeAsk, permissions.ModeAuto
+	ro, manual, auto := permissions.ModeReadOnly, permissions.ModeManual, permissions.ModeAuto
 	for _, tc := range []struct {
 		account permissions.Mode
 		chat    string
 		want    permissions.Mode
 	}{
-		{ask, follows, ask},
+		{manual, follows, manual},
 		{auto, follows, auto},
 		{auto, "", ro},
-		{ask, "auto", ask},
+		{manual, "auto", manual},
 		{ro, "auto", ro},
-		{ro, "ask", ro},
-		{auto, "ask", ask},
+		{ro, "manual", ro},
+		{auto, "manual", manual},
 		{auto, "read-only", ro},
-		{ask, "read-only", ro},
+		{manual, "read-only", ro},
 		{auto, "bogus", ro},
 	} {
 		t.Run(string(tc.account)+"/"+tc.chat, func(t *testing.T) {
@@ -579,7 +579,7 @@ func TestAChatsPermissionModeIsReadAtEachDecision(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	require.NoError(t, s.settings.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeAuto))
 	sess := s.sessionFor(c.ClusterID, c.ID, false, false)
-	require.Equal(t, permissions.ModeAsk, sess.Policy(ctx, permissions.Kubernetes, "1").Mode)
+	require.Equal(t, permissions.ModeManual, sess.Policy(ctx, permissions.Kubernetes, "1").Mode)
 
 	_, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeReadOnly)
 	require.NoError(t, err)
@@ -592,7 +592,7 @@ func TestAChatsPermissionModeIsReadAtEachDecision(t *testing.T) {
 
 	_, err = s.SetPermissionMode(ctx, c.ID, "")
 	require.NoError(t, err)
-	assert.Equal(t, permissions.ModeAsk, sess.Policy(ctx, permissions.Kubernetes, "1").Mode, "cleared, the chat follows its cluster")
+	assert.Equal(t, permissions.ModeManual, sess.Policy(ctx, permissions.Kubernetes, "1").Mode, "cleared, the chat follows its cluster")
 }
 
 // A decision reads the account's mode, the chat's and the rules from one
@@ -674,25 +674,25 @@ func TestSetPermissionModeRefusesAModeLooserThanTheAccount(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
 
-	set, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeAsk)
+	set, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeManual)
 	require.NoError(t, err)
-	assert.Equal(t, permissions.ModeAsk, set.PermissionMode)
+	assert.Equal(t, permissions.ModeManual, set.PermissionMode)
 	assert.Equal(t, c.UpdatedAt, set.UpdatedAt)
 	f := testutil.Recv(t, w.Frames, "the set")
-	assert.Equal(t, permissions.ModeAsk, f.Chat.PermissionMode)
+	assert.Equal(t, permissions.ModeManual, f.Chat.PermissionMode)
 
 	_, err = s.SetPermissionMode(ctx, c.ID, permissions.ModeAuto)
-	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at ask")
+	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at manual")
 	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeReadOnly))
-	_, err = s.SetPermissionMode(ctx, c.ID, permissions.ModeAsk)
+	_, err = s.SetPermissionMode(ctx, c.ID, permissions.ModeManual)
 	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is read-only")
-	_, err = s.SetPermissionMode(ctx, c.ID, "manual")
+	_, err = s.SetPermissionMode(ctx, c.ID, "bogus")
 	assert.ErrorIs(t, err, ErrBadRequest)
 	_, err = s.SetPermissionMode(ctx, ChatID(appdb.NewID()), permissions.ModeReadOnly)
 	assert.ErrorIs(t, err, ErrChatGone)
 	stored, _, err := s.Get(ctx, c.ID)
 	require.NoError(t, err)
-	assert.Equal(t, permissions.ModeAsk, stored.PermissionMode, "nothing written")
+	assert.Equal(t, permissions.ModeManual, stored.PermissionMode, "nothing written")
 
 	ro, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeReadOnly)
 	require.NoError(t, err)

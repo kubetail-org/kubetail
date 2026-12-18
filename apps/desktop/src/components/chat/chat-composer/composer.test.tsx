@@ -27,7 +27,7 @@ import { expectProseText, fakeLogWindows } from '@/test-utils';
 // One seam: urql's hooks. The outbox is the real one, since what the composer draws
 // is its entry, and so is the catalog it picks from.
 const { sendMock, cancelMock, catalog, reexecute, clusterMode, settingsReadError, retrySettings } = vi.hoisted(() => {
-  const mode: { current: string | undefined } = { current: 'Ask' };
+  const mode: { current: string | undefined } = { current: 'Manual' };
   return {
     clusterMode: mode,
     settingsReadError: { current: null as string | null },
@@ -57,7 +57,7 @@ vi.mock('@/lib/permission-settings', () => ({
     targets:
       clusterMode.current === undefined
         ? undefined
-        : [{ target: 'Kubernetes', defaultMode: 'Ask', accounts: [{ clusterID: '1', mode: clusterMode.current }] }],
+        : [{ target: 'Kubernetes', defaultMode: 'Manual', accounts: [{ clusterID: '1', mode: clusterMode.current }] }],
   }),
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt' }));
@@ -334,7 +334,7 @@ const answered = { fetching: false, data: { models: [fake, plain] } };
 beforeEach(() => {
   vi.clearAllMocks();
   inWindow.current = null;
-  clusterMode.current = 'Ask';
+  clusterMode.current = 'Manual';
   settingsReadError.current = null;
   catalog.current = answered;
   sendMock.mockResolvedValue(accepted());
@@ -1640,7 +1640,7 @@ describe('ChatComposer, the permission mode', () => {
       await click('Try again');
       expect(retrySettings).toHaveBeenCalled();
 
-      clusterMode.current = 'Ask';
+      clusterMode.current = 'Manual';
       settingsReadError.current = null;
       view.rerender({ chatID: null, sandboxAvailable, replaced: true });
       expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();

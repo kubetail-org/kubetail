@@ -82,24 +82,24 @@ func modeOf(t *testing.T, s *Store, target permissions.Target, account string) M
 const k8s = permissions.Kubernetes
 
 // An account's mode is its own row, else its target's default row, else ask.
-func TestAModeIsItsAccountsThenItsTargetsThenAsk(t *testing.T) {
+func TestAModeIsItsAccountsThenItsTargetsThenManual(t *testing.T) {
 	t.Parallel()
 	s, db := storeWithClusters(t)
 	ctx := t.Context()
 
-	assert.Equal(t, ModeState{Mode: permissions.ModeAsk, Source: SourceDefault}, modeOf(t, s, k8s, "dev"))
-	assert.Equal(t, ModeState{Mode: permissions.ModeAsk, Source: SourceDefault}, modeOf(t, s, permissions.AWS, "123456789012"))
+	assert.Equal(t, ModeState{Mode: permissions.ModeManual, Source: SourceDefault}, modeOf(t, s, k8s, "dev"))
+	assert.Equal(t, ModeState{Mode: permissions.ModeManual, Source: SourceDefault}, modeOf(t, s, permissions.AWS, "123456789012"))
 
 	require.NoError(t, s.SetMode(ctx, k8s, "*", permissions.ModeAuto))
 	require.NoError(t, s.SetMode(ctx, k8s, "*", permissions.ModeAuto), "a second write keeps one default")
 	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "dev"))
 	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "cloud"),
 		"a cluster with no kube-context takes the default")
-	assert.Equal(t, permissions.ModeAsk, modeOf(t, s, permissions.AWS, "123456789012").Mode, "another target's default is its own")
+	assert.Equal(t, permissions.ModeManual, modeOf(t, s, permissions.AWS, "123456789012").Mode, "another target's default is its own")
 
 	require.NoError(t, s.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly))
-	require.NoError(t, s.SetMode(ctx, k8s, "prod", permissions.ModeAsk), "a second write changes the one row")
-	assert.Equal(t, ModeState{Mode: permissions.ModeAsk, Source: SourceEntry}, modeOf(t, s, k8s, "prod"))
+	require.NoError(t, s.SetMode(ctx, k8s, "prod", permissions.ModeManual), "a second write changes the one row")
+	assert.Equal(t, ModeState{Mode: permissions.ModeManual, Source: SourceEntry}, modeOf(t, s, k8s, "prod"))
 	assert.Equal(t, permissions.ModeAuto, modeOf(t, s, k8s, "dev").Mode, "another cluster keeps the default")
 
 	require.NoError(t, s.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeAuto))
@@ -110,7 +110,7 @@ func TestAModeIsItsAccountsThenItsTargetsThenAsk(t *testing.T) {
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []ModeRow{
 		{Target: k8s, Account: "*", Mode: permissions.ModeAuto},
-		{Target: k8s, Account: "prod", Mode: permissions.ModeAsk},
+		{Target: k8s, Account: "prod", Mode: permissions.ModeManual},
 		{Target: permissions.AWS, Account: "123456789012", Mode: permissions.ModeAuto},
 	}, rows)
 
@@ -118,7 +118,7 @@ func TestAModeIsItsAccountsThenItsTargetsThenAsk(t *testing.T) {
 	assert.Equal(t, ModeState{Mode: permissions.ModeAuto, Source: SourceDefault}, modeOf(t, s, k8s, "prod"))
 	require.NoError(t, s.ClearMode(ctx, k8s, "prod"), "clearing a mode the account does not have")
 	require.NoError(t, s.ClearMode(ctx, k8s, "*"))
-	assert.Equal(t, permissions.ModeAsk, modeOf(t, s, k8s, "dev").Mode)
+	assert.Equal(t, permissions.ModeManual, modeOf(t, s, k8s, "dev").Mode)
 	require.NoError(t, s.ClearMode(ctx, permissions.AWS, "123456789012"))
 	var n int
 	require.NoError(t, db.Read.QueryRow(`SELECT count(*) FROM permission_modes`).Scan(&n))
@@ -155,7 +155,7 @@ func TestAModeKubetailCannotUseIsReadOnly(t *testing.T) {
 	ctx := t.Context()
 	exec(t, db, `INSERT INTO permission_modes (target, account, mode, created_at, updated_at) VALUES ('kubernetes', 'prod', 'sometimes', 0, 0)`)
 	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceEntry}, modeOf(t, s, k8s, "prod"))
-	assert.Equal(t, permissions.ModeAsk, modeOf(t, s, k8s, "dev").Mode, "another cluster keeps the default")
+	assert.Equal(t, permissions.ModeManual, modeOf(t, s, k8s, "dev").Mode, "another cluster keeps the default")
 
 	exec(t, db, `INSERT INTO permission_modes (target, account, mode, created_at, updated_at) VALUES ('aws', '*', '', 0, 0)`)
 	assert.Equal(t, ModeState{Mode: permissions.ModeReadOnly, Source: SourceDefault}, modeOf(t, s, permissions.AWS, "123456789012"))
@@ -647,7 +647,7 @@ func TestAReadThatFailsPartwayAnswersNone(t *testing.T) {
 	looseTable(t, db, "permission_modes", `target, account, mode, created_at, updated_at`)
 	for _, q := range []string{
 		`INSERT INTO permission_rules VALUES ('a', NULL, 'deny', 'write', '*', '*', '*', '*', '*', '*', 1), ('b', NULL, 'deny', 'write', '*', '*', NULL, '*', '*', '*', 9000000000002)`,
-		`INSERT INTO permission_modes VALUES ('kubernetes', '*', 'ask', 1, 1), ('kubernetes', 'dev', NULL, 2, 2)`,
+		`INSERT INTO permission_modes VALUES ('kubernetes', '*', 'manual', 1, 1), ('kubernetes', 'dev', NULL, 2, 2)`,
 	} {
 		exec(t, db, q)
 	}

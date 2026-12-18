@@ -79,7 +79,7 @@ func (s *served) getSecret(t *testing.T) *http.Request {
 // redacted whatever its rules allow, and records nothing.
 func TestASecretReadWithNoAskerIsRedacted(t *testing.T) {
 	api := answering(t, secretJSON)
-	for _, sess := range []session.Session{sessionIn(permissions.ModeAsk, allowSecrets), sessionIn(permissions.ModeAuto)} {
+	for _, sess := range []session.Session{sessionIn(permissions.ModeManual, allowSecrets), sessionIn(permissions.ModeAuto)} {
 		s := serveGrant(t, NewGrant(api.upstream(), sess, "c1", "dev", nil, noAsker, 1000, 1000, 32))
 		resp, body := s.do(t, s.getSecret(t))
 		require.Equal(t, http.StatusOK, resp.StatusCode, body)
@@ -93,7 +93,7 @@ func TestASecretReadWithNoAskerIsRedacted(t *testing.T) {
 func TestAnAllowedSecretReadPassesUnredacted(t *testing.T) {
 	api := answering(t, secretJSON)
 	asker := newRecordingAsker()
-	s := serveIn(t, api.upstream(), sessionIn(permissions.ModeAsk, allowSecrets), asker)
+	s := serveIn(t, api.upstream(), sessionIn(permissions.ModeManual, allowSecrets), asker)
 
 	resp, body := s.do(t, s.getSecret(t))
 
@@ -118,13 +118,13 @@ func TestAnAllowedSecretReadPassesUnredacted(t *testing.T) {
 // that never asks.
 func TestADeniedSecretReadIsRedactedAndTwoHundred(t *testing.T) {
 	deny := rule(permissions.Deny, permissions.DataRead, "c1/**")
-	silent := sessionIn(permissions.ModeAsk)
+	silent := sessionIn(permissions.ModeManual)
 	silent.Kind = session.Console
 	for _, c := range []struct {
 		sess session.Session
 		why  string
 	}{
-		{sessionIn(permissions.ModeAsk, deny), "a rule denies it: Deny data reads anywhere in dev"},
+		{sessionIn(permissions.ModeManual, deny), "a rule denies it: Deny data reads anywhere in dev"},
 		{silent, "it is never allowed"},
 	} {
 		api := answering(t, secretJSON)
@@ -141,7 +141,7 @@ func TestADeniedSecretReadIsRedactedAndTwoHundred(t *testing.T) {
 	}
 
 	// A refusal the asker cannot record still answers redacted.
-	s := serveIn(t, answering(t, secretJSON).upstream(), sessionIn(permissions.ModeAsk, deny), errAsker{errors.New("store refused")})
+	s := serveIn(t, answering(t, secretJSON).upstream(), sessionIn(permissions.ModeManual, deny), errAsker{errors.New("store refused")})
 	resp, body := s.do(t, s.getSecret(t))
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
 	assert.JSONEq(t, redactedSecretJSON, body)
@@ -330,7 +330,7 @@ func TestASecretReadWaitsItsTurnBehindAWrite(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, resp.StatusCode)
 	assert.Equal(t, "kubetail: too many requests are waiting on the user. Send one at a time.", statusOf(t, body).Message)
 
-	s = serveIn(t, watching.upstream(), sessionIn(permissions.ModeAsk, allowSecrets), asker)
+	s = serveIn(t, watching.upstream(), sessionIn(permissions.ModeManual, allowSecrets), asker)
 	resp, err := s.client.Do(s.request(t, "GET", "/api/v1/namespaces/web/secrets?watch=true", s.g.Token()))
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -379,7 +379,7 @@ func TestSecretDataIsRedactedWithoutTheGrant(t *testing.T) {
 		}
 	})
 	var sessions []session.Session
-	for _, mode := range []permissions.Mode{permissions.ModeReadOnly, permissions.ModeAsk} {
+	for _, mode := range []permissions.Mode{permissions.ModeReadOnly, permissions.ModeManual} {
 		sess := sessionIn(mode)
 		sess.Kind = session.Console
 		sessions = append(sessions, sess)

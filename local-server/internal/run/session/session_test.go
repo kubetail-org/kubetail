@@ -120,14 +120,14 @@ func TestPolicyForJoinsTheCommandsRules(t *testing.T) {
 	var account string
 	s := Session{Kind: Chat, Policy: func(_ context.Context, tg permissions.Target, a string) permissions.Policy {
 		target, account = tg, a
-		return permissions.Policy{Mode: permissions.ModeAsk, Rules: held}
+		return permissions.Policy{Mode: permissions.ModeManual, Rules: held}
 	}}
 
 	got := s.PolicyFor(t.Context(), permissions.AWS, "123456789012", []permissions.Rule{{ID: "command"}})
 
 	assert.Equal(t, permissions.AWS, target)
 	assert.Equal(t, "123456789012", account)
-	assert.Equal(t, permissions.ModeAsk, got.Mode)
+	assert.Equal(t, permissions.ModeManual, got.Mode)
 	assert.Equal(t, []permissions.Rule{{ID: "held"}, {ID: "command"}}, got.Rules)
 	assert.Equal(t, permissions.Rule{}, held[:2][1], "the session's slice is not written past its length")
 }
