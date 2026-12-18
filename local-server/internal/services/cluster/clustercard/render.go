@@ -358,7 +358,8 @@ func verdict(cf *CacheFacts, k *Kind, hasRows bool) (list, bool) {
 // the catalog lacks, told apart by the discovery verdict. hasRows tells
 // last-known from unknown. The cache-wide arms come before the row's own: a
 // cache at its size limit, paused, or with a failed store arms no kind, so its
-// rows alone would read as still syncing.
+// rows alone would read as still syncing; a cache another kind found answering
+// as a different cluster may hold that cluster's rows under every kind.
 func Verdict(cf *CacheFacts, k *Kind, hasRows bool) (status, reason string, listed bool) {
 	if k == nil {
 		if cf.Discovery == "Discovered" {
@@ -366,10 +367,10 @@ func Verdict(cf *CacheFacts, k *Kind, hasRows bool) (status, reason string, list
 		}
 		return StatusNotDiscovered, "", false
 	}
-	switch cf.Health.Reason {
-	case "SizeLimit", "StoreFailed":
+	switch {
+	case cf.Health.Reason == "SizeLimit", cluster.RefusedCacheWide(cf.Health.Reason):
 		return StatusUnknown, cf.Health.Reason, false
-	case "Paused":
+	case cf.Health.Reason == "Paused":
 		return StatusPaused, "", true
 	}
 	switch {
@@ -392,8 +393,12 @@ func Verdict(cf *CacheFacts, k *Kind, hasRows bool) (status, reason string, list
 // apiGroups names the catalog's API groups the cluster's add-ons serve, under
 // the sweep's verdict. Only Discovered reads as currently served; a reason not
 // named here is last-known, so a new verdict can never promote the catalog by
-// omission.
+// omission. A cache-wide refusal withholds it whichever of discovery or a kind
+// reported it: the rows may be another cluster's.
 func apiGroups(cf *CacheFacts) *list {
+	if cluster.RefusedCacheWide(cf.Health.Reason) {
+		return nil
+	}
 	l := list{}
 	switch cf.Discovery {
 	case "IdentityMismatch":

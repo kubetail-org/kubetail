@@ -268,6 +268,7 @@ func TestRenderCacheWideArmsWinOverTheRows(t *testing.T) {
 		"size limit":   {"SizeLimit", map[string]any{"status": "unknown", "reason": "SizeLimit"}},
 		"paused":       {"Paused", map[string]any{"status": "paused", "names": []any{"a"}}},
 		"store failed": {"StoreFailed", map[string]any{"status": "unknown", "reason": "StoreFailed"}},
+		"identity":     {"IdentityMismatch", map[string]any{"status": "unknown", "reason": "IdentityMismatch"}},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -317,6 +318,20 @@ func TestRenderDiscoveryVerdictHeadsTheCatalog(t *testing.T) {
 		_, present := part(t, Render(f), "inventory")["apiGroups"]
 		assert.False(t, present)
 	})
+}
+
+// A kind that finds the server answering as another cluster refuses the whole
+// cache, though discovery still says Discovered: every list may be that
+// cluster's.
+func TestRenderAKindRefusingTheIdentityWithholdsTheInventory(t *testing.T) {
+	f := fullFacts()
+	setReason(f, "pods", "IdentityMismatch")
+	f.Cache.Health = cluster.ClusterCacheHealth{Reason: "IdentityMismatch", TotalKinds: 4, UnhealthyKindRefs: refs("IdentityMismatch", "v1/pods")}
+	card := Render(f)
+	assert.Equal(t, map[string]any{"status": "unknown", "reason": "IdentityMismatch"}, part(t, card, "freshness"))
+	assert.Equal(t, map[string]any{"status": "unknown", "reason": "IdentityMismatch"}, inventoryPart(t, card, "namespaces"))
+	_, present := part(t, card, "inventory")["apiGroups"]
+	assert.False(t, present)
 }
 
 func TestRenderANeverIdentifiedCluster(t *testing.T) {
@@ -520,6 +535,7 @@ func TestVerdictIsTheCardsListRule(t *testing.T) {
 		"watching":              {cf: CacheFacts{Health: rollup("Watching"), Discovery: "Discovered"}, k: watching, rows: true, status: "watching", listed: true},
 		"cache paused":          {cf: CacheFacts{Health: rollup("Paused")}, k: watching, rows: true, status: "paused", listed: true},
 		"cache at size limit":   {cf: CacheFacts{Health: rollup("SizeLimit")}, k: watching, rows: true, status: "unknown", reason: "SizeLimit"},
+		"cache refused":         {cf: CacheFacts{Health: rollup("IdentityMismatch"), Discovery: "Discovered"}, k: watching, rows: true, status: "unknown", reason: "IdentityMismatch"},
 		"kind syncing":          {cf: CacheFacts{Health: rollup("Watching")}, k: &Kind{Reason: ""}, status: "syncing"},
 		"kind behind with rows": {cf: CacheFacts{Health: rollup("SyncFailed")}, k: &Kind{Reason: "SyncFailed"}, rows: true, status: "last-known", reason: "SyncFailed", listed: true},
 		"kind behind, no rows":  {cf: CacheFacts{Health: rollup("SyncFailed")}, k: &Kind{Reason: "SyncFailed"}, status: "unknown", reason: "SyncFailed"},
