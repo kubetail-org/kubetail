@@ -27,15 +27,15 @@ describe('index.html boot mark', () => {
   it('places the 80px static mark and drag strip inside #root, where the mount replaces them', () => {
     expect(html).toContain(
       '<div id="root"><div class="boot-drag" data-tauri-drag-region="deep"></div><div class="boot-mark" aria-hidden="true">' +
-        '<img class="light-only" src="/src/assets/icons/app-light.svg" width="80" height="80" alt="" />' +
-        '<img class="dark-only" src="/src/assets/icons/app-dark.svg" width="80" height="80" alt="" /></div></div>',
+        '<img class="light-only" src="/src/assets/icons/mark-light.svg" width="80" height="80" alt="" />' +
+        '<img class="dark-only" src="/src/assets/icons/mark-dark.svg" width="80" height="80" alt="" /></div></div>',
     );
   });
 });
 
 // src/assets/icons/ is make generate-desktop-icons' output; an edit there is lost on the next run.
 describe('src/assets/icons', () => {
-  it.each(['app-light.svg', 'app-dark.svg'])('holds src-icons/%s as it is', (name) => {
+  it.each(['mark-light.svg', 'mark-dark.svg'])('holds src-icons/%s as it is', (name) => {
     expect(readFileSync(`src/assets/icons/${name}`, 'utf8')).toBe(readFileSync(`src-icons/${name}`, 'utf8'));
   });
 });

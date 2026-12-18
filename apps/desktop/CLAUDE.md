@@ -4,7 +4,7 @@ A Kubernetes desktop app in three parts: the React webview (`src/`), the Tauri/R
 
 - **`lint/`** — Kubetail's own oxlint rules, which `.oxlintrc.json` loads. See `src/CLAUDE.md`, *Lint / build*.
 - **`design/`** — how the Figma design maps to `src/`. See `design/CLAUDE.md`.
-- **`src-icons/`** — the icon masters. `make generate-desktop-icons` generates `src-tauri/icons/`, `public/favicon.ico` and `src/assets/icons/`; edit only the masters. `app-macos.svg` sits on Apple's grid (an 824px square on 1024); `tray-macos.svg` is full-size, since tray-icon fits the image to 18pt.
+- **`src-icons/`** — the icon masters. `make generate-desktop-icons` generates `src-tauri/icons/`, `public/favicon.ico` and `src/assets/icons/`; edit only the masters. `app-macos.svg` sits on Apple's grid (an 824px square on 1024). `mark-*.svg` are the heptagon that `AppMark` and the Windows and Linux tray draw; the OS icons are a rounded square. `tray-macos.svg` is full-size: tray-icon fits it to 18pt.
 - **`licenses/`** — what the Linux packages carry. See `src-tauri/linux/CLAUDE.md`.
 - **`scripts/build-server.go`** — `tauri dev`/`tauri build` call it with `go run` from `apps/desktop/`, never `make` or `sh`, because on Windows Tauri runs them through `cmd.exe`.
 

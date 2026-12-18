@@ -20,14 +20,14 @@ import { AppMark } from './app-mark';
 describe('AppMark', () => {
   afterEach(cleanup);
 
-  it('draws the light and dark icons inline, decoratively', () => {
+  it('draws the light and dark heptagons inline, decoratively', () => {
     render(<AppMark size={24} />);
     const mark = screen.getByTestId('app-mark');
     expect(mark).toHaveAttribute('aria-hidden', 'true');
     const [light, dark] = mark.querySelectorAll('svg');
-    expect(light.querySelector('rect')).toHaveAttribute('fill', '#456EDE');
+    expect(light.querySelector('path')).toHaveAttribute('fill', '#456EDE');
     expect(light).toHaveClass('dark:hidden');
-    expect(dark.querySelector('rect')).toHaveAttribute('fill', '#BECCF3');
+    expect(dark.querySelector('path')).toHaveAttribute('fill', '#1E3A8A');
     expect(dark).toHaveClass('hidden', 'dark:block');
   });
 

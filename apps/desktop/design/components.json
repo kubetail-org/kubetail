@@ -13,10 +13,18 @@
         {
           "path": "src/components/primitives/app-mark.tsx",
           "blob": "0296fe718789f239cafda00f48bd85db01b79c7e"
+        },
+        {
+          "path": "src-icons/mark-light.svg",
+          "blob": "79c523665ff1b85c807583c0fd63d03efc2f40be"
+        },
+        {
+          "path": "src-icons/mark-dark.svg",
+          "blob": "3e8120d973a2aab51580ec8d48ec03aa389eaacc"
         }
       ],
       "notes": [
-        "The tile is color/app-mark-tile and the glyph color/app-mark-glyph, each holding its master's colour per mode; the masters are src-icons/app-light.svg and app-dark.svg."
+        "The tile is color/app-mark-tile and the glyph color/app-mark-glyph, each holding its master's colour per mode; the masters are src-icons/mark-light.svg and mark-dark.svg."
       ]
     },
     {
@@ -1539,10 +1547,23 @@
         {
           "path": "src-tauri/src/tray/dot.rs",
           "blob": "e096ec9171fa1c6aeec9a316c2e1f3eb93a2a282"
+        },
+        {
+          "path": "src-icons/mark-light.svg",
+          "blob": "79c523665ff1b85c807583c0fd63d03efc2f40be"
+        },
+        {
+          "path": "src-icons/tray-macos.svg",
+          "blob": "307b7ef48738712bd77af270d1f5f3f16b6e351e"
+        },
+        {
+          "path": "src-tauri/src/app.rs",
+          "symbol": "TRAY_ICON",
+          "blob": "f4e3dd2a61adcd75ef0fd79c0a9eec9fd28a004b"
         }
       ],
       "notes": [
-        "macOS draws the logo as a template image with a 6px dot over the button in the system colour; Windows and Linux draw the app icon with the dot, 42% of the icon, in its own bitmap, at #3b82f6, #f59e0b or #dc2626, over a cleared ring (drawn here in color/background)."
+        "macOS draws the logo as a template image with a 6px dot over the button in the system colour; Windows and Linux draw the heptagon mark in colour with the dot, 42% of the icon, in its own bitmap, at #3b82f6, #f59e0b or #dc2626, over a cleared ring (drawn here in color/background)."
       ]
     },
     {

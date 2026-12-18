@@ -390,7 +390,8 @@ generate-desktop: ## Regenerate the desktop app's committed protoc, gqlgen and c
 # Kubetail Desktop ships no mobile app, so the Android and iOS sets are dropped.
 # icon.icns comes from app-macos.svg, which follows Apple's icon grid. tray.png
 # comes from tray-macos.svg at 18pt @2x, the height tray-icon draws a macOS tray
-# image at.
+# image at. tray-color.png, the Windows and Linux tray, comes from mark-light.svg
+# at 64px, which the OS scales down to its tray's size.
 generate-desktop-icons: ## Regenerate the desktop's src-tauri/icons/, public/favicon.ico and src/assets/icons/ from src-icons/
 	cd $(DESKTOP_DIR) && rm -rf src-tauri/icons
 	cd $(DESKTOP_DIR) && pnpm tauri icon src-icons/app-light.svg
@@ -399,8 +400,10 @@ generate-desktop-icons: ## Regenerate the desktop's src-tauri/icons/, public/fav
 	cd $(DESKTOP_DIR) && mv src-tauri/icons/macos/icon.icns src-tauri/icons/icon.icns && rm -rf src-tauri/icons/macos
 	cd $(DESKTOP_DIR) && pnpm tauri icon src-icons/tray-macos.svg --png 36 -o src-tauri/icons/tray
 	cd $(DESKTOP_DIR) && mv src-tauri/icons/tray/36x36.png src-tauri/icons/tray.png && rmdir src-tauri/icons/tray
+	cd $(DESKTOP_DIR) && pnpm tauri icon src-icons/mark-light.svg --png 64 -o src-tauri/icons/tray
+	cd $(DESKTOP_DIR) && mv src-tauri/icons/tray/64x64.png src-tauri/icons/tray-color.png && rmdir src-tauri/icons/tray
 	cd $(DESKTOP_DIR) && cp src-tauri/icons/icon.ico public/favicon.ico
-	cd $(DESKTOP_DIR) && mkdir -p src/assets/icons && cp src-icons/app-light.svg src-icons/app-dark.svg src/assets/icons/
+	cd $(DESKTOP_DIR) && rm -rf src/assets/icons && mkdir src/assets/icons && cp src-icons/mark-light.svg src-icons/mark-dark.svg src/assets/icons/
 
 # Each full desktop check runs its parts, which share no output, so make -j
 # runs them in parallel. A part iterates on one component, or reproduces a CI
