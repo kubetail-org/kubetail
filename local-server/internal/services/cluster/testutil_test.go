@@ -245,7 +245,8 @@ type fakeKubestore struct {
 	mgr *kubestore.Manager
 
 	opened []int64
-	// noFile models a cache whose file is not there — a teardown that already ran.
+	// noFile forces the answer for a cache whose file is not there, whatever the manager
+	// holds.
 	noFile        atomic.Bool
 	clearedCaches []int64
 	removed       []int64
@@ -272,9 +273,10 @@ type fakeKubestore struct {
 	sizeLimitHub  *conflate.Hub[int64, struct{}]
 }
 
-// OpenExisting records the claim and hands back a real store, standing in for a cache
-// whose file exists. What the caller then does to a kind is kubestore's own business,
-// and its own tests'.
+// OpenExisting records the claim and opens through the real manager, so it answers as
+// production does: a cache with no file has none. A fixture that needs a cache's file
+// creates it. What the caller then does to a kind is kubestore's own business, and its
+// own tests'.
 func (f *fakeKubestore) OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error) {
 	if f.onOpen != nil {
 		f.onOpen(cacheID)
@@ -287,12 +289,11 @@ func (f *fakeKubestore) OpenExisting(ctx context.Context, cacheID int64) (*kubes
 	if f.err != nil {
 		return nil, false, f.err
 	}
-	// A removed cache has no file, as the real OpenExisting answers.
-	if f.noFile.Load() || f.mgr.Removed(cacheID) {
+	if f.noFile.Load() {
 		return nil, false, nil
 	}
-	store, err := f.mgr.OpenOrCreate(cacheID)
-	if err != nil {
+	store, ok, err := f.mgr.OpenExisting(ctx, cacheID)
+	if err != nil || !ok {
 		return nil, false, err
 	}
 	if f.afterOpen != nil {
@@ -307,6 +308,15 @@ func newFakeKubestore(t *testing.T) *fakeKubestore {
 	mgr := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
 	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
 	return &fakeKubestore{mgr: mgr}
+}
+
+// createFile makes cacheID's file, as a sync session's first claim does, for a test whose
+// cache must have one.
+func (f *fakeKubestore) createFile(t *testing.T, cacheID int64) {
+	t.Helper()
+	store, err := f.mgr.OpenOrCreate(cacheID)
+	require.NoError(t, err)
+	store.Release()
 }
 
 // kubestoreFake is the store registry a fixture wired, for a test that drives it.

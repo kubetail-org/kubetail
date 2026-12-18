@@ -840,6 +840,7 @@ func TestListObjectsAnswersAnEmptyCacheAsEmpty(t *testing.T) {
 	d, status := newClusterStatusDeps(t)
 	cluster := storedCluster(t, d, status, true, "uid-1")
 	cache := createCache(t, d.cacheClient, cluster, "uid-1")
+	kubestoreFake(d).createFile(t, int64(cache.ID))
 
 	got, ok, err := serviceOver(t, d).CachedData().ListObjects(ctx, clusterIDOf(cluster), ClusterCacheID(cache.ID), "v1", "pods")
 
