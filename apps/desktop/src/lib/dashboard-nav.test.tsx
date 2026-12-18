@@ -16,6 +16,9 @@ import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { gvrKey } from '@/lib/gvr';
+import type { GVR } from '@/lib/gvr';
+
 import type { ServerKind } from './dashboard-resources';
 
 // The hook composes `useFoldedSubscription` with the active-context → cluster/cache
@@ -112,7 +115,9 @@ let lastArgs: { variables?: { cacheID?: string }; pause?: boolean } | undefined;
 let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
 
 function pushFrame(type: string, kind: unknown, cacheID = lastArgs?.variables?.cacheID) {
-  acc = lastReducer!(acc, [{ clusterCachedDataKindCollectionWatch: { type, cacheID, namespace: '', kind } }]);
+  acc = lastReducer!(acc, [
+    { clusterCachedDataKindCollectionWatch: { type, id: gvrKey(kind as GVR), cacheID, namespace: '', kind } },
+  ]);
 }
 
 // The Bookmark closing the snapshot: what flips the watch from connecting to live.

@@ -121,6 +121,15 @@ type ClusterCachedKindCollectionWatchFrame struct {
 	Kind *ClusterCachedKind
 }
 
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ClusterCachedKindCollectionWatchFrame) ID() *ObjectID {
+	if f.Kind == nil {
+		return nil
+	}
+	return &f.Kind.ID
+}
+
 // KindRef identifies one kind exactly, whatever its sync state. The plural alone is
 // what a UI renders, but it does not IDENTIFY a kind — a CRD may reuse a built-in's
 // plural under another api group — so anything that keys on a kind needs the pair.

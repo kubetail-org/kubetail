@@ -17,6 +17,9 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { gvrKey } from '@/lib/gvr';
+import type { GVR } from '@/lib/gvr';
+
 // Mocks ---------------------------------------------------------------
 
 // Same seams as cluster-cached-data-events.test.tsx: an accumulator stand-in for
@@ -78,7 +81,9 @@ function pushFrame(
   cacheID = lastArgs?.variables?.cacheID,
   namespace = lastArgs?.variables?.namespace ?? '',
 ) {
-  acc = lastReducer!(acc, [{ clusterCachedDataKindCollectionWatch: { type, cacheID, namespace, kind: item } }]);
+  acc = lastReducer!(acc, [
+    { clusterCachedDataKindCollectionWatch: { type, id: gvrKey(item as GVR), cacheID, namespace, kind: item } },
+  ]);
 }
 
 // The Bookmark closing the snapshot: what flips the watch from connecting to live.

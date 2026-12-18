@@ -290,7 +290,7 @@ export function pushClusters(channelFor: (queryPart: string) => FakeChannel, row
     ch.onmessage!(
       JSON.stringify({
         type: 'next',
-        payload: { data: { clusterCollectionWatch: { type: 'Added', cluster: clusterOf(r) } } },
+        payload: { data: { clusterCollectionWatch: { type: 'Added', id: r.id, cluster: clusterOf(r) } } },
       }),
     );
   });
@@ -302,7 +302,7 @@ export function pushClusterModified(channelFor: (queryPart: string) => FakeChann
   channelFor('clusterCollectionWatch').onmessage!(
     JSON.stringify({
       type: 'next',
-      payload: { data: { clusterCollectionWatch: { type: 'Modified', cluster: clusterOf(row) } } },
+      payload: { data: { clusterCollectionWatch: { type: 'Modified', id: row.id, cluster: clusterOf(row) } } },
     }),
   );
 }

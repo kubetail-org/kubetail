@@ -32,7 +32,7 @@ export const DASHBOARD_CHAT_TABS_STORAGE_KEY = storageKey('dashboard-chat-tabs')
 
 export type DashboardChatTab = { chat: Chat };
 
-export type ActiveAbsence = 'loading' | 'deleted' | 'elsewhere';
+export type ActiveAbsence = 'loading' | 'deleted' | 'elsewhere' | 'unread';
 
 type DashboardChatTabsContextValue = {
   tabs: DashboardChatTab[];
@@ -65,7 +65,7 @@ function readStoredIDs(): string[] {
 export function DashboardChatTabsProvider({ children }: { children: ReactNode }) {
   const { chat: active } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { chats, phase, dropped } = useChats();
+  const { chats, unread, phase } = useChats();
   const { clusterID, phase: clusterPhase } = useActiveCluster();
   const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
 
@@ -81,23 +81,24 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   const [awaiting, setAwaiting] = useState<ReadonlySet<string>>(() => new Set());
 
   const known = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
+  // A chat the list names but could not read exists, though it draws no tab.
+  const named = (id: string) => known.has(id) || unread.has(id);
 
   let next = ids;
   let nextAwaiting = awaiting;
   if (active !== seen) {
     setSeen(active);
     if (active && !next.includes(active)) next = [...next, active];
-    if (active && !known.has(active) && !awaiting.has(active)) nextAwaiting = new Set([...awaiting, active]);
+    if (active && !named(active) && !awaiting.has(active)) nextAwaiting = new Set([...awaiting, active]);
   }
-  // The wait ends once the list holds the id: from then on its absence is a deletion.
-  if ([...nextAwaiting].some((id) => known.has(id))) {
-    nextAwaiting = new Set([...nextAwaiting].filter((id) => !known.has(id)));
+  // The wait ends once the list names the id: from then on its absence is a deletion.
+  if ([...nextAwaiting].some(named)) {
+    nextAwaiting = new Set([...nextAwaiting].filter((id) => !named(id)));
   }
-  // Absence says a chat is gone only in a whole list: after its Bookmark, with no change
-  // dropped.
-  const whole = hasSnapshot(phase) && !dropped;
+  // Absence says a chat is gone only in a whole list: after its Bookmark.
+  const whole = hasSnapshot(phase);
   // The active chat stays; its pane says when it is gone.
-  const kept = (id: string) => id === active || known.has(id) || nextAwaiting.has(id);
+  const kept = (id: string) => id === active || named(id) || nextAwaiting.has(id);
   if (whole && !next.every(kept)) next = next.filter(kept);
   if (next !== ids) setIDs(next);
   if (nextAwaiting !== awaiting) setAwaiting(nextAwaiting);
@@ -140,6 +141,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
     let activeAbsence: ActiveAbsence | undefined;
     if (active !== undefined && !activeChat) {
       if (listedChat) activeAbsence = scoped ? 'elsewhere' : 'loading';
+      else if (unread.has(active)) activeAbsence = 'unread';
       else activeAbsence = awaiting.has(active) ? 'loading' : 'deleted';
     }
     const markDeleted = (id: string) =>
@@ -154,7 +156,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
       close,
       newChat: () => select(undefined),
     };
-  }, [ids, known, scope, scoped, active, awaiting, navigate]);
+  }, [ids, known, unread, scope, scoped, active, awaiting, navigate]);
 
   return <DashboardChatTabsContext.Provider value={value}>{children}</DashboardChatTabsContext.Provider>;
 }

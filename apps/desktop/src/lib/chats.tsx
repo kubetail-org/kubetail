@@ -15,7 +15,7 @@
 // What a window reads about chats: the recent list and one chat's transcript, each a
 // collection watch folded into an id-keyed map. Stored records with no cache behind them,
 // so there is no provenance to guard and no need for `useCacheCollectionWatch`.
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 
 import { graphql } from '@/gql';
 import type {
@@ -25,15 +25,15 @@ import type {
   ToolActionKind,
 } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
-import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
-import type { Keyed } from '@/lib/graphql/collection-watch';
-import { useFoldedSubscription, subscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 const ChatCollectionWatchDocument = graphql(`
   subscription ChatCollectionWatch {
     chatCollectionWatch {
       type
+      id
       chat {
         id
         title
@@ -55,6 +55,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
   subscription ChatMessageCollectionWatch($chatID: ChatID!) {
     chatMessageCollectionWatch(chatID: $chatID) {
       type
+      id
       revision
       message {
         id
@@ -443,15 +444,17 @@ export function chatTitleHasLineBreak(title: string): boolean {
 }
 
 const reduceChats = collectionWatchReducer(
-  ({ chatCollectionWatch: { type, chat } }: ChatCollectionWatchSubscription) => ({
+  ({ chatCollectionWatch: { type, id, chat } }: ChatCollectionWatchSubscription) => ({
     type,
+    id,
     item: chat,
   }),
 );
 
 const reduceChatMessages = collectionWatchReducer(
-  ({ chatMessageCollectionWatch: { type, message, revision } }: ChatMessageCollectionWatchSubscription) => ({
+  ({ chatMessageCollectionWatch: { type, id, message, revision } }: ChatMessageCollectionWatchSubscription) => ({
     type,
+    id,
     item: message,
     revision,
   }),
@@ -463,26 +466,20 @@ const reduceChatMessages = collectionWatchReducer(
 
 type ChatList = {
   chats: Chat[];
+  /** The ids the list names but could not read: chats that exist, though `chats` lacks them. */
+  unread: ReadonlySet<string>;
   phase: SubscriptionPhase;
-  /** A change arrived with no chat, so a chat missing from `chats` may still exist. */
-  dropped: boolean;
 };
 
-/** The recent list, newest first. */
+const NONE: ReadonlySet<string> = new Set();
+
+/** The recent list, newest first. A reconnect keeps the last whole list until its replay is whole. */
 export function useChats(): ChatList {
   const { data, connected, error } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
     unshared: true,
   });
 
-  // A reconnect replays the list from nothing. Until its Bookmark, the last synced list
-  // stands in for the rows the replay has yet to reach, each replaced as its own record
-  // lands: only the Bookmark can say a chat is gone.
-  const [lastSynced, setLastSynced] = useState<Keyed<Chat>>();
-  if (data?.snapshotComplete && data.items !== lastSynced) setLastSynced(data.items);
-  const items = useMemo(() => {
-    if (data?.snapshotComplete || !lastSynced) return data?.items;
-    return new Map([...lastSynced, ...(data?.items ?? [])]);
-  }, [data, lastSynced]);
+  const items = data?.items;
   // `updatedAt` is an ISO string, so it is parsed rather than compared as text. The
   // Local-Server stores millis, so two chats can share one; the id (opaque text) breaks the
   // tie, so the order is at least stable.
@@ -494,42 +491,25 @@ export function useChats(): ChatList {
     [items],
   );
 
-  return {
-    chats,
-    phase: subscriptionPhase(!!data?.snapshotComplete, connected, error),
-    dropped: !!data?.dropped,
-  };
+  return { chats, unread: data?.unread ?? NONE, phase: collectionPhase(data, connected, error) };
 }
 
 /**
  * One chat's messages in `seq` order. A streaming answer arrives as `Modified` frames
  * carrying the whole text so far. `revision` is the last `Bookmark`'s: every message
  * committed at or before it is in `messages` unless a later write deleted it. It is
- * null before the first, across a reconnect until the new snapshot's, and once a
- * change was dropped.
+ * null before the first.
  */
 export function useChatMessages(chatID: string): {
   messages: ChatMessage[];
   phase: SubscriptionPhase;
   revision: number | null;
 } {
-  const { data, connected, error, reopen } = useFoldedSubscription(
+  const { data, connected, error } = useFoldedSubscription(
     { query: ChatMessageCollectionWatchDocument, variables: { chatID } },
     reduceChatMessages,
     { unshared: true },
   );
-
-  // A dropped change may be the answer a send awaits, so the stream opens again and
-  // its replay folds onto nothing. Once: a replay that drops too is left without a
-  // revision, never reopened in a loop. A snapshot folded whole arms it again.
-  const dropped = data?.dropped ?? false;
-  const [armed, setArmed] = useState(true);
-  if (dropped && armed) {
-    setArmed(false);
-    reopen();
-  } else if (!dropped && !armed && data?.snapshotComplete) {
-    setArmed(true);
-  }
 
   const items = data?.items;
   // `seq` is the order; `createdAt` is not, since two windows can send into one chat.
@@ -537,7 +517,7 @@ export function useChatMessages(chatID: string): {
 
   return {
     messages,
-    phase: subscriptionPhase(!!data?.snapshotComplete, connected, error),
+    phase: collectionPhase(data, connected, error),
     revision: data?.revision ?? null,
   };
 }

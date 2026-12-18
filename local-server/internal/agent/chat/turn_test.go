@@ -316,6 +316,17 @@ func TestContentForReaderLeavesARowItCannotParse(t *testing.T) {
 	assert.Equal(t, emptyCitations, citations)
 }
 
+// An empty row is no blocks: the wire's content is non-null, and an empty value
+// would marshal as null and null the whole message.
+func TestContentForReaderReadsAnEmptyRowAsNoBlocks(t *testing.T) {
+	t.Parallel()
+
+	content, citations := contentForReader("", llm.DialectFake)
+
+	assert.Equal(t, emptyContent, content)
+	assert.Equal(t, emptyCitations, citations)
+}
+
 // A tool call's status change is a Modified frame even with the content unchanged,
 // and a frame already emitted still reads as it did: every frame carries the
 // string it was built with.
@@ -375,8 +386,7 @@ var source = llm.Citation{Type: "web_search_result_location", URL: "https://kube
 // citationsOf is a served message's citations.
 func citationsOf(t *testing.T, msg ChatMessage) []llm.Citation {
 	t.Helper()
-	list, err := msg.CitationList()
-	require.NoError(t, err)
+	list := msg.CitationList()
 	citations := make([]llm.Citation, 0, len(list))
 	for _, c := range list {
 		citations = append(citations, *c)
@@ -400,8 +410,7 @@ func TestAShownCallIsServedWithWhatItsRunResolved(t *testing.T) {
 
 	want := &tools.Action{Description: "opened", Command: &tools.CommandAction{Text: `{"ok":true}`}}
 	for _, m := range []ChatMessage{got, stored[1]} {
-		calls, err := m.ToolCallList()
-		require.NoError(t, err)
+		calls := m.ToolCallList()
 		require.Len(t, calls, 2)
 		assert.Equal(t, want, calls[0].Action)
 		assert.Equal(t, &tools.Action{Command: &tools.CommandAction{Text: `{}`}}, calls[1].Action, "the arguments' reading")
@@ -463,8 +472,7 @@ func TestASearchIsDrawnAsItsQueryAndItsSources(t *testing.T) {
 
 	assert.Equal(t, StatusComplete, got.Status)
 	assert.Equal(t, []llm.Block{llm.TextBlock("Let me search."), searched, llm.TextBlock("It shipped.")}, blocksOf(t, got))
-	calls, err := got.ToolCallList()
-	require.NoError(t, err)
+	calls := got.ToolCallList()
 	require.Len(t, calls, 1)
 	assert.Equal(t, ToolCallRunsOnModelProvider, calls[0].RunsOn)
 	assert.Equal(t, &tools.SearchAction{Query: "kubernetes 1.36"}, calls[0].Action.Search)
@@ -608,8 +616,7 @@ func TestASearchIsAProviderRow(t *testing.T) {
 	})
 	close(gate)
 
-	calls, err := live.Message.ToolCallList()
-	require.NoError(t, err)
+	calls := live.Message.ToolCallList()
 	require.Len(t, calls, 1)
 	assert.Equal(t, "srv_1", calls[0].ToolUseID)
 	assert.Empty(t, calls[0].Status, "the app ran nothing, so it has no status to report")
@@ -1719,8 +1726,7 @@ func TestACallOfAToolTurnedOffIsRefusedAndStillDraws(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, `{"error":"unknown-tool"}`, rows[0].result)
 	assert.Equal(t, "echo/v1", rows[0].contract)
-	calls, err := settled.ToolCallList()
-	require.NoError(t, err)
+	calls := settled.ToolCallList()
 	require.Len(t, calls, 1)
 	assert.Equal(t, &tools.Action{Command: &tools.CommandAction{Text: `{"x":1}`}}, calls[0].Action)
 }

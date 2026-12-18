@@ -289,3 +289,11 @@ func drainFrames[T any](t *testing.T, ch <-chan T) {
 	}()
 	testutil.Recv(t, closed, "the stream's end")
 }
+
+func TestNotificationCollectionWatchFrameIDIsItsNotifications(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, NotificationCollectionWatchFrame{Type: apimeta.CollectionWatchFrameBookmark}.ID())
+	frame := NotificationCollectionWatchFrame{Type: apimeta.CollectionWatchFrameAdded, Notification: &Notification{ID: "n1"}}
+	assert.Equal(t, new(NotificationID("n1")), frame.ID())
+}

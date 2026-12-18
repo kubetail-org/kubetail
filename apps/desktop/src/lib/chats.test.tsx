@@ -47,19 +47,21 @@ const {
 } = await import('./chats');
 
 let acc: unknown;
-let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
+let lastReducer: { (prev: unknown, frames: unknown[]): unknown; restart?: (last: unknown) => unknown } | undefined;
 let lastArgs: { query?: DocumentNode; variables?: { chatID?: string } } | undefined;
 let lastOptions: { unshared?: boolean } | undefined;
-// A reopen starts a new stream, whose replay folds onto nothing.
-const reopen = vi.fn(() => {
-  acc = undefined;
-});
 
-function push(wrapper: string, ...frames: unknown[]) {
+// Each frame names its item beside it, unless the test names it.
+function push(wrapper: string, field: string, ...frames: Record<string, unknown>[]) {
   acc = lastReducer!(
     acc,
-    frames.map((f) => ({ [wrapper]: f })),
+    frames.map((f) => ({ [wrapper]: { id: (f[field] as { id: string } | null)?.id, ...f } })),
   );
+}
+
+// A reconnect: the new stream folds onto what the hook's restart makes of the last.
+function reconnect() {
+  acc = lastReducer!.restart!(acc);
 }
 
 function render<T>(hook: () => T, connected = true) {
@@ -67,7 +69,7 @@ function render<T>(hook: () => T, connected = true) {
     lastArgs = args;
     lastReducer = reduce;
     lastOptions = options;
-    return { data: acc, connected, reopen };
+    return { data: acc, connected };
   });
   return renderHook(hook);
 }
@@ -86,7 +88,8 @@ describe('useChats', () => {
     createdAt: '2026-09-01T00:00:00Z',
     updatedAt,
   });
-  const pushChats = (...frames: { type: string; chat: unknown }[]) => push('chatCollectionWatch', ...frames);
+  const pushChats = (...frames: { type: string; id?: string; chat: unknown }[]) =>
+    push('chatCollectionWatch', 'chat', ...frames);
   const renderChats = () => render(() => useChats());
 
   // The composer's sandbox button reads the chat's switch off the list, so every
@@ -116,8 +119,8 @@ describe('useChats', () => {
     expect(result.current.chats.map((c) => c.id)).toEqual(['a']);
   });
 
-  // A reconnect masks the old connection's list until the replay's Bookmark.
-  it('holds the last synced list through a replay, taking each record as it lands', () => {
+  // A reconnect keeps the last whole list on show until the replay's Bookmark.
+  it('holds the last synced list through a replay, reconnecting, then takes the replay whole', () => {
     const { result, rerender } = renderChats();
     pushChats(
       { type: 'Added', chat: chat('a', '2026-09-01T10:00:00Z') },
@@ -126,20 +129,42 @@ describe('useChats', () => {
     );
     rerender();
 
-    acc = undefined;
-    rerender();
-    expect(result.current.phase).toBe('connecting');
-    expect(result.current.chats.map((c) => c.title)).toEqual(['chat a', 'chat b']);
-
+    reconnect();
     pushChats({ type: 'Added', chat: { ...chat('b', '2026-09-01T11:00:00Z'), title: 'renamed' } });
     rerender();
-    expect(result.current.chats.map((c) => c.title)).toEqual(['renamed', 'chat a']);
+    expect(result.current.phase).toBe('reconnecting');
+    expect(result.current.chats.map((c) => c.title)).toEqual(['chat a', 'chat b']);
 
     // The Bookmark says what the replay left out is gone.
     pushChats({ type: 'Bookmark', chat: null });
     rerender();
     expect(result.current.phase).toBe('live');
     expect(result.current.chats.map((c) => c.title)).toEqual(['renamed']);
+  });
+
+  // A replay frame whose chat failed to resolve still names it: the chat stays, and
+  // leaves only when a Deleted names it.
+  it('keeps a chat the replay could not read, until a Deleted names it', () => {
+    const { result, rerender } = renderChats();
+    pushChats(
+      { type: 'Added', chat: chat('x', '2026-09-01T10:00:00Z') },
+      { type: 'Added', chat: chat('y', '2026-09-01T09:00:00Z') },
+      { type: 'Bookmark', chat: null },
+    );
+    rerender();
+
+    reconnect();
+    pushChats(
+      { type: 'Added', chat: chat('x', '2026-09-01T10:00:00Z') },
+      { type: 'Added', id: 'y', chat: null },
+      { type: 'Bookmark', chat: null },
+    );
+    rerender();
+    expect(result.current.chats.map((c) => c.id)).toEqual(['x', 'y']);
+
+    pushChats({ type: 'Deleted', id: 'y', chat: null });
+    rerender();
+    expect(result.current.chats.map((c) => c.id)).toEqual(['x']);
   });
 
   it('sorts by updatedAt newest first, parsing the ISO wire value', () => {
@@ -199,19 +224,6 @@ describe('useChats', () => {
     expect(result.current.chats).toEqual([]);
   });
 
-  // The Bookmark still closes the snapshot, but a missing chat may be the one dropped.
-  it('says a change was dropped, through the Bookmark after it', () => {
-    const { result, rerender } = renderChats();
-    pushChats({ type: 'Added', chat: chat('a', '2026-09-01T10:00:00Z') }, { type: 'Bookmark', chat: null });
-    rerender();
-    expect(result.current.dropped).toBe(false);
-
-    pushChats({ type: 'Added', chat: null }, { type: 'Bookmark', chat: null });
-    rerender();
-    expect(result.current.phase).toBe('live');
-    expect(result.current.dropped).toBe(true);
-  });
-
   // The list is unscoped and the mode rides on every row; filtering is the caller's.
   it('carries a chat mode through the fold', () => {
     const { result, rerender } = renderChats();
@@ -241,7 +253,7 @@ describe('useChatMessages', () => {
     ...over,
   });
   const pushMessages = (...frames: { type: string; message: unknown; revision?: number }[]) =>
-    push('chatMessageCollectionWatch', ...frames);
+    push('chatMessageCollectionWatch', 'message', ...frames);
   const renderMessages = () => render(() => useChatMessages('chat-1'));
 
   it('watches the chat it was given, on a connection of its own', () => {
@@ -344,7 +356,7 @@ describe('useChatMessages', () => {
   it("selects the Bookmark's revision and each message's commit revision", () => {
     renderMessages();
     const query = print(lastArgs!.query!);
-    expect(query).toMatch(/chatMessageCollectionWatch\(chatID: \$chatID\) \{\s+type\s+revision\s+message \{/);
+    expect(query).toMatch(/chatMessageCollectionWatch\(chatID: \$chatID\) \{\s+type\s+id\s+revision\s+message \{/);
     expect(query).toMatch(/message \{\s+id\s+chatID\s+seq\s+commitRevision\s/);
   });
 
@@ -357,42 +369,6 @@ describe('useChatMessages', () => {
     pushMessages({ type: 'Bookmark', message: null, revision: 4 });
     rerender();
     expect(result.current.revision).toBe(4);
-  });
-
-  // The change it dropped may be the answer a send awaits: only a replay can say.
-  it('opens its stream again when a change is dropped, and holds no revision', () => {
-    const { result, rerender } = renderMessages();
-    pushMessages({ type: 'Added', message: msg('m1', 1) }, { type: 'Bookmark', message: null, revision: 1 });
-    rerender();
-    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 2 });
-    rerender();
-    expect(result.current.revision).toBeNull();
-    expect(reopen).toHaveBeenCalledTimes(1);
-  });
-
-  it('opens no third stream when the replay drops a change too', () => {
-    const { rerender } = renderMessages();
-    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 1 });
-    rerender();
-    expect(reopen).toHaveBeenCalledTimes(1);
-
-    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 1 });
-    rerender();
-    rerender();
-    expect(reopen).toHaveBeenCalledTimes(1);
-  });
-
-  it('reopens again once a replay folds whole to its Bookmark', () => {
-    const { result, rerender } = renderMessages();
-    pushMessages({ type: 'Added', message: null }, { type: 'Bookmark', message: null, revision: 1 });
-    rerender();
-    pushMessages({ type: 'Added', message: msg('m1', 1) }, { type: 'Bookmark', message: null, revision: 1 });
-    rerender();
-    expect(result.current.revision).toBe(1);
-
-    pushMessages({ type: 'Modified', message: null });
-    rerender();
-    expect(reopen).toHaveBeenCalledTimes(2);
   });
 
   it('drops a message on Deleted', () => {

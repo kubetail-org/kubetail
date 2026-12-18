@@ -19,7 +19,6 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect } from 'react';
 
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useKubeConfig } from '@/lib/kube-config';
 import type { KubeContextInfo } from '@/lib/kube-config';
@@ -66,7 +65,8 @@ export function useActiveKubeContext(): ActiveKubeContext {
 // Fixes the window's cluster in the `kubeContext` param once one resolves, so a later
 // change to the default moves no open window. A window that resolves nothing writes
 // nothing and follows the default until one resolves; a param naming a gone context
-// is rewritten to what replaced it. Replaces the history entry: it is not a move the
+// is rewritten to what replaced it, read off a live list alone: a reconnect's replay may
+// yet name it. Replaces the history entry: it is not a move the
 // user made, so Back must not undo it. Called once per window, by `AppLayout`'s
 // `FixWindowContext`.
 export function useFixWindowContext() {
@@ -75,7 +75,7 @@ export function useFixWindowContext() {
   const { context, phase } = useActiveKubeContext();
 
   useEffect(() => {
-    if (!hasSnapshot(phase) || context === '' || context === param) return;
+    if (phase !== 'live' || context === '' || context === param) return;
     void navigate({ to: '.', search: (prev) => ({ ...prev, kubeContext: context }), replace: true });
   }, [context, phase, param, navigate]);
 }

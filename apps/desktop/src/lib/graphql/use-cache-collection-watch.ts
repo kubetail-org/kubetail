@@ -26,10 +26,14 @@
 import { useMemo } from 'react';
 import type { AnyVariables, UseSubscriptionArgs } from 'urql';
 
-import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionPhase, collectionWatchReducer, restartCollectionWatch } from '@/lib/graphql/collection-watch';
 import type { CollectionChange, CollectionState } from '@/lib/graphql/collection-watch';
-import { subscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
-import type { SubscriptionOptions, SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import type {
+  SubscriptionOptions,
+  SubscriptionPhase,
+  SubscriptionReducer,
+} from '@/lib/graphql/use-folded-subscription';
 
 // The reduced set, tagged with the provenance its items were folded under.
 type CollectionSnapshot<T> = CollectionState<T> & { provenance: string };
@@ -45,33 +49,40 @@ export function joinProvenance(...parts: string[]): string {
   return parts.join('\u001f');
 }
 
+// Folds the frames of `currentProvenance` alone onto a set folded under it.
+function provenanceReducer<Data, T>(
+  select: (data: Data) => CacheCollectionChange<T>,
+  currentProvenance: string,
+): SubscriptionReducer<Data, CollectionSnapshot<T>> {
+  const fold = collectionWatchReducer((change: CacheCollectionChange<T>) => change);
+  const reduce: SubscriptionReducer<Data, CollectionSnapshot<T>> = (prev, frames) => {
+    // Fold onto nothing when the current provenance changed under us (cache swap / kind switch).
+    const base = prev && prev.provenance === currentProvenance ? prev : undefined;
+    // Drop stragglers from a superseded subscription.
+    const current = frames.map(select).filter((change) => change.provenance === currentProvenance);
+    return { ...fold(base, current), provenance: currentProvenance };
+  };
+  // A reconnect keeps the last whole set on show; the fold drops it if its provenance moved.
+  reduce.restart = restartCollectionWatch;
+  return reduce;
+}
+
 // Runs a per-cache collection watch; returns reduced items (insertion order) plus `phase`.
 // Liveness (`active`) stays with the caller, which derived `pause` from it.
 export function useCacheCollectionWatch<Data, T>(
   args: UseSubscriptionArgs<AnyVariables, Data>,
   opts: {
-    // Extract the change type, item, and frame provenance from a raw frame.
+    // Extract the change type, id, item, and frame provenance from a raw frame.
     select: (data: Data) => CacheCollectionChange<T>;
-    // The item's stable map key (uid, or apiVersion/resource for kinds).
-    keyOf: (item: T) => string;
     // The active subscription's provenance — built off the same dimensions `select` reads.
     currentProvenance: string;
   } & SubscriptionOptions,
 ): { items: T[]; phase: SubscriptionPhase } {
-  const { select, keyOf, currentProvenance, unshared } = opts;
+  const { select, currentProvenance, unshared } = opts;
 
-  const { data, connected, error } = useFoldedSubscription(
-    args,
-    (prev: CollectionSnapshot<T> | undefined, frames) => {
-      // Restart when the current provenance changed under us (cache swap / kind switch).
-      const base = prev && prev.provenance === currentProvenance ? prev : undefined;
-      // Drop stragglers from a superseded subscription.
-      const current = frames.map(select).filter((change) => change.provenance === currentProvenance);
-      const reduce = collectionWatchReducer((change: CacheCollectionChange<T>) => change, keyOf);
-      return { ...reduce(base, current), provenance: currentProvenance };
-    },
-    { unshared },
-  );
+  const { data, connected, error } = useFoldedSubscription(args, provenanceReducer(select, currentProvenance), {
+    unshared,
+  });
 
   // Read only a set tagged for the current provenance: on a swap/switch the accumulator
   // still holds the previous one's set for the render in which `currentProvenance` flips,
@@ -80,5 +91,5 @@ export function useCacheCollectionWatch<Data, T>(
   const activeItems = active?.items;
   const items = useMemo(() => (activeItems ? [...activeItems.values()] : []), [activeItems]);
 
-  return { items, phase: subscriptionPhase(!!active?.snapshotComplete, connected, error) };
+  return { items, phase: collectionPhase(active, connected, error) };
 }

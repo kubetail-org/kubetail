@@ -179,3 +179,11 @@ func TestAClearLeavesItsWatchAsDeleted(t *testing.T) {
 	require.NoError(t, h.svc.Clear(t.Context(), new(clusterA)))
 	expect(t, st, apimeta.CollectionWatchFrameDeleted, "n")
 }
+
+func TestMemoryCollectionWatchFrameIDIsItsMemory(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, MemoryCollectionWatchFrame{Type: apimeta.CollectionWatchFrameBookmark}.ID())
+	frame := MemoryCollectionWatchFrame{Type: apimeta.CollectionWatchFrameAdded, Memory: &Memory{ID: "m1"}}
+	assert.Equal(t, new(MemoryID("m1")), frame.ID())
+}

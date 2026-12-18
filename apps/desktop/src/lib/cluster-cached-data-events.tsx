@@ -32,6 +32,7 @@ const ClusterCachedDataEventCollectionWatchDocument = graphql(`
   subscription ClusterCachedDataEventCollectionWatch($id: ClusterID!, $cacheID: ObjectID!) {
     clusterCachedDataEventCollectionWatch(id: $id, cacheID: $cacheID) {
       type
+      id
       cacheID
       event {
         uid
@@ -180,9 +181,8 @@ export function useClusterCachedDataEvents({ unshared = false }: { unshared?: bo
     {
       select: (d) => {
         const f = d.clusterCachedDataEventCollectionWatch;
-        return { type: f.type, item: f.event, provenance: joinProvenance(f.cacheID) };
+        return { type: f.type, id: f.id, item: f.event, provenance: joinProvenance(f.cacheID) };
       },
-      keyOf: (e) => e.uid,
       currentProvenance: joinProvenance(cacheID ?? ''),
       unshared,
     },

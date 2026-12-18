@@ -3382,3 +3382,11 @@ func TestTheControllersCatalogReadOfARemovedCacheIsAbsent(t *testing.T) {
 	assert.Nil(t, rows)
 	assert.False(t, everSwept)
 }
+
+func TestClusterCacheCollectionWatchFrameIDIsItsCaches(t *testing.T) {
+	t.Parallel()
+
+	assert.Nil(t, ClusterCacheCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+	frame := ClusterCacheCollectionWatchFrame{Type: CollectionWatchFrameAdded, Cache: &ClusterCache{ID: 7}}
+	assert.Equal(t, new(ObjectID(7)), frame.ID())
+}

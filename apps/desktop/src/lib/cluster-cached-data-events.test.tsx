@@ -93,7 +93,9 @@ let lastArgs: { variables?: { cacheID?: string }; pause?: boolean } | undefined;
 let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
 
 function pushFrame(type: string, event: unknown, cacheID = lastArgs?.variables?.cacheID) {
-  acc = lastReducer!(acc, [{ clusterCachedDataEventCollectionWatch: { type, cacheID, event } }]);
+  acc = lastReducer!(acc, [
+    { clusterCachedDataEventCollectionWatch: { type, id: (event as { uid: string } | null)?.uid, cacheID, event } },
+  ]);
 }
 
 // The Bookmark closing the snapshot: what flips the watch from connecting to live.
@@ -129,6 +131,7 @@ describe('useClusterCachedDataEvents', () => {
     pushFrame('Added', evt('a', { at: '2026-07-20T10:00:00Z' }));
     pushFrame('Added', evt('b', { at: '2026-07-20T10:05:00Z' }));
     pushFrame('Added', evt('c', { at: '2026-07-20T10:02:00Z' }));
+    pushBookmark();
     rerender();
     // Newest lastSeen first: b (10:05), c (10:02), a (10:00).
     expect(uids(result.current.events)).toEqual(['b', 'c', 'a']);
@@ -138,6 +141,7 @@ describe('useClusterCachedDataEvents', () => {
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true)] });
     const { result, rerender } = renderHook(() => useClusterCachedDataEvents());
     pushFrame('Added', evt('a', { count: 1 }));
+    pushBookmark();
     rerender();
     expect(result.current.events[0].count).toBe(1);
 
@@ -152,6 +156,7 @@ describe('useClusterCachedDataEvents', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataEvents());
     pushFrame('Added', evt('a', { at: '2026-07-20T10:00:00Z' }));
     pushFrame('Added', evt('b', { at: '2026-07-20T10:01:00Z' }));
+    pushBookmark();
     rerender();
     expect(uids(result.current.events)).toEqual(['b', 'a']);
 
@@ -165,6 +170,7 @@ describe('useClusterCachedDataEvents', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataEvents());
     expect(lastArgs?.variables?.cacheID).toBe('c1');
     pushFrame('Added', evt('a'));
+    pushBookmark();
     rerender();
     expect(result.current.events).toHaveLength(1);
 
@@ -176,6 +182,7 @@ describe('useClusterCachedDataEvents', () => {
     expect(result.current.events).toEqual([]);
 
     pushFrame('Added', evt('z'));
+    pushBookmark();
     rerender();
     expect(uids(result.current.events)).toEqual(['z']);
   });
@@ -184,11 +191,13 @@ describe('useClusterCachedDataEvents', () => {
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true, 'c1', 'uid-1')] });
     const { result, rerender } = renderHook(() => useClusterCachedDataEvents());
     pushFrame('Added', evt('a'));
+    pushBookmark();
     rerender();
 
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true, 'c2', 'uid-2')] });
     rerender();
     pushFrame('Added', evt('x'), 'c2');
+    pushBookmark('c2');
     rerender();
     expect(uids(result.current.events)).toEqual(['x']);
 
@@ -208,6 +217,7 @@ describe('useClusterCachedDataEvents', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataEvents());
     pushFrame('Added', evt('a'));
     pushFrame('Added', evt('b'));
+    pushBookmark();
     rerender();
     expect(uids(result.current.events).toSorted()).toEqual(['a', 'b']);
 
@@ -215,6 +225,7 @@ describe('useClusterCachedDataEvents', () => {
     // (no Deleted frame ever arrives for 'a').
     pushReset();
     pushFrame('Added', evt('b'));
+    pushBookmark();
     rerender();
     expect(uids(result.current.events)).toEqual(['b']);
   });

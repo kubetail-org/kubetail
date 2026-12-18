@@ -77,7 +77,16 @@ function pushFrame(
   resource = lastArgs?.variables?.resource,
 ) {
   acc = lastReducer!(acc, [
-    { clusterCachedDataObjectCollectionWatch: { type, cacheID, apiVersion, resource, object } },
+    {
+      clusterCachedDataObjectCollectionWatch: {
+        type,
+        id: (object as { uid: string } | null)?.uid,
+        cacheID,
+        apiVersion,
+        resource,
+        object,
+      },
+    },
   ]);
 }
 
@@ -135,6 +144,7 @@ describe('useClusterCachedDataObjects', () => {
     pushFrame('Added', obj('b', { namespace: 'kube-system', name: 'b' }));
     pushFrame('Added', obj('a', { namespace: 'default', name: 'a' }));
     pushFrame('Added', obj('c', { namespace: 'default', name: 'c' }));
+    pushBookmark();
     rerender();
     // default/a, default/c, kube-system/b.
     expect(uids(result.current.objects)).toEqual(['a', 'c', 'b']);
@@ -144,6 +154,7 @@ describe('useClusterCachedDataObjects', () => {
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true)] });
     const { result, rerender } = renderHook(() => useClusterCachedDataObjects(PODS));
     pushFrame('Added', obj('a', { name: 'pod-a' }));
+    pushBookmark();
     rerender();
     expect(result.current.objects[0].name).toBe('pod-a');
 
@@ -158,6 +169,7 @@ describe('useClusterCachedDataObjects', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataObjects(PODS));
     pushFrame('Added', obj('a', { name: 'a' }));
     pushFrame('Added', obj('b', { name: 'b' }));
+    pushBookmark();
     rerender();
     expect(uids(result.current.objects)).toEqual(['a', 'b']);
 
@@ -171,6 +183,7 @@ describe('useClusterCachedDataObjects', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataObjects(PODS));
     expect(lastArgs?.variables?.cacheID).toBe('c1');
     pushFrame('Added', obj('a'));
+    pushBookmark();
     rerender();
     expect(result.current.objects).toHaveLength(1);
 
@@ -180,6 +193,7 @@ describe('useClusterCachedDataObjects', () => {
     expect(result.current.objects).toEqual([]);
 
     pushFrame('Added', obj('z'));
+    pushBookmark();
     rerender();
     expect(uids(result.current.objects)).toEqual(['z']);
   });
@@ -188,11 +202,13 @@ describe('useClusterCachedDataObjects', () => {
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true, 'c1', 'uid-1')] });
     const { result, rerender } = renderHook(() => useClusterCachedDataObjects(PODS));
     pushFrame('Added', obj('a'));
+    pushBookmark();
     rerender();
 
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true, 'c2', 'uid-2')] });
     rerender();
     pushFrame('Added', obj('x'), 'c2');
+    pushBookmark();
     rerender();
     expect(uids(result.current.objects)).toEqual(['x']);
 
@@ -214,6 +230,7 @@ describe('useClusterCachedDataObjects', () => {
     });
     expect(lastArgs?.variables?.resource).toBe('deployments');
     pushFrame('Added', obj('dep'));
+    pushBookmark();
     rerender(deployments);
     expect(uids(result.current.objects)).toEqual(['dep']);
 
@@ -224,6 +241,7 @@ describe('useClusterCachedDataObjects', () => {
     expect(result.current.objects).toEqual([]);
 
     pushFrame('Added', obj('ds'));
+    pushBookmark();
     rerender(daemonsets);
     expect(uids(result.current.objects)).toEqual(['ds']);
 
@@ -239,11 +257,13 @@ describe('useClusterCachedDataObjects', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataObjects(PODS));
     pushFrame('Added', obj('a', { name: 'a' }));
     pushFrame('Added', obj('b', { name: 'b' }));
+    pushBookmark();
     rerender();
     expect(uids(result.current.objects)).toEqual(['a', 'b']);
 
     pushReset();
     pushFrame('Added', obj('b', { name: 'b' }));
+    pushBookmark();
     rerender();
     expect(uids(result.current.objects)).toEqual(['b']);
   });

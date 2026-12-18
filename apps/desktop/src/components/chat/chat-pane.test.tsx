@@ -188,7 +188,7 @@ const onCreated = vi.fn();
 type Watches = {
   chats?: ReturnType<typeof chat>[];
   listPhase?: string;
-  listDropped?: boolean;
+  unread?: ReadonlySet<string>;
   messages?: ReturnType<typeof message>[];
   messagesPhase?: string;
   revision?: number | null;
@@ -197,12 +197,12 @@ type Watches = {
 function setWatches({
   chats = [chat('c1')],
   listPhase = 'live',
-  listDropped = false,
+  unread = new Set(),
   messages = [message()],
   messagesPhase = 'live',
   revision = 1,
 }: Watches) {
-  useChatsMock.mockReturnValue({ chats, phase: listPhase, dropped: listDropped });
+  useChatsMock.mockReturnValue({ chats, unread, phase: listPhase });
   useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase, revision });
 }
 
@@ -742,14 +742,24 @@ describe('ChatPane', () => {
     const view = render(pane());
     expect(onDeleted).not.toHaveBeenCalled();
 
-    // A dropped change may be the chat's own row.
-    setWatches({ chats: [], listDropped: true, messages: [] });
-    view.rerender(pane());
-    expect(onDeleted).not.toHaveBeenCalled();
-
     setWatches({ chats: [], messages: [] });
     view.rerender(pane());
     expect(onDeleted).toHaveBeenCalled();
+  });
+
+  // Its cluster is unknown, so neither its transcript nor its approvals may draw.
+  it('reports no deletion of a chat its list names but could not read, and draws none of it', () => {
+    const onDeleted = vi.fn();
+    setWatches({ chats: [], unread: new Set(['c1']), messages: [message()] });
+    render(
+      <ChatOutboxProvider>
+        <ChatPane chatID="c1" mode="dashboard" onGone={() => onGone()} onDeleted={() => onDeleted()} />
+      </ChatOutboxProvider>,
+    );
+    expect(onDeleted).not.toHaveBeenCalled();
+    expect(screen.queryByText('This chat was deleted.')).not.toBeInTheDocument();
+    expect(screen.getByText('This chat cannot be read right now.')).toBeInTheDocument();
+    expect(screen.queryByText('hi')).not.toBeInTheDocument();
   });
 
   it('draws no title bar in the dashboard’s panel', () => {

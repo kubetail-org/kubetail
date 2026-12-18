@@ -835,6 +835,9 @@ func (s *service) forReader(msgs []ChatMessage) {
 // and the watch diffs content byte for byte. A row that does not parse is left
 // alone: a reader is owed its content.
 func contentForReader(content rawjson.RawJSON, d llm.Dialect) (rawjson.RawJSON, rawjson.RawJSON) {
+	if content == "" {
+		return emptyContent, emptyCitations
+	}
 	if !strings.Contains(string(content), `"payload"`) {
 		return content, emptyCitations
 	}

@@ -123,6 +123,7 @@ type ComplexityRoot struct {
 
 	ChatCollectionWatchFrame struct {
 		Chat func(childComplexity int) int
+		ID   func(childComplexity int) int
 		Type func(childComplexity int) int
 	}
 
@@ -157,6 +158,7 @@ type ComplexityRoot struct {
 	}
 
 	ChatMessageCollectionWatchFrame struct {
+		ID       func(childComplexity int) int
 		Message  func(childComplexity int) int
 		Revision func(childComplexity int) int
 		Type     func(childComplexity int) int
@@ -211,6 +213,7 @@ type ComplexityRoot struct {
 
 	ClusterCacheCollectionWatchFrame struct {
 		Cache func(childComplexity int) int
+		ID    func(childComplexity int) int
 		Type  func(childComplexity int) int
 	}
 
@@ -291,6 +294,7 @@ type ComplexityRoot struct {
 	ClusterCachedDataEventCollectionWatchFrame struct {
 		CacheID func(childComplexity int) int
 		Event   func(childComplexity int) int
+		ID      func(childComplexity int) int
 		Type    func(childComplexity int) int
 	}
 
@@ -307,6 +311,7 @@ type ComplexityRoot struct {
 
 	ClusterCachedDataKindCollectionWatchFrame struct {
 		CacheID   func(childComplexity int) int
+		ID        func(childComplexity int) int
 		Kind      func(childComplexity int) int
 		Namespace func(childComplexity int) int
 		Type      func(childComplexity int) int
@@ -326,6 +331,7 @@ type ComplexityRoot struct {
 	ClusterCachedDataObjectCollectionWatchFrame struct {
 		APIVersion func(childComplexity int) int
 		CacheID    func(childComplexity int) int
+		ID         func(childComplexity int) int
 		Object     func(childComplexity int) int
 		Resource   func(childComplexity int) int
 		Type       func(childComplexity int) int
@@ -410,6 +416,7 @@ type ComplexityRoot struct {
 	}
 
 	ClusterCachedKindCollectionWatchFrame struct {
+		ID   func(childComplexity int) int
 		Kind func(childComplexity int) int
 		Type func(childComplexity int) int
 	}
@@ -424,6 +431,7 @@ type ComplexityRoot struct {
 
 	ClusterCollectionWatchFrame struct {
 		Cluster func(childComplexity int) int
+		ID      func(childComplexity int) int
 		Type    func(childComplexity int) int
 	}
 
@@ -642,6 +650,7 @@ type ComplexityRoot struct {
 	}
 
 	IncidentCollectionWatchFrame struct {
+		ID       func(childComplexity int) int
 		Incident func(childComplexity int) int
 		Type     func(childComplexity int) int
 	}
@@ -838,6 +847,7 @@ type ComplexityRoot struct {
 	}
 
 	MemoryCollectionWatchFrame struct {
+		ID     func(childComplexity int) int
 		Memory func(childComplexity int) int
 		Type   func(childComplexity int) int
 	}
@@ -893,6 +903,7 @@ type ComplexityRoot struct {
 	}
 
 	MonitorTargetCollectionWatchFrame struct {
+		ID     func(childComplexity int) int
 		Target func(childComplexity int) int
 		Type   func(childComplexity int) int
 	}
@@ -1008,6 +1019,7 @@ type ComplexityRoot struct {
 	}
 
 	NotificationCollectionWatchFrame struct {
+		ID           func(childComplexity int) int
 		Notification func(childComplexity int) int
 		Type         func(childComplexity int) int
 	}
@@ -1748,6 +1760,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChatCollectionWatchFrame.Chat(childComplexity), true
+	case "ChatCollectionWatchFrame.id":
+		if e.ComplexityRoot.ChatCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatCollectionWatchFrame.ID(childComplexity), true
 	case "ChatCollectionWatchFrame.type":
 		if e.ComplexityRoot.ChatCollectionWatchFrame.Type == nil {
 			break
@@ -1901,6 +1919,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ChatMessage.ToolCalls(childComplexity), true
 
+	case "ChatMessageCollectionWatchFrame.id":
+		if e.ComplexityRoot.ChatMessageCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatMessageCollectionWatchFrame.ID(childComplexity), true
 	case "ChatMessageCollectionWatchFrame.message":
 		if e.ComplexityRoot.ChatMessageCollectionWatchFrame.Message == nil {
 			break
@@ -2138,6 +2162,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCacheCollectionWatchFrame.Cache(childComplexity), true
+	case "ClusterCacheCollectionWatchFrame.id":
+		if e.ComplexityRoot.ClusterCacheCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCacheCollectionWatchFrame.ID(childComplexity), true
 	case "ClusterCacheCollectionWatchFrame.type":
 		if e.ComplexityRoot.ClusterCacheCollectionWatchFrame.Type == nil {
 			break
@@ -2482,6 +2512,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataEventCollectionWatchFrame.Event(childComplexity), true
+	case "ClusterCachedDataEventCollectionWatchFrame.id":
+		if e.ComplexityRoot.ClusterCachedDataEventCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataEventCollectionWatchFrame.ID(childComplexity), true
 	case "ClusterCachedDataEventCollectionWatchFrame.type":
 		if e.ComplexityRoot.ClusterCachedDataEventCollectionWatchFrame.Type == nil {
 			break
@@ -2544,6 +2580,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataKindCollectionWatchFrame.CacheID(childComplexity), true
+	case "ClusterCachedDataKindCollectionWatchFrame.id":
+		if e.ComplexityRoot.ClusterCachedDataKindCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataKindCollectionWatchFrame.ID(childComplexity), true
 	case "ClusterCachedDataKindCollectionWatchFrame.kind":
 		if e.ComplexityRoot.ClusterCachedDataKindCollectionWatchFrame.Kind == nil {
 			break
@@ -2624,6 +2666,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCachedDataObjectCollectionWatchFrame.CacheID(childComplexity), true
+	case "ClusterCachedDataObjectCollectionWatchFrame.id":
+		if e.ComplexityRoot.ClusterCachedDataObjectCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedDataObjectCollectionWatchFrame.ID(childComplexity), true
 	case "ClusterCachedDataObjectCollectionWatchFrame.object":
 		if e.ComplexityRoot.ClusterCachedDataObjectCollectionWatchFrame.Object == nil {
 			break
@@ -2963,6 +3011,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.ClusterCachedKind.Spec(childComplexity), true
 
+	case "ClusterCachedKindCollectionWatchFrame.id":
+		if e.ComplexityRoot.ClusterCachedKindCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCachedKindCollectionWatchFrame.ID(childComplexity), true
 	case "ClusterCachedKindCollectionWatchFrame.kind":
 		if e.ComplexityRoot.ClusterCachedKindCollectionWatchFrame.Kind == nil {
 			break
@@ -3013,6 +3067,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ClusterCollectionWatchFrame.Cluster(childComplexity), true
+	case "ClusterCollectionWatchFrame.id":
+		if e.ComplexityRoot.ClusterCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ClusterCollectionWatchFrame.ID(childComplexity), true
 	case "ClusterCollectionWatchFrame.type":
 		if e.ComplexityRoot.ClusterCollectionWatchFrame.Type == nil {
 			break
@@ -3782,6 +3842,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Incident.Triage(childComplexity), true
 
+	case "IncidentCollectionWatchFrame.id":
+		if e.ComplexityRoot.IncidentCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.IncidentCollectionWatchFrame.ID(childComplexity), true
 	case "IncidentCollectionWatchFrame.incident":
 		if e.ComplexityRoot.IncidentCollectionWatchFrame.Incident == nil {
 			break
@@ -4550,6 +4616,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MemoryAction.Scope(childComplexity), true
 
+	case "MemoryCollectionWatchFrame.id":
+		if e.ComplexityRoot.MemoryCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MemoryCollectionWatchFrame.ID(childComplexity), true
 	case "MemoryCollectionWatchFrame.memory":
 		if e.ComplexityRoot.MemoryCollectionWatchFrame.Memory == nil {
 			break
@@ -4761,6 +4833,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.MonitorTarget.UnknownSignals(childComplexity), true
 
+	case "MonitorTargetCollectionWatchFrame.id":
+		if e.ComplexityRoot.MonitorTargetCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.MonitorTargetCollectionWatchFrame.ID(childComplexity), true
 	case "MonitorTargetCollectionWatchFrame.target":
 		if e.ComplexityRoot.MonitorTargetCollectionWatchFrame.Target == nil {
 			break
@@ -5629,6 +5707,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Notification.Title(childComplexity), true
 
+	case "NotificationCollectionWatchFrame.id":
+		if e.ComplexityRoot.NotificationCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.NotificationCollectionWatchFrame.ID(childComplexity), true
 	case "NotificationCollectionWatchFrame.notification":
 		if e.ComplexityRoot.NotificationCollectionWatchFrame.Notification == nil {
 			break
@@ -7242,6 +7326,8 @@ func (ec *executionContext) childFields_ChatCollectionWatchFrame(ctx context.Con
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ChatCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ChatCollectionWatchFrame_id(ctx, field)
 	case "chat":
 		return ec.fieldContext_ChatCollectionWatchFrame_chat(ctx, field)
 	}
@@ -7312,6 +7398,8 @@ func (ec *executionContext) childFields_ChatMessageCollectionWatchFrame(ctx cont
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ChatMessageCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ChatMessageCollectionWatchFrame_id(ctx, field)
 	case "message":
 		return ec.fieldContext_ChatMessageCollectionWatchFrame_message(ctx, field)
 	case "revision":
@@ -7398,6 +7486,8 @@ func (ec *executionContext) childFields_ClusterCacheCollectionWatchFrame(ctx con
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ClusterCacheCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ClusterCacheCollectionWatchFrame_id(ctx, field)
 	case "cache":
 		return ec.fieldContext_ClusterCacheCollectionWatchFrame_cache(ctx, field)
 	}
@@ -7556,6 +7646,8 @@ func (ec *executionContext) childFields_ClusterCachedDataEventCollectionWatchFra
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ClusterCachedDataEventCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ClusterCachedDataEventCollectionWatchFrame_id(ctx, field)
 	case "event":
 		return ec.fieldContext_ClusterCachedDataEventCollectionWatchFrame_event(ctx, field)
 	case "cacheID":
@@ -7590,6 +7682,8 @@ func (ec *executionContext) childFields_ClusterCachedDataKindCollectionWatchFram
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ClusterCachedDataKindCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ClusterCachedDataKindCollectionWatchFrame_id(ctx, field)
 	case "kind":
 		return ec.fieldContext_ClusterCachedDataKindCollectionWatchFrame_kind(ctx, field)
 	case "cacheID":
@@ -7626,6 +7720,8 @@ func (ec *executionContext) childFields_ClusterCachedDataObjectCollectionWatchFr
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ClusterCachedDataObjectCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ClusterCachedDataObjectCollectionWatchFrame_id(ctx, field)
 	case "object":
 		return ec.fieldContext_ClusterCachedDataObjectCollectionWatchFrame_object(ctx, field)
 	case "cacheID":
@@ -7798,6 +7894,8 @@ func (ec *executionContext) childFields_ClusterCachedKindCollectionWatchFrame(ct
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ClusterCachedKindCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ClusterCachedKindCollectionWatchFrame_id(ctx, field)
 	case "kind":
 		return ec.fieldContext_ClusterCachedKindCollectionWatchFrame_kind(ctx, field)
 	}
@@ -7824,6 +7922,8 @@ func (ec *executionContext) childFields_ClusterCollectionWatchFrame(ctx context.
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_ClusterCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ClusterCollectionWatchFrame_id(ctx, field)
 	case "cluster":
 		return ec.fieldContext_ClusterCollectionWatchFrame_cluster(ctx, field)
 	}
@@ -8238,6 +8338,8 @@ func (ec *executionContext) childFields_IncidentCollectionWatchFrame(ctx context
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_IncidentCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_IncidentCollectionWatchFrame_id(ctx, field)
 	case "incident":
 		return ec.fieldContext_IncidentCollectionWatchFrame_incident(ctx, field)
 	}
@@ -8630,6 +8732,8 @@ func (ec *executionContext) childFields_MemoryCollectionWatchFrame(ctx context.C
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_MemoryCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_MemoryCollectionWatchFrame_id(ctx, field)
 	case "memory":
 		return ec.fieldContext_MemoryCollectionWatchFrame_memory(ctx, field)
 	}
@@ -8740,6 +8844,8 @@ func (ec *executionContext) childFields_MonitorTargetCollectionWatchFrame(ctx co
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_MonitorTargetCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_MonitorTargetCollectionWatchFrame_id(ctx, field)
 	case "target":
 		return ec.fieldContext_MonitorTargetCollectionWatchFrame_target(ctx, field)
 	}
@@ -8810,6 +8916,8 @@ func (ec *executionContext) childFields_NotificationCollectionWatchFrame(ctx con
 	switch field.Name {
 	case "type":
 		return ec.fieldContext_NotificationCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_NotificationCollectionWatchFrame_id(ctx, field)
 	case "notification":
 		return ec.fieldContext_NotificationCollectionWatchFrame_notification(ctx, field)
 	}
@@ -11923,6 +12031,29 @@ func (ec *executionContext) fieldContext_ChatCollectionWatchFrame_type(_ context
 	return graphql.NewScalarFieldContext("ChatCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
 }
 
+func (ec *executionContext) _ChatCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *chat.ChatCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *apimeta.ChatID) graphql.Marshaler {
+			return ec.marshalOChatID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐChatID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatCollectionWatchFrame", field, true, false, "ChatID")
+}
+
 func (ec *executionContext) _ChatCollectionWatchFrame_chat(ctx context.Context, field graphql.CollectedField, obj *chat.ChatCollectionWatchFrame) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -12555,6 +12686,29 @@ func (ec *executionContext) _ChatMessageCollectionWatchFrame_type(ctx context.Co
 }
 func (ec *executionContext) fieldContext_ChatMessageCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ChatMessageCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _ChatMessageCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *chat.ChatMessageCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatMessageCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.MessageID) graphql.Marshaler {
+			return ec.marshalOMessageID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐMessageID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatMessageCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatMessageCollectionWatchFrame", field, true, false, "MessageID")
 }
 
 func (ec *executionContext) _ChatMessageCollectionWatchFrame_message(ctx context.Context, field graphql.CollectedField, obj *chat.ChatMessageCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -13504,6 +13658,29 @@ func (ec *executionContext) _ClusterCacheCollectionWatchFrame_type(ctx context.C
 }
 func (ec *executionContext) fieldContext_ClusterCacheCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCacheCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _ClusterCacheCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCacheCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCacheCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *apimeta.ObjectID) graphql.Marshaler {
+			return ec.marshalOObjectID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐObjectID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCacheCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCacheCollectionWatchFrame", field, true, false, "ObjectID")
 }
 
 func (ec *executionContext) _ClusterCacheCollectionWatchFrame_cache(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCacheCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -14807,6 +14984,29 @@ func (ec *executionContext) fieldContext_ClusterCachedDataEventCollectionWatchFr
 	return graphql.NewScalarFieldContext("ClusterCachedDataEventCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
 }
 
+func (ec *executionContext) _ClusterCachedDataEventCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEventCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataEventCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataEventCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataEventCollectionWatchFrame", field, true, false, "String")
+}
+
 func (ec *executionContext) _ClusterCachedDataEventCollectionWatchFrame_event(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataEventCollectionWatchFrame) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -15076,6 +15276,29 @@ func (ec *executionContext) _ClusterCachedDataKindCollectionWatchFrame_type(ctx 
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataKindCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataKindCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _ClusterCachedDataKindCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataKindCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataKindCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataKindCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataKindCollectionWatchFrame", field, true, false, "String")
 }
 
 func (ec *executionContext) _ClusterCachedDataKindCollectionWatchFrame_kind(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataKindCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -15370,6 +15593,29 @@ func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame_type(ct
 }
 func (ec *executionContext) fieldContext_ClusterCachedDataObjectCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCachedDataObjectCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedDataObjectCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedDataObjectCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedDataObjectCollectionWatchFrame", field, true, false, "String")
 }
 
 func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame_object(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedDataObjectCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -16780,6 +17026,29 @@ func (ec *executionContext) fieldContext_ClusterCachedKindCollectionWatchFrame_t
 	return graphql.NewScalarFieldContext("ClusterCachedKindCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
 }
 
+func (ec *executionContext) _ClusterCachedKindCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedKindCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCachedKindCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *apimeta.ObjectID) graphql.Marshaler {
+			return ec.marshalOObjectID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐObjectID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCachedKindCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCachedKindCollectionWatchFrame", field, true, false, "ObjectID")
+}
+
 func (ec *executionContext) _ClusterCachedKindCollectionWatchFrame_kind(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCachedKindCollectionWatchFrame) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -16948,6 +17217,29 @@ func (ec *executionContext) _ClusterCollectionWatchFrame_type(ctx context.Contex
 }
 func (ec *executionContext) fieldContext_ClusterCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ClusterCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _ClusterCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ClusterCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *apimeta.ClusterID) graphql.Marshaler {
+			return ec.marshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐClusterID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ClusterCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ClusterCollectionWatchFrame", field, true, false, "ClusterID")
 }
 
 func (ec *executionContext) _ClusterCollectionWatchFrame_cluster(ctx context.Context, field graphql.CollectedField, obj *cluster.ClusterCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -19969,6 +20261,29 @@ func (ec *executionContext) _IncidentCollectionWatchFrame_type(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_IncidentCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("IncidentCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _IncidentCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *monitor.IncidentCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_IncidentCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *monitor.IncidentID) graphql.Marshaler {
+			return ec.marshalOIncidentID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐIncidentID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_IncidentCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("IncidentCollectionWatchFrame", field, true, false, "IncidentID")
 }
 
 func (ec *executionContext) _IncidentCollectionWatchFrame_incident(ctx context.Context, field graphql.CollectedField, obj *monitor.IncidentCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -23093,6 +23408,29 @@ func (ec *executionContext) fieldContext_MemoryCollectionWatchFrame_type(_ conte
 	return graphql.NewScalarFieldContext("MemoryCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
 }
 
+func (ec *executionContext) _MemoryCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *memory.MemoryCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MemoryCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *memory.MemoryID) graphql.Marshaler {
+			return ec.marshalOMemoryID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋmemoryᚐMemoryID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MemoryCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MemoryCollectionWatchFrame", field, true, false, "MemoryID")
+}
+
 func (ec *executionContext) _MemoryCollectionWatchFrame_memory(ctx context.Context, field graphql.CollectedField, obj *memory.MemoryCollectionWatchFrame) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -23900,6 +24238,29 @@ func (ec *executionContext) _MonitorTargetCollectionWatchFrame_type(ctx context.
 }
 func (ec *executionContext) fieldContext_MonitorTargetCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("MonitorTargetCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _MonitorTargetCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *monitor.MonitorTargetCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_MonitorTargetCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *monitor.MonitorTargetID) graphql.Marshaler {
+			return ec.marshalOMonitorTargetID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐMonitorTargetID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_MonitorTargetCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("MonitorTargetCollectionWatchFrame", field, true, false, "MonitorTargetID")
 }
 
 func (ec *executionContext) _MonitorTargetCollectionWatchFrame_target(ctx context.Context, field graphql.CollectedField, obj *monitor.MonitorTargetCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -27334,6 +27695,29 @@ func (ec *executionContext) _NotificationCollectionWatchFrame_type(ctx context.C
 }
 func (ec *executionContext) fieldContext_NotificationCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("NotificationCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _NotificationCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *notifications.NotificationCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_NotificationCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *notifications.NotificationID) graphql.Marshaler {
+			return ec.marshalONotificationID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋnotificationsᚐNotificationID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_NotificationCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("NotificationCollectionWatchFrame", field, true, false, "NotificationID")
 }
 
 func (ec *executionContext) _NotificationCollectionWatchFrame_notification(ctx context.Context, field graphql.CollectedField, obj *notifications.NotificationCollectionWatchFrame) (ret graphql.Marshaler) {
@@ -35552,6 +35936,11 @@ func (ec *executionContext) _ChatCollectionWatchFrame(ctx context.Context, sel a
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "id":
+			out.Values[i] = ec._ChatCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "chat":
 			out.Values[i] = ec._ChatCollectionWatchFrame_chat(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -35771,6 +36160,11 @@ func (ec *executionContext) _ChatMessageCollectionWatchFrame(ctx context.Context
 		case "type":
 			out.Values[i] = ec._ChatMessageCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._ChatMessageCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "message":
@@ -36119,6 +36513,11 @@ func (ec *executionContext) _ClusterCacheCollectionWatchFrame(ctx context.Contex
 		case "type":
 			out.Values[i] = ec._ClusterCacheCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._ClusterCacheCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "cache":
@@ -36620,6 +37019,11 @@ func (ec *executionContext) _ClusterCachedDataEventCollectionWatchFrame(ctx cont
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "id":
+			out.Values[i] = ec._ClusterCachedDataEventCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "event":
 			out.Values[i] = ec._ClusterCachedDataEventCollectionWatchFrame_event(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -36729,6 +37133,11 @@ func (ec *executionContext) _ClusterCachedDataKindCollectionWatchFrame(ctx conte
 		case "type":
 			out.Values[i] = ec._ClusterCachedDataKindCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._ClusterCachedDataKindCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "kind":
@@ -36846,6 +37255,11 @@ func (ec *executionContext) _ClusterCachedDataObjectCollectionWatchFrame(ctx con
 		case "type":
 			out.Values[i] = ec._ClusterCachedDataObjectCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._ClusterCachedDataObjectCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "object":
@@ -37409,6 +37823,11 @@ func (ec *executionContext) _ClusterCachedKindCollectionWatchFrame(ctx context.C
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "id":
+			out.Values[i] = ec._ClusterCachedKindCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "kind":
 			out.Values[i] = ec._ClusterCachedKindCollectionWatchFrame_kind(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -37499,6 +37918,11 @@ func (ec *executionContext) _ClusterCollectionWatchFrame(ctx context.Context, se
 		case "type":
 			out.Values[i] = ec._ClusterCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._ClusterCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "cluster":
@@ -39024,6 +39448,11 @@ func (ec *executionContext) _IncidentCollectionWatchFrame(ctx context.Context, s
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "id":
+			out.Values[i] = ec._IncidentCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "incident":
 			out.Values[i] = ec._IncidentCollectionWatchFrame_incident(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -40325,6 +40754,11 @@ func (ec *executionContext) _MemoryCollectionWatchFrame(ctx context.Context, sel
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "id":
+			out.Values[i] = ec._MemoryCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
 		case "memory":
 			out.Values[i] = ec._MemoryCollectionWatchFrame_memory(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -40697,6 +41131,11 @@ func (ec *executionContext) _MonitorTargetCollectionWatchFrame(ctx context.Conte
 		case "type":
 			out.Values[i] = ec._MonitorTargetCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._MonitorTargetCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "target":
@@ -41514,6 +41953,11 @@ func (ec *executionContext) _NotificationCollectionWatchFrame(ctx context.Contex
 		case "type":
 			out.Values[i] = ec._NotificationCollectionWatchFrame_type(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._NotificationCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		case "notification":
@@ -47116,6 +47560,25 @@ func (ec *executionContext) marshalOIncident2ᚖgithubᚗcomᚋkubetailᚑorgᚋ
 	return ec._Incident(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalOIncidentID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐIncidentID(ctx context.Context, v any) (*monitor.IncidentID, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := monitor.IncidentID(tmp)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOIncidentID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐIncidentID(ctx context.Context, sel ast.SelectionSet, v *monitor.IncidentID) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(*v))
+	return res
+}
+
 func (ec *executionContext) marshalOIncidentOccurrence2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐIncidentOccurrence(ctx context.Context, sel ast.SelectionSet, v *monitor.IncidentOccurrence) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -47449,6 +47912,25 @@ func (ec *executionContext) marshalOMemoryID2ᚖgithubᚗcomᚋkubetailᚑorgᚋ
 	return res
 }
 
+func (ec *executionContext) unmarshalOMessageID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐMessageID(ctx context.Context, v any) (*chat.MessageID, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := chat.MessageID(tmp)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMessageID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐMessageID(ctx context.Context, sel ast.SelectionSet, v *chat.MessageID) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(*v))
+	return res
+}
+
 func (ec *executionContext) marshalOModelProvider2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐModelProvider(ctx context.Context, sel ast.SelectionSet, v *model.ModelProvider) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -47493,6 +47975,25 @@ func (ec *executionContext) marshalOMonitorTarget2ᚖgithubᚗcomᚋkubetailᚑo
 	return ec._MonitorTarget(ctx, sel, v)
 }
 
+func (ec *executionContext) unmarshalOMonitorTargetID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐMonitorTargetID(ctx context.Context, v any) (*monitor.MonitorTargetID, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := monitor.MonitorTargetID(tmp)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOMonitorTargetID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐMonitorTargetID(ctx context.Context, sel ast.SelectionSet, v *monitor.MonitorTargetID) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(*v))
+	return res
+}
+
 func (ec *executionContext) marshalOMonitoringTriageModel2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋmonitorᚐTriageModel(ctx context.Context, sel ast.SelectionSet, v *monitor.TriageModel) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -47520,6 +48021,41 @@ func (ec *executionContext) marshalONotificationDestination2githubᚗcomᚋkubet
 		return graphql.Null
 	}
 	return ec._NotificationDestination(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalONotificationID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋnotificationsᚐNotificationID(ctx context.Context, v any) (*notifications.NotificationID, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := notifications.NotificationID(tmp)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalONotificationID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋnotificationsᚐNotificationID(ctx context.Context, sel ast.SelectionSet, v *notifications.NotificationID) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(*v))
+	return res
+}
+
+func (ec *executionContext) unmarshalOObjectID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐObjectID(ctx context.Context, v any) (*apimeta.ObjectID, error) {
+	if v == nil {
+		return nil, nil
+	}
+	var res = new(apimeta.ObjectID)
+	err := res.UnmarshalGQL(v)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOObjectID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐObjectID(ctx context.Context, sel ast.SelectionSet, v *apimeta.ObjectID) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return v
 }
 
 func (ec *executionContext) marshalOPermissionAction2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐPermissionAction(ctx context.Context, sel ast.SelectionSet, v *chat.PermissionAction) graphql.Marshaler {

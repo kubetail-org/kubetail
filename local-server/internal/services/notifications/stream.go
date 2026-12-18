@@ -48,6 +48,15 @@ type NotificationCollectionWatchFrame struct {
 	Notification *Notification
 }
 
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f NotificationCollectionWatchFrame) ID() *NotificationID {
+	if f.Notification == nil {
+		return nil
+	}
+	return &f.Notification.ID
+}
+
 // UnreadState is the unread notifications, counted in all and by severity.
 type UnreadState struct {
 	Total, Critical, Warning, Info int

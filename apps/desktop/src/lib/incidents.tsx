@@ -38,11 +38,11 @@ import type {
 } from '@/gql/graphql';
 import type { Tone } from '@/lib/cluster-health';
 import { useClusters } from '@/lib/clusters';
-import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { combinePhases, subscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { combinePhases, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { useSend } from '@/lib/graphql/use-send';
@@ -52,6 +52,7 @@ const MonitorTargetCollectionWatchDocument = graphql(`
   subscription MonitorTargetCollectionWatch {
     monitorTargetCollectionWatch {
       type
+      id
       target {
         id
         integration
@@ -74,6 +75,7 @@ const IncidentCollectionWatchDocument = graphql(`
   subscription IncidentCollectionWatch {
     incidentCollectionWatch {
       type
+      id
       incident {
         id
         targetID
@@ -260,15 +262,17 @@ function compareInListOrder(a: Incident, b: Incident): number {
 }
 
 const reduceTargets = collectionWatchReducer(
-  ({ monitorTargetCollectionWatch: { type, target } }: MonitorTargetCollectionWatchSubscription) => ({
+  ({ monitorTargetCollectionWatch: { type, id, target } }: MonitorTargetCollectionWatchSubscription) => ({
     type,
+    id,
     item: target,
   }),
 );
 
 const reduceIncidents = collectionWatchReducer(
-  ({ incidentCollectionWatch: { type, incident } }: IncidentCollectionWatchSubscription) => ({
+  ({ incidentCollectionWatch: { type, id, incident } }: IncidentCollectionWatchSubscription) => ({
     type,
+    id,
     item: incident,
   }),
 );
@@ -303,8 +307,8 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
   const targetMap = targetWatch.data?.snapshotComplete ? targetWatch.data.items : undefined;
   const incidentMap = incidentWatch.data?.snapshotComplete ? incidentWatch.data.items : undefined;
   const phase = combinePhases(
-    subscriptionPhase(!!targetMap, targetWatch.connected, targetWatch.error),
-    subscriptionPhase(!!incidentMap, incidentWatch.connected, incidentWatch.error),
+    collectionPhase(targetWatch.data, targetWatch.connected, targetWatch.error),
+    collectionPhase(incidentWatch.data, incidentWatch.connected, incidentWatch.error),
     clustersPhase,
   );
 

@@ -30,10 +30,10 @@ let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
 let lastArgs: { pause?: boolean; variables?: { clusterID?: string } } | undefined;
 let lastOptions: { unshared?: boolean } | undefined;
 
-function push(...frames: { type: string; memory: unknown }[]) {
+function push(...frames: { type: string; id?: string; memory: ReturnType<typeof memory> | null }[]) {
   acc = lastReducer!(
     acc,
-    frames.map((f) => ({ memoryCollectionWatch: f })),
+    frames.map((f) => ({ memoryCollectionWatch: { id: f.memory?.id, ...f } })),
   );
 }
 
@@ -82,15 +82,17 @@ describe('useMemories', () => {
     expect(result.current.memories).toEqual([]);
   });
 
-  it('stays connecting until the Bookmark, however many rows arrived', () => {
+  it('stays connecting and lists nothing until the Bookmark, however many rows arrived', () => {
     render('c1');
     push({ type: 'Added', memory: memory('1', 'pages', 'c1') });
     const { result } = render('c1');
     expect(result.current.phase).toBe('connecting');
-    expect(result.current.memories.map((m) => m.name)).toEqual(['pages']);
+    expect(result.current.memories).toEqual([]);
 
     push({ type: 'Bookmark', memory: null });
-    expect(render('c1').result.current.phase).toBe('live');
+    const live = render('c1').result.current;
+    expect(live.phase).toBe('live');
+    expect(live.memories.map((m) => m.name)).toEqual(['pages']);
   });
 
   it("lists the cluster's own first, then every cluster's, each by name", () => {
@@ -104,13 +106,13 @@ describe('useMemories', () => {
     expect(render('c1').result.current.memories.map((m) => m.name)).toEqual(['beta', 'zeta', 'alpha']);
   });
 
-  it('folds changes by id and drops a frame with no memory', () => {
+  it('folds changes by id and keeps the last row of a frame with no memory', () => {
     render('c1');
     push(
       { type: 'Added', memory: memory('1', 'pages', 'c1') },
       { type: 'Bookmark', memory: null },
       { type: 'Modified', memory: { ...memory('1', 'renamed', 'c1'), body: 'rewritten' } },
-      { type: 'Modified', memory: null },
+      { type: 'Modified', id: '1', memory: null },
     );
     expect(render('c1').result.current.memories.map((m) => [m.name, m.body])).toEqual([['renamed', 'rewritten']]);
 

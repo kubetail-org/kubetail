@@ -279,6 +279,7 @@ const ClusterCachedKindCollectionWatchDocument = graphql(`
   subscription ClusterCachedKindCollectionWatch($cacheID: ObjectID!) {
     clusterCachedKindCollectionWatch(cacheID: $cacheID) {
       type
+      id
       kind {
         id
         spec {
@@ -296,8 +297,9 @@ type CachedKind = NonNullable<ClusterCachedKindCollectionWatchSubscription['clus
 // The kind syncs render per-kind detail, not an empty state, so they need no
 // snapshot-complete gate.
 const reduceCachedKinds = collectionWatchReducer(
-  ({ clusterCachedKindCollectionWatch: { type, kind } }: ClusterCachedKindCollectionWatchSubscription) => ({
+  ({ clusterCachedKindCollectionWatch: { type, id, kind } }: ClusterCachedKindCollectionWatchSubscription) => ({
     type,
+    id,
     item: kind,
   }),
 );

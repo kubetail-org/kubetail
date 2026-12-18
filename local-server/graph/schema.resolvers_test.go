@@ -1813,9 +1813,26 @@ func TestChatSendWithNoChatCreatesOne(t *testing.T) {
 	assert.Equal(t, map[string]any{"id": chatID, "mode": "Dashboard", "clusterID": "1"}, frame["chat"])
 }
 
+// A frame names its item beside it, so a client can tell which chat a frame is about
+// when the chat fails to resolve. The Bookmark names none.
+func TestChatCollectionWatchFramesCarryTheChatsID(t *testing.T) {
+	srv := newChatServer(t)
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
+	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
+
+	resp, events := chatFrames(t, srv, `subscription { chatCollectionWatch { type id } }`)
+	defer resp.Body.Close()
+
+	assert.Equal(t, map[string]any{"type": "Added", "id": chatID},
+		awaitChatFrame(t, events, func(f map[string]any) bool { return f["type"] == "Added" }))
+	assert.Equal(t, map[string]any{"type": "Bookmark", "id": nil},
+		awaitChatFrame(t, events, func(f map[string]any) bool { return f["type"] == "Bookmark" }))
+}
+
 // The list watch opens with the chats there are, each an Added, closed by the
 // Bookmark that says the snapshot is whole. The Bookmark carries no chat: the
-// webview detects it by type and drops a change with no entity.
+// webview detects it by type.
 func TestChatCollectionWatchClosesItsSnapshotWithABookmark(t *testing.T) {
 	srv := newChatServer(t)
 	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",

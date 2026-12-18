@@ -85,6 +85,20 @@ type ClusterCachedDataKindCollectionWatchFrame struct {
 	Namespace string
 }
 
+// ID is the kind's kindKey, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ClusterCachedDataKindCollectionWatchFrame) ID() *string {
+	if f.Kind == nil {
+		return nil
+	}
+	return new(kindKey(f.Kind.APIVersion, f.Kind.Resource))
+}
+
+// kindKey is a kind's identity in the kinds watch: the key it diffs by and the frame's id.
+func kindKey(apiVersion, resource string) string {
+	return apiVersion + "/" + resource
+}
+
 // ClusterCachedDataEvent is one cached Kubernetes Event from a cluster's synced data,
 // powering the dashboard's events table. The involved-object identity is flattened
 // onto the record and any field of it may be empty (a name-only reference carries no
@@ -133,6 +147,15 @@ type ClusterCachedDataEventCollectionWatchFrame struct {
 	// Event is nil on a Bookmark.
 	Event   *ClusterCachedDataEvent
 	CacheID ClusterCacheID
+}
+
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ClusterCachedDataEventCollectionWatchFrame) ID() *string {
+	if f.Event == nil {
+		return nil
+	}
+	return &f.Event.UID
 }
 
 // ClusterCachedDataQueryResult is one statement's answer over a cache's views. Cells are
@@ -191,6 +214,15 @@ type ClusterCachedDataObjectCollectionWatchFrame struct {
 	CacheID    ClusterCacheID
 	APIVersion string
 	Resource   string
+}
+
+// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
+// whose item fails to resolve still names it.
+func (f ClusterCachedDataObjectCollectionWatchFrame) ID() *string {
+	if f.Object == nil {
+		return nil
+	}
+	return &f.Object.UID
 }
 
 // The trailing edges each watch collapses a burst of writes onto. Three, because they do
@@ -284,7 +316,7 @@ func (a cachedDataAPI) WatchKindCollection(ctx context.Context, clusterID Cluste
 		// ('v1','Event') count on an event write, and the catalog itself on a sweep.
 		debounce: dataKindsDebounce,
 		retry:    dataRetryInterval,
-		key:      func(r kubestore.KindCatalogRow) string { return r.APIVersion + "/" + r.Resource },
+		key:      func(r kubestore.KindCatalogRow) string { return kindKey(r.APIVersion, r.Resource) },
 		read: func(ctx context.Context, s *kubestore.Store) ([]kubestore.KindCatalogRow, kubestore.Cursor, error) {
 			rows, err := s.KindCatalogIn(ctx, namespace)
 			return rows, kubestore.Cursor{}, err

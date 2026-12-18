@@ -14,51 +14,67 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { collectionWatchReducer } from './collection-watch';
+import { collectionWatchReducer, restartCollectionWatch } from './collection-watch';
 
 type Item = { id: string; v: number };
-type Frame = { type: string; item: Item | null; revision?: number | null };
+type Frame = { type: string; id?: string | null; item: Item | null; revision?: number | null };
 
 const reduce = collectionWatchReducer((frame: Frame) => ({
   type: frame.type,
+  id: frame.id ?? frame.item?.id,
   item: frame.item,
   revision: frame.revision,
 }));
 const added = (id: string, v = 0): Frame => ({ type: 'Added', item: { id, v } });
+const modified = (id: string, v: number): Frame => ({ type: 'Modified', item: { id, v } });
+// A change whose item failed to resolve: the frame still names it.
+const unread = (type: string, id: string): Frame => ({ type, id, item: null });
 const BOOKMARK: Frame = { type: 'Bookmark', item: null };
 const bookmarkAt = (revision: number): Frame => ({ type: 'Bookmark', item: null, revision });
+const values = (state: { items: ReadonlyMap<string, Item> }) => [...state.items.values()];
 
 describe('collectionWatchReducer', () => {
-  it('holds a partial snapshot until the Bookmark', () => {
-    const state = reduce(undefined, [added('a')]);
-    expect(state.snapshotComplete).toBe(false);
-    expect([...state.items.keys()]).toEqual(['a']);
+  it('shows the snapshot whole at its Bookmark, and nothing before it', () => {
+    const listing = reduce(undefined, [added('a')]);
+    expect(listing.snapshotComplete).toBe(false);
+    expect(listing.items.size).toBe(0);
+
+    const whole = reduce(listing, [added('b'), BOOKMARK]);
+    expect(whole.snapshotComplete).toBe(true);
+    expect([...whole.items.keys()]).toEqual(['a', 'b']);
   });
 
   it('completes the snapshot on the Bookmark, even an empty one', () => {
     expect(reduce(undefined, [BOOKMARK])).toEqual({
       items: new Map(),
+      unread: new Set(),
       snapshotComplete: true,
       revision: null,
-      dropped: false,
+      replay: null,
     });
   });
 
   it('upserts on Added and Modified and removes on Deleted', () => {
     const first = reduce(undefined, [added('a'), added('b'), BOOKMARK]);
-    const next = reduce(first, [
-      { type: 'Modified', item: { id: 'a', v: 1 } },
-      { type: 'Deleted', item: { id: 'b', v: 0 } },
-    ]);
-    expect([...next.items.values()]).toEqual([{ id: 'a', v: 1 }]);
+    const next = reduce(first, [modified('a', 1), { type: 'Deleted', item: { id: 'b', v: 0 } }]);
+    expect(values(next)).toEqual([{ id: 'a', v: 1 }]);
     expect(next.snapshotComplete).toBe(true);
   });
 
-  // A nested non-null field that errors nulls its parent, so a null item also arrives on
-  // ordinary changes: it is dropped, never read as the Bookmark.
-  it('drops a change that carries no item', () => {
-    const state = reduce(undefined, [{ type: 'Modified', item: null }]);
-    expect(state).toEqual({ items: new Map(), snapshotComplete: false, revision: null, dropped: true });
+  it('keys by the frame’s id, not the item’s', () => {
+    const state = reduce(undefined, [{ type: 'Added', id: 'k', item: { id: 'a', v: 0 } }, BOOKMARK]);
+    expect([...state.items.keys()]).toEqual(['k']);
+  });
+
+  // A nested non-null field that errors nulls its item, never the frame's id.
+  it('keeps the last row of a change it could not read', () => {
+    const first = reduce(undefined, [added('a'), BOOKMARK]);
+    expect(values(reduce(first, [unread('Modified', 'a')]))).toEqual([{ id: 'a', v: 0 }]);
+  });
+
+  it('removes on a Deleted by its id alone', () => {
+    const first = reduce(undefined, [added('a'), BOOKMARK]);
+    expect(reduce(first, [unread('Deleted', 'a')]).items.size).toBe(0);
   });
 
   it('keeps the last Bookmark’s revision, and none until one carries it', () => {
@@ -77,25 +93,71 @@ describe('collectionWatchReducer', () => {
     expect(next.snapshotComplete).toBe(true);
   });
 
-  // The change it dropped may be the item a revision would vouch for.
-  it('holds no revision from a dropped change on, whatever Bookmark follows', () => {
-    const first = reduce(undefined, [added('a'), bookmarkAt(1)]);
-    const dropped = reduce(first, [{ type: 'Added', item: null }]);
-    expect(dropped).toMatchObject({ dropped: true, revision: null });
-    expect(reduce(dropped, [bookmarkAt(2)])).toMatchObject({ dropped: true, revision: null });
-  });
-
   it('leaves the previous state untouched', () => {
-    const first = reduce(undefined, [added('a')]);
+    const first = reduce(undefined, [added('a'), BOOKMARK]);
     reduce(first, [{ type: 'Deleted', item: { id: 'a', v: 0 } }]);
     expect(first.items.has('a')).toBe(true);
   });
 
-  it('keys by the key function it is given', () => {
-    const byValue = collectionWatchReducer(
-      (frame: Frame) => ({ type: frame.type, item: frame.item }),
-      (item) => String(item.v),
-    );
-    expect([...byValue(undefined, [added('a', 7)]).items.keys()]).toEqual(['7']);
+  it('leaves the previous replay untouched', () => {
+    const listing = reduce(undefined, [added('a')]);
+    reduce(listing, [added('b')]);
+    expect([...listing.replay!.items.keys()]).toEqual(['a']);
+  });
+});
+
+describe('restartCollectionWatch', () => {
+  const synced = reduce(undefined, [added('x'), added('y'), added('z'), bookmarkAt(4)]);
+
+  it('keeps the last whole list on show until the replay’s Bookmark', () => {
+    const replaying = reduce(restartCollectionWatch(synced), [modified('x', 1)]);
+    expect(replaying).toMatchObject({ snapshotComplete: true, revision: 4 });
+    expect(values(replaying)).toEqual(values(synced));
+
+    const whole = reduce(replaying, [added('y'), bookmarkAt(5)]);
+    expect(values(whole)).toEqual([
+      { id: 'x', v: 1 },
+      { id: 'y', v: 0 },
+    ]);
+    expect(whole.revision).toBe(5);
+  });
+
+  it('keeps the last row of an item the replay could not read', () => {
+    const whole = reduce(restartCollectionWatch(synced), [added('x'), unread('Added', 'y'), added('z'), BOOKMARK]);
+    expect([...whole.items.keys()]).toEqual(['x', 'y', 'z']);
+  });
+
+  it('keeps the replay’s own row of an item it could not read again', () => {
+    const whole = reduce(restartCollectionWatch(synced), [modified('x', 7), unread('Modified', 'x'), BOOKMARK]);
+    expect(whole.items.get('x')).toEqual({ id: 'x', v: 7 });
+  });
+
+  it('lists an id the replay names but could not read, with no row, until a readable frame', () => {
+    const whole = reduce(restartCollectionWatch(synced), [unread('Added', 'n'), BOOKMARK]);
+    expect(whole.items.has('n')).toBe(false);
+    expect(whole.unread.has('n')).toBe(true);
+
+    const read = reduce(whole, [added('n', 3)]);
+    expect(read.items.get('n')).toEqual({ id: 'n', v: 3 });
+    expect(read.unread.size).toBe(0);
+  });
+
+  it('removes an item a Deleted names after the replay', () => {
+    const whole = reduce(restartCollectionWatch(synced), [
+      added('x'),
+      unread('Added', 'y'),
+      added('z'),
+      BOOKMARK,
+      unread('Deleted', 'y'),
+    ]);
+    expect([...whole.items.keys()]).toEqual(['x', 'z']);
+    expect(whole.unread.has('y')).toBe(false);
+  });
+
+  it('starts a stream that never listed whole over nothing', () => {
+    const listing = reduce(undefined, [added('a')]);
+    const restarted = restartCollectionWatch(listing);
+    expect(restarted).toMatchObject({ snapshotComplete: false, replay: { items: new Map(), unread: new Set() } });
+    expect(restarted.items.size).toBe(0);
   });
 });

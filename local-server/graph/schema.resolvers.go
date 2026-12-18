@@ -123,13 +123,13 @@ func (r *chatMessageResolver) FinishedAt(ctx context.Context, obj *chat.ChatMess
 // ToolCalls is the resolver for the toolCalls field: the list the message carries
 // as one JSON string, parsed.
 func (r *chatMessageResolver) ToolCalls(ctx context.Context, obj *chat.ChatMessage) ([]*chat.ToolCall, error) {
-	return obj.ToolCallList()
+	return obj.ToolCallList(), nil
 }
 
 // Citations is the resolver for the citations field: the list the message
 // carries as one JSON string, parsed.
 func (r *chatMessageResolver) Citations(ctx context.Context, obj *chat.ChatMessage) ([]*llm.Citation, error) {
-	return obj.CitationList()
+	return obj.CitationList(), nil
 }
 
 // Caches is the resolver for the caches field — the caches this cluster owns. A

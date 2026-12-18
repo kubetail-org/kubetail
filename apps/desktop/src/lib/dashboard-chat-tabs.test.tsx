@@ -116,8 +116,8 @@ const searchOf = (router: AnyRouter) => router.state.location.search as Record<s
 
 const absence = () => screen.getByTestId('active-absence-a').textContent;
 
-function setChats(chats: ReturnType<typeof chat>[], phase = 'live', dropped = false) {
-  useChatsMock.mockReturnValue({ chats, phase, dropped });
+function setChats(chats: ReturnType<typeof chat>[], phase = 'live', unread: ReadonlySet<string> = new Set()) {
+  useChatsMock.mockReturnValue({ chats, unread, phase });
 }
 
 beforeEach(() => {
@@ -256,7 +256,7 @@ describe('useDashboardChatTabs', () => {
     await press('close-c3');
     expect(absence()).toBe('(none)');
 
-    setChats([chat('c2')], 'live', true);
+    setChats([chat('c2')]);
     await press('close-c3');
     expect(absence()).toBe('deleted');
   });
@@ -333,23 +333,6 @@ describe('useDashboardChatTabs', () => {
     expect(stored()).toEqual(['c1', 'c2', 'c3']);
   });
 
-  // A dropped row looks like a deleted chat; only a replay with nothing dropped can say.
-  it('keeps a saved tab missing from a list that dropped a change, until a whole replay', async () => {
-    store(['c1', 'c2']);
-    setChats([chat('c1')], 'live', true);
-    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
-    await press('new');
-    expect(stored()).toEqual(['c1', 'c2']);
-
-    setChats([chat('c1'), chat('c2')]);
-    await press('open-c1');
-    expect(tabs()).toBe('c1,c2');
-
-    setChats([chat('c1')]);
-    await press('new');
-    expect(stored()).toEqual(['c1']);
-  });
-
   it('keeps the tab of a chat that reaches the URL before the list, through a switch away', async () => {
     await renderWithRouter(buildTree(), '/dashboard?chat=c1');
     await press('open-fresh');
@@ -371,15 +354,12 @@ describe('useDashboardChatTabs', () => {
     expect(stored()).toEqual(['c1', 'fresh', 'c2']);
   });
 
-  it.each([
-    ['its snapshot still arriving', 'connecting', false],
-    ['a change dropped', 'live', true],
-  ])('keeps a waiting tab through a list with %s', async (_, phase, dropped) => {
+  it('keeps a waiting tab through a list with its snapshot still arriving', async () => {
     await renderWithRouter(buildTree(), '/dashboard?chat=c1');
     await press('open-fresh');
     await press('open-c1');
 
-    setChats([chat('c1')], phase, dropped);
+    setChats([chat('c1')], 'connecting');
     await press('new');
     expect(stored()).toEqual(['c1', 'fresh']);
   });
@@ -436,7 +416,7 @@ describe('useDashboardChatTabs', () => {
     expect(tabs()).toBe('c1,fresh');
   });
 
-  // Back to a chat deleted meanwhile, or one whose Added this list dropped before its deletion.
+  // Back to a chat deleted meanwhile.
   it('ends the wait when the pane finds the chat deleted, and drops its tab after a switch away', async () => {
     await renderWithRouter(buildTree(), '/dashboard?chat=c1');
     await press('open-gone');
@@ -467,6 +447,21 @@ describe('useDashboardChatTabs', () => {
     await renderWithRouter(buildTree(), '/dashboard');
     expect(tabs()).toBe('c1');
     expect(stored()).toEqual(['c1']);
+  });
+
+  // The list names the chat but could not read it: it exists, so its tab stays, undrawn.
+  it('keeps a stored id the list names but could not read, after a reload', async () => {
+    store(['c1', 'unread']);
+    setChats([chat('c1')], 'live', new Set(['unread']));
+    await renderWithRouter(buildTree(), '/dashboard');
+    expect(tabs()).toBe('c1');
+    expect(stored()).toEqual(['c1', 'unread']);
+  });
+
+  it('says an active chat the list names but could not read is unread, not deleted', async () => {
+    setChats([chat('c1')], 'live', new Set(['unread']));
+    await renderWithRouter(buildTree(), '/dashboard?chat=unread');
+    expect(absence()).toBe('unread');
   });
 
   it('keeps the active chat until its pane says it is gone', async () => {

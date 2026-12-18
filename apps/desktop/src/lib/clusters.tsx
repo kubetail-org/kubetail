@@ -30,10 +30,10 @@ import type {
   ClusterCacheCollectionWatchSubscription,
   ClusterCacheHealthKeyedStateWatchSubscription,
 } from '@/gql/graphql';
-import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import type { Keyed } from '@/lib/graphql/collection-watch';
 import { keyedStateWatchReducer } from '@/lib/graphql/keyed-state-watch';
-import { subscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 // One item on each collection watch (the `cluster` / `cache` payload of a change).
@@ -56,6 +56,7 @@ const ClusterCollectionWatchDocument = graphql(`
   subscription ClusterCollectionWatch {
     clusterCollectionWatch {
       type
+      id
       cluster {
         id
         deletionRequestedAt
@@ -109,6 +110,7 @@ const ClusterCacheCollectionWatchDocument = graphql(`
   subscription ClusterCacheCollectionWatch {
     clusterCacheCollectionWatch {
       type
+      id
       cache {
         id
         clusterID
@@ -157,8 +159,9 @@ const ClustersContext = createContext<ClustersContextValue | null>(null);
 // torn down is folded as a removal rather than rendered mid-teardown — the window is
 // microseconds unless children are draining.
 const reduceClusters = collectionWatchReducer(
-  ({ clusterCollectionWatch: { type, cluster } }: ClusterCollectionWatchSubscription) => ({
+  ({ clusterCollectionWatch: { type, id, cluster } }: ClusterCollectionWatchSubscription) => ({
     type: cluster?.deletionRequestedAt ? 'Deleted' : type,
+    id,
     item: cluster,
   }),
 );
@@ -166,8 +169,9 @@ const reduceClusters = collectionWatchReducer(
 // The caches join in as they arrive (the subscriptions carry no mutual ordering), so their
 // Bookmark needs no gate of its own here.
 const reduceCaches = collectionWatchReducer(
-  ({ clusterCacheCollectionWatch: { type, cache } }: ClusterCacheCollectionWatchSubscription) => ({
+  ({ clusterCacheCollectionWatch: { type, id, cache } }: ClusterCacheCollectionWatchSubscription) => ({
     type,
+    id,
     item: cache,
   }),
 );
@@ -180,8 +184,8 @@ const reduceHealth = keyedStateWatchReducer(
 );
 
 export function ClustersProvider({ children }: { children: React.ReactNode }) {
-  // Each subscription reduces into its own id-keyed map; useFoldedSubscription resets it
-  // to `undefined` on a transport reconnect.
+  // Each subscription reduces into its own id-keyed map; a collection watch keeps its last
+  // whole map through a reconnect's replay.
   const {
     data: clusterState,
     connected,
@@ -227,7 +231,7 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
     });
   }, [clusterMap, cacheMap, healthMap]);
 
-  const phase = subscriptionPhase(clusters !== null, connected, error);
+  const phase = collectionPhase(clusterState, connected, error);
   const value = useMemo<ClustersContextValue>(() => ({ clusters, phase }), [clusters, phase]);
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }

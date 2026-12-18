@@ -32,6 +32,7 @@ const frame = (type: string, row: Row | null, cacheID = 'c1'): Frame => ({ watch
 
 let acc: unknown;
 let reduce: ((prev: unknown, frames: Frame[]) => unknown) | undefined;
+let restart: ((last: unknown) => unknown) | undefined;
 const push = (...frames: Frame[]) => {
   acc = reduce!(acc, frames);
 };
@@ -42,8 +43,12 @@ function renderWatch(cacheID = 'c1') {
       useCacheCollectionWatch<Frame, Row>(
         { query: {} as never, variables: { cacheID: cache } },
         {
-          select: (d) => ({ type: d.watch.type, item: d.watch.row, provenance: joinProvenance(d.watch.cacheID) }),
-          keyOf: (r) => r.uid,
+          select: (d) => ({
+            type: d.watch.type,
+            id: d.watch.row?.uid,
+            item: d.watch.row,
+            provenance: joinProvenance(d.watch.cacheID),
+          }),
           currentProvenance: joinProvenance(cache),
         },
       ),
@@ -54,8 +59,10 @@ function renderWatch(cacheID = 'c1') {
 beforeEach(() => {
   acc = undefined;
   reduce = undefined;
-  useFoldedSubscriptionMock.mockImplementation((_args: unknown, r: typeof reduce) => {
+  restart = undefined;
+  useFoldedSubscriptionMock.mockImplementation((_args: unknown, r: typeof reduce & { restart: typeof restart }) => {
     reduce = r;
+    restart = r.restart;
     return { data: acc, connected: true };
   });
 });
@@ -67,6 +74,7 @@ describe('useCacheCollectionWatch', () => {
       frame('Added', { uid: 'a', name: 'a1' }),
       frame('Added', { uid: 'b', name: 'b1' }),
       frame('Modified', { uid: 'a', name: 'a2' }),
+      frame('Bookmark', null),
     );
     rerender({ cache: 'c1' });
     expect(result.current.items).toEqual([
@@ -105,7 +113,11 @@ describe('useCacheCollectionWatch', () => {
 
   it("drops a superseded cache's stragglers from a batch", () => {
     const { result, rerender } = renderWatch();
-    push(frame('Added', { uid: 'a', name: 'a1' }), frame('Added', { uid: 'old', name: 'x' }, 'c0'));
+    push(
+      frame('Added', { uid: 'a', name: 'a1' }),
+      frame('Added', { uid: 'old', name: 'x' }, 'c0'),
+      frame('Bookmark', null),
+    );
     rerender({ cache: 'c1' });
     expect(result.current.items.map((r) => r.uid)).toEqual(['a']);
   });
@@ -120,8 +132,27 @@ describe('useCacheCollectionWatch', () => {
     expect(result.current.items).toEqual([]);
     expect(result.current.phase).toBe('connecting');
 
-    push(frame('Added', { uid: 'z', name: 'z1' }, 'c2'));
+    push(frame('Added', { uid: 'z', name: 'z1' }, 'c2'), frame('Bookmark', null, 'c2'));
     rerender({ cache: 'c2' });
     expect(result.current.items.map((r) => r.uid)).toEqual(['z']); // not ['a', 'z']
+  });
+
+  // A reconnect under the same cache keeps its last whole set on show while it replays.
+  it('restarts a reconnect onto the last set, and drops it once the provenance moves', () => {
+    const { result, rerender } = renderWatch();
+    push(frame('Added', { uid: 'a', name: 'a1' }), frame('Bookmark', null));
+    rerender({ cache: 'c1' });
+
+    acc = restart!(acc);
+    push(frame('Added', { uid: 'b', name: 'b1' }));
+    rerender({ cache: 'c1' });
+    expect(result.current.items.map((r) => r.uid)).toEqual(['a']);
+    expect(result.current.phase).toBe('reconnecting');
+
+    rerender({ cache: 'c2' });
+    acc = restart!(acc);
+    push(frame('Bookmark', null, 'c2'));
+    rerender({ cache: 'c2' });
+    expect(result.current.items).toEqual([]);
   });
 });

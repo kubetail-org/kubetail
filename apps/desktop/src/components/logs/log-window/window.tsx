@@ -116,11 +116,14 @@ function sameShown(a: Shown | null, b: Shown | null) {
 }
 
 function CallPaired({ answer }: { answer: Answer<CallSource> }) {
-  const { chats, phase: chatsPhase } = useChats();
+  const { chats, unread: unreadChats, phase: chatsPhase } = useChats();
   const { messages, phase: messagesPhase } = useChatMessages(answer.chatId);
   const { clusters } = useClusters();
 
   const chat = chats.find((c) => c.id === answer.chatId);
+  // Named by a whole list but never read: the chat is there, its cluster unknown. The list
+  // alone says so, so the messages watch is not waited on.
+  const unread = hasSnapshot(chatsPhase) && !chat && unreadChats.has(answer.chatId);
   const cluster = clusters?.find((c) => c.id === chat?.clusterID);
   const call = messages.flatMap((m) => m.toolCalls).find((c) => c.id === answer.callId);
   const action = call && viewOfCall(call);
@@ -182,6 +185,8 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
         clusterName={drawn.cluster ? displayName(drawn.cluster) : ''}
       />
     );
+  } else if (unread) {
+    body = <Notice>This chat cannot be read right now.</Notice>;
   } else if (loading) {
     body = <Notice>Loading…</Notice>;
   } else if (!chat) {
@@ -191,7 +196,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   }
   // The answer names the chat, so the link draws from the first: with the chat's title once
   // one has loaded, else with none (null). A chat a settled snapshot lacks has no link.
-  const chatTitle = loading ? (chat?.title ?? shown?.chatTitle ?? null) : chat?.title;
+  const chatTitle = loading || unread ? (chat?.title ?? shown?.chatTitle ?? null) : chat?.title;
   return (
     <>
       <LogsWindowBar
