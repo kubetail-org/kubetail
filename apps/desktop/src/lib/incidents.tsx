@@ -278,8 +278,11 @@ const reduceIncidents = collectionWatchReducer(
 );
 
 type IncidentsContextValue = {
-  // Both null until both watches' Bookmarks and the clusters list have landed.
+  // Both null until both watches' Bookmarks have landed. A target naming a cluster
+  // waits for the clusters list too; one naming none does not.
   targets: MonitorTarget[] | null;
+  // Whether `targets` accounts for every target: true while the clusters snapshot is held.
+  whole: boolean;
   // The incidents of `targets`, in list order.
   incidents: Incident[] | null;
   // The three reads' phases, combined: `failed` once one of them has failed before its snapshot.
@@ -328,11 +331,13 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
   );
 
   // A cluster's target can outlive its cluster by one reconcile; the clusters list
-  // already drops a cluster awaiting deletion, so its target goes with it. Targets
-  // are sorted only when they or the clusters change, not on each incident batch.
+  // already drops a cluster awaiting deletion, so its target goes with it. A target
+  // with no cluster needs no list, so a clusters read loading or failed holds back
+  // only the clusters' targets. Targets are sorted only when they or the clusters
+  // change, not on each incident batch.
   const targets = useMemo(() => {
-    if (!targetMap || !clusters) return null;
-    const clusterIDs = new Set(clusters.map((c) => c.id));
+    if (!targetMap) return null;
+    const clusterIDs = new Set(clusters?.map((c) => c.id));
     return [...targetMap.values()]
       .filter((t) => t.clusterID === null || clusterIDs.has(t.clusterID))
       .toSorted((a, b) => a.label.localeCompare(b.label));
@@ -349,8 +354,8 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
 
   // The targets wait for the incidents: a target drawn before them would read as having none.
   const value = useMemo(
-    () => ({ targets: incidents ? targets : null, incidents, phase, absent, signals }),
-    [targets, incidents, phase, absent, signals],
+    () => ({ targets: incidents ? targets : null, whole: clusters !== null, incidents, phase, absent, signals }),
+    [targets, clusters, incidents, phase, absent, signals],
   );
   // Held here, not in the Settings tab or the dialog that sends them, so a request in
   // flight and its refusal outlive what drew them.
@@ -374,15 +379,24 @@ function useIncidentsContext(): IncidentsContextValue {
   return ctx;
 }
 
-/** Every target whose cluster, if it has one, is listed, by label; null until all three snapshots land. */
+/**
+ * Every target whose cluster, if it has one, is listed, by label; null until both
+ * watches' snapshots land. While no clusters snapshot is held, only the targets with no
+ * cluster, and `useIncidents().whole` is false.
+ */
 export function useMonitorTargets(): MonitorTarget[] | null {
   return useIncidentsContext().targets;
 }
 
 export type IncidentsRead = {
-  /** The incidents of `useMonitorTargets()`'s targets, or of one of them, in list order; null until all three snapshots land. */
+  /** The incidents of `useMonitorTargets()`'s targets, or of one of them, in list order; null until both watches' snapshots land. */
   incidents: Incident[] | null;
-  /** `failed` while `incidents` is null tells a broken read from one still loading. */
+  /** Whether `incidents` and `useMonitorTargets()` hold every target's: true while the clusters snapshot is held. */
+  whole: boolean;
+  /**
+   * `live` once every read is, the clusters list's included. `failed` tells a broken read
+   * from one still loading: while `incidents` is null, or while it is not `whole`.
+   */
   phase: SubscriptionPhase;
   /** Whether the incident `id` names is not kept. */
   absent: (id: string) => boolean;
@@ -402,12 +416,12 @@ export function incidentOf(
 
 /** The incidents, and the phase of the reads behind them. */
 export function useIncidents(targetID?: string): IncidentsRead {
-  const { incidents, phase, absent } = useIncidentsContext();
+  const { incidents, whole, phase, absent } = useIncidentsContext();
   const filtered = useMemo(
     () => (targetID === undefined ? incidents : (incidents?.filter((i) => i.targetID === targetID) ?? null)),
     [incidents, targetID],
   );
-  return useMemo(() => ({ incidents: filtered, phase, absent }), [filtered, phase, absent]);
+  return useMemo(() => ({ incidents: filtered, whole, phase, absent }), [filtered, whole, phase, absent]);
 }
 
 /** Every signal this build can find, by name; empty until the list answers. */

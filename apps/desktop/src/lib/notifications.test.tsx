@@ -36,8 +36,10 @@ const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state }
   sends: new Map<string, ReturnType<typeof vi.fn>>(),
   listenMock: vi.fn(),
   openDialog: vi.fn(),
-  // `unread`: the incidents the reads name but could not read, so cannot say are gone.
-  state: { incidents: null as Incident[] | null, unread: new Set<string>() },
+  // `unread`: the incidents the reads cannot say are gone: a row they could not read,
+  // or one whose cluster the clusters list has not resolved.
+  // `clustersFailed`: the clusters read failed, so the lists are not whole.
+  state: { incidents: null as Incident[] | null, unread: new Set<string>(), clustersFailed: false },
 }));
 const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
@@ -48,11 +50,16 @@ vi.mock('@/lib/dialog', async (importOriginal) => ({
 }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
-  useIncidents: (): IncidentsRead => ({
-    incidents: state.incidents,
-    phase: state.incidents === null ? 'connecting' : 'live',
-    absent: (id) => state.incidents !== null && !state.unread.has(id),
-  }),
+  useIncidents: (): IncidentsRead => {
+    let phase: IncidentsRead['phase'] = state.incidents === null ? 'connecting' : 'live';
+    if (state.clustersFailed) phase = 'failed';
+    return {
+      incidents: state.incidents,
+      whole: !state.clustersFailed,
+      phase,
+      absent: (id) => state.incidents !== null && !state.unread.has(id),
+    };
+  },
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
@@ -93,6 +100,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.incidents = null;
   state.unread = new Set();
+  state.clustersFailed = false;
   invokeMock.mockResolvedValue(null);
   listenMock.mockResolvedValue(() => {});
   for (const name of [
@@ -402,6 +410,39 @@ describe('an OS notification press', () => {
 
     state.unread = new Set();
     rerender();
+    expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
+  });
+
+  it('opens the Incidents dialog on an incident listed while the clusters read is failed', async () => {
+    state.clustersFailed = true;
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i-clusterless') }), bookmark);
+    incidentsLand([incidentRecord({ id: 'i-clusterless' })], rerender);
+    expect(result.current.outcome).toEqual({ kind: 'incident', incidentID: 'i-clusterless' });
+    await waitFor(() => expect(openDialog).toHaveBeenCalledWith('incidents', 'i-clusterless'));
+  });
+
+  it("waits on a cluster's incident the lists lack while the clusters read is failed", async () => {
+    state.clustersFailed = true;
+    state.unread = new Set(['i-cluster']);
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i-cluster') }), bookmark);
+    incidentsLand([incidentRecord({ id: 'i-clusterless' })], rerender);
+    expect(result.current.outcome).toBeNull();
+  });
+
+  it('opens the details of a deleted incident while the clusters read is failed', async () => {
+    state.clustersFailed = true;
+    state.unread = new Set(['i-cluster']);
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i-deleted') }), bookmark);
+    incidentsLand([incidentRecord({ id: 'i-clusterless' })], rerender);
     expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
   });
 

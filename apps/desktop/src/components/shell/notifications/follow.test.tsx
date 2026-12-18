@@ -24,6 +24,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useIncidents: (): IncidentsRead => ({
     incidents: state.incidents,
+    whole: true,
     phase: state.incidents === null ? 'connecting' : 'live',
     absent: () => state.incidents !== null && state.authoritative,
   }),
