@@ -37,6 +37,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { FolderGrantForm } from '@/components/settings/folder-grant-form';
 import { graphql } from '@/gql';
 import type { ApprovalDecision, ApprovalDuration, PermissionMode } from '@/gql/graphql';
+import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { useChatOutbox } from '@/lib/chat-outbox';
@@ -1690,6 +1691,8 @@ export function ChatTranscript({
 }: ChatTranscriptProps) {
   const { models, live: catalogLive } = useModels();
   const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
+  // A turn starts only on a cluster ready on a live list: a held row says what it was.
+  const { ready } = useActiveCluster();
   // The question Reload or Edit is asking about, while its dialog is open. Its
   // text is taken once, so a snapshot that has yet to deliver it again leaves the
   // edit alone. `refused` is a send Local-Server turned down: nothing changed, and
@@ -1746,10 +1749,10 @@ export function ChatTranscript({
   const last = drawn.at(-1);
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
   const question = failed ? questionBefore(messages, messages.indexOf(last)) : null;
-  // What Ask again, Reload and Edit each wait for: the entry's one send, and the
-  // switches a send names. Only Ask again names the mode: a resend names none.
+  // What Ask again, Reload and Edit each wait for: the window's cluster, the entry's one
+  // send, and the switches a send names. Only Ask again names the mode: a resend names none.
   const canResend =
-    send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
+    ready && send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
   const canAsk = canResend && permissionMode !== undefined;
   // A question is asked again on what its answer ran on, which the catalog may no
   // longer offer: a provider disconnected, a model withdrawn. A catalog held through a
@@ -1779,6 +1782,7 @@ export function ChatTranscript({
   // window started.
   let unavailable: string | null = null;
   if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
+  else if (!ready) unavailable = 'Waiting for this cluster.';
   else if (!catalogLive) unavailable = 'Waiting for the models to load.';
   else if (asking && !runs(asking.pick)) unavailable = 'The model this was answered on is unavailable.';
   else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';

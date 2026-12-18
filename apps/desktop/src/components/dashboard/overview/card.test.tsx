@@ -61,13 +61,13 @@ describe('OverviewCard', () => {
   it('links to its page, keeping the search, when the total is more than its rows', async () => {
     const { router } = await renderOnDashboard(
       card(['a', 'b', 'c'], false, 5),
-      '/dashboard?kubeContext=prod&namespace=shop',
+      '/dashboard?cluster=c-prod&namespace=shop',
     );
     expect(screen.getByRole('region', { name: 'Things' })).toHaveTextContent(/^Things5/);
     expect(bodyRows('Things')).toHaveLength(3);
     act(() => screen.getByRole('link', { name: 'Show all' }).click());
     await waitFor(() =>
-      expect(router.state.location.search).toEqual({ kubeContext: 'prod', namespace: 'shop', resource: 'pods' }),
+      expect(router.state.location.search).toEqual({ cluster: 'c-prod', namespace: 'shop', resource: 'pods' }),
     );
   });
 

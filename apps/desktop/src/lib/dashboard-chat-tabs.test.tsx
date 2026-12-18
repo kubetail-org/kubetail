@@ -28,7 +28,13 @@ vi.mock('@/lib/chats', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/chats')>()),
   useChats: useChatsMock,
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
+// A test sets the resolved cluster; `scopeID` follows it unless the test names the param.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const cluster = useActiveClusterMock();
+    return { scopeID: cluster.clusterID, ...cluster };
+  },
+}));
 
 const { DASHBOARD_CHAT_TABS_STORAGE_KEY, DashboardChatTabsProvider, useDashboardChatTabs } =
   await import('./dashboard-chat-tabs');
@@ -513,6 +519,15 @@ describe('useDashboardChatTabs', () => {
     await act(async () => router.history.push('/dashboard?chat=c3'));
     expect(activeChat()).toBe('(none)');
     expect(absence()).toBe('elsewhere');
+  });
+
+  // The URL names the window's cluster before its record arrives.
+  it("draws the param's cluster's tabs before any clusters frame", async () => {
+    setChats([chat('c1'), chat('c2', '2')]);
+    store(['c1', 'c2']);
+    useActiveClusterMock.mockReturnValue({ scopeID: '2', clusterID: undefined, known: true, phase: 'connecting' });
+    await renderWithRouter(buildTree(), '/dashboard');
+    expect(tabs()).toBe('c2');
   });
 
   // Before the clusters watch answers, every chat looks like another cluster's.

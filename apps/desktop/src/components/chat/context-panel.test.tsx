@@ -23,6 +23,8 @@ const { state, openDialog } = vi.hoisted(() => ({
   state: {
     params: { chatId: undefined as string | undefined },
     activeID: undefined as string | undefined,
+    scopeID: undefined as string | undefined,
+    standing: 'ready',
     clusterPhase: 'live',
     drawnIn: null as string | null,
     memories: [] as unknown[],
@@ -33,7 +35,13 @@ const { state, openDialog } = vi.hoisted(() => ({
 }));
 vi.mock('@tanstack/react-router', () => ({ useParams: () => state.params }));
 vi.mock('@/lib/active-cluster', () => ({
-  useActiveCluster: () => ({ clusterID: state.activeID, phase: state.clusterPhase }),
+  useActiveCluster: () => ({
+    clusterID: state.activeID,
+    scopeID: state.scopeID ?? state.activeID,
+    standing: state.standing,
+    ready: state.standing === 'ready',
+    phase: state.clusterPhase,
+  }),
 }));
 vi.mock('@/lib/routed-chat', () => ({
   useRoutedChatCluster: (chatID: string | undefined) => (chatID === state.params.chatId ? state.drawnIn : null),
@@ -55,6 +63,8 @@ const lastWatched = () => state.watched.at(-1);
 beforeEach(() => {
   state.params = { chatId: 'chat-1' };
   state.activeID = 'cluster-a';
+  state.scopeID = undefined;
+  state.standing = 'ready';
   state.clusterPhase = 'live';
   state.drawnIn = 'cluster-a';
   state.memories = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }];
@@ -80,6 +90,24 @@ describe('ContextPanel', () => {
       ['settings', { tab: 'Memory', clusterId: 'cluster-a' }],
       ['settings', { tab: 'Memory', clusterId: 'cluster-a' }],
     ]);
+  });
+
+  // A held record is still the window's cluster, whatever stops a turn on it.
+  it('opens Settings › Memory on its cluster’s ID when that cluster is disabled', () => {
+    state.standing = 'disabled';
+    render(<ContextPanel />);
+    fireEvent.click(memoryRow());
+    expect(openDialog).toHaveBeenCalledWith('settings', { tab: 'Memory', clusterId: 'cluster-a' });
+  });
+
+  // The URL names the cluster before its record arrives, and may name one that never does.
+  it('subscribes no memory watch before the record is held', () => {
+    state.activeID = undefined;
+    state.scopeID = 'cluster-a';
+    state.standing = 'connecting';
+    state.clusterPhase = 'connecting';
+    render(<ContextPanel />);
+    expect(state.watched.every((id) => id === undefined)).toBe(true);
   });
 
   it('draws the workspace as a line, not a control', () => {
@@ -109,14 +137,28 @@ describe('ContextPanel', () => {
   it('on a new chat in a window with no cluster, opens every cluster’s Settings after a complete snapshot', () => {
     state.params = { chatId: undefined };
     state.activeID = undefined;
+    state.standing = 'none-selected';
     render(<ContextPanel />);
     fireEvent.click(memoryRow());
     expect(openDialog).toHaveBeenCalledWith('settings', 'Memory');
   });
 
+  // The URL names a cluster the list cannot read yet: an edit must not land on every cluster.
+  it.each(['unreadable', 'gone', 'unsettled'])(
+    'on a new chat, opens nothing while the window waits (%s)',
+    (standing) => {
+      state.params = { chatId: undefined };
+      state.activeID = undefined;
+      state.standing = standing;
+      render(<ContextPanel />);
+      expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
+    },
+  );
+
   it.each(['connecting', 'failed'])('on a new chat, opens nothing until the clusters snapshot (%s)', (clusterPhase) => {
     state.params = { chatId: undefined };
     state.activeID = undefined;
+    state.standing = 'connecting';
     state.clusterPhase = clusterPhase;
     render(<ContextPanel />);
     expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();

@@ -19,28 +19,37 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Mocks ---------------------------------------------------------------
 
-// The scope the omnibox switches, and the dialog host the picker's footer asks.
-const { useActiveKubeContextMock, setContext, openDialog } = vi.hoisted(() => ({
-  useActiveKubeContextMock: vi.fn(),
-  setContext: vi.fn(),
+// The window's cluster and the contexts its picker lists. A context provider draws its
+// readers again when its value changes; `kubeChanged` does that after a `serveContexts`.
+const { active, kubeContexts, records, openDialog, kube } = vi.hoisted(() => ({
+  active: { current: {} as { clusterID?: string; standing: string; phase: string; heldRow?: boolean } },
+  kubeContexts: { current: [] as unknown[] },
+  // The cluster records the dot reads its verdict from.
+  records: { current: [] as import('@/lib/clusters').Cluster[] },
   openDialog: vi.fn(),
+  kube: { version: 0, listeners: new Set<() => void>() },
 }));
-// A context provider draws its readers again when its value changes; `kubeChanged`
-// does that after a `serveContexts`.
-const { kube } = vi.hoisted(() => ({ kube: { version: 0, listeners: new Set<() => void>() } }));
-vi.mock('@/lib/active-kube-context', async () => {
+vi.mock('@/lib/active-cluster', async () => {
   const { useSyncExternalStore } = await import('react');
   const subscribe = (listener: () => void) => {
     kube.listeners.add(listener);
     return () => kube.listeners.delete(listener);
   };
   return {
-    useActiveKubeContext: () => {
+    useActiveCluster: () => {
       useSyncExternalStore(subscribe, () => kube.version);
-      return useActiveKubeContextMock();
+      const { clusterID, standing, phase } = active.current;
+      return { cluster: records.current.find((r) => r.id === clusterID), clusterID, standing, phase };
     },
   };
 });
+vi.mock('@/lib/kube-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/kube-config')>()),
+  useKubeConfig: () => ({
+    kubeConfig: { contexts: kubeContexts.current, switchable: kubeContexts.current },
+    canSwitchTo: () => true,
+  }),
+}));
 const kubeChanged = () =>
   act(() => {
     kube.version += 1;
@@ -48,18 +57,27 @@ const kubeChanged = () =>
   });
 vi.mock('@/lib/dialog', () => ({ useDialog: () => ({ openDialog }), useDialogHost: () => null }));
 
+// The status popover's streams, for the record the window is on.
+vi.mock('@/lib/cluster-diagnostics', () => ({
+  useClusterCacheStatsStateWatch: () => null,
+  useClusterDataRateSampleFeed: () => null,
+  useClusterScheduleStateWatch: () => ({ atMs: null, probing: false, failures: 0 }),
+}));
+
+// Its retry sends a mutation; nothing here presses it.
+vi.mock('@/components/primitives/retry-button', () => ({ RetryButton: () => null }));
+
 // The focused log view, which a switch clears.
 const { clearView } = vi.hoisted(() => ({ clearView: vi.fn() }));
 vi.mock('@/lib/logs-view', () => ({ useLogsView: () => ({ clear: clearView }) }));
 
-// The cluster records the dot reads its verdict from; the lookups over them are the real ones.
-const { records } = vi.hoisted(() => ({ records: { current: [] as unknown[] } }));
+// The lookups over the records are the real ones.
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: records.current }),
+  useClusters: () => ({ clusters: records.current, unread: () => false }),
 }));
 
-// The picker navigates itself rather than going through `setContext`, so
+// The picker navigates itself rather than going through `setCluster`, so
 // the router is the seam for what it writes — and for where the window is, which
 // decides whether the switch also has a chat route to leave. `mode-tabs.test.tsx` runs
 // the tabs on the real router.
@@ -76,22 +94,42 @@ vi.mock('@tanstack/react-router', () => ({
 
 const { ContextOmnibox } = await import('./omnibox');
 const { clusterRecord } = await import('@/test-utils');
+type Cluster = import('@/lib/clusters').Cluster;
 
 // Helpers -------------------------------------------------------------
 
+// One record per name, `id-<name>`, the window on the first unless told: ready while it
+// has a record, else as `standing` says.
 function serveContexts(
   names: string[],
-  over: { context?: string; phase?: string; clusterEntry?: Record<string, unknown> | null } = {},
+  over: { context?: string; phase?: string; standing?: string; clusterEntry?: Record<string, unknown> | null } = {},
 ) {
   const context = over.context ?? names[0] ?? '';
-  useActiveKubeContextMock.mockReturnValue({
-    context,
-    contexts: names.map((name) => ({ name, cluster: name, user: name, clusterEntry: null })),
-    noneSelected: context === '' && names.length > 0,
-    active: { name: context, clusterEntry: over.clusterEntry ?? null },
-    phase: over.phase ?? 'live',
-    setContext,
+  records.current = names.map((name) => {
+    const record = clusterRecord({ context: name });
+    if (name === context && over.clusterEntry !== undefined) {
+      record.status.source.kubeconfig!.cluster.entry = over.clusterEntry as never;
+    }
+    return record;
   });
+  kubeContexts.current = names.map((name) => ({
+    clusterID: `id-${name}`,
+    name,
+    cluster: name,
+    user: name,
+    clusterEntry: records.current.find((r) => r.id === `id-${name}`)!.status.source.kubeconfig!.cluster.entry,
+  }));
+  let standing = over.standing;
+  if (!standing) {
+    if (context !== '') standing = 'ready';
+    else if (over.phase === 'connecting') standing = 'connecting';
+    else standing = names.length > 0 ? 'none-selected' : 'no-clusters';
+  }
+  active.current = {
+    clusterID: context === '' ? undefined : `id-${context}`,
+    standing,
+    phase: over.phase ?? 'live',
+  };
 }
 
 const trigger = () => screen.getByRole('button', { name: /^cluster:/i });
@@ -105,7 +143,6 @@ const pickerRow = (name: string) =>
 beforeEach(() => {
   vi.clearAllMocks();
   location.pathname = '/dashboard';
-  records.current = [];
   serveContexts(['prod', 'staging']);
 });
 
@@ -280,8 +317,9 @@ describe('ContextOmnibox', () => {
     await user.click(pickerRow('staging'));
 
     expect(navigate).toHaveBeenCalledTimes(1);
-    expect(navigate.mock.calls[0][0].search({ kubeContext: 'prod' })).toEqual({
-      kubeContext: 'staging',
+    expect(navigate.mock.calls[0][0].search({ cluster: 'id-prod' })).toEqual({
+      cluster: 'id-staging',
+      namespace: undefined,
       chat: undefined,
     });
   });
@@ -296,15 +334,9 @@ describe('ContextOmnibox', () => {
     unmount();
 
     records.current = [clusterRecord({ context: 'prod', connected: 'False' })];
-    const second = render(<ContextOmnibox />);
+    render(<ContextOmnibox />);
     expect(dot()).toHaveAttribute('data-tone', 'error');
     expect(dot()).toHaveAttribute('title', 'Disconnected · Stalled');
-    second.unmount();
-
-    records.current = [clusterRecord({ context: 'staging' })];
-    render(<ContextOmnibox />);
-    expect(dot()).toHaveAttribute('data-tone', 'muted');
-    expect(dot()).toHaveAttribute('title', 'Not reached');
   });
 
   it('turns an arrow in place of the dot while the cluster syncs, held still under reduced motion', () => {
@@ -394,6 +426,83 @@ describe('ContextOmnibox', () => {
     render(<ContextOmnibox />);
     expect(screen.getByText(words)).toHaveClass('@max-[14rem]:hidden');
     expect(screen.getByRole('button', { name })).toBeInTheDocument();
+  });
+
+  // A window waits on its record in many ways, and says which.
+  it.each([
+    { standing: 'disabled', words: 'Disabled', name: 'Cluster: prod, disabled' },
+    { standing: 'not-from-kubeconfig', words: 'Not from kubeconfig', name: 'Cluster: prod, not from kubeconfig' },
+    { standing: 'context-gone', words: 'Not in kubeconfig', name: 'Cluster: prod, not in kubeconfig' },
+    { standing: 'checking', words: 'Checking…', name: 'Cluster: prod, checking' },
+    { standing: 'unreadable', words: 'Can’t read', name: 'Cluster: prod, can’t read' },
+  ])('names the cluster and says it is $standing', ({ standing, words, name }) => {
+    serveContexts(['prod'], { standing });
+    render(<ContextOmnibox />);
+    expect(trigger()).toHaveAccessibleName(name);
+    expect(screen.getByTestId('cluster-trigger-name')).toHaveTextContent('prod');
+    expect(screen.getByText(words)).toHaveClass('@max-[14rem]:hidden');
+    expect(screen.queryByText('Unverified TLS')).not.toBeInTheDocument();
+  });
+
+  // The status reads a kubeconfig context and offers a reconnect Local-Server refuses on
+  // any record that is not switchable.
+  it.each([
+    { what: 'disabled', standing: 'disabled', edit: (r: Cluster) => ({ ...r, spec: { ...r.spec, enabled: false } }) },
+    {
+      what: 'not from the kubeconfig',
+      standing: 'not-from-kubeconfig',
+      edit: (r: Cluster) => ({ ...r, spec: { ...r.spec, source: { kubeconfig: null } } }),
+    },
+    {
+      what: 'out of the kubeconfig',
+      standing: 'context-gone',
+      edit: (r: Cluster) => ({
+        ...r,
+        status: { ...r.status, source: { kubeconfig: { ...r.status.source.kubeconfig!, isPresent: false } } },
+      }),
+    },
+  ])('draws no status for a record $what, the bare icon in its place', ({ standing, edit }) => {
+    serveContexts(['prod'], { standing });
+    records.current = records.current.map(edit);
+    render(<ContextOmnibox />);
+    expect(screen.queryByRole('button', { name: /^cluster status/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('cluster-trigger-name')).toHaveTextContent('prod');
+  });
+
+  // A held row's last word on TLS stands while its current one cannot be read.
+  it('keeps the status and the TLS warning of an unreadable record’s held row', () => {
+    serveContexts(['prod'], {
+      standing: 'unreadable',
+      clusterEntry: { server: 'https://prod:6443', insecureSkipTLSVerify: true },
+    });
+    render(<ContextOmnibox />);
+    expect(trigger()).toHaveAccessibleName('Cluster: prod, can’t read, unverified TLS');
+    expect(screen.getByText('Unverified TLS')).toBeInTheDocument();
+    expect(statusButton()).toBeInTheDocument();
+  });
+
+  // Cluster names are attacker-controlled: two that differ only by an invisible character
+  // must not read the same in the control that names the window's destination.
+  it.each(['ready', 'disabled'])('spells out an invisible character in the name at %s', (standing) => {
+    serveContexts(['prod'], { standing });
+    records.current = records.current.map((r) => ({ ...r, spec: { ...r.spec, name: 'prod\u202e' } }));
+    render(<ContextOmnibox />);
+    expect(within(screen.getByTestId('cluster-trigger-name')).getByTitle('An invisible character')).toBeInTheDocument();
+    expect(trigger().textContent).not.toContain('\u202e');
+    expect(trigger().getAttribute('aria-label')).not.toContain('\u202e');
+  });
+
+  it.each([
+    { standing: 'unreadable', words: 'Can’t read', name: 'Cluster: unknown, can’t read', title: 'Unknown cluster' },
+    { standing: 'gone', words: 'Cluster removed', name: 'Cluster: removed', title: 'Cluster removed' },
+    { standing: 'unsettled', words: 'Choose a cluster', name: 'Cluster: not picked', title: 'Choose a cluster' },
+  ])('says $words with no record to name', ({ standing, words, name, title }) => {
+    serveContexts(['prod'], { context: '', standing });
+    render(<ContextOmnibox />);
+    expect(trigger()).toHaveAccessibleName(name);
+    expect(trigger()).toHaveTextContent(words);
+    expect(trigger()).toHaveTextContent(title);
+    expect(screen.queryByRole('button', { name: /^cluster status/i })).not.toBeInTheDocument();
   });
 
   // The picker still opens: a user with no kubeconfig reaches the dialog's orphaned

@@ -30,7 +30,7 @@ import type {
   ClusterCacheCollectionWatchSubscription,
   ClusterCacheHealthKeyedStateWatchSubscription,
 } from '@/gql/graphql';
-import { collectionWatchReducer, isAbsent, isAuthoritative } from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer, isAbsent, isAuthoritative, isSettled, isUnread } from '@/lib/graphql/collection-watch';
 import type { Keyed } from '@/lib/graphql/collection-watch';
 import { keyedStateWatchReducer } from '@/lib/graphql/keyed-state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
@@ -154,9 +154,11 @@ type ClustersContextValue = {
   authoritative: boolean;
   // Whether the cluster `id` names does not exist (`isAbsent`); one awaiting deletion is gone.
   absent: (id: string) => boolean;
-  // Whether the list names the cluster `id` names but could not read its latest frame;
-  // a row kept for it is stale.
+  // Whether the list names `id` but could not read its current row (`isUnread`). A stale
+  // row may still be held for it.
   unread: (id: string) => boolean;
+  // Whether every row on show is current (`isSettled`). A default is chosen only from one.
+  settled: boolean;
 };
 
 const ClustersContext = createContext<ClustersContextValue | null>(null);
@@ -239,10 +241,11 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
 
   const authoritative = isAuthoritative(clusterState, phase);
   const absent = useCallback((id: string) => isAbsent(clusterState, phase, id), [clusterState, phase]);
-  const unread = useCallback((id: string) => clusterState?.unread.has(id) ?? false, [clusterState]);
+  const unread = useCallback((id: string) => isUnread(clusterState, id), [clusterState]);
+  const settled = isSettled(clusterState, phase);
   const value = useMemo<ClustersContextValue>(
-    () => ({ clusters, phase, authoritative, absent, unread }),
-    [clusters, phase, authoritative, absent, unread],
+    () => ({ clusters, phase, authoritative, absent, unread, settled }),
+    [clusters, phase, authoritative, absent, unread, settled],
   );
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }
@@ -251,11 +254,6 @@ export function useClusters(): ClustersContextValue {
   const ctx = useContext(ClustersContext);
   if (!ctx) throw new Error('useClusters must be used inside <ClustersProvider>');
   return ctx;
-}
-
-// The record Local-Server keeps for a kubeconfig context, if it has made one.
-export function clusterForContext(clusters: Cluster[] | null, context: string): Cluster | undefined {
-  return clusters?.find((c) => c.spec.source.kubeconfig?.context === context);
 }
 
 export function displayName(c: Cluster): string {

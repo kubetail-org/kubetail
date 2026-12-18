@@ -6,7 +6,7 @@ The context omnibox (in `components/shell/`) and what it opens: the cluster pick
 
 The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chip (the `StatusButton` and the picker's trigger, each with its own hover), then the Chat and Dashboard tabs, icons named in tooltips. The pill is as wide as its content, up to the bar's middle column, which takes all the room the bar's ends leave; the `@container` is a wrapper filling that column. The 12px after the name closes to 4px before the name truncates against the tabs: the chip is `shrink-0 max-w-full` beside a spacer, and plain flex shrinking would truncate the name early. The tabs are router `Link`s, so each mode is a deep-linkable route and `retainSearchParams` keeps the window's params across the switch. Hit areas cover the pill's padding and gaps, so every press lands on a control. → [ADR: the omnibox is the cluster picker](../../../docs/adr/2026-10-29-the-omnibox-is-the-cluster-picker.md).
 
-- **The trigger opens `ClusterPicker`** through **`OmniboxPopover`**, kept in `WindowFrame`. Each context shows `contextHealth`'s verdict (`src/lib/cluster-health.ts`), the Clusters dialog's own: *Not reached* without a record or before the clusters `Bookmark`. *Manage clusters…* in its footer is the one way to the Clusters dialog.
+- **The trigger opens `ClusterPicker`** through **`OmniboxPopover`**, kept in `WindowFrame`. It lists the read, switchable records with `clusterHealth`'s verdict (`src/lib/cluster-health.ts`), marking the window's only at `ready`. The trigger words every `standing`. *Manage clusters…* in its footer is the one way to the Clusters dialog.
 - **Syncing is a flag on `Health` beside its tone**, never a tone: tones rank by severity. Every syncing state draws `SyncingIcon` (`primitives/`), a turning arrow. `drawnTone` colours it: neutral at `ok`, since green says caught up. `local-server/graph/cluster-cache-health-reasons.json` lists every health reason; `cluster-health.test.ts` fails on one read as *Degraded*.
 - **The "Unverified TLS" badge** (`unverified-tls-badge.tsx`) rides beside the cluster it is about, on the trigger and on each picker row — the one way the app says a connection goes unverified.
 - `HistoryNav` walks router history via `__TSR_index` through `useSyncExternalStore`.
@@ -22,7 +22,7 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 
 ## The kubeconfig mirror
 
-`KubeConfig.defaultContext` is the usable default cluster, else `current-context`, else `''` → [ADR](../../../docs/adr/2026-11-25-a-window-fixes-its-cluster-and-never-falls-back.md).
+`KubeConfig.defaultClusterID` is the usable default cluster's ID, else `current-context`'s; `''` without one or until the list is settled → [ADR](../../../docs/adr/2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md).
 
 **Local-Server mirrors the kubeconfig and draws no verdicts over it.** `status.source.kubeconfig.cluster` is `{ name, entry }` (`entry`: `server`, `insecureSkipTLSVerify`; null when undefined). `user` is the name alone — an authInfo entry holds credentials. **`tlsUnverifiedReason` in `src/lib/kube-config.tsx` is the one place that derives the badge**; a second inline copy is how the plain-`http` arm goes missing. → [ADR: status mirrors the kubeconfig](../../../docs/adr/2026-09-03-status-mirrors-the-kubeconfig.md).
 

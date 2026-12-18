@@ -3,6 +3,8 @@ title: Hold a watch's last result at the fold
 date: 2026-12-18
 scope: frontend
 status: Accepted
+amended_by:
+  - [A window names its cluster by ID in the URL](2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md)
 ---
 
 # Hold a watch's last result at the fold

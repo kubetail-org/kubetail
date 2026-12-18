@@ -69,14 +69,17 @@ function Row({
 export function ContextPanel() {
   // `strict: false`: the panel sits in the layout, beside whichever chat route is drawn.
   const { chatId } = useParams({ strict: false });
-  // `phase`: before the clusters snapshot, an undefined `clusterID` is no answer yet.
-  const { clusterID, phase: clusterPhase } = useActiveCluster();
+  const { clusterID, standing } = useActiveCluster();
   const { memories, phase } = useMemories(clusterID);
   const { openDialog } = useDialog();
   // A new chat is the window's. An open one is the pane's to vouch for, in the cluster
   // the window still reads: its report lands a commit after the window's cluster moves.
   const drawnIn = useRoutedChatCluster(chatId);
-  const inScope = hasSnapshot(clusterPhase) && (chatId === undefined || (drawnIn !== null && drawnIn === clusterID));
+  // The window's cluster is known once its record is held, or once a settled list says it
+  // has none. An undefined `clusterID` is otherwise no answer yet: the URL's ID may be unread
+  // or still on its way, and Memory would open on every cluster in its place.
+  const resolved = clusterID !== undefined || standing === 'none-selected' || standing === 'no-clusters';
+  const inScope = resolved && (chatId === undefined || (drawnIn !== null && drawnIn === clusterID));
   // Settings › Memory on this cluster, whose instructions and memories the count includes.
   const openMemory = inScope
     ? () => openDialog('settings', clusterID ? { tab: 'Memory', clusterId: clusterID } : 'Memory')

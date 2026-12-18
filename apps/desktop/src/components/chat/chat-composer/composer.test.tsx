@@ -61,6 +61,9 @@ vi.mock('@/lib/permission-settings', () => ({
   }),
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt' }));
+// What a turn waits on: the window's cluster, ready on a live list.
+const { activeCluster } = vi.hoisted(() => ({ activeCluster: { ready: true, standing: 'ready' } }));
+vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => activeCluster }));
 // The cluster a held send is retried under, named before the chat's own is known.
 vi.mock('@/lib/clusters', async (importOriginal) => {
   const { clusterRecord } = await import('@/test-utils');
@@ -334,8 +337,15 @@ const opus = {
 
 const answered = { fetching: false, data: { models: [fake, plain] } };
 
+// Sets what the window's cluster reads as; `ready` only at 'ready'.
+const standAt = (standing: string) => {
+  activeCluster.standing = standing;
+  activeCluster.ready = standing === 'ready';
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
+  standAt('ready');
   inWindow.current = null;
   clusterMode.current = 'Manual';
   settingsReadError.current = null;
@@ -603,6 +613,74 @@ describe('ChatComposer', () => {
 
     view.rerender({ messages: landed() });
     expect(button('Send')).toBeEnabled();
+  });
+
+  // A turn needs a record that is ready, not one the URL names before it arrives.
+  it('holds Send until the record is ready, keeping the draft', () => {
+    standAt('connecting');
+    const view = renderComposer();
+    type('a question');
+    expect(button('Send')).toBeDisabled();
+
+    standAt('disabled');
+    view.rerender({});
+    expect(button('Send')).toBeDisabled();
+    expect(box()).toHaveValue('a question');
+
+    standAt('ready');
+    view.rerender({});
+    expect(button('Send')).toBeEnabled();
+  });
+
+  // The new chat's draft is filed under the window's cluster, which may yet prove absent.
+  it.each([
+    { standing: 'connecting', placeholder: 'Waiting for this cluster…' },
+    { standing: 'disabled', placeholder: 'This cluster is disabled. Pick another to start a chat' },
+    { standing: 'context-gone', placeholder: 'This cluster isn’t in your kubeconfig. Pick another to start a chat' },
+  ])('takes no text in a new chat at $standing, and says why', ({ standing, placeholder }) => {
+    standAt(standing);
+    renderComposer({ chatID: null });
+    const empty = screen.getByPlaceholderText(placeholder);
+    expect(empty).toHaveAttribute('readonly');
+    expect(button('Send')).toBeDisabled();
+  });
+
+  it.each(['connecting', 'disabled', 'unreadable', 'gone'])('stops a running turn at %s', async (standing) => {
+    standAt(standing);
+    renderComposer({ messages: landed('Streaming') });
+    await click('Cancel');
+    expect(cancelMock).toHaveBeenCalledWith({ chatID: 'c1' });
+  });
+
+  it('keeps Discard for a held send and gates Retry on the record', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer();
+    type('hello');
+    await click('Send');
+
+    standAt('disabled');
+    view.rerender({});
+    expect(button('Retry')).toBeDisabled();
+
+    standAt('ready');
+    view.rerender({});
+    sendMock.mockResolvedValue(accepted());
+    await click('Retry');
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
+  });
+
+  it('drops a held send while the record is not ready', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer();
+    type('hello');
+    await click('Send');
+
+    standAt('disabled');
+    view.rerender({});
+    await click('Discard');
+    expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
+    expect(box()).toHaveValue('hello');
   });
 
   it('offers Cancel in Send’s place while the last message is streaming', async () => {

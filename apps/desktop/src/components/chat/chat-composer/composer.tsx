@@ -27,6 +27,8 @@ import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { graphql } from '@/gql';
 import type { ChatMode, PermissionMode } from '@/gql/graphql';
+import { useActiveCluster } from '@/lib/active-cluster';
+import type { ClusterStanding } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import type { Created } from '@/lib/chat-outbox';
 import { useChatOutbox } from '@/lib/chat-outbox';
@@ -345,6 +347,11 @@ export function ChatComposer({
   const compact = openChat || oneLine;
   // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
   const unfiled = !openChat && clusterID === undefined;
+  // A turn starts only on a record that is ready on a live list: the URL names the cluster
+  // before its record arrives, and a held row says what it was. A new chat's draft is filed
+  // under the cluster, so its box waits too.
+  const { ready, standing } = useActiveCluster();
+  const waiting = !openChat && !ready;
   // `streaming` is checked here as well as behind the Cancel button, so Enter refuses
   // for the same reason the button is not a Send: one turn per chat.
   // `runs` is the entry's own pick checked against the list, never a fallback
@@ -352,6 +359,7 @@ export function ChatComposer({
   // A catalog held through a reconnect may still list a model that left meanwhile.
   const canSend =
     settled &&
+    ready &&
     clusterID !== undefined &&
     runs &&
     hasSnapshot(phase) &&
@@ -371,7 +379,7 @@ export function ChatComposer({
         ? 'ChatGPT isn’t connected. Connect it in Settings, or pick another model'
         : 'This model is unavailable. Pick another model';
   else if (catalogLive && picked && !runs) placeholder = 'This model no longer offers this effort. Pick another effort';
-  else if (clusterID === undefined && hasSnapshot(phase)) placeholder = 'Pick a cluster to start a chat';
+  else if ((unfiled || waiting) && hasSnapshot(phase)) placeholder = newChatWaitingWords(standing, clusterID);
 
   const follow = async (outcome: Promise<Created | null>) => {
     const created = await outcome;
@@ -420,7 +428,7 @@ export function ChatComposer({
   } else if (send.status === 'held') {
     action = (
       <>
-        <Button type="button" size="sm" onClick={() => follow(retry())}>
+        <Button type="button" size="sm" disabled={!ready} onClick={() => follow(retry())}>
           {send.clusterID === clusterID ? 'Retry' : <RetryOn clusterID={send.clusterID} />}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={discard}>
@@ -527,7 +535,7 @@ export function ChatComposer({
             {...PROSE_TEXT}
             value={draft}
             // What is in flight is what the box shows, so it must not change under it.
-            readOnly={send.status === 'sending' || send.status === 'held' || unfiled}
+            readOnly={send.status === 'sending' || send.status === 'held' || unfiled || waiting}
             placeholder={placeholder}
             rows={1}
             className={`max-h-60 w-full resize-none bg-transparent px-3.5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 text-base/5' : 'min-h-21 pt-3.5 pb-1 text-sm/5'}`}
@@ -594,6 +602,16 @@ export function ChatComposer({
       )}
     </form>
   );
+}
+
+// Why a new chat's box takes no text: the window has no cluster to file it under, or its
+// cluster cannot start a turn.
+function newChatWaitingWords(standing: ClusterStanding, clusterID: string | undefined): string {
+  if (clusterID === undefined) return 'Pick a cluster to start a chat';
+  if (standing === 'disabled') return 'This cluster is disabled. Pick another to start a chat';
+  if (standing === 'not-from-kubeconfig' || standing === 'context-gone')
+    return 'This cluster isn’t in your kubeconfig. Pick another to start a chat';
+  return 'Waiting for this cluster…';
 }
 
 // A held send is retried under the cluster it left with, so a composer that does

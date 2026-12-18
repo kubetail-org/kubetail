@@ -24,13 +24,12 @@ import { ChatComposer } from '@/components/chat/chat-composer';
 import { ChatHeader } from '@/components/chat/chat-header';
 import { ChatTranscript } from '@/components/chat/chat-transcript';
 import { useActiveCluster } from '@/lib/active-cluster';
-import { useActiveKubeContext } from '@/lib/active-kube-context';
 import type { AppMode } from '@/lib/app-mode';
 import { useAskAgainWhenLive } from '@/lib/ask-again-when-live';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
-import { useClusters } from '@/lib/clusters';
+import { useKubeConfig } from '@/lib/kube-config';
 import { useNetworkSwitch } from '@/lib/network-switch';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
@@ -120,22 +119,19 @@ export function ChatPane({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
 }
 
 // A chat of another cluster. It is still there, so the way out is to follow it — the
-// button renders only while its cluster is a kube-context to switch to. A draft
-// typed into it waits in its outbox entry until the window is back.
+// button renders only while its cluster is current and switchable on a live list: a replay
+// can delete a held row. A draft typed into it waits in its outbox entry until the window
+// is back.
 function OutOfScope({ clusterID }: { clusterID: string }) {
-  const { clusters } = useClusters();
-  const { contexts, setContext } = useActiveKubeContext();
-  const name = clusters?.find((c) => c.id === clusterID)?.spec.source.kubeconfig?.context;
-  // The record names its context whether or not the picker offers it — a disabled
-  // cluster, or one the kubeconfig no longer declares, keeps the name it was imported
-  // under, and the param it would write yields to the default, leaving this notice up.
-  const context = contexts.some((c) => c.name === name) ? name : undefined;
+  const { canSwitchTo } = useKubeConfig();
+  const { setCluster } = useActiveCluster();
+  const switchable = canSwitchTo(clusterID);
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-2">
       <p className="text-sm text-muted-foreground">This chat belongs to another cluster.</p>
-      {context && (
-        <button type="button" className="text-sm underline" onClick={() => setContext(context)}>
+      {switchable && (
+        <button type="button" className="text-sm underline" onClick={() => setCluster(clusterID)}>
           Switch to it
         </button>
       )}
@@ -156,14 +152,14 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // second cold list beside the sidebar's.
   const { chats, unread: unreadChats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
-  const { clusterID, known: windowKnown } = useActiveCluster();
+  const { clusterID, scopeID, known: windowKnown, standing, phase: clustersPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
   const sandbox = useSandbox();
   const chat = chats.find((c) => c.id === chatID);
-  // A transcript and a composer draw only for a chat known to be the window's cluster's.
-  // The messages watch is a stream of its own, and can deliver a chat's messages before
-  // the list says whose they are.
-  const inScope = chat !== undefined && windowKnown && chat.clusterID === clusterID;
+  // A transcript and a composer draw only for a chat known to be the window's cluster's,
+  // which the URL names before its record arrives. The messages watch is a stream of its
+  // own, and can deliver a chat's messages before the list says whose they are.
+  const inScope = chat !== undefined && windowKnown && chat.clusterID === scopeID;
   const phase = inScope ? messagesPhase : 'connecting';
   // Without the answer the switch stays hidden.
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
@@ -190,6 +186,9 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   }, [deleted, onDeleted]);
 
   if (deleted) {
+    const canLeave =
+      clustersPhase === 'live' &&
+      (clusterID !== undefined || standing === 'none-selected' || standing === 'no-clusters');
     const leave = () => {
       // The draft was typed as deliberately as any; it goes where the window goes.
       moveDraft(null);
@@ -198,9 +197,11 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat was deleted.</p>
-        {/* The draft moves to the window's cluster's new chat, so it waits until the window's
-            cluster is known. Until then, it stays readable in a box that takes no text. */}
-        <button type="button" className="text-sm underline" disabled={!windowKnown} onClick={leave}>
+        {/* The draft moves to the new chat of the cluster the window names, held record or not,
+            or stays in hand where the window has none to name. A list not read whole has yet to
+            say which, and a replay may yet delete the held record, so it waits on a live list; the
+            draft stays readable in a box that takes no text. */}
+        <button type="button" className="text-sm underline" disabled={!canLeave} onClick={leave}>
           Start a new one
         </button>
       </div>
@@ -227,31 +228,33 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   }
 
   // Two known clusters that differ, the window's being none included.
-  if (chat.clusterID !== clusterID) return <OutOfScope clusterID={chat.clusterID} />;
+  if (chat.clusterID !== scopeID) return <OutOfScope clusterID={chat.clusterID} />;
 
   // The title bar's chat: one the chat list would list, of this mode, since a link can
   // name any chat's id.
   const titled = chat.mode === chatModeOf(mode) ? chat : null;
 
+  // The chat is drawn as soon as the URL names its cluster, but what acts on the cluster (a
+  // log card's tail, a send's mode) waits for the record: the ID may yet prove absent. In
+  // scope, the held ID is the chat's once it is set.
   const transcript = (
     <ChatTranscript
       messages={messages}
       phase={phase}
       chatID={chatID}
       mode={mode}
-      clusterID={chat?.clusterID}
+      clusterID={clusterID}
       sandboxAvailable={sandbox.available}
       sandboxDisabled={chat?.sandboxDisabled}
       networkEnabled={chat?.networkEnabled}
       permissionMode={permissionMode}
       switching={switching}
       footer={
-        // The chat's own cluster, so a send into it needs no active one.
         <ChatComposer
           chatID={chatID}
           mode={mode}
           belongsTo={chat?.mode}
-          clusterID={chat?.clusterID}
+          clusterID={clusterID}
           phase={phase}
           messages={messages}
           revision={revision}

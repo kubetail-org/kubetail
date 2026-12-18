@@ -27,7 +27,7 @@ export function renderOnDashboard(node: ReactNode, path = '/dashboard') {
     path: '/dashboard',
     validateSearch: (search: Record<string, unknown>) => ({
       ...(typeof search.resource === 'string' ? { resource: search.resource } : {}),
-      ...(typeof search.kubeContext === 'string' ? { kubeContext: search.kubeContext } : {}),
+      ...(typeof search.cluster === 'string' ? { cluster: search.cluster } : {}),
       ...(typeof search.namespace === 'string' ? { namespace: search.namespace } : {}),
     }),
     component: () => node,

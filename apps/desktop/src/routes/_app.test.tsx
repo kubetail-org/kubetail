@@ -37,7 +37,7 @@ vi.mock('@/components/shell/onboarding', () => ({
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;
 };
-const { Route: appRoute } = await import('./_app');
+const { Route: appRoute, validateAppSearch } = await import('./_app');
 
 // Helpers -------------------------------------------------------------
 
@@ -61,7 +61,7 @@ describe('the app layout route', () => {
   });
 
   it('carries the window’s scope across a mode switch', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/dashboard?kubeContext=prod&resource=pods');
+    const { router } = await renderWithRouter(buildTree(), '/dashboard?cluster=c-prod&resource=pods');
 
     await act(async () => {
       await router.navigate({ to: '/chat' });
@@ -70,7 +70,7 @@ describe('the app layout route', () => {
     // The window is still pointed at the same cluster and resource — going to chat
     // is a change of view, not of scope.
     expect(router.state.location.search).toEqual({
-      kubeContext: 'prod',
+      cluster: 'c-prod',
       resource: 'pods',
     });
 
@@ -98,6 +98,14 @@ describe('the app layout route', () => {
     expect(router.state.location.search).toMatchObject({ chat: 'c1' });
   });
 
+  // The window's cluster is its record's id; the webview never parses one.
+  it('takes the cluster as a non-empty string, and reads no kubeContext', () => {
+    expect(validateAppSearch({ cluster: 'c-prod' })).toEqual({ cluster: 'c-prod' });
+    expect(validateAppSearch({ cluster: '' })).toEqual({});
+    expect(validateAppSearch({ cluster: 7 })).toEqual({});
+    expect(validateAppSearch({ kubeContext: 'prod' })).toEqual({});
+  });
+
   // Absent is the recent list, so a selection of nothing carries nothing — the rule
   // `resource` already follows.
   it('drops an empty chat param rather than carrying a selection of nothing', () => {
@@ -110,12 +118,12 @@ describe('the app layout route', () => {
 
   // The namespace scope is window state like the cluster, so it survives a mode switch.
   it('carries the namespace scope across a mode switch', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/dashboard?kubeContext=prod&namespace=checkout');
+    const { router } = await renderWithRouter(buildTree(), '/dashboard?cluster=c-prod&namespace=checkout');
 
     await act(async () => {
       await router.navigate({ to: '/chat' });
     });
-    expect(router.state.location.search).toEqual({ kubeContext: 'prod', namespace: 'checkout' });
+    expect(router.state.location.search).toEqual({ cluster: 'c-prod', namespace: 'checkout' });
 
     await act(async () => {
       await router.navigate({ to: '/dashboard' });

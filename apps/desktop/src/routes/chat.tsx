@@ -34,7 +34,7 @@ export const Route = createRoute({
 function Chat() {
   const navigate = useNavigate();
   const appendDraft = useAppendChatDraft();
-  const { clusterID } = useActiveCluster();
+  const { clusterID, ready } = useActiveCluster();
   // A send in flight or held owns the draft. Text joined onto it then is all that stays
   // for the next new chat once the send lands, and Retry resends only what it held.
   const newChatIdle = useChatOutbox('chat', null, clusterID).send.status === 'idle';
@@ -52,7 +52,7 @@ function Chat() {
           below={
             // The outbox asks for the box, which takes focus once it holds the question.
             <OverviewGlance
-              canAsk={clusterID !== undefined && newChatIdle}
+              canAsk={ready && newChatIdle}
               onAsk={(draft) => {
                 if (clusterID !== undefined) appendDraft('chat', clusterID, draft);
               }}

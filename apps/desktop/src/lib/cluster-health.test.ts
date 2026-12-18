@@ -18,7 +18,7 @@ import {
   cacheFailureSummary,
   connectionFailureSummary,
   connectionStatus,
-  contextHealth,
+  clusterHealth,
   drawnTone,
   overallTone,
   syncReason,
@@ -116,7 +116,7 @@ describe('syncStatus', () => {
     const record = clusterRecord({ context: 'prod', reason: 'Resuming' });
     record.spec.enabled = false;
     expect(syncStatus(record, 'active')).toEqual({ label: 'Paused', tone: 'muted' });
-    expect(contextHealth([record], 'prod').syncing).toBe(false);
+    expect(clusterHealth(record).syncing).toBe(false);
   });
 
   it('reads a record with no verdict yet as syncing', () => {
@@ -137,21 +137,14 @@ describe('syncStatus', () => {
   });
 });
 
-describe('contextHealth', () => {
-  it('reads a context with no record as muted and not reached', () => {
-    expect(contextHealth([clusterRecord({ context: 'staging' })], 'prod')).toEqual({
-      tone: 'muted',
-      summary: 'Not reached',
-      syncing: false,
-    });
-  });
-
-  it('reads every context so before the clusters snapshot lands', () => {
-    expect(contextHealth(null, 'prod')).toEqual({ tone: 'muted', summary: 'Not reached', syncing: false });
+describe('clusterHealth', () => {
+  // Also every cluster's before the clusters snapshot lands.
+  it('reads no record as muted and not reached', () => {
+    expect(clusterHealth(undefined)).toEqual({ tone: 'muted', summary: 'Not reached', syncing: false });
   });
 
   it('reads a connected, watching record as ok', () => {
-    expect(contextHealth([clusterRecord({ context: 'prod' })], 'prod')).toEqual({
+    expect(clusterHealth(clusterRecord({ context: 'prod' }))).toEqual({
       tone: 'ok',
       summary: 'Active · Current',
       syncing: false,
@@ -159,7 +152,7 @@ describe('contextHealth', () => {
   });
 
   it('flags a record whose cache is still syncing, beside its tone', () => {
-    expect(contextHealth([clusterRecord({ context: 'prod', reason: 'Resyncing' })], 'prod')).toEqual({
+    expect(clusterHealth(clusterRecord({ context: 'prod', reason: 'Resyncing' }))).toEqual({
       tone: 'ok',
       summary: 'Active · Syncing',
       syncing: true,
@@ -168,11 +161,11 @@ describe('contextHealth', () => {
 
   it('reads a starting record as syncing, never degraded', () => {
     const record = clusterRecord({ context: 'prod', connected: 'Unknown', reason: 'Connecting' });
-    expect(contextHealth([record], 'prod')).toEqual({ tone: 'ok', summary: 'Connecting · Syncing', syncing: true });
+    expect(clusterHealth(record)).toEqual({ tone: 'ok', summary: 'Connecting · Syncing', syncing: true });
   });
 
   it('reads a disconnected record as an error, its sync stalled', () => {
-    expect(contextHealth([clusterRecord({ context: 'prod', connected: 'False' })], 'prod')).toEqual({
+    expect(clusterHealth(clusterRecord({ context: 'prod', connected: 'False' }))).toEqual({
       tone: 'error',
       summary: 'Disconnected · Stalled',
       syncing: false,

@@ -96,9 +96,11 @@ vi.mock('@/components/chat/context-panel', () => ({
 }));
 // The layout mounts the chat outbox, whose send wants a client. Nothing here sends.
 // The log windows are bound to the active cluster.
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: 'c1' }) }));
-const { fixWindowContext } = vi.hoisted(() => ({ fixWindowContext: vi.fn() }));
-vi.mock('@/lib/active-kube-context', () => ({ useFixWindowContext: fixWindowContext }));
+const { fixWindowCluster } = vi.hoisted(() => ({ fixWindowCluster: vi.fn() }));
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => ({ clusterID: 'c1' }),
+  useFixWindowCluster: fixWindowCluster,
+}));
 vi.mock('urql', () => ({ useMutation: () => [{}, vi.fn()] }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 // The kind catalog's provider subscribes; record what it was told instead, and mark
@@ -426,7 +428,7 @@ describe('AppLayout', () => {
 
   it("fixes the window's cluster in its param", async () => {
     await renderWithRouter(buildTree(), '/chat');
-    expect(fixWindowContext).toHaveBeenCalled();
+    expect(fixWindowCluster).toHaveBeenCalled();
   });
 
   it('renders the connection-status banner', async () => {

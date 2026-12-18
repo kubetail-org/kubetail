@@ -24,7 +24,9 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
 }));
 vi.mock('@/lib/kube-config', () => ({
-  useKubeConfig: () => ({ kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name })) } }),
+  useKubeConfig: () => ({
+    kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name, clusterID: `id-${name}` })) },
+  }),
 }));
 
 const { EVERY, useScope } = await import('./cluster-scope');

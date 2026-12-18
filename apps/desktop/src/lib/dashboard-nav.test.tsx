@@ -21,16 +21,13 @@ import type { GVR } from '@/lib/gvr';
 
 import type { ServerKind } from './dashboard-resources';
 
-// The hook composes `useFoldedSubscription` with the active-context → cluster/cache
-// join and a cache-aware guard. Mock those seams so the test drives the collection watch +
-// cache state directly, without a real GraphQL client. The mock stands in for the
+// The hook composes `useFoldedSubscription` with the active cluster/cache join and a
+// cache-aware guard. Mock those seams so the test drives the collection watch + cache state
+// directly, without a real GraphQL client. The mock stands in for the
 // accumulator: it captures the reducer and returns the accumulated data, so `pushFrame`
 // folds a delta through the real reducer just as the live hook would.
 const { useFoldedSubscriptionMock } = vi.hoisted(() => ({ useFoldedSubscriptionMock: vi.fn() }));
-const { useClustersMock, useActiveKubeContextMock } = vi.hoisted(() => ({
-  useClustersMock: vi.fn(),
-  useActiveKubeContextMock: vi.fn(),
-}));
+const { useClustersMock } = vi.hoisted(() => ({ useClustersMock: vi.fn() }));
 // Transport state as the stand-in reports it; `pushReset` models a reconnect (the real
 // reset semantics are covered in use-folded-subscription.test.tsx).
 const { statusState } = vi.hoisted(() => ({
@@ -47,7 +44,15 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
   useClusters: useClustersMock,
 }));
-vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: useActiveKubeContextMock }));
+// The window is on the one record the clusters mock lists, once it lists one.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const cluster = (useClustersMock() as { clusters?: { id: string; activeCache: { id: string } | null }[] })
+      .clusters?.[0];
+    const cacheID = cluster?.activeCache?.id;
+    return { cluster, clusterID: cluster?.id, cacheID, active: !!(cluster && cacheID) };
+  },
+}));
 // Every namespace: the catalog counts the whole cache, and each frame says so with ''.
 vi.mock('@/lib/namespace-scope', () => ({
   useNamespaceScope: () => ({ namespace: undefined, setNamespace: () => {} }),
@@ -142,7 +147,6 @@ beforeEach(() => {
   lastArgs = undefined;
   lastReducer = undefined;
   statusState.snapshot = { connected: true, generation: 0 };
-  useActiveKubeContextMock.mockReturnValue({ context: 'prod' });
   useFoldedSubscriptionMock.mockImplementation((args: typeof lastArgs, reducer: typeof lastReducer) => {
     lastArgs = args;
     lastReducer = reducer;

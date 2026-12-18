@@ -140,3 +140,14 @@ export function isAuthoritative(state: CollectionState<unknown> | undefined, pha
 export function isAbsent(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase, id: string): boolean {
   return phase === 'live' && state !== undefined && !state.items.has(id) && !state.unread.has(id);
 }
+
+// Whether the list names `id` but could not read its latest frame. A row may still be
+// held for it, which is then stale. Through a replay this reads the list on show.
+export function isUnread(state: CollectionState<unknown> | undefined, id: string): boolean {
+  return state?.unread.has(id) ?? false;
+}
+
+// Whether every row on show is current: the list is live and holds nothing unread.
+export function isSettled(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase): boolean {
+  return phase === 'live' && state !== undefined && state.unread.size === 0;
+}

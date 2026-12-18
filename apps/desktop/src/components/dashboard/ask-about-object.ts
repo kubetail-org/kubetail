@@ -49,14 +49,15 @@ export function whyDraft({ name, namespace, status }: Pick<ProblemPod, 'name' | 
 
 /**
  * `ask` opens the sidebar on a new dashboard chat whose draft names an object, and sends
- * nothing. `canAsk` is false with no cluster, and while the new chat's first send holds
- * its draft: Ask then does nothing.
+ * nothing. `canAsk` is false until the window's cluster is ready on a live list, since a
+ * replay can delete a held record and strand the draft under it, and while the new chat's
+ * first send holds its draft: Ask then does nothing.
  */
 export function useAskAboutObject() {
   const appendDraft = useAppendChatDraft();
-  const { clusterID } = useActiveCluster();
+  const { clusterID, ready } = useActiveCluster();
   const newChatIdle = useChatOutbox('dashboard', null, clusterID).send.status === 'idle';
-  const canAsk = clusterID !== undefined && newChatIdle;
+  const canAsk = clusterID !== undefined && ready && newChatIdle;
   const navigate = useNavigate();
   const { show } = useRightSidebar();
   // Stable across the outbox's changes, so a table's actions column is not rebuilt per keystroke.

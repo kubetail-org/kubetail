@@ -17,7 +17,6 @@
 // axes as columns and the overall tone as its leading circle; the cluster picker
 // and the omnibox's dot show the overall tone per kubeconfig context.
 import type { StatusVerdict } from '@/lib/cluster-cached-data-objects';
-import { clusterForContext } from '@/lib/clusters';
 import type { Cluster, ClusterCacheHealth } from '@/lib/clusters';
 
 export type Tone = 'ok' | 'attention' | 'error' | 'muted';
@@ -178,17 +177,11 @@ export function overallStatus(connection: Status, sync: Status): Health {
   };
 }
 
-// A cluster record's health, as its active cache and connection give it.
-export function clusterHealth(record: Cluster): Health {
-  return overallStatus(connectionStatus(record, 'active'), syncStatus(record, 'active'));
-}
-
-// A kubeconfig context's health: its record's, or muted while no record matches,
-// which is also every context's before the clusters snapshot lands.
-export function contextHealth(clusters: Cluster[] | null, context: string): Health {
-  const record = clusterForContext(clusters, context);
+// A cluster record's health, as its active cache and connection give it; muted with no
+// record, which is also every cluster's before the clusters snapshot lands.
+export function clusterHealth(record: Cluster | undefined): Health {
   if (!record) return { tone: 'muted', summary: 'Not reached', syncing: false };
-  return clusterHealth(record);
+  return overallStatus(connectionStatus(record, 'active'), syncStatus(record, 'active'));
 }
 
 // "120 kinds" / "1 kind" — suffix-"s" pluralisation covers every noun counted here.

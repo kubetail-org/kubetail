@@ -52,6 +52,7 @@ import {
 import { type Cluster, type ClusterCacheHealth, formatRate } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
 import { humanMinutes } from '@/lib/human-duration';
+import { useKubeConfig } from '@/lib/kube-config';
 
 import { OmniboxPopover } from '../omnibox-popover';
 
@@ -342,7 +343,8 @@ function Header({
 
 // View details opens the Clusters dialog on this cluster's connection pane, closing the popup.
 // Down, the button retries the probe now; up, it reconnects. Either holds while a probe runs,
-// whoever asked for it.
+// whoever asked for it, and while the cluster cannot be switched to: Local-Server refuses a
+// retry of a disabled or deleted record, which a replay can still hold.
 function Footer({
   cluster,
   failed,
@@ -355,6 +357,7 @@ function Footer({
   onClose: () => void;
 }) {
   const { openDialog } = useDialog();
+  const { canSwitchTo } = useKubeConfig();
   const labels = failed
     ? { label: 'Retry now', retryingLabel: 'Retrying…', checkingLabel: 'Retrying…' }
     : { label: 'Reconnect', retryingLabel: 'Reconnecting…', checkingLabel: 'Checking…' };
@@ -372,7 +375,13 @@ function Footer({
         View details
         <ArrowRight aria-hidden />
       </Button>
-      <RetryButton clusterId={cluster.id} size="xs" checking={probing} {...labels} />
+      <RetryButton
+        clusterId={cluster.id}
+        size="xs"
+        checking={probing}
+        disabled={!canSwitchTo(cluster.id)}
+        {...labels}
+      />
     </footer>
   );
 }

@@ -14,7 +14,14 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { collectionWatchReducer, isAbsent, isAuthoritative, restartCollectionWatch } from './collection-watch';
+import {
+  collectionWatchReducer,
+  isAbsent,
+  isAuthoritative,
+  isSettled,
+  isUnread,
+  restartCollectionWatch,
+} from './collection-watch';
 
 type Item = { id: string; v: number };
 type Frame = { type: string; id?: string | null; item: Item | null; revision?: number | null };
@@ -235,5 +242,38 @@ describe('isAbsent', () => {
   it('fails while the list is not live', () => {
     expect(isAbsent(synced, 'reconnecting', 'gone')).toBe(false);
     expect(isAbsent(undefined, 'connecting', 'gone')).toBe(false);
+  });
+});
+
+describe('isUnread', () => {
+  const synced = reduce(undefined, [added('x'), BOOKMARK]);
+
+  it('holds for an item the list names but could not read, with or without its last row', () => {
+    expect(isUnread(reduce(synced, [unread('Modified', 'x')]), 'x')).toBe(true);
+    expect(isUnread(reduce(synced, [unread('Added', 'n')]), 'n')).toBe(true);
+    expect(isUnread(synced, 'x')).toBe(false);
+    expect(isUnread(undefined, 'x')).toBe(false);
+  });
+
+  it('reads the held list through a replay', () => {
+    const held = restartCollectionWatch(reduce(synced, [unread('Modified', 'x')]));
+    expect(isUnread(reduce(held, [added('x', 1)]), 'x')).toBe(true);
+  });
+});
+
+describe('isSettled', () => {
+  const synced = reduce(undefined, [added('x'), BOOKMARK]);
+
+  it('holds for a live list with nothing unread', () => {
+    expect(isSettled(synced, 'live')).toBe(true);
+  });
+
+  it('fails while anything is unread, even an item whose last row is held', () => {
+    expect(isSettled(reduce(synced, [unread('Modified', 'x')]), 'live')).toBe(false);
+  });
+
+  it('fails while the list is not live', () => {
+    expect(isSettled(synced, 'reconnecting')).toBe(false);
+    expect(isSettled(undefined, 'connecting')).toBe(false);
   });
 });

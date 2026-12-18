@@ -18,9 +18,10 @@
 // model as the user's own, and a textarea draws such a character as nothing.
 import { useNavigate } from '@tanstack/react-router';
 
-import { useActiveKubeContext } from '@/lib/active-kube-context';
+import { useActiveCluster } from '@/lib/active-cluster';
 import { useAppendChatDraft, useChatOutbox } from '@/lib/chat-outbox';
 import type { Incident } from '@/lib/incidents';
+import { useKubeConfig } from '@/lib/kube-config';
 import { useLogsView } from '@/lib/logs-view';
 import type { Notification } from '@/lib/notifications';
 import { visibleTitle } from '@/lib/visible-text';
@@ -43,33 +44,33 @@ export function investigationDraft(
 }
 
 /**
- * `reachable` is whether the window can switch to a kube context: one the kubeconfig
- * holds and the Local Server keeps enabled. Any other falls back to the default, and
- * the chat would open on another cluster than the draft names. `newChatIdle` is whether
- * the new chat on `clusterID` has no send in flight or held: one that lands moves the composer to the
- * chat it created and leaves the draft behind, and a held one keeps the box read-only
- * with Retry resending its own text. `investigate` starts a new chat on such a context
- * with `draft` joined onto what is waiting in that cluster's box. A switch of cluster
- * leaves the namespace scope and the focused log view, as the cluster picker's does.
+ * `reachable` is whether a window could start a turn on `clusterID`: its record is current
+ * and switchable. On any other the chat could not start. `newChatIdle` is whether the new
+ * chat on `clusterID` has no send in flight or held: one that lands moves the composer to
+ * the chat it created and leaves the draft behind, and a held one keeps the box read-only
+ * with Retry resending its own text. `investigate` starts a new chat on `clusterID` with
+ * `draft` joined onto what is waiting in that cluster's box. A switch of cluster leaves the
+ * namespace scope and the focused log view, as the cluster picker's does.
  */
 export function useInvestigateInChat(clusterID: string | undefined) {
   const appendDraft = useAppendChatDraft();
   const newChatIdle = useChatOutbox('chat', null, clusterID).send.status === 'idle';
   const navigate = useNavigate();
-  const { context, contexts } = useActiveKubeContext();
+  const { clusterID: windowClusterID } = useActiveCluster();
+  const { canSwitchTo } = useKubeConfig();
   const { clear: clearView } = useLogsView();
-  const reachable = (kubeContext: string) => contexts.some((c) => c.name === kubeContext);
-  const investigate = (kubeContext: string, draft: string) => {
-    /* v8 ignore next -- a reachable context is a cluster's; this narrows its type */
+  const reachable = canSwitchTo(clusterID);
+  const investigate = (draft: string) => {
+    /* v8 ignore next -- a reachable cluster has an id; this narrows its type */
     if (clusterID === undefined) return;
     appendDraft('chat', clusterID, draft);
-    const switching = kubeContext !== context;
+    const switching = clusterID !== windowClusterID;
     if (switching) clearView();
     void navigate({
       to: '/chat',
       search: (prev) => ({
         ...prev,
-        kubeContext,
+        cluster: clusterID,
         chat: undefined,
         namespace: switching ? undefined : prev.namespace,
       }),

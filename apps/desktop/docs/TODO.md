@@ -903,8 +903,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   chrome's shape (`kubetail:sidebar-*`, `kubetail:right-sidebar-*`) is deliberately app-wide and needs
   nothing here.
 
-- **Startup URLs don't reference the active kube context.** A fresh window lands on a bare `/chat` (`index.tsx` redirects `/` → `DEFAULT_ROUTE` with no search); `useActiveKubeContext` resolves the context by *falling back* to `kubeConfig.currentContext` but only *writes* `?kubeContext=` on an explicit pick. Consequence: the landing URL isn't self-describing or deep-linkable until the user interacts, and two windows on different default-resolved contexts look identical in the URL. Fix: seed `kubeContext` from the resolved current-context at boot (e.g. `index.tsx` redirect or an `_app` `beforeLoad`). Catch: at `beforeLoad` the clusters stream may not have delivered its first frame, so current-context isn't known synchronously — either accept a sometimes-omitted param or resolve+write once after the first frame lands.
-
 - **Consider holding the window's watches in Jotai atoms.** `ClustersProvider` (`src/lib/clusters.tsx`)
   and `ModelsProvider` (`src/lib/models.tsx`) each hold watches for the whole window in a provider
   mounted in `__root.tsx`, and each window-wide watch adds another provider to that stack. Each

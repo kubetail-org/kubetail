@@ -32,7 +32,7 @@ import { ConnectionStatus } from '@/components/shell/connection-status';
 import { LeftSidebar } from '@/components/shell/left-sidebar';
 import { RightSidebar, pageMinWidth } from '@/components/shell/right-sidebar';
 import { UpdateNotice } from '@/components/shell/update-notice';
-import { useFixWindowContext } from '@/lib/active-kube-context';
+import { useFixWindowCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { ChatOutboxProvider } from '@/lib/chat-outbox';
 import { ChatSwitchProvider } from '@/lib/chat-switch';
@@ -76,7 +76,7 @@ export function AppLayout() {
           <IncidentsProvider>
             <NotificationsProvider>
               <ConnectionStatus />
-              <FixWindowContext />
+              <FixWindowCluster />
               {/* The dashboard chat's open tabs live as long as the window, so a navigation
           made while the right sidebar is closed still opens its chat's tab. */}
               <DashboardChatTabsProvider>
@@ -148,7 +148,7 @@ export function AppLayout() {
 }
 
 // A leaf of its own, so the cluster watch's batches re-render it alone, not the layout.
-function FixWindowContext() {
-  useFixWindowContext();
+function FixWindowCluster() {
+  useFixWindowCluster();
   return null;
 }

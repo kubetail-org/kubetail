@@ -3,7 +3,9 @@ title: Hold window-scoped view state in URL search params, not providers
 date: 2026-08-09
 scope: frontend
 status: Accepted
-amended_by: 2026-12-16-keep-the-dashboard-chats-open-tabs-per-window-outside-the-url.md
+amended_by:
+  - [Keep the dashboard chat's open tabs per window, outside the URL](2026-12-16-keep-the-dashboard-chats-open-tabs-per-window-outside-the-url.md)
+  - [A window names its cluster by ID in the URL](2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md)
 ---
 
 # Hold window-scoped view state in URL search params, not providers

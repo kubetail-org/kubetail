@@ -13,8 +13,8 @@
 // limitations under the License.
 
 // The picker a scoped pane leads with, over useScope: every cluster, then the
-// kubeconfig's clusters, then those no longer in it. A cluster's name is its own
-// text, so it is drawn through VisibleText.
+// kubeconfig's clusters, then those no longer in it, then a picked cluster in neither.
+// A cluster's name is its own text, so it is drawn through VisibleText.
 import {
   Select,
   SelectContent,
@@ -119,6 +119,7 @@ function ScopeSelect({
     };
   }, [keepFocus, takeFocus, popupID]);
 
+  const extra = cluster && !present.includes(cluster) && !archived.includes(cluster) ? cluster : undefined;
   let label = 'Every cluster';
   if (cluster) label = displayName(cluster);
   else if (unavailable) label = 'Unavailable cluster';
@@ -145,6 +146,14 @@ function ScopeSelect({
         )}
         <ScopeGroup label="Kubeconfig" clusters={present} count={count} />
         {archived.length > 0 && <ScopeGroup label="Archived" clusters={archived} count={count} />}
+        {/* A pick in neither list, such as a disabled cluster, is an option of its own:
+            Base UI resets a value its items lack. */}
+        {extra && (
+          <>
+            <SelectSeparator />
+            <ScopeItem value={extra.id} name={displayName(extra)} count={count} />
+          </>
+        )}
       </SelectContent>
     </Select>
   );
