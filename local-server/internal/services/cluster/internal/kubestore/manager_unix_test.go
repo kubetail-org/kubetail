@@ -44,7 +44,7 @@ func TestCacheFileIsOwnerOnly(t *testing.T) {
 	require.NoError(t, err)
 	defer store.Release()
 
-	fi, err := os.Stat(filepath.Join(dir, "1.db"))
+	fi, err := os.Stat(filepath.Join(dir, "1.g0.db"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), fi.Mode().Perm())
 }
@@ -61,7 +61,7 @@ func TestStatDiskUsageReportsASidecarItCannotStat(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			path := filepath.Join(dir, "1.db")
+			path := filepath.Join(dir, "1.g0.db")
 			require.NoError(t, os.WriteFile(path, []byte("db"), 0o600))
 			require.NoError(t, os.Symlink(path+sidecar, path+sidecar))
 
@@ -71,4 +71,46 @@ func TestStatDiskUsageReportsASidecarItCannotStat(t *testing.T) {
 			assert.False(t, os.IsNotExist(err), "a failure, not an absence: %v", err)
 		})
 	}
+}
+
+// A stat that fails for a reason other than absence is not "no file": the clear refuses
+// before it switches, rather than moving the cache past a file it never replaced. The
+// directory being a file makes the stat fail with ENOTDIR; Windows answers that as absence.
+func TestAClearWhoseStatFailsClearsNothing(t *testing.T) {
+	t.Parallel()
+
+	notADir := filepath.Join(t.TempDir(), "caches")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	m := newManagerWithOptions(notADir, withListFiles(func(*Manager, int64) ([]cachePath, error) {
+		return nil, nil
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	opened := m.ListenForCacheOpenChanges(1)
+	defer opened.Close()
+
+	err := m.Clear(1)
+
+	require.ErrorIs(t, err, syscall.ENOTDIR)
+	assert.Zero(t, m.Clears(1))
+	assert.Zero(t, m.entry(1).gen, "the refused clear moved the generation")
+	_, recvErr := opened.TryRecv()
+	assert.Error(t, recvErr, "the refused clear told the readers it happened")
+}
+
+// A stat that fails for a reason other than absence is an error to OpenExisting, not "no
+// file". The directory being a file makes the stat fail with ENOTDIR.
+func TestOpenExistingWhoseStatFailsSaysSo(t *testing.T) {
+	t.Parallel()
+
+	notADir := filepath.Join(t.TempDir(), "caches")
+	require.NoError(t, os.WriteFile(notADir, nil, 0o600))
+	m := newManagerWithOptions(notADir, withListFiles(func(*Manager, int64) ([]cachePath, error) {
+		return nil, nil
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	_, ok, err := m.OpenExisting(t.Context(), 1)
+
+	require.ErrorIs(t, err, syscall.ENOTDIR)
+	assert.False(t, ok)
 }

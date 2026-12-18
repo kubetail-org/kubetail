@@ -69,13 +69,13 @@ func newStore(t testing.TB, opts ...kubestore.Option) *Store {
 	empty, err := emptyStore()
 	require.NoError(t, err)
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.db"), empty, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g0.db"), empty, 0o600))
 	m := kubestore.NewManager(dir, kubestore.Retention{}, opts...)
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	s, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(s.Release)
-	return &Store{m: m, s: s, path: filepath.Join(dir, "1.db")}
+	return &Store{m: m, s: s, path: filepath.Join(dir, "1.g0.db")}
 }
 
 // emptyStore is the bytes of cache 1's file, migrated and closed, made on first use.
@@ -95,7 +95,7 @@ var emptyStore = sync.OnceValues(func() ([]byte, error) {
 	if err := m.Close(); err != nil { // coverage:ignore closing a manager whose one store was released fails on nothing
 		return nil, err
 	}
-	return os.ReadFile(filepath.Join(dir, "1.db"))
+	return os.ReadFile(filepath.Join(dir, "1.g0.db"))
 })
 
 // Apply adds or replaces body, as a watch's Added would, and mirrors its kind,

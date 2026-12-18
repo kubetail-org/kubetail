@@ -157,10 +157,15 @@ func (w kindSync) sync(ctx context.Context, sess *session, k kubestore.Kind, id 
 		}
 	}()
 
+	store, err := sess.liveStore()
+	if err != nil {
+		return supervisor.Fail(ReasonSyncFailed, err)
+	}
+
 	syncer := &kindSyncer{
 		kind:   k,
 		conn:   conn,
-		store:  sess.store,
+		store:  store,
 		pacing: w.pacing,
 		sess:   sess,
 		id:     id,

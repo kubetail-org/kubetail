@@ -413,20 +413,21 @@ func TestAJanitorSweepsTheFileItWasOpenedFor(t *testing.T) {
 		testutil.Timeout, time.Millisecond, "the janitor swept without anybody asking it")
 }
 
-// openFile has two call sites and the second is the one that gets missed: Clear reopens a
-// fresh file mid-clear, for the claims still held. Starting the janitor at the open rather
-// than in openFile silently leaves a cleared cache without one — the cache most likely to
-// need it, since a clear is what frees the pages.
+// The file a clear starts sweeps like any other: a cleared cache is the one most likely to
+// need its janitor, since a clear is what frees the pages.
 func TestAClearedCacheKeepsItsJanitor(t *testing.T) {
 	t.Parallel()
 
 	m := NewManager(t.TempDir(), Retention{DeletesTTL: time.Hour, Interval: time.Millisecond})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	old, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	t.Cleanup(old.Release)
+
+	require.NoError(t, m.Clear(1))
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
-
-	require.NoError(t, m.Clear(1))
 	fillDeletes(t, store, 100)
 
 	require.Eventually(t, func() bool { return sweptClean(store) },
@@ -496,7 +497,7 @@ func TestASweepSurvivesAVacuumItCannotRun(t *testing.T) {
 	// No log left for the sweep to checkpoint first, so it reaches the vacuum.
 	require.True(t, checkpoint(ctx, f))
 	logs := captureWarnings(f)
-	readOnly := openReadOnly(filepath.Join(dir, "1.db"))
+	readOnly := openReadOnly(filepath.Join(dir, "1.g0.db"))
 	t.Cleanup(func() { require.NoError(t, readOnly.Close()) })
 	// The handle being displaced is the only reference left to it, and Windows will not
 	// unlink a file something still holds open.
@@ -679,7 +680,7 @@ func TestACheckpointThatCannotRunIsNotDone(t *testing.T) {
 	t.Cleanup(store.Release)
 	fillDeletes(t, store, 100)
 	f := openFileOf(t, store)
-	readOnly := openReadOnly(filepath.Join(dir, "1.db"))
+	readOnly := openReadOnly(filepath.Join(dir, "1.g0.db"))
 	t.Cleanup(func() { require.NoError(t, readOnly.Close()) })
 	displaced := f.db
 	t.Cleanup(func() { require.NoError(t, displaced.Close()) })
@@ -816,7 +817,7 @@ func TestSweepPublishesNothingWithoutALimit(t *testing.T) {
 	testutil.NoRecv(t, news.Chan(), 50*time.Millisecond, "an unbounded manager")
 }
 
-// A clear swaps in a fresh file, and its verdict memo starts unknown rather than under —
+// A clear starts a fresh file, and its verdict memo starts unknown rather than under —
 // so the first sweep of the new file reports the release. A two-state memo would read the
 // swap as "under, unchanged" and the cache would stay paused with nothing left to pause it.
 func TestAClearedFilePublishesItsFirstVerdict(t *testing.T) {
@@ -833,7 +834,10 @@ func TestAClearedFilePublishesItsFirstVerdict(t *testing.T) {
 	t.Cleanup(news.Close)
 
 	require.NoError(t, m.Clear(1))
-	sweep(ctx, openFileOf(t, store), Retention{SizeLimit: gib})
+	fresh, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	t.Cleanup(fresh.Release)
+	sweep(ctx, openFileOf(t, fresh), Retention{SizeLimit: gib})
 
 	assert.Equal(t, int64(1), testutil.Recv(t, news.Chan(), "the fresh file's first verdict").Key)
 }

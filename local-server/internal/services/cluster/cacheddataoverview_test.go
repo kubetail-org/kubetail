@@ -403,6 +403,7 @@ func TestAClearEndsTheOverviewWatchCleanly(t *testing.T) {
 	testutil.WaitClosed(t, stream.Frames, "the stream to end")
 	assert.NoError(t, stream.Err())
 
+	f.store = claimNewGeneration(t, f.d, f.cacheID)
 	syncOverviewKinds(t, f.store)
 	again := f.watchOverview(svc, f.clusterID, "")
 	assert.Zero(t, recvOverview(t, again).Pods, "the new file is empty")
@@ -438,6 +439,7 @@ func TestASubscriberAfterAClearReadsTheNewFileWhileTheOldLoopStillRuns(t *testin
 	testutil.WaitClosed(t, held, "the old loop's read")
 	require.NoError(t, kubestoreFake(f.d).mgr.Clear(int64(f.cacheID)))
 
+	f.store = claimNewGeneration(t, f.d, f.cacheID)
 	syncOverviewKinds(t, f.store)
 	again := f.watchOverview(svc, f.clusterID, "")
 	v := recvOverview(t, again)
@@ -680,4 +682,14 @@ func TestAnOverviewSourceReadsAChangeAfterAQuietSpellAtOnce(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), testutil.Timeout)
 	defer cancel()
 	require.NoError(t, src.wait(ctx, nil), "the change waited out a spacing already past")
+}
+
+// claimNewGeneration claims the file a clear started, as the sync session does after a clear:
+// the fixture's claim ended with the clear.
+func claimNewGeneration(t *testing.T, d deps, cacheID ClusterCacheID) *kubestore.Store {
+	t.Helper()
+	store, err := kubestoreFake(d).mgr.OpenOrCreate(int64(cacheID))
+	require.NoError(t, err)
+	t.Cleanup(store.Release)
+	return store
 }

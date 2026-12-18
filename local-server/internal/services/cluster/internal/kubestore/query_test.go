@@ -1062,8 +1062,9 @@ func runQuery(s *Store, sql string) <-chan queryResult {
 }
 
 // A clear cancels the file's queries rather than waiting them out: this one runs for
-// minutes and has no deadline of its own.
-func TestAClearInterruptsARunningQuery(t *testing.T) {
+// minutes and has no deadline of its own. It answers the clear, which the reader above it
+// reads as a cache gone rather than broken.
+func TestAQueryInterruptedByAClearAnswersErrCleared(t *testing.T) {
 	t.Parallel()
 
 	m := NewManager(t.TempDir(), Retention{})
@@ -1080,7 +1081,7 @@ func TestAClearInterruptsARunningQuery(t *testing.T) {
 	running.Wait(t, "the query to start")
 	testutil.WaitReturn(t, func() { require.NoError(t, m.Clear(1)) }, "the clear")
 
-	require.ErrorIs(t, testutil.Recv(t, done, "the query").err, ErrClosed)
+	require.ErrorIs(t, testutil.Recv(t, done, "the query").err, ErrCleared)
 }
 
 // A close waits for its queries' connections before the file goes, which Windows needs to

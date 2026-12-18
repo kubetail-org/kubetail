@@ -96,9 +96,7 @@ func beginReplace(t *testing.T, s *Store, k Kind) *ReplaceSession {
 // subscribe opens the store's change notifications for the test.
 func subscribe(t *testing.T, s *Store) ChangeNotifications {
 	t.Helper()
-	sub, err := s.ListenForChanges()
-	require.NoError(t, err)
-	return sub
+	return s.ListenForChanges()
 }
 
 // recvKey takes the next ping's key, bounded by the failsafe so a bus that never
@@ -121,16 +119,15 @@ func db(t *testing.T, s *Store) *sql.DB {
 	return f.db.DB
 }
 
-// closedStore is a claim whose cache went away while it was held, so every read and write
-// on it answers ErrClosed — the one way a method's own file() branch is reached.
+// closedStore is a claim whose manager closed while it was held, so every read and write on
+// it answers ErrClosed — the one way a method's own file() branch is reached.
 func closedStore(t *testing.T) *Store {
 	t.Helper()
 	m := NewManager(t.TempDir(), Retention{})
-	t.Cleanup(func() { require.NoError(t, m.Close()) })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
-	require.NoError(t, m.Remove(1))
+	require.NoError(t, m.Close())
 	return store
 }
 
@@ -224,21 +221,22 @@ func applyAll(t *testing.T, s *Store, k Kind, bodies ...*unstructured.Unstructur
 
 // A delta lands the row, its edges, and the position that would replay it — in one
 // transaction, so no restart resumes from a position the rows do not back.
-// The last release closes the file under the manager's lock, so a Clear or Remove never
-// finds the entry gone while its file is still open — Windows refuses to unlink one.
+// The last release closes the file under the cache's lock, so the next open never reaches
+// the path while its old pools are still closing.
 func TestTheLastReleaseClosesTheFileUnderTheLock(t *testing.T) {
 	t.Parallel()
 
-	var m *Manager
+	var e *entry
 	underLock := make(chan bool, 1)
-	m = newManagerWithOptions(t.TempDir(), withCloseFile(func(f *file) error {
-		underLock <- len(m.mu) == 1
+	m := newManagerWithOptions(t.TempDir(), withCloseFile(func(f *file) error {
+		underLock <- len(e.mu) == 1
 		return f.close()
 	}))
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
+	e = m.entry(1)
 	store.Release()
 
 	assert.True(t, testutil.Recv(t, underLock, "the release to close the file"))
@@ -266,12 +264,12 @@ func TestARemoveWaitsForAnOperationInFlight(t *testing.T) {
 	done()
 
 	require.NoError(t, testutil.Recv(t, removed, "the remove"))
-	assert.NoFileExists(t, m.path(1))
+	assert.NoFileExists(t, m.path(1, 0))
 }
 
-// A replace session holds its file across pages, so one outliving a clear answers ErrClosed
+// A replace session holds its file across pages, so one outliving a clear answers ErrCleared
 // rather than writing into a file the clear closed.
-func TestAReplaceSessionAfterAClearIsClosed(t *testing.T) {
+func TestAReplaceSessionAnswersErrClearedAfterAClear(t *testing.T) {
 	t.Parallel()
 
 	m := NewManager(t.TempDir(), Retention{})
@@ -285,9 +283,22 @@ func TestAReplaceSessionAfterAClearIsClosed(t *testing.T) {
 	require.NoError(t, m.Clear(1))
 
 	ctx := context.Background()
-	require.ErrorIs(t, r.WritePage(ctx, []*unstructured.Unstructured{pod("uid-1", "one", "1")}), ErrClosed)
+	require.ErrorIs(t, r.WritePage(ctx, []*unstructured.Unstructured{pod("uid-1", "one", "1")}), ErrCleared)
 	_, err = r.Commit(ctx, "1")
-	require.ErrorIs(t, err, ErrClosed)
+	require.ErrorIs(t, err, ErrCleared)
+}
+
+// Err is how a holder learns its claim has outlived its file without trying an operation.
+func TestAStoreAnswersNoErrWhileItsFileIsLive(t *testing.T) {
+	t.Parallel()
+
+	assert.NoError(t, newTestStore(t).Err())
+}
+
+func TestAStoreAnswersErrClosedAfterTheManagerCloses(t *testing.T) {
+	t.Parallel()
+
+	assert.ErrorIs(t, closedStore(t).Err(), ErrClosed)
 }
 
 func TestApplyChangeWritesTheObjectAndAdvancesTheCookie(t *testing.T) {
@@ -572,8 +583,7 @@ func TestClosingTheStoreEndsSubscribers(t *testing.T) {
 	m := NewManager(t.TempDir(), Retention{})
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
-	sub, err := store.ListenForChanges()
-	require.NoError(t, err)
+	sub := store.ListenForChanges()
 	defer sub.Close()
 
 	store.Release()
@@ -884,9 +894,9 @@ func TestStoreClearKindClearsEventsWithNoCatalogRow(t *testing.T) {
 }
 
 // A claim outlives the file under it: the cache's teardown closes and deletes it while
-// a worker is still holding one. Every method answers ErrClosed rather than reaching a
+// a worker is still holding one. Every method answers ErrRemoved rather than reaching a
 // closed database, which is what turns a torn-down cache into one failed attempt.
-func TestAStoreWhoseFileIsGoneAnswersErrClosed(t *testing.T) {
+func TestAStoreWhoseCacheIsRemovedAnswersErrRemoved(t *testing.T) {
 	t.Parallel()
 
 	ctx := context.Background()
@@ -898,28 +908,26 @@ func TestAStoreWhoseFileIsGoneAnswersErrClosed(t *testing.T) {
 
 	require.NoError(t, m.Remove(1))
 
-	assert.ErrorIs(t, store.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "1")), ErrClosed)
-	assert.ErrorIs(t, store.SetCookie(ctx, "v1", "pods", "1"), ErrClosed)
-	assert.ErrorIs(t, store.ClearKind(ctx, podKind), ErrClosed)
+	assert.ErrorIs(t, store.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "1")), ErrRemoved)
+	assert.ErrorIs(t, store.SetCookie(ctx, "v1", "pods", "1"), ErrRemoved)
+	assert.ErrorIs(t, store.ClearKind(ctx, podKind), ErrRemoved)
 	_, err = store.CountKind(ctx, podKind)
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 	_, err = store.Counts(ctx)
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 	_, err = store.BeginReplace(podKind)
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 	_, _, err = store.Cookie(ctx, "v1", "pods")
-	assert.ErrorIs(t, err, ErrClosed)
-	_, err = store.ListenForChanges()
-	assert.ErrorIs(t, err, ErrClosed)
-	assert.ErrorIs(t, store.SyncKindCatalog(ctx, nil, true, 1), ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
+	assert.ErrorIs(t, store.SyncKindCatalog(ctx, nil, true, 1), ErrRemoved)
 	_, err = store.KindCatalog(ctx)
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 	_, _, err = store.EventsWithCursor(ctx)
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 	_, _, err = store.ObjectsWithCursor(ctx, "v1", "pods")
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 	_, _, err = store.ObjectBody(ctx, "uid-1")
-	assert.ErrorIs(t, err, ErrClosed)
+	assert.ErrorIs(t, err, ErrRemoved)
 }
 
 // The first page invalidates the position even when it carries nothing. A cookie means
@@ -1007,12 +1015,11 @@ func TestListenForChangesWithAKeyIgnoresOtherKeys(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	sub, err := s.ListenForChanges(ObjectsKey("v1", "pods"))
-	require.NoError(t, err)
+	sub := s.ListenForChanges(ObjectsKey("v1", "pods"))
 	defer sub.Close()
 
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, event("uid-ev", "2026-08-26T10:00:00Z")))
-	_, err = sub.TryRecv()
+	_, err := sub.TryRecv()
 	assert.Error(t, err, "an events write woke a pods subscription")
 
 	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-1", "api-0", "42")))
@@ -1026,8 +1033,7 @@ func TestListenForChangesWithNoKeysTakesEveryKey(t *testing.T) {
 
 	ctx := context.Background()
 	s := newTestStore(t)
-	sub, err := s.ListenForChanges()
-	require.NoError(t, err)
+	sub := s.ListenForChanges()
 	defer sub.Close()
 
 	require.NoError(t, s.ApplyChange(ctx, eventsKind, watch.Added, event("uid-ev", "2026-08-26T10:00:00Z")))
@@ -2058,6 +2064,21 @@ func TestAPruneBatchResumesPastAnObjectOfTheSameName(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 3, pruned)
 	assert.Equal(t, []string{"uid-4"}, podUIDs(t, s))
+}
+
+// A kind clear a remove interrupts answers the remove, which its caller reads as a cache gone
+// rather than a failure.
+func TestAKindClearInterruptedByARemoveAnswersErrRemoved(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	livedPods(t, s, 5)
+	f := openFileOf(t, s)
+	f.clearBatch = 2
+	f.afterBatch = func(time.Duration) { f.retire(ErrRemoved) }
+
+	assert.ErrorIs(t, s.ClearKind(ctx, podKind), ErrRemoved)
 }
 
 // A clear stops between two batches once its file is closing, so the close waits out one batch

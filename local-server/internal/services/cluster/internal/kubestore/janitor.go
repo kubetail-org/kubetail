@@ -109,8 +109,7 @@ var DefaultRetention = Retention{
 // ticker, for the checkpoints and vacuums that move a file's size with no write behind
 // them, and for the trims; and the next status to expire, which it rereads (podrecovery.go).
 // The first sweep runs here rather than in the open that spawned this goroutine: inline it
-// would vacuum under m.mu, which Clear holds across close → unlink → reopen and Stats holds
-// for its whole measurement.
+// would vacuum under the cache's lock, which every open, clear and Stats of the cache takes.
 func runJanitor(ctx context.Context, f *file, ret Retention) {
 	// The statuses that expired while the file was closed come first, before the trims, which
 	// can take long; the trims run before the sweep, so its vacuum hands back what they free.

@@ -24,7 +24,7 @@ What differs here:
 | 2026-08-24 | [Extract the probe scheduler into a Kubernetes-free engine](2026-08-24-probe-engine.md) | local-server | Accepted |
 | 2026-08-25 | [The connection probe dials /api, builds the connection, and lets the pool retire it](2026-08-25-connection-probe-dial.md) | local-server | Accepted |
 | 2026-08-25 | [A connection carries the identity confirmed over it](2026-08-25-connection-carried-identity.md) | local-server | Accepted |
-| 2026-08-26 | [One SQLite file per cache, behind a refcounted registry](2026-08-26-cache-store-per-cache.md) | local-server | Accepted |
+| 2026-08-26 | [One SQLite file per cache, behind a refcounted registry](2026-08-26-cache-store-per-cache.md) | local-server | Superseded by [2026-12-18-give-each-cache-clear-a-new-file](2026-12-18-give-each-cache-clear-a-new-file.md) |
 | 2026-08-26 | [The cache store signals with a coalesced ping, not a row delta](2026-08-26-store-change-ping-bus.md) | local-server | Accepted |
 | 2026-08-26 | [Cached-data watches ping, re-read and diff, and a cleared cache ends one cleanly](2026-08-26-cached-data-read-loop.md) | local-server | Accepted |
 | 2026-08-27 | [A recorded identity conflict rebuilds the connection, woken by an edge](2026-08-27-identity-driven-retirement.md) | local-server | Accepted |
@@ -171,3 +171,4 @@ What differs here:
 | 2026-12-10 | [Start every process outside the sandbox disclaimed on macOS](2026-12-10-start-every-process-outside-the-sandbox-disclaimed.md) | local-server | Accepted |
 | 2026-12-14 | [Pin the shared folder layout by its fixture, and keep the layout package internal](2026-12-14-pin-the-shared-folder-layout-by-its-fixture-and-keep-the-layout-package-internal.md) | host-contract | Accepted |
 | 2026-12-17 | [Call it Local-Server in prose](2026-12-17-call-it-local-server-in-prose.md) | local-server | Accepted |
+| 2026-12-18 | [Give each cache clear a new file](2026-12-18-give-each-cache-clear-a-new-file.md) | local-server | Accepted |

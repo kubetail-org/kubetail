@@ -2,7 +2,7 @@
 title: One SQLite file per cache, behind a refcounted registry
 date: 2026-08-26
 scope: local-server
-status: Accepted
+status: Superseded by [2026-12-18-give-each-cache-clear-a-new-file](2026-12-18-give-each-cache-clear-a-new-file.md)
 ---
 
 # One SQLite file per cache, behind a refcounted registry

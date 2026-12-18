@@ -130,7 +130,8 @@ kind sync is the one worker). A `Result` is its schedule. Commit only on a chang
 
 Speaks cache ids, contexts, server UIDs and GVRs; never records.
 
-- A clear's `fn` (`RunWithCacheSyncStopped`) must not call back into the Service.
+- A clear's `fn` (`RunWithCacheSyncStopped`) must not call back into the Service. The session
+  claims the new generation, and subscribes the sweep's wake to it, after `fn`.
 - Two arming levels that AND: `TrackDiscovery` and `TrackKind`.
 - Nothing syncs into a cache whose connection does not vouch for its `ServerUID`.
 - A verdict is a state watch; `false` from `Get*State` means not yet observed.
@@ -143,12 +144,14 @@ Speaks cache ids, contexts, server UIDs and GVRs; never records.
 
 ## The store (`internal/kubestore`)
 
-One SQLite file per cache behind a refcounted `Manager`. → [ADR](../../../docs/adr/2026-08-26-cache-store-per-cache.md).
+One SQLite file per cache behind a refcounted `Manager`, `<id>.g<generation>.db`. → [ADR](../../../docs/adr/2026-12-18-give-each-cache-clear-a-new-file.md).
 
 - Nothing on the read side creates a file.
-- **A file whose close ran out of `sqlitepool.CloseBudget` is kept as stale**, and nothing deletes
-  or creates its path until a `Clear`, `Remove` or open has waited its pools out: SQLite's close
-  of a file's last connection deletes the WAL by path, which would be a fresh file's.
+- **A clear starts a new generation, and no path is ever reused**: SQLite's close of a file's last
+  connection deletes the WAL by path. A `Store` is bound to one generation and answers
+  `ErrCleared`, `ErrRemoved` or `ErrClosed` once it is retired; its holder claims again.
+  `entry.mu` is held across no retired file's close or delete. An idle file whose close ran out
+  of `sqlitepool.CloseBudget` blocks only the next open of its own cache.
 - `ForgetCache` before `Manager.Remove`; `ForgetKind` before `Store.ClearKind`.
 - **A clear and a relist's prune commit a batch at a time**: a reader may see a kind part done. → [ADR](../../../docs/adr/2026-12-01-clear-a-kind-and-prune-a-relist-a-batch-per-transaction.md).
 - Every delete logs to `deletes` first; readers apply deletes before writes. → [ADR](../../../docs/adr/2026-08-30-write-positions-and-the-deletes-log.md).

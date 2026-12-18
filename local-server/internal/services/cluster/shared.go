@@ -95,9 +95,10 @@ type kubeconnService interface {
 // type it stands for, the way every narrow interface here is.
 //
 // **OpenExisting is the door to a cache's contents** — reading it, or clearing a kind in
-// it — and claims the file for as long as the caller holds it. It never creates one: a
-// reader reconnecting in the window between a cache being marked for deletion and its
-// teardown pass would otherwise resurrect it as an orphan.
+// it — and claims the file for as long as the caller holds it, or until a clear or a remove
+// ends the claim with ErrCleared or ErrRemoved. It never creates one: a reader reconnecting
+// in the window between a cache being marked for deletion and its teardown pass would
+// otherwise resurrect it as an orphan.
 //
 // ListenForChanges borrows the change notifications of a cache someone already holds open,
 // taking no claim, for the state watch — which measures through Stats and needs no file of its
@@ -179,10 +180,10 @@ func (c *cacheFiles) Remove(cacheID int64) error {
 // becomes of the kinds: a pause keeps them registered so a resume is one call, where a
 // deleted cache must leave nothing behind to hold them.
 //
-// **RunWithCacheSyncStopped/RunWithKindSyncStopped are what a clear runs inside.** A clear swaps the
-// file under whoever holds it open, and only kubesync can stop the workers writing
-// through it; the store work stays here, because a paused cache has no session and its
-// file is still there to clear.
+// **RunWithCacheSyncStopped/RunWithKindSyncStopped are what a clear runs inside.** A clear ends
+// every claim on the cache's file, and only kubesync can stop the workers writing through
+// them and claim the new file after; the store work stays here, because a paused cache has
+// no session and its file is still there to clear.
 type kubesyncService interface {
 	TrackDiscovery(cacheID int64, p kubesync.Params)
 	ForgetDiscovery(cacheID int64)

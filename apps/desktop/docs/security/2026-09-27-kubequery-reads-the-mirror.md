@@ -71,7 +71,7 @@ already built and cannot interrupt the Go callback. An answer whose column names
 it may hold is refused within the inline limit (`TestColumnNamesPastTheBoundAreRefused`). The wrap holds up to `limit + 1` rows before the first is answered,
 and runs the whole statement in the one step modernc interrupts, so the deadline and a cache's
 clear end it (`TestADeadlinePastTheFirstRowInterruptsTheQuery`,
-`TestAClearInterruptsARunningQuery`). Local, and bounded per call and per turn.
+`TestAQueryInterruptedByAClearAnswersErrCleared`). Local, and bounded per call and per turn.
 
 ## Consent
 

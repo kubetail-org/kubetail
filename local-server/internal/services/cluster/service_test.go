@@ -81,7 +81,7 @@ func TestTheMirrorIsInTheCacheDirectory(t *testing.T) {
 	store.Release()
 
 	assert.FileExists(t, paths.BeehiveDBFile)
-	assert.FileExists(t, filepath.Join(cache, "kube", "1.db"))
+	assert.FileExists(t, filepath.Join(cache, "kube", "1.g0.db"))
 }
 
 // The accessors are stateless views onto the one service, so each returns something

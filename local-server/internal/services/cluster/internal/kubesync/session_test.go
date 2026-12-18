@@ -16,9 +16,11 @@ package kubesync
 
 import (
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/amorey/gobus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -73,6 +75,30 @@ func TestACatalogSubscriptionEndingLeavesTheSessionRunning(t *testing.T) {
 	require.NoError(t, svc.storeMgr.(*kubestore.Manager).Clear(1))
 
 	svc.ForgetDiscovery(1)
+}
+
+// A clear that ended nothing leaves the old subscription live, so the session closes it before
+// it subscribes again: two wake loops would wake the sweep twice for every CRD write.
+func TestAClearThatClosesNothingLeavesOneWakeLoop(t *testing.T) {
+	t.Parallel()
+
+	svc, _ := newTestService(t)
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	sess := svc.sessionOf(1)
+	sess.storeMu.Lock()
+	before := sess.catalogSub
+	sess.storeMu.Unlock()
+	require.NotNil(t, before)
+
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error { return nil }))
+
+	sess.storeMu.Lock()
+	after := sess.catalogSub
+	sess.storeMu.Unlock()
+	assert.Same(t, before, after, "a second subscription was started beside the live one")
+	_, err := before.TryRecv()
+	assert.NotErrorIs(t, err, gobus.ErrClosed, "the live subscription was ended")
 }
 
 // The fan-out skips while neither document has answered, which schedules nothing either. Reading
@@ -489,4 +515,113 @@ func TestAForgottenKindStopsWakingTheCache(t *testing.T) {
 	sess.dropKind(idOf(podKind))
 
 	assert.False(t, sess.anyWaiting(), "a kind nothing tracks is not waiting at the gate")
+}
+
+// scriptedStores answers each OpenOrCreate from the next of its managers, the last one
+// answering every call after.
+type scriptedStores struct {
+	mu   sync.Mutex
+	next []storeManager
+}
+
+func (s *scriptedStores) OpenOrCreate(cacheID int64) (*kubestore.Store, error) {
+	s.mu.Lock()
+	mgr := s.next[0]
+	if len(s.next) > 1 {
+		s.next = s.next[1:]
+	}
+	s.mu.Unlock()
+	return mgr.OpenOrCreate(cacheID)
+}
+
+// startedOver starts a session whose first store comes from a manager the test closes to retire
+// it, and whose next open is answered by then.
+func startedOver(t *testing.T, then storeManager) (sess *session, first *kubestore.Manager) {
+	t.Helper()
+	first = kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { _ = first.Close() })
+	svc, _ := newTestServiceOverStore(t, &scriptedStores{next: []storeManager{first, then}})
+	sess = newSession(svc, 1, testParams)
+	require.NoError(t, sess.start())
+	t.Cleanup(sess.close)
+	return sess, first
+}
+
+// A run that finds the session's store retired opens the current file in its place, and the
+// sweep's wake moves with it.
+func TestLiveStoreReopensARetiredStore(t *testing.T) {
+	t.Parallel()
+
+	second := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { _ = second.Close() })
+	sess, first := startedOver(t, second)
+	retired := sess.store
+	oldSub := sess.catalogSub
+	require.NoError(t, first.Close())
+	require.Error(t, retired.Err())
+
+	got, err := sess.liveStore()
+
+	require.NoError(t, err)
+	assert.NotSame(t, retired, got)
+	assert.NoError(t, got.Err())
+	assert.Same(t, got, sess.store)
+	assert.NotSame(t, oldSub, sess.catalogSub, "the wake still rides the retired file")
+
+	again, err := sess.liveStore()
+	require.NoError(t, err)
+	assert.Same(t, got, again, "a live store is kept")
+}
+
+// A session that is stopping subscribes no new wake when it reopens its store: no loop may
+// join the group after its wait began.
+func TestLiveStoreOfAStoppingSessionSubscribesNoWake(t *testing.T) {
+	t.Parallel()
+
+	second := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { _ = second.Close() })
+	sess, first := startedOver(t, second)
+	sess.s.mu.Lock()
+	sess.stopping = true
+	sess.s.mu.Unlock()
+	require.NoError(t, first.Close())
+
+	_, err := sess.liveStore()
+
+	require.NoError(t, err)
+	assert.Nil(t, sess.catalogSub)
+}
+
+// A reopen that fails keeps the retired store, so the run fails and the supervisor retries.
+func TestLiveStoreKeepsItsStoreWhenTheReopenFails(t *testing.T) {
+	t.Parallel()
+
+	sess, first := startedOver(t, refusing("disk full"))
+	retired := sess.store
+	require.NoError(t, first.Close())
+
+	_, err := sess.liveStore()
+
+	assert.ErrorContains(t, err, "disk full")
+	assert.Same(t, retired, sess.store)
+}
+
+// A reopen that fails at the end of a clear leaves the cache armed on the retired store, so the
+// next run retries the reopen under the supervisor's backoff.
+func TestAReopenThatFailsAfterAClearLeavesTheCacheArmed(t *testing.T) {
+	t.Parallel()
+
+	first := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { _ = first.Close() })
+	svc, _ := newTestServiceOverStore(t, &scriptedStores{next: []storeManager{first, refusing("disk full")}})
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	sess := svc.sessionOf(1)
+	retired := sess.store
+
+	require.NoError(t, svc.RunWithCacheSyncStopped(1, func() error { return first.Remove(1) }))
+
+	assert.Same(t, retired, sess.store)
+	_, swept := svc.discoverySupervisor.Read(discoverySubject(1))
+	assert.True(t, swept, "the sweep is armed again")
 }

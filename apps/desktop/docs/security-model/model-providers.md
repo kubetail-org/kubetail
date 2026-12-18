@@ -139,7 +139,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-12
 
 - **Where:** `local-server/internal/services/cluster/internal/kubestore/query.go`
-- `TestADeadlinePastTheFirstRowInterruptsTheQuery`, `TestAClearInterruptsARunningQuery` — the deadline and the clear each interrupt a running query.
+- `TestADeadlinePastTheFirstRowInterruptsTheQuery`, `TestAQueryInterruptedByAClearAnswersErrCleared` — the deadline and the clear each interrupt a running query.
 - Note: the wrap runs the whole statement in the one step modernc interrupts.
 
 ### MODEL-13

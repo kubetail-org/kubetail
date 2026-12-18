@@ -97,6 +97,17 @@ type file struct {
 	// cacheID is the key the size verdict is published under, and what the janitor's log
 	// lines name.
 	cacheID int64
+	// gen is the generation this file holds.
+	gen uint64
+	// refs counts the claims on this file. Raised under its entry's lock; a release lowers
+	// it without one.
+	refs atomic.Int64
+	// retireMu guards cause, which is nil while the file is live and, once it is retired,
+	// what every operation on it answers: ErrCleared, ErrRemoved or ErrClosed. An operation
+	// registers in inUse under retireMu, so it either counts before the retire, and a close
+	// waits for it, or answers cause.
+	retireMu sync.Mutex
+	cause    error
 	// fingerprinter is the manager's source of the fingerprinter each body is written under.
 	fingerprinter func() *Fingerprinter
 	// log is where the janitor warns: slog's default, or a capture in a test.
@@ -120,10 +131,10 @@ type file struct {
 	// statement is compiled, onQuery as a query starts its statement, afterQuery as it is
 	// about to let go of its connection. Nil in production.
 	onPrepare, onQuery, afterQuery func()
-	// queryCtx ends the file's queries when it closes. inUse counts the operations
-	// running on the file, queries included, which close waits for: sql.DB.Close does not
-	// wait for a connection in use, and Windows refuses to delete a file one holds open.
-	// An operation registers under the manager's lock, the one every close runs under.
+	// queryCtx ends the file's queries when it is retired or closes. inUse counts the
+	// operations running on the file, queries included, which close waits for: sql.DB.Close
+	// does not wait for a connection in use, and Windows refuses to delete a file one holds
+	// open.
 	queryCtx      context.Context
 	cancelQueries context.CancelFunc
 	inUse         sync.WaitGroup
@@ -164,8 +175,8 @@ type file struct {
 	checkpointOwed bool
 	// sizeVerdict is the published answer on this file's size (sizeUnknown, sizeUnder or
 	// sizeOver), so the next sweep can tell a change from a repeat. Atomic because the
-	// janitor writes it on its own goroutine while Stats reads it under the manager's
-	// lock, which the janitor never holds.
+	// janitor writes it on its own goroutine while Stats reads it under the cache's lock,
+	// which the janitor never holds.
 	sizeVerdict atomic.Int32
 	// janitorWakeups asks the janitor for a sweep after a commit, so a cache filling fast is
 	// measured within seconds rather than at the next tick, and one that a clear shrank is
@@ -178,20 +189,15 @@ type file struct {
 	sizeLimitSender *conflate.Sender[int64, struct{}]
 }
 
-// Store is one holder's claim on one cache, and everything done through it — every Store
-// is a claim, and owes a Release. The file under it is resolved per call, so a Clear's swap
-// reaches every holder and a Remove leaves them answering ErrClosed rather than writing
-// into an unlinked inode.
+// Store is one holder's claim on one cache's generation, and everything done through it —
+// every Store is a claim, and owes a Release. **It is bound to that generation for life**: a
+// Clear ends it with ErrCleared, since on the new, empty file a re-read would answer "no rows"
+// for a cache that was full, and a collection watch would report a Deleted for every row it
+// held. A Remove ends it with ErrRemoved, and the manager's Close with ErrClosed.
 type Store struct {
-	m       *Manager
-	cacheID int64
-	e       *entry
-	// bound is the file this store was handed, when it must not follow a swap. Clear
-	// installs a fresh empty file on the same entry, and a reader that followed it would
-	// answer "no rows" for a cache that was full — which a collection watch reports as a
-	// Deleted for every row it holds. Nil means "whatever the entry holds", which is what
-	// a writer wants: its next write belongs in the current file.
-	bound *file
+	m *Manager
+	e *entry
+	f *file
 }
 
 // wakeJanitor asks for a sweep. Dropped when one is already owed, so a relist's every
@@ -257,11 +263,59 @@ func (f *file) notify(key string) {
 	f.wakeJanitor()
 }
 
-// close closes the pools and ends every subscriber, which is how a clear or a
-// shutdown reaches a live watch.
+// retire ends f for new operations and subscribers, with cause as what they answer: its
+// queries are interrupted and its subscriptions end. Cheap, so it runs under the cache's
+// lock; close is the slow half. The first cause sticks.
+func (f *file) retire(cause error) {
+	f.retireMu.Lock()
+	if f.cause == nil {
+		f.cause = cause
+	}
+	f.retireMu.Unlock()
+	f.cancelQueries()
+	f.hub.Close()
+}
+
+// err answers what an operation on f answers: nil while it is live, its cause once retired.
+func (f *file) err() error {
+	f.retireMu.Lock()
+	defer f.retireMu.Unlock()
+	return f.errLocked()
+}
+
+func (f *file) errLocked() error {
+	if f.cause == nil {
+		return nil
+	}
+	return fmt.Errorf("cache %d: %w", f.cacheID, f.cause)
+}
+
+// use counts one operation on f, which close waits for, or answers f's cause once it is
+// retired. done ends the operation, once its connection is released.
+func (f *file) use() (done func(), err error) {
+	f.retireMu.Lock()
+	defer f.retireMu.Unlock()
+	if err := f.errLocked(); err != nil {
+		return nil, err
+	}
+	f.inUse.Add(1)
+	return f.inUse.Done, nil
+}
+
+// endedErr is what an operation answers when f's queries were interrupted under it: f's
+// cause, or ErrClosed for a close no retire came before.
+func (f *file) endedErr() error {
+	if err := f.err(); err != nil {
+		return err
+	}
+	return fmt.Errorf("cache %d: %w", f.cacheID, ErrClosed)
+}
+
+// close closes the pools, and ends every subscriber a retire has not.
 //
 // It interrupts the file's queries and waits for every operation on it to end first, so
-// the file is not deleted under a connection one still holds.
+// the file is not deleted under a connection one still holds. That wait has no limit; the
+// close budget bounds the pools' close after it. Closing a file twice is safe.
 func (f *file) close() error {
 	f.cancelQueries()
 	f.inUse.Wait()
@@ -300,7 +354,7 @@ func (f *file) startJanitor(ret Retention) {
 // newFile wraps the open pools and their prepared set. Nothing else builds one —
 // openFile is the only caller.
 func newFile(
-	path string, cacheID int64, db, readDB, queryDB, ownQueryDB *sqlitepool.Pool,
+	path string, cacheID int64, gen uint64, db, readDB, queryDB, ownQueryDB *sqlitepool.Pool,
 	set *sqlstmt.Set[stmtID], sizeLimitSender *conflate.Sender[int64, struct{}],
 	closeBudget time.Duration,
 ) *file {
@@ -310,6 +364,7 @@ func newFile(
 		cancelQueries:   cancelQueries,
 		path:            path,
 		cacheID:         cacheID,
+		gen:             gen,
 		log:             slog.Default(),
 		db:              db,
 		readDB:          readDB,
@@ -330,85 +385,64 @@ func newFile(
 	}
 }
 
-// Release gives the claim back; the last release on an entry closes its file. It counts
-// down the entry this store claimed, never whatever the id maps to now — a retired
-// entry's stragglers must not close a fresh claim's file.
-//
-// The close is under the manager's lock, as a clear's is: Windows refuses to unlink an
-// open file, so a Clear or Remove must not find the entry gone while its file is still
-// closing.
+// Release gives the claim back. The last release on the current generation closes its file;
+// one on a retired generation only counts down, since the clear or remove that retired it
+// closes it. **It never waits for the cache's lock**: when the lock is held, the close runs on
+// a goroutine the manager's Close waits for. A close it runs itself waits for the file's
+// operations in flight and its pools.
 func (s *Store) Release() {
-	s.m.mu.Lock()
-	defer s.m.mu.Unlock()
-	s.releaseLocked()
-}
-
-// releaseLocked is Release, for a caller holding the manager's lock.
-func (s *Store) releaseLocked() {
-	s.e.refs--
-	if s.e.refs > 0 {
+	if s.f.refs.Add(-1) > 0 {
 		return
 	}
-	f := s.e.file
-	s.e.file = nil
-	if s.m.entries[s.cacheID] == s.e {
-		delete(s.m.entries, s.cacheID)
+	if s.e.mu.TryLock() {
+		defer s.e.mu.Unlock()
+		s.e.closeIdleLocked(s.m, s.f)
+		return
 	}
-	if f != nil {
-		if err := s.m.closeFile(f); err != nil {
-			s.m.closedLocked(s.cacheID, f, err)
-		}
-	}
+	s.m.goCloseIdle(s.e, s.f)
 }
 
-// file resolves the open file behind this store, or ErrClosed once it is gone — a
-// Remove, or a Clear that could not reopen. A method that reaches the database goes
-// through use instead, which adds the count a close waits on.
+// releaseLocked is Release, for a caller holding the cache's lock.
+func (s *Store) releaseLocked() {
+	s.f.refs.Add(-1)
+	s.e.closeIdleLocked(s.m, s.f)
+}
+
+// file is the store's file, or its cause once it is retired. A method that reaches the
+// database goes through use instead, which adds the count a close waits on.
 func (s *Store) file() (*file, error) {
-	s.m.mu.Lock()
-	defer s.m.mu.Unlock()
-	return s.fileLocked()
+	if err := s.f.err(); err != nil {
+		return nil, err
+	}
+	return s.f, nil
 }
 
-// use resolves the file and counts an operation on it in one critical section, so the
-// operation either registers before a close and is waited for, or answers ErrClosed.
-// done ends it, once its connection is released.
+// Err answers nil while the store's generation is live, and the error every operation on it
+// answers once it is not: ErrCleared, ErrRemoved or ErrClosed. The claim is still the
+// caller's to Release.
+func (s *Store) Err() error {
+	return s.f.err()
+}
+
+// use counts an operation on the store's file, or answers its cause once it is retired. done
+// ends it, once its connection is released. It takes no manager lock.
 func (s *Store) use() (f *file, done func(), err error) {
-	s.m.mu.Lock()
-	defer s.m.mu.Unlock()
-	if f, err = s.fileLocked(); err != nil {
+	if done, err = s.f.use(); err != nil {
 		return nil, nil, err
 	}
-	f.inUse.Add(1)
-	return f, f.inUse.Done, nil
-}
-
-// fileLocked is file, for a caller holding the manager's lock.
-func (s *Store) fileLocked() (*file, error) {
-	if s.e.file == nil {
-		return nil, fmt.Errorf("cache %d: %w", s.cacheID, ErrClosed)
-	}
-	// A bound store answers for its own file only: a Clear's swap ends it the way a Remove
-	// does, rather than silently redirecting the read to the fresh empty one.
-	if s.bound != nil && s.e.file != s.bound {
-		return nil, fmt.Errorf("cache %d: %w", s.cacheID, ErrClosed)
-	}
-	return s.e.file, nil
+	return s.f, done, nil
 }
 
 // ListenForChanges returns the change notifications for this cache, narrowed to keys — or every
-// key when none are given, which is what a reader spanning both buses needs. It ends when the file
-// closes, which is what tells a live watch that the cache was cleared or shut down.
+// key when none are given, which is what a reader spanning both buses needs. It ends when the
+// generation is retired, which is what tells a live watch that the cache was cleared, removed
+// or shut down; on a retired generation it has already ended.
 //
 // The filter runs at ENQUEUE, so a pods watch does not even hold a slot for an events
 // write. Filtering in the reader's own loop would wake every open watch on every write in
 // the cache, which is what the per-kind bus keys exist to prevent.
-func (s *Store) ListenForChanges(keys ...string) (ChangeNotifications, error) {
-	f, err := s.file()
-	if err != nil {
-		return nil, err
-	}
-	return f.subscribe(keys...), nil
+func (s *Store) ListenForChanges(keys ...string) ChangeNotifications {
+	return s.f.subscribe(keys...)
 }
 
 // subscribe is the receiver both doors hand out: Store.ListenForChanges for a holder, and
@@ -713,7 +747,7 @@ func (f *file) writeBatch(ctx context.Context, k Kind, fn func(st stmts, stamp w
 func (f *file) writeBatches(ctx context.Context, k Kind, fn func(st stmts, stamp writeStamp) (last bool, err error)) error {
 	for last := false; !last; {
 		if f.queryCtx.Err() != nil {
-			return fmt.Errorf("cache %d: %w", f.cacheID, ErrClosed)
+			return f.endedErr()
 		}
 		err := f.writeBatch(ctx, k, func(st stmts, stamp writeStamp) (err error) {
 			last, err = fn(st, stamp)
@@ -737,9 +771,7 @@ func (s *Store) BeginReplace(k Kind) (*ReplaceSession, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The session holds the file rather than re-resolving per page: a clear stops the
-	// cache's workers before it swaps, so no session is live across one.
-	return &ReplaceSession{s: s, f: f, kind: k, mark: f.stamp()}, nil
+	return &ReplaceSession{f: f, kind: k, mark: f.stamp()}, nil
 }
 
 // ReplaceSession streams a paginated relist into the shared tables, reconciling one
@@ -754,7 +786,6 @@ func (s *Store) BeginReplace(k Kind) (*ReplaceSession, error) {
 // Per-page commits trade whole-pass atomicity for that memory bound: a pass failing
 // mid-pagination leaves committed pages visible until the next one prunes them.
 type ReplaceSession struct {
-	s    *Store
 	f    *file
 	kind Kind
 	// mark is the sweep boundary: every stamp taken before this session is strictly
@@ -776,7 +807,7 @@ func (r *ReplaceSession) WritePage(ctx context.Context, items []*unstructured.Un
 	if len(items) == 0 && r.cookieCleared {
 		return nil
 	}
-	done, err := r.use()
+	done, err := r.f.use()
 	if err != nil {
 		return err
 	}
@@ -820,18 +851,6 @@ func (r *ReplaceSession) WritePage(ctx context.Context, items []*unstructured.Un
 	return nil
 }
 
-// use counts one call on the session's file, as Store.use does, or answers ErrClosed
-// once a clear or close has taken that file away.
-func (r *ReplaceSession) use() (func(), error) {
-	r.s.m.mu.Lock()
-	defer r.s.m.mu.Unlock()
-	if r.s.e.file != r.f {
-		return nil, fmt.Errorf("cache %d: %w", r.s.cacheID, ErrClosed)
-	}
-	r.f.inUse.Add(1)
-	return r.f.inUse.Done, nil
-}
-
 // writeObject lands one page item, skipping a body that will not project.
 func (r *ReplaceSession) writeObject(ctx context.Context, st stmts, u *unstructured.Unstructured, stamp writeStamp) error {
 	row, err := projectObject(u, r.f.fingerprinter())
@@ -868,7 +887,7 @@ const pruneBatchSize = 800
 // first page or the sweep's first batch deleted, so the next start relists and prunes the
 // rest. The events table is pruned in one transaction.
 func (r *ReplaceSession) Commit(ctx context.Context, resourceVersion string) (int, error) {
-	done, err := r.use()
+	done, err := r.f.use()
 	if err != nil {
 		return 0, err
 	}

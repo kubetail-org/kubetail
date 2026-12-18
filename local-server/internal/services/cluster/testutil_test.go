@@ -287,7 +287,8 @@ func (f *fakeKubestore) OpenExisting(ctx context.Context, cacheID int64) (*kubes
 	if f.err != nil {
 		return nil, false, f.err
 	}
-	if f.noFile.Load() {
+	// A removed cache has no file, as the real OpenExisting answers.
+	if f.noFile.Load() || f.mgr.Removed(cacheID) {
 		return nil, false, nil
 	}
 	store, err := f.mgr.OpenOrCreate(cacheID)

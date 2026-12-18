@@ -19,14 +19,18 @@ import (
 	"database/sql"
 	"errors"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"github.com/amorey/gobus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"k8s.io/apimachinery/pkg/watch"
@@ -48,7 +52,7 @@ func TestOpenCreatesFreshStoreWithNoCookie(t *testing.T) {
 	require.NoError(t, err)
 	defer store.Release()
 
-	require.FileExists(t, filepath.Join(dir, "1.db"))
+	require.FileExists(t, filepath.Join(dir, "1.g0.db"))
 
 	_, ok, err := store.Cookie(context.Background(), "v1", "pods")
 	require.NoError(t, err)
@@ -103,7 +107,7 @@ func TestCookiePersistsAcrossReleaseAndReacquire(t *testing.T) {
 	require.Equal(t, "7", v)
 }
 
-func TestClearWithNoHandlesDeletesFiles(t *testing.T) {
+func TestClearWithNoHandlesDeletesTheOldFile(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
@@ -117,9 +121,8 @@ func TestClearWithNoHandlesDeletesFiles(t *testing.T) {
 
 	require.NoError(t, m.Clear(1))
 
-	stats, err := m.Stats(context.Background(), 1)
-	require.NoError(t, err)
-	require.False(t, stats.Exists)
+	assert.NoFileExists(t, m.path(1, 0))
+	assert.NoFileExists(t, m.path(1, 0)+"-wal")
 }
 
 func TestClearOnNeverExistingCacheIsNotAnError(t *testing.T) {
@@ -132,33 +135,26 @@ func TestClearOnNeverExistingCacheIsNotAnError(t *testing.T) {
 	require.NoError(t, m.Clear(999))
 }
 
-func TestClearUnderLiveHandleReopensAndKeepsHandleWorking(t *testing.T) {
+// A clear ends the claims on the old generation, and a claim taken after it reads the new,
+// empty file: the writer's reopen is what the sync session does.
+func TestAClearEndsItsClaimsAndANewClaimReadsTheEmptyFile(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	m := NewManager(dir, Retention{})
+	m := NewManager(t.TempDir(), Retention{})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
-
 	ctx := context.Background()
-
-	store, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	defer store.Release()
-
+	store := openClaim(t, m, 1)
 	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "1"))
 
 	require.NoError(t, m.Clear(1))
 
-	_, ok, err := store.Cookie(ctx, "v1", "pods")
+	_, _, err := store.Cookie(ctx, "v1", "pods")
+	require.ErrorIs(t, err, ErrCleared)
+	fresh := openClaim(t, m, 1)
+	_, ok, err := fresh.Cookie(ctx, "v1", "pods")
 	require.NoError(t, err)
-	require.False(t, ok, "cookie must be gone after Clear")
-
-	// The same handle keeps working against the fresh store.
-	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "99"))
-	v, ok, err := store.Cookie(ctx, "v1", "pods")
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, "99", v)
+	assert.False(t, ok, "the cookie survived the clear")
+	require.NoError(t, fresh.SetCookie(ctx, "v1", "pods", "99"))
 }
 
 func TestOpenExistingClaimsACacheThatHasAFile(t *testing.T) {
@@ -204,7 +200,7 @@ func TestStatsReportsEachFileSeparately(t *testing.T) {
 
 	stats, err := m.Stats(context.Background(), 1)
 	require.NoError(t, err)
-	main, statErr := os.Stat(filepath.Join(dir, "1.db"))
+	main, statErr := os.Stat(filepath.Join(dir, "1.g0.db"))
 	require.NoError(t, statErr)
 	store.Release()
 
@@ -250,7 +246,7 @@ func TestRemoveDeletesTheFilesAndDropsTheOpenStore(t *testing.T) {
 	stats, err := m.Stats(context.Background(), 1)
 	require.NoError(t, err)
 	assert.False(t, stats.Exists, "the cache's files survived Remove")
-	assert.ErrorIs(t, store.SetCookie(context.Background(), "v1", "pods", "2"), ErrClosed,
+	assert.ErrorIs(t, store.SetCookie(context.Background(), "v1", "pods", "2"), ErrRemoved,
 		"a claim still out reached a file that is gone")
 
 	// Releasing a claim whose file is gone is not an error.
@@ -311,7 +307,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 	require.NoError(t, err)
 	store.Release()
 	require.NoError(t, first.Close())
-	sqlitemigratetest.StampNewer(t, filepath.Join(dir, "1.db"))
+	sqlitemigratetest.StampNewer(t, filepath.Join(dir, "1.g0.db"))
 
 	m := NewManager(dir, Retention{})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
@@ -325,68 +321,603 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 func TestRemoveRetiresTheCacheEvenWhenCleanupFails(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	m := NewManager(dir, Retention{})
+	var failing atomic.Bool
+	m := newManagerWithOptions(t.TempDir(), withDeleteFile(func(path string) error {
+		if failing.Load() {
+			return errors.New("will not delete")
+		}
+		return removeIfExists(path)
+	}))
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	store.Release()
 
-	// An unremovable sidecar: os.Remove refuses a non-empty directory.
-	wal := filepath.Join(dir, "1.db-wal")
-	require.NoError(t, os.MkdirAll(filepath.Join(wal, "blocker"), 0o700))
-
+	failing.Store(true)
 	require.Error(t, m.Remove(1))
+	require.FileExists(t, m.path(1, 0))
 
 	_, err = m.OpenOrCreate(1)
 	assert.ErrorIs(t, err, ErrRemoved)
 
 	// The retry, once the obstruction is gone, still finishes the job.
-	require.NoError(t, os.RemoveAll(wal))
+	failing.Store(false)
 	require.NoError(t, m.Remove(1))
+	assert.NoFileExists(t, m.path(1, 0))
 	stats, err := m.Stats(context.Background(), 1)
 	require.NoError(t, err)
 	assert.False(t, stats.Exists)
 }
 
-// A Clear whose files will not go still leaves the cache usable: the caller retries,
-// and until then a handle must not resolve to the store Clear closed.
-func TestClearKeepsTheCacheUsableWhenTheFilesWillNotGo(t *testing.T) {
+// A clear whose delete fails has still cleared the cache, and says so: its retry lists the
+// disk and deletes what the first one left.
+func TestAClearOfAnIdleCacheWhoseDeleteFailedIsFinishedByTheNextOne(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
 	failDelete := errors.New("boom")
-	blocked := true
-	m := newManagerWithOptions(dir, withDeleteFiles(func(path string) error {
-		if blocked {
+	var blocked atomic.Bool
+	blocked.Store(true)
+	m := newManagerWithOptions(dir, withDeleteFile(func(path string) error {
+		if blocked.Load() {
 			return failDelete
 		}
-		return deleteStoreFiles(path)
+		return removeIfExists(path)
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	store, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	require.NoError(t, store.SetCookie(context.Background(), "v1", "pods", "1"))
+	store.Release()
+
+	require.ErrorIs(t, m.Clear(1), failDelete)
+	cleared, ok, err := m.OpenExisting(t.Context(), 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	_, ok, err = cleared.Cookie(context.Background(), "v1", "pods")
+	cleared.Release()
+	require.NoError(t, err)
+	assert.False(t, ok, "the cleared cache still answered with its old file")
+
+	blocked.Store(false)
+	require.NoError(t, m.Clear(1))
+	assert.Equal(t, []string{"1.g2.db"}, mainFiles(t, dir), "the retry left the old file")
+}
+
+// The cleared generation's file is on disk before the clear deletes the old one, so a
+// restart after a delete that failed serves the empty file, never the rows the user cleared.
+func TestAClearThatCouldNotDeleteTheOldFileIsStillClearAfterARestart(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	failDelete := errors.New("boom")
+	m := newManagerWithOptions(dir, withDeleteFile(func(string) error { return failDelete }))
+	store, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	require.NoError(t, store.SetCookie(context.Background(), "v1", "pods", "1"))
+	store.Release()
+	require.ErrorIs(t, m.Clear(1), failDelete)
+	require.NoError(t, m.Close())
+
+	restarted := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, restarted.Close()) })
+	s, ok, err := restarted.OpenExisting(t.Context(), 1)
+	require.NoError(t, err)
+	require.True(t, ok)
+	defer s.Release()
+	_, ok, err = s.Cookie(context.Background(), "v1", "pods")
+	require.NoError(t, err)
+	assert.False(t, ok, "the restart served the rows the user cleared")
+}
+
+// The new generation's file is made under a temporary name and renamed into place, so a create
+// that fails is a clear that never happened, even when what it left will not delete: the claims
+// keep their file, and a restart serves it, with every write made after the failure. The
+// generation the failed create used is never used again.
+func TestAClearWhoseCreateFailsClearsNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	diskFull := errors.New("disk full")
+	var failing atomic.Bool
+	failing.Store(true)
+	m := newManagerWithOptions(dir,
+		withRename(func(oldpath, newpath string) error {
+			if failing.Load() {
+				return diskFull
+			}
+			return os.Rename(oldpath, newpath)
+		}),
+		withDeleteFile(func(path string) error {
+			if failing.Load() {
+				return errors.New("will not delete")
+			}
+			return removeIfExists(path)
+		}))
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	require.NoError(t, s.SetCookie(context.Background(), "v1", "pods", "1"))
+
+	require.ErrorIs(t, m.Clear(1), diskFull)
+
+	require.NoError(t, s.SetCookie(context.Background(), "v1", "pods", "2"),
+		"the claim was retired by a clear that did not happen")
+	assert.Zero(t, m.Clears(1))
+	s.Release()
+	require.NoError(t, m.Close())
+
+	failing.Store(false)
+	restarted := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, restarted.Close()) })
+	again := openClaim(t, restarted, 1)
+	v, ok, err := again.Cookie(context.Background(), "v1", "pods")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, "2", v, "the restart lost the writes made after the failed clear")
+	assert.FileExists(t, restarted.path(1, 0))
+	assert.NoFileExists(t, restarted.path(1, 1)+tmpSuffix, "the load left the failed create's file")
+
+	require.NoError(t, restarted.Clear(1))
+	assert.Equal(t, []string{"1.g2.db"}, mainFiles(t, dir), "a clear reused the failed create's generation")
+}
+
+// A reader on a clear's new file keeps a close from checkpointing it, so the create checkpoints
+// itself: the file it renames holds the schema without its WAL. The reader is closed before the
+// rename, which Windows refuses on an open file.
+func TestAClearPublishesAFileThatHoldsItsSchemaWhileAReaderHasItOpen(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	var reader *sql.DB
+	m := newManagerWithOptions(dir,
+		withMigrated(func(path string) {
+			var err error
+			reader, err = sql.Open("sqlite", "file:"+path+"?mode=ro")
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = reader.Close() })
+			// One connection, kept open: it holds the file across the close.
+			reader.SetMaxOpenConns(1)
+			require.NoError(t, reader.Ping())
+		}),
+		withRename(func(oldpath, newpath string) error {
+			// The main file alone, as the rename moves it.
+			copied := filepath.Join(t.TempDir(), "copy.db")
+			body, err := os.ReadFile(oldpath)
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(copied, body, 0o600))
+			c, err := sql.Open("sqlite", "file:"+copied+"?mode=ro")
+			require.NoError(t, err)
+			defer c.Close()
+			var n int
+			require.NoError(t, c.QueryRow("SELECT count(*) FROM sqlite_master WHERE name = 'kind_counts'").Scan(&n))
+			assert.Equal(t, 1, n, "the file left its schema in the WAL")
+
+			require.NoError(t, reader.Close())
+			return os.Rename(oldpath, newpath)
+		}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	openClaim(t, m, 1)
+
+	require.NoError(t, m.Clear(1))
+
+	stats, err := m.Stats(t.Context(), 1)
+	require.NoError(t, err)
+	assert.True(t, stats.Exists)
+}
+
+// A reader holding a snapshot older than the schema leaves frames the checkpoint cannot copy:
+// the create fails, and the clear with it.
+func TestAClearWhoseCheckpointLeavesFramesBehindClearsNothing(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := newManagerWithOptions(dir, withMigrated(func(path string) {
+		r, err := sql.Open("sqlite", "file:"+path)
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = r.Close() })
+		r.SetMaxOpenConns(1)
+		tx, err := r.Begin()
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = tx.Rollback() })
+		var n int
+		require.NoError(t, tx.QueryRow("SELECT count(*) FROM sqlite_master").Scan(&n))
+		// A commit after the reader's snapshot, which the checkpoint must not pass.
+		w, err := sql.Open("sqlite", "file:"+path)
+		require.NoError(t, err)
+		defer w.Close()
+		_, err = w.Exec("CREATE TABLE after_the_reader (x)")
+		require.NoError(t, err)
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+
+	require.ErrorContains(t, m.Clear(1), "checkpoint")
+
+	assert.NoError(t, s.Err(), "the failed clear retired the claim")
+	assert.Equal(t, []string{"1.g0.db"}, mainFiles(t, dir))
+}
+
+// The directory is synced after the rename and before the old file is deleted, so a power
+// loss cannot keep the delete and lose the rename.
+func TestAClearSyncsTheRenameBeforeItDeletesTheOldFile(t *testing.T) {
+	t.Parallel()
+
+	var mu sync.Mutex
+	var steps []string
+	step := func(s string) {
+		mu.Lock()
+		defer mu.Unlock()
+		steps = append(steps, s)
+	}
+	m := newManagerWithOptions(t.TempDir(),
+		withRename(func(oldpath, newpath string) error {
+			step("rename " + filepath.Base(newpath))
+			return os.Rename(oldpath, newpath)
+		}),
+		withSyncDir(func(string) error {
+			step("sync")
+			return nil
+		}),
+		withDeleteFile(func(path string) error {
+			if strings.HasSuffix(path, ".db") {
+				step("delete " + filepath.Base(path))
+			}
+			return removeIfExists(path)
+		}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	s.Release()
+
+	require.NoError(t, m.Clear(1))
+
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []string{"rename 1.g1.db", "sync", "delete 1.g0.db"}, steps)
+}
+
+// A sync that fails leaves the clear done, since the file is in place, but says the clear may
+// not survive a power loss.
+func TestAClearWhoseSyncFailsStillClearsAndSaysSo(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	noSync := errors.New("no sync")
+	m := newManagerWithOptions(dir, withSyncDir(func(string) error { return noSync }))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+
+	require.ErrorIs(t, m.Clear(1), noSync)
+
+	assert.ErrorIs(t, s.Err(), ErrCleared)
+	assert.Equal(t, []string{"1.g1.db"}, mainFiles(t, dir))
+}
+
+// A name under a cache's that is not a file still takes its generation, so a clear never
+// creates a file whose sidecar or temporary name something else already holds.
+func TestAClearSkipsAGenerationANonFileHolds(t *testing.T) {
+	t.Parallel()
+
+	for _, name := range []string{"1.g1.db-wal", "1.g1.db" + tmpSuffix} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			seed := NewManager(dir, Retention{})
+			openClaim(t, seed, 1).Release()
+			require.NoError(t, seed.Close())
+			require.NoError(t, os.Mkdir(filepath.Join(dir, name), 0o700))
+
+			m := NewManager(dir, Retention{})
+			t.Cleanup(func() { require.NoError(t, m.Close()) })
+			require.NoError(t, m.Clear(1))
+
+			assert.Equal(t, []string{"1.g2.db"}, mainFiles(t, dir))
+			assert.DirExists(t, filepath.Join(dir, name))
+			openClaim(t, m, 1)
+		})
+	}
+}
+
+// A crash while SQLite made a clear's new file can leave its rollback journal beside it; a
+// remove deletes that too.
+func TestARemoveDeletesAJournalACrashedCreateLeft(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, name := range []string{"1.g0.db", "1.g1.db" + tmpSuffix, "1.g1.db" + tmpSuffix + "-journal"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+	}
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	require.NoError(t, m.Remove(1))
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+// A first-touch remove of a cache at the last generation needs no next one.
+func TestAFirstRemoveAtTheLastGenerationSucceeds(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	name := "1.g" + strconv.FormatUint(maxGeneration, 10) + ".db-wal"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	require.NoError(t, m.Remove(1))
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries)
+}
+
+// The caller may give up while the first touch deletes what a crash left: no claim is handed
+// back.
+func TestOpenExistingGivesBackAClaimItsCallerGaveUpOnDuringTheLeftoversDelete(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	for _, name := range []string{"1.g0.db", "1.g1.db"} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	m := newManagerWithOptions(dir, withDeleteFile(func(path string) error {
+		cancel()
+		return removeIfExists(path)
 	}))
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 
-	ctx := context.Background()
-	store, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	defer store.Release()
-	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "1"))
+	store, ok, err := m.OpenExisting(ctx, 1)
 
-	require.ErrorIs(t, m.Clear(1), failDelete)
-
-	// The rows are still there — nothing was deleted — and the handle still writes.
-	v, ok, err := store.Cookie(ctx, "v1", "pods")
-	require.NoError(t, err)
-	require.True(t, ok)
-	assert.Equal(t, "1", v)
-	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "2"))
-
-	// The retry, once the files can go, wipes the store as usual.
-	blocked = false
-	require.NoError(t, m.Clear(1))
-	_, ok, err = store.Cookie(ctx, "v1", "pods")
-	require.NoError(t, err)
+	require.ErrorIs(t, err, context.Canceled)
 	assert.False(t, ok)
+	assert.Nil(t, store)
+	assert.Nil(t, m.entry(1).cur.Load(), "the claim given back left its file open")
+}
+
+// A clear whose directory will not list switches nothing.
+func TestAClearWhoseListingFailsClearsNothing(t *testing.T) {
+	t.Parallel()
+
+	unreadable := errors.New("unreadable")
+	var failing atomic.Bool
+	failing.Store(true)
+	m := newManagerWithOptions(t.TempDir(), failingListing(&failing, unreadable))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	require.ErrorIs(t, m.Clear(1), unreadable)
+
+	assert.Zero(t, m.Clears(1))
+}
+
+// An open that got its entry before Close waits behind the cache's lock, and is refused once
+// it has it.
+func TestAnOpenWaitingOnTheCachesLockWhenCloseRunsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	e, err := m.openEntry(1)
+	require.NoError(t, err)
+	e.mu.Lock()
+	m.mu.Lock()
+	m.closed = true
+	m.mu.Unlock()
+
+	_, _, err = m.openOrCreateLocked(e, 1)
+	e.mu.Unlock()
+
+	assert.ErrorIs(t, err, ErrClosed)
+}
+
+// Stats gives up on a cache's lock when its context ends.
+func TestStatsGivesUpOnAHeldLockWhenItsContextEnds(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	e := m.entry(1)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := m.Stats(ctx, 1)
+
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// Close leaves a retired file whose pools will not close where it is, for the next start.
+func TestCloseKeepsARetiredFileThatWillNotClose(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := newManagerWithOptions(dir, withCloseFile(func(f *file) error {
+		if f.gen == 0 {
+			return sqlitepool.ErrStillOpen
+		}
+		return f.close()
+	}))
+	openClaim(t, m, 1)
+	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen)
+
+	require.ErrorIs(t, m.Close(), sqlitepool.ErrStillOpen)
+
+	assert.FileExists(t, m.path(1, 0))
+	// The seam never closed it, and a test closes what it opens.
+	require.NoError(t, m.entry(1).retired[0].close())
+}
+
+// A removed cache whose directory will not list is still removed to every door: the tombstone
+// is read before the listing.
+func TestARemovedCacheAnswersAsRemovedWhileItsDirectoryWillNotList(t *testing.T) {
+	t.Parallel()
+
+	unreadable := errors.New("unreadable")
+	var failing atomic.Bool
+	failing.Store(true)
+	m := newManagerWithOptions(t.TempDir(), failingListing(&failing, unreadable))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	require.ErrorIs(t, m.Remove(1), unreadable)
+
+	_, err := m.OpenOrCreate(1)
+	assert.ErrorIs(t, err, ErrRemoved)
+	_, ok, err := m.OpenExisting(t.Context(), 1)
+	assert.NoError(t, err)
+	assert.False(t, ok)
+	stats, err := m.Stats(t.Context(), 1)
+	assert.NoError(t, err)
+	assert.Equal(t, Stats{}, stats)
+}
+
+// A directory under a cache's name is not one of its files: taking it as the current
+// generation would delete the real one.
+func TestADirectoryUnderACachesNameIsLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := NewManager(dir, Retention{})
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	require.NoError(t, s.SetCookie(context.Background(), "v1", "pods", "1"))
+	s.Release()
+	require.NoError(t, m.Close())
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "1.g1.db"), 0o700))
+
+	restarted := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, restarted.Close()) })
+	again := openClaim(t, restarted, 1)
+
+	_, ok, err := again.Cookie(context.Background(), "v1", "pods")
+	require.NoError(t, err)
+	assert.True(t, ok, "the real file was deleted")
+	assert.DirExists(t, filepath.Join(dir, "1.g1.db"))
+}
+
+// The leftovers a first touch finds are deleted once the cache's lock is let go, so a delete
+// that stalls holds up nobody else on the cache.
+func TestALeftoverThatStallsDelaysNoOtherCallOnItsCache(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g0.db"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g1.db"), nil, 0o600))
+	deleting, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	m := newManagerWithOptions(dir, withDeleteFile(func(path string) error {
+		once.Do(func() {
+			close(deleting)
+			<-release
+		})
+		return removeIfExists(path)
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	finish := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(finish)
+	first := make(chan *Store, 1)
+	go func() {
+		s, err := m.OpenOrCreate(1)
+		assert.NoError(t, err)
+		first <- s
+	}()
+	testutil.Wait(t, deleting, "the first touch to delete its leftovers")
+
+	var stats Stats
+	var err error
+	testutil.WaitReturn(t, func() { stats, err = m.Stats(t.Context(), 1) }, "Stats while a leftover's delete stalls")
+	require.NoError(t, err)
+	assert.True(t, stats.Exists)
+
+	finish()
+	(<-first).Release()
+	assert.NoFileExists(t, filepath.Join(dir, "1.g0.db"))
+}
+
+// A clear at the last generation refuses rather than wrapping to 0, which would leave the old
+// file the highest on disk.
+func TestAClearAtTheLastGenerationIsRefused(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	last := "1.g" + strconv.FormatUint(maxGeneration, 10) + ".db"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, last), nil, 0o600))
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+
+	require.ErrorIs(t, m.Clear(1), errGenerationsExhausted)
+
+	assert.NoError(t, s.Err(), "the refused clear retired the claim")
+	assert.Equal(t, []string{last}, mainFiles(t, dir))
+}
+
+// A generation past the last one is not a cache's file, so a sidecar under it never makes the
+// first touch's next number wrap.
+func TestAGenerationPastTheLastIsNotACachesFile(t *testing.T) {
+	t.Parallel()
+
+	_, _, ok := parseCacheFile("1.g"+strconv.FormatUint(math.MaxUint64, 10)+".db-wal", "1.g")
+	assert.False(t, ok)
+}
+
+func TestRemoveIfExists(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	assert.NoError(t, removeIfExists(filepath.Join(dir, "absent")), "an absent path is not an error")
+	// os.Remove refuses a directory that is not empty.
+	full := filepath.Join(dir, "full")
+	require.NoError(t, os.MkdirAll(filepath.Join(full, "inside"), 0o700))
+	assert.Error(t, removeIfExists(full))
+}
+
+func TestParseCacheFile(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		gen      uint64
+		main, ok bool
+	}{
+		{name: "1.g7.db", gen: 7, main: true, ok: true},
+		{name: "1.g7.db-wal", gen: 7, ok: true},
+		{name: "1.g7.db.tmp-journal", gen: 7, ok: true},
+		{name: "1.g7", ok: false},
+		{name: "1.g07.db", ok: false},
+		{name: "1.g7.db.bak", ok: false},
+		{name: "10.g7.db", ok: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			gen, main, ok := parseCacheFile(tc.name, "1.g")
+			assert.Equal(t, tc.ok, ok)
+			if tc.ok {
+				assert.Equal(t, tc.gen, gen)
+				assert.Equal(t, tc.main, main)
+			}
+		})
+	}
+}
+
+// A removed cache gets no new file: nothing would ever delete it.
+func TestAClearOfARemovedCacheLeavesNoFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	s.Release()
+	require.NoError(t, m.Remove(1))
+
+	require.NoError(t, m.Clear(1))
+
+	assert.Empty(t, mainFiles(t, dir))
 }
 
 // A retired cache's kind clear is an error, not a panic. Acquire refuses the id here;
@@ -398,7 +929,7 @@ func TestManagerClearKindOnARetiredCacheIsAnError(t *testing.T) {
 	dir := t.TempDir()
 	// Delete leaves the file, so ClearKind gets past the existence check and reaches
 	// the store the delete retired.
-	m := newManagerWithOptions(dir, withDeleteFiles(func(string) error { return nil }))
+	m := newManagerWithOptions(dir, withDeleteFile(func(string) error { return nil }))
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
 
 	ctx := context.Background()
@@ -408,59 +939,35 @@ func TestManagerClearKindOnARetiredCacheIsAnError(t *testing.T) {
 
 	require.NoError(t, m.Remove(1))
 
-	assert.ErrorIs(t, store.ClearKind(ctx, podKind), ErrClosed, "a claim on a retired entry")
-	// The file is still on disk (this clear's unlink is stubbed out), so the refusal has
-	// to come from the tombstone rather than from the file being absent.
-	_, _, err = m.OpenExisting(t.Context(), 1)
-	assert.ErrorIs(t, err, ErrRemoved)
+	assert.ErrorIs(t, store.ClearKind(ctx, podKind), ErrRemoved, "a claim on a retired entry")
+	// The file is still on disk (this remove's unlink is stubbed out), so the answer has to
+	// come from the tombstone rather than from the file being absent.
+	_, ok, err := m.OpenExisting(t.Context(), 1)
+	require.NoError(t, err)
+	assert.False(t, ok, "a removed cache has no file")
 }
 
-// A Clear that cannot reopen retires its entry, and the handles left on it are that
-// entry's alone: they read no store, and releasing them must not count down — or
-// close — the store a fresh claim opened at the same id.
-func TestReleaseAfterAFailedClearLeavesAFreshClaimAlone(t *testing.T) {
+// The claims left on a cleared generation are that generation's alone: releasing them must not
+// count down — or close — the file a fresh claim opened after the clear.
+func TestAReleaseOnARetiredGenerationClosesNothing(t *testing.T) {
 	t.Parallel()
 
-	dir := t.TempDir()
-	// The unlink also blocks the reopen: a store cannot be created where a directory
-	// already holds the name.
-	m := newManagerWithOptions(dir, withDeleteFiles(func(path string) error {
-		if err := deleteStoreFiles(path); err != nil {
-			return err
-		}
-		// A directory where the fresh file must go. Chmodding the parent would say the
-		// same thing on Unix and nothing at all on Windows, where a mode is not a
-		// directory's write permission.
-		return os.Mkdir(path, 0o700)
-	}))
+	m := NewManager(t.TempDir(), Retention{})
 	t.Cleanup(func() { require.NoError(t, m.Close()) })
-
 	ctx := context.Background()
 	first, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	second, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
-
-	require.Error(t, m.Clear(1), "the reopen must have failed for this test to mean anything")
-	assert.ErrorIs(t, first.SetCookie(ctx, "v1", "pods", "0"), ErrClosed, "a claim on the retired entry")
-
-	require.NoError(t, os.Remove(m.path(1)), "lift the block, so a fresh claim can open")
-	fresh, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	defer fresh.Release()
+	require.NoError(t, m.Clear(1))
+	fresh := openClaim(t, m, 1)
 
 	first.Release()
 	second.Release()
 
-	require.NotNil(t, fresh, "the fresh claim's store was dropped by a stale release")
-	require.NoError(t, fresh.SetCookie(ctx, "v1", "pods", "1"))
-
-	// The fresh entry is still the one the id resolves to, so a later claim joins that
-	// store rather than opening a second one over the same file.
-	other, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	defer other.Release()
-	assert.Same(t, fresh.e, other.e, "a second file was opened beside the live one")
+	require.NoError(t, fresh.SetCookie(ctx, "v1", "pods", "1"), "a stale release closed the fresh file")
+	other := openClaim(t, m, 1)
+	assert.Same(t, fresh.f, other.f, "a second file was opened beside the live one")
 }
 
 // A cache that was never opened has no file to claim, and asking must not create one —
@@ -497,7 +1004,7 @@ func TestManagerSubscribeAnswersNothingForAnUnopenedCache(t *testing.T) {
 
 	_, ok := m.ListenForChanges(1)
 	assert.False(t, ok)
-	assert.NoFileExists(t, filepath.Join(dir, "1.db"))
+	assert.NoFileExists(t, filepath.Join(dir, "1.g0.db"))
 }
 
 // The feed comes with no claim, so a borrower cannot keep the cache alive: the writer's
@@ -587,7 +1094,7 @@ func TestCountsOfANeverExistingCacheIsEmpty(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, Stats{}, got)
-	assert.NoFileExists(t, filepath.Join(dir, "1.db"))
+	assert.NoFileExists(t, filepath.Join(dir, "1.g0.db"))
 }
 
 // A count on a cache whose file is stale reads the disk at once: a read-only open
@@ -610,7 +1117,7 @@ func TestACountOnAStaleCacheReadsTheDisk(t *testing.T) {
 	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen, "the stale file was forgotten")
 	require.NoError(t, conn.Close())
 	require.NoError(t, m.Clear(1))
-	assert.NoFileExists(t, m.path(1))
+	assert.NoFileExists(t, m.path(1, 0))
 }
 
 // A close that fails leaves the file unusable whatever it reports, so the entry has to
@@ -629,60 +1136,19 @@ func TestClearRetiresTheEntryWhenTheFileWillNotClose(t *testing.T) {
 
 	require.ErrorIs(t, m.Clear(1), boom)
 
-	assert.ErrorIs(t, store.SetCookie(ctx, "v1", "pods", "1"), ErrClosed,
+	assert.ErrorIs(t, store.SetCookie(ctx, "v1", "pods", "1"), ErrCleared,
 		"a claim reached the file the clear could not close")
-	_, err = store.ListenForChanges()
-	assert.ErrorIs(t, err, ErrClosed, "a subscription was handed back on a dead bus")
+	sub := subscribe(t, store)
+	defer sub.Close()
+	_, err = sub.TryRecv()
+	assert.ErrorIs(t, err, gobus.ErrClosed, "a live subscription was handed back on a dead bus")
 	assert.False(t, cacheIsOpen(m, 1), "the retired entry is still bound")
-	assert.NoFileExists(t, m.path(1), "the failed close skipped the delete")
+	assert.NoFileExists(t, m.path(1, 0), "the failed close skipped the delete")
 }
 
-// A clear closes, unlinks and re-creates the file, and the fresh one has no schema until
-// its migrations run — all of it under the manager's lock. A measurement must wait that
-// out rather than read what is there mid-way: the state watch above it is subscribed by the
-// very view holding the Clear button, and a failed read ends that subscription.
-func TestStatsWaitsOutAClear(t *testing.T) {
-	t.Parallel()
-
-	ctx := context.Background()
-	clearing, release := make(chan struct{}), make(chan struct{})
-	m := newManagerWithOptions(t.TempDir(), withDeleteFiles(func(path string) error {
-		close(clearing)
-		<-release
-		return deleteStoreFiles(path)
-	}))
-	t.Cleanup(func() { require.NoError(t, m.Close()) })
-
-	// A file on disk with nothing open over it, which is the path that reads from disk.
-	store, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	store.Release()
-
-	cleared := make(chan struct{})
-	go func() { defer close(cleared); assert.NoError(t, m.Clear(1)) }()
-	testutil.Wait(t, clearing, "the clear to take the lock")
-	// Released whatever the assertions do, or a failure would leave the clear holding
-	// the lock and deadlock the manager's own close.
-	letClearFinish := sync.OnceFunc(func() { close(release) })
-	defer func() { letClearFinish(); <-cleared }()
-
-	measured := make(chan error, 1)
-	go func() {
-		_, err := m.Stats(ctx, 1)
-		measured <- err
-	}()
-
-	// A negative assertion needs a bounded window: the measurement must be waiting on the
-	// clear, not reading through it.
-	testutil.NoRecv(t, measured, 50*time.Millisecond, "a measurement taken mid-clear")
-	letClearFinish()
-
-	assert.NoError(t, testutil.Recv(t, measured, "the measurement once the clear landed"))
-}
-
-// A Clear closes the file and installs a fresh empty one on the same entry. A claim taken
-// before that must not follow the swap: a re-read of the new file would answer "no rows" for
-// a cache that was full, and the watch would emit a Deleted for every row it held.
+// A claim taken before a clear must not follow it to the new generation, whichever door it
+// came through: a re-read of the new file would answer "no rows" for a cache that was full,
+// and the watch would emit a Deleted for every row it held.
 func TestAClaimTakenBeforeAClearDoesNotFollowTheSwap(t *testing.T) {
 	t.Parallel()
 
@@ -706,7 +1172,9 @@ func TestAClaimTakenBeforeAClearDoesNotFollowTheSwap(t *testing.T) {
 	require.NoError(t, m.Clear(1))
 
 	_, err = bound.KindCatalog(ctx)
-	assert.ErrorIs(t, err, ErrClosed, "the bound store read the file the clear swapped in")
+	assert.ErrorIs(t, err, ErrCleared, "a reader's claim read the new file")
+	_, err = writer.KindCatalog(ctx)
+	assert.ErrorIs(t, err, ErrCleared, "a writer's claim read the new file")
 }
 
 // A fresh claim after the clear is how a reconnecting watch reaches the new file.
@@ -860,7 +1328,7 @@ func TestOpenReportsAFileThatIsNotADatabase(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.db"), []byte("not a database"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g0.db"), []byte("not a database"), 0o600))
 	m := NewManager(dir, Retention{})
 
 	_, err := m.OpenOrCreate(1)
@@ -869,7 +1337,7 @@ func TestOpenReportsAFileThatIsNotADatabase(t *testing.T) {
 }
 
 // The caches directory is created on demand, so a path that cannot become one is where
-// the open fails — before any of the file's own machinery is reached.
+// the open fails — at the listing, before any of the file's own machinery is reached.
 func TestOpenReportsADirectoryItCannotCreate(t *testing.T) {
 	t.Parallel()
 
@@ -879,7 +1347,7 @@ func TestOpenReportsADirectoryItCannotCreate(t *testing.T) {
 
 	_, err := m.OpenOrCreate(1)
 
-	assert.ErrorContains(t, err, "mkdir")
+	assert.ErrorContains(t, err, blocked)
 }
 
 // A migration that will not run leaves the file as it found it and says so — opening over
@@ -888,7 +1356,7 @@ func TestOpenReportsAMigrationItCannotRun(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	seedRawDB(t, filepath.Join(dir, "1.db"), `CREATE TABLE schema_migrations(wrong TEXT)`)
+	seedRawDB(t, filepath.Join(dir, "1.g0.db"), `CREATE TABLE schema_migrations(wrong TEXT)`)
 	m := NewManager(dir, Retention{})
 
 	_, err := m.OpenOrCreate(1)
@@ -903,7 +1371,7 @@ func TestOpenReportsAStatementItCannotPrepare(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	seedRawDB(t, filepath.Join(dir, "1.db"),
+	seedRawDB(t, filepath.Join(dir, "1.g0.db"),
 		`CREATE TABLE schema_migrations(version INTEGER NOT NULL);
 		 INSERT INTO schema_migrations(version) VALUES (`+currentSchemaVersion(t)+`)`)
 	m := NewManager(dir, Retention{})
@@ -913,44 +1381,41 @@ func TestOpenReportsAStatementItCannotPrepare(t *testing.T) {
 	assert.ErrorContains(t, err, "prepare")
 }
 
-// A reader with a deadline is not held past it by a clear: its wait for the lock ends with
-// its context, and it leaves no claim behind. In a bubble, so the deadline passes only once
-// the reader is blocked.
-func TestOpenExistingEndsItsWaitForAClearWithItsContext(t *testing.T) {
+// A reader with a deadline is not held past it by a slow open of the same cache: its wait for
+// the cache's lock ends with its context, and it leaves no claim behind. In a bubble, so the
+// deadline passes only once the reader is blocked.
+func TestOpenExistingEndsItsWaitWithItsContext(t *testing.T) {
 	t.Parallel()
 
 	synctest.Test(t, func(t *testing.T) {
-		deleting := make(chan struct{})
+		opening := make(chan struct{})
 		release := make(chan struct{})
-		m := newManagerWithOptions(t.TempDir(), withDeleteFiles(func(path string) error {
-			close(deleting)
+		m := newManagerWithOptions(t.TempDir(), withOpenFile(func(m *Manager, cacheID int64, gen uint64) (*file, error) {
+			close(opening)
 			<-release
-			return deleteStoreFiles(path)
+			return m.openStoreFile(cacheID, gen)
 		}))
 		t.Cleanup(func() { require.NoError(t, m.Close()) })
+		finishOpen := sync.OnceFunc(func() { close(release) })
+		t.Cleanup(finishOpen)
 
-		writer, err := m.OpenOrCreate(1)
-		require.NoError(t, err)
-		t.Cleanup(writer.Release)
-		// Registered after the writer's release, so it runs first: a failure here must not
-		// leave the clear holding the lock the release waits on.
-		finishClear := sync.OnceFunc(func() { close(release) })
-		t.Cleanup(finishClear)
-
-		cleared := make(chan error, 1)
-		go func() { cleared <- m.Clear(1) }()
-		<-deleting
+		opened := make(chan *Store, 1)
+		go func() {
+			s, err := m.OpenOrCreate(1)
+			assert.NoError(t, err)
+			opened <- s
+		}()
+		<-opening
 
 		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 		defer cancel()
-		_, _, err = m.OpenExisting(ctx, 1)
+		_, _, err := m.OpenExisting(ctx, 1)
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 
-		finishClear()
-		require.NoError(t, <-cleared)
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		assert.Equal(t, 1, m.entries[1].refs, "only the writer's claim is left")
+		finishOpen()
+		writer := <-opened
+		t.Cleanup(writer.Release)
+		assert.Equal(t, int64(1), writer.f.refs.Load(), "only the writer's claim is left")
 	})
 }
 
@@ -970,8 +1435,8 @@ func TestOpenExistingGivesBackAClaimItsContextOutlived(t *testing.T) {
 	var opened *file
 	closed := make(chan *file, 1)
 	m := newManagerWithOptions(dir,
-		withOpenFile(func(m *Manager, cacheID int64) (*file, error) {
-			f, err := m.openStoreFile(cacheID)
+		withOpenFile(func(m *Manager, cacheID int64, gen uint64) (*file, error) {
+			f, err := m.openStoreFile(cacheID, gen)
 			opened = f
 			cancel()
 			return f, err
@@ -989,7 +1454,7 @@ func TestOpenExistingGivesBackAClaimItsContextOutlived(t *testing.T) {
 	assert.False(t, ok)
 	require.NotNil(t, opened)
 	assert.Same(t, opened, testutil.Recv(t, closed, "the opened file to close"))
-	assert.NotContains(t, m.entries, int64(1))
+	assert.Nil(t, m.entry(1).cur.Load(), "the file the given-back claim opened is still current")
 }
 
 // A failed open whose caller gave up meanwhile answers both: the caller acts on its own
@@ -1001,8 +1466,8 @@ func TestOpenExistingKeepsItsContextsErrorBesideAFailedOpen(t *testing.T) {
 	defer cancel()
 	errOpen := errors.New("open failed")
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.db"), nil, 0o600))
-	m := newManagerWithOptions(dir, withOpenFile(func(*Manager, int64) (*file, error) {
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g0.db"), nil, 0o600))
+	m := newManagerWithOptions(dir, withOpenFile(func(*Manager, int64, uint64) (*file, error) {
 		cancel()
 		return nil, errOpen
 	}))
@@ -1043,7 +1508,7 @@ func TestStatsReportsAFileItCannotRead(t *testing.T) {
 	t.Parallel()
 
 	dir := t.TempDir()
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.db"), []byte("not a database"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g0.db"), []byte("not a database"), 0o600))
 	m := NewManager(dir, Retention{})
 
 	_, err := m.Stats(context.Background(), 1)
@@ -1075,10 +1540,10 @@ func TestStatsReportsAnOpenFileItCannotRead(t *testing.T) {
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	t.Cleanup(store.Release)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+	_, err = openFileOf(t, store).db.Exec(`DROP TABLE kind_counts`)
+	require.NoError(t, err)
 
-	_, err = m.Stats(ctx, 1)
+	_, err = m.Stats(context.Background(), 1)
 
 	assert.ErrorContains(t, err, "counts")
 }
@@ -1108,40 +1573,33 @@ func TestRemoveReportsAFileThatWillNotClose(t *testing.T) {
 	defer store.Release()
 
 	assert.ErrorIs(t, m.Remove(1), boom)
-	assert.NoFileExists(t, m.path(1), "the failed close skipped the delete")
+	assert.NoFileExists(t, m.path(1, 0), "the failed close skipped the delete")
 }
 
-// A file whose close ran out of budget may still have a connection open, and SQLite's
-// close of a file's last connection deletes the WAL by path: deleting the file and
-// creating a fresh one at that path would hand the fresh one's WAL to that close. So
-// nothing deletes or opens the path until a retry has waited the file's pools out.
-func TestNothingTouchesThePathOfAFileStillClosing(t *testing.T) {
+// An idle file whose close ran out of budget may still have a connection open, and SQLite's
+// close of a file's last connection deletes the WAL by path. An idle cache's next claim opens
+// that same path, so it waits the file's pools out first.
+func TestNothingOpensThePathOfAnIdleFileStillClosing(t *testing.T) {
 	t.Parallel()
 
 	m := newManagerWithOptions(t.TempDir(), withCloseBudget(0))
 	t.Cleanup(func() { _ = m.Close() })
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
-	defer store.Release()
 	// Held straight from the pool, as a cancelled transaction's rollback holds one on
 	// database/sql's goroutine, so the close finds it in use.
 	conn, err := openFileOf(t, store).db.Conn(context.Background())
 	require.NoError(t, err)
+	store.Release()
 
-	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen)
-	assert.FileExists(t, m.path(1), "deleted under an open connection")
 	_, err = m.OpenOrCreate(1)
 	assert.ErrorIs(t, err, sqlitepool.ErrStillOpen, "opened over an open connection")
-	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen, "the retry found the connection closed")
-	assert.FileExists(t, m.path(1))
+	assert.FileExists(t, m.path(1, 0))
 
 	require.NoError(t, conn.Close())
 
-	require.NoError(t, m.Clear(1))
-	assert.NoFileExists(t, m.path(1))
-	fresh, err := m.OpenOrCreate(1)
-	require.NoError(t, err)
-	fresh.Release()
+	fresh := openClaim(t, m, 1)
+	assert.Equal(t, m.path(1, 0), fresh.f.path, "the idle cache's data is the same file")
 }
 
 // Remove follows the same rule, and the retry deletes once the pools have closed.
@@ -1157,11 +1615,11 @@ func TestRemoveWaitsOutAFileStillClosing(t *testing.T) {
 	require.NoError(t, err)
 
 	require.ErrorIs(t, m.Remove(1), sqlitepool.ErrStillOpen)
-	assert.FileExists(t, m.path(1), "deleted under an open connection")
+	assert.FileExists(t, m.path(1, 0), "deleted under an open connection")
 	require.NoError(t, conn.Close())
 
 	require.NoError(t, m.Remove(1))
-	assert.NoFileExists(t, m.path(1))
+	assert.NoFileExists(t, m.path(1, 0))
 }
 
 // The manager's Close keeps a file a connection still holds as stale too, since the
@@ -1178,11 +1636,11 @@ func TestCloseKeepsAFileStillClosingForTheRemoveAfterIt(t *testing.T) {
 
 	require.ErrorIs(t, m.Close(), sqlitepool.ErrStillOpen)
 	require.ErrorIs(t, m.Remove(1), sqlitepool.ErrStillOpen)
-	assert.FileExists(t, m.path(1), "deleted under an open connection")
+	assert.FileExists(t, m.path(1, 0), "deleted under an open connection")
 	require.NoError(t, conn.Close())
 
 	require.NoError(t, m.Remove(1))
-	assert.NoFileExists(t, m.path(1))
+	assert.NoFileExists(t, m.path(1, 0))
 }
 
 // The manager has nothing to do at startup — the files open on demand — so it satisfies
@@ -1229,7 +1687,7 @@ func TestOpenReportsAReadStatementItCannotPrepare(t *testing.T) {
 	dir := t.TempDir()
 	// Migrated to the current version so Apply skips, over tables the writers can use and
 	// the readers cannot: kind_counts without the column the nav's counts come from.
-	seedRawDB(t, filepath.Join(dir, "1.db"), `
+	seedRawDB(t, filepath.Join(dir, "1.g0.db"), `
 		CREATE TABLE schema_migrations(version INTEGER NOT NULL);
 		INSERT INTO schema_migrations(version) VALUES (`+currentSchemaVersion(t)+`);
 		CREATE TABLE cluster_seq(id INTEGER PRIMARY KEY, seq INT);
@@ -1307,10 +1765,10 @@ func TestStatDiskUsageMeasuresTheThreeFiles(t *testing.T) {
 	t.Cleanup(store.Release)
 	require.NoError(t, store.SetCookie(context.Background(), "v1", "pods", "1"))
 
-	usage, err := statDiskUsage(filepath.Join(dir, "1.db"))
+	usage, err := statDiskUsage(filepath.Join(dir, "1.g0.db"))
 
 	require.NoError(t, err)
-	main, statErr := os.Stat(filepath.Join(dir, "1.db"))
+	main, statErr := os.Stat(filepath.Join(dir, "1.g0.db"))
 	require.NoError(t, statErr)
 	assert.Equal(t, main.Size(), usage.db)
 	assert.Positive(t, usage.shm, "the sidecars are there while the file is open")
@@ -1433,11 +1891,11 @@ func TestTheLastReleaseKeepsAFileStillClosing(t *testing.T) {
 	store.Release()
 
 	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen)
-	assert.FileExists(t, m.path(1), "deleted under an open connection")
+	assert.FileExists(t, m.path(1, 0), "deleted under an open connection")
 	require.NoError(t, conn.Close())
 
 	require.NoError(t, m.Clear(1))
-	assert.NoFileExists(t, m.path(1))
+	assert.NoFileExists(t, m.path(1, 0))
 }
 
 // Each body is fingerprinted under the fingerprinter the source answers at its write, a delta
@@ -1467,4 +1925,737 @@ func TestANilFingerprinterSourceStoresTheBareMark(t *testing.T) {
 	applyAll(t, s, secretKind, secret("uid-1", "1", map[string]any{"password": "aHVudGVyMg=="}))
 
 	assert.Equal(t, map[string]any{"password": redactedValue}, storedBody(t, s, "uid-1")["data"])
+}
+
+// holdClear starts a clear of cacheID and returns once it has switched generations. The
+// clear's close of the old file then waits until finish, behind a reading on held.
+func holdClear(t *testing.T, m *Manager, held *Store, cacheID int64) (finish func()) {
+	t.Helper()
+	reading, release := make(chan struct{}), make(chan struct{})
+	read := make(chan error, 1)
+	go func() {
+		read <- held.ReadOwn(context.Background(), func(Reading) error {
+			close(reading)
+			select {
+			case <-release:
+			case <-time.After(testutil.Timeout):
+				// A call that waited for this reading would otherwise return once it gave up.
+				t.Error("the held reading was never let go")
+			}
+			return nil
+		})
+	}()
+	testutil.Wait(t, reading, "the reading on the old file to start")
+
+	switched := m.ListenForCacheOpenChanges(cacheID)
+	defer switched.Close()
+	cleared := make(chan error, 1)
+	go func() { cleared <- m.Clear(cacheID) }()
+	testutil.Recv(t, switched.Chan(), "the clear to switch generations")
+
+	finish = sync.OnceFunc(func() {
+		close(release)
+		<-read
+		assert.NoError(t, testutil.Recv(t, cleared, "the clear to finish"))
+	})
+	t.Cleanup(finish)
+	return finish
+}
+
+// openClaim claims cacheID's store for the test's life.
+func openClaim(t *testing.T, m *Manager, cacheID int64) *Store {
+	t.Helper()
+	s, err := m.OpenOrCreate(cacheID)
+	require.NoError(t, err)
+	t.Cleanup(s.Release)
+	return s
+}
+
+// mainFiles is the names of the cache files in dir, sidecars left out.
+func mainFiles(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	var names []string
+	for _, e := range entries {
+		if filepath.Ext(e.Name()) == ".db" {
+			names = append(names, e.Name())
+		}
+	}
+	return names
+}
+
+func TestAClearNeverReusesAPath(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	seen := map[string]bool{}
+	for range 3 {
+		writer, err := m.OpenOrCreate(1)
+		require.NoError(t, err)
+		require.NoError(t, m.Clear(1))
+		writer.Release()
+
+		files := mainFiles(t, dir)
+		require.Len(t, files, 1, "only the current generation's file is left")
+		assert.False(t, seen[files[0]], "a clear reused %s", files[0])
+		seen[files[0]] = true
+	}
+}
+
+func TestTheHighestGenerationOnDiskIsCurrent(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g1.db"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g3.db"), nil, 0o600))
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	s := openClaim(t, m, 1)
+
+	assert.Equal(t, filepath.Join(dir, "1.g3.db"), s.f.path)
+	assert.NoFileExists(t, filepath.Join(dir, "1.g1.db"), "a leftover of an interrupted clear")
+}
+
+func TestAnotherCachesFilesAreLeftAlone(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	others := []string{"10.g1.db", "10.g1.db-wal", "1.g1.db.bak", "1.db", "x1.g0.db"}
+	for _, name := range others {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+	}
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g2.db"), nil, 0o600))
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	openClaim(t, m, 1)
+	require.NoError(t, m.Clear(1))
+
+	for _, name := range others {
+		assert.FileExists(t, filepath.Join(dir, name))
+	}
+}
+
+func TestAStoreAnswersErrClearedAfterAClear(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+
+	require.NoError(t, m.Clear(1))
+
+	assert.ErrorIs(t, s.SetCookie(context.Background(), "v1", "pods", "1"), ErrCleared)
+	assert.ErrorIs(t, s.Err(), ErrCleared)
+}
+
+func TestAStoreAnswersErrRemovedAfterARemove(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+
+	require.NoError(t, m.Remove(1))
+
+	assert.ErrorIs(t, s.SetCookie(context.Background(), "v1", "pods", "1"), ErrRemoved)
+	assert.ErrorIs(t, s.Err(), ErrRemoved)
+}
+
+func TestASubscriptionEndsWhenItsGenerationIsCleared(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+	sub := subscribe(t, s)
+	defer sub.Close()
+
+	require.NoError(t, m.Clear(1))
+
+	_, err := sub.RecvContext(t.Context())
+	assert.ErrorIs(t, err, gobus.ErrClosed)
+}
+
+// A holder that subscribes after the clear gets a subscription that has already ended, so a
+// watch binding late learns the clear the same way as one bound before it.
+func TestASubscriptionMadeAfterAClearHasEnded(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+
+	require.NoError(t, m.Clear(1))
+
+	sub := subscribe(t, s)
+	defer sub.Close()
+	_, err := sub.RecvContext(t.Context())
+	assert.ErrorIs(t, err, gobus.ErrClosed)
+}
+
+func TestAClearOfOneCacheDelaysNoReadOnAnother(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	one := openClaim(t, m, 1)
+	other := openClaim(t, m, 2)
+	ctx := context.Background()
+
+	holdClear(t, m, one, 1)
+
+	testutil.WaitReturn(t, func() {
+		assert.NoError(t, other.SetCookie(ctx, "v1", "pods", "1"))
+	}, "a write on another cache")
+	testutil.WaitReturn(t, func() {
+		_, _, err := other.Cookie(ctx, "v1", "pods")
+		assert.NoError(t, err)
+	}, "a read on another cache")
+}
+
+// With the old file's close held, a new claim on the same cache opens the new generation.
+func TestAClearDelaysNoNewClaimOnItsOwnCache(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	// Released by the test itself, as part of what it checks.
+	old, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+
+	holdClear(t, m, old, 1)
+
+	var existing *Store
+	var ok bool
+	testutil.WaitReturn(t, func() { existing, ok, err = m.OpenExisting(t.Context(), 1) },
+		"OpenExisting on the cleared cache")
+	require.NoError(t, err)
+	require.True(t, ok, "the clear left the new generation's file")
+	t.Cleanup(existing.Release)
+	assert.Equal(t, uint64(1), existing.f.gen)
+	var created *Store
+	testutil.WaitReturn(t, func() { created, err = m.OpenOrCreate(1) }, "OpenOrCreate on the cleared cache")
+	require.NoError(t, err)
+	t.Cleanup(created.Release)
+	assert.Equal(t, uint64(1), created.f.gen)
+	testutil.WaitReturn(t, old.Release, "a release of the old claim")
+	testutil.WaitReturn(t, func() { assert.Equal(t, uint64(1), m.Clears(1)) }, "Clears")
+}
+
+// The view holding the Clear button measures the cache while the old file drains: it sees the
+// new, empty file at once.
+func TestStatsAnswersWhileAClearClosesTheOldFile(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+	require.NoError(t, s.SetCookie(context.Background(), "v1", "pods", "1"))
+
+	holdClear(t, m, s, 1)
+
+	var stats Stats
+	var err error
+	testutil.WaitReturn(t, func() { stats, err = m.Stats(t.Context(), 1) },
+		"Stats while the clear closes the old file")
+	require.NoError(t, err)
+	assert.True(t, stats.Exists, "the clear left no file for the view to measure")
+	assert.Zero(t, stats.ObjectCount)
+}
+
+func TestClearsAnswersWhileItsCachesLockIsHeld(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	e := m.entry(1)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	testutil.WaitReturn(t, func() { m.Clears(1) }, "Clears")
+	testutil.WaitReturn(t, func() { m.Removed(1) }, "Removed")
+}
+
+func TestReleaseNeverWaitsForItsCachesLock(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	e := m.entry(1)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	testutil.WaitReturn(t, s.Release, "a release while the cache's lock is held")
+}
+
+// A last release that finds its cache's lock held leaves the close to a goroutine, which
+// Close waits for: a Windows t.TempDir cleanup removes no open file.
+func TestCloseWaitsForAReleasesClose(t *testing.T) {
+	t.Parallel()
+
+	var closes atomic.Int64
+	m := newManagerWithOptions(t.TempDir(), withCloseFile(func(f *file) error {
+		closes.Add(1)
+		return f.close()
+	}))
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	e := m.entry(1)
+	e.mu.Lock()
+	s.Release()
+	e.mu.Unlock()
+
+	require.NoError(t, m.Close())
+
+	assert.Nil(t, e.cur.Load(), "the release's close never ran")
+	assert.Equal(t, int64(1), closes.Load())
+}
+
+func TestAClearOfAnIdleCacheLeavesAnEmptyFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	require.NoError(t, s.SetCookie(context.Background(), "v1", "pods", "1"))
+	s.Release()
+
+	require.NoError(t, m.Clear(1))
+
+	assert.Equal(t, []string{"1.g1.db"}, mainFiles(t, dir))
+	stats, err := m.Stats(t.Context(), 1)
+	require.NoError(t, err)
+	assert.True(t, stats.Exists)
+	assert.Zero(t, stats.ObjectCount)
+}
+
+func TestAClearOfACacheWithNoFileLeavesNoFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	require.NoError(t, m.Clear(1))
+
+	assert.Empty(t, mainFiles(t, dir))
+	_, ok, err := m.OpenExisting(t.Context(), 1)
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+// stillOpenOnce answers ErrStillOpen, closing nothing, for the first close of generation gen's
+// file, and closes every other file for real.
+func stillOpenOnce(gen uint64) Option {
+	var failed atomic.Bool
+	return withCloseFile(func(f *file) error {
+		if f.gen == gen && failed.CompareAndSwap(false, true) {
+			return sqlitepool.ErrStillOpen
+		}
+		return f.close()
+	})
+}
+
+func TestAFailedClearIsFinishedByTheNextOne(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := newManagerWithOptions(dir, stillOpenOnce(0))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	openClaim(t, m, 1)
+
+	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen)
+	assert.FileExists(t, m.path(1, 0), "deleted under an open connection")
+
+	require.NoError(t, m.Clear(1))
+	assert.NoFileExists(t, m.path(1, 0))
+	assert.NoFileExists(t, m.path(1, 1))
+}
+
+func TestALoneWALNeverSharesItsPathWithANewFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	wal := filepath.Join(dir, "1.g0.db-wal")
+	require.NoError(t, os.WriteFile(wal, nil, 0o600))
+	m := newManagerWithOptions(dir, withDeleteFile(func(path string) error {
+		if path == wal {
+			return errors.New("will not delete")
+		}
+		return removeIfExists(path)
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	s := openClaim(t, m, 1)
+
+	assert.Equal(t, m.path(1, 1), s.f.path)
+}
+
+func TestAClearNumbersAboveASidecarOnlyGeneration(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g3.db"), nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g5.db-wal"), nil, 0o600))
+	m := NewManager(dir, Retention{})
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	openClaim(t, m, 1)
+
+	require.NoError(t, m.Clear(1))
+
+	assert.Equal(t, []string{"1.g6.db"}, mainFiles(t, dir))
+}
+
+// failingListing answers err from every listing while failing is set.
+func failingListing(failing *atomic.Bool, err error) Option {
+	return withListFiles(func(m *Manager, cacheID int64) ([]cachePath, error) {
+		if failing.Load() {
+			return nil, err
+		}
+		return m.listCacheFiles(cacheID)
+	})
+}
+
+func TestARemoveThatCannotListStillRetiresTheCache(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	unreadable := errors.New("unreadable")
+	var failing atomic.Bool
+	m := newManagerWithOptions(dir, failingListing(&failing, unreadable))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	openClaim(t, m, 1)
+	waiter := m.ListenForCacheOpenChanges(1)
+	defer waiter.Close()
+	failing.Store(true)
+
+	require.ErrorIs(t, m.Remove(1), unreadable)
+
+	_, err := m.OpenOrCreate(1)
+	assert.ErrorIs(t, err, ErrRemoved)
+	testutil.Recv(t, waiter.Chan(), "the waiter to hear of the remove")
+	failing.Store(false)
+	require.NoError(t, m.Remove(1))
+	assert.Empty(t, mainFiles(t, dir))
+}
+
+func TestAnOpenReportsAListingThatFailsAndTheNextOneRetries(t *testing.T) {
+	t.Parallel()
+
+	unreadable := errors.New("unreadable")
+	var failing atomic.Bool
+	failing.Store(true)
+	m := newManagerWithOptions(t.TempDir(), failingListing(&failing, unreadable))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	_, err := m.OpenOrCreate(1)
+	require.ErrorIs(t, err, unreadable)
+
+	failing.Store(false)
+	openClaim(t, m, 1)
+}
+
+// heldClose holds the first close of generation gen's file until the test lets it go, and
+// says when it has started.
+type heldClose struct {
+	started, release chan struct{}
+	once             atomic.Bool
+}
+
+func holdCloseOf(t *testing.T, gen uint64) (*heldClose, Option) {
+	h := &heldClose{started: make(chan struct{}), release: make(chan struct{})}
+	t.Cleanup(h.finish)
+	return h, withCloseFile(func(f *file) error {
+		if f.gen == gen && h.once.CompareAndSwap(false, true) {
+			close(h.started)
+			<-h.release
+		}
+		return f.close()
+	})
+}
+
+func (h *heldClose) finish() {
+	select {
+	case <-h.release:
+	default:
+		close(h.release)
+	}
+}
+
+// countOpens counts the files the manager opens.
+func countOpens(opens *atomic.Int64) Option {
+	return withOpenFile(func(m *Manager, cacheID int64, gen uint64) (*file, error) {
+		opens.Add(1)
+		return m.openStoreFile(cacheID, gen)
+	})
+}
+
+func TestStatsOfACacheBeingRemovedIsAbsent(t *testing.T) {
+	t.Parallel()
+
+	held, holdOpt := holdCloseOf(t, 0)
+	var opens atomic.Int64
+	m := newManagerWithOptions(t.TempDir(), holdOpt, countOpens(&opens))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	s := openClaim(t, m, 1)
+	require.NoError(t, s.SetCookie(context.Background(), "v1", "pods", "1"))
+	removed := make(chan error, 1)
+	go func() { removed <- m.Remove(1) }()
+	testutil.Wait(t, held.started, "the remove to start closing the file")
+
+	stats, err := m.Stats(t.Context(), 1)
+
+	require.NoError(t, err)
+	assert.Equal(t, Stats{}, stats)
+	assert.Equal(t, int64(1), opens.Load(), "Stats opened a file")
+	held.finish()
+	require.NoError(t, testutil.Recv(t, removed, "the remove"))
+}
+
+func TestAnOpenDuringCloseIsRefusedWithoutOpeningAFile(t *testing.T) {
+	t.Parallel()
+
+	held, holdOpt := holdCloseOf(t, 0)
+	var opens atomic.Int64
+	m := newManagerWithOptions(t.TempDir(), holdOpt, countOpens(&opens))
+	openClaim(t, m, 1)
+	closed := make(chan error, 1)
+	go func() { closed <- m.Close() }()
+	testutil.Wait(t, held.started, "Close to start closing the file")
+
+	testutil.WaitReturn(t, func() {
+		_, err := m.OpenOrCreate(1)
+		assert.ErrorIs(t, err, ErrClosed)
+	}, "an open during Close")
+
+	assert.Equal(t, int64(1), opens.Load())
+	held.finish()
+	require.NoError(t, testutil.Recv(t, closed, "Close"))
+}
+
+// In a bubble, so the reader is known to be waiting on the cache's lock when Close starts.
+func TestAnOpenThatBeatCloseToItsEntryIsRefusedAfterTheClose(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		var opens atomic.Int64
+		m := newManagerWithOptions(t.TempDir(), withOpenFile(func(m *Manager, cacheID int64, gen uint64) (*file, error) {
+			opens.Add(1)
+			<-release
+			return m.openStoreFile(cacheID, gen)
+		}))
+		writer := make(chan *Store, 1)
+		go func() {
+			s, err := m.OpenOrCreate(1)
+			assert.NoError(t, err)
+			writer <- s
+		}()
+		synctest.Wait()
+		reader := make(chan error, 1)
+		go func() {
+			_, _, err := m.OpenExisting(t.Context(), 1)
+			reader <- err
+		}()
+		synctest.Wait()
+		closed := make(chan error, 1)
+		go func() { closed <- m.Close() }()
+		synctest.Wait()
+
+		close(release)
+
+		assert.ErrorIs(t, <-reader, ErrClosed)
+		assert.NoError(t, <-closed)
+		(<-writer).Release()
+		assert.Equal(t, int64(1), opens.Load(), "the reader opened a file")
+	})
+}
+
+func TestAnOpenAfterCloseIsRefused(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	require.NoError(t, m.Close())
+
+	_, err := m.OpenOrCreate(1)
+	assert.ErrorIs(t, err, ErrClosed)
+	_, _, err = m.OpenExisting(t.Context(), 1)
+	assert.ErrorIs(t, err, ErrClosed)
+}
+
+// For the race detector: a release that loses the cache's lock to Close starts no close
+// after Close has returned.
+func TestAReleaseDuringCloseLeavesNothingRunning(t *testing.T) {
+	t.Parallel()
+
+	m := NewManager(t.TempDir(), Retention{})
+	var stores []*Store
+	for id := range int64(8) {
+		s, err := m.OpenOrCreate(id)
+		require.NoError(t, err)
+		stores = append(stores, s)
+	}
+	var wg sync.WaitGroup
+	for _, s := range stores {
+		wg.Go(s.Release)
+	}
+
+	require.NoError(t, m.Close())
+	wg.Wait()
+
+	for id := range int64(8) {
+		assert.Nil(t, m.entry(id).cur.Load(), "cache %d is still open", id)
+	}
+}
+
+func TestAClearReportsACloseErrorAndStillDeletes(t *testing.T) {
+	t.Parallel()
+
+	boom := errors.New("boom")
+	m := newManagerWithOptions(t.TempDir(), withCloseFile(func(f *file) error {
+		err := f.close()
+		if f.gen == 0 {
+			return boom
+		}
+		return err
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	openClaim(t, m, 1)
+
+	require.ErrorIs(t, m.Clear(1), boom)
+
+	assert.NoFileExists(t, m.path(1, 0))
+}
+
+func TestAStraySidecarOfAnOlderGenerationIsDeleted(t *testing.T) {
+	t.Parallel()
+
+	t.Run("by the load", func(t *testing.T) {
+		dir := t.TempDir()
+		stray := filepath.Join(dir, "1.g1.db-wal")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g3.db"), nil, 0o600))
+		require.NoError(t, os.WriteFile(stray, nil, 0o600))
+		m := NewManager(dir, Retention{})
+		t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+		openClaim(t, m, 1)
+
+		assert.NoFileExists(t, stray)
+	})
+	t.Run("by the clear after one whose delete failed", func(t *testing.T) {
+		dir := t.TempDir()
+		stray := filepath.Join(dir, "1.g1.db-wal")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g3.db"), nil, 0o600))
+		require.NoError(t, os.WriteFile(stray, nil, 0o600))
+		var fails atomic.Int64
+		fails.Store(2)
+		m := newManagerWithOptions(dir, withDeleteFile(func(path string) error {
+			if path == stray && fails.Add(-1) >= 0 {
+				return errors.New("will not delete")
+			}
+			return removeIfExists(path)
+		}))
+		t.Cleanup(func() { require.NoError(t, m.Close()) })
+		openClaim(t, m, 1)
+		require.FileExists(t, stray, "the load's delete failed")
+
+		require.Error(t, m.Clear(1))
+		require.NoError(t, m.Clear(1))
+
+		assert.NoFileExists(t, stray)
+	})
+}
+
+func TestARemoveDuringAClearDeletesNoFileStillClosing(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int64
+	m := newManagerWithOptions(dir, withCloseFile(func(f *file) error {
+		if f.gen != 0 {
+			return f.close()
+		}
+		switch calls.Add(1) {
+		case 1:
+			close(started)
+			<-release
+		case 2:
+			// The remove's close, while the clear's still holds the file.
+			return sqlitepool.ErrStillOpen
+		}
+		return f.close()
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+	openClaim(t, m, 1)
+	cleared := make(chan error, 1)
+	go func() { cleared <- m.Clear(1) }()
+	testutil.Wait(t, started, "the clear to start closing the old file")
+
+	require.ErrorIs(t, m.Remove(1), sqlitepool.ErrStillOpen)
+	assert.FileExists(t, m.path(1, 0), "the remove deleted a file the clear was still closing")
+
+	close(release)
+	require.NoError(t, testutil.Recv(t, cleared, "the clear"))
+	require.NoError(t, m.Remove(1))
+	assert.Empty(t, mainFiles(t, dir))
+}
+
+func TestCloseKeepsAnIdleFileThatWouldNotClose(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	m := newManagerWithOptions(dir, stillOpenOnce(0))
+	s, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	s.Release()
+	require.NotNil(t, m.entry(1).closing, "the idle close answered ErrStillOpen")
+
+	require.NoError(t, m.Close())
+
+	assert.FileExists(t, m.path(1, 0))
+}
+
+func TestCloseDeletesAClearedFileThatWouldNotClose(t *testing.T) {
+	t.Parallel()
+
+	m := newManagerWithOptions(t.TempDir(), stillOpenOnce(0))
+	openClaim(t, m, 1)
+	require.ErrorIs(t, m.Clear(1), sqlitepool.ErrStillOpen)
+	require.FileExists(t, m.path(1, 0))
+
+	require.NoError(t, m.Close())
+
+	assert.NoFileExists(t, m.path(1, 0))
+}
+
+func TestAnOlderFileThatWillNotDeleteIsLeftBelowTheCurrentOne(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	older := filepath.Join(dir, "1.g1.db")
+	require.NoError(t, os.WriteFile(older, nil, 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g3.db"), nil, 0o600))
+	m := newManagerWithOptions(dir, withDeleteFile(func(path string) error {
+		if path == older {
+			return errors.New("will not delete")
+		}
+		return removeIfExists(path)
+	}))
+	t.Cleanup(func() { require.NoError(t, m.Close()) })
+
+	s := openClaim(t, m, 1)
+
+	assert.Equal(t, m.path(1, 3), s.f.path)
+	assert.FileExists(t, older)
 }

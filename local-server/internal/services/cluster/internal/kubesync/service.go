@@ -384,10 +384,9 @@ func (s *Service) recordKindReason(cacheID int64, id kindID, snap supervisor.Sna
 // armed runs fn directly: there is nothing to stop, and its file is still there to clear, which
 // is why the store work stays with the caller.
 //
-// This is what a clear needs and cannot arrange from outside: Manager.Clear swaps the file under
-// whoever holds it open, and a relist page or a SyncKindCatalog landing across that swap
-// writes into a file nothing holds. The session keeps its claims throughout, which is what
-// the manager reopens a fresh file for.
+// This is what a clear needs and cannot arrange from outside: Manager.Clear ends the session's
+// claim, and a relist page or a SyncKindCatalog landing across it would fail its run. The
+// session claims the new file, and subscribes the sweep's wake to it, before it arms again.
 //
 // **fn runs under armMu, so it must not call back into this Service.**
 func (s *Service) RunWithCacheSyncStopped(cacheID int64, fn func() error) error {
@@ -407,6 +406,11 @@ func (s *Service) RunWithCacheSyncStopped(cacheID int64, fn func() error) error 
 	}
 	// Deferred, so a clear that failed leaves a cache that still syncs.
 	defer func() {
+		// The clear retired the session's store; a reopen that fails is left to the next run,
+		// which reopens before it reads.
+		if _, err := sess.liveStore(); err != nil {
+			slog.Warn("kubesync: reopen the store after a clear", "cacheID", cacheID, "err", err)
+		}
 		for _, k := range kinds {
 			s.kindSupervisor.Add(kindSubject(cacheID, k))
 		}

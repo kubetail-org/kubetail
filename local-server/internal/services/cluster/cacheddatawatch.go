@@ -93,7 +93,7 @@ type cachedDataWatchSpec[T comparable, F any] struct {
 // **It never ends with an error for a cache that went away.** A Clear or a teardown is
 // expected — a user pressing a button — and a non-nil Stream.Err() reaches the client as
 // a watch failure, which is an error toast per open watch and a suppressed backoff reset.
-// The reconnect re-snapshots against the fresh file, so the silence costs nothing. Err is
+// The reconnect re-snapshots against the new file, so the silence costs nothing. Err is
 // for a read that is actually broken.
 func runCachedDataWatch[T comparable, F any](ctx context.Context, spec cachedDataWatchSpec[T, F]) *Stream[F] {
 	return NewStream(ctx, spec.pump)
@@ -333,14 +333,9 @@ func bind(ctx context.Context, stores cachedDataWatchStores, cacheID int64, busK
 		}
 		return nil, nil, nil
 	}
-	sub, err := store.ListenForChanges(busKeys...)
-	if err != nil {
-		// The file went between the two calls — a clear, a teardown. Terminal, and
-		// cacheGone reads it as the clean ending it is.
-		store.Release()
-		return nil, nil, err
-	}
-	return store, sub, nil
+	// A clear between the two calls hands back a subscription that has already ended, which
+	// the read loop meets as any other clear.
+	return store, store.ListenForChanges(busKeys...), nil
 }
 
 // bindUncleared is bind for a reader that counted the cache's clears, as clears, before it:
