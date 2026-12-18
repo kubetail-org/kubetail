@@ -1425,7 +1425,7 @@ func TestARecordOfAPromptIsRefused(t *testing.T) {
 
 	j := &runJournal{s: newTestService(t), openTool: &toolCallEntry{}}
 
-	err := j.recordAction(t.Context(), deleteX, permissions.Prompted, "ask mode")
+	err := j.recordAction(t.Context(), deleteX, permissions.Prompted, "manual mode")
 
 	assert.ErrorIs(t, err, errNotRecorded)
 	assert.Empty(t, approvalRows(t, j.s.db))

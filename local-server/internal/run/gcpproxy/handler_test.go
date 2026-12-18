@@ -174,7 +174,7 @@ func (r *rig) setPolicy(p permissions.Policy) {
 
 func newRig(t *testing.T, limits runproxy.Limits) *rig {
 	t.Helper()
-	r := &rig{src: &fakeSource{}, up: newUpstream(t), asker: newAsker(), policy: permissions.Policy{Mode: permissions.ModeAsk}}
+	r := &rig{src: &fakeSource{}, up: newUpstream(t), asker: newAsker(), policy: permissions.Policy{Mode: permissions.ModeManual}}
 	sess := session.Session{Kind: session.Chat, Policy: func(_ context.Context, target permissions.Target, account string) permissions.Policy {
 		r.mu.Lock()
 		defer r.mu.Unlock()
@@ -642,7 +642,7 @@ func TestARuleAndAModeDecideAGCPAction(t *testing.T) {
 	})
 	t.Run("an allow rule forwards", func(t *testing.T) {
 		r := newRig(t, roomy)
-		r.setPolicy(permissions.Policy{Mode: permissions.ModeAsk, Rules: []permissions.Rule{gcpRule(permissions.Allow, permissions.Write)}})
+		r.setPolicy(permissions.Policy{Mode: permissions.ModeManual, Rules: []permissions.Rule{gcpRule(permissions.Allow, permissions.Write)}})
 		assert.Equal(t, http.StatusOK, r.post(t, startVM, "").StatusCode)
 		assert.Equal(t, "a rule allows it: Allow writes anywhere in Google Cloud my-project", testutil.Recv(t, r.asker.records, "the record").reason)
 		testutil.Recv(t, r.up.seen, "the write")

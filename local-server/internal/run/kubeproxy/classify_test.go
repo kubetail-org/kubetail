@@ -167,7 +167,7 @@ func TestRBACAndAdmissionAreAccessControl(t *testing.T) {
 	role := classifyOf("POST", "/apis/rbac.authorization.k8s.io/v1/namespaces/team-a/roles", jsonType, `{}`)
 	assert.Equal(t, permissions.AccessControl, role.AccessLevel)
 	assert.True(t, role.Confined, "a Role in a namespace is confined")
-	v, _ := permissions.Policy{Mode: permissions.ModeAsk}.Authorize(chat(role))
+	v, _ := permissions.Policy{Mode: permissions.ModeManual}.Authorize(chat(role))
 	assert.Equal(t, permissions.Verdict{Effect: permissions.Ask, Grantable: true}, v)
 
 	for _, target := range []string{
@@ -297,7 +297,7 @@ func TestClassifyMarksADryRun(t *testing.T) {
 	act := classifyOf("PATCH", "/apis/example.com/v1/namespaces/team-a/widgets/w?dryRun=All", mergeType, `{}`)
 	assert.True(t, act.DryRun)
 	assert.Equal(t, permissions.Write, act.AccessLevel, "a dry run an API may ignore stays a write")
-	v, _ := permissions.Policy{Mode: permissions.ModeAsk}.Authorize(chat(act))
+	v, _ := permissions.Policy{Mode: permissions.ModeManual}.Authorize(chat(act))
 	assert.Equal(t, permissions.Verdict{Effect: permissions.Ask}, v, "a dry run is not grantable")
 
 	act = classifyOf("PATCH", "/apis/example.com/v1/namespaces/team-a/widgets/w", mergeType, `{}`)
@@ -365,7 +365,7 @@ func TestAnUnnamedOperationAsksOnceAndIsNotGranted(t *testing.T) {
 	} {
 		act := chat(classifyOf("POST", target, jsonType, `{}`))
 		assert.True(t, act.Once, target)
-		for _, mode := range []permissions.Mode{permissions.ModeAsk, permissions.ModeAuto} {
+		for _, mode := range []permissions.Mode{permissions.ModeManual, permissions.ModeAuto} {
 			for _, rules := range [][]permissions.Rule{nil, {permissions.GrantRule(act)}, {permissions.CommandRule(act)}} {
 				v, _ := permissions.Policy{Mode: mode, Rules: rules}.Authorize(act)
 				assert.Equal(t, permissions.Verdict{Effect: permissions.Ask}, v, "%s %s", target, mode)

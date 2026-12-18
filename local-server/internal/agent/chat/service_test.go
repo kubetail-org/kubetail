@@ -2981,7 +2981,7 @@ func TestChatSend_RefusesAStalePermissionMode(t *testing.T) {
 
 	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
 	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAsk}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
 	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
@@ -3004,8 +3004,8 @@ func TestASendThatCreatesAChatStartsItUnderItsMode(t *testing.T) {
 	ctx := t.Context()
 
 	_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAuto}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
-	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at ask")
-	_, err = s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: "manual"}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
+	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at manual")
+	_, err = s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: "bogus"}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
 

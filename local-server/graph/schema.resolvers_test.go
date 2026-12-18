@@ -2835,13 +2835,13 @@ func TestChatPermissionModeSetServesTheChat(t *testing.T) {
 	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(chatID: \"`+chatID+`\", mode: Chat, clusterID: \"1\", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"and?\") { id } }"}`)
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_CHAT_PERMISSION_MODE_CHANGED"`)
 
-	data := mutate(t, srv, `mutation { chatPermissionModeSet(chatID: "`+chatID+`", mode: Ask) { id permissionMode } }`)
-	assert.Equal(t, map[string]any{"id": chatID, "permissionMode": "Ask"}, data["chatPermissionModeSet"])
+	data := mutate(t, srv, `mutation { chatPermissionModeSet(chatID: "`+chatID+`", mode: Manual) { id permissionMode } }`)
+	assert.Equal(t, map[string]any{"id": chatID, "permissionMode": "Manual"}, data["chatPermissionModeSet"])
 	data = mutate(t, srv, `mutation { chatPermissionModeSet(chatID: "`+chatID+`", mode: null) { id permissionMode } }`)
 	assert.Equal(t, map[string]any{"id": chatID, "permissionMode": nil}, data["chatPermissionModeSet"])
 
 	raw = postGQL(t, srv.URL, `{"query":"mutation { chatPermissionModeSet(chatID: \"`+chatID+`\", mode: Auto) { id } }"}`)
-	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`, "the account is at Ask")
+	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`, "the account is at Manual")
 	raw = postGQL(t, srv.URL, `{"query":"mutation { chatPermissionModeSet(chatID: \"`+appdb.NewID()+`\", mode: ReadOnly) { id } }"}`)
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_RECORD_NOT_FOUND"`)
 }
@@ -2941,10 +2941,10 @@ func TestPermissionSettingsShowsModesAndRules(t *testing.T) {
 
 	got := data["permissionSettingsGet"].(map[string]any)
 	kube := targetOf(t, got, "Kubernetes")
-	assert.Equal(t, "Ask", kube["defaultMode"])
+	assert.Equal(t, "Manual", kube["defaultMode"])
 	assert.ElementsMatch(t, []any{
 		map[string]any{"account": "1", "name": "prod", "clusterID": "1", "mode": "ReadOnly", "source": "Entry"},
-		map[string]any{"account": "2", "name": "staging", "clusterID": "2", "mode": "Ask", "source": "Default"},
+		map[string]any{"account": "2", "name": "staging", "clusterID": "2", "mode": "Manual", "source": "Default"},
 	}, kube["accounts"])
 	aws := targetOf(t, got, "AWS")
 	assert.Equal(t, []any{map[string]any{"account": "123456789012", "name": "123456789012", "clusterID": nil, "mode": "Auto", "source": "Entry"}}, aws["accounts"])
@@ -2994,12 +2994,12 @@ func TestPermissionMutationsWriteTheSettings(t *testing.T) {
 		data["permissionRuleAdd"].(map[string]any)["rules"])
 
 	data = mutate(t, srv, `mutation { permissionModeClear(target: Kubernetes, account: "1") { `+accounts+` } }`)
-	assert.Equal(t, map[string]any{"account": "1", "mode": "Ask", "source": "Default"}, modeOf(data, "permissionModeClear", "Kubernetes", "1"))
+	assert.Equal(t, map[string]any{"account": "1", "mode": "Manual", "source": "Default"}, modeOf(data, "permissionModeClear", "Kubernetes", "1"))
 
 	data = mutate(t, srv, `mutation { permissionDefaultModeSet(target: Kubernetes, mode: Auto) { `+accounts+` } }`)
 	assert.Equal(t, "Auto", targetOf(t, data["permissionDefaultModeSet"], "Kubernetes")["defaultMode"])
 	assert.Equal(t, map[string]any{"account": "2", "mode": "Auto", "source": "Default"}, modeOf(data, "permissionDefaultModeSet", "Kubernetes", "2"))
-	assert.Equal(t, "Ask", targetOf(t, data["permissionDefaultModeSet"], "GitHub")["defaultMode"], "another target's default is its own")
+	assert.Equal(t, "Manual", targetOf(t, data["permissionDefaultModeSet"], "GitHub")["defaultMode"], "another target's default is its own")
 
 	data = mutate(t, srv, `mutation { permissionModeSet(target: GitHub, account: "kubetail-org", mode: ReadOnly) { `+accounts+` } }`)
 	assert.Equal(t, map[string]any{"account": "kubetail-org", "mode": "ReadOnly", "source": "Entry"}, modeOf(data, "permissionModeSet", "GitHub", "kubetail-org"))
@@ -3085,7 +3085,7 @@ func TestPermissionSettingsStateWatchFollowsEachChange(t *testing.T) {
 	resp := openSSESubscription(t, srv.URL, "", `subscription { permissionSettingsStateWatch { targets { defaultMode accounts { account mode } } } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
-	assert.Contains(t, nextSSE(t, events).data, `{"account":"1","mode":"Ask"}`)
+	assert.Contains(t, nextSSE(t, events).data, `{"account":"1","mode":"Manual"}`)
 
 	mutate(t, srv, `mutation { permissionModeSet(target: Kubernetes, account: "1", mode: ReadOnly) { rules { id } } }`)
 	assert.Contains(t, nextSSE(t, events).data, `{"account":"1","mode":"ReadOnly"}`)
@@ -3107,7 +3107,7 @@ func TestPermissionSettingsStateWatchFollowsEachChange(t *testing.T) {
 	close(next)
 	frame := nextSSE(t, events).data
 	assert.NotContains(t, frame, `"account":"1"`)
-	assert.Contains(t, frame, `{"account":"2","mode":"Ask"}`)
+	assert.Contains(t, frame, `{"account":"2","mode":"Manual"}`)
 }
 
 // Settings that cannot be read fail the watch with its reason, never a

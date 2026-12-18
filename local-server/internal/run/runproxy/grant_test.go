@@ -50,7 +50,7 @@ func policySession(kind session.Kind, mode permissions.Mode) session.Session {
 
 func newTestGrant(t *testing.T, asker Asker, limits Limits) *Grant {
 	t.Helper()
-	g := NewGrant(permissions.AWS, switchedOn, policySession(session.Chat, permissions.ModeAsk), asker, noAsker, limits)
+	g := NewGrant(permissions.AWS, switchedOn, policySession(session.Chat, permissions.ModeManual), asker, noAsker, limits)
 	t.Cleanup(g.End)
 	return g
 }

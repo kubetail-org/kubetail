@@ -49,7 +49,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => {
 vi.mock('@/lib/permission-settings', () => ({
   usePermissionSettings: () => ({
     settings: {
-      targets: [{ target: 'Kubernetes', defaultMode: 'Ask', accounts: [] }],
+      targets: [{ target: 'Kubernetes', defaultMode: 'Manual', accounts: [] }],
       rules: [],
       alwaysAsks: [],
       accessControl: [],

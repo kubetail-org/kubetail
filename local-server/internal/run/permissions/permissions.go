@@ -147,12 +147,12 @@ type Mode string
 
 const (
 	ModeReadOnly Mode = "read-only"
-	ModeAsk      Mode = "ask"
+	ModeManual   Mode = "manual"
 	ModeAuto     Mode = "auto"
 )
 
 // Modes is every mode, strictest first: Stricter reads the order.
-var Modes = []Mode{ModeReadOnly, ModeAsk, ModeAuto}
+var Modes = []Mode{ModeReadOnly, ModeManual, ModeAuto}
 
 // Stricter is the stricter of a and b. A mode Kubetail cannot use is
 // read-only, so a bad value never loosens the other.
@@ -278,7 +278,7 @@ func limitOf(act Action) Limit {
 // row denies.
 var modes = map[Mode]map[AccessLevel]Effect{
 	ModeReadOnly: {Read: Allow, DataRead: Ask, Write: Deny, AccessControl: Deny, Destructive: Deny, Reach: Deny},
-	ModeAsk:      {Read: Allow, DataRead: Ask, Write: Ask, AccessControl: Ask, Destructive: Ask, Reach: Deny},
+	ModeManual:   {Read: Allow, DataRead: Ask, Write: Ask, AccessControl: Ask, Destructive: Ask, Reach: Deny},
 	ModeAuto:     {Read: Allow, DataRead: Allow, Write: Allow, AccessControl: Ask, Destructive: Ask, Reach: Deny},
 }
 

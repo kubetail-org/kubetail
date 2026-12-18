@@ -123,7 +123,7 @@ func (p *fakePlatform) Mount(_ context.Context, run CloudRun) (CloudMount, error
 var askSession = session.Session{
 	Kind: session.Chat,
 	Policy: func(context.Context, permissions.Target, string) permissions.Policy {
-		return permissions.Policy{Mode: permissions.ModeAsk}
+		return permissions.Policy{Mode: permissions.ModeManual}
 	},
 }
 

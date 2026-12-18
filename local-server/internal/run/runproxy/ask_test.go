@@ -246,7 +246,7 @@ func TestAWaitThatEndsForwardsNothing(t *testing.T) {
 // nothing; a record that fails says so.
 func TestAFailedRecordForwardsNothing(t *testing.T) {
 	a := newFakeAsker()
-	g := NewGrant(permissions.AWS, switchedOn, policySession(session.Console, permissions.ModeAsk), a, noAsker, testLimits)
+	g := NewGrant(permissions.AWS, switchedOn, policySession(session.Console, permissions.ModeManual), a, noAsker, testLimits)
 	t.Cleanup(g.End)
 	out, forwarded := decideNow(t, g, change())
 	assert.False(t, forwarded)

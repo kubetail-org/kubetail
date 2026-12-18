@@ -128,17 +128,17 @@ const clusterMode = (
 
 function settings(
   over: Record<string, unknown> = {},
-  clusterModes = [clusterMode('c1', 'Ask', 'Default'), clusterMode('c2', 'ReadOnly', 'Entry')],
+  clusterModes = [clusterMode('c1', 'Manual', 'Default'), clusterMode('c2', 'ReadOnly', 'Entry')],
 ) {
   return {
     targets: [
-      { target: 'Kubernetes', defaultMode: 'Ask', accounts: clusterModes },
+      { target: 'Kubernetes', defaultMode: 'Manual', accounts: clusterModes },
       {
         target: 'AWS',
         defaultMode: 'ReadOnly',
         accounts: [{ account: '123456789012', name: '123456789012', clusterID: null, mode: 'Auto', source: 'Entry' }],
       },
-      { target: 'GitHub', defaultMode: 'Ask', accounts: [] },
+      { target: 'GitHub', defaultMode: 'Manual', accounts: [] },
     ],
     rules: [allow],
     alwaysAsks: ['Deleting a namespace'],
@@ -246,7 +246,7 @@ describe('PermissionSettings', () => {
     );
     expect(mutateMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('tab', { name: 'Manual' }));
-    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'Kubernetes', mode: 'Ask' });
+    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'Kubernetes', mode: 'Manual' });
   });
 
   it("draws each cluster's mode by its name off the clusters watch, and where it comes from", () => {
@@ -369,7 +369,7 @@ describe('PermissionSettings', () => {
     expect(mutateMock).toHaveBeenCalledWith('permissionModeClear', { target: 'Kubernetes', account: 'c2' });
   });
 
-  it('labels Ask as Manual in every select, and offers Auto disabled unless it is stored', () => {
+  it('labels every select Read-only, Manual and Auto, and offers Auto disabled unless it is stored', () => {
     render(<PermissionSettings />);
     const selects: [HTMLElement, boolean][] = [
       [within(row('dev-eks')).getByRole('combobox'), true],
@@ -394,7 +394,7 @@ describe('PermissionSettings', () => {
 
   it("spells the cluster's name out", () => {
     clustersState.current = [cluster('c1', 'prod\u202Eue')];
-    settingsState.current = settings({}, [clusterMode('c1', 'Ask', 'Default')]);
+    settingsState.current = settings({}, [clusterMode('c1', 'Manual', 'Default')]);
     render(<PermissionSettings />);
 
     const marks = row('prod\u202Eue').querySelectorAll('mark');
@@ -582,14 +582,14 @@ describe('PermissionSettings', () => {
     expect(within(aws).getByRole('combobox', { name: 'Default mode of AWS' })).toHaveValue('ReadOnly');
     expect(within(aws).getByRole('combobox', { name: 'Mode of 123456789012' })).toHaveValue('Auto');
 
-    await user.selectOptions(within(aws).getByRole('combobox', { name: 'Default mode of AWS' }), 'Ask');
-    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'AWS', mode: 'Ask' });
+    await user.selectOptions(within(aws).getByRole('combobox', { name: 'Default mode of AWS' }), 'Manual');
+    expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'AWS', mode: 'Manual' });
     await user.click(within(aws).getByRole('button', { name: 'Clear' }));
     expect(mutateMock).toHaveBeenCalledWith('permissionModeClear', { target: 'AWS', account: '123456789012' });
 
     const form = within(aws).getByRole('form', { name: 'Add an account to AWS' });
     expect(within(form).getByRole('button', { name: 'Add account' })).toBeDisabled();
-    expect(within(form).getByLabelText('Mode')).toHaveValue('Ask');
+    expect(within(form).getByLabelText('Mode')).toHaveValue('Manual');
     await user.type(within(form).getByLabelText('Account'), ' 210987654321 ');
     await user.selectOptions(within(form).getByLabelText('Mode'), 'ReadOnly');
     await user.click(within(form).getByRole('button', { name: 'Add account' }));
@@ -627,7 +627,7 @@ describe('PermissionSettings', () => {
   // cluster; an answer that does not still draws, with no cluster row.
   it('draws no cluster for an answer naming no Kubernetes account', () => {
     settingsState.current = settings({}, [
-      { account: 'x', name: 'x', clusterID: null, mode: 'Ask', source: 'Default' },
+      { account: 'x', name: 'x', clusterID: null, mode: 'Manual', source: 'Default' },
     ]);
     const { unmount } = render(<PermissionSettings />);
     expect(screen.queryByRole('listitem', { name: 'x' })).toBeNull();

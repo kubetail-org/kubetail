@@ -815,11 +815,11 @@ func TestTheSettingsTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	mode := func(target, account, mode string) error {
 		return exec(`INSERT INTO permission_modes (target, account, mode, created_at, updated_at) VALUES (?, ?, ?, 0, 0)`, target, account, mode)
 	}
-	require.NoError(t, mode("kubernetes", "*", "ask"), "the target's default")
+	require.NoError(t, mode("kubernetes", "*", "manual"), "the target's default")
 	require.NoError(t, mode("kubernetes", "c1", "auto"), "a cluster's")
 	require.NoError(t, mode("kubernetes", "c10", "auto"), "another cluster's")
 	require.NoError(t, mode("aws", "c1", "read-only"), "another target's account of the same name")
-	assert.Error(t, mode("kubernetes", "c1", "ask"), "a second row of one account")
+	assert.Error(t, mode("kubernetes", "c1", "manual"), "a second row of one account")
 	assert.Zero(t, count(`sqlite_schema WHERE name = 'kube_rules'`), "kube_rules is not created")
 
 	grant := func(id string, chat, cluster any, folder, access string) error {

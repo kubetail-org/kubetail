@@ -261,7 +261,7 @@ function DefaultModePicker({
 function CloudModes({ modes, permissions, off }: { modes: TargetModes; permissions: Permissions; off: boolean }) {
   const name = CLOUD_PLATFORM_NAMES[modes.target];
   const [account, setAccount] = useState('');
-  const [mode, setMode] = useState<PermissionMode>('Ask');
+  const [mode, setMode] = useState<PermissionMode>('Manual');
   const add = async (e: SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (await permissions.setMode(modes.target, account.trim(), mode)) setAccount('');

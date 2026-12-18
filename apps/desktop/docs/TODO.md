@@ -999,7 +999,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   the refusal's row in `security-model.md` and is a security record.
 
 - **Check Secret redaction by hand against a real cluster (medium; sandbox owner).** On `pnpm
-  tauri dev` against a cluster with a helm release, in `Ask` mode: run `kubectl get secret <any>
+  tauri dev` against a cluster with a helm release, in `Manual` mode: run `kubectl get secret <any>
   -o yaml`, deny its *Show Secret* request and read `[redacted]`; run `kubectl get secrets -A |
   head` and read a table with no request; run `helm list -A`, deny each request, and read the
   releases; run `helm get values <release>`, deny, and read `[redacted]` for every value. Then

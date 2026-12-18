@@ -374,7 +374,7 @@ func TestAnUnnamedOperationAsksOnceAndIsNotGranted(t *testing.T) {
 	act := actionOf(t, "POST", rg+"/providers/Microsoft.Frob/widgets/w/frobnicate", "{}")
 	act.Principal = permissions.Chat
 	require.True(t, act.Once)
-	for _, mode := range []permissions.Mode{permissions.ModeAsk, permissions.ModeAuto} {
+	for _, mode := range []permissions.Mode{permissions.ModeManual, permissions.ModeAuto} {
 		for _, rules := range [][]permissions.Rule{nil, {permissions.GrantRule(act)}, {permissions.CommandRule(act)}} {
 			v, _ := permissions.Policy{Mode: mode, Rules: rules}.Authorize(act)
 			assert.Equal(t, permissions.Verdict{Effect: permissions.Ask}, v, mode)

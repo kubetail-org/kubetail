@@ -35,7 +35,7 @@ function Harness(props: Omit<Parameters<typeof ModePopover>[0], 'clusterMode'>) 
   return <ModePopover {...props} clusterMode={useClusterMode(props.clusterID).clusterMode} />;
 }
 
-const clusterAt = (mode: PermissionMode, defaultMode: PermissionMode = 'Ask') => {
+const clusterAt = (mode: PermissionMode, defaultMode: PermissionMode = 'Manual') => {
   usePermissionModesMock.mockReturnValue({
     targets: [{ target: 'Kubernetes', defaultMode, accounts: [{ clusterID: '1', mode }] }],
   });
@@ -52,7 +52,7 @@ async function open(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  clusterAt('Ask');
+  clusterAt('Manual');
 });
 
 describe('ModePopover', () => {
@@ -81,7 +81,7 @@ describe('ModePopover', () => {
     usePermissionModesMock.mockReturnValue({ targets: undefined });
     const view = render(<Harness clusterID="1" mode={null} onPick={onPick} />);
     expect(screen.queryByRole('button')).toBeNull();
-    clusterAt('Ask');
+    clusterAt('Manual');
     view.rerender(<Harness clusterID="1" mode={undefined} onPick={onPick} />);
     expect(screen.queryByRole('button')).toBeNull();
   });
@@ -130,7 +130,7 @@ describe('ModePopover', () => {
   it('sends nothing for the mode in effect when the chat holds a looser one', async () => {
     const user = userEvent.setup();
     clusterAt('ReadOnly');
-    render(<Harness clusterID="1" mode="Ask" onPick={onPick} />);
+    render(<Harness clusterID="1" mode="Manual" onPick={onPick} />);
     await open(user);
     await user.click(row(/^Read-only/));
     expect(onPick).not.toHaveBeenCalled();
@@ -152,7 +152,7 @@ describe('ModePopover', () => {
 
   it('speaks of its cluster while the clusters list lacks it', async () => {
     const user = userEvent.setup();
-    clusterAt('Ask', 'ReadOnly');
+    clusterAt('Manual', 'ReadOnly');
     render(<Harness clusterID="2" mode={null} onPick={onPick} />);
     await open(user);
     expect(screen.getByText(/^For this chat only\./)).toHaveTextContent(

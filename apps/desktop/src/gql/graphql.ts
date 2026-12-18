@@ -542,10 +542,10 @@ export type PermissionEffect =
   | 'Ask'
   | 'Deny';
 
-/** An account's word on what runs unasked: `ReadOnly` refuses changes, `Ask` asks for every change, `Auto` runs writes and data reads unasked and asks for the rest. A data read asks under `ReadOnly` and `Ask`. */
+/** An account's word on what runs unasked: `ReadOnly` refuses changes, `Manual` asks for every change, `Auto` runs writes and data reads unasked and asks for the rest. A data read asks under `ReadOnly` and `Manual`. */
 export type PermissionMode =
-  | 'Ask'
   | 'Auto'
+  | 'Manual'
   | 'ReadOnly';
 
 /** Where an account's mode comes from: `Entry`, the account's own; `Default`, its target's default. */

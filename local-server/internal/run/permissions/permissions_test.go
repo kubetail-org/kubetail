@@ -89,13 +89,13 @@ func TestTargetsAreNamed(t *testing.T) {
 // cannot use on either side is read-only: neither loosens the other.
 func TestStricterNeverLoosensEitherMode(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []Mode{ModeReadOnly, ModeAsk, ModeAuto}, Modes)
+	assert.Equal(t, []Mode{ModeReadOnly, ModeManual, ModeAuto}, Modes)
 	for i, a := range Modes {
 		for j, b := range Modes {
 			assert.Equal(t, Modes[min(i, j)], Stricter(a, b), "%s and %s", a, b)
 		}
 	}
-	for _, bad := range []Mode{"", "manual", "Auto"} {
+	for _, bad := range []Mode{"", "ask", "Auto"} {
 		assert.Equal(t, ModeReadOnly, Stricter(bad, ModeAuto), "%q", bad)
 		assert.Equal(t, ModeReadOnly, Stricter(ModeAuto, bad), "%q", bad)
 	}
@@ -168,13 +168,13 @@ func TestARuleForAScopeBelowDecidesASpanningAction(t *testing.T) {
 		v, _ := Policy{Mode: ModeAuto, Rules: []Rule{c.rule}}.Authorize(list)
 		assert.Equal(t, c.want, v.Outcome(), "%+v", c.rule)
 	}
-	v, _ := Policy{Mode: ModeAsk, Rules: []Rule{at(Allow, "c1/dev")}}.Authorize(list)
+	v, _ := Policy{Mode: ModeManual, Rules: []Rule{at(Allow, "c1/dev")}}.Authorize(list)
 	assert.Equal(t, Prompted, v.Outcome(), "an allow for one namespace does not allow them all")
-	v, _ = Policy{Mode: ModeAsk, Rules: []Rule{at(Allow, "c1")}}.Authorize(list)
+	v, _ = Policy{Mode: ModeManual, Rules: []Rule{at(Allow, "c1")}}.Authorize(list)
 	assert.Equal(t, Prompted, v.Outcome(), "nor does one for the cluster's own objects alone")
-	v, _ = Policy{Mode: ModeAsk, Rules: []Rule{at(Allow, "c1/**")}}.Authorize(list)
+	v, _ = Policy{Mode: ModeManual, Rules: []Rule{at(Allow, "c1/**")}}.Authorize(list)
 	assert.Equal(t, Allowed, v.Outcome(), "an allow for every namespace does")
-	v, _ = Policy{Mode: ModeAsk, Rules: []Rule{GrantRule(list)}}.Authorize(list)
+	v, _ = Policy{Mode: ModeManual, Rules: []Rule{GrantRule(list)}}.Authorize(list)
 	assert.Equal(t, Allowed, v.Outcome(), "and so does the rule an answer to it writes")
 	assert.Equal(t, "c1/**", GrantRule(list).Scope)
 	list.Spans = false
@@ -227,7 +227,7 @@ func TestEveryPrincipalHasEveryLevel(t *testing.T) {
 
 func TestEveryModeHasEveryLevel(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, []Mode{ModeReadOnly, ModeAsk, ModeAuto}, Modes)
+	assert.Equal(t, []Mode{ModeReadOnly, ModeManual, ModeAuto}, Modes)
 	for _, m := range Modes {
 		for _, l := range Levels {
 			_, ok := modes[m][l]
@@ -269,7 +269,7 @@ func orderedTable(p Policy, act Action) (Verdict, string) {
 	}
 	mode := map[Mode]map[AccessLevel]Effect{
 		ModeReadOnly: {Read: Allow, DataRead: Ask, Write: Deny, AccessControl: Deny, Destructive: Deny, Reach: Deny},
-		ModeAsk:      {Read: Allow, DataRead: Ask, Write: Ask, AccessControl: Ask, Destructive: Ask, Reach: Deny},
+		ModeManual:   {Read: Allow, DataRead: Ask, Write: Ask, AccessControl: Ask, Destructive: Ask, Reach: Deny},
 		ModeAuto:     {Read: Allow, DataRead: Allow, Write: Allow, AccessControl: Ask, Destructive: Ask, Reach: Deny},
 	}[p.Mode][act.AccessLevel]
 	matching := func(e Effect) (Rule, bool) {
@@ -413,7 +413,7 @@ func TestDecideFollowsTheModeTable(t *testing.T) {
 	t.Parallel()
 	for mode, want := range map[Mode]map[AccessLevel]Decision{
 		ModeReadOnly: {Read: Allowed, DataRead: Prompted, Write: Denied, AccessControl: Denied, Destructive: Denied, Reach: Denied},
-		ModeAsk:      {Read: Allowed, DataRead: Prompted, Write: Prompted, AccessControl: Prompted, Destructive: Prompted, Reach: Denied},
+		ModeManual:   {Read: Allowed, DataRead: Prompted, Write: Prompted, AccessControl: Prompted, Destructive: Prompted, Reach: Denied},
 		ModeAuto:     {Read: Allowed, DataRead: Allowed, Write: Allowed, AccessControl: Prompted, Destructive: Prompted, Reach: Denied},
 	} {
 		for l, d := range want {
@@ -476,7 +476,7 @@ func TestAnActionWithNoAccountAsksOnce(t *testing.T) {
 	t.Parallel()
 	act := patch(Write)
 	act.Scope = ""
-	for _, mode := range []Mode{ModeAsk, ModeAuto} {
+	for _, mode := range []Mode{ModeManual, ModeAuto} {
 		for _, rules := range [][]Rule{nil, {rule(Allow, Write)}} {
 			v, why := Policy{Mode: mode, Rules: rules}.Authorize(act)
 			assert.Equal(t, Verdict{Effect: Ask}, v, "%s", mode)
@@ -494,7 +494,7 @@ func TestOnlyAConfinedAccessControlActionIsGrantable(t *testing.T) {
 	iam := Action{Principal: Chat, Target: AWS, Scope: "123456789012/global", AccountName: "123456789012", Service: "iam", Operation: "AttachRolePolicy", AccessLevel: AccessControl}
 	setIam := Action{Principal: Chat, Target: GCP, Scope: "my-project", AccountName: "my-project", Service: "cloudresourcemanager", Operation: "setiampolicy", Resource: "projects", AccessLevel: AccessControl}
 	for _, act := range []Action{iam, setIam} {
-		for _, mode := range []Mode{ModeAsk, ModeAuto} {
+		for _, mode := range []Mode{ModeManual, ModeAuto} {
 			for _, rules := range [][]Rule{nil, {rule(Allow, AccessControl)}, {GrantRule(act)}} {
 				v, why := Policy{Mode: mode, Rules: rules}.Authorize(act)
 				assert.Equal(t, Verdict{Effect: Ask}, v, "%s %s", act.Target, mode)
@@ -506,24 +506,24 @@ func TestOnlyAConfinedAccessControlActionIsGrantable(t *testing.T) {
 	}
 	confined := iam
 	confined.Confined = true
-	v, _ := Policy{Mode: ModeAsk}.Authorize(confined)
+	v, _ := Policy{Mode: ModeManual}.Authorize(confined)
 	assert.Equal(t, Verdict{Effect: Ask, Grantable: true}, v)
-	v, _ = Policy{Mode: ModeAsk, Rules: []Rule{GrantRule(confined)}}.Authorize(confined)
+	v, _ = Policy{Mode: ModeManual, Rules: []Rule{GrantRule(confined)}}.Authorize(confined)
 	assert.Equal(t, Verdict{Effect: Allow}, v)
 }
 
 func TestAnAccessControlWriteIsGrantedInsideAScopeAlone(t *testing.T) {
 	t.Parallel()
 	role := Action{Principal: Chat, Target: Kubernetes, Scope: "dev/team-a", AccountName: "dev", Service: "rbac.authorization.k8s.io", Operation: "create", Resource: "roles", AccessLevel: AccessControl, Confined: true}
-	v, _ := Policy{Mode: ModeAsk}.Authorize(role)
+	v, _ := Policy{Mode: ModeManual}.Authorize(role)
 	assert.Equal(t, Verdict{Effect: Ask, Grantable: true}, v, "a Role in a namespace")
-	v, _ = Policy{Mode: ModeAsk, Rules: []Rule{GrantRule(role)}}.Authorize(role)
+	v, _ = Policy{Mode: ModeManual, Rules: []Rule{GrantRule(role)}}.Authorize(role)
 	assert.Equal(t, Allow, v.Effect)
 	v, _ = Policy{Mode: ModeAuto}.Authorize(role)
 	assert.Equal(t, Verdict{Effect: Ask, Grantable: true}, v, "auto asks for permissions")
 
 	clusterRole := Action{Principal: Chat, Target: Kubernetes, Scope: "dev", AccountName: "dev", Service: "rbac.authorization.k8s.io", Operation: "create", Resource: "clusterroles", AccessLevel: AccessControl}
-	v, why := Policy{Mode: ModeAsk, Rules: []Rule{rule(Allow, AccessControl)}}.Authorize(clusterRole)
+	v, why := Policy{Mode: ModeManual, Rules: []Rule{rule(Allow, AccessControl)}}.Authorize(clusterRole)
 	assert.Equal(t, Verdict{Effect: Ask}, v, "a ClusterRole asks once")
 	assert.Equal(t, "it always asks", why)
 }
@@ -597,10 +597,10 @@ func TestASubagentIsNeverWiderThanItsParent(t *testing.T) {
 func TestADryRunIsNotGrantable(t *testing.T) {
 	t.Parallel()
 	write := patch(Write)
-	v, _ := Policy{Mode: ModeAsk}.Authorize(write)
+	v, _ := Policy{Mode: ModeManual}.Authorize(write)
 	assert.True(t, v.Grantable)
 	write.DryRun = true
-	v, _ = Policy{Mode: ModeAsk}.Authorize(write)
+	v, _ = Policy{Mode: ModeManual}.Authorize(write)
 	assert.Equal(t, Verdict{Effect: Ask}, v)
 }
 
@@ -609,10 +609,10 @@ func TestAnActionThatNamesNoRuleIsNotGrantable(t *testing.T) {
 	// A one-segment scope's rule names the resource; one with none cannot be
 	// stored, so nothing may be written for it.
 	act := Action{Principal: Chat, Target: Azure, Scope: "sub-1", AccountName: "sub-1", Service: "microsoft.compute", Operation: "write", AccessLevel: Write}
-	v, _ := Policy{Mode: ModeAsk}.Authorize(act)
+	v, _ := Policy{Mode: ModeManual}.Authorize(act)
 	assert.Equal(t, Verdict{Effect: Ask}, v)
 	act.Resource = "virtualmachines"
-	v, _ = Policy{Mode: ModeAsk}.Authorize(act)
+	v, _ = Policy{Mode: ModeManual}.Authorize(act)
 	assert.Equal(t, Verdict{Effect: Ask, Grantable: true}, v)
 }
 
@@ -764,7 +764,7 @@ func TestAReasonSaysWhatDecided(t *testing.T) {
 	}{
 		"it always asks":            {Policy{Mode: ModeAuto}, patch(Destructive)},
 		"auto mode":                 {Policy{Mode: ModeAuto}, patch(Write)},
-		"ask mode":                  {Policy{Mode: ModeAsk}, patch(Write)},
+		"manual mode":               {Policy{Mode: ModeManual}, patch(Write)},
 		"this account is read-only": {Policy{Mode: ModeReadOnly}, patch(Write)},
 		"it is never allowed":       {Policy{Mode: ModeAuto}, patch(Reach)},
 	} {

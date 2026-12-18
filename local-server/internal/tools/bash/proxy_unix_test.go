@@ -529,7 +529,7 @@ func TestASandboxedRunReadsASecretRedacted(t *testing.T) {
 	rt := clusterRuntime(t)
 	allow := permissions.GrantRule(permissions.Action{Target: permissions.Kubernetes, AccessLevel: permissions.DataRead, Scope: "7/web"})
 	rt.Session.Policy = func(context.Context, permissions.Target, string) permissions.Policy {
-		return permissions.Policy{Mode: permissions.ModeAsk, Rules: []permissions.Rule{allow}}
+		return permissions.Policy{Mode: permissions.ModeManual, Rules: []permissions.Rule{allow}}
 	}
 	asker := &fakeActionAsker{}
 	rt.ActionAsker = asker

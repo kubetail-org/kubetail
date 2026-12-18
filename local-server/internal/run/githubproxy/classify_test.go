@@ -437,7 +437,7 @@ func TestAnUnnamedOperationAsksOnceAndIsNotGranted(t *testing.T) {
 	v := classifyAPI(http.MethodPost, "/repos/o/r/transfer", "")
 	act := v.act
 	act.Principal, act.Target = permissions.Chat, permissions.GitHub
-	for _, mode := range []permissions.Mode{permissions.ModeAsk, permissions.ModeAuto} {
+	for _, mode := range []permissions.Mode{permissions.ModeManual, permissions.ModeAuto} {
 		for _, rules := range [][]permissions.Rule{nil, {permissions.GrantRule(act)}, {permissions.CommandRule(act)}} {
 			got, _ := permissions.Policy{Mode: mode, Rules: rules}.Authorize(act)
 			assert.Equal(t, permissions.Verdict{Effect: permissions.Ask}, got, "%s", mode)

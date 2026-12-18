@@ -880,7 +880,7 @@ func (r *Resolver) permissionSettings(ctx context.Context) (*model.PermissionSet
 	targetModes := func(target permissions.Target) *model.PermissionTargetModes {
 		def, ok := stored[target]["*"]
 		if !ok {
-			def = permissions.ModeAsk
+			def = permissions.ModeManual
 		}
 		return &model.PermissionTargetModes{Target: target, DefaultMode: def, Accounts: []*model.PermissionAccountMode{}}
 	}
