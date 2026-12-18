@@ -296,9 +296,20 @@ describe('useNotificationSettings', () => {
   it('is undefined until the first frame, then each frame, on a stream of its own', () => {
     const { result } = renderHook(() => useNotificationSettings());
     expect(result.current.settings).toBeUndefined();
+    expect(result.current.live).toBe(false);
     expect(folds.get('NotificationSettingsStateWatch')!.options).toEqual({ unshared: true });
     push('NotificationSettingsStateWatch', 'notificationSettingsStateWatch', { osEnabled: false, retentionDays: 7 });
     expect(result.current.settings).toEqual({ osEnabled: false, retentionDays: 7 });
+    expect(result.current.live).toBe(true);
+  });
+
+  it('is not live while the watch reconnects', () => {
+    const { result, rerender } = renderHook(() => useNotificationSettings());
+    push('NotificationSettingsStateWatch', 'notificationSettingsStateWatch', { osEnabled: true, retentionDays: 30 });
+    folds.get('NotificationSettingsStateWatch')!.connected = false;
+    rerender();
+    expect(result.current.settings).toEqual({ osEnabled: true, retentionDays: 30 });
+    expect(result.current.live).toBe(false);
   });
 
   it('sends each setting by its own mutation alone, and holds each refusal apart', async () => {

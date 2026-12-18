@@ -23,6 +23,7 @@ import { expectCodeText } from '@/test-utils';
 const { state, setOS, setDays } = vi.hoisted(() => ({
   state: {} as {
     settings: NotificationSettingsControl['settings'];
+    live: boolean;
     osError: string | null;
     daysError: string | null;
     permission: OSNotificationPermission | undefined;
@@ -34,6 +35,7 @@ vi.mock('@/lib/notifications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/notifications')>()),
   useNotificationSettings: () => ({
     settings: state.settings,
+    live: state.live,
     osEnabled: { sending: false, error: state.osError, run: setOS },
     retentionDays: { sending: false, error: state.daysError, run: setDays },
   }),
@@ -47,6 +49,7 @@ const days = () => screen.getByRole('spinbutton', { name: /Keep read notificatio
 beforeEach(() => {
   vi.clearAllMocks();
   state.settings = { osEnabled: true, retentionDays: 30 };
+  state.live = true;
   state.osError = null;
   state.daysError = null;
   state.permission = 'Granted';
@@ -103,15 +106,32 @@ describe('NotificationsSettings', () => {
     expect(screen.getByRole('switch', { name: 'Show OS notifications' })).not.toBeChecked();
   });
 
-  it('keeps an unsaved draft through a reconnect of the watch', async () => {
+  it('keeps an unsaved draft through a reconnect, and holds the writes until it is live', async () => {
     const { rerender } = render(<NotificationsSettings />);
     await userEvent.clear(days());
     await userEvent.type(days(), '7');
-    state.settings = undefined;
-    rerender(<NotificationsSettings />);
-    state.settings = { osEnabled: true, retentionDays: 30 };
+    state.live = false;
     rerender(<NotificationsSettings />);
     expect(days()).toHaveValue(7);
+    expect(screen.getByRole('switch', { name: 'Show OS notifications' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    // A submit that bypasses the disabled Save sends nothing either.
+    fireEvent.submit(days().closest('form')!);
+    expect(setDays).not.toHaveBeenCalled();
+    state.live = true;
+    rerender(<NotificationsSettings />);
+    expect(days()).toHaveValue(7);
+    expect(screen.getByRole('switch', { name: 'Show OS notifications' })).not.toHaveAttribute('aria-disabled');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(setDays).toHaveBeenCalledWith(7);
+  });
+
+  it('removes the controls when Local-Server refuses the replay', () => {
+    const { container, rerender } = render(<NotificationsSettings />);
+    state.settings = undefined;
+    state.live = false;
+    rerender(<NotificationsSettings />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('draws each refused write beside its control', () => {

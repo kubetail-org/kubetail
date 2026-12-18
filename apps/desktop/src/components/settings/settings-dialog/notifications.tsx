@@ -28,11 +28,9 @@ import { useOSNotificationPermission } from '@/lib/os-notification-permission';
 import { Intro } from './group';
 
 export function NotificationsSettings() {
-  const { settings: watched, osEnabled, retentionDays } = useNotificationSettings();
-  // The last settings drawn stay through a reconnect, which empties the watch until
-  // its first frame, so the retention field keeps its unsaved draft.
-  const [settings, setSettings] = useState(watched);
-  if (watched && watched !== settings) setSettings(watched);
+  // A reconnect holds the settings, so the retention draft outlives it; a refused replay
+  // drops them. A held value may miss a write since, so the writes wait for `live`.
+  const { settings, live, osEnabled, retentionDays } = useNotificationSettings();
   // Undefined until the host answers, which draws no line.
   const permission = useOSNotificationPermission();
   if (!settings) return null;
@@ -56,7 +54,7 @@ export function NotificationsSettings() {
             <Switch
               aria-label="Show OS notifications"
               checked={settings.osEnabled}
-              disabled={osEnabled.sending}
+              disabled={!live || osEnabled.sending}
               onCheckedChange={(enabled) => void osEnabled.run(enabled)}
             />
           </div>
@@ -67,7 +65,7 @@ export function NotificationsSettings() {
           <RetentionForm
             key={settings.retentionDays}
             days={settings.retentionDays}
-            sending={retentionDays.sending}
+            disabled={!live || retentionDays.sending}
             onSave={(days) => void retentionDays.run(days)}
           />
           <Refusal error={retentionDays.error} />
@@ -77,7 +75,15 @@ export function NotificationsSettings() {
   );
 }
 
-function RetentionForm({ days, sending, onSave }: { days: number; sending: boolean; onSave: (days: number) => void }) {
+function RetentionForm({
+  days,
+  disabled,
+  onSave,
+}: {
+  days: number;
+  disabled: boolean;
+  onSave: (days: number) => void;
+}) {
   const [draft, setDraft] = useState(String(days));
   // A whole number alone: Local-Server refuses one out of range, and the field's
   // own bounds do not stop a typed value.
@@ -87,7 +93,7 @@ function RetentionForm({ days, sending, onSave }: { days: number; sending: boole
       className="flex items-center gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (saveable) onSave(Number(draft));
+        if (saveable && !disabled) onSave(Number(draft));
       }}
     >
       <label htmlFor="notification-retention-days" className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -107,7 +113,7 @@ function RetentionForm({ days, sending, onSave }: { days: number; sending: boole
         className="w-20"
       />
       <span className="text-sm text-muted-foreground">days</span>
-      <Button type="submit" variant="outline" size="sm" disabled={sending || !saveable}>
+      <Button type="submit" variant="outline" size="sm" disabled={disabled || !saveable}>
         Save
       </Button>
     </form>
