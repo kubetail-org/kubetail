@@ -968,6 +968,64 @@ func TestCacheWatchEndsCleanlyWhenTheCacheGoesBeforeItSubscribes(t *testing.T) {
 	assert.NoError(t, s.Err(), "a cache that went away was reported as a watch failure")
 }
 
+// A cache cleared between the subscription and the snapshot ends the watch cleanly, as one
+// cleared before the claim does: the store is bound to the file the clear closed.
+func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedBeforeItsSnapshot(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newWatchFixture(t)
+	f.open()
+
+	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+		stores:   f.m,
+		cacheID:  1,
+		debounce: time.Millisecond,
+		retry:    time.Millisecond,
+		key:      func(r row) string { return r.UID },
+		read: func(ctx context.Context, s *kubestore.Store) ([]row, kubestore.Cursor, error) {
+			if err := f.m.Clear(1); err != nil {
+				return nil, kubestore.Cursor{}, err
+			}
+			_, err := s.Counts(ctx)
+			return nil, kubestore.Cursor{}, err
+		},
+		frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r row) frame {
+			return frame{Type: t, Row: &r}
+		},
+		bookmark: frame{Type: CollectionWatchFrameBookmark},
+	})
+
+	// Not even a bookmark: an empty snapshot would be the fresh file's, not the claimed one's.
+	select {
+	case fr, open := <-s.Frames:
+		assert.False(t, open, "the watch sent %+v for a file it did not claim", fr)
+	case <-time.After(testutil.Timeout):
+		t.Fatal("the stream never ended")
+	}
+	assert.NoError(t, s.Err(), "a cleared cache was reported as a watch failure")
+}
+
+// A bind that fails once its context ended answers that failure, even when a clear has come
+// since the reader counted: the reader gave up, and the cache is not gone.
+func TestBindUnclearedAnswersItsContextsErrorOverAClear(t *testing.T) {
+	t.Parallel()
+
+	f := newWatchFixture(t)
+	f.open()
+	clears := f.m.Clears(1)
+	require.NoError(t, f.m.Clear(1))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	store, sub, cleared, err := bindUncleared(ctx, f.m, 1, clears)
+
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.False(t, cleared)
+	assert.Nil(t, store)
+	assert.Nil(t, sub)
+}
+
 // lateBreakStores has no file to bind at first and is broken by the time the watch waits
 // for one — the failure awaitOpen answers with rather than parking forever.
 type lateBreakStores struct {
