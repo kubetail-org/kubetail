@@ -283,7 +283,7 @@ func TestClearKindRowsClearsOnlyThatKind(t *testing.T) {
 
 	ctx := context.Background()
 	stores := newFakeKubestore(t)
-	store, _, err := stores.OpenExisting(t.Context(), 1)
+	store, err := stores.mgr.OpenOrCreate(1)
 	require.NoError(t, err)
 	require.NoError(t, store.SetCookie(ctx, "apps/v1", "deployments", "10"))
 	require.NoError(t, store.SetCookie(ctx, "v1", "pods", "20"))
@@ -309,7 +309,7 @@ func TestClearKindRowsTakesTheKindsDeletedObjects(t *testing.T) {
 
 	ctx := context.Background()
 	stores := newFakeKubestore(t)
-	store, _, err := stores.OpenExisting(t.Context(), 1)
+	store, err := stores.mgr.OpenOrCreate(1)
 	require.NoError(t, err)
 	defer store.Release()
 	for _, k := range []kubestore.Kind{
@@ -456,6 +456,7 @@ func TestKindPassStopsAPausedKindWithoutClearingItsRows(t *testing.T) {
 	t.Parallel()
 
 	d, cacheID, kind := oneCachedKind(t)
+	kubestoreFake(d).createFile(t, int64(cacheID))
 	reconcileKind(t, d, kind)
 
 	ctx := context.Background()
@@ -491,6 +492,7 @@ func TestKindPassForgetsTheSyncBeforeItClearsTheRows(t *testing.T) {
 	t.Parallel()
 
 	d, cacheID, kind := oneCachedKind(t)
+	kubestoreFake(d).createFile(t, int64(cacheID))
 	reconcileKind(t, d, kind)
 
 	ctx := context.Background()

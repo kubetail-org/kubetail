@@ -849,12 +849,11 @@ func TestCachesWatchHealthKeyedStateTellsAnInitializingCacheFromAPausedOne(t *te
 func syncFake(d deps) *fakeKubesync { return d.kubesyncSvc.(*fakeKubesync) }
 
 // writeCatalog is a sweep having landed: the kinds a cluster serves, on disk in the cache's
-// own file, which is where the mirror pass reads its desired set.
+// own file, which is where the mirror pass reads its desired set. It creates the file.
 func writeCatalog(t *testing.T, d deps, cacheID ClusterCacheID, rows ...kubestore.KindCatalogRow) {
 	t.Helper()
-	store, ok, err := d.kubestoreMgr.OpenExisting(t.Context(), int64(cacheID))
+	store, err := kubestoreFake(d).mgr.OpenOrCreate(int64(cacheID))
 	require.NoError(t, err)
-	require.True(t, ok)
 	defer store.Release()
 	require.NoError(t, store.SyncKindCatalog(context.Background(), rows, true, uint64(len(rows)+1)))
 }
@@ -2059,6 +2058,7 @@ func TestMirroringFailsWhenTheCatalogWillNotRead(t *testing.T) {
 	cluster := createCluster(t, d, "prod")
 	cache := createCache(t, d.cacheClient, cluster, "uid-1")
 	store := d.kubestoreMgr.(*fakeKubestore)
+	store.createFile(t, int64(cache.ID))
 	// Retired with the claim already handed out: the pass holds a store whose file is gone.
 	store.afterOpen = func(cacheID int64) { require.NoError(t, store.mgr.Remove(cacheID)) }
 
@@ -2295,6 +2295,7 @@ func TestTheKindCountsAnswerAMissingFileAndReportABrokenOne(t *testing.T) {
 	assert.Empty(t, counts)
 
 	store.noFile.Store(false)
+	store.createFile(t, int64(cache.ID))
 	store.afterOpen = func(cacheID int64) { require.NoError(t, store.mgr.Remove(cacheID)) }
 	_, err = a.readObjectCountsByKind(ctx, ClusterCacheID(cache.ID))
 	assert.ErrorContains(t, err, "kind catalog")
