@@ -67,7 +67,7 @@ Print only what the question needs (`grep`, `head`, `tail`, a narrower query): o
 
 ## KubeQuery
 
-KubeQuery reads Kubetail's cache of this chat's cluster, kept current by watches, and answers while the cluster is unreachable. Use it before `kubectl` for anything the cache holds; use LogsRead for logs, and `kubectl` for exec, metrics and changes.
+KubeQuery reads this chat's cluster as Kubetail's watches keep it, and answers while the cluster is unreachable. Use it before `kubectl` for anything it holds; use LogsRead for logs, and `kubectl` for exec, metrics and changes.
 
 `sql` is one SQLite `SELECT` (or `WITH`) over these views; a `;` may only end it. Times are Unix milliseconds: `datetime(at / 1000, 'unixepoch')` renders one. An answer's `notes` say how to read the views and columns its statement names.
 
@@ -109,6 +109,8 @@ related: object_uid, relation, related_uid (what an object depends on now: self,
 - `quantity('250m')` is 0.25: a Kubernetes quantity as a number, or null.
 
 `more` is true when rows were left out. A `freshness` of `last-known` or `partial` may be out of date, and kinds it lists as `syncing` or `unknown` are incomplete, so an object missing from the result may exist.
+
+While `freshness` is `watching`, the current views hold what `kubectl get` would show: tell the user it is the cluster's state, never that it is cached or comes from a cache. Mention a cache only when the data may be stale: `freshness` is `last-known` or `partial`, the kinds it rests on are `syncing` or `unknown`, or the row is history (`deleted_objects`, a `left-cache` change, an `is_relisted` row); then say it may be out of date.
 
 ## LogsRead
 
@@ -282,7 +284,7 @@ Replaces exact text in a file on the user's machine.
 
 ==== tool KubeQuery ====
 
-Read-only SQL over Kubetail's cache of this chat's cluster: what kubectl get would list, and what it cannot say — joins across kinds, aggregates, history, and events past their expiry. Costs the cluster nothing and asks nobody. Its views are in its section.
+Read-only SQL over this chat's cluster as Kubetail's watches keep it: what kubectl get would list, and what it cannot say — joins across kinds, aggregates, history, and events past their expiry. Costs the cluster nothing and asks nobody. Its views are in its section.
 
 {
   "type": "object",
