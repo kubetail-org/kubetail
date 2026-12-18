@@ -191,13 +191,26 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 		settle.Stop()
 		defer settle.Stop()
 
+		// replaced records an event saying a watched file's inode was swapped. kqueue
+		// watches each file in a directory on a descriptor of its own, and re-opens one
+		// after sending that event, by path, on whatever inode is there by then. A second
+		// replace landing before that open fires nothing: the directory's own change
+		// names no new entry. Re-adding the watches here, before the read, closes that
+		// gap: a replace before the re-add is in the read, one after it fires on a
+		// descriptor already open.
+		var replaced bool
+
 		// Re-resolving before each reload is what follows a re-pointed symlink onto
 		// its new directory. Only this goroutine touches paths.
 		reload := func() {
 			paths = s.resolvePaths()
 			if fsw != nil {
+				if replaced {
+					unwatchDirs(fsw)
+				}
 				syncDirs(fsw, paths)
 			}
+			replaced = false
 			s.poll()
 		}
 
@@ -210,6 +223,9 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 				settle.Reset(s.settle)
 			case ev := <-events:
 				if _, ok := paths[filepath.Clean(ev.Name)]; ok {
+					if ev.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
+						replaced = true
+					}
 					settle.Reset(s.settle)
 				}
 			case <-settle.C:
@@ -347,6 +363,15 @@ func syncDirs(fsw *fsnotify.Watcher, paths watchedPaths) {
 		if err := fsw.Add(dir); err != nil {
 			slog.Debug("kubeconfig dir unwatchable, polling only for it", "dir", dir, "err", err)
 		}
+	}
+}
+
+// unwatchDirs drops every directory watch, and with it each file watch inside, so the
+// syncDirs after it opens them afresh on the inodes there now.
+func unwatchDirs(fsw *fsnotify.Watcher) {
+	for _, dir := range fsw.WatchList() {
+		// Errors as syncDirs' Remove does: the kernel already dropped the watch.
+		_ = fsw.Remove(dir)
 	}
 }
 
