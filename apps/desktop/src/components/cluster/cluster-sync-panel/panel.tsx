@@ -263,12 +263,16 @@ type CacheSyncState = {
 
 // A state watch: each frame replaces the last outright. null until the first frame, which is what
 // keeps a still-arriving detail from rendering as "no kinds", and for a cache that is gone.
-function useClusterCacheSyncStateWatch(clusterId: string, cacheId: string): CacheSyncState | null {
-  const { data } = useFoldedSubscription<{ clusterCacheSyncStateWatch: CacheSyncState }, CacheSyncState>(
+// `live` says it is the current reading, not the last one held through a replay.
+function useClusterCacheSyncStateWatch(
+  clusterId: string,
+  cacheId: string,
+): { cacheSync: CacheSyncState | null; live: boolean } {
+  const { data, phase } = useFoldedSubscription<{ clusterCacheSyncStateWatch: CacheSyncState }, CacheSyncState>(
     { query: ClusterCacheSyncStateWatchDocument, variables: { id: clusterId, cacheID: cacheId } },
     stateWatchReducer((resp) => resp.clusterCacheSyncStateWatch),
   );
-  return data?.exists ? data : null;
+  return { cacheSync: data?.exists ? data : null, live: phase === 'live' };
 }
 
 // One cache's per-kind sync records — cache-scoped (one per synced kind; a
@@ -304,14 +308,16 @@ const reduceCachedKinds = collectionWatchReducer(
   }),
 );
 
-// The cache's kind syncs, id-keyed.
-function useClusterCachedKindCollectionWatch(cacheId: string): CachedKind[] {
-  const { data } = useFoldedSubscription(
+// The cache's kind syncs, id-keyed. `live` says the ids are current: a kind removed and
+// rediscovered during an outage comes back under a new record id.
+function useClusterCachedKindCollectionWatch(cacheId: string): { kinds: CachedKind[]; live: boolean } {
+  const { data, phase } = useFoldedSubscription(
     { query: ClusterCachedKindCollectionWatchDocument, variables: { cacheID: cacheId } },
     reduceCachedKinds,
   );
   const items = data?.items;
-  return useMemo(() => (items ? [...items.values()] : []), [items]);
+  const kinds = useMemo(() => (items ? [...items.values()] : []), [items]);
+  return { kinds, live: phase === 'live' };
 }
 
 // Single source for the colSpan numbers below.
@@ -567,8 +573,11 @@ export function SyncDetail({
   cacheId: string;
   contents: CacheContents | null;
 }) {
-  const kindSyncs = useClusterCachedKindCollectionWatch(cacheId);
-  const cacheSync = useClusterCacheSyncStateWatch(clusterId, cacheId);
+  const { kinds: kindSyncs, live: kindsLive } = useClusterCachedKindCollectionWatch(cacheId);
+  const { cacheSync, live: syncLive } = useClusterCacheSyncStateWatch(clusterId, cacheId);
+  // A kind's control acts by the record id the kind syncs resolve, on the reason the sync
+  // state reports: both must be current.
+  const live = kindsLive && syncLive;
   const timelineKind = timelineSyncFor(kindSyncs, health);
   const syncHistory = useObjectEventFeedSync(timelineKind?.id);
   const discoveryHistory = useObjectEventFeedDiscovery(cacheId);
@@ -628,10 +637,10 @@ export function SyncDetail({
       </dl>
       {cacheSync?.discovery.reason ? <DiscoveryVerdict discovery={cacheSync.discovery} /> : null}
       {failingKinds.length > 0 ? (
-        <FailingKindList kinds={failingKinds} idOf={idOf} onSetSyncEnabled={setSyncEnabled} />
+        <FailingKindList kinds={failingKinds} idOf={idOf} live={live} onSetSyncEnabled={setSyncEnabled} />
       ) : null}
       {pausedKinds.length > 0 ? (
-        <PausedKindList kinds={pausedKinds} idOf={idOf} onSetSyncEnabled={setSyncEnabled} />
+        <PausedKindList kinds={pausedKinds} idOf={idOf} live={live} onSetSyncEnabled={setSyncEnabled} />
       ) : null}
       {syncHistory.events.length > 0 ? (
         <EventRunList
@@ -676,7 +685,7 @@ const KIND_LIST_CAP = 5;
 
 // One line per kind that is not Watching, each with the reason IT reported. A cache's kinds
 // fail independently, so a single forbidden CRD is invisible in every other reading here.
-function FailingKindList({ kinds, idOf, onSetSyncEnabled }: KindListProps) {
+function FailingKindList({ kinds, idOf, live, onSetSyncEnabled }: KindListProps) {
   return (
     <KindSection title="Kinds not syncing" kinds={kinds}>
       {(kind) => (
@@ -684,7 +693,7 @@ function FailingKindList({ kinds, idOf, onSetSyncEnabled }: KindListProps) {
           <dd className="truncate">{kind.message ? `${kind.reason} — ${kind.message}` : kind.reason}</dd>
           {/* Pausing is what a user reaches for over a kind that is storming or forbidden,
               so the entry point sits on the row that reports it. */}
-          <SyncEnabledButton kind={kind} id={idOf(kind)} syncEnabled={false} onSet={onSetSyncEnabled} />
+          <SyncEnabledButton kind={kind} id={idOf(kind)} syncEnabled={false} live={live} onSet={onSetSyncEnabled} />
         </>
       )}
     </KindSection>
@@ -695,19 +704,22 @@ type KindListProps = {
   kinds: KindSyncStatus[];
   // The per-kind record's id for a row, or null while that stream has yet to carry it.
   idOf: (kind: KindSyncStatus) => string | null;
+  // Whether the rows are the current reading. A held one can list a kind that has since
+  // recovered, so its rows stay on show with their controls off.
+  live: boolean;
   onSetSyncEnabled: (id: string, syncEnabled: boolean) => void;
 };
 
 // The kinds the user switched off. Their own section, not a fault list: nothing here is
 // wrong, and the rows are still cached and readable.
-function PausedKindList({ kinds, idOf, onSetSyncEnabled }: KindListProps) {
+function PausedKindList({ kinds, idOf, live, onSetSyncEnabled }: KindListProps) {
   return (
     <KindSection title="Paused kinds" kinds={kinds}>
       {(kind) => (
         <>
           {/* What the pause kept, which is the whole difference from clearing the kind. */}
           <dd className="truncate">{countLabel(kind.objectCount, 'object')} kept</dd>
-          <SyncEnabledButton kind={kind} id={idOf(kind)} syncEnabled onSet={onSetSyncEnabled} />
+          <SyncEnabledButton kind={kind} id={idOf(kind)} syncEnabled live={live} onSet={onSetSyncEnabled} />
         </>
       )}
     </KindSection>
@@ -720,11 +732,13 @@ function SyncEnabledButton({
   kind,
   id,
   syncEnabled,
+  live,
   onSet,
 }: {
   kind: KindSyncStatus;
   id: string | null;
   syncEnabled: boolean;
+  live: boolean;
   onSet: (id: string, syncEnabled: boolean) => void;
 }) {
   if (!id) return null;
@@ -735,7 +749,8 @@ function SyncEnabledButton({
       // The plural is in the label, not the text: the row already renders it, and a second
       // copy would make every kind match twice in the section it is listed under.
       aria-label={`${verb} ${kind.resource}`}
-      className="ml-auto shrink-0 underline underline-offset-2 hover:text-foreground"
+      className="ml-auto shrink-0 underline underline-offset-2 hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+      disabled={!live}
       onClick={() => onSet(id, syncEnabled)}
     >
       {verb}
@@ -951,7 +966,9 @@ function ClusterRow({
               variant="ghost"
               size="icon-sm"
               aria-label={`Clear cache for ${name}`}
-              disabled={!contents?.exists}
+              // A held reading can outlive a clear made elsewhere: the size stays on show,
+              // and the clear waits for the current one.
+              disabled={!contents?.exists || !contents.live}
               onClick={onClearCache}
             >
               <ClearCacheIcon />

@@ -27,6 +27,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   useFoldedSubscription: useFoldedSubscriptionMock,
 }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const {
   actionKindLabel,
   chatModeOf,
@@ -69,7 +70,7 @@ function render<T>(hook: () => T, connected = true) {
     lastArgs = args;
     lastReducer = reduce;
     lastOptions = options;
-    return { data: acc, connected };
+    return { data: acc, connected, phase: phaseOf(reduce, acc, { connected }) };
   });
   return renderHook(hook);
 }

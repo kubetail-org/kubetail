@@ -35,14 +35,9 @@ vi.mock('../error-bus', () => ({
 }));
 
 const { tauriSubscriptionExchange } = await import('./subscribe-exchange');
-const {
-  combinePhases,
-  hasSnapshot,
-  scheduleFlush,
-  setSubscriptionFlushScheduler,
-  useFoldedSubscription,
-  subscriptionPhase,
-} = await import('./use-folded-subscription');
+const { collectionWatchReducer } = await import('./collection-watch');
+const { combinePhases, hasSnapshot, scheduleFlush, setSubscriptionFlushScheduler, useFoldedSubscription } =
+  await import('./use-folded-subscription');
 
 const TICK = gql`
   subscription Tick {
@@ -582,6 +577,288 @@ describe('useFoldedSubscription', () => {
   });
 });
 
+// A state watch's fold: each frame is the whole value, and a reconnect keeps the last.
+const lastTick = Object.assign((_prev: number | undefined, frames: { tick: number }[]) => frames.at(-1)!.tick, {
+  restart: (last: number) => last,
+});
+
+// A collection watch's fold over ticks: a positive tick adds a row, 0 is the Bookmark.
+const listTicks = collectionWatchReducer(({ tick }: { tick: number }) =>
+  tick === 0 ? { type: 'Bookmark', id: null, item: null } : { type: 'Added', id: String(tick), item: tick },
+);
+
+const COMPLETE = JSON.stringify({ type: 'complete' });
+const REFUSED = JSON.stringify({
+  type: 'next',
+  payload: { errors: [{ message: 'forbidden' }], data: null, extensions: { subscriptionFailed: 'stream' } },
+});
+
+describe('the hold through a reconnect', () => {
+  beforeEach(() => {
+    flushSubscriptionsSynchronously();
+    invokeMock.mockReset();
+    channels.length = 0;
+    invokeMock.mockImplementation(async () => channels.length);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const renderState = (opts?: { unshared?: boolean; keepRefused?: boolean }) =>
+    renderHook(() => useFoldedSubscription<{ tick: number }, number>({ query: TICK, variables: {} }, lastTick, opts), {
+      wrapper: makeWrapper(),
+    });
+
+  const renderList = () =>
+    renderHook(() => useFoldedSubscription({ query: TICK, variables: {} }, listTicks), { wrapper: makeWrapper() });
+
+  const rows = (r: ReturnType<typeof renderList>) => [...(r.result.current.data?.items.values() ?? [])];
+
+  // Opens the first stream and delivers `ticks` on it.
+  async function open(...ticks: number[]) {
+    await vi.waitFor(() => expect(channels.length).toBe(1));
+    await act(async () => [OPEN, ...ticks.map(NEXT)].forEach((raw) => liveChannel().onmessage!(raw)));
+  }
+
+  // Drops the stream and opens the retry.
+  async function reconnect() {
+    await emit(COMPLETE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    await emit(OPEN);
+  }
+
+  it("keeps a state watch's last value until the replay's frame, as reconnecting", async () => {
+    const r = renderState();
+    await vi.waitFor(() => expect(channels.length).toBe(1));
+    expect(r.result.current.phase).toBe('connecting');
+    await emit(OPEN);
+    expect(r.result.current.phase).toBe('connecting');
+    await emit(NEXT(1));
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'live' });
+
+    await emit(COMPLETE);
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    await emit(OPEN);
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+
+    await emit(NEXT(2));
+    expect(r.result.current).toMatchObject({ data: 2, phase: 'live' });
+  });
+
+  it('is connecting through the replay of a watch whose reducer does not restart', async () => {
+    const r = renderWatch();
+    await open(1);
+    expect(r.result.current.phase).toBe('live');
+
+    await reconnect();
+    expect(r.result.current.data).toBeUndefined();
+    expect(r.result.current.phase).toBe('connecting');
+  });
+
+  it("reads a collection watch as reconnecting through its replay, and live at the replay's Bookmark", async () => {
+    const r = renderList();
+    await open(1);
+    expect(r.result.current.phase).toBe('connecting');
+    await emit(NEXT(0));
+    expect(r.result.current.phase).toBe('live');
+
+    await reconnect();
+    expect(r.result.current.phase).toBe('reconnecting');
+    await emit(NEXT(2));
+    expect(rows(r)).toEqual([1]);
+    expect(r.result.current.phase).toBe('reconnecting');
+
+    await emit(NEXT(0));
+    expect(rows(r)).toEqual([2]);
+    expect(r.result.current.phase).toBe('live');
+  });
+
+  it('keeps the last result through a reopen, as reconnecting, until the new stream delivers', async () => {
+    const r = renderState({ unshared: true });
+    await open(1);
+
+    act(() => r.result.current.reopen());
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+
+    await emitOn(1, OPEN);
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+    await emitOn(1, NEXT(2));
+    expect(r.result.current).toMatchObject({ data: 2, phase: 'live' });
+  });
+
+  const renderKeyed = (initial: { id: string; paused?: boolean }) =>
+    renderHook(
+      ({ id, paused }: { id: string; paused?: boolean }) =>
+        useFoldedSubscription<{ tick: number }, number>({ query: TICK, variables: { id }, pause: paused }, lastTick),
+      { wrapper: makeWrapper(), initialProps: initial },
+    );
+
+  it('serves no held result under variables it left and came back to', async () => {
+    const r = renderKeyed({ id: 'a' });
+    await open(1);
+    expect(r.result.current.data).toBe(1);
+
+    act(() => r.rerender({ id: 'b' }));
+    expect(r.result.current.data).toBeUndefined();
+    act(() => r.rerender({ id: 'a' }));
+    expect(r.result.current.data).toBeUndefined();
+    expect(r.result.current.phase).toBe('connecting');
+  });
+
+  it('holds nothing from before a pause', async () => {
+    const r = renderKeyed({ id: 'a' });
+    await open(1);
+
+    act(() => r.rerender({ id: 'a', paused: true }));
+    expect(r.result.current.data).toBeUndefined();
+    act(() => r.rerender({ id: 'a', paused: false }));
+    await vi.waitFor(() => expect(channels.length).toBe(2));
+    await emitOn(1, OPEN);
+    expect(r.result.current.data).toBeUndefined();
+  });
+
+  it('drops the held result when the replay is refused', async () => {
+    const r = renderState();
+    await open(1);
+    await reconnect();
+    expect(r.result.current.data).toBe(1);
+
+    await emit(REFUSED);
+    expect(r.result.current.data).toBeUndefined();
+    expect(r.result.current.phase).toBe('failed');
+
+    // The next retry opens: what was dropped stays dropped.
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(channels.length).toBe(3));
+    await emit(OPEN);
+    expect(r.result.current.data).toBeUndefined();
+    expect(r.result.current.phase).toBe('failed');
+
+    await emit(NEXT(3));
+    expect(r.result.current).toMatchObject({ data: 3, phase: 'live' });
+  });
+
+  it('drops a list whose replay is refused part way', async () => {
+    const r = renderList();
+    await open(1, 0);
+    await reconnect();
+    await emit(NEXT(2));
+    expect(rows(r)).toEqual([1]);
+
+    await emit(REFUSED);
+    expect(rows(r)).toEqual([]);
+    expect(r.result.current.phase).toBe('failed');
+  });
+
+  it('holds nothing refused across a reopen in the same batch', async () => {
+    const r = renderState({ unshared: true });
+    await open(1);
+    await reconnect();
+
+    await act(async () => {
+      liveChannel().onmessage!(REFUSED);
+      r.result.current.reopen();
+    });
+    expect(r.result.current.data).toBeUndefined();
+  });
+
+  it('keeps the last result of a live stream that Local-Server kills', async () => {
+    const r = renderState();
+    await open(1);
+
+    await emit(REFUSED);
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+    expect(r.result.current.error?.graphQLErrors[0].message).toBe('forbidden');
+  });
+
+  it('keeps the held result when the replay loses its transport', async () => {
+    const r = renderList();
+    await open(1, 0);
+    await reconnect();
+    await emit(NEXT(2));
+
+    await emit(COMPLETE);
+    expect(rows(r)).toEqual([1]);
+    expect(r.result.current.phase).toBe('reconnecting');
+  });
+
+  it('keeps a refused result under keepRefused, across a reopen too', async () => {
+    const r = renderState({ unshared: true, keepRefused: true });
+    await open(1);
+    await reconnect();
+
+    await emit(REFUSED);
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+    expect(r.result.current.error?.graphQLErrors[0].message).toBe('forbidden');
+
+    act(() => r.result.current.reopen());
+    await vi.waitFor(() => expect(channels.length).toBe(3));
+    expect(r.result.current).toMatchObject({ data: 1, phase: 'reconnecting' });
+  });
+
+  // A refusal right behind the replay's last frame, with that frame still queued.
+  describe('with the flush deferred', () => {
+    let flush: (() => void) | undefined;
+    beforeEach(() => {
+      flush = undefined;
+      setSubscriptionFlushScheduler((fn) => {
+        flush = fn;
+        return () => {
+          flush = undefined;
+        };
+      });
+    });
+
+    afterEach(() => {
+      flushSubscriptionsSynchronously();
+    });
+
+    const deliverThenRefuse = (...ticks: number[]) =>
+      act(async () => [...ticks.map(NEXT), REFUSED].forEach((raw) => liveChannel().onmessage!(raw)));
+
+    it("keeps a state watch's replay, refused while its frame waits to fold", async () => {
+      const r = renderState();
+      await vi.waitFor(() => expect(channels.length).toBe(1));
+      await emit(OPEN);
+      await emit(NEXT(1));
+      act(() => flush!());
+      await reconnect();
+
+      await deliverThenRefuse(2);
+      expect(flush).toBeUndefined();
+      expect(r.result.current).toMatchObject({ data: 2, phase: 'reconnecting' });
+    });
+
+    it("keeps a list's replay, refused while its Bookmark waits to fold", async () => {
+      const r = renderList();
+      await vi.waitFor(() => expect(channels.length).toBe(1));
+      await emit(OPEN);
+      await emit(NEXT(1));
+      await emit(NEXT(0));
+      act(() => flush!());
+      await reconnect();
+
+      await deliverThenRefuse(2, 0);
+      expect(rows(r)).toEqual([2]);
+      expect(r.result.current.phase).toBe('reconnecting');
+    });
+  });
+
+  it('is failed while a watch that never listed whole carries an error', async () => {
+    const r = renderList();
+    await vi.waitFor(() => expect(channels.length).toBe(1));
+    await emit(OPEN);
+    await emit(REFUSED);
+    expect(r.result.current.phase).toBe('failed');
+  });
+});
+
 // `context` is part of UseSubscriptionArgs, so it has to reach the exchanges — a wrapper
 // that accepted it and dropped it would fail silently.
 describe('operation context', () => {
@@ -682,38 +959,6 @@ describe('scheduleFlush', () => {
     frame?.();
     vi.advanceTimersByTime(10_000);
     expect(flush).not.toHaveBeenCalled();
-  });
-});
-
-describe('subscriptionPhase', () => {
-  it('reads no-data-yet as connecting when the transport is down', () => {
-    expect(subscriptionPhase(false, false, undefined)).toBe('connecting');
-  });
-
-  it('reads an incomplete snapshot as connecting even with the transport up', () => {
-    // The case the Bookmark exists for: reporting this as an empty collection is
-    // what showed "nothing here" over a set the server was still listing.
-    expect(subscriptionPhase(false, true, undefined)).toBe('connecting');
-  });
-
-  it('reads a synced watch through an outage as reconnecting', () => {
-    expect(subscriptionPhase(true, false, undefined)).toBe('reconnecting');
-  });
-
-  it('reads a synced watch on a live connection as live', () => {
-    expect(subscriptionPhase(true, true, undefined)).toBe('live');
-  });
-
-  it('reads an error before the snapshot as failed, whether or not the transport is up', () => {
-    const error = new CombinedError({ graphQLErrors: [{ message: 'app.db unreadable' }] });
-    expect(subscriptionPhase(false, false, error)).toBe('failed');
-    // The reconnect opened, and the server may fail it again.
-    expect(subscriptionPhase(false, true, error)).toBe('failed');
-  });
-
-  it('reads an error over a held snapshot as reconnecting: its rows are still last-known', () => {
-    const error = new CombinedError({ networkError: new Error('subscription transport closed') });
-    expect(subscriptionPhase(true, false, error)).toBe('reconnecting');
   });
 });
 

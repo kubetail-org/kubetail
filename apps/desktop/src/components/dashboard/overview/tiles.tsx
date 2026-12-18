@@ -55,13 +55,17 @@ function Tile({ label, value, sub, compact }: { label: string; value?: ReactNode
   );
 }
 
-function nodesLine({ ready, total }: NodeCounts): ReactNode {
+// A held reading can miss what changed during the outage, so it states only what it found
+// wrong: no all-clear, and no "none".
+function nodesLine({ ready, total }: NodeCounts, live: boolean): ReactNode {
+  if (!live && ready === total) return null;
   if (total === 0) return <span className={MUTED}>No nodes</span>;
   if (ready === total) return <span className={TONE.ok.text}>All nodes Ready</span>;
   return <span className={TONE.error.text}>{total - ready} not ready</span>;
 }
 
-function podsLine({ failing, pending, total }: PodCounts): ReactNode {
+function podsLine({ failing, pending, total }: PodCounts, live: boolean): ReactNode {
+  if (!live && failing === 0 && pending === 0) return null;
   if (total === 0) return <span className={MUTED}>No pods</span>;
   if (failing === 0 && pending === 0) return <span className={TONE.ok.text}>All pods running</span>;
   return (
@@ -83,10 +87,12 @@ type TilesProps = {
   // The totals, never the rows the cards are given.
   namespaces?: Pick<NonNullable<Overview['namespaces']>, 'count' | 'workloads'>;
   warnings?: Pick<NonNullable<Overview['warnings']>, 'count'>;
+  // Whether the figures are current; held ones make no all-clear claim.
+  live?: boolean;
   compact?: boolean;
 };
 
-export function Tiles({ nodes, pods, namespaces, warnings, compact = false }: TilesProps) {
+export function Tiles({ nodes, pods, namespaces, warnings, live = true, compact = false }: TilesProps) {
   return (
     <div
       className={cn(
@@ -97,13 +103,13 @@ export function Tiles({ nodes, pods, namespaces, warnings, compact = false }: Ti
       <Tile
         label="Nodes ready"
         value={nodes && `${nodes.ready} / ${nodes.total}`}
-        sub={nodes && nodesLine(nodes)}
+        sub={nodes && nodesLine(nodes, live)}
         compact={compact}
       />
       <Tile
         label="Pods running"
         value={pods && `${pods.running} / ${pods.total}`}
-        sub={pods && podsLine(pods)}
+        sub={pods && podsLine(pods, live)}
         compact={compact}
       />
       <Tile

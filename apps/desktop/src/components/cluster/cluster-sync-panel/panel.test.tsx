@@ -321,6 +321,8 @@ function pushCacheStats(
   bytes = 0,
   parts = { dbBytes: bytes, walBytes: 0, shmBytes: 0 },
 ) {
+  // Opened first, as the host does, so the reading is live.
+  channelFor('clusterCacheStatsStateWatch').onmessage!(JSON.stringify({ type: 'open' }));
   channelFor('clusterCacheStatsStateWatch').onmessage!(
     JSON.stringify({
       type: 'next',
@@ -339,6 +341,7 @@ function pushCacheStatsFor(cacheId: string, bytes: number) {
     return a.query.includes('clusterCacheStatsStateWatch') && a.variables?.cacheID === cacheId;
   });
   if (idx < 0) throw new Error(`no stats subscription for ${cacheId}`);
+  channels[idx].onmessage!(JSON.stringify({ type: 'open' }));
   channels[idx].onmessage!(
     JSON.stringify({
       type: 'next',
@@ -395,10 +398,19 @@ function pushHealth(cacheId: string, over: Record<string, unknown>) {
   );
 }
 
+// The kind-sync streams already opened. Each `open` starts a new connection, whose replay
+// would replace the records pushed before it, so a stream opens once.
+const openedKindStreams = new WeakSet<object>();
+
 // One per-kind sync record on the cache-scoped stream, then a Bookmark: rows show once a
-// snapshot closes, and a later Bookmark folds away.
+// snapshot closes, and a later Bookmark folds away. The stream opens first, as the host
+// does, so the records are live.
 function pushCachedKind(id: string, resource: string, reason: string, apiVersion = 'v1') {
   const ch = channelFor('clusterCachedKindCollectionWatch');
+  if (!openedKindStreams.has(ch)) {
+    openedKindStreams.add(ch);
+    ch.onmessage!(JSON.stringify({ type: 'open' }));
+  }
   ch.onmessage!(
     JSON.stringify({
       type: 'next',
@@ -441,6 +453,7 @@ function pushSyncStatus(
   discoveryMessage = '',
   exists = true,
 ) {
+  channelFor('clusterCacheSyncStateWatch').onmessage!(JSON.stringify({ type: 'open' }));
   channelFor('clusterCacheSyncStateWatch').onmessage!(
     JSON.stringify({
       type: 'next',
@@ -1301,6 +1314,40 @@ describe('ClusterSyncPanel', () => {
     expect(lastMutation('clusterCachedKindSyncEnabledSet')).toEqual({ id: 'g-crd', syncEnabled: false });
   });
 
+  // A kind can recover during an outage, so a failure held through the replay keeps its row
+  // but not its control: a Pause there would stop a watch that is healthy again.
+  it('keeps a held failing kind on show with its Pause off', async () => {
+    const user = await openWith([{ uuid: 'u-held', name: 'prod', enabled: true, present: true }]);
+    await user.click(await screen.findByRole('button', { name: /current/i }));
+    await act(async () => {
+      pushCachedKind('g-crd', 'widgets', 'SyncFailed', 'example.com/v1');
+      pushSyncStatus([{ apiVersion: 'example.com/v1', resource: 'widgets', reason: 'SyncFailed' }]);
+    });
+    expect(await screen.findByRole('button', { name: /pause widgets/i })).toBeEnabled();
+
+    await act(async () => {
+      channelFor('clusterCacheSyncStateWatch').onmessage!(JSON.stringify({ type: 'closed' }));
+    });
+    expect(screen.getByRole('button', { name: /pause widgets/i })).toBeDisabled();
+  });
+
+  // The control sends the record id the kind syncs resolve, and a kind removed and found
+  // again during an outage comes back under a new one.
+  it('holds a failing kind\u2019s Pause while its record ids are held, though its sync state is live', async () => {
+    const user = await openWith([{ uuid: 'u-ids', name: 'prod', enabled: true, present: true }]);
+    await user.click(await screen.findByRole('button', { name: /current/i }));
+    await act(async () => {
+      pushCachedKind('g-crd', 'widgets', 'SyncFailed', 'example.com/v1');
+      pushSyncStatus([{ apiVersion: 'example.com/v1', resource: 'widgets', reason: 'SyncFailed' }]);
+    });
+    expect(await screen.findByRole('button', { name: /pause widgets/i })).toBeEnabled();
+
+    await act(async () => {
+      channelFor('clusterCachedKindCollectionWatch').onmessage!(JSON.stringify({ type: 'closed' }));
+    });
+    expect(screen.getByRole('button', { name: /pause widgets/i })).toBeDisabled();
+  });
+
   // The cap keeps the panel compact, but the rows it hides now carry the only control that
   // can resume a kind — so a kind pushed past it would be paused with no way back.
   it('reaches a paused kind past the list cap', async () => {
@@ -1907,6 +1954,19 @@ describe('ClusterSyncPanel', () => {
       'graphql_query',
       expect.objectContaining({ body: expect.stringContaining('cache-u-prod') }),
     );
+  });
+
+  // A cache cleared elsewhere during an outage leaves the held reading claiming a file.
+  it('keeps a held cache size on show and holds its clear until the reading is live', async () => {
+    await openWith([{ uuid: 'u-prod', name: 'prod-us', enabled: true, present: true }]);
+    act(() => pushCacheStatsFor('cache-u-prod', 1_300_000));
+    expect(await screen.findByRole('button', { name: /clear cache for prod-us/i })).toBeEnabled();
+
+    await act(async () => {
+      channelFor('clusterCacheStatsStateWatch').onmessage!(JSON.stringify({ type: 'closed' }));
+    });
+    expect(screen.getByRole('button', { name: /clear cache for prod-us/i })).toBeDisabled();
+    expect(screen.getByText('1.2 MB')).toBeInTheDocument();
   });
 
   it('shows an unreachable kubeconfig context as a pending active row with disabled actions', async () => {

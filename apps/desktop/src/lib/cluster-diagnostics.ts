@@ -14,6 +14,8 @@
 
 // One cluster's live diagnostics, each a stream the Clusters dialog and the status popover
 // read: the cache's contents, the next connection check, and the connection's data rate.
+import { useMemo } from 'react';
+
 import { graphql } from '@/gql';
 import { sampleFeedReducer } from '@/lib/graphql/sample-feed';
 import type { SampleFeedFrame } from '@/lib/graphql/sample-feed';
@@ -47,17 +49,18 @@ export type CacheContents = {
   kindCount: number;
 };
 
+// The cache's contents, and whether they are the current reading: a reconnect holds the last
+// one, which a cache cleared during the outage has outlived.
+export type CacheStats = CacheContents & { live: boolean };
+
 // A state watch: each frame replaces the last outright. null until the first frame.
-export function useClusterCacheStatsStateWatch(
-  clusterId: string,
-  cacheId: string,
-  pause: boolean,
-): CacheContents | null {
-  const { data } = useFoldedSubscription<{ clusterCacheStatsStateWatch: CacheContents }, CacheContents>(
+export function useClusterCacheStatsStateWatch(clusterId: string, cacheId: string, pause: boolean): CacheStats | null {
+  const { data, phase } = useFoldedSubscription<{ clusterCacheStatsStateWatch: CacheContents }, CacheContents>(
     { query: ClusterCacheStatsStateWatchDocument, variables: { id: clusterId, cacheID: cacheId }, pause },
     stateWatchReducer((resp) => resp.clusterCacheStatsStateWatch),
   );
-  return data ?? null;
+  const live = phase === 'live';
+  return useMemo(() => (data ? { ...data, live } : null), [data, live]);
 }
 
 // Next-reconcile time, streamed per-cluster (a scheduling change fires no list

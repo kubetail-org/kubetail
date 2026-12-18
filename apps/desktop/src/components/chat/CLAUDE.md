@@ -16,7 +16,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 
 **A chat belongs to one mode and one cluster** (`Chat.mode`, `Chat.clusterID`, fixed at creation). The list watch is unscoped and both filters are the client's, since `OpenChat` must tell a deleted chat from another cluster's. **Any send may name any model in the catalog** → [ADR: a chat can switch to any model](../../../docs/adr/2026-09-25-a-chat-can-switch-to-any-model.md).
 
-**`OpenChat` is keyed on the chat id** and owns both watches. After the list's `Bookmark`, an id the map lacks renders "This chat was deleted." A chat of another cluster renders its own notice, gated on the clusters snapshot, with `Switch to it` while that context exists. Switching cluster from the omnibox's picker clears the `chat` and `namespace` params, leaves `/chat/$chatId` for `/chat`, and clears the focused log view; `setContext` itself touches none of them.
+**`OpenChat` is keyed on the chat id** and owns both watches. **It draws a transcript and a composer only for a chat known to be the window's cluster's** (`useActiveCluster().known`): until both clusters are known it draws a spinner, whatever the messages watch holds. An id a live list lacks renders "This chat was deleted." A chat of another cluster renders its own notice, with `Switch to it` while that context exists. Switching cluster from the omnibox's picker clears the `chat` and `namespace` params, leaves `/chat/$chatId` for `/chat`, and clears the focused log view; `setContext` itself touches none of them.
 
 ## Writes
 

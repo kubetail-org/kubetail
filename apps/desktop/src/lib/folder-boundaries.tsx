@@ -34,14 +34,22 @@ const FolderBoundariesStateWatchDocument = graphql(`
 /** Each list is null when Local-Server could not read the sandbox's folders in time: unknown, not empty. */
 export type FolderBoundaries = FolderBoundariesStateWatchSubscription['folderBoundariesStateWatch'];
 
-// A state watch: the last frame is the whole state.
+// A state watch: the last frame is the whole state. Not held through a reconnect: a
+// grant waits for the wide warning as it is, since a restarted Local-Server may
+// resolve the wide folders differently.
 const lastBoundaries = stateWatchReducer(
   (data: FolderBoundariesStateWatchSubscription) => data.folderBoundariesStateWatch,
+  { hold: false },
 );
 
-/** The folder boundaries; undefined until Local-Server has answered. */
+/** The folder boundaries; undefined until Local-Server has answered, and from a drop until its replay lands. */
 export function useFolderBoundariesStateWatch(): FolderBoundaries | undefined {
   // Unshared: the grant form mounts beside the Settings list already open,
   // and would otherwise wait for the next change.
-  return useFoldedSubscription({ query: FolderBoundariesStateWatchDocument }, lastBoundaries, { unshared: true }).data;
+  const { data, phase } = useFoldedSubscription({ query: FolderBoundariesStateWatchDocument }, lastBoundaries, {
+    unshared: true,
+  });
+  // A drop keeps the connection's generation until the next open, so `hold: false` alone
+  // still shows the dropped connection's boundaries meanwhile.
+  return phase === 'live' ? data : undefined;
 }

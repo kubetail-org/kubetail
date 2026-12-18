@@ -1688,7 +1688,7 @@ export function ChatTranscript({
   switching = false,
   footer,
 }: ChatTranscriptProps) {
-  const { models } = useModels();
+  const { models, live: catalogLive } = useModels();
   const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
   // The question Reload or Edit is asking about, while its dialog is open. Its
   // text is taken once, so a snapshot that has yet to deliver it again leaves the
@@ -1752,8 +1752,9 @@ export function ChatTranscript({
     send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
   const canAsk = canResend && permissionMode !== undefined;
   // A question is asked again on what its answer ran on, which the catalog may no
-  // longer offer: a provider disconnected, a model withdrawn.
-  const runs = (pick: ModelPick) => catalogRuns(models, pick);
+  // longer offer: a provider disconnected, a model withdrawn. A catalog held through a
+  // reconnect cannot say, since one may have left meanwhile.
+  const runs = (pick: ModelPick) => catalogLive && catalogRuns(models, pick);
   const onAskAgain =
     failed && question !== null && canAsk && runs(pickOf(last)!)
       ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode })
@@ -1778,6 +1779,7 @@ export function ChatTranscript({
   // window started.
   let unavailable: string | null = null;
   if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
+  else if (!catalogLive) unavailable = 'Waiting for the models to load.';
   else if (asking && !runs(asking.pick)) unavailable = 'The model this was answered on is unavailable.';
   else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';
   const confirmRewind = async (content: string) => {

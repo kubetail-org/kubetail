@@ -56,22 +56,29 @@ import { Intro } from './group';
 import { keyFailureText } from './providers';
 
 export function ConnectorsSettings() {
-  const { connectors, snapshotComplete } = useConnectors();
+  const { connectors, snapshotComplete, live: connectorsLive } = useConnectors();
   const keys = useProviderCredentials();
   const confirm = useFirstConnectionConfirm(connectors.find((c) => c.chatgpt)?.chatgpt?.connection);
   const plannedHeadingID = useId();
   // OpenRouter's signed-out detail names the key that signs, so it waits for the credentials too.
   if (!snapshotComplete || !keys.snapshotComplete) return null;
   const openRouterKey = keys.credentials.find((c) => c.id === OPENROUTER_ID);
+  // An action acts on the account as it is now: a held row may show one another window
+  // has since signed out or switched.
+  const live = connectorsLive && keys.live;
   const sorted = connectors.toSorted((a, b) => a.name.localeCompare(b.name));
   const available = sorted.filter((c) => !c.planned);
   const planned = sorted.filter((c) => c.planned);
   const row = (c: Connector) => {
-    if (c.chatgpt) return <ChatGPTRow key={c.id} connector={c} {...c.chatgpt} onConnect={confirm.sent} />;
-    if (c.openrouter) return <OpenRouterRow key={c.id} connector={c} credential={openRouterKey} {...c.openrouter} />;
-    if (c.github) return <GitHubRow key={c.id} connector={c} {...c.github} />;
-    if (c.aws) return <AWSRow key={c.id} connector={c} {...c.aws} />;
-    if (c.google) return <GoogleRow key={c.id} connector={c} {...c.google} />;
+    if (c.chatgpt) {
+      return <ChatGPTRow key={c.id} connector={c} {...c.chatgpt} live={live} onConnect={confirm.sent} />;
+    }
+    if (c.openrouter) {
+      return <OpenRouterRow key={c.id} connector={c} credential={openRouterKey} {...c.openrouter} live={live} />;
+    }
+    if (c.github) return <GitHubRow key={c.id} connector={c} {...c.github} live={live} />;
+    if (c.aws) return <AWSRow key={c.id} connector={c} {...c.aws} live={live} />;
+    if (c.google) return <GoogleRow key={c.id} connector={c} {...c.google} live={live} />;
     return <TextRow key={c.id} connector={c} />;
   };
   return (
@@ -119,11 +126,13 @@ function ChatGPTRow({
   connector,
   connection,
   actions,
+  live,
   onConnect,
 }: {
   connector: Connector;
   connection: ChatGPTConnection;
   actions: ChatGPTActions;
+  live: boolean;
   onConnect: () => void;
 }) {
   const connect = (fresh: boolean) => {
@@ -139,18 +148,23 @@ function ChatGPTRow({
       <div className="flex items-center gap-3">
         <RowText name={connector.name} detail={detail} />
         {connection.phase === 'SigningIn' && (
-          <Button variant="outline" size="sm" onClick={actions.cancel}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={actions.cancel}>
             Cancel
           </Button>
         )}
         {(connection.phase === 'SignedOut' || connection.phase === 'Failed') && (
-          <Button variant="outline" size="sm" onClick={() => connect(false)}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={() => connect(false)}>
             Continue with ChatGPT
           </Button>
         )}
         {(connection.phase === 'Connected' ||
           (connection.registered && connection.phase !== 'SigningIn' && connection.phase !== 'Restoring')) && (
-          <ChatGPTMenu connected={connection.phase === 'Connected'} actions={actions} onFresh={() => connect(true)} />
+          <ChatGPTMenu
+            connected={connection.phase === 'Connected'}
+            actions={actions}
+            live={live}
+            onFresh={() => connect(true)}
+          />
         )}
       </div>
       {connection.revocationUnconfirmed && (
@@ -171,10 +185,12 @@ function ChatGPTRow({
 function ChatGPTMenu({
   connected,
   actions,
+  live,
   onFresh,
 }: {
   connected: boolean;
   actions: ChatGPTActions;
+  live: boolean;
   onFresh: () => void;
 }) {
   return (
@@ -193,12 +209,14 @@ function ChatGPTMenu({
               <ExternalLink className="ml-auto" />
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem variant="destructive" onClick={actions.disconnect}>
+            <DropdownMenuItem variant="destructive" disabled={!live} onClick={actions.disconnect}>
               Disconnect
             </DropdownMenuItem>
           </>
         ) : (
-          <DropdownMenuItem onClick={onFresh}>Use a different account</DropdownMenuItem>
+          <DropdownMenuItem disabled={!live} onClick={onFresh}>
+            Use a different account
+          </DropdownMenuItem>
         )}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -250,18 +268,22 @@ function OpenRouterRow({
   credential,
   connection,
   actions,
+  live,
 }: {
   connector: Connector;
   credential: ModelProviderCredentialState | undefined;
   connection: OpenRouterConnection;
   actions: OpenRouterActions;
+  live: boolean;
 }) {
   return (
     <GrantRow
       connector={connector}
+      account={null}
       connection={connection}
       detail={openRouterDetail(connection, connector, credential)}
       actions={actions}
+      live={live}
       grant="key"
       onOpenSettings={actions.openKeys}
       retryHelp='Retry, or delete the key labelled "Kubetail" on OpenRouter.'
@@ -299,17 +321,21 @@ function GitHubRow({
   connector,
   connection,
   actions,
+  live,
 }: {
   connector: Connector;
   connection: GitHubConnection;
   actions: GitHubActions;
+  live: boolean;
 }) {
   return (
     <GrantRow
       connector={connector}
+      account={connector.detail}
       connection={connection}
       detail={gitHubDetail(connection, connector)}
       actions={actions}
+      live={live}
       grant="token"
       onOpenSettings={actions.openSettings}
       retryHelp="Retry, or revoke Kubetail in your GitHub settings."
@@ -318,28 +344,43 @@ function GitHubRow({
   );
 }
 
+// A Disconnect confirm, open only for the account it was opened for: another window can
+// switch accounts under it while the row is held, and Disconnect acts on the account as it
+// is now. A connection that names no account (null) closes its confirm when the read stops
+// being live, since a replay can bring another connection in its place.
+function useConfirmFor(account: string | null, live: boolean): [boolean, (open: boolean) => void] {
+  const [confirmingFor, setConfirmingFor] = useState<{ account: string | null } | null>(null);
+  if (confirmingFor && (account === null ? !live : confirmingFor.account !== account)) setConfirmingFor(null);
+  return [confirmingFor !== null, (open) => setConfirmingFor(open ? { account } : null)];
+}
+
 // GrantRow is a connector whose sign-in grants a key or token Kubetail keeps but
 // cannot revoke: Disconnect forgets it here, and the provider's settings end it.
 function GrantRow({
   connector: { name },
+  account,
   connection: { phase, failure },
   detail,
   actions,
+  live,
   grant,
   onOpenSettings,
   retryHelp,
   disconnectHelp,
 }: {
   connector: Connector;
+  // The account a Disconnect acts on, or null where the connection names none.
+  account: string | null;
   connection: Pick<OpenRouterConnection, 'phase' | 'failure'>;
   detail: ReactNode;
   actions: { connect: () => void; cancel: () => void; disconnect: () => void };
+  live: boolean;
   grant: 'key' | 'token';
   onOpenSettings: () => void;
   retryHelp: string;
   disconnectHelp: string;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useConfirmFor(account, live);
   // It is still in the keyring: only another Disconnect moves on, so no Connect.
   const notDeleted = phase === 'Failed' && failure === 'NotDeleted';
   const openSettings = `Open ${name} settings`;
@@ -348,12 +389,12 @@ function GrantRow({
       <div className="flex items-center gap-3">
         <RowText name={name} detail={detail} />
         {phase === 'SigningIn' && (
-          <Button variant="outline" size="sm" onClick={actions.cancel}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={actions.cancel}>
             Cancel
           </Button>
         )}
         {(phase === 'SignedOut' || (phase === 'Failed' && !notDeleted)) && (
-          <Button variant="outline" size="sm" onClick={actions.connect}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={actions.connect}>
             Connect
           </Button>
         )}
@@ -371,7 +412,7 @@ function GrantRow({
                 <ExternalLink className="ml-auto" />
               </DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
+              <DropdownMenuItem variant="destructive" disabled={!live} onClick={() => setConfirming(true)}>
                 Disconnect
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -384,7 +425,7 @@ function GrantRow({
           <Button variant="outline" size="xs" onClick={onOpenSettings}>
             {openSettings}
           </Button>
-          <Button variant="outline" size="xs" onClick={actions.disconnect}>
+          <Button variant="outline" size="xs" disabled={!live} onClick={actions.disconnect}>
             Retry
           </Button>
         </div>
@@ -405,6 +446,7 @@ function GrantRow({
           <Button
             type="button"
             variant="destructive"
+            disabled={!live}
             onClick={() => {
               setConfirming(false);
               actions.disconnect();
@@ -438,12 +480,14 @@ function AWSRow({
   connector,
   connection,
   actions,
+  live,
 }: {
   connector: Connector;
   connection: AWSConnection;
   actions: AWSActions;
+  live: boolean;
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useConfirmFor(connector.detail, live);
   const { phase } = connection;
   // The session is still in the keyring: only another Disconnect moves on, so no Connect.
   const notDeleted = phase === 'Failed' && connection.failure === 'NotDeleted';
@@ -452,12 +496,12 @@ function AWSRow({
       <div className="flex items-center gap-3">
         <RowText name={connector.name} detail={awsDetail(connection, connector)} />
         {phase === 'SigningIn' && (
-          <Button variant="outline" size="sm" onClick={actions.cancel}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={actions.cancel}>
             Cancel
           </Button>
         )}
         {(phase === 'SignedOut' || (phase === 'Failed' && !notDeleted)) && (
-          <Button variant="outline" size="sm" onClick={actions.connect}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={actions.connect}>
             Connect
           </Button>
         )}
@@ -470,7 +514,7 @@ function AWSRow({
               <Ellipsis className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem variant="destructive" onClick={() => setConfirming(true)}>
+              <DropdownMenuItem variant="destructive" disabled={!live} onClick={() => setConfirming(true)}>
                 Disconnect
               </DropdownMenuItem>
             </DropdownMenuContent>
@@ -480,7 +524,7 @@ function AWSRow({
       {notDeleted && (
         <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <p className="flex-1">It will be used again after a restart.</p>
-          <Button variant="outline" size="xs" onClick={actions.disconnect}>
+          <Button variant="outline" size="xs" disabled={!live} onClick={actions.disconnect}>
             Retry
           </Button>
         </div>
@@ -498,6 +542,7 @@ function AWSRow({
           <Button
             type="button"
             variant="destructive"
+            disabled={!live}
             onClick={() => {
               setConfirming(false);
               actions.disconnect();
@@ -533,10 +578,12 @@ function GoogleRow({
   connector,
   connection,
   actions,
+  live,
 }: {
   connector: Connector;
   connection: GoogleConnection;
   actions: GoogleActions;
+  live: boolean;
 }) {
   const { phase, failure } = connection;
   return (
@@ -544,17 +591,17 @@ function GoogleRow({
       <div className="flex items-center gap-3">
         <RowText name={connector.name} detail={googleDetail(connection, connector)} />
         {phase === 'SigningIn' && (
-          <Button variant="outline" size="sm" onClick={actions.cancel}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={actions.cancel}>
             Cancel
           </Button>
         )}
         {phase === 'Failed' && failure === 'AccountMismatch' && (
-          <Button variant="outline" size="sm" onClick={() => actions.connect(true)}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={() => actions.connect(true)}>
             Use a different account
           </Button>
         )}
         {(phase === 'SignedOut' || phase === 'Failed') && (
-          <Button variant="outline" size="sm" onClick={() => actions.connect(false)}>
+          <Button variant="outline" size="sm" disabled={!live} onClick={() => actions.connect(false)}>
             Connect
           </Button>
         )}
@@ -567,7 +614,7 @@ function GoogleRow({
               <Ellipsis className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuItem variant="destructive" onClick={actions.disconnect}>
+              <DropdownMenuItem variant="destructive" disabled={!live} onClick={actions.disconnect}>
                 Disconnect
               </DropdownMenuItem>
             </DropdownMenuContent>

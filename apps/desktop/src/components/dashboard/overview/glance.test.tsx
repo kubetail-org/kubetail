@@ -20,7 +20,7 @@ import type { Overview, ProblemPod } from '@/lib/overview';
 import { renderOnDashboard } from './testutil';
 
 const { overview } = vi.hoisted(() => {
-  const current: Overview = { active: true, syncing: false };
+  const current: Overview = { active: true, syncing: false, live: true };
   return { overview: { current } };
 });
 vi.mock('@/lib/overview', () => ({ useOverview: () => overview.current }));
@@ -66,6 +66,7 @@ describe('OverviewGlance', () => {
     overview.current = {
       active: true,
       syncing: true,
+      live: true,
       nodes: { ready: 1, total: 1 },
       pods,
       problems: { count: 1, rows: [POD] },
@@ -74,13 +75,13 @@ describe('OverviewGlance', () => {
     expect(screen.getByRole('link', { name: 'Open Overview' }).parentElement).toHaveTextContent(
       'prod\\u{200B}Open Overview',
     );
-    expect(propsOf('tiles')).toEqual({ nodes: { ready: 1, total: 1 }, pods, compact: true });
+    expect(propsOf('tiles')).toEqual({ nodes: { ready: 1, total: 1 }, pods, live: true, compact: true });
     expect(propsOf('needs-attention')).toMatchObject({ problems: { count: 1 }, syncing: true, canAsk: true });
   });
 
   // The counts are the namespace scope's, so a quiet namespace must not read as a quiet cluster.
   it('names the namespace scope beside the cluster, keeping it room of its own', async () => {
-    overview.current = { active: true, syncing: false };
+    overview.current = { active: true, syncing: false, live: true };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />, '/dashboard?namespace=shop');
     expect(screen.getByTitle('shop')).toHaveClass('shrink-0', 'max-w-1/2');
     expect(screen.getByTitle('prod\\u{200B}')).toHaveClass('min-w-0', 'truncate');
@@ -90,33 +91,33 @@ describe('OverviewGlance', () => {
   });
 
   it('hands the rows whether the draft takes a question now', async () => {
-    overview.current = { active: true, syncing: false };
+    overview.current = { active: true, syncing: false, live: true };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk={false} />);
     expect(propsOf('needs-attention')).toMatchObject({ canAsk: false });
   });
 
   it('says its counts may be short while the cache catches up, and only then', async () => {
-    overview.current = { active: true, syncing: true };
+    overview.current = { active: true, syncing: true, live: true };
     const view = await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
     expect(
       within(screen.getByText('Still syncing — counts may be incomplete.')).getByTestId('syncing-icon'),
     ).toBeVisible();
     view.unmount();
 
-    overview.current = { active: true, syncing: false };
+    overview.current = { active: true, syncing: false, live: true };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
     expect(screen.queryByText(/Still syncing/)).not.toBeInTheDocument();
   });
 
   it('hands the caller a question about the pod a row asks about', async () => {
-    overview.current = { active: true, syncing: false, problems: { count: 1, rows: [POD] } };
+    overview.current = { active: true, syncing: false, live: true, problems: { count: 1, rows: [POD] } };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
     needsAttention.props!.onAsk(POD);
     expect(onAsk).toHaveBeenCalledExactlyOnceWith('Why is pod web-1 in shop CrashLoopBackOff?');
   });
 
   it('opens the dashboard’s Overview, keeping the window’s scope', async () => {
-    overview.current = { active: true, syncing: false };
+    overview.current = { active: true, syncing: false, live: true };
     const { router } = await renderOnDashboard(
       <OverviewGlance onAsk={onAsk} canAsk />,
       '/dashboard?kubeContext=prod&resource=pods',
@@ -126,7 +127,7 @@ describe('OverviewGlance', () => {
   });
 
   it('draws nothing without a synced cache', async () => {
-    overview.current = { active: false, syncing: false };
+    overview.current = { active: false, syncing: false, live: true };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
     expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
     expect(screen.queryByText('Open Overview')).not.toBeInTheDocument();

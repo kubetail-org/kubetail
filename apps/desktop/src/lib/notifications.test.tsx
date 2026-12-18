@@ -28,6 +28,7 @@ type Fold = {
   acc: unknown;
   options: unknown;
   redraw: () => void;
+  connected?: boolean;
 };
 const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state } = vi.hoisted(() => ({
   folds: new Map<string, Fold>(),
@@ -35,7 +36,8 @@ const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state }
   sends: new Map<string, ReturnType<typeof vi.fn>>(),
   listenMock: vi.fn(),
   openDialog: vi.fn(),
-  state: { incidents: null as Incident[] | null },
+  // `unread`: the incidents the reads name but could not read, so cannot say are gone.
+  state: { incidents: null as Incident[] | null, unread: new Set<string>() },
 }));
 const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
@@ -49,6 +51,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   useIncidents: (): IncidentsRead => ({
     incidents: state.incidents,
     phase: state.incidents === null ? 'connecting' : 'live',
+    absent: (id) => state.incidents !== null && !state.unread.has(id),
   }),
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
@@ -62,6 +65,7 @@ vi.mock('urql', async (importOriginal) => ({
   useMutation: (query: Doc) => [{}, sends.get(operationName(query))],
 }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const {
   NotificationsProvider,
   incidentIDOf,
@@ -88,6 +92,7 @@ beforeEach(() => {
   folds.clear();
   vi.clearAllMocks();
   state.incidents = null;
+  state.unread = new Set();
   invokeMock.mockResolvedValue(null);
   listenMock.mockResolvedValue(() => {});
   for (const name of [
@@ -101,11 +106,12 @@ beforeEach(() => {
   useFoldedSubscriptionMock.mockImplementation((args: { query: Doc }, reduce, options) => {
     const name = operationName(args.query);
     const [, redraw] = useReducer((n: number) => n + 1, 0);
-    const fold = folds.get(name) ?? { reduce, acc: undefined, options, redraw };
+    const fold: Fold = folds.get(name) ?? { reduce, acc: undefined, options, redraw };
     fold.reduce = reduce;
     fold.redraw = redraw;
     folds.set(name, fold);
-    return { data: fold.acc, connected: true, generation: 1 };
+    const connected = fold.connected ?? true;
+    return { data: fold.acc, connected, phase: phaseOf(reduce, fold.acc, { connected }), generation: 1 };
   });
 });
 
@@ -348,6 +354,54 @@ describe('an OS notification press', () => {
     await waitFor(() => expect(openDialog).toHaveBeenCalledWith('notifications'));
     expect(result.current.outcome).toEqual({ kind: 'inbox' });
     expect(result.current.details).toBeNull();
+  });
+
+  it('waits for a notification a list that is not live lacks, then opens the inbox once it is', async () => {
+    pressesWaiting({ notificationID: 'gone' });
+    const { result, rerender } = press();
+    await taken();
+    // A held list lacks whatever was raised since.
+    folds.get('NotificationCollectionWatch')!.connected = false;
+    pushNotifications(added({ id: 'n1' }), bookmark);
+    expect(result.current.outcome).toBeNull();
+
+    folds.get('NotificationCollectionWatch')!.connected = true;
+    rerender();
+    expect(result.current.outcome).toEqual({ kind: 'inbox' });
+  });
+
+  it('waits for a notification the watch names but could not read', async () => {
+    pressesWaiting({ notificationID: 'n2' });
+    const { result } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1' }), { type: 'Added', id: 'n2', notification: null }, bookmark);
+    expect(result.current.outcome).toBeNull();
+    pushNotifications(added({ id: 'n2', destination: null }));
+    expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n2' });
+  });
+
+  it('waits on an incident the reads cannot say is gone, then opens the details', async () => {
+    state.unread = new Set(['i-new']);
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i-new') }), bookmark);
+    incidentsLand([], rerender);
+    expect(result.current.outcome).toBeNull();
+
+    state.unread = new Set();
+    rerender();
+    expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
+  });
+
+  it('opens the details of one whose incident is gone while another is unread', async () => {
+    state.unread = new Set(['i-other']);
+    pressesWaiting({ notificationID: 'n1' });
+    const { result, rerender } = press();
+    await taken();
+    pushNotifications(added({ id: 'n1', destination: incidentDestination('i-gone') }), bookmark);
+    incidentsLand([], rerender);
+    expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
   });
 
   it('opens the inbox with the details of one whose incident the settled lists lack, and lets them go', async () => {

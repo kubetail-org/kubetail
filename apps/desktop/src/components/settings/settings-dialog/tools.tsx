@@ -35,7 +35,7 @@ const GROUPS: { group: ToolGroup; title: string }[] = [
 ];
 
 export function ToolsSettings() {
-  const { tools, changing, error, set } = useToolSettings();
+  const { tools, live, changing, error, set } = useToolSettings();
   return (
     <>
       <p className="text-xs text-muted-foreground">
@@ -58,7 +58,8 @@ export function ToolsSettings() {
                   <ToolRow
                     key={tool.name}
                     tool={tool}
-                    busy={changing.has(tool.name)}
+                    // A held tool may have since turned mandatory or gone.
+                    busy={!live || changing.has(tool.name)}
                     onSwitch={(enabled) => set(tool.name, enabled)}
                   />
                 ))}

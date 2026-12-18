@@ -26,11 +26,24 @@ import { CombinedError } from 'urql';
 // cleared only by a healthy frame: a subscription the server kills on every subscribe
 // opens each time. A transport's (`networkError`) is cleared by the `open` that ends
 // the outage. A retry that cannot dial carries both.
-export type TransportStatus = { connected: boolean; generation: number; error: CombinedError | undefined };
+//
+// `failedGeneration` is the generation the server last ended the subscription under, 0
+// before any. The connection in hand has failed while it equals `generation`.
+export type TransportStatus = {
+  connected: boolean;
+  generation: number;
+  failedGeneration: number;
+  error: CombinedError | undefined;
+};
 
 // Shared frozen default: useSyncExternalStore's getSnapshot must return a
 // referentially stable object or it re-renders forever.
-const DEFAULT: TransportStatus = Object.freeze({ connected: false, generation: 0, error: undefined });
+const DEFAULT: TransportStatus = Object.freeze({
+  connected: false,
+  generation: 0,
+  failedGeneration: 0,
+  error: undefined,
+});
 
 type Entry = {
   // Replaced, not mutated — identity tracks change for useSyncExternalStore.
@@ -58,6 +71,7 @@ function set(key: number, next: TransportStatus) {
   if (
     prev.connected === next.connected &&
     prev.generation === next.generation &&
+    prev.failedGeneration === next.failedGeneration &&
     prev.error?.message === next.error?.message
   ) {
     return;
@@ -88,8 +102,13 @@ let connectionSerial = 0;
 // Fresh globally-unique generation — the hook's reset trigger.
 export function markConnected(key: number) {
   connectionSerial += 1;
-  const { error } = getStatus(key);
-  set(key, { connected: true, generation: connectionSerial, error: error?.networkError ? serverError(error) : error });
+  const { error, failedGeneration } = getStatus(key);
+  set(key, {
+    connected: true,
+    generation: connectionSerial,
+    failedGeneration,
+    error: error?.networkError ? serverError(error) : error,
+  });
 }
 
 // Keep the generation: a drop isn't a new connection, so the hook keeps
@@ -105,7 +124,8 @@ function serverError({ graphQLErrors }: CombinedError): CombinedError | undefine
 
 // A drop with the server's reason. The transport delivered it, so no outage stands.
 export function markFailed(key: number, error: CombinedError) {
-  set(key, { ...getStatus(key), connected: false, error });
+  const prev = getStatus(key);
+  set(key, { ...prev, connected: false, failedGeneration: prev.generation, error });
 }
 
 // A drop the transport caused. The server's reason, if one stands, stays beside it.

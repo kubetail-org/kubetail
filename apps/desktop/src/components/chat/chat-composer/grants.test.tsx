@@ -22,12 +22,19 @@ import type { FolderGrant, FolderGrantMutations } from '@/lib/folder-grants';
 const { grants, folders } = vi.hoisted(() => ({
   grants: { current: undefined as unknown as Grants },
   folders: {
-    current: {} as Pick<FolderGrantMutations, 'revoking' | 'revokeError' | 'revoke'> & { chat: FolderGrant[] },
+    current: {} as Pick<FolderGrantMutations, 'revoking' | 'revokeError' | 'revoke'> & {
+      chat: FolderGrant[];
+      // Whether the grants are current, not held through a replay.
+      live?: boolean;
+    },
   },
 }));
 vi.mock('@/lib/chat-grants', () => ({ useChatGrants: () => grants.current }));
 vi.mock('@/lib/folder-grants', () => ({
-  useFolderGrantsStateWatch: () => ({ always: [], chat: folders.current.chat }),
+  useFolderGrantsStateWatch: () => ({
+    grants: { always: [], chat: folders.current.chat },
+    live: folders.current.live ?? true,
+  }),
   useFolderGrantMutations: () => folders.current,
 }));
 
@@ -101,6 +108,20 @@ describe('ChatGrants', () => {
     await userEvent.click(within(rows[2]).getByRole('button', { name: 'Remove' }));
     expect(revoke).toHaveBeenCalledWith('f1', true);
     expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("holds a folder's Remove while the grants are held through a replay, and keeps the rules'", async () => {
+    folders.current = {
+      ...folders.current,
+      chat: [{ id: 'f1', path: '/srv', access: 'Read', refusal: null }],
+      live: false,
+    };
+    render(<ChatGrants chatID="c1" />);
+    await userEvent.click(screen.getByRole('button', { name: /3 allowed/ }));
+    const rows = within(screen.getByRole('list', { name: 'Allowed for this chat' })).getAllByRole('listitem');
+    expect(rows[2]).toHaveTextContent('Reads of /srv');
+    expect(within(rows[2]).getByRole('button', { name: 'Remove' })).toBeDisabled();
+    expect(within(rows[0]).getByRole('button', { name: 'Remove' })).toBeEnabled();
   });
 
   it('draws a chat with folders alone, and a refused revoke', async () => {

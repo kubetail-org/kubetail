@@ -40,7 +40,7 @@ function model(providerID: string, label: string, id: string): Model {
 }
 
 function serve(models: Model[], state: Partial<Catalog> = {}) {
-  catalog.current = { models, snapshotComplete: true, ...state };
+  catalog.current = { models, snapshotComplete: true, live: true, ...state };
 }
 
 // Every provider, as Local-Server lists them, each with no credential. Of the
@@ -74,6 +74,7 @@ function credentials(
 ) {
   keys.current = {
     snapshotComplete,
+    live: snapshotComplete,
     credentials: CREDENTIALS.filter(([id]) => !omit.includes(id)).map(([id, label, keyVariable]) => ({
       id,
       label,
@@ -362,6 +363,64 @@ describe('ProvidersSettings', () => {
     expect(within(dialog).getByRole('radio', { name: 'Saved key' })).toHaveAccessibleDescription(
       'A key is saved. Saving another replaces it.',
     );
+  });
+
+  // A write acts on the provider's key as it is now, which a held row may no longer show.
+  it('keeps the rows while the state watch reconnects, and holds their writes', async () => {
+    credentials({ openai: { source: 'SavedKey', hasSavedKey: true } });
+    keys.current = { ...keys.current, live: false };
+    render(<ProvidersSettings />);
+    expect(names()).toEqual(ALL);
+
+    await openMenu('OpenAI');
+    expect(await screen.findByRole('menuitem', { name: 'Remove key…' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Disable…' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Configure…' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('holds Enable while the state watch reconnects', async () => {
+    keys.current = { ...keys.current, live: false };
+    render(<ProvidersSettings />);
+
+    await openMenu('Ollama');
+    expect(await screen.findByRole('menuitem', { name: 'Enable' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('keeps an open confirm through a reconnect, its confirm held until live', async () => {
+    const user = userEvent.setup();
+    credentials({ openai: { source: 'SavedKey', hasSavedKey: true } });
+    const { rerender } = render(<ProvidersSettings />);
+    await openMenu('OpenAI');
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove key…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Remove the saved key for OpenAI?' });
+
+    keys.current = { ...keys.current, live: false };
+    rerender(<ProvidersSettings />);
+    expect(within(dialog).getByRole('button', { name: 'Remove' })).toBeDisabled();
+
+    keys.current = { ...keys.current, live: true };
+    rerender(<ProvidersSettings />);
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+    expect(keys.current.deleteKey).toHaveBeenCalledExactlyOnceWith('openai');
+  });
+
+  it('keeps a typed key through a reconnect, its save held until live', async () => {
+    const user = userEvent.setup();
+    credentials({ openai: { source: 'SavedKey', hasSavedKey: true } });
+    const { rerender } = render(<ProvidersSettings />);
+    await openMenu('OpenAI');
+    await user.click(await screen.findByRole('menuitem', { name: 'Configure…' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Configure OpenAI' });
+    await user.type(within(dialog).getByLabelText('API key', { selector: 'input' }), 'sk-new-0123456789abcdef');
+
+    keys.current = { ...keys.current, live: false };
+    rerender(<ProvidersSettings />);
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+
+    keys.current = { ...keys.current, live: true };
+    rerender(<ProvidersSettings />);
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(keys.current.saveKey).toHaveBeenCalledExactlyOnceWith('openai', 'sk-new-0123456789abcdef');
   });
 
   it('keeps the key when the confirm is cancelled', async () => {

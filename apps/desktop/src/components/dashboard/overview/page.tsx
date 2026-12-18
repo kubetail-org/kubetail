@@ -30,7 +30,7 @@ import { RecentWarnings } from './recent-warnings';
 import { Tiles } from './tiles';
 
 export function OverviewPage() {
-  const { active, syncing, nodes, pods, problems, namespaces, warnings } = useOverview();
+  const { active, syncing, live, nodes, pods, problems, namespaces, warnings } = useOverview();
   // The pod whose YAML shows, bound to the cluster it was opened in: in another, its watch
   // would call it gone or show a namesake. An undefined ID is no cluster resolved yet.
   const { clusterID } = useActiveCluster();
@@ -59,7 +59,7 @@ export function OverviewPage() {
             Still syncing — counts may be incomplete.
           </p>
         )}
-        <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} />
+        <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} live={live} />
         <NeedsAttention
           problems={problems}
           syncing={syncing}

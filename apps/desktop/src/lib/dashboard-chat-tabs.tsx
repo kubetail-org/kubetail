@@ -25,7 +25,6 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import { chatModeOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { storageKey } from '@/lib/storage-key';
 
 export const DASHBOARD_CHAT_TABS_STORAGE_KEY = storageKey('dashboard-chat-tabs');
@@ -66,8 +65,10 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   const { chat: active } = useSearch({ strict: false });
   const navigate = useNavigate();
   const { chats, unread, phase } = useChats();
-  const { clusterID, phase: clusterPhase } = useActiveCluster();
-  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
+  // `known` is false before the clusters list can say which cluster the window is on:
+  // until then every chat looks like another cluster's. A window on no cluster has
+  // every chat in another.
+  const { clusterID, known: scoped } = useActiveCluster();
 
   const [ids, setIDs] = useState(readStoredIDs);
   // The `chat` param as last seen. A tab is added when the param moves to a chat, not
@@ -79,6 +80,9 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   // tab waiting must outlive a switch away. The wait ends when the list holds the id, or
   // when the chat's pane, whose list postdates the move, finds it deleted.
   const [awaiting, setAwaiting] = useState<ReadonlySet<string>>(() => new Set());
+  // The last id the chat's pane found deleted. Only the active id reads it, and its word
+  // stands while this list has nothing to say, until a move back to the id waits again.
+  const [reported, setReported] = useState<string | undefined>(undefined);
 
   const known = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
   // A chat the list names but could not read exists, though it draws no tab.
@@ -95,16 +99,14 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   if ([...nextAwaiting].some(named)) {
     nextAwaiting = new Set([...nextAwaiting].filter((id) => !named(id)));
   }
-  // Absence says a chat is gone only in a whole list: after its Bookmark.
-  const whole = hasSnapshot(phase);
+  // Absence says a chat is gone only in a live list: one held through a replay lacks
+  // what was started since.
+  const live = phase === 'live';
   // The active chat stays; its pane says when it is gone.
   const kept = (id: string) => id === active || named(id) || nextAwaiting.has(id);
-  if (whole && !next.every(kept)) next = next.filter(kept);
+  if (live && !next.every(kept)) next = next.filter(kept);
   if (next !== ids) setIDs(next);
   if (nextAwaiting !== awaiting) setAwaiting(nextAwaiting);
-  // Before the clusters watch first answers, every chat looks like another cluster's. A
-  // window it answers with no cluster has every chat in another.
-  const scoped = scope !== undefined || hasSnapshot(clusterPhase);
 
   useEffect(() => {
     try {
@@ -115,7 +117,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   }, [ids]);
 
   const value = useMemo(() => {
-    const drawn = (chat: Chat | undefined) => chat?.mode === chatModeOf('dashboard') && chat.clusterID === scope;
+    const drawn = (chat: Chat | undefined) => chat?.mode === chatModeOf('dashboard') && chat.clusterID === clusterID;
     // Tabs of another cluster stay in the set, hidden, until the window is back on it.
     const tabs = ids.flatMap((id) => {
       const chat = known.get(id);
@@ -137,15 +139,19 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
     const listedChat = active === undefined ? undefined : known.get(active);
     const activeChat = drawn(listedChat) ? listedChat : undefined;
     // An active id the list lacks waits from the move that named it, so one that no
-    // longer waits was found deleted: by its pane, or by the list after holding it.
+    // longer waits was found deleted: by its pane, or by the list after holding it. A list
+    // with no snapshot, a refused replay's, says nothing of it.
+    const foundDeleted = (id: string) => !awaiting.has(id) && (reported === id || hasSnapshot(phase));
     let activeAbsence: ActiveAbsence | undefined;
     if (active !== undefined && !activeChat) {
       if (listedChat) activeAbsence = scoped ? 'elsewhere' : 'loading';
       else if (unread.has(active)) activeAbsence = 'unread';
-      else activeAbsence = awaiting.has(active) ? 'loading' : 'deleted';
+      else activeAbsence = foundDeleted(active) ? 'deleted' : 'loading';
     }
-    const markDeleted = (id: string) =>
+    const markDeleted = (id: string) => {
       setAwaiting((prev) => (prev.has(id) ? new Set([...prev].filter((other) => other !== id)) : prev));
+      setReported(id);
+    };
     return {
       tabs,
       active,
@@ -156,7 +162,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
       close,
       newChat: () => select(undefined),
     };
-  }, [ids, known, unread, scope, scoped, active, awaiting, navigate]);
+  }, [ids, known, unread, phase, clusterID, scoped, active, awaiting, reported, navigate]);
 
   return <DashboardChatTabsContext.Provider value={value}>{children}</DashboardChatTabsContext.Provider>;
 }

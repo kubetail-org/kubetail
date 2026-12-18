@@ -23,6 +23,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   useFoldedSubscription: useFoldedSubscriptionMock,
 }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const { useMemories } = await import('./memories');
 
 let acc: unknown;
@@ -42,7 +43,7 @@ function render(clusterID: string | undefined, connected = true) {
     lastArgs = args;
     lastOptions = options;
     lastReducer = reduce;
-    return { data: acc, connected };
+    return { data: acc, connected, phase: phaseOf(reduce, acc, { connected }) };
   });
   return renderHook(() => useMemories(clusterID));
 }

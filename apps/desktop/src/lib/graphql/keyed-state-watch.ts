@@ -14,6 +14,7 @@
 
 // The fold every keyed state watch shares. See docs/read-contracts/README.md, *Keyed state watch*.
 import type { Keyed } from './collection-watch';
+import { keepLast } from './state-watch';
 import type { SubscriptionReducer } from './use-folded-subscription';
 
 // Each frame replaces its key's value. There is no removal frame, so the subscriber takes
@@ -22,7 +23,7 @@ export function keyedStateWatchReducer<Data, Value>(
   select: (data: Data) => Value,
   keyOf: (value: Value) => string,
 ): SubscriptionReducer<Data, Keyed<Value>> {
-  return (prev, frames) => {
+  const reduce: SubscriptionReducer<Data, Keyed<Value>> = (prev, frames) => {
     const values = new Map(prev);
     frames.forEach((data) => {
       const value = select(data);
@@ -30,4 +31,7 @@ export function keyedStateWatchReducer<Data, Value>(
     });
     return values;
   };
+  // A reconnect keeps the last map on show, and the replay sets its values over it.
+  reduce.restart = keepLast;
+  return reduce;
 }

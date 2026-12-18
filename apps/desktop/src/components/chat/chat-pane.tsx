@@ -16,6 +16,7 @@
 // dashboard. Each pane is a column whose last item is the composer, so the space
 // above it is what scrolls. Neither navigates — the two homes answer "a chat was
 // created" and "this chat is gone" differently, so they say so and the home decides.
+import { Spinner } from '@kubetail/ui/elements/spinner';
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 
@@ -30,8 +31,6 @@ import { useChatOutbox } from '@/lib/chat-outbox';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
 import { useClusters } from '@/lib/clusters';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { useNetworkSwitch } from '@/lib/network-switch';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
@@ -157,16 +156,17 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // second cold list beside the sidebar's.
   const { chats, unread: unreadChats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
-  const { clusterID, phase: clusterPhase } = useActiveCluster();
+  const { clusterID, known: windowKnown } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
-  const { clusters } = useClusters();
   const sandbox = useSandbox();
-  // The clusters watch is one more thing the pane waits on: the window's cluster is
-  // what says whether this chat is in scope, and an unanswered watch names none.
-  const phase = !hasSnapshot(listPhase) || !hasSnapshot(clusterPhase) ? 'connecting' : messagesPhase;
+  const chat = chats.find((c) => c.id === chatID);
+  // A transcript and a composer draw only for a chat known to be the window's cluster's.
+  // The messages watch is a stream of its own, and can deliver a chat's messages before
+  // the list says whose they are.
+  const inScope = chat !== undefined && windowKnown && chat.clusterID === clusterID;
+  const phase = inScope ? messagesPhase : 'connecting';
   // Without the answer the switch stays hidden.
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
-  const chat = chats.find((c) => c.id === chatID);
   // Held here, since the composer's Send and the transcript's Ask again both wait
   // for any switch in flight, the permission mode's included.
   const sandboxSwitch = useSandboxSwitch(chatID, chat?.revision);
@@ -177,22 +177,14 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // Unknown while the list reconnects: another window can set the mode meanwhile,
   // and a send naming the held one would be refused.
   const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
-  // The title bar's chat: one the chat list would list, in scope and of this mode, since a
-  // link can name any chat's id. `useChats` holds the chat through a reconnect, and the
-  // cluster is held through one of the clusters watch, so an open rename or confirm in the
-  // bar rides either out.
-  const scope = useLastSettled(clusterID, hasSnapshot(clusterPhase));
-  const titled = chat && chat.clusterID === scope && chat.mode === chatModeOf(mode) ? chat : null;
 
-  // Absence is gated on the list's Bookmark: before it, an id the map does not hold
-  // is one the snapshot has yet to reach. A chat the list names but could not read exists.
-  const deleted = hasSnapshot(listPhase) && !chat && !unreadChats.has(chatID);
-  // The cluster the chat is drawn in, gated on the clusters snapshot for the same
-  // reason: before it, every chat looks like another cluster's.
-  const drawnIn =
-    chat && hasSnapshot(listPhase) && hasSnapshot(clusterPhase) && chat.clusterID === clusterID ? chat.clusterID : null;
-  useReportRoutedChat(chatID, drawnIn, mode === 'chat');
-  // The dashboard's tabs forget a chat on this report, so only a whole list makes it.
+  // A chat the list names but could not read exists.
+  const unreadable = !chat && unreadChats.has(chatID);
+  // Absence is a live list's to say: a list still listing, or held through a replay,
+  // lacks a chat it has yet to reach.
+  const deleted = listPhase === 'live' && !chat && !unreadable;
+  useReportRoutedChat(chatID, inScope ? chat.clusterID : null, mode === 'chat');
+  // The dashboard's tabs forget a chat on this report, so only a live list makes it.
   useEffect(() => {
     if (deleted) onDeleted?.();
   }, [deleted, onDeleted]);
@@ -206,17 +198,17 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat was deleted.</p>
-        {/* The draft moves to the window's cluster's new chat, so it waits for the
-            clusters to say which that is. With none, it stays readable in a box that takes no text. */}
-        <button type="button" className="text-sm underline" disabled={clusters === null} onClick={leave}>
+        {/* The draft moves to the window's cluster's new chat, so it waits until the window's
+            cluster is known. Until then, it stays readable in a box that takes no text. */}
+        <button type="button" className="text-sm underline" disabled={!windowKnown} onClick={leave}>
           Start a new one
         </button>
       </div>
     );
   }
 
-  // Named by the list but never read: its cluster is unknown, so nothing of it draws.
-  if (!chat && unreadChats.has(chatID)) {
+  // Its cluster is unknown, so nothing of it draws.
+  if (unreadable) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat cannot be read right now.</p>
@@ -224,9 +216,22 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     );
   }
 
-  if (chat && hasSnapshot(clusterPhase) && chat.clusterID !== clusterID) {
-    return <OutOfScope clusterID={chat.clusterID} />;
+  // Either cluster is not known yet: every chat would look like another cluster's.
+  if (!chat || !windowKnown) {
+    return (
+      <div className="flex flex-1 items-center justify-center gap-2 text-sm text-muted-foreground">
+        <Spinner size="sm" />
+        Loading the chat…
+      </div>
+    );
   }
+
+  // Two known clusters that differ, the window's being none included.
+  if (chat.clusterID !== clusterID) return <OutOfScope clusterID={chat.clusterID} />;
+
+  // The title bar's chat: one the chat list would list, of this mode, since a link can
+  // name any chat's id.
+  const titled = chat.mode === chatModeOf(mode) ? chat : null;
 
   const transcript = (
     <ChatTranscript

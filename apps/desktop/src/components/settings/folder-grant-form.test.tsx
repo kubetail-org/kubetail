@@ -33,7 +33,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
   useFoldedSubscription: ({ query }: { query: string }) => {
     subscribed.push(query);
-    return { data: { never: [], closed: [], wide: folders.current.wide }, connected: true };
+    return { data: { never: [], closed: [], wide: folders.current.wide }, connected: true, phase: 'live' };
   },
 }));
 vi.mock('@/lib/folder-grants', async (importOriginal) => ({

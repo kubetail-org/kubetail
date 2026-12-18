@@ -90,6 +90,7 @@ const OLLAMA_HOST = 'http://127.0.0.1:11434';
 function keys(saveKey = vi.fn((_id: string, _key: string) => Promise.resolve<SaveKeyResult>('saved'))) {
   return {
     snapshotComplete: true,
+    live: true,
     credentials: [
       credential('anthropic', 'Anthropic'),
       credential('gemini', 'Gemini'),
@@ -110,7 +111,7 @@ function props(p: Partial<ConnectDialogProps> = {}): ConnectDialogProps {
     onClose: vi.fn(),
     connectors: [chatgpt(), google(), openRouter()],
     keys: keys(),
-    connectorsSnapshotComplete: true,
+    connectorsLive: true,
     served: new Set(),
     onChatGPTSent: vi.fn(),
     onOpenKeys: vi.fn(() => Promise.resolve(true)),
@@ -174,8 +175,8 @@ describe('ConnectDialog', () => {
     });
 
     it.each([
-      ['connectors', { connectorsSnapshotComplete: false }],
-      ['credentials', { keys: { ...keys(), snapshotComplete: false } }],
+      ['connectors', { connectorsLive: false }],
+      ['credentials', { keys: { ...keys(), live: false } }],
     ] as const)('holds every sign-in action, and sends no cancel, while the %s watch reconnects', async (_, held) => {
       const user = userEvent.setup();
       const p = props({ connectors: [chatgpt({ phase: 'SigningIn' })], ...held });
@@ -217,7 +218,7 @@ describe('ConnectDialog', () => {
       const { rerender } = render(<ConnectDialog {...p} />);
 
       const connected = [google({ phase: 'Connected', email: 'ada@example.com', project: 'acme' })];
-      rerender(<ConnectDialog {...p} connectors={connected} keys={{ ...k, snapshotComplete: false }} />);
+      rerender(<ConnectDialog {...p} connectors={connected} keys={{ ...k, live: false }} />);
       expect(p.onClose).not.toHaveBeenCalled();
 
       // The live snapshot says Vertex AI was turned off meanwhile: the dialog stays.
@@ -381,7 +382,7 @@ describe('ConnectDialog', () => {
       await user.click(within(dialog('Connect Google')).getByRole('tab', { name: 'API key' }));
       await user.type(screen.getByLabelText('API key', { selector: 'input' }), KEY);
 
-      rerender(<ConnectDialog {...p} keys={{ ...p.keys, snapshotComplete: false }} />);
+      rerender(<ConnectDialog {...p} keys={{ ...p.keys, live: false }} />);
       expect(screen.getByText('Checking your keychain…')).toBeInTheDocument();
       expect(screen.getByLabelText('API key', { selector: 'input' })).toHaveValue(KEY);
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
@@ -600,7 +601,7 @@ describe('ConnectDialog', () => {
     });
 
     it('holds Enable while the credentials watch reconnects, its host maybe stale', () => {
-      render(<ConnectDialog {...props({ providerID: 'ollama', keys: { ...keys(), snapshotComplete: false } })} />);
+      render(<ConnectDialog {...props({ providerID: 'ollama', keys: { ...keys(), live: false } })} />);
       expect(within(dialog('Connect Ollama')).getByRole('button', { name: 'Enable' })).toBeDisabled();
     });
 

@@ -30,7 +30,6 @@ import type { PermissionMode, PermissionModeSource, PermissionTarget } from '@/g
 import { CLOUD_PLATFORM_NAMES } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { MODES } from '@/lib/permission-modes';
 import { usePermissionSettings } from '@/lib/permission-settings';
 import type { AccountMode, PermissionSettings as Permissions, TargetModes } from '@/lib/permission-settings';
@@ -69,10 +68,8 @@ export function PermissionSettings() {
 }
 
 function PermissionPane() {
-  const { clusters } = useClusters();
-  // The filter offers the clusters the watch last settled on, so a reconnect,
-  // which holds none, neither empties it nor clears the pick.
-  const offered = useLastSettled(clusters, clusters !== null) ?? [];
+  const { clusters, authoritative } = useClusters();
+  const offered = clusters ?? [];
   // The cluster the rules are kept to, '' for every rule.
   const [picked, setPicked] = useState('');
   const permissions = usePermissionSettings(picked || null);
@@ -109,8 +106,9 @@ function PermissionPane() {
     const cluster = mode.clusterID ? byID.get(mode.clusterID) : undefined;
     return cluster ? [{ cluster, mode }] : [];
   });
-  // A cluster the filter no longer offers shows every rule.
-  if (picked && !offered.some((c) => c.id === picked)) setPicked('');
+  // A cluster gone from the list shows every rule. A held list lacks one added since,
+  // so only an authoritative list says it is gone.
+  if (picked && authoritative && !offered.some((c) => c.id === picked)) setPicked('');
   // Two clusters can name one context, from two kubeconfig files.
   const contexts = [...new Set(rows.flatMap(({ cluster }) => cluster.spec.source.kubeconfig?.context ?? []))];
   const accounts: Partial<Record<PermissionTarget, AccountOption[]>> = {

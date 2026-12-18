@@ -16,7 +16,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import type { CacheContents } from '@/lib/cluster-diagnostics';
+import type { CacheStats } from '@/lib/cluster-diagnostics';
 import type { Cluster } from '@/lib/clusters';
 import { clusterRecord } from '@/test-utils';
 
@@ -86,7 +86,7 @@ function cluster({
   };
 }
 
-const ON_DISK: CacheContents = {
+const ON_DISK: CacheStats = {
   exists: true,
   bytes: 1.5 * 1024 * 1024,
   dbBytes: 0,
@@ -94,6 +94,7 @@ const ON_DISK: CacheContents = {
   shmBytes: 0,
   objectCount: 0,
   kindCount: 0,
+  live: true,
 };
 
 beforeEach(() => {
@@ -322,6 +323,17 @@ describe('ClustersSettings', () => {
       useClusterCacheStatsStateWatch.mockReturnValue(contents);
       render(<ClustersSettings />);
 
+      await openMenu('prod');
+      expect(screen.getByRole('menuitem', { name: 'Reset cache' })).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    // A held reading may name a cache another window has cleared since.
+    it('keeps the size while the stats reconnect, and holds Reset cache', async () => {
+      state.clusters = [cluster({ context: 'prod' })];
+      useClusterCacheStatsStateWatch.mockReturnValue({ ...ON_DISK, live: false });
+      render(<ClustersSettings />);
+
+      expect(screen.getByRole('listitem').querySelector('[data-slot="size"]')).toHaveTextContent('1.5');
       await openMenu('prod');
       expect(screen.getByRole('menuitem', { name: 'Reset cache' })).toHaveAttribute('aria-disabled', 'true');
     });

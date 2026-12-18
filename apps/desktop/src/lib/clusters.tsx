@@ -22,7 +22,7 @@
 // own `Synced` condition is deliberately coarse and NOT what the UI reads. Only
 // always-mounted reads live here: the per-kind `ClusterCachedKind` records are subscribed by
 // the sync dialog (`cluster-sync-panel/panel.tsx`), not fleet-wide in every window.
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 
 import { graphql } from '@/gql';
 import type {
@@ -30,7 +30,7 @@ import type {
   ClusterCacheCollectionWatchSubscription,
   ClusterCacheHealthKeyedStateWatchSubscription,
 } from '@/gql/graphql';
-import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer, isAbsent, isAuthoritative } from '@/lib/graphql/collection-watch';
 import type { Keyed } from '@/lib/graphql/collection-watch';
 import { keyedStateWatchReducer } from '@/lib/graphql/keyed-state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
@@ -150,6 +150,10 @@ type ClustersContextValue = {
   clusters: Cluster[] | null;
   // `clusterCollectionWatch`'s phase: `failed` tells a broken watch from one still loading.
   phase: SubscriptionPhase;
+  // Whether a cluster the list lacks does not exist (`isAuthoritative`).
+  authoritative: boolean;
+  // Whether the cluster `id` names does not exist (`isAbsent`); one awaiting deletion is gone.
+  absent: (id: string) => boolean;
 };
 
 const ClustersContext = createContext<ClustersContextValue | null>(null);
@@ -186,11 +190,10 @@ const reduceHealth = keyedStateWatchReducer(
 export function ClustersProvider({ children }: { children: React.ReactNode }) {
   // Each subscription reduces into its own id-keyed map; a collection watch keeps its last
   // whole map through a reconnect's replay.
-  const {
-    data: clusterState,
-    connected,
-    error,
-  } = useFoldedSubscription({ query: ClusterCollectionWatchDocument }, reduceClusters);
+  const { data: clusterState, phase } = useFoldedSubscription(
+    { query: ClusterCollectionWatchDocument },
+    reduceClusters,
+  );
   // Held back until the snapshot is complete, so a half-listed fleet never reads as
   // the whole fleet.
   const clusterMap = clusterState?.snapshotComplete ? clusterState.items : undefined;
@@ -231,8 +234,12 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
     });
   }, [clusterMap, cacheMap, healthMap]);
 
-  const phase = collectionPhase(clusterState, connected, error);
-  const value = useMemo<ClustersContextValue>(() => ({ clusters, phase }), [clusters, phase]);
+  const authoritative = isAuthoritative(clusterState, phase);
+  const absent = useCallback((id: string) => isAbsent(clusterState, phase, id), [clusterState, phase]);
+  const value = useMemo<ClustersContextValue>(
+    () => ({ clusters, phase, authoritative, absent }),
+    [clusters, phase, authoritative, absent],
+  );
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }
 

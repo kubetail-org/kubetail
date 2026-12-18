@@ -23,7 +23,7 @@ The app bar, both sidebars, the window frame and its controls, the startup and o
 
 **`NotificationsProvider`** (in `AppLayout`, inside `IncidentsProvider`) holds the one `notificationCollectionWatch`, the mark-read sends and the OS notification's press. Its hooks are null until the `Bookmark` and hold the last map through a reconnect.
 
-**The bell** (`app-bar/notification-button.tsx`) dots the loudest unread severity, labelled by `summaryLine`, and opens a popup whose *View all notifications* opens the inbox (`notifications/dialog.tsx`): a list and a detail pane. **Opening either marks nothing.** An inbox press selects a row; its incident badge opens the incident. A popup or OS press waits for the lists and follows `followTarget`: the Incidents dialog, or the inbox on the row. An OS press with no id, or naming a notification gone, opens the inbox. **Every view a notification leads to marks it read once drawn.**
+**The bell** (`app-bar/notification-button.tsx`) dots the loudest unread severity, labelled by `summaryLine`, and opens a popup whose *View all notifications* opens the inbox (`notifications/dialog.tsx`): a list and a detail pane. **Opening either marks nothing.** An inbox press selects a row; its incident badge opens the incident. A popup or OS press waits for the lists and follows `followTarget`: the Incidents dialog, or the inbox on the row. An OS press with no id, or naming one a live list lacks, opens the inbox. **Every view a notification leads to marks it read once drawn.**
 
 ## Window frame
 

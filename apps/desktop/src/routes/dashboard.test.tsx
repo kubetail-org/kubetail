@@ -386,8 +386,8 @@ describe('dashboard route', () => {
     await render('/dashboard?resource=deployments', [KIND]);
     const table = screen.getByTestId('objects-table');
 
-    // The new connection's snapshot starts on a clean slate.
-    emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });
+    // The catalog holds its last list through the replay.
+    emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'reconnecting' });
     expect(screen.getByTestId('objects-table')).toBe(table);
     expect(screen.queryByText(/loading resources/i)).not.toBeInTheDocument();
 
@@ -395,8 +395,21 @@ describe('dashboard route', () => {
     expect(screen.getByTestId('objects-table')).toBe(table);
   });
 
+  // A refused replay holds nothing, so the page has no kind to draw.
+  it('unmounts the kind page when Local-Server refuses the catalog’s replay', async () => {
+    await render('/dashboard?resource=deployments', [KIND]);
+    emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'reconnecting' });
+    emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'failed' });
+    expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
+
+    // Its retry lists from nothing, and the page waits for it.
+    emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });
+    expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
+    expect(screen.getByText(/loading resources/i)).toBeInTheDocument();
+  });
+
   // The Local Server refuses a send naming a kind its cache lacks, so a kind only held
-  // through a replay is named, for the chips, but not served.
+  // through a namespace switch's first listing is named, for the chips, but not served.
   it('names the live kind to the chat as served, and the held one as not', async () => {
     await render('/dashboard?resource=deployments', [KIND]);
     expect(shownPage.current[0]).toMatchObject({
@@ -421,11 +434,22 @@ describe('dashboard route', () => {
     expect(shownPage.current[0]).toMatchObject({ page: 'KIND', resource: 'deployments', served: false });
   });
 
-  // Through a replay too, so the namespace the chat is told holds still.
+  // Through a namespace switch's first listing too, so the namespace the chat is told holds still.
   it('names the namespace to the chat for a held namespaced kind', async () => {
     await render('/dashboard?resource=deployments&namespace=checkout', [KIND]);
     emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });
     expect(shownPage.current).toEqual([expect.objectContaining({ served: false }), 'checkout']);
+  });
+
+  // A held catalog lacks the kinds added since, so it cannot say one is not served.
+  it('waits for a live catalog before saying a kind it lacks is not served', async () => {
+    await render('/dashboard?resource=ingresses', [KIND]);
+    emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'reconnecting' });
+    expect(screen.getByText(/loading resources/i)).toBeInTheDocument();
+    expect(screen.queryByText(/does not serve/i)).not.toBeInTheDocument();
+
+    emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'live' });
+    expect(screen.getByText(/this cluster does not serve ingresses/i)).toBeInTheDocument();
   });
 
   it('lets the held kind go when the replayed catalog no longer serves it', async () => {
@@ -617,18 +641,6 @@ describe('dashboard route', () => {
     expect(propsOf('events-table').openUid).toBeUndefined();
   });
 
-  it('holds the rows and phase they last stood at through a reconnect’s replay', async () => {
-    useClusterCachedDataEventsMock.mockReturnValue({ events: [event('a', 'x')], active: true, phase: 'live' });
-    await render('/dashboard?resource=events');
-    fireEvent.click(screen.getByRole('button', { name: 'open a' }));
-    useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: true, phase: 'connecting' });
-    act(() => catalog.emit());
-    const table = propsOf('events-table');
-    expect(table.events.map((e: { uid: string }) => e.uid)).toEqual(['a']);
-    expect(table.phase).toBe('live');
-    expect(table.openUid).toBe('a');
-  });
-
   it('passes the first snapshot’s wait through', async () => {
     useClusterCachedDataEventsMock.mockReturnValue({ events: [], active: true, phase: 'connecting' });
     await render('/dashboard?resource=events');
@@ -747,18 +759,6 @@ describe('dashboard route', () => {
       expect(openUid()).toBe('a');
       emit({ kinds: [KIND], active: true, cacheID: 'cache-2', phase: 'live' });
       expect(openUid()).toBeUndefined();
-    });
-
-    it('holds the rows and phase they last stood at through a reconnect’s replay', async () => {
-      rows(pod('a', 'shop'));
-      await render('/dashboard?resource=deployments', [KIND]);
-      fireEvent.click(screen.getByRole('button', { name: 'open object a' }));
-      useClusterCachedDataObjectsMock.mockReturnValue({ objects: [], active: true, phase: 'connecting' });
-      act(() => catalog.emit());
-      const table = propsOf('objects-table');
-      expect(table.objects.map((o: { uid: string }) => o.uid)).toEqual(['a']);
-      expect(table.phase).toBe('live');
-      expect(table.openUid).toBe('a');
     });
 
     it('names a cluster-scoped object without a namespace', async () => {

@@ -111,7 +111,8 @@ function ClusterRow({ cluster }: { cluster: Cluster }) {
         {stored ? formatBytes(stored.bytes) : '—'}
       </span>
       {source?.isPresent ? (
-        <RowMenu cluster={cluster} title={title} onDisk={stored !== null} />
+        // A held reading may name a cache cleared since, by another window.
+        <RowMenu cluster={cluster} title={title} resettable={stored?.live === true} />
       ) : (
         <DeleteButton id={cluster.id} title={title} />
       )}
@@ -119,7 +120,7 @@ function ClusterRow({ cluster }: { cluster: Cluster }) {
   );
 }
 
-function RowMenu({ cluster, title, onDisk }: { cluster: Cluster; title: string; onDisk: boolean }) {
+function RowMenu({ cluster, title, resettable }: { cluster: Cluster; title: string; resettable: boolean }) {
   const { id, spec, activeCache } = cluster;
   const [, setDefault] = useMutation(ClusterDefaultSetMutation);
   const [, setSyncEnabled] = useMutation(ClusterSyncEnabledSetMutation);
@@ -151,7 +152,7 @@ function RowMenu({ cluster, title, onDisk }: { cluster: Cluster; title: string; 
         <DropdownMenuSeparator />
         <DropdownMenuItem
           variant="destructive"
-          disabled={!onDisk}
+          disabled={!resettable}
           onClick={activeCache ? () => void clearCache({ id: activeCache.id }) : undefined}
         >
           Reset cache

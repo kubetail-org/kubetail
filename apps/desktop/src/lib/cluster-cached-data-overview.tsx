@@ -14,6 +14,8 @@
 
 // The active cache's overview: the Dashboard Overview's counts and first few rows, which the
 // Local-Server reads in SQL so the page downloads none of the objects behind them.
+import { useMemo } from 'react';
+
 import { graphql } from '@/gql';
 import type { ClusterCachedDataOverviewStateWatchSubscription } from '@/gql/graphql';
 import { useActiveCluster } from '@/lib/active-cluster';
@@ -73,13 +75,19 @@ const ClusterCachedDataOverviewStateWatchDocument = graphql(`
 export type ClusterCachedDataOverview =
   ClusterCachedDataOverviewStateWatchSubscription['clusterCachedDataOverviewStateWatch'];
 
-// The active cache's overview in `namespace`, '' for every namespace: undefined until its first
+// The active cache's overview in `namespace`, '' for every namespace, and whether it is the
+// current reading rather than the last one held through a replay: undefined until its first
 // value, and while the cluster has no active cache. The subscription is shared, which holds while
 // its readers never mount together: the Overview page and /chat's glance are different routes. A
 // reader that can mount beside another, late, would miss the snapshot and needs a provider.
-export function useClusterCachedDataOverviewStateWatch(namespace: string): ClusterCachedDataOverview | undefined {
+export function useClusterCachedDataOverviewStateWatch(
+  namespace: string,
+): (ClusterCachedDataOverview & { live: boolean }) | undefined {
   const { clusterID, cacheID, active } = useActiveCluster();
-  const { data } = useFoldedSubscription<ClusterCachedDataOverviewStateWatchSubscription, ClusterCachedDataOverview>(
+  const { data, phase } = useFoldedSubscription<
+    ClusterCachedDataOverviewStateWatchSubscription,
+    ClusterCachedDataOverview
+  >(
     {
       query: ClusterCachedDataOverviewStateWatchDocument,
       variables: { id: clusterID ?? '', cacheID: cacheID ?? '', namespace },
@@ -87,7 +95,8 @@ export function useClusterCachedDataOverviewStateWatch(namespace: string): Clust
     },
     stateWatchReducer((d) => d.clusterCachedDataOverviewStateWatch),
   );
+  const live = phase === 'live';
   // A value read for another pair is a straggler from the subscription before a switch.
-  if (!active || !data || data.cacheID !== cacheID || data.namespace !== namespace) return undefined;
-  return data;
+  const current = active && data && data.cacheID === cacheID && data.namespace === namespace ? data : undefined;
+  return useMemo(() => current && { ...current, live }, [current, live]);
 }

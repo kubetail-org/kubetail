@@ -60,7 +60,8 @@ const switchKey = (clusterID: string | null) => `sandbox-default:${clusterID ?? 
 
 /**
  * The default for `clusterID`'s new chats, or every cluster's with null.
- * Undefined until the watch answers, and while there is no cluster.
+ * Undefined until the watch answers, through a reconnect's replay, and while
+ * there is no cluster.
  */
 export function useSandboxDefault(clusterID: string | null | undefined): SandboxDefault | undefined {
   // Unshared: the composer and Settings each mount late into the other's stream.
@@ -70,7 +71,9 @@ export function useSandboxDefault(clusterID: string | null | undefined): Sandbox
       variables: { clusterID: clusterID ?? null },
       pause: clusterID === undefined,
     },
-    stateWatchReducer((next) => next.sandboxDefaultStateWatch),
+    // Not held through a reconnect: a new chat's Send waits for the default as it is,
+    // since Local-Server refuses a create that names one changed during the outage.
+    stateWatchReducer((next) => next.sandboxDefaultStateWatch, { hold: false }),
     { unshared: true },
   );
   return data;

@@ -19,7 +19,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The seams: the watch's frames, folded by the hook's own reducer, and the two
 // mutations, answering what each test stages.
 const { watch, setMock, resetMock } = vi.hoisted(() => ({
-  watch: {} as { frames?: unknown[]; args?: { variables?: unknown; pause?: boolean }; options?: unknown },
+  watch: {} as {
+    frames?: unknown[];
+    args?: { variables?: unknown; pause?: boolean };
+    options?: unknown;
+    reduce?: { restart?: unknown };
+  },
   setMock: vi.fn(),
   resetMock: vi.fn(),
 }));
@@ -30,10 +35,11 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
       frames.reduce<R | undefined>(step, prev),
   useFoldedSubscription: (
     args: { variables?: unknown; pause?: boolean },
-    reduce: (prev: unknown, frames: unknown[]) => unknown,
+    reduce: { (prev: unknown, frames: unknown[]): unknown; restart?: unknown },
     options: unknown,
   ) => {
     watch.args = args;
+    watch.reduce = reduce;
     watch.options = options;
     return { data: watch.frames && !args.pause ? reduce(undefined, watch.frames) : undefined, connected: true };
   },
@@ -72,6 +78,8 @@ describe('useSandboxDefault', () => {
     expect(result.current).toEqual({ sandboxDisabled: true, clusterOverride: true });
     expect(watch.args?.variables).toEqual({ clusterID: 'c1' });
     expect(watch.options).toEqual({ unshared: true });
+    // A reconnect blanks it: a send must not name a default changed meanwhile.
+    expect(watch.reduce?.restart).toBeUndefined();
   });
 
   it('reads every cluster with no cluster, and nothing while paused', () => {

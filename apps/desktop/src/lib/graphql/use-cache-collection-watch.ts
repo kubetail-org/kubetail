@@ -26,9 +26,9 @@
 import { useMemo } from 'react';
 import type { AnyVariables, UseSubscriptionArgs } from 'urql';
 
-import { collectionPhase, collectionWatchReducer, restartCollectionWatch } from '@/lib/graphql/collection-watch';
+import { collectionDelivery, collectionWatchReducer, restartCollectionWatch } from '@/lib/graphql/collection-watch';
 import type { CollectionChange, CollectionState } from '@/lib/graphql/collection-watch';
-import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { phaseOf, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type {
   SubscriptionOptions,
   SubscriptionPhase,
@@ -64,6 +64,7 @@ function provenanceReducer<Data, T>(
   };
   // A reconnect keeps the last whole set on show; the fold drops it if its provenance moved.
   reduce.restart = restartCollectionWatch;
+  reduce.delivery = collectionDelivery;
   return reduce;
 }
 
@@ -80,9 +81,8 @@ export function useCacheCollectionWatch<Data, T>(
 ): { items: T[]; phase: SubscriptionPhase } {
   const { select, currentProvenance, unshared } = opts;
 
-  const { data, connected, error } = useFoldedSubscription(args, provenanceReducer(select, currentProvenance), {
-    unshared,
-  });
+  const reduce = provenanceReducer(select, currentProvenance);
+  const { data, connected, error, phase } = useFoldedSubscription(args, reduce, { unshared });
 
   // Read only a set tagged for the current provenance: on a swap/switch the accumulator
   // still holds the previous one's set for the render in which `currentProvenance` flips,
@@ -91,5 +91,5 @@ export function useCacheCollectionWatch<Data, T>(
   const activeItems = active?.items;
   const items = useMemo(() => (activeItems ? [...activeItems.values()] : []), [activeItems]);
 
-  return { items, phase: collectionPhase(active, connected, error) };
+  return { items, phase: active ? phase : phaseOf(reduce, undefined, { connected, error }) };
 }

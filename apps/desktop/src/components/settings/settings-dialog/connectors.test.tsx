@@ -35,14 +35,18 @@ const { state } = vi.hoisted(() => {
   const shared: {
     connectors: Connector[];
     snapshotComplete: boolean;
+    live: boolean;
     keysLoaded: boolean;
+    keysLive: boolean;
     openRouterSource: ModelProviderCredentialSource;
     openRouterFailure: ModelProviderCredentialState['failure'];
     openRouterEnabled: boolean;
   } = {
     connectors: [],
     snapshotComplete: true,
+    live: true,
     keysLoaded: true,
+    keysLive: true,
     openRouterSource: 'None',
     openRouterFailure: null,
     openRouterEnabled: true,
@@ -51,12 +55,13 @@ const { state } = vi.hoisted(() => {
 });
 vi.mock('@/lib/connectors', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/connectors')>()),
-  useConnectors: () => ({ connectors: state.connectors, snapshotComplete: state.snapshotComplete }),
+  useConnectors: () => ({ connectors: state.connectors, snapshotComplete: state.snapshotComplete, live: state.live }),
 }));
 vi.mock('@/lib/provider-credentials', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/provider-credentials')>()),
   useProviderCredentials: () => ({
     snapshotComplete: state.keysLoaded,
+    live: state.keysLive,
     credentials: [
       {
         id: 'openrouter',
@@ -78,7 +83,9 @@ function connector(name: string, connected: boolean, rest: Partial<Connector> = 
 beforeEach(() => {
   state.connectors = [connector('GitHub', true), connector('Google', false)];
   state.snapshotComplete = true;
+  state.live = true;
   state.keysLoaded = true;
+  state.keysLive = true;
   state.openRouterSource = 'None';
   state.openRouterFailure = null;
   state.openRouterEnabled = true;
@@ -362,10 +369,10 @@ describe('the OpenRouter row', () => {
     async function openConfirm() {
       const user = userEvent.setup();
       state.connectors = [openRouter({ phase: 'Connected' })];
-      render(<ConnectorsSettings />);
+      const view = render(<ConnectorsSettings />);
       await user.click(menuButton()!);
       await user.click(await screen.findByRole('menuitem', { name: 'Disconnect' }));
-      return { user, dialog: await screen.findByRole('dialog', { name: 'Disconnect OpenRouter?' }) };
+      return { user, view, dialog: await screen.findByRole('dialog', { name: 'Disconnect OpenRouter?' }) };
     }
 
     it('says where the key stays live, and disconnects only once confirmed', async () => {
@@ -400,6 +407,39 @@ describe('the OpenRouter row', () => {
       await waitFor(() => expect(confirm()).toBeNull());
       expect(actions.disconnect).not.toHaveBeenCalled();
     });
+
+    // The connection names no account, so a replay could bring another key in its place
+    // with nothing on the row to tell.
+    it('closes an open confirm when the watch reconnects', async () => {
+      const { view } = await openConfirm();
+
+      state.live = false;
+      view.rerender(<ConnectorsSettings />);
+      await waitFor(() => expect(confirm()).toBeNull());
+
+      state.live = true;
+      view.rerender(<ConnectorsSettings />);
+      expect(confirm()).toBeNull();
+      expect(actions.disconnect).not.toHaveBeenCalled();
+    });
+  });
+
+  it('holds Disconnect while the watch reconnects, and keeps the row', async () => {
+    state.live = false;
+    state.connectors = [openRouter({ phase: 'Connected' })];
+    render(<ConnectorsSettings />);
+
+    expect(row()).toHaveTextContent('Key "Kubetail"');
+    await userEvent.setup().click(menuButton()!);
+    expect(await screen.findByRole('menuitem', { name: 'Disconnect' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('holds Connect while the credentials reconnect', () => {
+    state.keysLive = false;
+    state.connectors = [openRouter({})];
+    render(<ConnectorsSettings />);
+
+    expect(within(row()).getByRole('button', { name: 'Connect' })).toBeDisabled();
   });
 
   it.each([
@@ -572,14 +612,24 @@ describe('the AWS row', () => {
     async function openConfirm() {
       const user = userEvent.setup();
       state.connectors = [aws({ phase: 'Connected', arn })];
-      render(<ConnectorsSettings />);
+      const view = render(<ConnectorsSettings />);
       await user.click(menuButton()!);
       const items = within(await screen.findByRole('menu')).getAllByRole('menuitem');
       expect(items.map((i) => i.textContent)).toEqual(['Disconnect']);
       expect(items[0]).toHaveAttribute('data-variant', 'destructive');
       await user.click(items[0]);
-      return { user, dialog: await screen.findByRole('dialog', { name: 'Disconnect AWS?' }) };
+      return { user, view, dialog: await screen.findByRole('dialog', { name: 'Disconnect AWS?' }) };
     }
+
+    it('closes when another window switches the account under it', async () => {
+      const { view } = await openConfirm();
+
+      state.connectors = [aws({ phase: 'Connected', arn: 'arn:aws:iam::123456789012:user/bob' })];
+      view.rerender(<ConnectorsSettings />);
+
+      await waitFor(() => expect(confirm()).toBeNull());
+      expect(actions.disconnect).not.toHaveBeenCalled();
+    });
 
     it('says the session stays valid at AWS, and disconnects only once confirmed', async () => {
       const { user, dialog } = await openConfirm();
@@ -735,11 +785,22 @@ describe('the GitHub row', () => {
     async function openConfirm() {
       const user = userEvent.setup();
       state.connectors = [gitHub({ phase: 'Connected', login: 'octocat' })];
-      render(<ConnectorsSettings />);
+      const view = render(<ConnectorsSettings />);
       await user.click(menuButton()!);
       await user.click(await screen.findByRole('menuitem', { name: 'Disconnect' }));
-      return { user, dialog: await screen.findByRole('dialog', { name: 'Disconnect GitHub?' }) };
+      return { user, view, dialog: await screen.findByRole('dialog', { name: 'Disconnect GitHub?' }) };
     }
+
+    // Disconnect acts on the account as it is now, which the confirm does not name.
+    it('closes when another window switches the account under it', async () => {
+      const { view } = await openConfirm();
+
+      state.connectors = [gitHub({ phase: 'Connected', login: 'hubot' })];
+      view.rerender(<ConnectorsSettings />);
+
+      await waitFor(() => expect(confirm()).toBeNull());
+      expect(actions.disconnect).not.toHaveBeenCalled();
+    });
 
     it('says where the token stays authorized, and disconnects only once confirmed', async () => {
       const { user, dialog } = await openConfirm();

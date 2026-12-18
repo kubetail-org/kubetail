@@ -37,6 +37,7 @@ vi.mock('@/lib/incidents', () => ({
   useIncidents: (): IncidentsRead => ({
     incidents: reads.incidents,
     phase: reads.incidents === null ? 'connecting' : 'live',
+    absent: () => reads.incidents !== null,
   }),
 }));
 

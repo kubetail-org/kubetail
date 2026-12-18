@@ -23,9 +23,7 @@ import { useMemo, useState } from 'react';
 
 import { DialogClose, DialogTitle, PanelDialog } from '@/components/primitives/dialog';
 import { useActiveCluster } from '@/lib/active-cluster';
-import { useClusters } from '@/lib/clusters';
 import { type AppDialogProps, useDialogHost } from '@/lib/dialog';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { useIncidents, useMonitorTargets } from '@/lib/incidents';
 import type { Incident, MonitorTarget } from '@/lib/incidents';
 
@@ -53,28 +51,15 @@ export function IncidentsDialog({ open, onOpenChange }: AppDialogProps) {
 }
 
 // Waits for the provider's snapshots, so the opening's filter and selection are
-// chosen once, against whole lists, and holds the last lists through a reconnect,
-// which would otherwise unmount the panes and lose what the user picked.
+// chosen once, against whole lists. The provider holds its lists through a
+// reconnect, so the panes stay mounted with what the user picked.
 function IncidentsBody() {
   const host = useDialogHost();
-  const liveTargets = useMonitorTargets();
-  const { incidents: liveIncidents } = useIncidents();
-  const { clusters } = useClusters();
-  const settled = liveTargets !== null && liveIncidents !== null;
-  const heldTargets = useLastSettled(liveTargets, settled);
-  const heldIncidents = useLastSettled(liveIncidents, settled);
-  // A cluster the clusters list drops takes its target and incidents with it at
-  // once, though the held lists are older: the incident watch may be reconnecting.
-  const [targets, incidents] = useMemo(() => {
-    if (!heldTargets || !heldIncidents || !clusters) return [heldTargets, heldIncidents];
-    const clusterIDs = new Set(clusters.map((c) => c.id));
-    const kept = heldTargets.filter((t) => t.clusterID === null || clusterIDs.has(t.clusterID));
-    const keptIDs = new Set(kept.map((t) => t.id));
-    return [kept, heldIncidents.filter((i) => keptIDs.has(i.targetID))];
-  }, [heldTargets, heldIncidents, clusters]);
+  const targets = useMonitorTargets();
+  const { incidents, phase } = useIncidents();
   if (!targets || !incidents) return <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>;
   // An open while open chooses its filter and selection afresh; a reconnect keeps them.
-  return <IncidentsPanes key={host?.openSeq} targets={targets} incidents={incidents} live={settled} />;
+  return <IncidentsPanes key={host?.openSeq} targets={targets} incidents={incidents} live={phase === 'live'} />;
 }
 
 function IncidentsPanes({
@@ -84,7 +69,7 @@ function IncidentsPanes({
 }: {
   targets: MonitorTarget[];
   incidents: Incident[];
-  // Whether the lists are the provider's current ones, not held through a reconnect.
+  // Whether the lists are current, not held through a reconnect.
   live: boolean;
 }) {
   const host = useDialogHost();

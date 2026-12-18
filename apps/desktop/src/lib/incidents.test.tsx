@@ -52,6 +52,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
   useFoldedSubscription: useFoldedSubscriptionMock,
 }));
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 vi.mock('urql', async (importOriginal) => ({
   ...(await importOriginal<typeof import('urql')>()),
   useQuery: useQueryMock,
@@ -59,11 +60,17 @@ vi.mock('urql', async (importOriginal) => ({
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, phase: state.clustersPhase }),
+  useClusters: () => ({
+    clusters: state.clusters,
+    phase: state.clustersPhase,
+    absent: (id: string) =>
+      state.clustersPhase === 'live' && state.clusters !== null && !state.clusters.some((c) => c.id === id),
+  }),
 }));
 
 const {
   IncidentsProvider,
+  incidentOf,
   incidentState,
   targetStatus,
   useIncidentOccurrenceEventFeed,
@@ -95,7 +102,13 @@ beforeEach(() => {
     fold.reduce = reduce;
     fold.args = args;
     folds.set(name, fold);
-    return { data: fold.acc, connected: true, error: fold.error, generation: 1 };
+    return {
+      data: fold.acc,
+      connected: true,
+      error: fold.error,
+      phase: phaseOf(reduce, fold.acc, { connected: true, error: fold.error }),
+      generation: 1,
+    };
   });
   useQueryMock.mockImplementation(() => [{ data: state.signals }]);
 });
@@ -190,6 +203,56 @@ describe('IncidentsProvider', () => {
     rerender();
     expect(result.current.incidents).toEqual([]);
     expect(result.current.phase).toBe('live');
+  });
+
+  it('says an incident is gone only once its own reads are live without it', () => {
+    const { result, rerender } = renderProviderHooks();
+    expect(result.current.absent('gone')).toBe(false);
+    bookmarkBoth();
+    rerender();
+    expect(result.current.absent('gone')).toBe(true);
+
+    // A row the watch names but could not read is not gone.
+    pushIncidents({ type: 'Added', id: 'i9', incident: null });
+    rerender();
+    expect(result.current.absent('i9')).toBe(false);
+
+    state.clustersPhase = 'reconnecting';
+    rerender();
+    expect(result.current.absent('gone')).toBe(true);
+  });
+
+  it('answers each incident apart from another one the watches could not read', () => {
+    const { result, rerender } = renderProviderHooks();
+    bookmarkBoth();
+    pushTargets({ type: 'Added', id: 't9', target: null });
+    pushIncidents({ type: 'Added', id: 'i9', incident: null });
+    rerender();
+    expect(result.current.absent('gone')).toBe(true);
+    expect(result.current.absent('i9')).toBe(false);
+  });
+
+  it('says an incident is gone with its target or its cluster', () => {
+    const { result, rerender } = renderProviderHooks();
+    bookmarkBoth();
+    pushTargets(targetAdded({ id: 't1', clusterID: 'id-prod' }));
+    pushIncidents(incidentAdded({ id: 'i1', targetID: 't1' }), incidentAdded({ id: 'i2', targetID: 't2' }));
+    rerender();
+    expect(result.current.absent('i1')).toBe(false);
+    // `t2` is neither held nor named.
+    expect(result.current.absent('i2')).toBe(true);
+
+    // Its target, unread, may yet hold it.
+    pushTargets({ type: 'Added', id: 't2', target: null });
+    rerender();
+    expect(result.current.absent('i2')).toBe(false);
+
+    state.clusters = [];
+    rerender();
+    expect(result.current.absent('i1')).toBe(true);
+    state.clustersPhase = 'reconnecting';
+    rerender();
+    expect(result.current.absent('i1')).toBe(false);
   });
 
   it('fails with the target watch or the clusters list it waits on', () => {
@@ -535,15 +598,15 @@ describe('useIncidentTriage', () => {
 describe('useMonitoringTriageModel', () => {
   it('is undefined until the first frame, then the setting as each frame has it, null while off', () => {
     const { result, rerender } = renderHook(() => useMonitoringTriageModel());
-    expect(result.current).toBeUndefined();
+    expect(result.current).toEqual({ setting: undefined, live: false });
 
     push('MonitoringTriageModelStateWatch', 'monitoringTriageModelStateWatch', null);
     rerender();
-    expect(result.current).toBeNull();
+    expect(result.current).toEqual({ setting: null, live: true });
     const model = { providerID: 'anthropic', modelID: 'claude', effort: 'high' };
     push('MonitoringTriageModelStateWatch', 'monitoringTriageModelStateWatch', model);
     rerender();
-    expect(result.current).toEqual(model);
+    expect(result.current).toEqual({ setting: model, live: true });
   });
 });
 
@@ -692,5 +755,26 @@ describe('useMonitorTargetEnabledSet', () => {
     const { set } = result.current;
     rerender();
     expect(result.current.set).toBe(set);
+  });
+});
+
+describe('incidentOf', () => {
+  const kept = incidentRecord({ id: 'i1' });
+
+  const gone = (id: string) => id === 'gone';
+  const unknown = () => false;
+
+  it('is the incident the id names', () => {
+    expect(incidentOf({ incidents: [kept], absent: unknown }, 'i1')).toBe(kept);
+  });
+
+  it('is null only once the reads say it is gone', () => {
+    expect(incidentOf({ incidents: [kept], absent: gone }, 'gone')).toBeNull();
+    expect(incidentOf({ incidents: [kept], absent: unknown }, 'gone')).toBeUndefined();
+    expect(incidentOf({ incidents: null, absent: unknown }, 'i1')).toBeUndefined();
+  });
+
+  it('is undefined for no id', () => {
+    expect(incidentOf({ incidents: [kept], absent: gone }, null)).toBeUndefined();
   });
 });

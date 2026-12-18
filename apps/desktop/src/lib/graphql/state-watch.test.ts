@@ -27,4 +27,14 @@ describe('stateWatchReducer', () => {
   it('replaces what it holds with the last frame of the batch', () => {
     expect(reduce([1], [{ value: [1, 2] }, { value: [3] }])).toEqual([3]);
   });
+
+  it('restarts onto its last value, so a reconnect keeps it on show', () => {
+    expect(reduce.restart?.([1, 2])).toEqual([1, 2]);
+  });
+
+  it('restarts onto nothing when told not to hold', () => {
+    const current = stateWatchReducer((frame: { value: number[] }) => frame.value, { hold: false });
+    expect(current.restart).toBeUndefined();
+    expect(current(undefined, [{ value: [4] }])).toEqual([4]);
+  });
 });

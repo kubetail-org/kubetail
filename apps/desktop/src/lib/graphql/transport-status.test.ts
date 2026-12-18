@@ -39,7 +39,7 @@ const freshKey = () => {
 describe('transport-status', () => {
   it('reports a stable disconnected default for an unknown key', () => {
     const key = freshKey();
-    expect(getStatus(key)).toEqual({ connected: false, generation: 0, error: undefined });
+    expect(getStatus(key)).toEqual({ connected: false, generation: 0, failedGeneration: 0, error: undefined });
     // useSyncExternalStore requires getSnapshot to be referentially stable
     // across unchanged reads, else it loops forever.
     expect(getStatus(key)).toBe(getStatus(key));
@@ -84,7 +84,7 @@ describe('transport-status', () => {
     markDisconnected(key);
     // Generation is unchanged: a drop is not a new connection, so the hook must
     // keep its last-known data (only an `open` resets).
-    expect(getStatus(key)).toEqual({ connected: false, generation: gen, error: undefined });
+    expect(getStatus(key)).toEqual({ connected: false, generation: gen, failedGeneration: 0, error: undefined });
     expect(cb).toHaveBeenCalledTimes(1);
   });
 
@@ -97,7 +97,7 @@ describe('transport-status', () => {
 
     const error = serverError('permissions revoked');
     markFailed(key, error);
-    expect(getStatus(key)).toEqual({ connected: false, generation: gen, error });
+    expect(getStatus(key)).toEqual({ connected: false, generation: gen, failedGeneration: gen, error });
 
     // A reopen is no evidence the watch works: the server may kill it again.
     markConnected(key);
@@ -187,6 +187,22 @@ describe('transport-status', () => {
     expect(getStatus(key).connected).toBe(true);
 
     clearStatus(key);
-    expect(getStatus(key)).toEqual({ connected: false, generation: 0, error: undefined });
+    expect(getStatus(key)).toEqual({ connected: false, generation: 0, failedGeneration: 0, error: undefined });
+  });
+
+  it('markFailed stamps failedGeneration with the generation it failed under', () => {
+    const key = freshKey();
+    subscribeStatus(key, () => {});
+    expect(getStatus(key).failedGeneration).toBe(0);
+
+    markConnected(key);
+    const failed = getStatus(key).generation;
+    markFailed(key, serverError('refused'));
+    expect(getStatus(key).failedGeneration).toBe(failed);
+
+    // The retry's open is a newer generation: the stamp stays on the one that failed.
+    markConnected(key);
+    expect(getStatus(key).generation).toBeGreaterThan(failed);
+    expect(getStatus(key).failedGeneration).toBe(failed);
   });
 });

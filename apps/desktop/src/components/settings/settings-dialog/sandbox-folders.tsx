@@ -53,7 +53,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
   const [picked, setPicked] = useState(EVERY);
   const scope = useScope(picked);
   const clusterID = scope.cluster?.id;
-  const grants = useFolderGrantsStateWatch(undefined, clusterID);
+  const { grants, live } = useFolderGrantsStateWatch(undefined, clusterID);
   const custom = clusterID === undefined ? grants?.always : grants?.cluster;
   const boundaries = useFolderBoundariesStateWatch();
   const { revoking, revokeError, grant, revoke } = useFolderGrantMutations(undefined, clusterID);
@@ -111,7 +111,7 @@ export function SandboxFolderGroups({ path }: { path: SandboxPath }) {
               key={folder.id}
               folder={folder}
               home={home}
-              busy={revoking.has(folder.id)}
+              busy={!live || revoking.has(folder.id)}
               onAccess={(access) => grant(folder.path, access, false)}
               onRemove={() => revoke(folder.id, false)}
             />

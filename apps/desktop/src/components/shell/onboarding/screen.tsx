@@ -36,7 +36,8 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
   const mac = isMacOS();
   useAppShortcuts(!mac);
   // A provider is connected once the catalog serves its models.
-  const { models } = useModels();
+  // A catalog held through a reconnect may list a provider since disconnected.
+  const { models, live: catalogLive } = useModels();
   return (
     <div className="flex h-(--app-min-h) flex-col bg-background">
       {/* The app bar's 56px, so the macOS traffic lights sit in it. A drag closes
@@ -81,7 +82,7 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
           <Button variant="ghost" size="sm" onClick={onFinish}>
             Skip for now
           </Button>
-          <Button size="sm" disabled={models.length === 0} onClick={onFinish}>
+          <Button size="sm" disabled={!catalogLive || models.length === 0} onClick={onFinish}>
             Get started
           </Button>
         </div>

@@ -51,7 +51,7 @@ const skip = () => screen.getByRole('button', { name: 'Skip for now' });
 const getStarted = () => screen.getByRole('button', { name: 'Get started' });
 
 beforeEach(() => {
-  catalog.current = { models: [], snapshotComplete: true };
+  catalog.current = { models: [], snapshotComplete: true, live: true };
   setUserAgent(MAC_USER_AGENT);
 });
 
@@ -149,10 +149,20 @@ describe('OnboardingScreen', () => {
     const { rerender } = render(<OnboardingScreen onFinish={onFinish} />);
     expect(getStarted()).toBeDisabled();
 
-    catalog.current = { models: [ANTHROPIC], snapshotComplete: true };
+    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true };
     rerender(<OnboardingScreen onFinish={onFinish} />);
     expect(getStarted()).toBeEnabled();
     fireEvent.click(getStarted());
     expect(onFinish).toHaveBeenCalledOnce();
+  });
+
+  it('holds Get started while the catalog is held through a reconnect', () => {
+    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: false };
+    const { rerender } = render(<OnboardingScreen onFinish={vi.fn()} />);
+    expect(getStarted()).toBeDisabled();
+
+    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true };
+    rerender(<OnboardingScreen onFinish={vi.fn()} />);
+    expect(getStarted()).toBeEnabled();
   });
 });

@@ -53,6 +53,7 @@ vi.mock('@/lib/namespace-scope', () => ({
   useNamespaceScope: () => ({ namespace: undefined, setNamespace: () => {} }),
 }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const { useDashboardNav, useDashboardNavPlace } = await import('./dashboard-nav');
 const { buildDashboardNav } = await import('./dashboard-resources');
 const { ClusterCachedDataKindsProvider } = await import('./cluster-cached-data-kinds');
@@ -145,7 +146,8 @@ beforeEach(() => {
   useFoldedSubscriptionMock.mockImplementation((args: typeof lastArgs, reducer: typeof lastReducer) => {
     lastArgs = args;
     lastReducer = reducer;
-    return { data: acc, connected: statusState.snapshot.connected };
+    const { connected } = statusState.snapshot;
+    return { data: acc, connected, phase: phaseOf(reducer!, acc, { connected }) };
   });
 });
 

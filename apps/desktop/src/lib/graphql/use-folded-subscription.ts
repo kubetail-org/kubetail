@@ -21,9 +21,9 @@
 // copies its map once per batch, and consumers render, rebuild and re-sort once per
 // flush, not once per object.
 //
-// The reset is generation-gated two ways off the same counter (fold onto undefined on
-// tag mismatch; exposed `data` masked while the tag is stale), so it's order-independent
-// between side-channel notify and frame.
+// The reset is generation-gated two ways off the same counter (fold onto the reducer's
+// `restart` on tag mismatch; exposed `data` restarted or masked while the tag is stale),
+// so it's order-independent between side-channel notify and frame.
 // See docs/adr/2026-08-09-transport-status-generation.md
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { createRequest, useClient } from 'urql';
@@ -31,10 +31,11 @@ import type { AnyVariables, CombinedError, UseSubscriptionArgs } from 'urql';
 import { pipe, subscribe } from 'wonka';
 
 import { getStatus, subscribeStatus } from './transport-status';
+import type { TransportStatus } from './transport-status';
 
-// Reduced value tagged with the connection generation it folded under; comparing
-// tags is how a reconnect's snapshot replaces prior state without a synthetic frame.
-// A result and the request key and connection it folded under.
+// A result tagged with the request's own key and the connection generation it folded
+// under; comparing tags is how a reconnect's snapshot replaces prior state without a
+// synthetic frame.
 type Generational<Result> = { key: number; generation: number; result: Result };
 
 // Runs `flush` later, once; returns a cancel.
@@ -91,9 +92,11 @@ export type UseFoldedSubscriptionResponse<Result> = {
    * meanwhile, and `data`, if any, is last-known.
    */
   error: CombinedError | undefined;
+  /** What `data` is: nothing whole yet, the last connection's standing in, or the live result. */
+  phase: SubscriptionPhase;
   /** The connection the data folded under; it moves on every reconnect, a restarted Local-Server's included. */
   generation: number;
-  /** Closes the stream and opens one of this instance's own, whose replay folds onto nothing. */
+  /** Closes the stream and opens one of this instance's own, whose replay folds as a reconnect's does. */
   reopen: () => void;
 };
 
@@ -106,6 +109,9 @@ export type SubscriptionOptions = {
   // caller's call: set it where a subscription has more than one and one can mount late (a
   // popover reopening), unless a provider above them all can hold the one subscription.
   unshared?: boolean;
+  // Keep the last result when Local-Server refuses its replay, as `reconnecting` with the
+  // `error` set, instead of dropping it. For a view that draws the error over what it holds.
+  keepRefused?: boolean;
 };
 
 // Distinguishes one unshared instance from the next, added to the operation key so
@@ -113,13 +119,35 @@ export type SubscriptionOptions = {
 // is no more collision-prone than the hashing already is.
 let nextInstance = 0;
 
+// How much of a first delivery a result holds: `partial` before it is whole, `replaying`
+// while a whole one stands in for a replay still building, `whole` after.
+export type Delivery = 'partial' | 'replaying' | 'whole';
+
 // Folds the frames received since the last flush — never empty — onto `prev`. `restart`,
 // where set, is what a reconnect's stream folds onto, given the last stream's result, which
 // stays on show meanwhile. Without it, a reconnect folds onto nothing and masks the last result.
+// `delivery` says how much of a first delivery a result holds; without it, every result is whole.
 export type SubscriptionReducer<Data, Result> = {
   (prev: Result | undefined, frames: Data[]): Result;
   restart?: (last: Result) => Result;
+  delivery?: (result: Result) => Delivery;
 };
+
+function deliveryOf<Data, Result>({ delivery }: SubscriptionReducer<Data, Result>, result: Result): Delivery {
+  return delivery?.(result) ?? 'whole';
+}
+
+// Whether Local-Server ended the connection in hand before `published` was whole under it:
+// a refused replay, which holds nothing, and not a live stream that died, which keeps its
+// result as last-known.
+function isRefused<Data, Result>(
+  { generation, failedGeneration }: TransportStatus,
+  published: Generational<Result>,
+  reduce: SubscriptionReducer<Data, Result>,
+): boolean {
+  if (failedGeneration === 0 || failedGeneration !== generation) return false;
+  return published.generation !== generation || deliveryOf(reduce, published.result) !== 'whole';
+}
 
 // Lifts a per-frame step to a batch, for folds that are cheap per frame.
 export function perFrame<Data, Result>(
@@ -131,7 +159,7 @@ export function perFrame<Data, Result>(
 export function useFoldedSubscription<Data, Result, Variables extends AnyVariables = AnyVariables>(
   args: UseSubscriptionArgs<Variables, Data>,
   reduce: SubscriptionReducer<Data, Result>,
-  { unshared = false }: SubscriptionOptions = {},
+  { unshared = false, keepRefused = false }: SubscriptionOptions = {},
 ): UseFoldedSubscriptionResponse<Result> {
   const client = useClient();
 
@@ -153,11 +181,9 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
   const [request, setRequest] = useState(next);
   if (request.key !== next.key) setRequest(next);
   const { key } = request;
-
-  const status = useSyncExternalStore(
-    useCallback((onChange) => subscribeStatus(key, onChange), [key]),
-    () => getStatus(key),
-  );
+  // The request's own key, without the instance offset: what is held belongs to the
+  // question asked, not to the stream that answered it.
+  const ownKey = shared.key;
 
   const [store] = useState<Store<Data, Result>>(() => ({
     published: undefined,
@@ -173,6 +199,37 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
     reduceRef.current = reduce;
   });
 
+  // Folds what is pending into `published` at once; set by the stream's effect.
+  const [flushRef] = useState(() => ({ current: () => {} }));
+
+  const status = useSyncExternalStore(
+    useCallback(
+      (onChange) =>
+        subscribeStatus(key, () => {
+          // A refused replay drops what is held as it fails, not at the next render: a
+          // reopen in the same batch moves to a stream whose status shows no failure.
+          const current = getStatus(key);
+          // Frames queued under the failed connection are part of its replay, maybe all of
+          // it: fold them first, or a replay delivered whole would read as refused.
+          const failed = current.failedGeneration === current.generation;
+          if (failed && store.pending.length > 0 && store.pendingGeneration === current.generation) {
+            store.cancelFlush();
+            flushRef.current();
+          }
+          const { published } = store;
+          if (!keepRefused && published && isRefused(current, published, reduceRef.current)) {
+            store.cancelFlush();
+            store.pending = [];
+            store.published = undefined;
+            store.listeners.forEach((notify) => notify());
+          }
+          onChange();
+        }),
+      [key, keepRefused, store, reduceRef, flushRef],
+    ),
+    () => getStatus(key),
+  );
+
   // `context` rides along to the exchanges. Like urql's own hook, it is compared by
   // identity: a caller passing a fresh literal each render resubscribes each render.
   const { pause, context } = args;
@@ -187,9 +244,10 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
       if (published) {
         base = published.generation === generation ? published.result : reduceRef.current.restart?.(published.result);
       }
-      store.published = { key, generation, result: reduceRef.current(base, frames) };
+      store.published = { key: ownKey, generation, result: reduceRef.current(base, frames) };
       store.listeners.forEach((notify) => notify());
     };
+    flushRef.current = flush;
     const { unsubscribe } = pipe(
       client.executeSubscription(request, context),
       subscribe((res) => {
@@ -212,9 +270,17 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
       unsubscribe();
       store.cancelFlush();
       store.pending = [];
-      store.published = undefined;
     };
-  }, [client, request, key, pause, context, store, reduceRef]);
+  }, [client, request, key, ownKey, pause, context, store, reduceRef, flushRef]);
+
+  // A pause or other variables drop what is held. A reopen asks the same question on a
+  // new stream, so its result stays to be restarted.
+  useEffect(
+    () => () => {
+      store.published = undefined;
+    },
+    [store, ownKey, pause],
+  );
 
   const published = useSyncExternalStore(
     useCallback(
@@ -227,10 +293,13 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
     () => store.published,
   );
 
-  // A result folded under other variables is no data yet. One folded under a dropped
-  // connection is too (its snapshot not yet folded, or empty and never will be), unless
-  // the reducer restarts it: then it shows restarted at once, so it reads as replaying.
-  const shown = published?.key === key ? published : undefined;
+  // No data yet: a result folded under other variables, or one whose replay Local-Server
+  // refused, tested here too since a refusal can land before the status listener subscribes.
+  // A dropped connection's result shows as the reducer restarts it, so it reads as replaying;
+  // with no `restart` it is no data either (its snapshot not yet folded, or empty and never
+  // will be).
+  const own = published?.key === ownKey ? published : undefined;
+  const shown = own && (keepRefused || !isRefused(status, own, reduce)) ? own : undefined;
   const stale = shown !== undefined && shown.generation !== status.generation;
   const { restart } = reduce;
   const data = useMemo(() => {
@@ -239,7 +308,9 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
     return restart?.(shown.result);
   }, [shown, stale, restart]);
 
-  return { data, connected: status.connected, error: status.error, generation: status.generation, reopen };
+  const phase = phaseOf(reduce, data, status, stale);
+
+  return { data, connected: status.connected, error: status.error, phase, generation: status.generation, reopen };
 }
 
 // A subscription's rendering state. Before the first delivery is complete — transport
@@ -247,17 +318,19 @@ export function useFoldedSubscription<Data, Result, Variables extends AnyVariabl
 // the subscription has an error. `reconnecting` is a drop with last-known data held.
 export type SubscriptionPhase = 'connecting' | 'failed' | 'reconnecting' | 'live';
 
-// `snapshotComplete` means the first delivery has arrived: a collection watch's or an
-// event feed's Bookmark. Deriving it from "any data yet" instead would report a populated
-// collection as empty for the whole time the server spends listing it — `connected` flips
-// on the transport's open frame, which precedes the first row.
-export function subscriptionPhase(
-  snapshotComplete: boolean,
-  connected: boolean,
-  error: CombinedError | undefined,
+// The phase of `data` as `reduce` folded it. `stale` says it is the last connection's result,
+// standing in through a replay. Nothing whole yet is `connecting`, however long the transport
+// has been up: `connected` flips on the open frame, which precedes the first row, so an
+// empty list read off it would say "nothing here" over a set the server is still listing.
+export function phaseOf<Data, Result>(
+  reduce: SubscriptionReducer<Data, Result>,
+  data: Result | undefined,
+  { connected, error }: { connected: boolean; error?: CombinedError },
+  stale = false,
 ): SubscriptionPhase {
-  if (!snapshotComplete) return error ? 'failed' : 'connecting';
-  return connected ? 'live' : 'reconnecting';
+  const delivered = data === undefined ? 'partial' : deliveryOf(reduce, data);
+  if (delivered === 'partial') return error ? 'failed' : 'connecting';
+  return connected && !stale && delivered === 'whole' ? 'live' : 'reconnecting';
 }
 
 // Whether the first delivery is held. A consumer renders an empty state only then:

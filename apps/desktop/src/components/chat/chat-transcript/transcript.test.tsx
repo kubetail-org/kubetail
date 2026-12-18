@@ -50,8 +50,11 @@ vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
   // The catalog's watch, as the stub's last frame: none until it holds models.
   useModels: () => {
-    const { data } = catalog.current as { data?: { models: import('@/lib/models').Model[] } };
-    return { models: data?.models ?? [], snapshotComplete: data !== undefined };
+    const { data, live = true } = catalog.current as {
+      data?: { models: import('@/lib/models').Model[] };
+      live?: boolean;
+    };
+    return { models: data?.models ?? [], snapshotComplete: data !== undefined, live: data !== undefined && live };
   },
 }));
 // The real Markdown, under a spy that notes the text of each render.
@@ -1181,6 +1184,40 @@ describe('ChatTranscript', () => {
       for (const button of reloads().slice(4)) expect(button).toBeDisabled();
     });
 
+    // A catalog held through a reconnect may still list a model that left meanwhile.
+    it('is not offered while the catalog is reconnecting', () => {
+      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
+      draw(turns);
+      for (const button of reloads()) expect(button).toBeDisabled();
+    });
+
+    it('waits in the dialog for a reconnecting catalog, and keeps the edit', async () => {
+      const view = draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+
+      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
+      view.rerender(
+        wrap(
+          <ChatTranscript
+            messages={[...turns]}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+            permissionMode={null}
+          />,
+        ),
+      );
+
+      expect(screen.getByText('Waiting for the models to load.')).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      await confirm('Send');
+      expect(sendMock).not.toHaveBeenCalled();
+    });
+
     // The model can leave the catalog while the dialog is open: the edit stays.
     it('keeps the edit when its model leaves the catalog behind the dialog', async () => {
       const view = draw(turns);
@@ -1406,6 +1443,12 @@ describe('ChatTranscript', () => {
 
     it('is not offered before the list delivers the switch', () => {
       draw(failed, { sandboxAvailable: true, sandboxDisabled: undefined });
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+    });
+
+    it('is not offered while the catalog is reconnecting', () => {
+      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
+      draw(failed);
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 

@@ -27,6 +27,7 @@ const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } 
     notifications: null as Notification[] | null,
     unread: null as UnreadNotifications | null,
     incidents: null as Incident[] | null,
+    authoritative: true,
     // Whether the clusters' read has failed before its snapshot.
     clustersFailed: false,
     allError: null as string | null,
@@ -64,6 +65,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   useIncidents: (): IncidentsRead => ({
     incidents: state.incidents,
     phase: state.incidents === null ? 'connecting' : 'live',
+    absent: () => state.incidents !== null && state.authoritative,
   }),
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
@@ -137,6 +139,7 @@ beforeEach(() => {
   ];
   state.unread = { total: 1, critical: 1, warning: 0, info: 0 };
   state.incidents = [incidentRecord({ id: 'i1', subjectLabel: 'Node node-3' })];
+  state.authoritative = true;
   state.allError = null;
   state.marking = new Set();
   state.errors = new Map();
@@ -284,6 +287,19 @@ describe('NotificationsDialog', () => {
     state.incidents = [];
     renderDialog();
     await userEvent.click(row('Crash loop'));
+    expect(within(pane()!).getByText('Its incident is no longer kept.')).toBeInTheDocument();
+  });
+
+  // A held list lacks an incident raised since.
+  it('does not call an incident gone while the incidents cannot say so', async () => {
+    state.incidents = [];
+    state.authoritative = false;
+    const { rerender } = renderDialog();
+    await userEvent.click(row('Crash loop'));
+    expect(within(pane()!).queryByText('Its incident is no longer kept.')).not.toBeInTheDocument();
+
+    state.authoritative = true;
+    rerender(dialogElement());
     expect(within(pane()!).getByText('Its incident is no longer kept.')).toBeInTheDocument();
   });
 
@@ -466,19 +482,6 @@ describe('NotificationsDialog', () => {
     expect(button()).not.toHaveAttribute('aria-disabled');
   });
 
-  it('holds Investigate in chat while the clusters reconnect, though the pane still names its cluster', async () => {
-    state.clusters = [clusterRecord({ context: 'prod' })];
-    state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
-    const { rerender } = renderDialog();
-    await userEvent.click(row('On prod'));
-
-    state.clusters = null;
-    rerender(dialogElement());
-    const button = within(pane()!).getByRole('button', { name: 'Investigate in chat' });
-    expect(button).toHaveAccessibleDescription('Loading its cluster…');
-    expect(within(pane()!).getByText('prod')).toBeInTheDocument();
-  });
-
   it('says a notification with no cluster has none to investigate on before the clusters load', async () => {
     state.clusters = null;
     state.notifications = [notificationRecord({ id: 'n', title: 'Nowhere', clusterID: null })];
@@ -539,14 +542,10 @@ describe('NotificationsDialog', () => {
     expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeInTheDocument();
   });
 
-  it('shows every cluster once the picked one is gone, and keeps it while the clusters reconnect', async () => {
+  it('shows every cluster once the picked one is gone', async () => {
     state.clusters = [clusterRecord({ context: 'prod' })];
     const { rerender } = renderDialog();
     await pick('prod');
-
-    state.clusters = null;
-    rerender(dialogElement());
-    expect(picker()).toHaveTextContent('prod');
 
     state.clusters = [];
     rerender(dialogElement());

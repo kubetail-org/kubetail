@@ -39,7 +39,7 @@ const {
   const sandbox: { current: { available: boolean | undefined } } = { current: { available: true } };
   const watchError: { current: unknown } = { current: undefined };
   const ruleListError: { current: unknown } = { current: undefined };
-  const clusters: { current: unknown[] | null } = { current: null };
+  const clusters: { current: unknown[] | null; authoritative: boolean } = { current: null, authoritative: true };
   const settingsValue: { current: unknown } = { current: undefined };
   const args: unknown[] = [];
   return {
@@ -68,16 +68,23 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   useClusters: () => ({
     clusters: clustersState.current,
     phase: clustersState.current === null ? 'connecting' : 'live',
+    authoritative: clustersState.current !== null && clustersState.authoritative,
   }),
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', () => ({
   perFrame: () => () => undefined,
-  useFoldedSubscription: () => ({
-    data: settingsState.current,
-    connected: watchConnectedState.current,
-    error: watchErrorState.current,
-    reopen: reopenMock,
-  }),
+  useFoldedSubscription: () => {
+    let phase = 'live';
+    if (settingsState.current === undefined) phase = 'connecting';
+    else if (!watchConnectedState.current) phase = 'reconnecting';
+    return {
+      data: settingsState.current,
+      connected: watchConnectedState.current,
+      error: watchErrorState.current,
+      phase,
+      reopen: reopenMock,
+    };
+  },
 }));
 vi.mock('urql', () => ({
   useQuery: (args: { variables?: { clusterID: string }; pause?: boolean }) => {
@@ -170,6 +177,7 @@ beforeEach(() => {
   ruleListAnsweredFor.current = undefined;
   ruleListFetchingState.current = false;
   clustersState.current = [cluster('c1', 'dev-eks'), cluster('c2', 'prod-eu', 'Production')];
+  clustersState.authoritative = true;
   mutateMock.mockResolvedValue({ data: {} });
 });
 
@@ -515,20 +523,22 @@ describe('PermissionSettings', () => {
     expect(rules()).toHaveTextContent(allow.line);
   });
 
-  // A reconnecting watch holds no clusters, which says nothing of the one picked.
-  it('keeps the cluster picked while the clusters watch reconnects', async () => {
+  // A list that is not authoritative lacks what it has yet to read, which says nothing
+  // of the cluster picked.
+  it('keeps the cluster picked while the clusters list cannot say it is gone', async () => {
     const user = userEvent.setup();
     ruleListState.current = [];
-    const held = clustersState.current;
+    const whole = clustersState.current;
     render(<PermissionSettings />);
     await user.selectOptions(screen.getByRole('combobox', { name: 'Showing' }), 'c2');
 
-    clustersState.current = null;
+    clustersState.current = [cluster('c1', 'dev-eks')];
+    clustersState.authoritative = false;
     await nudge(user);
     expect(queryArgs.at(-1)).toMatchObject({ variables: { clusterID: 'c2' }, pause: false });
-    expect(screen.getByRole('combobox', { name: 'Showing' })).toHaveValue('c2');
 
-    clustersState.current = held;
+    clustersState.current = whole;
+    clustersState.authoritative = true;
     await nudge(user);
     expect(screen.getByRole('combobox', { name: 'Showing' })).toHaveValue('c2');
   });

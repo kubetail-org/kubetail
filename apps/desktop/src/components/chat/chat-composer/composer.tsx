@@ -178,7 +178,7 @@ export function ChatComposer({
   onSwitchPermissionMode = noop,
   oneLine = false,
 }: ChatComposerProps) {
-  const { models, snapshotComplete } = useModels();
+  const { models, snapshotComplete, live: catalogLive } = useModels();
   // Seeded only once both things it depends on have answered: before the messages
   // watch's Bookmark the last answer is whichever row arrived first, and before the
   // catalog there is nothing to check a pick against.
@@ -225,10 +225,11 @@ export function ChatComposer({
   // a model can leave the catalog, and the outbox outlives the composer. A pick
   // whose provider lists none (the ChatGPT plan, disconnected) stays, so a send
   // never moves to another provider unasked and the pick returns with its
-  // provider. Either way, without `picked` Send stays shut.
+  // provider. Either way, without `picked` Send stays shut. Only a live catalog moves
+  // it: a held one may lack a model that has since come back.
   const providerGone = pick != null && !models.some((m) => m.provider.id === pick.model.providerID);
   useEffect(() => {
-    if (pick && !picked && seed && !providerGone) setPick(seed);
+    if (catalogLive && pick && !picked && seed && !providerGone) setPick(seed);
   });
   const [, chatCancel] = useMutation(ChatCancelMutation);
 
@@ -342,10 +343,12 @@ export function ChatComposer({
   // for the same reason the button is not a Send: one turn per chat.
   // `picked` is the entry's own pick checked against the list, never a fallback
   // computed here: what `submit` sends is the entry's, so a stale one holds Send shut.
+  // A catalog held through a reconnect may still list a model that left meanwhile.
   const canSend =
     settled &&
     clusterID !== undefined &&
     picked !== null &&
+    catalogLive &&
     hasSnapshot(phase) &&
     !streaming &&
     !switching &&

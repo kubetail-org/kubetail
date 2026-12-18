@@ -86,7 +86,7 @@ function ExecutableRow({ executable }: { executable: SandboxExecutable }) {
 
 // The user's own executables, each with Remove, and the form that adds one.
 function RegisteredExecutables({ executables }: { executables: SandboxExecutables }) {
-  const { report, changing, registerError, removeError, register, remove } = executables;
+  const { report, live, changing, registerError, removeError, register, remove } = executables;
   const [name, setName] = useState('');
   const [invocation, setInvocation] = useState('');
   const registered = report?.filter((executable) => executable.registered) ?? [];
@@ -107,7 +107,8 @@ function RegisteredExecutables({ executables }: { executables: SandboxExecutable
             <span className="min-w-0 flex-1 font-mono break-all whitespace-pre-wrap">
               <VisibleText text={executable.invocation} trailing="end" />
             </span>
-            <Button size="sm" variant="ghost" disabled={changing} onClick={() => remove(executable.name)}>
+            {/* Remove names the executable alone: a held row may show one since registered again. */}
+            <Button size="sm" variant="ghost" disabled={changing || !live} onClick={() => remove(executable.name)}>
               Remove
             </Button>
           </li>

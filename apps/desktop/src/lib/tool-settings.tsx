@@ -51,6 +51,8 @@ export type ToolSetting = ToolSettingsStateWatchSubscription['toolSettingsStateW
 export type ToolSettings = {
   /** Undefined until the watch's first frame lands. */
   tools: ToolSetting[] | undefined;
+  /** Whether `tools` is current, not held through a reconnect: a switch acts on it only then. */
+  live: boolean;
   /** The tools whose setting is in flight, by name. */
   changing: ReadonlySet<string>;
   /** The last refused change's message, until the next one starts. */
@@ -60,7 +62,7 @@ export type ToolSettings = {
 
 export function useToolSettings(): ToolSettings {
   // Unshared: the dialog mounts late into any other window's stream.
-  const { data } = useFoldedSubscription<ToolSettingsStateWatchSubscription, ToolSetting[]>(
+  const { data, phase } = useFoldedSubscription<ToolSettingsStateWatchSubscription, ToolSetting[]>(
     { query: ToolSettingsStateWatchDocument },
     stateWatchReducer((next) => next.toolSettingsStateWatch),
     { unshared: true },
@@ -84,5 +86,5 @@ export function useToolSettings(): ToolSettings {
     [setMutation],
   );
 
-  return { tools: data, changing, error, set };
+  return { tools: data, live: phase === 'live', changing, error, set };
 }

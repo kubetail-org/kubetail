@@ -25,8 +25,8 @@ import type { KubeContextInfo } from '@/lib/kube-config';
 
 type ActiveKubeContext = {
   // Resolved name: the URL param when it names a present context, else the
-  // `KubeConfig.defaultContext`, else '' (clusters not reported yet, or no
-  // usable default).
+  // `KubeConfig.defaultContext`, else '' (clusters not reported yet, no usable
+  // default, or a param the list cannot yet say is gone).
   context: string;
   // The resolved context's full record (cluster/user); undefined until resolved.
   active: KubeContextInfo | undefined;
@@ -44,12 +44,16 @@ export function useActiveKubeContext(): ActiveKubeContext {
   // `strict: false`: read the merged search of whatever `_app` descendant renders this.
   const { kubeContext: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { kubeConfig, phase } = useKubeConfig();
+  const { kubeConfig, phase, authoritative } = useKubeConfig();
   const contexts = kubeConfig?.contexts ?? [];
-  // A param naming a gone context yields to the default — a stale deep link
+  const named = !!param && contexts.some((c) => c.name === param);
+  // A param the list lacks waits on no context until the list can say it is gone: a held
+  // list lacks a context added since. Then it yields to the default, so a stale deep link
   // never points at nothing.
-  const valid = param && contexts.some((c) => c.name === param) ? param : undefined;
-  const context = valid ?? kubeConfig?.defaultContext ?? '';
+  const waiting = !!param && !named && !authoritative;
+  let context = kubeConfig?.defaultContext ?? '';
+  if (named) context = param;
+  else if (waiting) context = '';
   const active = contexts.find((c) => c.name === context);
 
   // Leaves `chat` alone: the out-of-scope notice's "Switch to it" follows a chat to
@@ -59,7 +63,8 @@ export function useActiveKubeContext(): ActiveKubeContext {
     void navigate({ to: '.', search: (prev) => ({ ...prev, kubeContext: name }) });
   };
 
-  return { context, active, contexts, noneSelected: context === '' && contexts.length > 0, phase, setContext };
+  const noneSelected = context === '' && contexts.length > 0 && !waiting;
+  return { context, active, contexts, noneSelected, phase, setContext };
 }
 
 // Fixes the window's cluster in the `kubeContext` param once one resolves, so a later

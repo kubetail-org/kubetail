@@ -82,11 +82,11 @@ function toAuthState(s: AuthStateWatchSubscription['authStateWatch']): AuthState
 }
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  // Last-value semantics; reverts to "no frame yet" (→ loading) on a transport
-  // reconnect until the snapshot replays.
+  // Not held through a reconnect: a restarted Local-Server may have signed the user
+  // out, so the state is "no frame yet" (→ loading) until the snapshot replays.
   const { data } = useFoldedSubscription<AuthStateWatchSubscription, AuthStateWatchSubscription>(
     { query: AuthStateWatchDocument },
-    stateWatchReducer((next) => next),
+    stateWatchReducer((next) => next, { hold: false }),
   );
   const [, runStartLogin] = useMutation(AuthLoginStartMutation);
   const [, runLogout] = useMutation(AuthLogoutMutation);

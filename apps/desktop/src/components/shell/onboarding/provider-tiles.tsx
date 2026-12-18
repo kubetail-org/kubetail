@@ -25,7 +25,6 @@ import { useRef, useState } from 'react';
 import { ChatGPTPlanDialog } from '@/components/settings/chatgpt-plan-dialog';
 import { useFirstConnectionConfirm } from '@/lib/chatgpt-plan-confirm';
 import { CHATGPT_ID, GOOGLE_ID, OPENROUTER_ID, useConnectors } from '@/lib/connectors';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { providersOf, useModels } from '@/lib/models';
 import { CHECKING_KEYCHAIN, useOpenModelProviderKeys, useProviderCredentials } from '@/lib/provider-credentials';
 
@@ -60,19 +59,13 @@ const SIGN_IN_ONLY = new Set([CHATGPT_ID, GOOGLE_ID]);
 type TileState = 'connected' | 'key-found' | 'checking' | 'not-connected';
 
 export function ProviderTiles() {
-  const catalog = useModels();
-  const liveKeys = useProviderCredentials();
+  // Each watch holds its last frame through a reconnect, so neither the grid nor an
+  // open dialog empties or drops a draft; a save still waits on `keys.live`.
+  const { models, snapshotComplete: modelsSettled } = useModels();
+  const keys = useProviderCredentials();
+  const { credentials, snapshotComplete: keysSettled } = keys;
   const openKeys = useOpenModelProviderKeys();
-  const liveConnectors = useConnectors();
-  // A reconnect masks a watch until its next snapshot. The grid and an open dialog
-  // draw what each watch last held, so neither empties nor drops a draft; a save
-  // still waits on the live snapshot (`keys.snapshotComplete`).
-  const models = useLastSettled(catalog.models, catalog.snapshotComplete);
-  const modelsSettled = useLastSettled(catalog.snapshotComplete, catalog.snapshotComplete);
-  const credentials = useLastSettled(liveKeys.credentials, liveKeys.snapshotComplete);
-  const keysSettled = useLastSettled(liveKeys.snapshotComplete, liveKeys.snapshotComplete);
-  const connectors = useLastSettled(liveConnectors.connectors, liveConnectors.snapshotComplete);
-  const keys = { ...liveKeys, credentials };
+  const { connectors, live: connectorsLive } = useConnectors();
   // Held here, not in the dialog, which closes itself as the sign-in connects.
   const confirm = useFirstConnectionConfirm(connectors.find((c) => c.chatgpt)?.chatgpt?.connection);
   // The provider whose dialog was last opened. It outlives `open`, so the dialog
@@ -147,7 +140,7 @@ export function ProviderTiles() {
           onClose={closeOpening(opening)}
           connectors={connectors}
           keys={keys}
-          connectorsSnapshotComplete={liveConnectors.snapshotComplete}
+          connectorsLive={connectorsLive}
           served={served}
           onChatGPTSent={confirm.sent}
           onOpenKeys={openKeys}

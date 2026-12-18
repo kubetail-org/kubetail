@@ -118,6 +118,19 @@ describe('AuthProvider / useAuthState', () => {
     expect(result.current.authState.authenticated).toBe(true);
   });
 
+  // A restarted Local-Server may have signed the user out.
+  it('is loading, signed out, from a reconnect until its replay', async () => {
+    const { result } = renderAuthState();
+    await flush();
+    act(() => liveChannel().onmessage!(JSON.stringify({ type: 'open' })));
+    act(() => pushAuthState(SIGNED_IN));
+    await waitFor(() => expect(result.current.authState.authenticated).toBe(true));
+
+    act(() => liveChannel().onmessage!(JSON.stringify({ type: 'open' })));
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.authState.authenticated).toBe(false);
+  });
+
   it('adopts the identity from a signed-in frame', async () => {
     const { result } = renderAuthState();
     await flush();

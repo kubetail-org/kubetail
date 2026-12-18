@@ -27,7 +27,7 @@ export function useFollowNotification(
   onFollow: (target: FollowTarget) => void,
   active: boolean,
 ): { waitingID: string | null; follow: (notification: Notification) => void } {
-  const { incidents } = useIncidents();
+  const incidents = useIncidents();
   const [waitingID, setWaitingID] = useState<string | null>(null);
   // What a wait decided, each a new object, and the last one followed, so a redraw
   // with a new `onFollow` follows nothing again.
@@ -43,10 +43,13 @@ export function useFollowNotification(
   const waiting = waitingID === null ? undefined : notifications?.find((n) => n.id === waitingID);
   if (waitingID !== null && (!active || (notifications !== null && !waiting))) {
     setWaitingID(null);
-  } else if (waiting && incidents !== null) {
-    // Decided in the render the incidents land in.
-    setWaitingID(null);
-    setDecided(followTarget(waiting, incidents));
+  } else if (waiting) {
+    // Decided in the render the incidents can answer in.
+    const target = followTarget(waiting, incidents);
+    if (target) {
+      setWaitingID(null);
+      setDecided(target);
+    }
   }
 
   const follow = (notification: Notification) => {

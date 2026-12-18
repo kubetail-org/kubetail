@@ -16,8 +16,17 @@
 import { perFrame } from './use-folded-subscription';
 import type { SubscriptionReducer } from './use-folded-subscription';
 
-// Every frame is the whole value, so each replaces what is held. Undefined until the first
-// frame lands is what tells "not known yet" from an empty value.
-export function stateWatchReducer<Data, Value>(select: (data: Data) => Value): SubscriptionReducer<Data, Value> {
-  return perFrame((_prev, data) => select(data));
+// A `restart` that keeps the last result. One identity for every reducer, so a reducer
+// built inline each render keeps the hook's memo.
+export const keepLast = <Result>(last: Result): Result => last;
+
+// A reconnect keeps the last value on show until the replay's frame replaces it. A read
+// that is wrong when out of date passes `hold: false`, and blanks until then.
+export function stateWatchReducer<Data, Value>(
+  select: (data: Data) => Value,
+  { hold = true }: { hold?: boolean } = {},
+): SubscriptionReducer<Data, Value> {
+  const reduce: SubscriptionReducer<Data, Value> = perFrame((_prev, data) => select(data));
+  if (hold) reduce.restart = keepLast;
+  return reduce;
 }

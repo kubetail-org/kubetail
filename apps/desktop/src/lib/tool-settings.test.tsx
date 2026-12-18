@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The seams: the watch's frames, folded by the hook's own reducer, and the
 // mutation, answering what each test stages.
 const { watch, useMutationMock, setMutation } = vi.hoisted(() => ({
-  watch: {} as { frames?: unknown[]; options?: unknown },
+  watch: {} as { frames?: unknown[]; options?: unknown; phase?: string },
   useMutationMock: vi.fn(),
   setMutation: vi.fn(),
 }));
@@ -29,7 +29,11 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
       frames.reduce<R | undefined>(step, prev),
   useFoldedSubscription: (_args: unknown, reduce: (prev: unknown, frames: unknown[]) => unknown, options: unknown) => {
     watch.options = options;
-    return { data: watch.frames ? reduce(undefined, watch.frames) : undefined, connected: true };
+    return {
+      data: watch.frames ? reduce(undefined, watch.frames) : undefined,
+      connected: true,
+      phase: watch.phase ?? 'live',
+    };
   },
 }));
 vi.mock('urql', () => ({ useMutation: useMutationMock }));
@@ -59,6 +63,7 @@ const listed = [
 beforeEach(() => {
   vi.clearAllMocks();
   watch.frames = undefined;
+  watch.phase = undefined;
   useMutationMock.mockImplementation(() => [{}, setMutation]);
 });
 
@@ -71,6 +76,18 @@ describe('useToolSettings', () => {
     rerender();
     expect(result.current.tools).toEqual(listed);
     expect(watch.options).toEqual({ unshared: true });
+  });
+
+  it('is live only while the watch is', () => {
+    watch.frames = [{ toolSettingsStateWatch: listed }];
+    watch.phase = 'reconnecting';
+    const { result, rerender } = renderHook(() => useToolSettings());
+    expect(result.current.tools).toEqual(listed);
+    expect(result.current.live).toBe(false);
+
+    watch.phase = 'live';
+    rerender();
+    expect(result.current.live).toBe(true);
   });
 
   it('sets a tool, in flight until it answers', async () => {

@@ -45,8 +45,9 @@ const exe = (name: string) => ({
 });
 const listed = [exe('kubectl'), exe('helm')];
 
-// The watch's last frame, folded through the reducer the hook handed over.
+// The watch's last frame, folded through the reducer the hook handed over, and its phase.
 let report: unknown;
+let phase: string;
 let lastReducer: ((prev: unknown, frames: unknown[]) => unknown) | undefined;
 function pushFrame(probing: boolean, probes: number, executables = listed) {
   report = lastReducer!(report, [{ sandboxExecutablesStateWatch: { probing, probes, executables } }]);
@@ -55,9 +56,10 @@ function pushFrame(probing: boolean, probes: number, executables = listed) {
 beforeEach(() => {
   vi.clearAllMocks();
   report = undefined;
+  phase = 'live';
   useFoldedSubscriptionMock.mockImplementation((_args, reduce) => {
     lastReducer = reduce;
-    return { data: report, connected: true };
+    return { data: report, connected: true, phase };
   });
   ['SandboxExecutablesProbe', 'SandboxExecutableRegister', 'SandboxExecutableRemove'].forEach((doc) => {
     mutations[doc] = vi.fn(async () => ({ data: {} }));
@@ -86,6 +88,12 @@ describe('useSandboxExecutables', () => {
     pushFrame(false, 0);
     rerender();
     expect(result.current.report).toEqual(listed);
+    expect(result.current.live).toBe(true);
+
+    phase = 'reconnecting';
+    rerender();
+    expect(result.current.report).toEqual(listed);
+    expect(result.current.live).toBe(false);
   });
 
   it('probes: held down from the press until the watch counts the probe, whether the mutation has answered or not', async () => {
@@ -120,6 +128,26 @@ describe('useSandboxExecutables', () => {
     });
     expect(result.current.probing).toBe(true);
 
+    pushFrame(false, 1);
+    rerender();
+    expect(result.current.probing).toBe(false);
+  });
+
+  it("counts from nothing when pressed over a report held through a reconnect, since a restarted Local-Server's count starts over", () => {
+    const { result, rerender } = renderHook(() => useSandboxExecutables());
+    pushFrame(false, 5);
+    rerender();
+
+    phase = 'reconnecting';
+    rerender();
+    act(() => {
+      void result.current.probe();
+    });
+    expect(result.current.probing).toBe(true);
+
+    // The new process's first probe ends.
+    phase = 'live';
+    report = undefined;
     pushFrame(false, 1);
     rerender();
     expect(result.current.probing).toBe(false);

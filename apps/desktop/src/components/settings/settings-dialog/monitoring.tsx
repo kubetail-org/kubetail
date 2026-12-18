@@ -44,7 +44,7 @@ export function MonitoringSettings() {
   const signals = useMonitorSignals();
   const { changing, errors, set } = useMonitorTargetEnabledSet();
   const { clusters } = useClusters();
-  const triageModel = useMonitoringTriageModel();
+  const { setting: triageModel, live: triageModelLive } = useMonitoringTriageModel();
   // Nothing before the Bookmarks: a half-listed set must not read as the whole.
   if (targets === null) return null;
 
@@ -58,7 +58,7 @@ export function MonitoringSettings() {
     <Intro
       lede={`While Kubetail is running, the tray included, it watches each enabled target for${watched}. A quit app watches nothing.`}
     >
-      {triageModel !== undefined && <AutomaticTriage setting={triageModel} />}
+      {triageModel !== undefined && <AutomaticTriage setting={triageModel} live={triageModelLive} />}
       {targets.length > 0 ? (
         <ul className="divide-y rounded-lg border">
           {targets.map((target) => (
@@ -80,8 +80,10 @@ export function MonitoringSettings() {
 }
 
 // The automatic triage setting as the watch holds it, and the way to turn it off. It
-// is turned on beside an incident's Triage with AI, where a model is picked.
-function AutomaticTriage({ setting }: { setting: MonitoringTriageModel | null }) {
+// is turned on beside an incident's Triage with AI, where a model is picked. A setting
+// held through a reconnect may name a model another window has since replaced, so
+// Turn off waits for a live one.
+function AutomaticTriage({ setting, live }: { setting: MonitoringTriageModel | null; live: boolean }) {
   const { sending, error, turnOff } = useMonitoringTriageModelOff();
   return (
     <section aria-label="Automatic triage" className="flex flex-col gap-2 rounded-lg border px-4 py-3">
@@ -99,7 +101,7 @@ function AutomaticTriage({ setting }: { setting: MonitoringTriageModel | null })
           </span>
         </div>
         {setting && (
-          <Button type="button" variant="outline" size="sm" disabled={sending} onClick={() => void turnOff()}>
+          <Button type="button" variant="outline" size="sm" disabled={sending || !live} onClick={() => void turnOff()}>
             Turn off
           </Button>
         )}

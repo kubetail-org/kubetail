@@ -57,9 +57,30 @@ from its body.
 
 `collectionWatchReducer` keeps the last `Bookmark`'s revision, null until one carries one. It
 folds a stream's snapshot beside the list it shows and swaps it in at the `Bookmark`, so rows
-show at the `Bookmark`, not one by one. Its `restart`, which `useFoldedSubscription` reads off
-the reducer, keeps the last whole list on show through a reconnect's replay, and
-`collectionPhase` reads `reconnecting` until the replay's `Bookmark`.
+show at the `Bookmark`, not one by one.
+
+## Holding through a reconnect
+
+**A reducer's `restart` is what a reconnect's stream folds onto, and what stays on show until
+its replay is whole.** `stateWatchReducer` and `keyedStateWatchReducer` restart onto their last
+value, and `collectionWatchReducer` onto its last whole list, which the replay's `Bookmark`
+swaps out. A replay's `Deleted` leaves the list on show at once. The hold belongs to the
+request: a change of variables or a pause holds nothing, and `reopen()` keeps it.
+
+- **Hold at the fold, never in a view.** A view draws what its hook returns.
+- **A read that must be current passes `stateWatchReducer(select, { hold: false })`** and is
+  undefined through a replay: `usePermissionModes`, `useSandboxDefault`,
+  `useFolderBoundariesStateWatch`, `AuthProvider`.
+- **A replay Local-Server refuses holds nothing**: the phase is `failed`. A stream that was
+  whole and then died keeps its result as last-known. `keepRefused` keeps a refused one too,
+  for a view that draws `error` over what it holds (`usePermissionSettings`).
+- **A held list lacks what was added since.** A caller that acts on a miss waits for a list
+  that can say so: `isAuthoritative(state, phase)` for a lookup by anything but the id,
+  `isAbsent(state, phase, id)` for one by id. `useClusters()` answers
+  `authoritative` and `absent(id)`, `useIncidents()` answers `absent(id)`, and
+  `useActiveCluster()` answers `known`.
+
+→ [ADR: hold a watch's last result at the fold](../adr/2026-12-18-hold-a-watchs-last-result-at-the-fold.md)
 
 ## Shared and unshared streams
 
@@ -78,10 +99,11 @@ and its `onOpenFailed` are its own.
   its first healthy frame. Its `networkError` is a transport that dropped or could not dial,
   cleared by the reconnect's `open`. A retry that cannot dial carries both. A graceful
   completion sets none.
-- **A screen reads one `SubscriptionPhase`**, from `subscriptionPhase(snapshotComplete,
-  connected, error)`. Before the first delivery ([Endings and failures](README.md#endings-and-failures))
-  it is `connecting`, or `failed` once there is an `error`. After it, `live` or `reconnecting`.
-  `hasSnapshot(phase)` says whether an empty list means empty. A hook that joins several
+- **A screen reads one `SubscriptionPhase`**, `useFoldedSubscription`'s `phase`. Before the
+  first delivery is whole ([Endings and failures](README.md#endings-and-failures)) it is
+  `connecting`, or `failed` once there is an `error`. After it, `live`, or `reconnecting` while
+  the result on show is the last connection's. `hasSnapshot(phase)` says whether an empty list
+  means empty; only `live` says a row the list lacks is gone. A hook that joins several
   subscriptions answers `combinePhases` of theirs (`useIncidents()`'s `{ incidents, phase }`).
 - **A `subscriptionFailed` frame says how the subscription failed**: `open` when the Local
   Server refused it, `stream` when one that opened died. An operation whose context carries

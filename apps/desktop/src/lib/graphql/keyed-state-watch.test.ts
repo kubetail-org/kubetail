@@ -39,4 +39,11 @@ describe('keyedStateWatchReducer', () => {
     expect(next.get('b')).toEqual({ key: 'b', v: 2 });
     expect(first.get('a')).toEqual({ key: 'a', v: 1 });
   });
+
+  it('restarts onto its last map, so a replay sets its values over it', () => {
+    const first = reduce(undefined, [{ reading: { key: 'a', v: 1 } }, { reading: { key: 'b', v: 2 } }]);
+    const replayed = reduce(reduce.restart?.(first), [{ reading: { key: 'a', v: 3 } }]);
+    expect(replayed.get('a')).toEqual({ key: 'a', v: 3 });
+    expect(replayed.get('b')).toEqual({ key: 'b', v: 2 });
+  });
 });
