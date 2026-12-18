@@ -253,9 +253,10 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     steps:
+      # The workflow's own revision, not the tag, so a dry run tests a change
+      # to the checkers against the packages built from the tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/desktop/v${{ needs.config.outputs.version }}
           persist-credentials: false
 
       - name: Download bundle
