@@ -18,13 +18,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ClusterCachedDataEvent, InvolvedObject } from './cluster-cached-data-events';
 
 // Same seams as dashboard-nav.test.tsx: mock useFoldedSubscription (an accumulator
-// stand-in that captures the reducer), the clusters provider, and the active-context
-// hook.
+// stand-in that captures the reducer), the clusters provider, and the active cluster.
 const { useFoldedSubscriptionMock } = vi.hoisted(() => ({ useFoldedSubscriptionMock: vi.fn() }));
-const { useClustersMock, useActiveKubeContextMock } = vi.hoisted(() => ({
-  useClustersMock: vi.fn(),
-  useActiveKubeContextMock: vi.fn(),
-}));
+const { useClustersMock } = vi.hoisted(() => ({ useClustersMock: vi.fn() }));
 const { statusState } = vi.hoisted(() => ({
   statusState: { snapshot: { connected: true, generation: 0 } },
 }));
@@ -37,7 +33,15 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
   useClusters: useClustersMock,
 }));
-vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: useActiveKubeContextMock }));
+// The window is on the one record the clusters mock lists, once it lists one.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const cluster = (useClustersMock() as { clusters?: { id: string; activeCache: { id: string } | null }[] })
+      .clusters?.[0];
+    const cacheID = cluster?.activeCache?.id;
+    return { cluster, clusterID: cluster?.id, cacheID, active: !!(cluster && cacheID) };
+  },
+}));
 
 const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const {
@@ -115,7 +119,6 @@ beforeEach(() => {
   lastArgs = undefined;
   lastReducer = undefined;
   statusState.snapshot = { connected: true, generation: 0 };
-  useActiveKubeContextMock.mockReturnValue({ context: 'prod' });
   useFoldedSubscriptionMock.mockImplementation((args: typeof lastArgs, reducer: typeof lastReducer) => {
     lastArgs = args;
     lastReducer = reducer;

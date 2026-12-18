@@ -15,6 +15,7 @@
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { createRoute } from '@tanstack/react-router';
 import { useCallback, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { useAskAboutObject } from '@/components/dashboard/ask-about-object';
 import { DashboardBreadcrumbBar } from '@/components/dashboard/breadcrumb-bar';
@@ -24,11 +25,13 @@ import { ObjectsTable } from '@/components/dashboard/objects-table';
 import { OverviewPage } from '@/components/dashboard/overview';
 import { PageHeader } from '@/components/dashboard/page-header';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { useActiveKubeContext } from '@/lib/active-kube-context';
+import { useActiveCluster } from '@/lib/active-cluster';
+import type { ClusterStanding } from '@/lib/active-cluster';
 import { useClusterCachedDataEvents } from '@/lib/cluster-cached-data-events';
 import { useClusterCachedDataKinds } from '@/lib/cluster-cached-data-kinds';
 import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
+import { displayName } from '@/lib/clusters';
 import {
   DEFAULT_DASHBOARD_RESOURCE,
   dashboardResourceLabel,
@@ -66,11 +69,13 @@ type OpenObject = { scope: string; uid: string; namespace: string; name: string 
 // Each resource is a page under the breadcrumb bar, a note over a panel: `overview` →
 // `OverviewPage`; `events` → `EventsPage`; a resolved discovered kind → `KindPage`; anything
 // else → `MissingKindPage`. Label and kind resolve against the same live catalog the
-// sidebar uses. A window on no cluster, with contexts to pick from, draws one note in
-// place of every page.
+// sidebar uses. A window that waits on its cluster in a way the user can resolve draws one
+// note in place of every page.
 function Dashboard() {
   const { resource } = Route.useSearch();
-  const { noneSelected } = useActiveKubeContext();
+  const { cluster, standing } = useActiveCluster();
+  const note = standingNote(standing, cluster && displayName(cluster));
+  const waits = note !== undefined;
   const { kinds, active, cacheID, phase } = useClusterCachedDataKinds();
   const resolved = resolveDashboardResource(resource);
   // The catalog re-emits on count churn — memoize so a Modified frame doesn't rescan it
@@ -114,20 +119,20 @@ function Dashboard() {
   const shownAPIVersion = kind?.apiVersion;
   const shownResource = kind?.resource;
   const shownPage = useMemo((): ShownPage | undefined => {
-    if (noneSelected) return undefined;
+    if (waits) return undefined;
     if (resolved === DEFAULT_DASHBOARD_RESOURCE) return { page: 'OVERVIEW', label };
     if (resolved === 'events') return { page: 'EVENTS', label };
     return shownAPIVersion !== undefined && shownResource !== undefined
       ? { page: 'KIND', label, apiVersion: shownAPIVersion, resource: shownResource, served }
       : undefined;
-  }, [noneSelected, resolved, label, shownAPIVersion, shownResource, served]);
+  }, [waits, resolved, label, shownAPIVersion, shownResource, served]);
   // A cluster-scoped kind's page ignores the namespace scope, so the send names none.
   const clusterScoped = shownPage?.page === 'KIND' && kind?.scope !== 'Namespaced';
   useShowDashboardPage(shownPage, clusterScoped ? undefined : namespace);
 
   let page;
-  if (noneSelected) {
-    page = <Note>No cluster selected. Pick one from the cluster menu at the top of the window.</Note>;
+  if (waits) {
+    page = <Note testID="dashboard-note">{note} Pick one from the cluster menu at the top of the window.</Note>;
   } else if (resolved === DEFAULT_DASHBOARD_RESOURCE) {
     page = <OverviewPage />;
   } else if (resolved === 'events') {
@@ -141,7 +146,7 @@ function Dashboard() {
   }
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <DashboardBreadcrumbBar resource={resolved} label={label} kind={kind} object={noneSelected ? undefined : open} />
+      <DashboardBreadcrumbBar resource={resolved} label={label} kind={kind} object={waits ? undefined : open} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col px-4 py-3">{page}</div>
     </section>
   );
@@ -296,6 +301,39 @@ function MissingKindPage({ label, active, phase }: MissingKindPageProps) {
   return <Note>This cluster does not serve {name}, or your credentials cannot list them.</Note>;
 }
 
-function Note({ children }: { children: React.ReactNode }) {
-  return <p className="text-sm text-muted-foreground">{children}</p>;
+function Note({ children, testID }: { children: ReactNode; testID?: string }) {
+  return (
+    <p data-testid={testID} className="text-sm text-muted-foreground">
+      {children}
+    </p>
+  );
+}
+
+// What the dashboard says in place of its pages while the window waits on its cluster in a
+// way a pick resolves; undefined where the pages draw, which say for themselves that they
+// are connecting or have no cache. `name` is the held record's, and cluster data.
+function standingNote(standing: ClusterStanding, name: string | undefined): ReactNode {
+  const named = <VisibleText text={name ?? ''} />;
+  switch (standing) {
+    case 'ready':
+    case 'connecting':
+    case 'no-clusters':
+      return undefined;
+    case 'disabled':
+      return <>{named} is disabled.</>;
+    case 'not-from-kubeconfig':
+      return <>{named} has no kubeconfig context.</>;
+    case 'context-gone':
+      return <>{named}’s context is no longer in your kubeconfig.</>;
+    case 'checking':
+      return <>Kubetail is still checking {named}.</>;
+    case 'unreadable':
+      return 'Kubetail can’t read this cluster’s settings.';
+    case 'gone':
+      return 'This cluster no longer exists.';
+    case 'unsettled':
+      return 'Kubetail can’t read every cluster, so it has not picked one.';
+    case 'none-selected':
+      return 'No cluster selected.';
+  }
 }

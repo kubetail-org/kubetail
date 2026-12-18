@@ -28,10 +28,12 @@ vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 
 // The window's cluster, which a test moves as a switch would before rendering again.
 const { active } = vi.hoisted(() => {
-  const state: { clusterID: string | undefined } = { clusterID: 'c1' };
+  const state: { clusterID: string | undefined; ready: boolean } = { clusterID: 'c1', ready: true };
   return { active: state };
 });
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: active.clusterID }) }));
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => ({ clusterID: active.clusterID, ready: active.ready }),
+}));
 
 const { askDraft, useAskAboutObject, whyDraft } = await import('./ask-about-object');
 
@@ -62,6 +64,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   active.clusterID = 'c1';
+  active.ready = true;
 });
 
 describe('askDraft', () => {
@@ -156,8 +159,18 @@ describe('useAskAboutObject', () => {
     expect(result.current.canAsk).toBe(true);
   });
 
+  // A held record can be deleted by the replay, stranding the draft under it.
+  it('asks nothing until the window’s cluster is ready on a live list', () => {
+    active.ready = false;
+    const { result } = renderAsk();
+    expect(result.current.canAsk).toBe(false);
+    act(() => result.current.ask(POD));
+    expect(result.current.newChat.draft).toBe('');
+  });
+
   it('asks nothing with no cluster', () => {
     active.clusterID = undefined;
+    active.ready = false;
     const { result } = renderAsk();
     expect(result.current.canAsk).toBe(false);
     act(() => result.current.ask(POD));

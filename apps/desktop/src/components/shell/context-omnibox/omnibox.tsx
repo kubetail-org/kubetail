@@ -28,13 +28,15 @@ import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { ClusterPicker } from '@/components/cluster/cluster-picker';
 import { ClusterStatusPopover } from '@/components/cluster/cluster-status';
 import { UnverifiedTLSBadge } from '@/components/cluster/unverified-tls-badge';
-import { useActiveKubeContext } from '@/lib/active-kube-context';
-import { contextHealth } from '@/lib/cluster-health';
+import { VisibleText } from '@/components/primitives/visible-text';
+import { useActiveCluster } from '@/lib/active-cluster';
+import type { ClusterStanding } from '@/lib/active-cluster';
+import { clusterHealth } from '@/lib/cluster-health';
 import type { Health } from '@/lib/cluster-health';
-import { clusterForContext, useClusters } from '@/lib/clusters';
+import { type Cluster, displayName } from '@/lib/clusters';
 import { APP_BAR_HOVER_CLASS, APP_BAR_RAISED_CLASS } from '@/lib/control-style';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
-import { tlsUnverifiedReason } from '@/lib/kube-config';
+import { isSwitchable, tlsUnverifiedReason } from '@/lib/kube-config';
+import { visibleTitle } from '@/lib/visible-text';
 
 import { ModeTabs } from './mode-tabs';
 
@@ -69,20 +71,25 @@ function ServerGlyph({ health }: { health?: Health }) {
   );
 }
 
+// The kubeconfig context the status button reads, or undefined where it draws none.
+function statusContext(cluster: Cluster | undefined): string | undefined {
+  return cluster && isSwitchable(cluster) ? cluster.spec.source.kubeconfig?.context : undefined;
+}
+
 // The server icon as its own control, opening the window's cluster's status: `icon-sm`'s
 // 28px, a circle, its icon gray. Its hit area covers the chip's 6px left padding and the
 // pill's 4px beside it, half the 2px gap before the trigger, and the 2px above and below it
 // in the chip and the pill's 3px past that. The insets count from inside the button's own
 // 1px transparent border (the library's, for its focus ring). Under 14rem the chip's
-// padding goes, leaving the name room. Nothing while the window is on no cluster: the
-// trigger draws the bare icon then.
+// padding goes, leaving the name room. Only for a switchable record, a held one included:
+// the status reads the kubeconfig's context and offers a reconnect Local-Server refuses
+// any other. Without one the trigger draws the bare icon.
 function StatusButton({ anchorRef }: { anchorRef: RefObject<HTMLElement | null> }) {
-  const { context } = useActiveKubeContext();
-  const { clusters } = useClusters();
-  if (context === '') return null;
+  const { cluster } = useActiveCluster();
+  const context = statusContext(cluster);
+  if (!cluster || context === undefined) return null;
 
-  const cluster = clusterForContext(clusters, context);
-  const health = contextHealth(clusters, context);
+  const health = clusterHealth(cluster);
   return (
     <ClusterStatusPopover anchorRef={anchorRef} context={context} cluster={cluster}>
       <Button
@@ -101,34 +108,72 @@ function StatusButton({ anchorRef }: { anchorRef: RefObject<HTMLElement | null> 
   );
 }
 
+// Why a window on a record it holds cannot start a turn there: what the trigger shows
+// beside the name, and how its accessible name says it.
+const WAITING_WORDS: Partial<Record<ClusterStanding, { shown: string; spoken: string }>> = {
+  disabled: { shown: 'Disabled', spoken: 'disabled' },
+  'not-from-kubeconfig': { shown: 'Not from kubeconfig', spoken: 'not from kubeconfig' },
+  'context-gone': { shown: 'Not in kubeconfig', spoken: 'not in kubeconfig' },
+  checking: { shown: 'Checking…', spoken: 'checking' },
+  unreadable: { shown: 'Can’t read', spoken: 'can’t read' },
+};
+
+// The cluster's name, cluster data: every invisible or reordering character spelled out.
+function TriggerName({ text }: { text: string }) {
+  return (
+    <span data-testid="cluster-trigger-name" className="truncate font-semibold text-foreground">
+      <VisibleText text={text} />
+    </span>
+  );
+}
+
+// Words in place of a name, which a narrow omnibox drops, keeping them as the button's name.
+function Words({ children }: { children: ReactNode }) {
+  return <span className={cn('text-xs text-muted-foreground', COMPACT_HIDDEN)}>{children}</span>;
+}
+
 // The rest of the chip after the status button, reading the window's cluster with its TLS
-// badge, or why there is none. A button of its own, with its own hover: it fills the chip's
-// height, its padding 6px on the left and 4px on the right, so a truncated name ends just
-// short of the tabs. Its hit area reaches over the pill's 3px above and below, half the 2px
-// gap after the status button and the room after the chip, so a press anywhere there lands
-// on it; where that room has closed, the tabs, drawn later, take the press. In a narrow
-// omnibox the name truncates first and the badge shrinks to its icon, so the warning stays;
-// the connecting and empty states draw their icon alone, their words left to the button's
-// name. With no cluster it also draws the bare icon, where the status button would be.
+// badge, or what the window waits on. A button of its own, with its own hover: it fills the
+// chip's height, its padding 6px on the left and 4px on the right, so a truncated name ends
+// just short of the tabs. Its hit area reaches over the pill's 3px above and below, half the
+// 2px gap after the status button and the room after the chip, so a press anywhere there
+// lands on it; where that room has closed, the tabs, drawn later, take the press. In a
+// narrow omnibox the name truncates first and the badge shrinks to its icon, so the warning
+// stays; the other words drop, left to the button's name. With no record it also draws the
+// bare icon, where the status button would be.
 function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null> }) {
-  const { context, active, noneSelected, phase } = useActiveKubeContext();
-  const hasCluster = context !== '';
+  const { cluster, standing } = useActiveCluster();
+  // Where the status button draws none, the trigger draws the bare icon in its place.
+  const hasStatus = statusContext(cluster) !== undefined;
+  const waiting = WAITING_WORDS[standing];
 
   let name: string;
   let label: ReactNode;
-  if (hasCluster) {
-    const entry = active?.clusterEntry ?? null;
+  // The held row's endpoint, an unreadable record's included: its last word on TLS stands.
+  const entry = cluster?.status.source.kubeconfig?.cluster.entry ?? null;
+  const tls = tlsUnverifiedReason(entry) ? ', unverified TLS' : '';
+  if (standing === 'ready' && cluster) {
+    const clusterName = displayName(cluster);
     // The button's name stands in for everything inside it, the badge's words included.
-    name = tlsUnverifiedReason(entry) ? `Cluster: ${context}, unverified TLS` : `Cluster: ${context}`;
+    name = `Cluster: ${visibleTitle(clusterName)}${tls}`;
     label = (
       <>
-        <span data-testid="cluster-trigger-name" className="truncate font-semibold text-foreground">
-          {context}
-        </span>
+        <TriggerName text={clusterName} />
         <UnverifiedTLSBadge entry={entry} collapsible />
       </>
     );
-  } else if (!hasSnapshot(phase)) {
+  } else if (waiting) {
+    // An unreadable record names its held row, if any.
+    const clusterName = cluster ? displayName(cluster) : undefined;
+    name = `Cluster: ${clusterName === undefined ? 'unknown' : visibleTitle(clusterName)}, ${waiting.spoken}${tls}`;
+    label = (
+      <>
+        <TriggerName text={clusterName ?? 'Unknown cluster'} />
+        <Words>{waiting.shown}</Words>
+        <UnverifiedTLSBadge entry={entry} collapsible />
+      </>
+    );
+  } else if (standing === 'connecting') {
     // Said apart from "No kubeconfig", so a stalled first dial does not read as
     // a permanent absence.
     name = 'Cluster: connecting';
@@ -138,12 +183,18 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
         <span className={COMPACT_HIDDEN}>Connecting…</span>
       </span>
     );
-  } else if (noneSelected) {
+  } else if (standing === 'gone') {
+    name = 'Cluster: removed';
+    label = <Words>Cluster removed</Words>;
+  } else if (standing === 'unsettled') {
+    name = 'Cluster: not picked';
+    label = <Words>Choose a cluster</Words>;
+  } else if (standing === 'none-selected') {
     name = 'Cluster: none selected';
-    label = <span className={cn('text-xs text-muted-foreground', COMPACT_HIDDEN)}>No cluster selected</span>;
+    label = <Words>No cluster selected</Words>;
   } else {
     name = 'Cluster: no kubeconfig';
-    label = <span className={cn('text-xs text-muted-foreground', COMPACT_HIDDEN)}>No kubeconfig</span>;
+    label = <Words>No kubeconfig</Words>;
   }
 
   return (
@@ -157,10 +208,10 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
           APP_BAR_HOVER_CLASS,
           // With no status button, the bare icon takes its place and the hit area its
           // reach over the chip's and the pill's left padding.
-          hasCluster ? 'pl-1.5 after:-left-px' : 'after:-left-2.5 @max-[14rem]:after:-left-1',
+          hasStatus ? 'pl-1.5 after:-left-px' : 'after:-left-2.5 @max-[14rem]:after:-left-1',
         )}
       >
-        {!hasCluster && (
+        {!hasStatus && (
           <span className="flex size-7 shrink-0 items-center justify-center text-muted-foreground">
             <ServerGlyph />
           </span>

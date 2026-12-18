@@ -14,7 +14,7 @@
 
 // The scope a Settings pane shows: every cluster, or one picked from the
 // kubeconfig's clusters, then those no longer in it.
-import { type Cluster, clusterForContext, displayName, useClusters } from '@/lib/clusters';
+import { type Cluster, displayName, useClusters } from '@/lib/clusters';
 import { useKubeConfig } from '@/lib/kube-config';
 
 /** The picker's value for every cluster; a cluster's is its id. */
@@ -31,7 +31,7 @@ export type Scope = {
 export function useScope(picked: string): Scope {
   const { clusters } = useClusters();
   const { kubeConfig } = useKubeConfig();
-  const present = (kubeConfig?.contexts ?? []).flatMap((ctx) => clusterForContext(clusters, ctx.name) ?? []);
+  const present = (kubeConfig?.contexts ?? []).flatMap((ctx) => clusters?.find((c) => c.id === ctx.clusterID) ?? []);
   const archived = (clusters ?? [])
     .filter((c) => c.status.source.kubeconfig?.isPresent === false && !present.includes(c))
     .toSorted((a, b) => displayName(a).localeCompare(displayName(b)));

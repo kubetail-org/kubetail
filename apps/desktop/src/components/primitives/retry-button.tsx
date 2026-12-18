@@ -37,6 +37,7 @@ export function RetryButton({
   retryingLabel = 'Retrying…',
   checking = false,
   checkingLabel = 'Checking…',
+  disabled = false,
 }: {
   clusterId: string;
   label?: string;
@@ -44,6 +45,7 @@ export function RetryButton({
   retryingLabel?: string;
   checking?: boolean;
   checkingLabel?: string;
+  disabled?: boolean;
 }) {
   const [{ fetching }, retry] = useMutation(ClusterConnectionRetryMutation);
   const busy = fetching || checking;
@@ -55,7 +57,7 @@ export function RetryButton({
       type="button"
       variant="outline"
       size={size}
-      disabled={busy}
+      disabled={busy || disabled}
       onClick={() => {
         void retry({ id: clusterId });
       }}

@@ -44,7 +44,7 @@ describe('the CSP violation log', () => {
       blockedURI: 'https://attacker.example/beacon?pod=payments-7f9c',
       disposition: 'enforce',
       sample: 'payments-7f9c',
-      documentURI: 'tauri://localhost/?kubeContext=prod',
+      documentURI: 'tauri://localhost/?cluster=c-prod',
     });
 
     expect(invoke).toHaveBeenCalledTimes(1);

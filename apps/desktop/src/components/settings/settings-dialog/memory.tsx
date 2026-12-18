@@ -49,8 +49,11 @@ export function MemorySettings() {
   const [clearRefusal, setClearRefusal] = useState<string | null>(null);
   const { clear } = useMemoryWrites();
 
-  const scope = useScope(picked);
-  const { cluster } = scope;
+  const listed = useScope(picked);
+  // A picked cluster resolves by ID among every record, so a disabled one, in neither of
+  // the scope's lists, still opens here and stays until the user picks another.
+  const cluster = listed.cluster ?? clusters?.find((c) => c.id === picked);
+  const scope = { ...listed, cluster };
   const name = cluster && displayName(cluster);
   const clusterID = cluster?.id ?? null;
   // A picked cluster the scope lacks, not yet resolved or gone, is never read as every

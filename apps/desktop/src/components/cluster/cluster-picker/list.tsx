@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The picker's list: one row per kubeconfig context, the window's first, each with
+// The picker's list: one row per switchable context, the window's first, each with
 // its record's health. Names and summaries are cluster data, drawn as text. A
 // filter appears once the list is long enough to need one.
 import { Check } from 'lucide-react';
@@ -22,32 +22,49 @@ import type { RefObject } from 'react';
 import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { UnverifiedTLSBadge } from '@/components/cluster/unverified-tls-badge';
 import { Input } from '@/components/primitives/text-entry';
-import { contextHealth } from '@/lib/cluster-health';
-import type { Cluster } from '@/lib/clusters';
+import { VisibleText } from '@/components/primitives/visible-text';
+import { clusterHealth } from '@/lib/cluster-health';
+import { type Cluster, displayName } from '@/lib/clusters';
 import type { KubeContextInfo } from '@/lib/kube-config';
+import { visibleTitle } from '@/lib/visible-text';
 
 // From this many contexts the list grows a filter.
 const FILTER_FROM = 6;
 
 export function ClusterList({
   contexts,
-  current,
+  currentID,
   clusters,
   onSelect,
   filterRef,
+  held = false,
 }: {
   contexts: KubeContextInfo[];
-  current: string;
+  // The window's cluster, while it is ready; a window waiting on its record marks none.
+  currentID: string | undefined;
   // null until the clusters snapshot lands; every context then reads as not reached.
   clusters: Cluster[] | null;
-  onSelect: (name: string) => void;
+  onSelect: (clusterID: string) => void;
   // The popup focuses the filter on open, when there is one.
   filterRef: RefObject<HTMLInputElement | null>;
+  // The rows are a held list's, which a replay may yet take a row from: none can be picked.
+  held?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const needle = query.toLowerCase();
-  const ordered = [...contexts.filter((c) => c.name === current), ...contexts.filter((c) => c.name !== current)];
-  const visible = ordered.filter((c) => c.name.toLowerCase().includes(needle));
+  const ordered = [
+    ...contexts.filter((c) => c.clusterID === currentID),
+    ...contexts.filter((c) => c.clusterID !== currentID),
+  ];
+  const recordOf = (c: KubeContextInfo) => clusters?.find((record) => record.id === c.clusterID);
+  // A row matches by its context or by the name the omnibox's trigger draws for it, each as
+  // stored or as spelled out on screen.
+  const visible = ordered.filter((c) => {
+    const record = recordOf(c);
+    return [c.name, record ? displayName(record) : '']
+      .flatMap((name) => [name, visibleTitle(name)])
+      .some((name) => name.toLowerCase().includes(needle));
+  });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -59,7 +76,7 @@ export function ClusterList({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && visible.length > 0) onSelect(visible[0].name);
+            if (e.key === 'Enter' && visible.length > 0 && !held) onSelect(visible[0].clusterID);
           }}
         />
       )}
@@ -68,20 +85,21 @@ export function ClusterList({
       ) : (
         <ul className="flex min-h-0 flex-col overflow-y-auto">
           {visible.map((c) => {
-            const health = contextHealth(clusters, c.name);
-            const isCurrent = c.name === current;
+            const health = clusterHealth(recordOf(c));
+            const isCurrent = c.clusterID === currentID;
             return (
-              <li key={c.name}>
+              <li key={c.clusterID}>
                 <button
                   type="button"
                   aria-current={isCurrent ? 'true' : undefined}
-                  onClick={() => onSelect(c.name)}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-hidden"
+                  disabled={held}
+                  onClick={() => onSelect(c.clusterID)}
+                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-hidden disabled:hover:bg-transparent"
                 >
                   <ClusterDot tone={health.tone} syncing={health.syncing} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span data-testid="cluster-name" className="truncate text-sm">
-                      {c.name}
+                      <VisibleText text={c.name} />
                     </span>
                     <span className="truncate text-xs text-muted-foreground">{health.summary}</span>
                   </span>

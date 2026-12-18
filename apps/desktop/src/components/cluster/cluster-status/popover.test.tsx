@@ -26,6 +26,15 @@ flushSubscriptionsSynchronously();
 const { invokeMock, channels, channelFor, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
 
+// The clusters list the footer's Reconnect waits on: prod is switchable unless a test says not.
+const { kube } = vi.hoisted(() => ({ kube: { phase: 'live', switchable: ['id-prod'] } }));
+vi.mock('@/lib/kube-config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/kube-config')>()),
+  useKubeConfig: () => ({
+    canSwitchTo: (id: string) => kube.phase === 'live' && kube.switchable.includes(id),
+  }),
+}));
+
 const { createGraphqlClient } = await import('@/lib/graphql/client');
 const { DialogProvider, useDialog } = await import('@/lib/dialog');
 const { ClusterStatusPopover } = await import('./popover');
@@ -110,6 +119,8 @@ async function openStatus(cluster: Cluster | undefined) {
 describe('ClusterStatusPopover', () => {
   beforeEach(() => {
     invokeMock.mockReset();
+    kube.phase = 'live';
+    kube.switchable = ['id-prod'];
     channels.length = 0;
     let id = 0;
     invokeMock.mockImplementation(async (cmd: string) => {
@@ -335,6 +346,20 @@ describe('ClusterStatusPopover', () => {
     const { popup } = await openStatus(failed);
     act(() => pushSchedule(null, true, 0));
     expect(within(popup).getByRole('alert')).not.toHaveTextContent(/attempt|Retrying/);
+  });
+
+  // A replay can hold a row Local-Server has since disabled or deleted; it refuses a retry.
+  it.each([
+    { what: 'while the clusters list reconnects', phase: 'reconnecting', switchable: ['id-prod'] },
+    { what: 'for a cluster that is not switchable', phase: 'live', switchable: [] },
+  ])('holds Reconnect $what', async ({ phase, switchable }) => {
+    kube.phase = phase;
+    kube.switchable = switchable;
+    const { user, popup } = await openStatus(clusterRecord({ context: 'prod' }));
+    const reconnect = within(popup).getByRole('button', { name: 'Reconnect' });
+    expect(reconnect).toBeDisabled();
+    await user.click(reconnect);
+    expect(retryCalls()).toHaveLength(0);
   });
 
   it('reconnects a live connection, held as reconnecting until its probe is done', async () => {

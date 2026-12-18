@@ -24,9 +24,15 @@ vi.mock('urql', () => ({ useMutation: () => [{}, sendMock] }));
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
-// The window is on dev; prod is the other context it can switch to.
-vi.mock('@/lib/active-kube-context', () => ({
-  useActiveKubeContext: () => ({ context: 'dev', contexts: [{ name: 'dev' }, { name: 'prod' }] }),
+// The window is on dev; 1 and 2 are clusters it can switch to, 'off' one it cannot, and
+// 'stale' one whose current row is unread.
+vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: 'dev' }) }));
+// The provider leaves 'off' and 'stale' out of the switchable contexts.
+const { kubePhase } = vi.hoisted(() => ({ kubePhase: { current: 'live' } }));
+vi.mock('@/lib/kube-config', () => ({
+  useKubeConfig: () => ({
+    canSwitchTo: (id: string) => kubePhase.current === 'live' && ['dev', '1', '2'].includes(id),
+  }),
 }));
 // The focused log view, which a switch of cluster clears.
 const { clearView } = vi.hoisted(() => ({ clearView: vi.fn() }));
@@ -38,13 +44,16 @@ const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{
 // The hook and the new chat's composer, on cluster 1, over the one outbox.
 const seed = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
 const OFF = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
-const renderInvestigate = () =>
-  renderHook(() => ({ ...useInvestigateInChat('1'), newChat: useChatOutbox('chat', null, '1', seed) }), { wrapper });
+const renderInvestigate = (clusterID = '1') =>
+  renderHook(() => ({ ...useInvestigateInChat(clusterID), newChat: useChatOutbox('chat', null, clusterID, seed) }), {
+    wrapper,
+  });
 // What the press wrote into the URL, over a window on `prev`.
 const searchFrom = (prev: Record<string, string>) => navigate.mock.lastCall![0].search(prev);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  kubePhase.current = 'live';
 });
 
 describe('investigationDraft', () => {
@@ -99,15 +108,24 @@ describe('useInvestigateInChat', () => {
       }),
       { wrapper },
     );
-    act(() => result.current.investigate('prod', 'Investigate this'));
+    act(() => result.current.investigate('Investigate this'));
     expect(result.current.here.draft).toBe('');
     expect(result.current.there.draft).toBe('Investigate this');
   });
 
-  it('reaches only a context the window can switch to', () => {
-    const { result } = renderInvestigate();
-    expect(result.current.reachable('prod')).toBe(true);
-    expect(result.current.reachable('disabled')).toBe(false);
+  it.each([
+    { clusterID: '1', reachable: true },
+    { clusterID: 'off', reachable: false },
+    { clusterID: 'stale', reachable: false },
+    { clusterID: 'gone', reachable: false },
+  ])('reaches only a current cluster the window can switch to: $clusterID', ({ clusterID, reachable }) => {
+    expect(renderInvestigate(clusterID).result.current.reachable).toBe(reachable);
+  });
+
+  // A replay can delete the held row, stranding the draft under it.
+  it('reaches no cluster while the clusters list reconnects', () => {
+    kubePhase.current = 'reconnecting';
+    expect(renderInvestigate('1').result.current.reachable).toBe(false);
   });
 
   it('holds the new chat busy while its send is in flight or held, until a Discard', async () => {
@@ -151,15 +169,15 @@ describe('useInvestigateInChat', () => {
 
   it('lands the draft unsent in the new chat on the cluster, leaving its namespace and focused view', () => {
     const { result } = renderInvestigate();
-    act(() => result.current.investigate('prod', 'Investigate this'));
+    act(() => result.current.investigate('Investigate this'));
     expect(result.current.newChat.draft).toBe('Investigate this');
     expect(result.current.newChat.send).toEqual({ status: 'idle' });
     expect(clearView).toHaveBeenCalledTimes(1);
 
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate.mock.lastCall![0].to).toBe('/chat');
-    expect(searchFrom({ kubeContext: 'dev', namespace: 'web', chat: 'c1', resource: 'pods' })).toEqual({
-      kubeContext: 'prod',
+    expect(searchFrom({ cluster: 'dev', namespace: 'web', chat: 'c1', resource: 'pods' })).toEqual({
+      cluster: '1',
       namespace: undefined,
       chat: undefined,
       resource: 'pods',
@@ -167,13 +185,13 @@ describe('useInvestigateInChat', () => {
   });
 
   it('keeps the namespace and focused view on the cluster the window is on, and joins onto a waiting draft', () => {
-    const { result } = renderInvestigate();
+    const { result } = renderInvestigate('dev');
     act(() => result.current.newChat.setDraft('typed'));
-    act(() => result.current.investigate('dev', 'Investigate this'));
+    act(() => result.current.investigate('Investigate this'));
     expect(result.current.newChat.draft).toBe('typed\n\nInvestigate this');
     expect(clearView).not.toHaveBeenCalled();
-    expect(searchFrom({ kubeContext: 'dev', namespace: 'web', chat: 'c1' })).toEqual({
-      kubeContext: 'dev',
+    expect(searchFrom({ cluster: 'dev', namespace: 'web', chat: 'c1' })).toEqual({
+      cluster: 'dev',
       namespace: 'web',
       chat: undefined,
     });

@@ -69,7 +69,9 @@ vi.mock('urql', async (importOriginal) => ({
   useMutation: () => [{}, () => new Promise(() => {})],
 }));
 
-const { activeCluster } = vi.hoisted(() => ({ activeCluster: { clusterID: undefined as string | undefined } }));
+const { activeCluster } = vi.hoisted(() => ({
+  activeCluster: { clusterID: undefined as string | undefined, ready: true },
+}));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => activeCluster }));
 
 // The pane has its own suite; here it only has to say what it was given.
@@ -106,6 +108,7 @@ beforeEach(() => {
   glance.onAsk = null;
   glance.canAsk = null;
   activeCluster.clusterID = 'c1';
+  activeCluster.ready = true;
 });
 
 describe('chat route', () => {
@@ -144,8 +147,17 @@ describe('chat route', () => {
     expect(glance.canAsk).toBe(false);
   });
 
+  // The URL names the cluster before its record arrives; a turn waits for it.
+  it('offers no Ask until the window’s cluster is ready', async () => {
+    activeCluster.ready = false;
+    await render();
+    draw(paneProps.current!.below as ReactNode);
+    expect(glance.canAsk).toBe(false);
+  });
+
   it('offers no Ask without a cluster', async () => {
     activeCluster.clusterID = undefined;
+    activeCluster.ready = false;
     await render();
     draw(paneProps.current!.below as ReactNode);
     expect(glance.canAsk).toBe(false);

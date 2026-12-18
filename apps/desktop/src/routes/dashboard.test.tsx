@@ -17,7 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_DASHBOARD_RESOURCE } from '@/lib/dashboard-resources';
 import type { ServerKind } from '@/lib/dashboard-resources';
-import { renderWithRouter } from '@/test-utils';
+import { clusterRecord, renderWithRouter } from '@/test-utils';
 
 // Mocks ---------------------------------------------------------------
 
@@ -147,9 +147,6 @@ vi.mock('@/lib/dashboard-view', async (importOriginal) => ({
     shownPage.current = args;
   },
 }));
-// Whether the window is on no cluster while contexts are listed.
-const { kubeContext } = vi.hoisted(() => ({ kubeContext: { noneSelected: false } }));
-vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: () => kubeContext }));
 
 const { useClusterCachedDataObjectsMock, useClusterCachedDataEventsMock } = vi.hoisted(() => ({
   useClusterCachedDataObjectsMock: vi.fn(),
@@ -160,10 +157,22 @@ vi.mock('@/lib/cluster-cached-data-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cluster-cached-data-events')>()),
   useClusterCachedDataEvents: useClusterCachedDataEventsMock,
 }));
-// Whether the cluster has an active cache, which the Overview reads.
-const { activeCache } = vi.hoisted(() => ({ activeCache: { active: true } }));
+// Whether the cluster has an active cache, which the Overview reads, and what the window
+// waits on, which decides whether a page draws at all.
+const { activeCache } = vi.hoisted(() => {
+  const cache: { active: boolean; standing: string; cluster: unknown } = {
+    active: true,
+    standing: 'ready',
+    cluster: undefined,
+  };
+  return { activeCache: cache };
+});
 vi.mock('@/lib/active-cluster', () => ({
-  useActiveCluster: () => ({ cluster: undefined, active: activeCache.active }),
+  useActiveCluster: () => ({
+    cluster: activeCache.cluster,
+    active: activeCache.active,
+    standing: activeCache.standing,
+  }),
 }));
 // The Overview's one read, before its first value.
 vi.mock('@/lib/cluster-cached-data-overview', () => ({ useClusterCachedDataOverviewStateWatch: () => undefined }));
@@ -224,8 +233,9 @@ const pod = (uid: string, namespace: string) => ({ uid, namespace, name: uid });
 const event = (uid: string, involvedNamespace: string) => ({ uid, involvedNamespace });
 
 beforeEach(() => {
-  kubeContext.noneSelected = false;
   activeCache.active = true;
+  activeCache.standing = 'ready';
+  activeCache.cluster = undefined;
   askAbout.mockClear();
   ready.logs = true;
   ready.ask = true;
@@ -341,10 +351,28 @@ describe('dashboard route', () => {
 
   // Contexts are listed but none resolves: every page gives way to the one note.
   it.each(['events', 'deployments', 'overview'])('says no cluster is selected in place of %s', async (resource) => {
-    kubeContext.noneSelected = true;
+    activeCache.standing = 'none-selected';
     await render(`/dashboard?resource=${resource}`, [KIND]);
     expect(screen.getByText(/no cluster selected/i)).toBeInTheDocument();
     expect(screen.queryByTestId('events-table')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
+  });
+
+  // A window that waits on its record says why, in place of every page.
+  it.each([
+    { standing: 'disabled', note: 'prod is disabled.' },
+    { standing: 'not-from-kubeconfig', note: 'prod has no kubeconfig context.' },
+    { standing: 'context-gone', note: 'prod’s context is no longer in your kubeconfig.' },
+    { standing: 'checking', note: 'Kubetail is still checking prod.' },
+    { standing: 'unreadable', note: 'Kubetail can’t read this cluster’s settings.' },
+    { standing: 'gone', note: 'This cluster no longer exists.' },
+    { standing: 'unsettled', note: 'Kubetail can’t read every cluster, so it has not picked one.' },
+  ])('draws the $standing note in place of the page', async ({ standing, note }) => {
+    activeCache.standing = standing;
+    activeCache.cluster = clusterRecord({ context: 'prod' });
+    await render('/dashboard?resource=deployments', [KIND]);
+    const drawn = screen.getByTestId('dashboard-note');
+    expect(drawn).toHaveTextContent(`${note} Pick one from the cluster menu at the top of the window.`);
     expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
   });
 

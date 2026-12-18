@@ -3,6 +3,8 @@ title: A window fixes its cluster, and Kubetail never falls back from an unreach
 date: 2026-11-25
 scope: cross-cutting
 status: Accepted
+amended_by:
+  - [A window names its cluster by ID in the URL](2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md)
 ---
 
 # A window fixes its cluster, and Kubetail never falls back from an unreachable one

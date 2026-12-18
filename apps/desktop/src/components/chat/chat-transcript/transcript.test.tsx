@@ -46,6 +46,21 @@ vi.mock('@/lib/folder-boundaries', () => ({
   useFolderBoundariesStateWatch: () => ({ never: [], closed: [], wide: [] }),
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt', useOpenChatGPTUsage: () => openUsage }));
+// Whether the window's cluster can start a turn; `setReady` draws its readers again.
+const { readiness } = vi.hoisted(() => ({ readiness: { ready: true, listeners: new Set<() => void>() } }));
+vi.mock('@/lib/active-cluster', async () => {
+  const { useSyncExternalStore } = await import('react');
+  const subscribe = (listener: () => void) => {
+    readiness.listeners.add(listener);
+    return () => readiness.listeners.delete(listener);
+  };
+  return { useActiveCluster: () => ({ ready: useSyncExternalStore(subscribe, () => readiness.ready) }) };
+});
+const setReady = (ready: boolean) =>
+  act(() => {
+    readiness.ready = ready;
+    readiness.listeners.forEach((l) => l());
+  });
 vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
   // The catalog's watch, as the stub's last frame: none until it holds models.
@@ -103,6 +118,7 @@ const fake = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  readiness.ready = true;
   fetched.length = 0;
   markdownRenders.length = 0;
   catalog.current = { fetching: false, data: { models: [fake, opus] } };
@@ -1039,6 +1055,27 @@ describe('ChatTranscript', () => {
       );
     });
 
+    // A held row says what the cluster was: no turn starts on it.
+    it('offers neither Reload nor Edit before the cluster is ready', () => {
+      readiness.ready = false;
+      draw(turns);
+      expect(reloads().every((b) => b.hasAttribute('disabled'))).toBe(true);
+      expect(edits().every((b) => b.hasAttribute('disabled'))).toBe(true);
+    });
+
+    // The dialog can outlive the readiness it opened on.
+    it('checks the cluster when confirm is pressed, keeping the edit', async () => {
+      draw(turns);
+      fireEvent.click(edits()[0]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'edited' } });
+
+      setReady(false);
+      await confirm('Send');
+      expect(sendMock).not.toHaveBeenCalled();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('edited');
+      expect(screen.getByRole('dialog')).toHaveTextContent('Waiting for this cluster.');
+    });
+
     // A frame of the watch is not a new dialog: the edit stays.
     it('keeps an edit through a frame of the watch', () => {
       const view = draw(turns);
@@ -1429,6 +1466,12 @@ describe('ChatTranscript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
       expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'ReadOnly' }));
+    });
+
+    it('is not offered before the cluster is ready', () => {
+      readiness.ready = false;
+      draw(failed);
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
     it('is not offered before the list delivers the permission mode', () => {

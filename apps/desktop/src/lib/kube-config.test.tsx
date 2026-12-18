@@ -30,6 +30,12 @@ const { createGraphqlClient } = await import('@/lib/graphql/client');
 const { ClustersProvider } = await import('./clusters');
 const { KubeConfigProvider, useKubeConfig, tlsUnverifiedReason } = await import('./kube-config');
 
+// Lists the clusters on a stream the transport has opened, so the list reads live.
+function listClusters(rows: Parameters<typeof pushClusters>[1]) {
+  channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+  pushClusters(channelFor, rows);
+}
+
 // Helpers -------------------------------------------------------------
 
 const flush = () => act(async () => {});
@@ -83,6 +89,7 @@ describe('useKubeConfig', () => {
     const kubeConfig = JSON.parse(probe.textContent ?? '');
     expect(kubeConfig.contexts).toEqual([
       {
+        clusterID: 'a',
         name: 'prod',
         cluster: 'prod-cluster',
         user: 'prod-user',
@@ -95,28 +102,17 @@ describe('useKubeConfig', () => {
   // The window opens on the user's default cluster first, the kubeconfig's current
   // context second, and on nothing when neither is usable.
   it.each([
-    { what: 'the default cluster wins over the current context', defaultID: 'b', currentID: 'a', expected: 'staging' },
-    {
-      what: 'a disabled default cluster falls to the current context',
-      defaultID: 'c',
-      currentID: 'a',
-      expected: 'prod',
-    },
-    {
-      what: 'an archived default cluster falls to the current context',
-      defaultID: 'd',
-      currentID: 'a',
-      expected: 'prod',
-    },
-    { what: 'no default cluster falls to the current context', defaultID: undefined, currentID: 'a', expected: 'prod' },
+    { what: 'the default cluster wins over the current context', defaultID: 'b', currentID: 'a', expected: 'b' },
+    { what: 'a disabled default cluster falls to the current context', defaultID: 'c', currentID: 'a', expected: 'a' },
+    { what: 'an archived default cluster falls to the current context', defaultID: 'd', currentID: 'a', expected: 'a' },
+    { what: 'no default cluster falls to the current context', defaultID: undefined, currentID: 'a', expected: 'a' },
     { what: "neither gives ''", defaultID: undefined, currentID: undefined, expected: '' },
-  ])('defaultContext: $what', async ({ defaultID, currentID, expected }) => {
+  ])('defaultClusterID: $what', async ({ defaultID, currentID, expected }) => {
     renderProvider();
     await flush();
 
     await act(async () => {
-      pushClusters(
-        channelFor,
+      listClusters(
         [
           { id: 'a', name: 'prod' },
           { id: 'b', name: 'staging' },
@@ -126,7 +122,92 @@ describe('useKubeConfig', () => {
       );
     });
 
-    expect(JSON.parse(screen.getByTestId('probe').textContent ?? '').defaultContext).toBe(expected);
+    expect(JSON.parse(screen.getByTestId('probe').textContent ?? '').defaultClusterID).toBe(expected);
+  });
+
+  // A stale row of the default can say it is not the default, and would hand the window
+  // to the current context for good.
+  it('chooses no default while a row is unread', async () => {
+    const defaultID = () => JSON.parse(screen.getByTestId('probe').textContent ?? '').defaultClusterID;
+    renderProvider();
+    await flush();
+    await act(async () => {
+      listClusters([{ id: 'a', name: 'prod', current: true }]);
+    });
+    expect(defaultID()).toBe('a');
+
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Modified', id: 'b', cluster: null } } },
+        }),
+      );
+    });
+    expect(defaultID()).toBe('');
+  });
+
+  // A held row whose current one is unread may no longer be switchable; Settings keeps it.
+  it('leaves an unread row out of the switchable contexts, keeping it in contexts', async () => {
+    const ids = (key: 'contexts' | 'switchable') =>
+      (JSON.parse(screen.getByTestId('probe').textContent ?? '')[key] as { clusterID: string }[]).map(
+        (c) => c.clusterID,
+      );
+    renderProvider();
+    await flush();
+    await act(async () => {
+      listClusters([
+        { id: 'a', name: 'prod' },
+        { id: 'b', name: 'staging' },
+      ]);
+    });
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Modified', id: 'b', cluster: null } } },
+        }),
+      );
+    });
+    expect(ids('contexts')).toEqual(['a', 'b']);
+    expect(ids('switchable')).toEqual(['a']);
+  });
+
+  it('can switch only to a switchable record whose current row is read', async () => {
+    function CanSwitchProbe() {
+      const { canSwitchTo } = useKubeConfig();
+      return <div data-testid="can">{JSON.stringify(['a', 'b', 'off', undefined].map(canSwitchTo))}</div>;
+    }
+    render(
+      <UrqlProvider value={createGraphqlClient()}>
+        <ClustersProvider>
+          <KubeConfigProvider>
+            <CanSwitchProbe />
+          </KubeConfigProvider>
+        </ClustersProvider>
+      </UrqlProvider>,
+    );
+    await flush();
+    expect(screen.getByTestId('can')).toHaveTextContent('[false,false,false,false]');
+
+    await act(async () => {
+      listClusters([
+        { id: 'a', name: 'prod' },
+        { id: 'b', name: 'staging' },
+        { id: 'off', name: 'off', enabled: false },
+      ]);
+    });
+    expect(screen.getByTestId('can')).toHaveTextContent('[true,true,false,false]');
+
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Modified', id: 'b', cluster: null } } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('can')).toHaveTextContent('[true,false,false,false]');
   });
 
   // Every switcher reads this context; a value that moved on each draw would draw them all.

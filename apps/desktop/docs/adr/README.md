@@ -148,3 +148,4 @@ What differs here:
 | 2026-12-17 | [End a tab's wait when its pane finds the chat deleted](2026-12-17-end-a-tabs-wait-when-its-pane-finds-the-chat-deleted.md) | frontend | Accepted |
 | 2026-12-17 | [Build the Windows binaries without Control Flow Guard](2026-12-17-build-the-windows-binaries-without-control-flow-guard.md) | repo | Accepted |
 | 2026-12-18 | [Hold a watch's last result at the fold](2026-12-18-hold-a-watchs-last-result-at-the-fold.md) | frontend | Accepted |
+| 2026-12-19 | [A window names its cluster by ID in the URL](2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md) | frontend | Accepted |

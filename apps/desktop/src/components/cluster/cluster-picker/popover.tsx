@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The cluster picker: the omnibox's popover listing the kubeconfig's contexts.
+// The cluster picker: the omnibox's popover listing the current, switchable clusters.
 // A row switches the window's cluster; the footer opens the Clusters dialog.
 import { Popover as PopoverPrimitive } from '@base-ui/react/popover';
 import { Button } from '@kubetail/ui/elements/button';
@@ -23,10 +23,11 @@ import { X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { ReactElement, ReactNode, RefObject } from 'react';
 
-import { useActiveKubeContext } from '@/lib/active-kube-context';
+import { useActiveCluster } from '@/lib/active-cluster';
 import { useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { useKubeConfig } from '@/lib/kube-config';
 import { useLogsView } from '@/lib/logs-view';
 
 import { OmniboxPopover } from '../omnibox-popover';
@@ -43,8 +44,12 @@ export function ClusterPicker({
   anchorRef: RefObject<HTMLElement | null>;
   children: ReactElement;
 }) {
-  const { context, contexts, phase } = useActiveKubeContext();
-  const { clusters } = useClusters();
+  const { clusterID, standing, phase } = useActiveCluster();
+  const { kubeConfig } = useKubeConfig();
+  const { clusters, settled } = useClusters();
+  const contexts = kubeConfig?.switchable ?? [];
+  // The window's row is marked only while the window can start a turn on it.
+  const currentID = standing === 'ready' ? clusterID : undefined;
   const { clear: clearView } = useLogsView();
   const { openDialog } = useDialog();
   const navigate = useNavigate();
@@ -54,19 +59,19 @@ export function ClusterPicker({
   const [open, setOpen] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
 
-  // Not `setContext`: a chat belongs to a cluster, so a switch leaves whichever chat
+  // Not `setCluster`: a chat belongs to a cluster, so a switch leaves whichever chat
   // the window is on (the dashboard panel's `chat` param, and chat mode's open chat,
   // which is the route itself) and the log view that chat focused. The out-of-scope
   // notice is for arriving at such a chat (a deep link, Back), never for stepping off one.
   // A namespace belongs to a cluster too, so the scope goes back to every namespace.
   const openChat = pathname.startsWith('/chat/');
-  const select = (name: string) => {
+  const select = (id: string) => {
     setOpen(false);
-    if (name === context) return;
+    if (id === currentID) return;
     clearView();
     void navigate({
       to: openChat ? '/chat' : '.',
-      search: (prev) => ({ ...prev, kubeContext: name, namespace: undefined, chat: undefined }),
+      search: (prev) => ({ ...prev, cluster: id, namespace: undefined, chat: undefined }),
     });
   };
 
@@ -76,9 +81,21 @@ export function ClusterPicker({
   };
 
   let body: ReactElement;
+  // A held list's rows stay in view, but a pick waits for the replay: it may delete the row.
+  const held = phase !== 'live';
   if (contexts.length > 0) {
     body = (
-      <ClusterList contexts={contexts} current={context} clusters={clusters} onSelect={select} filterRef={filterRef} />
+      <>
+        {held && <p className="text-xs text-muted-foreground">Reconnecting… You can switch once it’s done.</p>}
+        <ClusterList
+          contexts={contexts}
+          currentID={currentID}
+          clusters={clusters}
+          onSelect={select}
+          filterRef={filterRef}
+          held={held}
+        />
+      </>
     );
   } else if (!hasSnapshot(phase)) {
     body = (
@@ -87,6 +104,10 @@ export function ClusterPicker({
         Connecting…
       </Notice>
     );
+  } else if (!settled) {
+    // A live list that is not settled holds an unread row: there is a cluster, but none can
+    // be picked.
+    body = <Notice>Kubetail can’t read your clusters’ settings.</Notice>;
   } else {
     body = <Notice>No kubeconfig</Notice>;
   }

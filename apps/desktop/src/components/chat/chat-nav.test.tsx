@@ -36,7 +36,13 @@ vi.mock('@/gql', () => ({
 }));
 // The window's cluster: the list is the active cluster's chats and nobody else's.
 const { useActiveClusterMock } = vi.hoisted(() => ({ useActiveClusterMock: vi.fn() }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
+// A test sets the resolved cluster; `scopeID` follows it unless the test names the param.
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const cluster = useActiveClusterMock();
+    return { scopeID: cluster.clusterID, ...cluster };
+  },
+}));
 // The window's path: an open chat's, unless a test puts it on `/chat`.
 const { location } = vi.hoisted(() => ({ location: { pathname: '/chat/c1' } }));
 vi.mock('@tanstack/react-router', () => ({
@@ -69,7 +75,7 @@ vi.mock('@tanstack/react-router', () => ({
 
 // What a row's `search` updater is handed: the rest of the window's scope, which it
 // must carry rather than replace.
-const PREV_SEARCH = { kubeContext: 'prod', resource: 'pods' };
+const PREV_SEARCH = { cluster: 'c-prod', resource: 'pods' };
 
 const { ChatNav } = await import('./chat-nav');
 
@@ -324,6 +330,14 @@ describe('ChatNav', () => {
     useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live' });
     view.rerender(<ChatNav mode="chat" />);
     expect(screen.getByText(/No chats yet/)).toBeInTheDocument();
+  });
+
+  // The URL names the window's cluster before its record arrives.
+  it("filters on the param's ID before any clusters frame", () => {
+    useActiveClusterMock.mockReturnValue({ scopeID: '2', clusterID: undefined, known: true, phase: 'connecting' });
+    renderNav([chat('c1', 'On prod'), chat('c2', 'On staging', 'Chat', '2')], 'live');
+    expect(screen.getByRole('link', { name: 'On staging' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'On prod' })).not.toBeInTheDocument();
   });
 
   // The rows are the window's cluster's, so a chats snapshot that lands first has

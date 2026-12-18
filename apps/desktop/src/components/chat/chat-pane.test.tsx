@@ -34,17 +34,30 @@ const { useActiveClusterMock, useClustersMock } = vi.hoisted(() => ({
   useActiveClusterMock: vi.fn(),
   useClustersMock: vi.fn(),
 }));
-vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
-vi.mock('@/lib/clusters', () => ({ useClusters: useClustersMock }));
-
-// The picker's contexts are what the out-of-scope button is gated on — a cluster the
-// picker does not offer is one `setContext` could not switch to.
-const { setContext, kubeContexts } = vi.hoisted(() => ({
-  setContext: vi.fn(),
-  kubeContexts: { current: [] as { name: string }[] },
+// The picker's contexts are what the out-of-scope button is gated on: a cluster the
+// picker does not offer is one the window could not be ready on. A test sets the resolved
+// cluster; `scopeID` follows it unless the test names the param.
+const { setCluster, kubeContexts, unreadClusters, kubePhase } = vi.hoisted(() => ({
+  kubePhase: { current: 'live' },
+  setCluster: vi.fn(),
+  kubeContexts: { current: [] as { clusterID: string }[] },
+  unreadClusters: { current: new Set<string>() },
 }));
-vi.mock('@/lib/active-kube-context', () => ({
-  useActiveKubeContext: () => ({ contexts: kubeContexts.current, setContext }),
+vi.mock('@/lib/active-cluster', () => ({
+  useActiveCluster: () => {
+    const cluster = useActiveClusterMock();
+    return { scopeID: cluster.clusterID, setCluster, ...cluster };
+  },
+}));
+vi.mock('@/lib/clusters', () => ({
+  useClusters: () => ({ unread: (id: string) => unreadClusters.current.has(id), ...useClustersMock() }),
+}));
+vi.mock('@/lib/kube-config', () => ({
+  useKubeConfig: () => ({
+    canSwitchTo: (id: string) =>
+      kubePhase.current === 'live' &&
+      kubeContexts.current.some((c) => c.clusterID === id && !unreadClusters.current.has(id)),
+  }),
 }));
 // Whether the machine offers a sandbox, which the composer's switch and the
 // transcript's headings both follow.
@@ -242,6 +255,7 @@ const draftBox = () => screen.getByRole('textbox', { name: 'draft' });
 
 beforeEach(() => {
   vi.clearAllMocks();
+  kubePhase.current = 'live';
   useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
   useClustersMock.mockReturnValue({ clusters: [] });
   useSandboxMock.mockReturnValue({
@@ -256,7 +270,8 @@ beforeEach(() => {
   modeSwitchState.switching = false;
   sandboxDefault.value = undefined;
   sandboxDefault.changing = false;
-  kubeContexts.current = [{ name: 'prod' }, { name: 'staging' }];
+  kubeContexts.current = [{ clusterID: '1' }, { clusterID: '2' }];
+  unreadClusters.current = new Set();
 });
 
 describe('NewChatPane', () => {
@@ -618,7 +633,33 @@ describe('ChatPane', () => {
     expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Switch to it' }));
-    expect(setContext).toHaveBeenCalledWith('staging');
+    expect(setCluster).toHaveBeenCalledWith('2');
+  });
+
+  // Its retained row may say it is switchable when its current one cannot be read.
+  it('offers no way back to a cluster whose row is unread', () => {
+    unreadClusters.current = new Set(['2']);
+    useClustersMock.mockReturnValue({ clusters: [cluster('2', 'staging')] });
+    renderPanes().open('c1', { chats: [chat('c1', '2')] });
+
+    expect(screen.getByText('This chat belongs to another cluster.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Switch to it' })).not.toBeInTheDocument();
+  });
+
+  // A replay can delete the held row, and the window would fall back from the switch.
+  it('offers no way back while the clusters list reconnects', () => {
+    kubePhase.current = 'reconnecting';
+    useClustersMock.mockReturnValue({ clusters: [cluster('2', 'staging')] });
+    renderPanes().open('c1', { chats: [chat('c1', '2')] });
+    expect(screen.queryByRole('button', { name: 'Switch to it' })).not.toBeInTheDocument();
+  });
+
+  // A list that is not settled may hold a stale row of the default the window opens on.
+  it('calls no chat another cluster’s while the default waits', () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'live' });
+    renderPanes().open('c1', { chats: [chat('c1', '2')] });
+
+    expect(screen.queryByText('This chat belongs to another cluster.')).not.toBeInTheDocument();
   });
 
   // A chat is filed under a cluster, so an unanswered clusters watch makes every chat
@@ -634,11 +675,10 @@ describe('ChatPane', () => {
     expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
   });
 
-  // A disabled cluster, or one the kubeconfig no longer declares, keeps the context
-  // name it was imported under — but the picker does not offer it, so the switch
-  // would write a param that yields to the default and leave this notice up.
+  // A disabled cluster, or one the kubeconfig no longer declares: the picker does not
+  // offer it, so the window would follow the chat to a cluster it cannot use.
   it('offers no way back to a cluster the picker does not offer', () => {
-    kubeContexts.current = [{ name: 'prod' }];
+    kubeContexts.current = [{ clusterID: '1' }];
     useClustersMock.mockReturnValue({ clusters: [cluster('2', 'staging')] });
     renderPanes().open('c1', { chats: [chat('c1', '2')] });
 
@@ -648,6 +688,7 @@ describe('ChatPane', () => {
 
   // Nothing to switch to: the record is gone, or it is not a kubeconfig cluster.
   it('offers no way back to a cluster it cannot name', () => {
+    kubeContexts.current = [{ clusterID: '1' }];
     useClustersMock.mockReturnValue({ clusters: [cluster('2')] });
     renderPanes().open('c1', { chats: [chat('c1', '2')] });
 
@@ -714,12 +755,66 @@ describe('ChatPane', () => {
     panes.open('c1');
     await userEvent.type(draftBox(), 'half a question');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live' });
+    useActiveClusterMock.mockReturnValue({
+      clusterID: undefined,
+      known: true,
+      phase: 'live',
+      standing: 'none-selected',
+    });
     panes.open('c1', { chats: [], messages: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
     expect(onGone).toHaveBeenCalled();
     panes.fresh();
     expect(draftBox()).toHaveValue('half a question');
+  });
+
+  // The draft goes to the param's cluster, which a held record or none at all still names.
+  it.each(['connecting', 'disabled', 'gone', 'unreadable'])(
+    'moves the draft to the param’s cluster at %s',
+    async (standing) => {
+      const panes = renderPanes();
+      panes.open('c1');
+      useActiveClusterMock.mockReturnValue({ clusterID: '1', scopeID: '1', known: true, phase: 'live', standing });
+      panes.open('c1', { chats: [], messages: [] });
+      expect(screen.getByRole('button', { name: 'Start a new one' })).toBeEnabled();
+    },
+  );
+
+  // A list Kubetail cannot read whole picks no cluster to move the draft to.
+  // A replay may yet delete the held record, and the draft would move under it.
+  it('holds Start a new one while the clusters list reconnects', () => {
+    const panes = renderPanes();
+    panes.open('c1');
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'reconnecting', standing: 'ready' });
+    panes.open('c1', { chats: [], messages: [] });
+    expect(screen.getByRole('button', { name: 'Start a new one' })).toBeDisabled();
+  });
+
+  it('holds Start a new one while the list is unsettled', () => {
+    const panes = renderPanes();
+    panes.open('c1');
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live', standing: 'unsettled' });
+    panes.open('c1', { chats: [], messages: [] });
+    expect(screen.getByRole('button', { name: 'Start a new one' })).toBeDisabled();
+  });
+
+  // The URL names the window's cluster before its record arrives.
+  it('names the chat in its title bar before any clusters frame', () => {
+    useActiveClusterMock.mockReturnValue({ scopeID: '1', clusterID: undefined, known: true, phase: 'connecting' });
+    renderPanes().open('c1');
+    expect(screen.getByTestId('chat-header')).toHaveTextContent('A chat');
+  });
+
+  // The URL's ID may prove absent: a log card's tail or a send's mode waits for the record.
+  it('hands the transcript no cluster until the record is held', () => {
+    useActiveClusterMock.mockReturnValue({ scopeID: '1', clusterID: undefined, known: true, phase: 'connecting' });
+    const { open } = renderPanes();
+    open('c1');
+    expect(JSON.parse(screen.getByTestId('transcript').textContent ?? '{}').clusterID).toBeUndefined();
+
+    useActiveClusterMock.mockReturnValue({ scopeID: '1', clusterID: '1', known: true, phase: 'live' });
+    open('c1');
+    expect(JSON.parse(screen.getByTestId('transcript').textContent ?? '{}').clusterID).toBe('1');
   });
 
   it('draws the chat’s title bar over the transcript in chat mode', () => {

@@ -37,7 +37,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 }));
 vi.mock('@/lib/kube-config', () => ({
   useKubeConfig: () => ({
-    kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name })) },
+    kubeConfig: state.clusters && { contexts: state.contexts.map((name) => ({ name, clusterID: `id-${name}` })) },
     phase: state.clusters === null ? 'connecting' : 'live',
   }),
 }));
@@ -294,14 +294,43 @@ describe('MemorySettings', () => {
       expect(trigger()).not.toHaveFocus();
     });
 
-    it('holds the cluster it was opened on once it is no longer switchable', () => {
+    // Disabled: still in the kubeconfig, so in neither of the scope's lists, but a record.
+    it('stays on the cluster it was opened on once it is disabled', async () => {
+      const user = userEvent.setup();
       host.settingsClusterId = 'id-prod';
+      instructions['id-prod'] = 'Prod’s.';
       const { rerender } = render(<MemorySettings />);
-      // Disabled: still in the kubeconfig, so neither switchable nor archived.
+      fireEvent.click(screen.getByRole('button', { name: 'Clear memory' }));
       state.contexts = ['dev'];
       rerender(<MemorySettings />);
-      expect(trigger()).toHaveTextContent('Unavailable cluster');
-      expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('dialog')).toHaveAccessibleName('Clear memory for prod?');
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+      expect(trigger()).toHaveTextContent('prod');
+      expect(screen.getByRole('textbox', { name: 'Custom instructions' })).toHaveValue('Prod’s.');
+
+      // Base UI keeps the value only while an item holds it.
+      await user.click(trigger());
+      expect(await screen.findByRole('option', { name: 'prod' })).toBeInTheDocument();
+    });
+
+    it('opens on a disabled cluster, with its memories', () => {
+      host.settingsClusterId = 'id-prod';
+      state.contexts = ['dev'];
+      watched.memories = [memory(), memory({ id: 'm2', clusterID: 'id-dev', body: 'Dev is shared.' })];
+      render(<MemorySettings />);
+      expect(trigger()).toHaveTextContent('prod');
+      expect(watched.ids.at(-1)).toBe('id-prod');
+      expect(screen.getByText('Treat its pods as prod.')).toBeInTheDocument();
+      expect(screen.queryByText('Dev is shared.')).toBeNull();
+    });
+
+    it('subscribes no memory watch before the clusters arrive', () => {
+      state.clusters = null;
+      state.activeID = undefined;
+      host.settingsClusterId = 'id-prod';
+      render(<MemorySettings />);
+      expect(watched.ids.every((id) => id === undefined)).toBe(true);
     });
 
     // Cluster names are attacker-controlled: an escape must be spelled out.

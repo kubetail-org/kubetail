@@ -15,7 +15,7 @@
 // Pathless layout route: wraps chat/dashboard in `AppLayout` so they share the
 // sidebar (a log window's page nests under `_logs` instead), behind the
 // first-launch onboarding, which only app windows show. Owns the
-// window's search params — `kubeContext` and the dashboard's `resource`, `namespace`
+// window's search params — `cluster` and the dashboard's `resource`, `namespace`
 // and `chat` — and `retainSearchParams` carries them across the mode switch, so coming
 // back to the dashboard returns to the resource you left.
 // See docs/adr/2026-08-09-url-params-as-window-state.md
@@ -26,13 +26,12 @@ import { AppLayout } from '@/layouts/app-layout';
 import type { DashboardResource } from '@/lib/dashboard-resources';
 import { Route as rootRoute } from '@/routes/__root';
 
-type AppSearch = { kubeContext?: string; resource?: DashboardResource; namespace?: string; chat?: string };
+type AppSearch = { cluster?: string; resource?: DashboardResource; namespace?: string; chat?: string };
 
-export const Route = createRoute({
-  getParentRoute: () => rootRoute,
-  id: 'app',
-  validateSearch: (search: Record<string, unknown>): AppSearch => ({
-    ...(typeof search.kubeContext === 'string' ? { kubeContext: search.kubeContext } : {}),
+export function validateAppSearch(search: Record<string, unknown>): AppSearch {
+  return {
+    // The window's cluster: its record's `ClusterID`, which the webview never parses.
+    ...(typeof search.cluster === 'string' && search.cluster.length > 0 ? { cluster: search.cluster } : {}),
     // The focused kind. Optional (absent resolves to the default without rewriting a
     // bare `/dashboard`) and validated leniently — it may name a dynamic kind, not a
     // closed union.
@@ -42,8 +41,14 @@ export const Route = createRoute({
     // Which chat the dashboard's right-sidebar panel is on. Absent is its recent
     // list; it rides into /chat URLs, where only the dashboard chat's tabs read it.
     ...(typeof search.chat === 'string' && search.chat.length > 0 ? { chat: search.chat } : {}),
-  }),
-  search: { middlewares: [retainSearchParams(['kubeContext', 'resource', 'namespace', 'chat'])] },
+  };
+}
+
+export const Route = createRoute({
+  getParentRoute: () => rootRoute,
+  id: 'app',
+  validateSearch: validateAppSearch,
+  search: { middlewares: [retainSearchParams(['cluster', 'resource', 'namespace', 'chat'])] },
   component: AppRoute,
 });
 

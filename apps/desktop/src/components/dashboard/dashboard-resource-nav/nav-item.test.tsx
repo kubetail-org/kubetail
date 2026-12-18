@@ -29,7 +29,7 @@ function tree(node: ReactNode) {
     path: '/dashboard',
     validateSearch: (search: Record<string, unknown>) => ({
       ...(typeof search.resource === 'string' ? { resource: search.resource } : {}),
-      ...(typeof search.kubeContext === 'string' ? { kubeContext: search.kubeContext } : {}),
+      ...(typeof search.cluster === 'string' ? { cluster: search.cluster } : {}),
     }),
     component: () => node,
   });
@@ -40,13 +40,13 @@ describe('NavItem', () => {
   it('links to its resource, keeping the rest of the search', async () => {
     const { router } = await renderWithRouter(
       tree(<NavItem id="pods" label="Pods" level="kind" active={false} />),
-      '/dashboard?kubeContext=prod',
+      '/dashboard?cluster=c-prod',
     );
     const link = screen.getByRole('link', { name: 'Pods' });
     expect(link).not.toHaveAttribute('aria-current');
 
     act(() => link.click());
-    await waitFor(() => expect(router.state.location.search).toEqual({ kubeContext: 'prod', resource: 'pods' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ cluster: 'c-prod', resource: 'pods' }));
   });
 
   it('marks the active row as the current page', async () => {

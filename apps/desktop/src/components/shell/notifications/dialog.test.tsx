@@ -40,7 +40,7 @@ const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } 
     clustersPhase: undefined as SubscriptionPhase | undefined,
     // The ids a live clusters list names but could not read.
     unreadClusterIDs: [] as string[],
-    // The kube contexts the window can switch to.
+    // The clusters the window can switch to, by id.
     reachable: [] as string[],
     // The cluster the dialog asked to investigate on.
     investigatedOn: undefined as string | undefined,
@@ -91,7 +91,7 @@ vi.mock('./investigate', async (importOriginal) => ({
   useInvestigateInChat: (clusterID: string | undefined) => {
     state.investigatedOn = clusterID;
     return {
-      reachable: (kubeContext: string) => state.reachable.includes(kubeContext),
+      reachable: clusterID !== undefined && state.reachable.includes(clusterID),
       newChatIdle: state.newChatIdle,
       investigate,
     };
@@ -157,7 +157,7 @@ beforeEach(() => {
   state.clusters = null;
   state.clustersPhase = undefined;
   state.unreadClusterIDs = [];
-  state.reachable = ['prod'];
+  state.reachable = ['id-prod'];
   state.newChatIdle = true;
   state.clustersFailed = false;
 });
@@ -421,7 +421,6 @@ describe('NotificationsDialog', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(state.investigatedOn).toBe('id-prod');
     expect(investigate).toHaveBeenCalledWith(
-      'prod',
       [
         'Investigate this notification: On prod',
         'Deployment default/web on prod',
@@ -457,7 +456,7 @@ describe('NotificationsDialog', () => {
     await userEvent.click(row('On prod'));
     expect(within(pane()!).getByText(/leaves out its resource/)).toBeInTheDocument();
     await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
-    expect(investigate).toHaveBeenCalledWith('prod', expect.not.stringContaining('Resource:'));
+    expect(investigate).toHaveBeenCalledWith(expect.not.stringContaining('Resource:'));
   });
 
   it('drafts the resource of an incident that lands after the notification is selected', async () => {
@@ -472,7 +471,7 @@ describe('NotificationsDialog', () => {
     state.incidents = [incidentRecord({ id: 'i1', subjectLabel: 'Pod default/web-0' })];
     rerender(dialogElement());
     await userEvent.click(within(pane()!).getByRole('button', { name: 'Investigate in chat' }));
-    expect(investigate).toHaveBeenCalledWith('prod', expect.stringContaining('\nResource: Pod default/web-0\n'));
+    expect(investigate).toHaveBeenCalledWith(expect.stringContaining('\nResource: Pod default/web-0\n'));
   });
 
   it('holds Investigate in chat while the clusters load, and says when their read fails', async () => {
@@ -583,9 +582,9 @@ describe('NotificationsDialog', () => {
   it.each([
     { name: 'no cluster', clusterID: null },
     { name: 'a cluster the app does not know', clusterID: 'id-gone' },
-    // Disabled, or gone from the kubeconfig: the window would fall back to the default.
+    // Disabled, or gone from the kubeconfig: no turn could start there.
     { name: 'a cluster the window cannot switch to', clusterID: 'id-prod', reachable: [] },
-  ])('holds Investigate in chat for a notification with $name', async ({ clusterID, reachable = ['prod'] }) => {
+  ])('holds Investigate in chat for a notification with $name', async ({ clusterID, reachable = ['id-prod'] }) => {
     state.clusters = [clusterRecord({ context: 'prod' })];
     state.reachable = reachable;
     state.notifications = [notificationRecord({ id: 'n', title: 'Somewhere', clusterID })];

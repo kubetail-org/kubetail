@@ -21,12 +21,12 @@
 // a cluster gone from a settled list drops the pick.
 // An OS notification's press, or a popup row's, opens it with that notification
 // selected, or none. Investigate in chat closes it on a new chat on the notification's
-// cluster, focus in its box, once a live clusters read names that cluster, its kube
-// context is one the window can switch to, and the new chat has no send unsettled. A
-// replay's held list may name a cluster disabled since, and a live one may name one it
-// could not read, or keep a stale row for one: each waits as its cluster loading. It never waits on the incidents:
-// a read that retries or stalls would hold it for good, so a draft made before the
-// incident lands leaves out its resource, and the pane says so.
+// cluster, focus in its box, once a live clusters read names that cluster, the window can
+// switch to it, and the new chat has no send unsettled. A replay's held list may name a
+// cluster disabled since, and a live one may name one it could not read, or keep a stale
+// row for one: each waits as its cluster loading. It never waits on the incidents: a read
+// that retries or stalls would hold it for good, so a draft made before the incident lands
+// leaves out its resource, and the pane says so.
 // Mark all as read marks every cluster's, so it shows under every cluster alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
@@ -111,8 +111,6 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const selectedCluster = selected?.clusterID == null ? undefined : clusters?.find((c) => c.id === selected.clusterID);
   const selectedClusterName = selectedCluster && displayName(selectedCluster);
   const { reachable, newChatIdle, investigate } = useInvestigateInChat(selectedCluster?.id);
-  const kubeContext = selectedCluster?.spec.source.kubeconfig?.context;
-  const selectedContext = kubeContext && reachable(kubeContext) ? kubeContext : undefined;
   const investigateHold = holdOf({
     clusterLoading:
       selected?.clusterID != null &&
@@ -120,7 +118,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
         clusterUnread(selected.clusterID) ||
         (selectedCluster === undefined && !clusterAbsent(selected.clusterID))),
     clustersFailed: clustersPhase === 'failed',
-    reachable: selectedContext !== undefined,
+    reachable,
     newChatIdle,
   });
 
@@ -207,11 +205,11 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
               onOpenIncident={() => incidentID !== null && openDialog('incidents', incidentID)}
               investigateHold={investigateHold}
               onInvestigate={() => {
-                /* v8 ignore next -- the button is disabled without a context; this narrows its type */
-                if (!selectedContext) return;
+                /* v8 ignore next -- the button is disabled without a reachable cluster */
+                if (!reachable) return;
                 setHandedOff(true);
                 onOpenChange(false);
-                investigate(selectedContext, investigationDraft(selected, selectedClusterName, incident));
+                investigate(investigationDraft(selected, selectedClusterName, incident));
               }}
             />
           </section>
@@ -238,6 +236,7 @@ function holdOf({
   newChatIdle: boolean;
 }): string | null {
   if (clusterLoading) return clustersFailed ? 'Its cluster could not be loaded' : 'Loading its cluster…';
+  // A replay holds the list, so whether the cluster is still there waits on it.
   if (!reachable) return 'No cluster to investigate on';
   if (!newChatIdle) return 'Finish the new chat’s message first';
   return null;

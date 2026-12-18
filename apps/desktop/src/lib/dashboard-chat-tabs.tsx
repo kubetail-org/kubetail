@@ -65,10 +65,10 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   const { chat: active } = useSearch({ strict: false });
   const navigate = useNavigate();
   const { chats, unread, phase } = useChats();
-  // `known` is false before the clusters list can say which cluster the window is on:
-  // until then every chat looks like another cluster's. A window on no cluster has
-  // every chat in another.
-  const { clusterID, known: scoped } = useActiveCluster();
+  // `known` is false before the window's cluster can be named: until then every chat
+  // looks like another cluster's. A window on no cluster has every chat in another. The
+  // URL names the cluster before its record arrives, and the tabs only filter on it.
+  const { scopeID, known: scoped } = useActiveCluster();
 
   const [ids, setIDs] = useState(readStoredIDs);
   // The `chat` param as last seen. A tab is added when the param moves to a chat, not
@@ -117,7 +117,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   }, [ids]);
 
   const value = useMemo(() => {
-    const drawn = (chat: Chat | undefined) => chat?.mode === chatModeOf('dashboard') && chat.clusterID === clusterID;
+    const drawn = (chat: Chat | undefined) => chat?.mode === chatModeOf('dashboard') && chat.clusterID === scopeID;
     // Tabs of another cluster stay in the set, hidden, until the window is back on it.
     const tabs = ids.flatMap((id) => {
       const chat = known.get(id);
@@ -162,7 +162,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
       close,
       newChat: () => select(undefined),
     };
-  }, [ids, known, unread, phase, clusterID, scoped, active, awaiting, reported, navigate]);
+  }, [ids, known, unread, phase, scopeID, scoped, active, awaiting, reported, navigate]);
 
   return <DashboardChatTabsContext.Provider value={value}>{children}</DashboardChatTabsContext.Provider>;
 }

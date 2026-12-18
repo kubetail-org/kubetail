@@ -607,22 +607,23 @@ describe('useClusters', () => {
     expect(screen.getByTestId('probe')).toHaveTextContent('false');
   });
 
-  function UnreadProbe() {
-    const { unread } = useClusters();
-    return <div data-testid="probe">{JSON.stringify(['u-a', 'u-gone'].map(unread))}</div>;
+  function SettledProbe() {
+    const { settled, unread } = useClusters();
+    return <div data-testid="probe">{JSON.stringify([settled, unread('u-a'), unread('u-b')])}</div>;
   }
 
-  it('says a cluster is unread while its latest frame could not be read, its last row kept', async () => {
+  it('is settled only while live with nothing unread, and names what it could not read', async () => {
     vi.useFakeTimers();
-    renderProvider(<UnreadProbe />);
+    renderProvider(<SettledProbe />);
     await flush();
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false]');
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
     await act(async () => {
       channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
       pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
     });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false]');
+    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false,false]');
 
+    // A held row whose update could not be read is not current.
     await act(async () => {
       channelFor('clusterCollectionWatch').onmessage!(
         JSON.stringify({
@@ -631,12 +632,14 @@ describe('useClusters', () => {
         }),
       );
     });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false]');
-
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,true,false]');
     await act(async () => {
       pushClusterChange('Modified', clusterOf({ id: 'u-a', name: 'prod-us' }));
     });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false]');
+    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false,false]');
+
+    await reconnect('clusterCollectionWatch');
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
   });
 
   function AbsentProbe() {

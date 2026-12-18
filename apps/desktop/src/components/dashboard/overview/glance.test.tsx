@@ -120,10 +120,10 @@ describe('OverviewGlance', () => {
     overview.current = { active: true, syncing: false, live: true };
     const { router } = await renderOnDashboard(
       <OverviewGlance onAsk={onAsk} canAsk />,
-      '/dashboard?kubeContext=prod&resource=pods',
+      '/dashboard?cluster=c-prod&resource=pods',
     );
     act(() => screen.getByRole('link', { name: 'Open Overview' }).click());
-    await waitFor(() => expect(router.state.location.search).toEqual({ kubeContext: 'prod', resource: 'overview' }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ cluster: 'c-prod', resource: 'overview' }));
   });
 
   it('draws nothing without a synced cache', async () => {

@@ -152,7 +152,8 @@ type ChatNavProps = {
 
 export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   const { chats: all, phase } = useChats();
-  const { clusterID, known } = useActiveCluster();
+  // The URL's cluster ID, before its record arrives: the rows are only filtered on it.
+  const { scopeID, known } = useActiveCluster();
   const [renaming, setRenaming] = useState<string | null>(null);
   // An id, not the chat: the confirm names the chat as the watch has it now.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -176,7 +177,7 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   // cluster and no cluster alike. Both watches hold through a reconnect, so an open rename
   // or confirm rides either out, and a window moved to another cluster re-filters at once.
   const connecting = !hasSnapshot(phase) || !known;
-  const chats = all.filter((chat) => chat.mode === chatModeOf(mode) && chat.clusterID === clusterID);
+  const chats = all.filter((chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scopeID);
   const needle = query.trim().toLowerCase();
   // A title matches as stored or as the row spells it, so text copied off a row finds it.
   const matches = (title: string) =>
