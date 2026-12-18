@@ -26,14 +26,15 @@ import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { graphql } from '@/gql';
-import type { PermissionMode } from '@/gql/graphql';
+import type { ChatMode, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import type { Created } from '@/lib/chat-outbox';
 import { useChatOutbox } from '@/lib/chat-outbox';
-import { inFlight } from '@/lib/chats';
+import { chatModeOf, inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { CHATGPT_ID } from '@/lib/connectors';
+import { useDashboardContext } from '@/lib/dashboard-view';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
@@ -44,6 +45,7 @@ import { modelOf, seedPick, useModels } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
+import { ContextChips } from './context-chips';
 import { ChatGrants } from './grants';
 import { ModePopover, useClusterMode } from './mode-popover';
 import { NetworkSwitch } from './network-switch';
@@ -63,6 +65,11 @@ type ChatComposerProps = {
   chatID: string | null;
   /** Which mode's list a chat created from here joins. */
   mode: AppMode;
+  /**
+   * The mode the open chat belongs to, as the list watch has it: a link can open a
+   * chat of either mode in either place. Undefined until the watch delivers the chat.
+   */
+  belongsTo?: ChatMode;
   /**
    * The cluster a send is filed under: the window's for a new chat, the chat's own
    * for an open one. Undefined while there is none, when nothing can be sent.
@@ -151,6 +158,7 @@ function viewLine(where: Place, count: number, carried: number, riding: boolean)
 export function ChatComposer({
   chatID,
   mode,
+  belongsTo,
   clusterID,
   phase,
   messages,
@@ -195,6 +203,8 @@ export function ChatComposer({
     focusRequested,
     clearFocusRequest,
     setPick,
+    removedChips,
+    setRemovedChips,
     setSandboxDisabledThisTurn,
     submit,
     retry,
@@ -254,6 +264,16 @@ export function ChatComposer({
   const selectedCount = useSyncExternalStore(viewport.subscribe, () => viewport.get().selectedCount);
   const [removed, setRemoved] = useState<SelectedLine[] | null>(null);
   const riding = selectedCount > 0 && selection !== removed;
+
+  // What the dashboard shows rides a dashboard send, but for a part whose chip × removed.
+  // Only a dashboard chat takes it: Local-Server refuses it into a chat of the other mode.
+  const dashboard = useDashboardContext(removedChips, setRemovedChips);
+  const onDashboard = mode === 'dashboard' && (chatID === null || belongsTo === chatModeOf('dashboard'));
+  // The × goes with its chip, so the box takes focus.
+  const removeChip = (remove: () => void) => () => {
+    remove();
+    box.current?.focus();
+  };
 
   // A send that lands after the window has moved on must not move it again. It moves
   // on by unmounting the composer — and, for a chat that has not started, by
@@ -357,7 +377,13 @@ export function ChatComposer({
       const snapshot = shownView
         ? snapshotOf(shownView, shown.selection === removed ? { ...shown, selection: [], selectedCount: 0 } : shown)
         : null;
-      void follow(submit({ sandboxDisabled, networkEnabled: shownNetwork, permissionMode: chatMode }, snapshot));
+      void follow(
+        submit(
+          { sandboxDisabled, networkEnabled: shownNetwork, permissionMode: chatMode },
+          snapshot,
+          onDashboard ? dashboard.context : null,
+        ),
+      );
     }
   };
 
@@ -461,6 +487,20 @@ export function ChatComposer({
             Show
           </Button>
         </p>
+      )}
+      {/* A send in flight or held draws its chips as it left, with no ×, wherever the
+          composer is: they are what it carries, and what Retry resends. */}
+      {send.status === 'sending' || send.status === 'held' ? (
+        <ContextChips view={send.dashboard?.view ?? null} object={send.dashboard?.object ?? null} />
+      ) : (
+        onDashboard && (
+          <ContextChips
+            view={dashboard.view}
+            object={dashboard.object}
+            onRemoveView={removeChip(dashboard.removeView)}
+            onRemoveObject={removeChip(dashboard.removeObject)}
+          />
+        )
       )}
       <div className="flex flex-col gap-1">
         {/* A new chat's box is tall with Send under the text, unless asked for one line; an open chat's is one line with Send beside it.

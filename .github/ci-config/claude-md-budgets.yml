@@ -25,9 +25,9 @@ apps/desktop/src-tauri/CLAUDE.md: 25600
 apps/desktop/src-tauri/linux/CLAUDE.md: 7936
 apps/desktop/src-tauri/src/updater/CLAUDE.md: 3968
 apps/desktop/src/CLAUDE.md: 25088
-apps/desktop/src/components/chat/CLAUDE.md: 21504
+apps/desktop/src/components/chat/CLAUDE.md: 22016
 apps/desktop/src/components/cluster/CLAUDE.md: 5632
-apps/desktop/src/components/dashboard/CLAUDE.md: 12032
+apps/desktop/src/components/dashboard/CLAUDE.md: 12288
 apps/desktop/src/components/logs/CLAUDE.md: 8192
 apps/desktop/src/components/monitoring/CLAUDE.md: 3584
 apps/desktop/src/components/settings/CLAUDE.md: 6400

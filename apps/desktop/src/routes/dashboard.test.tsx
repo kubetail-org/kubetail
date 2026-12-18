@@ -139,6 +139,14 @@ vi.mock('@/components/dashboard/ask-about-object', () => ({
 }));
 const { openObject } = vi.hoisted(() => ({ openObject: vi.fn() }));
 vi.mock('@/lib/log-windows', () => ({ useLogWindows: () => ({ ready: ready.logs, openObject }) }));
+// The page the dashboard chat's send would name, as the route last wrote it.
+const { shownPage } = vi.hoisted(() => ({ shownPage: { current: [] as unknown[] } }));
+vi.mock('@/lib/dashboard-view', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/dashboard-view')>()),
+  useShowDashboardPage: (...args: unknown[]) => {
+    shownPage.current = args;
+  },
+}));
 // Whether the window is on no cluster while contexts are listed.
 const { kubeContext } = vi.hoisted(() => ({ kubeContext: { noneSelected: false } }));
 vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: () => kubeContext }));
@@ -387,6 +395,39 @@ describe('dashboard route', () => {
     expect(screen.getByTestId('objects-table')).toBe(table);
   });
 
+  // The Local Server refuses a send naming a kind its cache lacks, so a kind only held
+  // through a replay is named, for the chips, but not served.
+  it('names the live kind to the chat as served, and the held one as not', async () => {
+    await render('/dashboard?resource=deployments', [KIND]);
+    expect(shownPage.current[0]).toMatchObject({
+      page: 'KIND',
+      apiVersion: 'apps/v1',
+      resource: 'deployments',
+      served: true,
+    });
+
+    emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });
+    expect(screen.getByTestId('objects-table')).toBeInTheDocument();
+    expect(shownPage.current[0]).toMatchObject({ page: 'KIND', resource: 'deployments', served: false });
+
+    emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'live' });
+    expect(shownPage.current[0]).toMatchObject({ page: 'KIND', resource: 'deployments', served: true });
+  });
+
+  // A reconnecting catalog still holds its rows, which the cache may have dropped.
+  it('names the kind as not served while the catalog reconnects', async () => {
+    await render('/dashboard?resource=deployments', [KIND]);
+    emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'reconnecting' });
+    expect(shownPage.current[0]).toMatchObject({ page: 'KIND', resource: 'deployments', served: false });
+  });
+
+  // Through a replay too, so the namespace the chat is told holds still.
+  it('names the namespace to the chat for a held namespaced kind', async () => {
+    await render('/dashboard?resource=deployments&namespace=checkout', [KIND]);
+    emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });
+    expect(shownPage.current).toEqual([expect.objectContaining({ served: false }), 'checkout']);
+  });
+
   it('lets the held kind go when the replayed catalog no longer serves it', async () => {
     await render('/dashboard?resource=deployments', [KIND]);
     emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });
@@ -495,6 +536,18 @@ describe('dashboard route', () => {
     expect(screen.getByText(/Cluster-scoped, so the/)).toHaveTextContent(
       "Cluster-scoped, so the checkout filter isn't applied.",
     );
+  });
+
+  // The page ignores the scope for a cluster-scoped kind, so the chat is told none.
+  it('names no namespace to the chat for a cluster-scoped kind', async () => {
+    const pv = { ...KIND, apiVersion: 'v1', kind: 'PersistentVolume', resource: 'persistentvolumes', scope: 'Cluster' };
+    await render('/dashboard?resource=persistentvolumes&namespace=checkout', [pv]);
+    expect(shownPage.current).toEqual([expect.objectContaining({ resource: 'persistentvolumes' }), undefined]);
+  });
+
+  it('names the namespace to the chat for a namespaced kind', async () => {
+    await render('/dashboard?resource=deployments&namespace=checkout', [KIND]);
+    expect(shownPage.current[1]).toBe('checkout');
   });
 
   it('shows Events scoped to the namespace', async () => {

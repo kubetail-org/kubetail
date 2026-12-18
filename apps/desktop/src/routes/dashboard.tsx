@@ -36,6 +36,8 @@ import {
   serverKindForResource,
 } from '@/lib/dashboard-resources';
 import type { ServerKind } from '@/lib/dashboard-resources';
+import { useShowDashboardObject, useShowDashboardPage } from '@/lib/dashboard-view';
+import type { ShownObject, ShownPage } from '@/lib/dashboard-view';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useLastSettled } from '@/lib/graphql/use-last-settled';
@@ -104,6 +106,25 @@ function Dashboard() {
     [openScope],
   );
 
+  // The page the dashboard chat's send names. It is named through a reconnect, so a chip
+  // the user removed stays removed, but rides only while the catalog is live and serves
+  // its kind: the Local Server refuses a send naming a kind its cache lacks, and a
+  // reconnecting catalog holds rows the cache may have dropped.
+  const served = serverKind !== undefined && phase === 'live';
+  const shownAPIVersion = kind?.apiVersion;
+  const shownResource = kind?.resource;
+  const shownPage = useMemo((): ShownPage | undefined => {
+    if (noneSelected) return undefined;
+    if (resolved === DEFAULT_DASHBOARD_RESOURCE) return { page: 'OVERVIEW', label };
+    if (resolved === 'events') return { page: 'EVENTS', label };
+    return shownAPIVersion !== undefined && shownResource !== undefined
+      ? { page: 'KIND', label, apiVersion: shownAPIVersion, resource: shownResource, served }
+      : undefined;
+  }, [noneSelected, resolved, label, shownAPIVersion, shownResource, served]);
+  // A cluster-scoped kind's page ignores the namespace scope, so the send names none.
+  const clusterScoped = shownPage?.page === 'KIND' && kind?.scope !== 'Namespaced';
+  useShowDashboardPage(shownPage, clusterScoped ? undefined : namespace);
+
   let page;
   if (noneSelected) {
     page = <Note>No cluster selected. Pick one from the cluster menu at the top of the window.</Note>;
@@ -114,7 +135,7 @@ function Dashboard() {
     page = <EventsPage key={cacheID} />;
   } else if (kind) {
     // Keyed by cache and kind, so a new one starts unsorted, at the top, with its own search.
-    page = <KindPage key={pageKey} kind={kind} label={label} openUid={open?.uid} onOpen={onOpen} />;
+    page = <KindPage key={pageKey} kind={kind} label={label} open={open} onOpen={onOpen} />;
   } else {
     page = <MissingKindPage label={label} active={active} phase={phase} />;
   }
@@ -134,14 +155,22 @@ function inScope<T>(rows: T[], namespace: string | undefined, namespaceOf: (row:
 type KindPageProps = {
   kind: ServerKind;
   label: string;
-  openUid: string | undefined;
+  open: OpenObject | undefined;
   onOpen: (object: ClusterCachedDataObject | undefined) => void;
 };
 
 // A kind's page, over its objects watch. The watch is cluster-wide; the scope filters it
 // here, a namespaced kind's alone.
-function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
+function KindPage({ kind, label, open, onOpen }: KindPageProps) {
   const { namespace } = useNamespaceScope();
+  // The open object rides a dashboard chat's send by the name it was opened under, so one
+  // that has gone is still named.
+  const shownObject = useMemo(
+    (): ShownObject | undefined =>
+      open && { apiVersion: kind.apiVersion, resource: kind.resource, kind: kind.kind, uid: open.uid, name: open.name },
+    [kind.apiVersion, kind.resource, kind.kind, open],
+  );
+  useShowDashboardObject(shownObject);
   const watch = useClusterCachedDataObjects({ apiVersion: kind.apiVersion, resource: kind.resource });
   // A reconnect replays the watch onto a clean slate. The rows and phase as they last stood
   // whole hold through it, so the table, and an open object's detail, stay mounted.
@@ -205,7 +234,7 @@ function KindPage({ kind, label, openUid, onOpen }: KindPageProps) {
         namespace={scope}
         onAction={onAction}
         disabledActions={disabled}
-        openUid={openUid}
+        openUid={open?.uid}
         onOpen={onOpenUid}
         incidentsOf={incidentsOf}
       />
@@ -235,6 +264,14 @@ function EventsPage() {
     setOpenScope(namespace);
     setOpenUid(undefined);
   }
+  // The open event rides a dashboard chat's send. It is held from the row it was opened
+  // from, so one that has gone is still named.
+  const [openEvent, setOpenEvent] = useState<ShownObject>();
+  const openRow = openUid === undefined ? undefined : shown.find((e) => e.uid === openUid);
+  if (openRow && openEvent?.uid !== openRow.uid) {
+    setOpenEvent({ apiVersion: 'v1', resource: 'events', kind: 'Event', uid: openRow.uid, name: openRow.name });
+  }
+  useShowDashboardObject(openEvent?.uid === openUid ? openEvent : undefined);
 
   return (
     <EventsTable

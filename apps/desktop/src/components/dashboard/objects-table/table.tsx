@@ -33,9 +33,11 @@ import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { TableSort, VirtualColumn } from '@/components/dashboard/virtual-table';
 import { SearchBox } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
+import type { DashboardStatusTab } from '@/gql/graphql';
 import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
+import { useShowDashboardControls } from '@/lib/dashboard-view';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { ObjectAction } from '@/lib/object-actions';
@@ -170,6 +172,14 @@ const BUCKET_LABEL: Record<Bucket, string> = {
   pending: 'Pending',
   paused: 'Paused',
 };
+// Each tab as a dashboard chat's send names it.
+const BUCKET_TAB: Record<Bucket, DashboardStatusTab> = {
+  all: 'ALL',
+  ok: 'OK',
+  failing: 'FAILING',
+  pending: 'PENDING',
+  paused: 'PAUSED',
+};
 
 export function ObjectsTable({
   apiVersion,
@@ -229,6 +239,10 @@ export function ObjectsTable({
 
   const verdictOf = verdictForKind(gvr);
   const [bucket, setBucket] = useState<Bucket>('all');
+  // The tab, where the kind has tabs, and the filter ride a dashboard chat's send while
+  // the table draws them: not in place of its rows, as the returns below the hooks do.
+  const controlsDrawn = active && hasSnapshot(phase) && (objects.length > 0 || openUid !== undefined);
+  useShowDashboardControls(controlsDrawn && verdictOf ? BUCKET_TAB[bucket] : null, controlsDrawn ? query : '');
   // Each row's verdict is read once, for both the counts and the tab's rows.
   const verdicts = useMemo(() => (verdictOf ? matched.map(verdictOf) : undefined), [matched, verdictOf]);
   const counts = useMemo(() => {

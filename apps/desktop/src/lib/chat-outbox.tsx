@@ -25,6 +25,8 @@ import { graphql } from '@/gql';
 import type { LogsViewSnapshotInput, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf } from '@/lib/chats';
+import { NONE_REMOVED } from '@/lib/dashboard-view';
+import type { DashboardSend, RemovedChips } from '@/lib/dashboard-view';
 import type { ModelPick, ModelRef } from '@/lib/models';
 
 const ChatSendMutation = graphql(`
@@ -43,6 +45,7 @@ const ChatSendMutation = graphql(`
     $content: String!
     $snapshot: LogsViewSnapshotInput
     $permissionMode: PermissionMode
+    $dashboard: DashboardContextInput
   ) {
     chatSend(
       chatID: $chatID
@@ -59,6 +62,7 @@ const ChatSendMutation = graphql(`
       content: $content
       snapshot: $snapshot
       permissionMode: $permissionMode
+      dashboard: $dashboard
     ) {
       id
       chatID
@@ -116,14 +120,18 @@ export type Switches = { sandboxDisabled: boolean; networkEnabled: boolean; perm
  */
 export type ThisTurn = 'network' | 'outside' | null;
 
-/** How far a send has got. One value, so a held send cannot also be settled. */
+/**
+ * How far a send has got. One value, so a held send cannot also be settled. A send in
+ * flight keeps the dashboard context it carries, whose chips the composer draws.
+ */
 export type Send =
   | { status: 'idle' }
-  | { status: 'sending'; requestID: string; content: string }
+  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
-   * pick, switches, turn's toggle, snapshot and question it asks again from — and
-   * under the same ownership, since a held Ask again is still not the draft's send.
+   * pick, switches, turn's toggle, snapshot, dashboard context and question it asks
+   * again from — and under the same ownership, since a held Ask again is still not
+   * the draft's send.
    * `edit` is whether a resend is an Edit, whose text the user typed, or a Reload.
    */
   | {
@@ -135,6 +143,7 @@ export type Send =
       switches: Switches;
       thisTurn: ThisTurn;
       snapshot: LogsViewSnapshotInput | null;
+      dashboard: DashboardSend | null;
       own: boolean;
       fromID: string | null;
       edit: boolean;
@@ -170,7 +179,8 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * composer unmounting, and cleared once a send is accepted. `permissionMode` is
  * the pick for a chat not yet started, which rides its first send and goes with it.
  * `focus` asks the chat's box for focus, from text joined onto its draft before
- * the box was drawn.
+ * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
+ * out, kept with the draft so they outlive the composer.
  */
 type Entry = {
   draft: string;
@@ -180,6 +190,7 @@ type Entry = {
   refusal: Refusal | null;
   thisTurn: ThisTurn;
   focus: boolean;
+  removedChips: RemovedChips;
 };
 
 const EMPTY: Entry = {
@@ -190,9 +201,16 @@ const EMPTY: Entry = {
   refusal: null,
   thisTurn: null,
   focus: false,
+  removedChips: NONE_REMOVED,
 };
 
 type Entries = Record<string, Entry>;
+
+// The chips a draft left out, joined onto the chips another left out.
+const joinRemoved = (to: RemovedChips, from: RemovedChips): RemovedChips => ({
+  views: [...new Set([...to.views, ...from.views])],
+  objects: [...new Set([...to.objects, ...from.objects])],
+});
 
 const joined = (draft: string, text: string) => (draft && text ? `${draft}\n\n${text}` : draft || text);
 
@@ -312,6 +330,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     switches: Switches,
     thisTurn: ThisTurn,
     snapshot: LogsViewSnapshotInput | null,
+    dashboard: DashboardSend | null,
     own = true,
     fromID: string | null = null,
     edit = false,
@@ -327,11 +346,12 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       switches,
       thisTurn,
       snapshot,
+      dashboard,
       own,
       fromID,
       edit,
     };
-    patch({ send: { status: 'sending', requestID, content }, refusal: null });
+    patch({ send: { status: 'sending', requestID, content, dashboard }, refusal: null });
     const turn = {
       sandboxDisabled: switches.sandboxDisabled,
       networkEnabled: switches.networkEnabled,
@@ -352,6 +372,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             sandboxDisabledThisTurn: thisTurn === 'outside',
             snapshot,
             permissionMode: switches.permissionMode,
+            dashboard: dashboard?.input ?? null,
             ...turn,
           }).then((r) => ({ error: r.error, message: r.data?.chatSend }));
 
@@ -396,8 +417,18 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       return { status: 'accepted', created: null };
     }
     // A created chat's row arrives with the snapshot its route opens, and the
-    // unstarted entry watches no messages that could settle an `awaiting`.
-    land((current) => ({ ...sent(current), send: IDLE }));
+    // unstarted entry watches no messages that could settle an `awaiting`. The chips
+    // the draft left out stay out of the created chat's next send.
+    setEntries((current) => {
+      const settling = current[key];
+      if (!settling) return current;
+      const created = current[message.chatID] ?? EMPTY;
+      return {
+        ...current,
+        [key]: { ...settling, ...sent(settling), send: IDLE, removedChips: NONE_REMOVED },
+        [message.chatID]: { ...created, removedChips: joinRemoved(created.removedChips, settling.removedChips) },
+      };
+    });
     // The cluster rides back with the id: the window may be on another by now.
     return { status: 'accepted', created: { chatID: message.chatID, clusterID: cluster } };
   };
@@ -428,6 +459,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     /** The box took focus. */
     clearFocusRequest: () => patch({ focus: false }),
     setPick: (next: ModelPick) => patch({ pick: next }),
+    removedChips: entry.removedChips,
+    setRemovedChips: (removedChips: RemovedChips) => patch({ removedChips }),
     /**
      * The permission mode a chat not yet started is created with: the user's pick
      * while the window is on the cluster it was picked for, else null, following
@@ -444,11 +477,18 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     setSandboxDisabledThisTurn: (on: boolean) => setThisTurn('outside', on),
     /**
      * Sends the draft under `switches`, the chat's switches as the composer shows
-     * them, with the turn's toggle and `snapshot`, what the focused log view shows.
+     * them, with the turn's toggle, `snapshot`, what the focused log view shows, and
+     * `dashboard`, what the dashboard shows.
      */
-    submit: (switches: Switches, snapshot: LogsViewSnapshotInput | null = null) =>
+    submit: (
+      switches: Switches,
+      snapshot: LogsViewSnapshotInput | null = null,
+      dashboard: DashboardSend | null = null,
+    ) =>
       clusterID && pick
-        ? run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot).then(createdOf)
+        ? run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot, dashboard).then(
+            createdOf,
+          )
         : Promise.resolve(null),
     retry: () =>
       entry.send.status === 'held'
@@ -460,6 +500,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             entry.send.switches,
             entry.send.thisTurn,
             entry.send.snapshot,
+            entry.send.dashboard,
             entry.send.own,
             entry.send.fromID,
             entry.send.edit,
@@ -471,24 +512,25 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
      * do — Local-Server never retries a turn — and it rides the entry's one send, so
      * a press while anything is in flight sends nothing. It never sends the toggle:
      * it is the draft's, and the user gave it for the message they are typing.
-     * Nor a snapshot: the screen now does not describe an earlier question.
+     * Nor a snapshot or a dashboard context: the screen now does not describe an
+     * earlier question.
      */
     askAgain: (content: string, ran: ModelPick, switches: Switches) =>
       clusterID && entry.send.status === 'idle'
-        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false).then(createdOf)
+        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, null, false).then(createdOf)
         : Promise.resolve(null),
     /**
      * Asks the chat again from its question `fromID`: Local-Server deletes it and
      * everything after it, and files `content` in its place; `edit` says the user
      * typed it, and Reload sends the question as it was. Like Ask again, it is
      * a fresh send under a new id that carries the pick it names, rides the entry's
-     * one send, and sends neither the toggle nor a snapshot. It resolves to the
-     * outcome, so a refused edit stays with whoever holds it. A held Edit's Retry
-     * has no such caller: its refusal joins the edit onto the draft.
+     * one send, and sends no toggle, snapshot or dashboard context. It resolves to
+     * the outcome, so a refused edit stays with whoever holds it. A held Edit's
+     * Retry has no such caller: its refusal joins the edit onto the draft.
      */
     resend: (fromID: string, content: string, ran: ModelPick, switches: Switches, edit: boolean) =>
       clusterID && entry.send.status === 'idle'
-        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, false, fromID, edit)
+        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, null, false, fromID, edit)
         : Promise.resolve(REFUSED),
     /**
      * Closes an accepted send once the watch's `messages` hold the answer it is
@@ -507,9 +549,9 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     },
     discard: () => patch({ send: IDLE }),
     /**
-     * Hands this chat's draft, and a held Edit's text, to another, or to the one
-     * not yet started on `clusterID`, joined onto whatever is waiting there, and
-     * drops the entry with whatever it has in flight.
+     * Hands this chat's draft and a held Edit's text, with the dashboard chips they
+     * left out, to another, or to the one not yet started on `clusterID`, joined onto
+     * whatever is waiting there, and drops the entry with whatever it has in flight.
      */
     moveDraft: (toChatID: string | null) =>
       setEntries((current) => {
@@ -518,7 +560,14 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         // Copied and deleted: the React compiler skips a hook that destructures a computed key.
         const rest = { ...current };
         delete rest[key];
-        return joinDraft(rest, outboxKey(mode, toChatID, clusterID), typedOf(from));
+        const to = outboxKey(mode, toChatID, clusterID);
+        const text = typedOf(from);
+        // The chips go with the text they were left out of; with none, a draft waiting
+        // there keeps the chips its user left on it.
+        if (!text) return rest;
+        const target = rest[to] ?? EMPTY;
+        const chips = { ...target, removedChips: joinRemoved(target.removedChips, from.removedChips) };
+        return joinDraft({ ...rest, [to]: chips }, to, text);
       }),
   };
 }

@@ -1,6 +1,6 @@
 # src/components/dashboard — the dashboard
 
-The resource nav, the pages, the objects and events tables, the YAML dialog and `VirtualTable`. Also owns `src/lib/`'s `dashboard-resources.ts`, `cluster-cached-data-*.tsx`, `cluster-namespaces.tsx`, `object-*.ts[x]`, `overview.ts`, `pod-*.ts`, `node-detail.ts`, `table-columns.ts`, `sort-rows.ts` and `jsonpath.ts`. How the window bounds a table's scroll is in `src/CLAUDE.md` (*Window state*).
+The resource nav, the pages, the objects and events tables, the YAML dialog and `VirtualTable`. Also owns `src/lib/`'s `dashboard-resources.ts`, `cluster-cached-data-*.tsx`, `cluster-namespaces.tsx`, `object-*.ts[x]`, `overview.ts`, `pod-*.ts`, `node-detail.ts`, `dashboard-view.tsx`, `table-columns.ts`, `sort-rows.ts` and `jsonpath.ts`. How the window bounds a table's scroll is in `src/CLAUDE.md` (*Window state*).
 
 ## The resource nav
 
@@ -49,6 +49,8 @@ All three cached-data hooks resolve the cluster/cache through `useActiveCluster(
 ## The open object
 
 **A kind page's open object is `Dashboard` state too**, so the breadcrumb can name it. A new kind, cache or namespace scope closes it; a tab, search or sort does not. `KindPage` holds its rows through a replay likewise.
+
+**What a page shows rides the chat's send through `DashboardViewProvider`** (`useShowDashboard*`).
 
 **An object's Events are a card on its page, its YAML a dialog and its logs a log window.** *View YAML* opens `ObjectYamlDialog`, which `KindPage` holds and closes with the open object, and `OverviewPage` holds for *Needs attention*, through a reconnect, and closes on another cluster. `useObjectYaml` holds an `unshared` watch of its own while the dialog is open: the last body seen is held through a reconnect and, once gone after a `Bookmark`, marked *Deleted*. Logs and *View logs* open a log window. *Ask about this <kind>* (`ask-about-object.ts`) opens the right sidebar on a new chat and joins a line naming the object onto the new chat's draft on the window's cluster, spelled out by `visibleTitle`; it sends nothing. An action that cannot run yet is drawn disabled (`disabledActions`): *View logs* until the log windows are `ready`, Ask while that chat's first send holds the draft.
 
