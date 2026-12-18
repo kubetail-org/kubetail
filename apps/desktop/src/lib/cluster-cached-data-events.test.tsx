@@ -39,6 +39,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 }));
 vi.mock('@/lib/active-kube-context', () => ({ useActiveKubeContext: useActiveKubeContextMock }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const {
   countText,
   involvedObjectFor,
@@ -118,7 +119,8 @@ beforeEach(() => {
   useFoldedSubscriptionMock.mockImplementation((args: typeof lastArgs, reducer: typeof lastReducer) => {
     lastArgs = args;
     lastReducer = reducer;
-    return { data: acc, connected: statusState.snapshot.connected };
+    const { connected } = statusState.snapshot;
+    return { data: acc, connected, phase: phaseOf(reducer!, acc, { connected }) };
   });
 });
 

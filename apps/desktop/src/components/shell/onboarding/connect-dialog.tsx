@@ -172,10 +172,9 @@ export type ConnectDialogProps = {
   onClose: () => void;
   connectors: Connector[];
   keys: ProviderCredentials;
-  // The connectors' watches hold a current snapshot: `connectors` may be one a
-  // reconnect left behind, so a sign-in waits on this, as a save or an Enable
-  // waits on `keys.snapshotComplete`.
-  connectorsSnapshotComplete: boolean;
+  // The connectors' watches are current: `connectors` may be what a reconnect
+  // holds, so a sign-in waits on this, as a save or an Enable waits on `keys.live`.
+  connectorsLive: boolean;
   // The provider ids the catalog serves.
   served: Set<string>;
   // ChatGPT's sign-in was sent from here: its plan is confirmed once it connects.
@@ -190,7 +189,7 @@ export function ConnectDialog({
   onClose,
   connectors,
   keys,
-  connectorsSnapshotComplete,
+  connectorsLive,
   served,
   onChatGPTSent,
   onOpenKeys,
@@ -211,7 +210,7 @@ export function ConnectDialog({
         provider={signIn}
         keys={keys}
         credential={credential}
-        live={keys.snapshotComplete && connectorsSnapshotComplete}
+        live={keys.live && connectorsLive}
         signIn={signInOf(
           connectors.find((c) => c.id === providerID),
           onChatGPTSent,
@@ -409,7 +408,7 @@ function KeyFields({
   keyPlaceholder?: string;
   keyHelp?: ReactNode;
 }) {
-  const checking = !keys.snapshotComplete || credential?.source === 'Restoring';
+  const checking = !keys.live || credential?.source === 'Restoring';
   return (
     <div className="flex flex-col gap-4">
       {checking && <p className="text-xs text-muted-foreground">{CHECKING_KEYCHAIN}</p>}
@@ -577,7 +576,7 @@ function EnableFields({
           </Button>
         )}
         {/* A held credential may be stale: Enable turns on whatever the provider is now. */}
-        <Button size="sm" disabled={enabling || !keys.snapshotComplete} onClick={() => void enable()}>
+        <Button size="sm" disabled={enabling || !keys.live} onClick={() => void enable()}>
           Enable
         </Button>
       </div>

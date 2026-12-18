@@ -94,12 +94,17 @@ function model(providerID: string): Model {
 }
 
 function serve(providerIDs: string[], snapshotComplete = true) {
-  catalog.current = { models: providerIDs.map(model), snapshotComplete };
+  catalog.current = { models: providerIDs.map(model), snapshotComplete, live: snapshotComplete };
 }
 
-function credentials(sources: Record<string, ModelProviderCredentialState['source']> = {}, snapshotComplete = true) {
+function credentials(
+  sources: Record<string, ModelProviderCredentialState['source']> = {},
+  snapshotComplete = true,
+  live = snapshotComplete,
+) {
   keys.current = {
     snapshotComplete,
+    live,
     credentials: Object.entries(sources).map(([id, source]) => ({
       id,
       label: id,
@@ -118,10 +123,11 @@ function credentials(sources: Record<string, ModelProviderCredentialState['sourc
 }
 
 // Serves the connectors' watches: each sign-in connector in its phase, by id.
-function signIns(phases: Record<'chatgpt' | 'google' | 'openrouter', string>, snapshotComplete = true) {
+function signIns(phases: Record<'chatgpt' | 'google' | 'openrouter', string>, live = true) {
   const entry = (phase: string) => ({ connection: { phase }, actions: {} });
   connectors.current = {
-    snapshotComplete,
+    snapshotComplete: true,
+    live,
     connectors: [
       { id: 'chatgpt', name: 'ChatGPT', detail: '', connected: false, chatgpt: entry(phases.chatgpt) },
       { id: 'google', name: 'Google', detail: '', connected: false, google: entry(phases.google) },
@@ -349,7 +355,7 @@ describe('ProviderTiles', () => {
     expect(screen.getByRole('dialog', { name: 'All providers' })).toHaveAttribute('data-google-checking', 'false');
   });
 
-  it('draws what each watch last held while it reconnects', async () => {
+  it('draws what each watch holds while it reconnects', async () => {
     const user = userEvent.setup();
     serve(['anthropic']);
     credentials({ anthropic: 'SavedKey', openrouter: 'None' });
@@ -357,10 +363,8 @@ describe('ProviderTiles', () => {
     const { rerender } = render(<ProviderTiles />);
     await user.click(tile('Anthropic'));
 
-    serve([], false);
-    credentials({}, false);
-    // A reconnecting connectors watch names its connectors with no connection.
-    connectors.current = { snapshotComplete: false, connectors: [] };
+    credentials({ anthropic: 'SavedKey', openrouter: 'None' }, true, false);
+    signIns({ ...SIGNED_OUT, google: 'Connected' }, false);
     rerender(<ProviderTiles />);
     expect(tile('Anthropic')).toHaveTextContent('Connected');
     const dialog = connectProps.at(-1)!;
@@ -368,8 +372,8 @@ describe('ProviderTiles', () => {
     expect(dialog.keys.credentials.map((c) => c.id)).toEqual(['anthropic', 'openrouter']);
     expect(dialog.connectors.find((c) => c.google)?.google?.connection.phase).toBe('Connected');
     // Actions wait on the live watches.
-    expect(dialog.keys.snapshotComplete).toBe(false);
-    expect(dialog.connectorsSnapshotComplete).toBe(false);
+    expect(dialog.keys.live).toBe(false);
+    expect(dialog.connectorsLive).toBe(false);
   });
 
   it("leaves a newer dialog open when an earlier opening's save answers late", async () => {
@@ -391,12 +395,12 @@ describe('ProviderTiles', () => {
 
   it('confirms the ChatGPT plan once a sign-in sent here connects', async () => {
     const user = userEvent.setup();
-    connectors.current = { snapshotComplete: true, connectors: [chatgpt('SignedOut')] };
+    connectors.current = { snapshotComplete: true, live: true, connectors: [chatgpt('SignedOut')] };
     const { rerender } = render(<ProviderTiles />);
     await user.click(tile('ChatGPT'));
     await user.click(screen.getByRole('button', { name: 'Send ChatGPT' }));
 
-    connectors.current = { snapshotComplete: true, connectors: [chatgpt('Connected')] };
+    connectors.current = { snapshotComplete: true, live: true, connectors: [chatgpt('Connected')] };
     rerender(<ProviderTiles />);
 
     expect(await screen.findByRole('dialog', { name: "You're using your ChatGPT plan" })).toBeInTheDocument();

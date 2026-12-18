@@ -28,7 +28,7 @@ export function eventFeedReducer<Data, E extends { id: string }>(
   select: (data: Data) => EventFeedChange<E>,
   { compare, cap }: { compare: (a: E, b: E) => number; cap: number },
 ): SubscriptionReducer<Data, EventFeedHistory<E>> {
-  return (prev, frames) => {
+  const reduce: SubscriptionReducer<Data, EventFeedHistory<E>> = (prev, frames) => {
     const byID = new Map((prev?.events ?? []).map((event) => [event.id, event]));
     let snapshotComplete = prev?.snapshotComplete ?? false;
     frames.forEach((data) => {
@@ -38,4 +38,6 @@ export function eventFeedReducer<Data, E extends { id: string }>(
     });
     return { events: [...byID.values()].toSorted(compare).slice(0, cap), snapshotComplete };
   };
+  reduce.delivery = (history) => (history.snapshotComplete ? 'whole' : 'partial');
+  return reduce;
 }

@@ -29,7 +29,8 @@ import { useFolderGrantMutations, useFolderGrantsStateWatch } from '@/lib/folder
 
 export function ChatGrants({ chatID }: { chatID: string }) {
   const { rules, removing, error, remove } = useChatGrants(chatID);
-  const folders = useFolderGrantsStateWatch(chatID)?.chat;
+  const { grants, live } = useFolderGrantsStateWatch(chatID);
+  const folders = grants?.chat;
   const { revoking, revokeError, revoke } = useFolderGrantMutations(chatID);
   const [open, setOpen] = useState(false);
   const count = (rules?.length ?? 0) + (folders?.length ?? 0);
@@ -59,7 +60,7 @@ export function ChatGrants({ chatID }: { chatID: string }) {
               </Grant>
             ))}
             {folders?.map(({ id, path, access, refusal }) => (
-              <Grant key={id} busy={revoking.has(id)} onRemove={() => void revoke(id, true)}>
+              <Grant key={id} busy={!live || revoking.has(id)} onRemove={() => void revoke(id, true)}>
                 {access === 'Write' ? 'Reads and writes of ' : 'Reads of '}
                 <span className="break-all whitespace-pre-wrap">
                   <VisibleText text={path} trailing="end" />

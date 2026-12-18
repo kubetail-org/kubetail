@@ -42,7 +42,7 @@ error when the request came over SSE (`Server.ServeHTTP` notes that on the conte
 transport that dropped or could not dial is its `networkError`, cleared by the reconnect's
 `open`. A retry that cannot dial carries both. A graceful completion sets none.
 
-**A screen reads one phase.** `subscriptionPhase(snapshotComplete, connected, error)` adds
+**A screen reads one phase.** `useFoldedSubscription`'s `phase` adds
 `failed`: an error before the first delivery. An error over a held snapshot stays
 `reconnecting`, since its rows are still last-known. `hasSnapshot(phase)` replaces the
 `=== 'connecting'` tests, and `combinePhases` joins the phases of a read built from several

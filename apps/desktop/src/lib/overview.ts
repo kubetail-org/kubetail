@@ -55,6 +55,8 @@ export type Overview = {
   active: boolean;
   // Whether that cache is still catching up with the cluster, so the sections may be short.
   syncing: boolean;
+  // Whether the sections are current, not a reading held through a replay.
+  live: boolean;
   nodes?: NodeCounts;
   pods?: PodCounts;
   // The first few failing and pending pods, and how many there are.
@@ -106,18 +108,20 @@ export function useOverview(): Overview {
 
   const active = cacheActive && value?.exists !== false;
   const syncing = active && cluster !== undefined && cacheCatchingUp(cluster);
-  const sections = useMemo(
-    () =>
-      value?.exists
-        ? {
-            nodes: value.nodes,
-            pods: value.pods,
-            problems: { count: value.pods.failing + value.pods.pending, rows: value.problemPods.map(problemPod) },
-            namespaces: { count: value.namespaceCount, workloads: value.workloadCount, rows: value.namespaces },
-            warnings: { count: value.warningCount, rows: value.warnings },
-          }
-        : {},
-    [value],
-  );
-  return { active, syncing, ...sections };
+  const sections = useMemo(() => {
+    if (!value?.exists) return {};
+    const problemCount = value.pods.failing + value.pods.pending;
+    // A held reading can miss what began during the outage, so an empty section waits for the
+    // live one rather than claim an all-clear.
+    const held = !value.live;
+    return {
+      nodes: value.nodes,
+      pods: value.pods,
+      problems:
+        held && problemCount === 0 ? undefined : { count: problemCount, rows: value.problemPods.map(problemPod) },
+      namespaces: { count: value.namespaceCount, workloads: value.workloadCount, rows: value.namespaces },
+      warnings: held && value.warningCount === 0 ? undefined : { count: value.warningCount, rows: value.warnings },
+    };
+  }, [value]);
+  return { active, syncing, live: value?.live === true, ...sections };
 }

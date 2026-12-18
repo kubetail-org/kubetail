@@ -27,6 +27,7 @@ const { state, set, turnOff } = vi.hoisted(() => ({
     switch: Omit<MonitorTargetEnabledSet, 'set'>;
     clusters: Cluster[] | null;
     setting: MonitoringTriageModel | null | undefined;
+    settingLive: boolean;
     offError: string | null;
   },
   set: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   useMonitorTargets: () => state.targets,
   useMonitorSignals: () => state.signals,
   useMonitorTargetEnabledSet: () => ({ ...state.switch, set }),
-  useMonitoringTriageModel: () => state.setting,
+  useMonitoringTriageModel: () => ({ setting: state.setting, live: state.settingLive }),
   useMonitoringTriageModelOff: () => ({ sending: false, error: state.offError, turnOff }),
 }));
 vi.mock('@/lib/models', async (importOriginal) => ({
@@ -81,6 +82,7 @@ beforeEach(() => {
   state.switch = { changing: new Set(), errors: new Map() };
   state.clusters = [];
   state.setting = null;
+  state.settingLive = true;
   state.offError = null;
 });
 
@@ -116,6 +118,18 @@ describe('MonitoringSettings', () => {
     state.setting = undefined;
     view.rerender(<MonitoringSettings />);
     expect(screen.queryByRole('region', { name: 'Automatic triage' })).not.toBeInTheDocument();
+  });
+
+  it('holds Turn off while the setting is held through a reconnect', () => {
+    state.setting = { providerID: 'anthropic', modelID: 'claude', effort: null };
+    state.settingLive = false;
+    const view = render(<MonitoringSettings />);
+    expect(screen.getByRole('region', { name: 'Automatic triage' })).toHaveTextContent('triaged with Claude.');
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeDisabled();
+
+    state.settingLive = true;
+    view.rerender(<MonitoringSettings />);
+    expect(screen.getByRole('button', { name: 'Turn off' })).toBeEnabled();
   });
 
   it('says why turning automatic triage off was refused', () => {

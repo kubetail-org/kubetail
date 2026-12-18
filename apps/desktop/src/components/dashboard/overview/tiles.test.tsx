@@ -44,6 +44,23 @@ describe('Tiles', () => {
     expect(screen.getByText('No nodes')).toHaveClass('text-muted-foreground');
   });
 
+  it('keeps a held reading\u2019s figures, and what it found wrong, but claims no all-clear', () => {
+    const { rerender } = render(<Tiles nodes={{ ready: 3, total: 3 }} pods={pods(0, 0)} live={false} />);
+    expect(tile('Nodes ready')).toHaveTextContent(/^Nodes ready3 \/ 3$/);
+    expect(tile('Pods running')).toHaveTextContent(/^Pods running3 \/ 3$/);
+    expect(screen.queryByText('All pods running')).toBeNull();
+
+    rerender(
+      <Tiles nodes={{ ready: 0, total: 0 }} pods={{ running: 0, failing: 0, pending: 0, total: 0 }} live={false} />,
+    );
+    expect(screen.queryByText('No nodes')).toBeNull();
+    expect(screen.queryByText('No pods')).toBeNull();
+
+    rerender(<Tiles nodes={{ ready: 2, total: 3 }} pods={pods(1, 0)} live={false} />);
+    expect(screen.getByText('1 not ready')).toBeInTheDocument();
+    expect(screen.getByText('1 failing')).toBeInTheDocument();
+  });
+
   it('reads the pods running of all, and the failing and pending', () => {
     const { rerender } = render(<Tiles pods={pods(1, 2)} />);
     expect(tile('Pods running')).toHaveTextContent('Pods running3 / 61 failing · 2 pending');

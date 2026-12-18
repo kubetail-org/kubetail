@@ -27,16 +27,14 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { countLabel } from '@/lib/cluster-health';
 import { ClusterDefaultSetMutation, ClusterEnabledSetMutation } from '@/lib/cluster-mutations';
 import { type Cluster, displayName, useClusters } from '@/lib/clusters';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { defaultCluster, isSwitchable } from '@/lib/kube-config';
 import { visibleTitle } from '@/lib/visible-text';
 
 const PILL_CLASS = 'flex items-center gap-2 rounded-full border border-input py-1 pr-1.5 pl-3';
 
 export function ClustersReview() {
-  const { clusters: watched, phase } = useClusters();
-  // Held through a reconnect, so an open review outlasts the redial.
-  const clusters = useLastSettled(watched, watched !== null);
+  // The list holds through a reconnect, so an open review outlasts the redial.
+  const { clusters, phase } = useClusters();
   const [open, setOpen] = useState(false);
   const present = clusters?.filter((c) => c.status.source.kubeconfig?.isPresent) ?? [];
   const found = present.length > 0;

@@ -33,7 +33,6 @@ import type {
 import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 
 // The modes alone: the composer needs no rule, and each rule's line costs
 // Local-Server a lookup per frame.
@@ -205,7 +204,9 @@ export function usePermissionModes(): PermissionModes {
     PermissionModesStateWatchSubscription['permissionSettingsStateWatch']
   >(
     { query: PermissionModesStateWatchDocument },
-    stateWatchReducer((next) => next.permissionSettingsStateWatch),
+    // Not held through a reconnect: the composer must not draw a mode that changed
+    // during the outage.
+    stateWatchReducer((next) => next.permissionSettingsStateWatch, { hold: false }),
     { unshared: true },
   );
   return { targets: connected ? data?.targets : undefined, readError: refusalOf(error), retry: reopen };
@@ -214,8 +215,8 @@ export function usePermissionModes(): PermissionModes {
 export type PermissionSettings = {
   /**
    * Undefined until Local-Server has answered. While `readingSettings`, the
-   * last snapshot, held across a reconnect so a form drawn from it keeps its
-   * draft.
+   * last snapshot, held across a reconnect and a refused read so a form drawn
+   * from it keeps its draft.
    */
   settings: PermissionSettingsValue | undefined;
   /**
@@ -258,16 +259,16 @@ export type PermissionSettings = {
 export function usePermissionSettings(clusterID: string | null): PermissionSettings {
   // Unshared: the composer and Settings each mount late into the other's stream.
   const {
-    data,
-    connected,
+    data: settings,
+    phase,
     error: watchError,
     reopen,
   } = useFoldedSubscription<PermissionSettingsStateWatchSubscription, PermissionSettingsValue>(
     { query: PermissionSettingsStateWatchDocument },
     stateWatchReducer((next) => next.permissionSettingsStateWatch),
-    { unshared: true },
+    // The form draws a refusal above the settings, and an edit in it outlives both.
+    { unshared: true, keepRefused: true },
   );
-  const settings = useLastSettled(data, data !== undefined);
   // Each frame is a change of the modes, the rules or the clusters, so it
   // asks for the cluster's rules again. A new context runs the query again in
   // the same render, and the list held reads as stale until the answer lands.
@@ -293,7 +294,7 @@ export function usePermissionSettings(clusterID: string | null): PermissionSetti
   const [, removeRule] = useMutation(RuleRemoveMutation);
 
   const readError = refusalOf(watchError);
-  const readingSettings = !connected || data === undefined;
+  const readingSettings = phase !== 'live';
   // urql keeps the last answer while the next cluster's is asked, so an answer
   // counts only for the cluster it names.
   const answered = clusterID !== null && listOperation?.variables.clusterID === clusterID;

@@ -19,12 +19,13 @@ import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { FollowTarget, Notification } from '@/lib/notifications';
 import { incidentDestination, incidentRecord, notificationRecord } from '@/test-utils';
 
-const { state } = vi.hoisted(() => ({ state: { incidents: null as Incident[] | null } }));
+const { state } = vi.hoisted(() => ({ state: { incidents: null as Incident[] | null, authoritative: true } }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useIncidents: (): IncidentsRead => ({
     incidents: state.incidents,
     phase: state.incidents === null ? 'connecting' : 'live',
+    absent: () => state.incidents !== null && state.authoritative,
   }),
 }));
 
@@ -47,6 +48,7 @@ const follower = (notifications: Notification[] | null = [kept, gone, plain]) =>
 beforeEach(() => {
   vi.clearAllMocks();
   state.incidents = [incidentRecord({ id: 'i1' })];
+  state.authoritative = true;
 });
 
 describe('useFollowNotification', () => {
@@ -157,5 +159,17 @@ describe('useFollowNotification', () => {
     rerender({ notifications: [plain], onFollow });
     expect(onFollow).not.toHaveBeenCalled();
     expect(result.current.waitingID).toBeNull();
+  });
+
+  it('waits on an incident a list that is not authoritative lacks, then follows to the details', () => {
+    state.authoritative = false;
+    const { result, rerender } = follower();
+    act(() => result.current.follow(gone));
+    expect(onFollow).not.toHaveBeenCalled();
+    expect(result.current.waitingID).toBe('gone');
+
+    state.authoritative = true;
+    rerender({ notifications: [kept, gone, plain], onFollow });
+    expect(onFollow).toHaveBeenCalledExactlyOnceWith({ kind: 'details', notificationID: 'gone' });
   });
 });

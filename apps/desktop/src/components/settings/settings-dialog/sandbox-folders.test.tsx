@@ -25,6 +25,8 @@ import type { SandboxReads } from '@/lib/sandbox-reads';
 type Folders = FolderGrantMutations & {
   always: FolderGrant[] | undefined;
   cluster?: FolderGrant[];
+  // Whether the grants are current, not held through a replay.
+  live?: boolean;
   never: string[] | null;
   closed: string[] | null;
   wide: string[] | null;
@@ -42,8 +44,8 @@ const { folders, reads, mac, scopes, gone } = vi.hoisted(() => ({
 vi.mock('@/lib/folder-grants', () => ({
   useFolderGrantsStateWatch: (_chatID?: string, clusterID?: string) => {
     scopes.watch.push(clusterID);
-    const { always, cluster = [] } = folders.current;
-    return always && { always, cluster, chat: [] };
+    const { always, cluster = [], live = true } = folders.current;
+    return { grants: always && { always, cluster, chat: [] }, live };
   },
   useFolderGrantMutations: (_chatID?: string, clusterID?: string) => {
     scopes.mutations.push(clusterID);
@@ -187,6 +189,14 @@ describe('SandboxFolderGroups', () => {
     await userEvent.click(screen.getByRole('combobox'));
     await userEvent.click(await screen.findByRole('option', { name: 'Read and write' }));
     expect(folders.current.grant).toHaveBeenCalledWith('/Users/ren/k9s', 'Write', false);
+  });
+
+  it("holds a folder's access and Remove while the grants are held through a replay", () => {
+    withFolders({ always: [folder('/Users/ren/k9s')], live: false });
+    render(<SandboxFolderGroups path={pathOf()} />);
+    expect(screen.getByTestId('folder').textContent).toBe('/Users/ren/k9s');
+    expect(screen.getByRole('combobox')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeDisabled();
   });
 
   it('removes a folder, and draws a refused remove', async () => {

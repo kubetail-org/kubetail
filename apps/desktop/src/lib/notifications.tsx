@@ -35,13 +35,13 @@ import type {
 import { TONE } from '@/lib/cluster-health';
 import { useDialogHost } from '@/lib/dialog';
 import { reportHostError } from '@/lib/error-bus';
-import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer, isAbsent } from '@/lib/graphql/collection-watch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { type Send, useSend } from '@/lib/graphql/use-send';
-import { useIncidents } from '@/lib/incidents';
-import type { Incident } from '@/lib/incidents';
+import { incidentOf, useIncidents } from '@/lib/incidents';
+import type { IncidentsRead } from '@/lib/incidents';
 
 const NotificationCollectionWatchDocument = graphql(`
   subscription NotificationCollectionWatch {
@@ -237,16 +237,20 @@ const SendsContext = createContext<SendsContextValue | null>(null);
 export type FollowTarget = { kind: 'incident'; incidentID: string } | { kind: 'details'; notificationID: string };
 
 /**
- * Where a notification leads: the Incidents dialog on an incident the settled lists
- * hold, else its details. Null while the incidents it names load: a press waits for
+ * Where a notification leads: the Incidents dialog on an incident the lists hold, else
+ * its details. Null while the lists cannot say its incident is gone: a press waits for
  * them, and never opens the details of an incident still loading.
  */
-export function followTarget(notification: Notification, incidents: Incident[] | null): FollowTarget | null {
+export function followTarget(
+  notification: Notification,
+  incidents: Pick<IncidentsRead, 'incidents' | 'absent'>,
+): FollowTarget | null {
   const details = { kind: 'details', notificationID: notification.id } as const;
   const incidentID = incidentIDOf(notification);
   if (incidentID === null) return details;
-  if (incidents === null) return null;
-  return incidents.some((i) => i.id === incidentID) ? { kind: 'incident', incidentID } : details;
+  const incident = incidentOf(incidents, incidentID);
+  if (incident === undefined) return null;
+  return incident ? { kind: 'incident', incidentID } : details;
 }
 
 // The event that tells this window an OS notification's press waits for it. It carries
@@ -263,18 +267,19 @@ export type PressOutcome = FollowTarget | { kind: 'inbox' };
 /** The details a press opened in the inbox. */
 export type PressedDetails = Extract<PressOutcome, { kind: 'details' }>;
 
-// Where a press goes, or null while the lists it needs load. A notification the
-// settled map lacks opens the inbox: an OS notification can outlive its row.
+// Where a press goes, or null while the lists it needs load. A notification the list
+// is known to lack (`absent`) opens the inbox: an OS notification can outlive its row.
 function decidePress(
   press: Press,
   notifications: Notification[] | null,
-  incidents: Incident[] | null,
+  absent: (id: string) => boolean,
+  incidents: Pick<IncidentsRead, 'incidents' | 'absent'>,
 ): PressOutcome | null {
-  if (press.notificationID === null) return { kind: 'inbox' };
-  if (!notifications) return null;
-  const notification = notifications.find((n) => n.id === press.notificationID);
-  if (!notification) return { kind: 'inbox' };
-  return followTarget(notification, incidents);
+  const id = press.notificationID;
+  if (id === null) return { kind: 'inbox' };
+  const notification = notifications?.find((n) => n.id === id);
+  if (notification) return followTarget(notification, incidents);
+  return absent(id) ? { kind: 'inbox' } : null;
 }
 
 // Hands `onPress` each press the host holds for this window: one made before this page
@@ -319,16 +324,16 @@ const PressContext = createContext<PressContextValue | null>(null);
 // Takes each OS notification press and follows it once the lists it needs land: the
 // Incidents dialog, whose detail marks the notification read, or the inbox, holding
 // its details open or none. The popup's row opens its details in the inbox the same way.
-function usePressState(notifications: Notification[] | null): PressContextValue {
+function usePressState(notifications: Notification[] | null, absent: (id: string) => boolean): PressContextValue {
   const [press, setPress] = useState<Press | null>(null);
   const [decided, setDecided] = useState<{ press: Press; outcome: PressOutcome } | null>(null);
   const [details, setDetails] = useState<PressedDetails | null>(null);
   useOSNotificationPresses(setPress);
-  const { incidents } = useIncidents();
+  const incidents = useIncidents();
 
   // Decided in the render the lists it needs land in.
   if (press && decided?.press !== press) {
-    const outcome = decidePress(press, notifications, incidents);
+    const outcome = decidePress(press, notifications, absent, incidents);
     if (outcome) {
       setDecided({ press, outcome });
       setDetails(outcome.kind === 'details' ? outcome : null);
@@ -385,7 +390,7 @@ export function useOpenNotificationDetails(): (notificationID: string) => void {
 }
 
 export function NotificationsProvider({ children }: { children: React.ReactNode }) {
-  const { data } = useFoldedSubscription({ query: NotificationCollectionWatchDocument }, reduceNotifications);
+  const { data, phase } = useFoldedSubscription({ query: NotificationCollectionWatchDocument }, reduceNotifications);
   const items = data?.snapshotComplete ? data.items : undefined;
 
   const value = useMemo(() => {
@@ -399,7 +404,7 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const markRead = useMarkReadState();
   const markAllRead = useMarkAllReadState();
   const sends = useMemo(() => ({ markRead, markAllRead }), [markRead, markAllRead]);
-  const press = usePressState(value.notifications);
+  const press = usePressState(value.notifications, (id) => isAbsent(data, phase, id));
   return (
     <NotificationsContext.Provider value={value}>
       <SendsContext.Provider value={sends}>

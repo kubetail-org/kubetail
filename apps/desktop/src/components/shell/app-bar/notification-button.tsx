@@ -34,7 +34,6 @@ import {
 } from '@/components/shell/notifications';
 import { displayName, useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import {
   loudestUnread,
   NOTIFICATION_SEVERITY_DOT,
@@ -102,8 +101,7 @@ function NotificationPopup({ open, onClose }: { open: boolean; onClose: () => vo
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const { clusters } = useClusters();
-  const settledClusters = useLastSettled(clusters, clusters !== null);
-  const clusterNames = useMemo(() => new Map(settledClusters?.map((c) => [c.id, displayName(c)])), [settledClusters]);
+  const clusterNames = useMemo(() => new Map(clusters?.map((c) => [c.id, displayName(c)])), [clusters]);
 
   const onFollow = useCallback(
     (target: FollowTarget) => {

@@ -97,7 +97,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   scope.namespace = undefined;
   Object.assign(activeCluster, { active: true, reason: 'Watching', connected: 'True' });
-  overviewMock.mockReturnValue(OVERVIEW);
+  overviewMock.mockReturnValue({ ...OVERVIEW, live: true });
 });
 
 describe('useOverview', () => {
@@ -114,6 +114,7 @@ describe('useOverview', () => {
     expect(result.current).toEqual({
       active: true,
       syncing: false,
+      live: true,
       nodes: { total: 3, ready: 2 },
       pods: { total: 5, running: 3, failing: 1, pending: 1 },
       problems: {
@@ -162,20 +163,47 @@ describe('useOverview', () => {
     expect(row).toMatchObject({ sinceMs, sinceSeen });
   });
 
+  it('claims no all-clear from a reading held through a replay, and keeps what it found', () => {
+    const quiet = {
+      ...OVERVIEW,
+      pods: { ...OVERVIEW.pods, failing: 0, pending: 0 },
+      problemPods: [],
+      warningCount: 0,
+      warnings: [],
+    };
+    overviewMock.mockReturnValue({ ...quiet, live: false });
+    const held = renderHook(() => useOverview()).result.current;
+    expect(held.problems).toBeUndefined();
+    expect(held.warnings).toBeUndefined();
+    expect(held.nodes).toEqual(OVERVIEW.nodes);
+    expect(held.live).toBe(false);
+
+    overviewMock.mockReturnValue({ ...OVERVIEW, live: false });
+    const found = renderHook(() => useOverview()).result.current;
+    expect(found.problems?.count).toBe(2);
+    expect(found.warnings?.count).toBe(4);
+
+    overviewMock.mockReturnValue({ ...quiet, live: true });
+    const live = renderHook(() => useOverview()).result.current;
+    expect(live.problems).toEqual({ count: 0, rows: [] });
+    expect(live.warnings).toEqual({ count: 0, rows: [] });
+    expect(live.live).toBe(true);
+  });
+
   it('gives no section before the first value', () => {
     overviewMock.mockReturnValue(undefined);
     const { result } = renderHook(() => useOverview());
-    expect(result.current).toEqual({ active: true, syncing: false });
+    expect(result.current).toEqual({ active: true, syncing: false, live: false });
   });
 
   it('reads as no cache without an active cache, or on a value saying there is none', () => {
     activeCluster.active = false;
     overviewMock.mockReturnValue(undefined);
-    expect(renderHook(() => useOverview()).result.current).toEqual({ active: false, syncing: false });
+    expect(renderHook(() => useOverview()).result.current).toEqual({ active: false, syncing: false, live: false });
 
     activeCluster.active = true;
     overviewMock.mockReturnValue({ ...OVERVIEW, exists: false });
-    expect(renderHook(() => useOverview()).result.current).toEqual({ active: false, syncing: false });
+    expect(renderHook(() => useOverview()).result.current).toEqual({ active: false, syncing: false, live: false });
   });
 
   it.each([

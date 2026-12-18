@@ -36,6 +36,7 @@ const tool = (name: string, group: ToolGroup, enabled = true, alwaysOn = false) 
 beforeEach(() => {
   hook.current = {
     tools: [tool('Read', 'Files'), tool('Bash', 'Commands'), tool('WebFetch', 'Web', false), tool('Write', 'Files')],
+    live: true,
     changing: new Set(),
     error: null,
     set: vi.fn(async () => {}),
@@ -78,6 +79,15 @@ describe('ToolsSettings', () => {
     const taskStop = screen.getByRole('switch', { name: 'TaskStop' });
     expect(taskStop).toBeChecked();
     expect(taskStop).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  // A held tool may have since turned mandatory or gone.
+  it('keeps the switches while the watch reconnects, and holds them', () => {
+    hook.current = { ...hook.current, live: false };
+    render(<ToolsSettings />);
+    expect(screen.getByRole('switch', { name: 'Bash' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Bash' })).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('switch', { name: 'WebFetch' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   it('holds a switch while its change is in flight, and shows a refusal', () => {

@@ -18,7 +18,8 @@
 // primitives (safe subscription keys); `active` is true only when both resolve — a
 // never-synced/paused cluster has no active cache, so its data watches stay paused.
 // `phase` is the clusters watch's: it says whether an undefined `clusterID` means no
-// cluster or no snapshot yet.
+// cluster or no snapshot yet. `known` says whether `clusterID` can be acted on: a cluster
+// resolved, or an authoritative list says the window has none.
 import { useMemo } from 'react';
 
 import { useActiveKubeContext } from '@/lib/active-kube-context';
@@ -31,13 +32,14 @@ export function useActiveCluster(): {
   clusterID: string | undefined;
   cacheID: string | undefined;
   active: boolean;
+  known: boolean;
   phase: SubscriptionPhase;
 } {
   const { context, phase } = useActiveKubeContext();
-  const { clusters } = useClusters();
+  const { clusters, authoritative } = useClusters();
 
   const cluster = useMemo(() => clusterForContext(clusters, context), [clusters, context]);
   const clusterID = cluster?.id;
   const cacheID = cluster?.activeCache?.id;
-  return { cluster, clusterID, cacheID, active: !!(clusterID && cacheID), phase };
+  return { cluster, clusterID, cacheID, active: !!(clusterID && cacheID), known: !!clusterID || authoritative, phase };
 }

@@ -105,4 +105,17 @@ describe('useActiveCluster', () => {
     expect(result.current.clusterID).toBe('cluster-s');
     expect(result.current.cacheID).toBe('cache-s');
   });
+
+  it('knows the window has no cluster only off an authoritative list', () => {
+    useClustersMock.mockReturnValue({ clusters: [kubeconfigCluster('staging', 'cache-s')], authoritative: false });
+    expect(renderHook(() => useActiveCluster()).result.current.known).toBe(false);
+
+    useClustersMock.mockReturnValue({ clusters: [kubeconfigCluster('staging', 'cache-s')], authoritative: true });
+    expect(renderHook(() => useActiveCluster()).result.current.known).toBe(true);
+  });
+
+  it('knows a cluster that resolves, whatever the list’s phase', () => {
+    useClustersMock.mockReturnValue({ clusters: [kubeconfigCluster('prod', 'cache-p')], authoritative: false });
+    expect(renderHook(() => useActiveCluster()).result.current.known).toBe(true);
+  });
 });

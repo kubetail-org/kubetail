@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { collectionWatchReducer, restartCollectionWatch } from './collection-watch';
+import { collectionWatchReducer, isAbsent, isAuthoritative, restartCollectionWatch } from './collection-watch';
 
 type Item = { id: string; v: number };
 type Frame = { type: string; id?: string | null; item: Item | null; revision?: number | null };
@@ -159,5 +159,81 @@ describe('restartCollectionWatch', () => {
     const restarted = restartCollectionWatch(listing);
     expect(restarted).toMatchObject({ snapshotComplete: false, replay: { items: new Map(), unread: new Set() } });
     expect(restarted.items.size).toBe(0);
+  });
+});
+
+describe('collectionWatchReducer delivery', () => {
+  const synced = reduce(undefined, [added('x'), BOOKMARK]);
+
+  it('is partial before the first Bookmark', () => {
+    expect(reduce.delivery?.(reduce(undefined, [added('x')]))).toBe('partial');
+  });
+
+  it('is whole at the Bookmark', () => {
+    expect(reduce.delivery?.(synced)).toBe('whole');
+  });
+
+  it('is replaying while a restart’s replay builds', () => {
+    const replaying = reduce(restartCollectionWatch(synced), [added('x')]);
+    expect(reduce.delivery?.(replaying)).toBe('replaying');
+    expect(reduce.delivery?.(reduce(replaying, [BOOKMARK]))).toBe('whole');
+  });
+
+  it('is partial for a restart of a list that was never whole', () => {
+    expect(reduce.delivery?.(restartCollectionWatch(reduce(undefined, [added('x')])))).toBe('partial');
+  });
+});
+
+describe('a Deleted in a replay', () => {
+  const synced = reduce(undefined, [added('x'), added('y'), BOOKMARK]);
+
+  it('removes its row from the list on show, and leaves a row the replay has yet to reach', () => {
+    const replaying = reduce(restartCollectionWatch(synced), [unread('Deleted', 'x')]);
+    expect([...replaying.items.keys()]).toEqual(['y']);
+    expect(reduce.delivery?.(replaying)).toBe('replaying');
+  });
+
+  it('leaves the last whole list untouched', () => {
+    reduce(restartCollectionWatch(synced), [unread('Deleted', 'x')]);
+    expect([...synced.items.keys()]).toEqual(['x', 'y']);
+  });
+
+  it('does not bring the row back at the Bookmark', () => {
+    const whole = reduce(restartCollectionWatch(synced), [added('x'), unread('Deleted', 'x'), added('y'), BOOKMARK]);
+    expect([...whole.items.keys()]).toEqual(['y']);
+  });
+});
+
+describe('isAuthoritative', () => {
+  const synced = reduce(undefined, [added('x'), BOOKMARK]);
+
+  it('holds for a live list with a row for every item it names', () => {
+    expect(isAuthoritative(synced, 'live')).toBe(true);
+    // An item it could not read again keeps its last row.
+    expect(isAuthoritative(reduce(synced, [unread('Modified', 'x')]), 'live')).toBe(true);
+  });
+
+  it('fails while the list is not live', () => {
+    expect(isAuthoritative(synced, 'reconnecting')).toBe(false);
+    expect(isAuthoritative(undefined, 'connecting')).toBe(false);
+  });
+
+  it('fails while the list names an item it holds no row for', () => {
+    expect(isAuthoritative(reduce(synced, [unread('Added', 'n')]), 'live')).toBe(false);
+  });
+});
+
+describe('isAbsent', () => {
+  const synced = reduce(undefined, [added('x'), unread('Added', 'n'), BOOKMARK]);
+
+  it('holds for an id a live list neither holds nor names', () => {
+    expect(isAbsent(synced, 'live', 'gone')).toBe(true);
+    expect(isAbsent(synced, 'live', 'x')).toBe(false);
+    expect(isAbsent(synced, 'live', 'n')).toBe(false);
+  });
+
+  it('fails while the list is not live', () => {
+    expect(isAbsent(synced, 'reconnecting', 'gone')).toBe(false);
+    expect(isAbsent(undefined, 'connecting', 'gone')).toBe(false);
   });
 });

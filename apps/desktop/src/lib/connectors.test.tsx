@@ -29,7 +29,8 @@ const { watch, mutations } = vi.hoisted(() => ({
   watch: { frames: {} } as { frames: Record<string, unknown[]>; options?: unknown },
   mutations: {} as Record<string, ReturnType<typeof vi.fn>>,
 }));
-vi.mock('@/lib/graphql/use-folded-subscription', () => ({
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  combinePhases: (await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()).combinePhases,
   perFrame:
     <D, R>(step: (prev: R | undefined, frame: D) => R) =>
     (prev: R | undefined, frames: D[]) =>
@@ -41,7 +42,11 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
   ) => {
     watch.options = options;
     const frames = watch.frames[args.query.name];
-    return { data: frames ? reduce(undefined, frames) : undefined, connected: true };
+    return {
+      data: frames ? reduce(undefined, frames) : undefined,
+      connected: true,
+      phase: frames ? 'live' : 'connecting',
+    };
   },
 }));
 vi.mock('@/gql', () => ({

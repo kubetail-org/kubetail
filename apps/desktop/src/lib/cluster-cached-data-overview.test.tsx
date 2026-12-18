@@ -42,14 +42,17 @@ function push(value: Record<string, unknown>) {
 
 const value = (over: Record<string, unknown> = {}) => ({ exists: true, cacheID: 'c1', namespace: '', ...over });
 
+let livePhase = 'live';
+
 beforeEach(() => {
   vi.clearAllMocks();
   acc = undefined;
+  livePhase = 'live';
   Object.assign(activeCluster, { clusterID: '1', cacheID: 'c1', active: true });
   useFoldedSubscriptionMock.mockImplementation((args: typeof lastArgs, reducer: typeof lastReducer) => {
     lastArgs = args;
     lastReducer = reducer;
-    return { data: acc, connected: true };
+    return { data: acc, connected: true, phase: livePhase };
   });
 });
 
@@ -72,6 +75,16 @@ describe('useClusterCachedDataOverviewStateWatch', () => {
     push(value({ warningCount: 2 }));
     rerender();
     expect(result.current).toMatchObject({ exists: true, warningCount: 2 });
+  });
+
+  it('says whether the value is the live reading or one held through a replay', () => {
+    const { result, rerender } = renderHook(() => useClusterCachedDataOverviewStateWatch(''));
+    push(value());
+    rerender();
+    expect(result.current?.live).toBe(true);
+    livePhase = 'reconnecting';
+    rerender();
+    expect(result.current).toMatchObject({ exists: true, live: false });
   });
 
   // A straggler from the subscription before a cache swap or a namespace switch.

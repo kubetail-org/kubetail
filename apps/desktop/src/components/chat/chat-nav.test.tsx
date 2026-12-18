@@ -96,7 +96,7 @@ const menuFor = async (user: ReturnType<typeof userEvent.setup>, title: string) 
 beforeEach(() => {
   vi.clearAllMocks();
   location.pathname = '/chat/c1';
-  useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+  useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
   renameMock.mockResolvedValue({ data: { chatRename: chat('c1', 'renamed') } });
   deleteMock.mockResolvedValue({ data: { chatDelete: true } });
 });
@@ -316,12 +316,12 @@ describe('ChatNav', () => {
     expect(screen.getByRole('link', { name: 'On prod' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'On staging' })).not.toBeInTheDocument();
 
-    useActiveClusterMock.mockReturnValue({ clusterID: '2', phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
     view.rerender(<ChatNav mode="chat" />);
     expect(screen.getByRole('link', { name: 'On staging' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'On prod' })).not.toBeInTheDocument();
 
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live' });
     view.rerender(<ChatNav mode="chat" />);
     expect(screen.getByText(/No chats yet/)).toBeInTheDocument();
   });
@@ -330,7 +330,7 @@ describe('ChatNav', () => {
   // every row filtered out — an empty state there would be about a cluster the
   // window has not been told it is on.
   it('waits for the clusters snapshot too before saying there are no chats', () => {
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'connecting' });
     renderNav([chat('c1', 'First chat')], 'live');
 
     expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
@@ -580,10 +580,11 @@ describe('ChatNav', () => {
       () =>
         useChatsMock.mockReturnValue({
           chats: [chat('c1', 'First chat'), chat('c2', 'Second chat')],
-          phase: 'connecting',
+          phase: 'reconnecting',
         }),
     ],
-    ['clusters', () => useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' })],
+    // The clusters list holds the window's cluster through its replay.
+    ['clusters', () => useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'reconnecting' })],
   ])('keeps the rows and a rename’s draft through a reconnect of the %s watch', async (_, reconnect) => {
     const user = userEvent.setup();
     const view = renderNav([chat('c1', 'First chat'), chat('c2', 'Second chat')]);
@@ -598,7 +599,7 @@ describe('ChatNav', () => {
     expect(screen.getByRole('link', { name: 'Second chat' })).toBeInTheDocument();
 
     useChatsMock.mockReturnValue({ chats: [chat('c1', 'First chat'), chat('c2', 'Second chat')], phase: 'live' });
-    useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     view.rerender(<ChatNav mode="chat" />);
     expect(screen.getByRole('textbox', { name: /chat title/i })).toHaveValue('First chat draft');
   });
@@ -614,9 +615,9 @@ describe('ChatNav', () => {
       // The chats watch still replays when the window moves to cluster 2.
       useChatsMock.mockReturnValue({
         chats: [chat('c1', 'First chat'), chat('c2', 'Other cluster’s chat', 'Chat', '2')],
-        phase: 'connecting',
+        phase: 'reconnecting',
       });
-      useActiveClusterMock.mockReturnValue({ clusterID: '2', phase: 'live' });
+      useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
       view.rerender(<ChatNav mode="chat" />);
       expect(screen.queryByRole('link', { name: 'First chat' })).not.toBeInTheDocument();
       expect(screen.queryByRole('textbox', { name: /chat title/i })).not.toBeInTheDocument();

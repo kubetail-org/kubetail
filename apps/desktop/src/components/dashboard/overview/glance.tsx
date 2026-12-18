@@ -39,7 +39,7 @@ type OverviewGlanceProps = {
 export function OverviewGlance({ onAsk, canAsk }: OverviewGlanceProps) {
   const { cluster } = useActiveCluster();
   const { namespace } = useNamespaceScope();
-  const { active, syncing, nodes, pods, problems, namespaces, warnings } = useOverview();
+  const { active, syncing, live, nodes, pods, problems, namespaces, warnings } = useOverview();
   if (!active) return null;
   return (
     // A container, so the compact tiles reflow by the column's width too.
@@ -77,7 +77,7 @@ export function OverviewGlance({ onAsk, canAsk }: OverviewGlanceProps) {
           </p>
         )}
       </div>
-      <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} compact />
+      <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} live={live} compact />
       <CompactNeedsAttention
         problems={problems}
         syncing={syncing}

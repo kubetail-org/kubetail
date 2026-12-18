@@ -226,10 +226,63 @@ describe('useActiveKubeContext', () => {
   });
 });
 
-describe('useFixWindowContext', () => {
-  const param = (router: { state: { location: { search: unknown } } }) =>
-    (router.state.location.search as { kubeContext?: string }).kubeContext;
+const param = (router: { state: { location: { search: unknown } } }) =>
+  (router.state.location.search as { kubeContext?: string }).kubeContext;
 
+// Drops the clusters watch's transport and opens its retry.
+async function reconnectClusters() {
+  await act(async () => {
+    channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'complete' }));
+    await vi.advanceTimersByTimeAsync(1_000);
+  });
+  await act(async () => channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' })));
+}
+
+describe('a context the list on show lacks', () => {
+  it('does not move a window off a context the replay has yet to reach', async () => {
+    vi.useFakeTimers();
+    const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat');
+    await act(async () => {
+      listClusters([{ id: 'a', name: 'prod', current: true }]);
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('prod');
+
+    // staging is added to the kubeconfig during the outage, and the window moves to it
+    // before the replay's Bookmark.
+    await reconnectClusters();
+    await act(async () => {
+      await router.navigate({ to: '.', search: (prev) => ({ ...prev, kubeContext: 'staging' }) });
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('');
+    expect(screen.queryByText('none-selected')).not.toBeInTheDocument();
+    expect(param(router)).toBe('staging');
+
+    await act(async () => {
+      pushClusters(channelFor, [
+        { id: 'a', name: 'prod', current: true },
+        { id: 'b', name: 'staging' },
+      ]);
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('staging');
+  });
+
+  it('waits while the watch names a cluster it could not read', async () => {
+    await renderWithRouter(buildTree(), '/chat?kubeContext=staging');
+    await act(async () => {
+      listClusters([{ id: 'a', name: 'prod', current: true }]);
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Added', id: 'b', cluster: null } } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('active')).toHaveTextContent('');
+    expect(screen.queryByText('none-selected')).not.toBeInTheDocument();
+  });
+});
+
+describe('useFixWindowContext', () => {
   it('writes nothing before the clusters snapshot is complete', async () => {
     const { router } = await renderWithRouter(buildTree({ fix: true }), '/chat');
     expect(param(router)).toBeUndefined();

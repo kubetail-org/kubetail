@@ -40,22 +40,17 @@ const { formatBytes, formatRate, ClustersProvider, useClusters } = await import(
 
 const flush = () => act(async () => {});
 
-// Drop both transports (the host's SSE streams died), advance past the backoff
-// so subscribe-exchange re-establishes each subscription, then deliver the
-// `open` frame the host sends on each re-established connection (which resets
-// the accumulators before the snapshot replays).
-async function reconnectBothStreams() {
-  await act(async () => {
-    channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'complete' }));
-    channelFor('clusterCacheCollectionWatch').onmessage!(JSON.stringify({ type: 'complete' }));
-  });
+// Drop each watch's transport (the host's SSE stream died), advance past the backoff
+// so subscribe-exchange re-establishes its subscription, then deliver the `open`
+// frame the host sends on the re-established connection (which restarts the
+// accumulator before the snapshot replays).
+async function reconnect(...watches: string[]) {
+  const send = (type: string) => watches.forEach((watch) => channelFor(watch).onmessage!(JSON.stringify({ type })));
+  await act(async () => send('complete'));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1_000);
   });
-  await act(async () => {
-    channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
-    channelFor('clusterCacheCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
-  });
+  await act(async () => send('open'));
 }
 
 // Push one Cluster change on clusterCollectionWatch.
@@ -490,7 +485,7 @@ describe('useClusters', () => {
     // While the transport is down, prod-us and its cache are deleted
     // server-side. The reconnect replays only what still exists (staging) —
     // no Deleted frame is ever sent for the ones that vanished.
-    await reconnectBothStreams();
+    await reconnect('clusterCollectionWatch', 'clusterCacheCollectionWatch');
     await act(async () => {
       pushClusterChange('Added', clusterOf({ id: 'u-b', name: 'staging' }));
       pushCollectionWatchBookmark(channelFor, 'clusterCollectionWatch', 'cluster');
@@ -510,11 +505,142 @@ describe('useClusters', () => {
 
     // Everything was deleted during the outage: the reconnected stream replays nothing
     // but its Bookmark, which is what clears the last list.
-    await reconnectBothStreams();
+    await reconnect('clusterCollectionWatch', 'clusterCacheCollectionWatch');
     expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us"]');
     await act(async () => {
       pushCollectionWatchBookmark(channelFor, 'clusterCollectionWatch', 'cluster');
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('[]');
+  });
+
+  it('removes a cluster a replay delivers tombstoned, before the replay’s Bookmark', async () => {
+    vi.useFakeTimers();
+    renderProvider();
+    await flush();
+    await act(async () => {
+      pushClusters(channelFor, [
+        { id: 'u-a', name: 'prod-us' },
+        { id: 'u-b', name: 'staging' },
+      ]);
+    });
+
+    await reconnect('clusterCollectionWatch');
+    await act(async () => {
+      pushClusterChange('Added', clusterOf({ id: 'u-a', name: 'prod-us', deleting: true }));
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('["staging"]');
+  });
+
+  it('keeps a cache’s verdict through a replay of the health watch', async () => {
+    vi.useFakeTimers();
+    const row = { id: 'u-a', name: 'prod-us' };
+    renderProvider(<SyncProbe />);
+    await flush();
+    await act(async () => {
+      pushClusters(channelFor, [row]);
+      pushCacheChange('Added', cacheOf(row));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
+      pushSyncChange('Added', syncOf(row));
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:Watching"]');
+
+    await reconnect('clusterCacheHealthKeyedStateWatch');
+    expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:Watching"]');
+  });
+
+  it('withdraws every cache when Local-Server refuses the caches watch’s replay', async () => {
+    vi.useFakeTimers();
+    const row = { id: 'u-a', name: 'prod-us' };
+    renderProvider(<JoinProbe />);
+    await flush();
+    await act(async () => {
+      pushClusters(channelFor, [row]);
+      pushCacheChange('Added', cacheOf(row));
+      pushCollectionWatchBookmark(channelFor, 'clusterCacheCollectionWatch', 'cache');
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:cache-u-a"]');
+
+    await reconnect('clusterCacheCollectionWatch');
+    await act(async () => {
+      pushCacheChange('Added', cacheOf(row));
+      channelFor('clusterCacheCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { errors: [{ message: 'forbidden' }], data: null, extensions: { subscriptionFailed: 'stream' } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('["prod-us:-"]');
+  });
+
+  function AuthoritativeProbe() {
+    return <div data-testid="probe">{String(useClusters().authoritative)}</div>;
+  }
+
+  it('is authoritative only while live with a row for every cluster it names', async () => {
+    vi.useFakeTimers();
+    renderProvider(<AuthoritativeProbe />);
+    await flush();
+    expect(screen.getByTestId('probe')).toHaveTextContent('false');
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+      pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('true');
+
+    // A cluster the watch names but could not read: a lookup that misses may be it.
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Added', id: 'u-b', cluster: null } } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('false');
+    await act(async () => {
+      pushClusterChange('Added', clusterOf({ id: 'u-b', name: 'staging' }));
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('true');
+
+    await reconnect('clusterCollectionWatch');
+    expect(screen.getByTestId('probe')).toHaveTextContent('false');
+  });
+
+  function AbsentProbe() {
+    const { absent } = useClusters();
+    return <div data-testid="probe">{JSON.stringify(['u-a', 'u-b', 'u-gone'].map(absent))}</div>;
+  }
+
+  it('says a cluster is gone only off a live list that neither holds nor names it', async () => {
+    vi.useFakeTimers();
+    renderProvider(<AbsentProbe />);
+    await flush();
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
+      pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,true,true]');
+
+    // Named but unread: not gone.
+    await act(async () => {
+      channelFor('clusterCollectionWatch').onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { data: { clusterCollectionWatch: { type: 'Added', id: 'u-b', cluster: null } } },
+        }),
+      );
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,true]');
+
+    // Awaiting deletion: gone.
+    await act(async () => {
+      pushClusterChange('Modified', clusterOf({ id: 'u-a', name: 'prod-us', deleting: true }));
+    });
+    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false,true]');
+
+    await reconnect('clusterCollectionWatch');
+    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
   });
 });

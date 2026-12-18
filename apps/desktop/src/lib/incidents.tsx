@@ -38,7 +38,7 @@ import type {
 } from '@/gql/graphql';
 import type { Tone } from '@/lib/cluster-health';
 import { useClusters } from '@/lib/clusters';
-import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer, isAbsent } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
@@ -284,6 +284,9 @@ type IncidentsContextValue = {
   incidents: Incident[] | null;
   // The three reads' phases, combined: `failed` once one of them has failed before its snapshot.
   phase: SubscriptionPhase;
+  // Whether the incident `id` names is not kept. An incident shows only with its target
+  // and its cluster, so it is gone once any of the three is.
+  absent: (id: string) => boolean;
   signals: ReadonlyMap<string, MonitorSignal>;
 };
 
@@ -302,14 +305,26 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
   const incidentWatch = useFoldedSubscription({ query: IncidentCollectionWatchDocument }, reduceIncidents);
   // Fixed for the life of Local-Server, so it is asked once.
   const [{ data: signalData }] = useQuery({ query: MonitorSignalListDocument });
-  const { clusters, phase: clustersPhase } = useClusters();
+  const { clusters, phase: clustersPhase, absent: clusterAbsent } = useClusters();
 
   const targetMap = targetWatch.data?.snapshotComplete ? targetWatch.data.items : undefined;
   const incidentMap = incidentWatch.data?.snapshotComplete ? incidentWatch.data.items : undefined;
-  const phase = combinePhases(
-    collectionPhase(targetWatch.data, targetWatch.connected, targetWatch.error),
-    collectionPhase(incidentWatch.data, incidentWatch.connected, incidentWatch.error),
-    clustersPhase,
+  const phase = combinePhases(targetWatch.phase, incidentWatch.phase, clustersPhase);
+
+  // Asked of each id alone: a row another incident's watch names but could not read says
+  // nothing of this one.
+  const { data: incidentList, phase: incidentPhase } = incidentWatch;
+  const { data: targetList, phase: targetPhase } = targetWatch;
+  const absent = useCallback(
+    (id: string) => {
+      if (isAbsent(incidentList, incidentPhase, id)) return true;
+      const incident = incidentList?.items.get(id);
+      if (!incident) return false;
+      if (isAbsent(targetList, targetPhase, incident.targetID)) return true;
+      const clusterID = targetList?.items.get(incident.targetID)?.clusterID;
+      return clusterID != null && clusterAbsent(clusterID);
+    },
+    [incidentList, incidentPhase, targetList, targetPhase, clusterAbsent],
   );
 
   // A cluster's target can outlive its cluster by one reconcile; the clusters list
@@ -334,8 +349,8 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
 
   // The targets wait for the incidents: a target drawn before them would read as having none.
   const value = useMemo(
-    () => ({ targets: incidents ? targets : null, incidents, phase, signals }),
-    [targets, incidents, phase, signals],
+    () => ({ targets: incidents ? targets : null, incidents, phase, absent, signals }),
+    [targets, incidents, phase, absent, signals],
   );
   // Held here, not in the Settings tab or the dialog that sends them, so a request in
   // flight and its refusal outlive what drew them.
@@ -369,16 +384,30 @@ export type IncidentsRead = {
   incidents: Incident[] | null;
   /** `failed` while `incidents` is null tells a broken read from one still loading. */
   phase: SubscriptionPhase;
+  /** Whether the incident `id` names is not kept. */
+  absent: (id: string) => boolean;
 };
+
+/**
+ * The incident `id` names: null once the lists are known to lack it, undefined for no id
+ * or while they cannot say.
+ */
+export function incidentOf(
+  { incidents, absent }: Pick<IncidentsRead, 'incidents' | 'absent'>,
+  id: string | null,
+): Incident | null | undefined {
+  if (id === null) return undefined;
+  return incidents?.find((i) => i.id === id) ?? (absent(id) ? null : undefined);
+}
 
 /** The incidents, and the phase of the reads behind them. */
 export function useIncidents(targetID?: string): IncidentsRead {
-  const { incidents, phase } = useIncidentsContext();
+  const { incidents, phase, absent } = useIncidentsContext();
   const filtered = useMemo(
     () => (targetID === undefined ? incidents : (incidents?.filter((i) => i.targetID === targetID) ?? null)),
     [incidents, targetID],
   );
-  return useMemo(() => ({ incidents: filtered, phase }), [filtered, phase]);
+  return useMemo(() => ({ incidents: filtered, phase, absent }), [filtered, phase, absent]);
 }
 
 /** Every signal this build can find, by name; empty until the list answers. */
@@ -495,17 +524,24 @@ const reduceTriageModel = stateWatchReducer(
   (next: MonitoringTriageModelStateWatchSubscription) => next.monitoringTriageModelStateWatch,
 );
 
+export type MonitoringTriageModelRead = {
+  /** Undefined until the first frame, null while automatic triage is off. */
+  setting: MonitoringTriageModel | null | undefined;
+  /** Whether `setting` is current: one held through a reconnect may have changed meanwhile. */
+  live: boolean;
+};
+
 /**
  * The automatic triage setting as Local-Server holds it, so every window shows what
- * another wrote: undefined until the first frame, null while it is off.
+ * another wrote. A write that depends on it waits for `live`.
  */
-export function useMonitoringTriageModel(): MonitoringTriageModel | null | undefined {
+export function useMonitoringTriageModel(): MonitoringTriageModelRead {
   // Unshared: the Settings tab mounts late into the triage section's stream, and a
   // late consumer of a shared one never gets its first frame.
-  const { data } = useFoldedSubscription({ query: MonitoringTriageModelStateWatchDocument }, reduceTriageModel, {
+  const { data, phase } = useFoldedSubscription({ query: MonitoringTriageModelStateWatchDocument }, reduceTriageModel, {
     unshared: true,
   });
-  return data;
+  return useMemo(() => ({ setting: data, live: phase === 'live' }), [data, phase]);
 }
 
 export type MonitoringTriageModelOff = {

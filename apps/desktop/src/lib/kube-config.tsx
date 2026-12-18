@@ -61,6 +61,8 @@ type KubeConfigContextValue = {
   kubeConfig: KubeConfig | null;
   // `useClusters()`'s phase.
   phase: SubscriptionPhase;
+  // `useClusters()`'s: whether a context the list lacks does not exist.
+  authoritative: boolean;
 };
 
 // Only enabled, kubeconfig-present, kubeconfig-sourced records are switchable;
@@ -82,13 +84,14 @@ function currentContextCluster(switchable: Cluster[]): Cluster | undefined {
 const KubeConfigCtx = createContext<KubeConfigContextValue | null>(null);
 
 export function KubeConfigProvider({ children }: { children: React.ReactNode }) {
-  const { clusters, phase } = useClusters();
+  const { clusters, phase, authoritative } = useClusters();
   const value = useMemo<KubeConfigContextValue>(() => {
-    if (clusters === null) return { kubeConfig: null, phase };
+    if (clusters === null) return { kubeConfig: null, phase, authoritative };
     const present = clusters.filter(isSwitchable);
     const currentContext = currentContextCluster(present)?.spec.source.kubeconfig?.context ?? '';
     return {
       phase,
+      authoritative,
       kubeConfig: {
         currentContext,
         defaultContext: defaultCluster(present)?.spec.source.kubeconfig?.context ?? '',
@@ -100,7 +103,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
         })),
       },
     };
-  }, [clusters, phase]);
+  }, [clusters, phase, authoritative]);
   return <KubeConfigCtx.Provider value={value}>{children}</KubeConfigCtx.Provider>;
 }
 

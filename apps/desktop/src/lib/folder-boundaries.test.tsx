@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // The seam: the watch's frames, folded by the hook's own reducer.
 const { useFoldedSubscriptionMock, watch } = vi.hoisted(() => ({
   useFoldedSubscriptionMock: vi.fn(),
-  watch: {} as { frames?: unknown[] },
+  watch: {} as { frames?: unknown[]; phase?: string },
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
@@ -33,9 +33,11 @@ const boundaries = { never: ['/Users/ren/.ssh'], closed: ['/Users/ren/Documents'
 beforeEach(() => {
   vi.clearAllMocks();
   watch.frames = undefined;
+  watch.phase = undefined;
   useFoldedSubscriptionMock.mockImplementation((_args, reduce) => ({
     data: watch.frames && reduce(undefined, watch.frames),
     connected: true,
+    phase: watch.phase ?? (watch.frames ? 'live' : 'connecting'),
   }));
 });
 
@@ -61,6 +63,22 @@ describe('useFolderBoundariesStateWatch', () => {
     watch.frames.push({ folderBoundariesStateWatch: { ...boundaries, wide: ['/home/ren', '/home'] } });
     rerender();
     expect(result.current?.wide).toEqual(['/home/ren', '/home']);
+  });
+
+  // A grant must not go out under a wide warning from before a restart.
+  it('is not held through a reconnect', () => {
+    renderHook(() => useFolderBoundariesStateWatch());
+    const [, reduce] = useFoldedSubscriptionMock.mock.calls[0] as [unknown, { restart?: unknown }];
+    expect(reduce.restart).toBeUndefined();
+  });
+
+  // A drop keeps its connection's frame until the next open, and a grant made meanwhile
+  // must still wait for the boundaries as they are.
+  it('is undefined from a drop until its replay lands', () => {
+    watch.frames = [{ folderBoundariesStateWatch: boundaries }];
+    watch.phase = 'reconnecting';
+    const { result } = renderHook(() => useFolderBoundariesStateWatch());
+    expect(result.current).toBeUndefined();
   });
 
   // Local-Server sends the lists null when it could not read the sandbox's

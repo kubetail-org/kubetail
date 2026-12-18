@@ -20,7 +20,7 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 const { useFoldedSubscriptionMock, useMutationMock, watch, mutations } = vi.hoisted(() => ({
   useFoldedSubscriptionMock: vi.fn(),
   useMutationMock: vi.fn(),
-  watch: {} as { frames?: unknown[] },
+  watch: {} as { frames?: unknown[]; phase?: string },
   mutations: {} as Record<string, Mock<(variables: unknown) => Promise<unknown>>>,
 }));
 vi.mock('urql', () => ({ useMutation: useMutationMock }));
@@ -40,9 +40,11 @@ const grants = { always: [code], chat: [gone] };
 beforeEach(() => {
   vi.clearAllMocks();
   watch.frames = undefined;
+  watch.phase = undefined;
   useFoldedSubscriptionMock.mockImplementation((_args, reduce) => ({
     data: watch.frames && reduce(undefined, watch.frames),
     connected: true,
+    phase: watch.phase ?? (watch.frames ? 'live' : 'connecting'),
   }));
   mutations.FolderGrant = vi.fn();
   mutations.FolderRevoke = vi.fn();
@@ -54,7 +56,7 @@ beforeEach(() => {
 describe('useFolderGrantsStateWatch', () => {
   it('is undefined until the watch answers', () => {
     const { result } = renderHook(() => useFolderGrantsStateWatch('c1'));
-    expect(result.current).toBeUndefined();
+    expect(result.current).toEqual({ grants: undefined, live: false });
   });
 
   it("follows the watch: the always grants and the chat's", () => {
@@ -66,12 +68,19 @@ describe('useFolderGrantsStateWatch', () => {
     );
     watch.frames = [{ folderGrantsStateWatch: grants }];
     rerender();
-    expect(result.current).toEqual(grants);
+    expect(result.current).toEqual({ grants, live: true });
 
     // A grant or Remove made anywhere arrives as the next whole frame.
     watch.frames.push({ folderGrantsStateWatch: { always: [], chat: [gone, code] } });
     rerender();
-    expect(result.current).toEqual({ always: [], chat: [gone, code] });
+    expect(result.current.grants).toEqual({ always: [], chat: [gone, code] });
+  });
+
+  it('holds the grants through a replay, not live', () => {
+    watch.frames = [{ folderGrantsStateWatch: grants }];
+    watch.phase = 'reconnecting';
+    const { result } = renderHook(() => useFolderGrantsStateWatch('c1'));
+    expect(result.current).toEqual({ grants, live: false });
   });
 
   it("watches a cluster's grants when one is named", () => {

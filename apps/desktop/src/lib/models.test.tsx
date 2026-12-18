@@ -21,7 +21,7 @@ import type { Model } from './models';
 // The watch's seam: the frames it has delivered, folded by the provider's own
 // reducer, and how many times a component ran it.
 const { watch } = vi.hoisted(() => ({
-  watch: {} as { frames?: unknown[]; options?: unknown; opened: number },
+  watch: {} as { frames?: unknown[]; phase?: string; options?: unknown; opened: number },
 }));
 vi.mock('@/lib/graphql/use-folded-subscription', () => ({
   perFrame:
@@ -31,7 +31,8 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
   useFoldedSubscription: (_args: unknown, reduce: (prev: unknown, frames: unknown[]) => unknown, options: unknown) => {
     watch.options = options;
     watch.opened += 1;
-    return { data: watch.frames ? reduce(undefined, watch.frames) : undefined, connected: true };
+    const data = watch.frames ? reduce(undefined, watch.frames) : undefined;
+    return { data, connected: true, phase: watch.phase ?? (data === undefined ? 'connecting' : 'live') };
   },
 }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
@@ -57,6 +58,7 @@ const fake: Model = {
 
 beforeEach(() => {
   watch.frames = undefined;
+  watch.phase = undefined;
   watch.options = undefined;
   watch.opened = 0;
 });
@@ -64,7 +66,7 @@ beforeEach(() => {
 describe('useModels', () => {
   it('has answered nothing before the first frame', () => {
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [], snapshotComplete: false });
+    expect(result.current).toEqual({ models: [], snapshotComplete: false, live: false });
   });
 
   it('serves the catalog in the order the server sent it', () => {
@@ -79,7 +81,16 @@ describe('useModels', () => {
   it('has answered an empty catalog', () => {
     watch.frames = [{ modelsStateWatch: [] }];
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [], snapshotComplete: true });
+    expect(result.current).toEqual({ models: [], snapshotComplete: true, live: true });
+  });
+
+  // A catalog held through a reconnect still names its models, but may list one that left
+  // meanwhile.
+  it('serves a held catalog as not live', () => {
+    watch.frames = [{ modelsStateWatch: [opus] }];
+    watch.phase = 'reconnecting';
+    const { result } = renderHook(() => useModels(), { wrapper });
+    expect(result.current).toEqual({ models: [opus], snapshotComplete: true, live: false });
   });
 
   // A connection that comes or goes changes the list: the latest frame is the

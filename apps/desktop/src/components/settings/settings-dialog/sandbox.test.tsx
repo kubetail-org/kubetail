@@ -87,6 +87,7 @@ function withPath(over: Partial<SandboxPath>) {
 function withExecutables(over: Partial<SandboxExecutables>) {
   executables.current = {
     report: [],
+    live: true,
     probing: false,
     changing: false,
     probeError: null,
@@ -329,6 +330,14 @@ describe('SandboxSettings: Executables', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add executable' }));
     expect(executables.current.register).toHaveBeenCalledWith('stern', '');
     expect(name).toHaveValue('');
+  });
+
+  // Remove names the executable alone, and a held row may show one since registered again.
+  it('keeps the registered rows while the watch reconnects, and holds Remove', () => {
+    withExecutables({ report: [probed('k9s', { registered: true })], live: false });
+    render(<SandboxSettings />);
+    const registered = within(screen.getByRole('list', { name: 'Registered executables' })).getAllByRole('listitem');
+    expect(within(registered[0]).getByRole('button', { name: 'Remove' })).toBeDisabled();
   });
 
   it('registers an executable with the invocation typed', async () => {

@@ -38,6 +38,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: useActiveClusterMock }));
 vi.mock('@/lib/namespace-scope', () => ({ useNamespaceScope: useNamespaceScopeMock }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const { ClusterCachedDataKindsProvider, useClusterCachedDataKinds } = await import('./cluster-cached-data-kinds');
 
 // Helpers -------------------------------------------------------------
@@ -104,7 +105,7 @@ beforeEach(() => {
   useFoldedSubscriptionMock.mockImplementation((args: typeof lastArgs, reducer: typeof lastReducer) => {
     lastArgs = args;
     lastReducer = reducer;
-    return { data: acc, connected };
+    return { data: acc, connected, phase: phaseOf(reducer!, acc, { connected }) };
   });
 });
 
@@ -226,10 +227,10 @@ describe('useClusterCachedDataKinds', () => {
         instances += 1;
         return instances;
       });
-      if (instance > 1) return { data: undefined, connected };
+      if (instance > 1) return { data: undefined, connected, phase: 'connecting' };
       lastArgs = args;
       lastReducer = reducer;
-      return { data: acc, connected };
+      return { data: acc, connected, phase: phaseOf(reducer!, acc, { connected }) };
     });
     function Names() {
       const { kinds, phase } = useClusterCachedDataKinds();

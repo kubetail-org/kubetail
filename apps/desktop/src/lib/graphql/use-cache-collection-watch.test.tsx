@@ -23,6 +23,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   useFoldedSubscription: useFoldedSubscriptionMock,
 }));
 
+const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const { joinProvenance, useCacheCollectionWatch } = await import('./use-cache-collection-watch');
 
 type Row = { uid: string; name: string };
@@ -63,7 +64,7 @@ beforeEach(() => {
   useFoldedSubscriptionMock.mockImplementation((_args: unknown, r: typeof reduce & { restart: typeof restart }) => {
     reduce = r;
     restart = r.restart;
-    return { data: acc, connected: true };
+    return { data: acc, connected: true, phase: phaseOf(r, acc, { connected: true }) };
   });
 });
 

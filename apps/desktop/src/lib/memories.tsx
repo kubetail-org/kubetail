@@ -19,7 +19,7 @@ import { useMemo } from 'react';
 
 import { graphql } from '@/gql';
 import type { MemoryCollectionWatchSubscription } from '@/gql/graphql';
-import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
@@ -60,7 +60,7 @@ export function useMemories(clusterID: string | undefined): {
 } {
   // Unshared: the Context panel and Settings › Memory can watch one cluster at once, and
   // the one mounting second would join the running stream after its snapshot.
-  const { data, connected, error } = useFoldedSubscription(
+  const { data, phase } = useFoldedSubscription(
     { query: MemoryCollectionWatchDocument, variables: { clusterID: clusterID ?? '' }, pause: !clusterID },
     reduceMemories,
     { unshared: true },
@@ -69,5 +69,5 @@ export function useMemories(clusterID: string | undefined): {
   const items = data?.items;
   const memories = useMemo(() => [...(items?.values() ?? [])].toSorted(clusterFirstByName), [items]);
 
-  return { memories, phase: collectionPhase(data, connected, error) };
+  return { memories, phase };
 }

@@ -39,6 +39,8 @@ export type ProviderCredentials = {
   credentials: ModelProviderCredentialState[];
   // The watch's first frame has landed; nothing draws before it.
   snapshotComplete: boolean;
+  // `credentials` is current, not held through a reconnect: a save or an Enable waits on it.
+  live: boolean;
   saveKey: (providerID: string, key: string) => Promise<SaveKeyResult>;
   // True once the saved key is gone.
   deleteKey: (providerID: string) => Promise<boolean>;
@@ -89,7 +91,7 @@ const ModelProviderKeysOpenDocument = graphql(`
 const NO_CREDENTIALS: ModelProviderCredentialState[] = [];
 
 export function useProviderCredentials(): ProviderCredentials {
-  const { data } = useFoldedSubscription<
+  const { data, phase } = useFoldedSubscription<
     ModelProviderCredentialsStateWatchSubscription,
     ModelProviderCredentialState[]
   >(
@@ -132,11 +134,12 @@ export function useProviderCredentials(): ProviderCredentials {
     () => ({
       credentials: data ?? NO_CREDENTIALS,
       snapshotComplete: data !== undefined,
+      live: phase === 'live',
       saveKey,
       deleteKey,
       setEnabled,
     }),
-    [data, saveKey, deleteKey, setEnabled],
+    [data, phase, saveKey, deleteKey, setEnabled],
   );
 }
 

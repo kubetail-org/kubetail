@@ -84,6 +84,8 @@ const lastReport = stateWatchReducer(
 export type SandboxExecutables = {
   /** Every executable the probe checks, as the last probe found each; undefined until Local-Server has answered. */
   report: SandboxExecutable[] | undefined;
+  /** Whether `report` is current, not held through a reconnect: a remove acts on it only then. */
+  live: boolean;
   /** A probe runs, or has been asked for and not yet started. */
   probing: boolean;
   /** A register or a remove is in flight. */
@@ -99,7 +101,7 @@ export type SandboxExecutables = {
 };
 
 export function useSandboxExecutables(): SandboxExecutables {
-  const { data } = useFoldedSubscription({ query: SandboxExecutablesStateWatchDocument }, lastReport);
+  const { data, phase } = useFoldedSubscription({ query: SandboxExecutablesStateWatchDocument }, lastReport);
   const [, probeMutation] = useMutation(SandboxExecutablesProbeMutation);
   const [, registerMutation] = useMutation(SandboxExecutableRegisterMutation);
   const [, removeMutation] = useMutation(SandboxExecutableRemoveMutation);
@@ -107,8 +109,10 @@ export function useSandboxExecutables(): SandboxExecutables {
   // the state watch can fold a short probe's start into its end, so from the press
   // the button is held down until the watch's count of probes moves past the
   // one seen at the press, or the mutation is refused.
+  // The count is read only off a live report: a held one can come from a Local-Server
+  // since restarted, and the new one counts from zero.
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const probes = data?.probes;
+  const probes = phase === 'live' ? data?.probes : undefined;
   const starting = startedAt !== null && (probes === undefined || probes <= startedAt);
   const [changing, setChanging] = useState(false);
   const [probeError, setProbeError] = useState<string | null>(null);
@@ -146,6 +150,7 @@ export function useSandboxExecutables(): SandboxExecutables {
 
   return {
     report: data?.executables,
+    live: phase === 'live',
     probing: starting || (data?.probing ?? false),
     changing,
     probeError,

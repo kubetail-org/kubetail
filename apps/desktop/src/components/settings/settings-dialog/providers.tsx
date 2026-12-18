@@ -75,6 +75,9 @@ function ProviderList({
   };
   // No trigger opens either dialog, so every change is a close.
   const close = () => setOpen(null);
+  // A write names a provider and acts on its key as it is now: a held row may show one
+  // another window has since replaced.
+  const { live } = keys;
   return (
     <>
       <ul className="divide-y rounded-lg border">
@@ -86,6 +89,7 @@ function ProviderList({
             onRemoveKey={() => show(p, 'remove')}
             onDisable={() => show(p, 'disable')}
             onEnable={() => void keys.setEnabled(p.id, true)}
+            live={live}
           />
         ))}
       </ul>
@@ -103,7 +107,7 @@ function ProviderList({
             key={target.id}
             sources={target.sources}
             credential={target.credential}
-            onSaveKey={target.credential?.keyVariable ? (key) => keys.saveKey(target.id, key) : undefined}
+            onSaveKey={live && target.credential?.keyVariable ? (key) => keys.saveKey(target.id, key) : undefined}
             onClose={close}
           />
         </Dialog>
@@ -113,6 +117,7 @@ function ProviderList({
           open={open === 'remove'}
           onCancel={close}
           credential={target.credential}
+          live={live}
           onRemove={() => {
             close();
             // A failed remove shows on the row as NotDeleted.
@@ -125,6 +130,7 @@ function ProviderList({
           open={open === 'disable'}
           onCancel={close}
           label={target.label}
+          live={live}
           onDisable={() => {
             close();
             // The row follows the state watch.
@@ -143,12 +149,14 @@ function ProviderRow({
   onRemoveKey,
   onDisable,
   onEnable,
+  live,
 }: {
   provider: Provider;
   onConfigure: () => void;
   onRemoveKey: () => void;
   onDisable: () => void;
   onEnable: () => void;
+  live: boolean;
 }) {
   const { label, status, sources, credential } = provider;
   const setUp = status === 'set-up';
@@ -191,6 +199,7 @@ function ProviderRow({
           onRemoveKey={removable ? onRemoveKey : undefined}
           onDisable={credential && !disabled ? onDisable : undefined}
           onEnable={disabled ? onEnable : undefined}
+          live={live}
         />
       )}
     </li>
@@ -265,19 +274,22 @@ function SetUpButton({ sources, onSetUp }: { sources: CredentialSource[]; onSetU
 }
 
 // Configure is disabled for a provider with no source to pick, and Disable for
-// one the state watch does not report. A disabled provider offers Enable.
+// one the state watch does not report. A disabled provider offers Enable. The writes
+// wait for a live state watch.
 function RowMenu({
   label,
   onConfigure,
   onRemoveKey,
   onDisable,
   onEnable,
+  live,
 }: {
   label: string;
   onConfigure?: () => void;
   onRemoveKey?: () => void;
   onDisable?: () => void;
   onEnable?: () => void;
+  live: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -291,12 +303,18 @@ function RowMenu({
         <DropdownMenuItem disabled={!onConfigure} onClick={onConfigure}>
           Configure…
         </DropdownMenuItem>
-        {onRemoveKey && <DropdownMenuItem onClick={onRemoveKey}>Remove key…</DropdownMenuItem>}
+        {onRemoveKey && (
+          <DropdownMenuItem disabled={!live} onClick={onRemoveKey}>
+            Remove key…
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {onEnable ? (
-          <DropdownMenuItem onClick={onEnable}>Enable</DropdownMenuItem>
+          <DropdownMenuItem disabled={!live} onClick={onEnable}>
+            Enable
+          </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem variant="destructive" disabled={!onDisable} onClick={onDisable}>
+          <DropdownMenuItem variant="destructive" disabled={!onDisable || !live} onClick={onDisable}>
             Disable…
           </DropdownMenuItem>
         )}
@@ -311,11 +329,13 @@ function RemoveKeyDialog({
   open,
   onCancel,
   credential,
+  live,
   onRemove,
 }: {
   open: boolean;
   onCancel: () => void;
   credential: ModelProviderCredentialState;
+  live: boolean;
   onRemove: () => void;
 }) {
   const label = <VisibleText text={credential.label} />;
@@ -343,7 +363,7 @@ function RemoveKeyDialog({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="button" variant="destructive" onClick={onRemove}>
+        <Button type="button" variant="destructive" disabled={!live} onClick={onRemove}>
           Remove
         </Button>
       </div>
@@ -356,11 +376,13 @@ function DisableDialog({
   open,
   onCancel,
   label,
+  live,
   onDisable,
 }: {
   open: boolean;
   onCancel: () => void;
   label: string;
+  live: boolean;
   onDisable: () => void;
 }) {
   const name = <VisibleText text={label} />;
@@ -380,7 +402,7 @@ function DisableDialog({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="button" variant="destructive" onClick={onDisable}>
+        <Button type="button" variant="destructive" disabled={!live} onClick={onDisable}>
           Disable
         </Button>
       </div>

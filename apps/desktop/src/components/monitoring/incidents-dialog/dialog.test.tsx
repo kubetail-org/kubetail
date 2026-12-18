@@ -29,7 +29,7 @@ const { state, feedFor, markIncidentRead } = vi.hoisted(() => ({
     occurrences: [] as IncidentOccurrence[],
     snapshotComplete: true,
     windowClusterID: undefined as string | undefined,
-    clusterIDs: ['id-prod', 'id-dev'] as string[] | null,
+    reconnecting: false,
   },
   feedFor: vi.fn(),
   markIncidentRead: vi.fn(),
@@ -65,7 +65,9 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
     useStateVersion();
     const incidents =
       targetID === undefined ? state.incidents : (state.incidents?.filter((i) => i.targetID === targetID) ?? null);
-    return { incidents, phase: incidents === null ? 'connecting' : 'live' };
+    const whole = state.reconnecting ? 'reconnecting' : 'live';
+    const phase = incidents === null ? 'connecting' : whole;
+    return { incidents, phase, absent: () => phase === 'live' };
   },
   useMonitorSignals: () => new Map(),
   useIncidentOccurrenceEventFeed: (incidentID: string | undefined) => {
@@ -74,12 +76,6 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   },
 }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: state.windowClusterID }) }));
-vi.mock('@/lib/clusters', () => ({
-  useClusters: () => {
-    useStateVersion();
-    return { clusters: state.clusterIDs?.map((id) => ({ id })) ?? null };
-  },
-}));
 vi.mock('@/lib/notifications', () => ({ useMarkIncidentNotificationsRead: markIncidentRead }));
 // The triage section is its own test's.
 vi.mock('./triage', () => ({ IncidentTriageSection: () => null }));
@@ -129,7 +125,7 @@ beforeEach(() => {
   state.occurrences = [];
   state.snapshotComplete = true;
   state.windowClusterID = 'id-prod';
-  state.clusterIDs = ['id-prod', 'id-dev'];
+  state.reconnecting = false;
 });
 
 describe('IncidentsDialog', () => {
@@ -214,9 +210,9 @@ describe('IncidentsDialog', () => {
     await user.click(await screen.findByRole('option', { name: 'All targets' }));
     await user.click(rows()[1]);
 
-    // A reconnect masks the provider's lists until its new snapshot lands.
-    update({ targets: null, incidents: null });
-    update({ targets: [dev, prod], incidents: [onProd, onDev] });
+    // The provider holds its lists through a reconnect.
+    update({ reconnecting: true });
+    update({ reconnecting: false });
     expect(filter()).toHaveTextContent('All targets');
     expect(rows()[1]).toHaveAttribute('aria-pressed', 'true');
   });
@@ -336,16 +332,6 @@ describe('IncidentsDialog', () => {
     expect(within(detail).getByText('Loading occurrences…')).toBeInTheDocument();
   });
 
-  it('drops a removed cluster’s target and incidents while the incident watch reconnects', async () => {
-    await openIncidentsDialog('i-dev');
-    expect(filter()).toHaveTextContent('dev');
-    update({ targets: null, incidents: null });
-    update({ clusterIDs: ['id-prod'] });
-    expect(filter()).toHaveTextContent('All targets');
-    expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('Deployment default/web')]);
-    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
-  });
-
   it('selects the incident of an open that arrives while it is open', async () => {
     const { rerenderOn } = await openIncidentsDialog('i-prod');
     expect(screen.getByRole('button', { name: /default\/web/, pressed: true })).toBeInTheDocument();
@@ -357,21 +343,21 @@ describe('IncidentsDialog', () => {
 
   it('selects a pressed incident the held lists lack once the live lists bring it', async () => {
     const { rerenderOn } = await openIncidentsDialog('i-prod');
-    update({ targets: null, incidents: null });
+    update({ reconnecting: true });
     rerenderOn('i-new');
     await act(async () => {});
     expect(filter()).toHaveTextContent('prod');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
 
     const fresh = incidentRecord({ id: 'i-new', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
-    update({ targets: [dev, prod], incidents: [onProd, onDev, fresh] });
+    update({ reconnecting: false, incidents: [onProd, onDev, fresh] });
     expect(filter()).toHaveTextContent('dev');
     expect(screen.getByRole('button', { name: /default\/jobs/, pressed: true })).toBeInTheDocument();
   });
 
   it('opens on an incident the held lists hold, or on none, at once while they are held', async () => {
     const { rerenderOn } = await openIncidentsDialog('i-prod');
-    update({ targets: null, incidents: null });
+    update({ reconnecting: true });
     rerenderOn('i-dev');
     await act(async () => {});
     expect(filter()).toHaveTextContent('dev');
@@ -379,21 +365,21 @@ describe('IncidentsDialog', () => {
 
     rerenderOn(undefined);
     await act(async () => {});
-    update({ targets: [dev, prod], incidents: [onProd, onDev] });
+    update({ reconnecting: false });
     expect(filter()).toHaveTextContent('prod');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
   });
 
   it('drops a pressed incident once the live lists lack it too', async () => {
     const { rerenderOn } = await openIncidentsDialog('i-prod');
-    update({ targets: null, incidents: null });
+    update({ reconnecting: true });
     rerenderOn('i-gone');
     await act(async () => {});
-    update({ targets: [dev, prod], incidents: [onProd, onDev] });
+    update({ reconnecting: false });
 
-    update({ targets: null, incidents: null });
+    update({ reconnecting: true });
     const late = incidentRecord({ id: 'i-gone', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
-    update({ targets: [dev, prod], incidents: [onProd, onDev, late] });
+    update({ reconnecting: false, incidents: [onProd, onDev, late] });
     expect(filter()).toHaveTextContent('prod');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
   });

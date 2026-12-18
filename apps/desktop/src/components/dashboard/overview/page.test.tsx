@@ -28,7 +28,7 @@ const POD_REF = vi.hoisted(() => ({
 }));
 
 const { overview, cluster } = vi.hoisted(() => {
-  const current: Overview = { active: true, syncing: false };
+  const current: Overview = { active: true, syncing: false, live: true };
   const active: { clusterID: string | undefined } = { clusterID: 'c1' };
   return { overview: { current }, cluster: active };
 });
@@ -67,8 +67,8 @@ const { OverviewPage } = await import('./page');
 
 const propsOf = (testId: string) => JSON.parse(screen.getByTestId(testId).textContent ?? '{}');
 
-const LIVE: Overview = { active: true, syncing: false };
-const RECONNECTING: Overview = { active: false, syncing: false };
+const LIVE: Overview = { active: true, syncing: false, live: true };
+const RECONNECTING: Overview = { active: false, syncing: false, live: false };
 
 // Draws the page, and returns a step to the next overview and cluster the window is on.
 function renderThrough(first: [Overview, string | undefined]) {
@@ -96,6 +96,7 @@ describe('OverviewPage', () => {
     overview.current = {
       active: true,
       syncing: false,
+      live: true,
       nodes: { ready: 1, total: 1 },
       pods,
       problems: { count: 3, rows: [] },
@@ -103,7 +104,7 @@ describe('OverviewPage', () => {
       warnings,
     };
     render(<OverviewPage />);
-    expect(propsOf('tiles')).toEqual({ nodes: { ready: 1, total: 1 }, pods, namespaces, warnings });
+    expect(propsOf('tiles')).toEqual({ nodes: { ready: 1, total: 1 }, pods, namespaces, warnings, live: true });
     expect(propsOf('needs-attention')).toEqual({ problems: { count: 3, rows: [] }, syncing: false });
     expect(propsOf('namespaces')).toEqual({ namespaces });
     expect(propsOf('recent-warnings')).toEqual({ warnings, syncing: false });
@@ -111,7 +112,7 @@ describe('OverviewPage', () => {
   });
 
   it('draws every section while their data loads', () => {
-    overview.current = { active: true, syncing: false };
+    overview.current = { active: true, syncing: false, live: true };
     render(<OverviewPage />);
     expect(propsOf('needs-attention')).toEqual({ syncing: false });
     expect(screen.getByTestId('recent-warnings')).toBeInTheDocument();
@@ -121,6 +122,7 @@ describe('OverviewPage', () => {
     overview.current = {
       active: true,
       syncing: true,
+      live: true,
       pods: { running: 0, failing: 0, pending: 0, total: 0 },
       problems: { count: 0, rows: [] },
     };
@@ -133,7 +135,7 @@ describe('OverviewPage', () => {
   });
 
   it('says the cluster has no synced cache yet', () => {
-    overview.current = { active: false, syncing: false };
+    overview.current = { active: false, syncing: false, live: true };
     render(<OverviewPage />);
     expect(screen.getByText(/no synced cache for this cluster yet/i)).toBeInTheDocument();
     expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();

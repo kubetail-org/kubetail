@@ -29,7 +29,7 @@ import type {
   OpenRouterConnectionStateWatchSubscription,
 } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { combinePhases, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
 /** Why a connector's last attempt, session or key ended: one enum for every connector. */
 export type { ConnectorFailure };
@@ -137,6 +137,8 @@ export type Connectors = {
   connectors: Connector[];
   // Every watch's first frame has landed; nothing draws before them.
   snapshotComplete: boolean;
+  // Every watch is current, none held through a reconnect: a sign-in waits on it.
+  live: boolean;
 };
 
 // Every connector the tab lists, which sorts them by name. An entry drops `planned`
@@ -368,27 +370,39 @@ export function useOpenChatGPTUsage(): () => void {
 export function useConnectors(): Connectors {
   // Unshared: a state watch's first frame is its snapshot, and the tab remounts each time
   // it is shown.
-  const { data: chatGPT } = useFoldedSubscription<ChatGptConnectionStateWatchSubscription, ChatGPTConnection>(
+  const { data: chatGPT, phase: chatGPTPhase } = useFoldedSubscription<
+    ChatGptConnectionStateWatchSubscription,
+    ChatGPTConnection
+  >(
     { query: ChatGPTConnectionStateWatchDocument },
     stateWatchReducer((next) => next.chatGPTConnectionStateWatch),
     { unshared: true },
   );
-  const { data: openRouter } = useFoldedSubscription<OpenRouterConnectionStateWatchSubscription, OpenRouterConnection>(
+  const { data: openRouter, phase: openRouterPhase } = useFoldedSubscription<
+    OpenRouterConnectionStateWatchSubscription,
+    OpenRouterConnection
+  >(
     { query: OpenRouterConnectionStateWatchDocument },
     stateWatchReducer((next) => next.openRouterConnectionStateWatch),
     { unshared: true },
   );
-  const { data: aws } = useFoldedSubscription<AwsConnectionStateWatchSubscription, AWSConnection>(
+  const { data: aws, phase: awsPhase } = useFoldedSubscription<AwsConnectionStateWatchSubscription, AWSConnection>(
     { query: AWSConnectionStateWatchDocument },
     stateWatchReducer((next) => next.awsConnectionStateWatch),
     { unshared: true },
   );
-  const { data: gitHub } = useFoldedSubscription<GitHubConnectionStateWatchSubscription, GitHubConnection>(
+  const { data: gitHub, phase: gitHubPhase } = useFoldedSubscription<
+    GitHubConnectionStateWatchSubscription,
+    GitHubConnection
+  >(
     { query: GitHubConnectionStateWatchDocument },
     stateWatchReducer((next) => next.gitHubConnectionStateWatch),
     { unshared: true },
   );
-  const { data: google } = useFoldedSubscription<GoogleConnectionStateWatchSubscription, GoogleConnection>(
+  const { data: google, phase: googlePhase } = useFoldedSubscription<
+    GoogleConnectionStateWatchSubscription,
+    GoogleConnection
+  >(
     { query: GoogleConnectionStateWatchDocument },
     stateWatchReducer((next) => next.googleConnectionStateWatch),
     { unshared: true },
@@ -398,9 +412,10 @@ export function useConnectors(): Connectors {
   const awsActions = useAWSActions();
   const gitHubActions = useGitHubActions();
   const googleActions = useGoogleActions();
+  const live = combinePhases(chatGPTPhase, openRouterPhase, awsPhase, gitHubPhase, googlePhase) === 'live';
   return useMemo(() => {
     if (!chatGPT || !openRouter || !aws || !gitHub || !google) {
-      return { connectors: CONNECTORS, snapshotComplete: false };
+      return { connectors: CONNECTORS, snapshotComplete: false, live };
     }
     const connectors = CONNECTORS.map((c): Connector => {
       switch (c.id) {
@@ -450,7 +465,7 @@ export function useConnectors(): Connectors {
           return c;
       }
     });
-    return { connectors, snapshotComplete: true };
+    return { connectors, snapshotComplete: true, live };
   }, [
     chatGPT,
     chatGPTActions,
@@ -462,6 +477,7 @@ export function useConnectors(): Connectors {
     gitHubActions,
     google,
     googleActions,
+    live,
   ]);
 }
 

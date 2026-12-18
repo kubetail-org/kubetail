@@ -25,7 +25,7 @@ import type {
   ToolActionKind,
 } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
-import { collectionPhase, collectionWatchReducer } from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
@@ -475,7 +475,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 /** The recent list, newest first. A reconnect keeps the last whole list until its replay is whole. */
 export function useChats(): ChatList {
-  const { data, connected, error } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
+  const { data, phase } = useFoldedSubscription({ query: ChatCollectionWatchDocument }, reduceChats, {
     unshared: true,
   });
 
@@ -491,7 +491,7 @@ export function useChats(): ChatList {
     [items],
   );
 
-  return { chats, unread: data?.unread ?? NONE, phase: collectionPhase(data, connected, error) };
+  return { chats, unread: data?.unread ?? NONE, phase };
 }
 
 /**
@@ -505,7 +505,7 @@ export function useChatMessages(chatID: string): {
   phase: SubscriptionPhase;
   revision: number | null;
 } {
-  const { data, connected, error } = useFoldedSubscription(
+  const { data, phase } = useFoldedSubscription(
     { query: ChatMessageCollectionWatchDocument, variables: { chatID } },
     reduceChatMessages,
     { unshared: true },
@@ -517,7 +517,7 @@ export function useChatMessages(chatID: string): {
 
   return {
     messages,
-    phase: collectionPhase(data, connected, error),
+    phase,
     revision: data?.revision ?? null,
   };
 }

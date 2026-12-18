@@ -43,11 +43,12 @@ export type Model = ModelsStateWatchSubscription['modelsStateWatch'][number];
 export type ModelRef = { providerID: string; id: string };
 
 /**
- * The catalog. `loaded` is the watch's first frame: before it nothing has been
+ * The catalog. `snapshotComplete` is the watch's first frame: before it nothing has been
  * answered; after it an empty catalog is a Local-Server with no provider, which disables
- * Send with a placeholder.
+ * Send with a placeholder. `live` is the current catalog, not the last one held through a
+ * reconnect: a send checks its pick against that alone, since a model may have left meanwhile.
  */
-export type Catalog = { models: Model[]; snapshotComplete: boolean };
+export type Catalog = { models: Model[]; snapshotComplete: boolean; live: boolean };
 
 const NONE: Model[] = [];
 
@@ -59,11 +60,12 @@ const ModelsContext = createContext<Catalog | null>(null);
  * above every reader, hands a late reader the catalog the window already has.
  */
 export function ModelsProvider({ children }: { children: React.ReactNode }) {
-  const { data } = useFoldedSubscription<ModelsStateWatchSubscription, Model[]>(
+  const { data, phase } = useFoldedSubscription<ModelsStateWatchSubscription, Model[]>(
     { query: ModelsStateWatchDocument },
     stateWatchReducer((next) => next.modelsStateWatch),
   );
-  const value = useMemo(() => ({ models: data ?? NONE, snapshotComplete: data !== undefined }), [data]);
+  const live = phase === 'live';
+  const value = useMemo(() => ({ models: data ?? NONE, snapshotComplete: data !== undefined, live }), [data, live]);
   return <ModelsContext.Provider value={value}>{children}</ModelsContext.Provider>;
 }
 

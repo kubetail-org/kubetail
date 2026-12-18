@@ -27,22 +27,32 @@ type State = {
   sending: Set<string>;
   errors: Map<string, string>;
   setting: MonitoringTriageModel | null | undefined;
+  catalogLive: boolean;
+  settingLive: boolean;
 };
 
 const { state, triage, openDialog } = vi.hoisted(() => {
-  const initial: State = { models: [], sandbox: true, sending: new Set(), errors: new Map(), setting: null };
+  const initial: State = {
+    models: [],
+    sandbox: true,
+    sending: new Set(),
+    errors: new Map(),
+    setting: null,
+    catalogLive: true,
+    settingLive: true,
+  };
   return { state: initial, triage: vi.fn(async () => {}), openDialog: vi.fn() };
 });
 
 vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
-  useModels: () => ({ models: state.models, snapshotComplete: true }),
+  useModels: () => ({ models: state.models, snapshotComplete: true, live: state.catalogLive }),
 }));
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => ({ available: state.sandbox }) }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useIncidentTriage: () => ({ sending: state.sending, errors: state.errors, triage }),
-  useMonitoringTriageModel: () => state.setting,
+  useMonitoringTriageModel: () => ({ setting: state.setting, live: state.settingLive }),
 }));
 vi.mock('@/lib/dialog', () => ({ useDialog: () => ({ openDialog }) }));
 
@@ -77,6 +87,8 @@ beforeEach(() => {
   state.sending = new Set();
   state.errors = new Map();
   state.setting = null;
+  state.catalogLive = true;
+  state.settingLive = true;
 });
 
 describe('IncidentTriageSection', () => {
@@ -105,6 +117,53 @@ describe('IncidentTriageSection', () => {
       { model: { providerID: 'anthropic', id: 'claude' }, effort: 'low' },
       true,
     );
+  });
+
+  // A catalog held through a reconnect may offer a model another window's change took away.
+  it('waits for a live catalog', () => {
+    state.catalogLive = false;
+    render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeDisabled();
+  });
+
+  it('refuses a pick whose effort the model no longer offers', async () => {
+    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    await pickGPT();
+    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeEnabled();
+
+    state.models = [
+      model('anthropic', 'claude'),
+      { ...model('openai', 'gpt'), efforts: ['high'], defaultEffort: 'high' },
+    ];
+    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeDisabled();
+    expect(screen.getByText('The model no longer offers this effort.')).toBeInTheDocument();
+  });
+
+  it('runs a picked model that has dropped its effort levels with none', async () => {
+    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    await pickGPT();
+
+    state.models = [model('anthropic', 'claude'), { ...model('openai', 'gpt'), efforts: [], defaultEffort: '' }];
+    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(screen.queryByText('The model no longer offers this effort.')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
+    expect(triage).toHaveBeenCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: '' }, false);
+  });
+
+  // The box writes the setting, which a held read may show as it was before another
+  // window changed it.
+  it('holds a press that turns automatic triage on until the setting is live', async () => {
+    state.settingLive = false;
+    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeEnabled();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Always triage new incidents with this model' }));
+    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeDisabled();
+
+    state.settingLive = true;
+    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
+    expect(triage).toHaveBeenLastCalledWith('i1', expect.anything(), true);
   });
 
   it('unticks the box once pressed, so a later press asks for it again', async () => {

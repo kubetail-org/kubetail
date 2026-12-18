@@ -283,7 +283,8 @@ The publisher mirrors a keyed set, one item per frame. The subscriber keeps a ma
   does not parse as empty, and leaves out a null element.
 - **A `Deleted` carries the item's last-known state.**
 - **A row is gone only when a whole list lacks it or a `Deleted` names it.** A reconnect replays
-  the set: keep the last whole list on show and swap the replay in at its `Bookmark`.
+  the set: keep the last whole list on show and swap the replay in at its `Bookmark`. A
+  `Deleted` in the replay leaves the list on show at once.
 - **A frame of a scoped watch carries its scope** (`cacheID`, and for objects `apiVersion` and
   `resource`). Reject a frame whose scope is not the one now subscribed to: a superseded
   subscription can still deliver.
@@ -369,8 +370,9 @@ The subscriber is told that something happened, with nothing behind it to re-rea
   publisher, it is failed: it keeps what it held as last-known and reconnects. The reconnect's
   first frame clears the failure, and it is loading again until its `Bookmark` arrives.
 - **A reconnect is a new subscription.** The first delivery is sent again, and the subscriber
-  starts from nothing: an empty map, an empty history. A cursor tail is the exception: it
-  resumes from its cursor.
+  folds it from nothing: an empty map, an empty history. A state watch, a keyed state watch and
+  a collection watch may keep their last result on show, as last-known, until that delivery is
+  whole. A cursor tail is the exception: it resumes from its cursor.
 - **The only ending that is part of a contract is a tail's `Ended`.** A tail that sent it is not
   opened again.
 

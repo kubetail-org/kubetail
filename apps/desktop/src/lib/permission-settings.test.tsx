@@ -25,21 +25,40 @@ import type { RuleInput } from './permission-settings';
 // that holds each request until the test answers it, so a test orders the
 // answers.
 const { watch } = vi.hoisted(() => ({
-  watch: {} as { data?: unknown; connected: boolean; error?: unknown; reopen: () => void; options?: unknown },
-}));
-vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
-  useFoldedSubscription: (_args: unknown, reduce: (prev: unknown, frames: unknown[]) => unknown, options: unknown) => {
-    watch.options = options;
-    const frame = { permissionSettingsStateWatch: watch.data };
-    return {
-      data: watch.data === undefined ? undefined : reduce(undefined, [frame]),
-      connected: watch.connected,
-      error: watch.error,
-      reopen: watch.reopen,
-    };
+  watch: {} as {
+    data?: unknown;
+    connected: boolean;
+    // The data is the last connection's, standing in through a replay.
+    stale?: boolean;
+    error?: unknown;
+    reopen: () => void;
+    options?: unknown;
+    reduce: { restart?: unknown };
   },
 }));
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>();
+  return {
+    ...actual,
+    useFoldedSubscription: (
+      _args: unknown,
+      reduce: import('@/lib/graphql/use-folded-subscription').SubscriptionReducer<unknown, unknown>,
+      options: unknown,
+    ) => {
+      watch.options = options;
+      watch.reduce = reduce;
+      const frame = { permissionSettingsStateWatch: watch.data };
+      const data = watch.data === undefined ? undefined : reduce(undefined, [frame]);
+      return {
+        data,
+        connected: watch.connected,
+        error: watch.error,
+        phase: actual.phaseOf(reduce, data, { connected: watch.connected }, watch.stale),
+        reopen: watch.reopen,
+      };
+    },
+  };
+});
 
 const { usePermissionModes, usePermissionSettings } = await import('./permission-settings');
 
@@ -79,6 +98,7 @@ const edit: RuleInput = {
 beforeEach(() => {
   watch.data = undefined;
   watch.connected = true;
+  watch.stale = false;
   watch.error = undefined;
   watch.reopen = vi.fn();
 });
@@ -133,7 +153,9 @@ describe('usePermissionSettings', () => {
     const hook = mount(null);
     expect(hook.result.current.settings).toBeUndefined();
     expect(hook.result.current.readingSettings).toBe(true);
-    expect(watch.options).toEqual({ unshared: true });
+    // An edit in the form outlives a refused read and its *Try again*.
+    expect(watch.options).toEqual({ unshared: true, keepRefused: true });
+    expect(watch.reduce.restart).toBeDefined();
 
     watch.data = settingsOf([rule('r1', 'Deny writes in c1')]);
     hook.rerender({ clusterID: null });
@@ -144,20 +166,17 @@ describe('usePermissionSettings', () => {
     hook.rerender({ clusterID: null });
     expect(hook.result.current.settings).toBe(watch.data);
     expect(hook.result.current.readingSettings).toBe(true);
-  });
 
-  // A reconnect masks the watch until its next frame; a form drawn from the
-  // settings keeps its draft meanwhile.
-  it('holds the last settings across a reconnect, read as not current', () => {
-    const { mount } = setup();
-    const held = settingsOf([rule('r1', 'Deny writes in c1')]);
-    watch.data = held;
-    const hook = mount(null);
-    watch.data = undefined;
+    // The retry opens, and the replay's frame has yet to land.
+    watch.connected = true;
+    watch.stale = true;
     hook.rerender({ clusterID: null });
-
-    expect(hook.result.current.settings).toBe(held);
+    expect(hook.result.current.settings).toBe(watch.data);
     expect(hook.result.current.readingSettings).toBe(true);
+
+    watch.stale = false;
+    hook.rerender({ clusterID: null });
+    expect(hook.result.current.readingSettings).toBe(false);
   });
 
   it("asks for the cluster's rules again on retry", async () => {
@@ -207,8 +226,8 @@ describe('usePermissionSettings', () => {
     expect(hook.result.current.readingRules).toBe(false);
   });
 
-  // A reconnect masks the watch until its next frame: the list is asked for
-  // once, when that frame lands.
+  // The watch holds its last frame through a reconnect: the list is asked for
+  // once, when the replay's frame lands.
   it("reads the cluster's rules once across a reconnect", async () => {
     const { mount, pending, answer, sentCount } = setup();
     watch.data = settingsOf([]);
@@ -217,9 +236,10 @@ describe('usePermissionSettings', () => {
     await waitFor(() => expect(hook.result.current.readingRules).toBe(false));
 
     const dropped = sentCount();
-    watch.data = undefined;
+    watch.connected = false;
     hook.rerender({ clusterID: 'c1' });
     expect(hook.result.current.readingRules).toBe(false);
+    watch.connected = true;
     watch.data = settingsOf([]);
     hook.rerender({ clusterID: 'c1' });
 
@@ -314,6 +334,8 @@ describe('usePermissionModes', () => {
     const { result, rerender } = renderHook(() => usePermissionModes());
     expect(result.current.targets).toBe(modes.targets);
     expect(watch.options).toEqual({ unshared: true });
+    // The composer must not draw a mode that changed during an outage.
+    expect(watch.reduce.restart).toBeUndefined();
 
     watch.connected = false;
     rerender();

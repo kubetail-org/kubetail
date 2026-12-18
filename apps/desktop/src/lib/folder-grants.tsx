@@ -89,15 +89,23 @@ export type FolderGrant = FolderGrants['always'][number];
 // A state watch: the last frame is the whole state.
 const lastGrants = stateWatchReducer((data: FolderGrantsStateWatchSubscription) => data.folderGrantsStateWatch);
 
-/** Every cluster's grants, with `clusterID` the cluster's, and with `chatID` the chat's; undefined until Local-Server has answered. */
-export function useFolderGrantsStateWatch(chatID?: string, clusterID?: string): FolderGrants | undefined {
+/**
+ * Every cluster's grants, with `clusterID` the cluster's, and with `chatID` the chat's; undefined
+ * until Local-Server has answered. `live` says they are current: a held row may name a grant since
+ * removed, and a change of access by its path would grant it again.
+ */
+export function useFolderGrantsStateWatch(
+  chatID?: string,
+  clusterID?: string,
+): { grants: FolderGrants | undefined; live: boolean } {
   // Unshared: a list mounting beside one already open would otherwise wait
   // for the next change.
-  return useFoldedSubscription(
+  const { data, phase } = useFoldedSubscription(
     { query: FolderGrantsStateWatchDocument, variables: { chatID: chatID ?? null, clusterID: clusterID ?? null } },
     lastGrants,
     { unshared: true },
-  ).data;
+  );
+  return { grants: data, live: phase === 'live' };
 }
 
 /** A refused grant: Local-Server's reason, and the folder to grant instead when it names one (a link's target, or the disk's spelling). */

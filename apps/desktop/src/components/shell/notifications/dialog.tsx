@@ -36,8 +36,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { EVERY } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
 import { type AppDialogProps, useDialog } from '@/lib/dialog';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
-import { useIncidents } from '@/lib/incidents';
+import { incidentOf, useIncidents } from '@/lib/incidents';
 import {
   countUnread,
   incidentIDOf,
@@ -59,14 +58,13 @@ const DETAIL_PANE = 'flex min-w-0 flex-1 flex-col overflow-y-auto px-7 py-6';
 export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const notifications = useNotifications();
   const allUnread = useUnreadNotifications();
-  const { incidents } = useIncidents();
+  const incidents = useIncidents();
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
   const { marking, errors, markRead } = useNotificationMarkRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [picked, setPicked] = useState(EVERY);
   const { clusters, phase: clustersPhase } = useClusters();
-  const settledClusters = useLastSettled(clusters, clusters !== null);
-  const clusterNames = useMemo(() => new Map(settledClusters?.map((c) => [c.id, displayName(c)])), [settledClusters]);
+  const clusterNames = useMemo(() => new Map(clusters?.map((c) => [c.id, displayName(c)])), [clusters]);
   // Investigate hands focus to the new chat's box, so the close returns none to the bell.
   // A reopen during the exit animation returns it again.
   const [handedOff, setHandedOff] = useState(false);
@@ -107,17 +105,13 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
     if (paneFocused.current && lost) pane.focus({ preventScroll: true });
   }, [selectedID]);
   const incidentID = selected ? incidentIDOf(selected) : null;
-  // Undefined for none or while the incidents load, null once they land without it.
-  const incident =
-    incidentID === null || incidents === null ? undefined : (incidents.find((i) => i.id === incidentID) ?? null);
-  const selectedCluster =
-    selected?.clusterID == null ? undefined : settledClusters?.find((c) => c.id === selected.clusterID);
+  const incident = incidentOf(incidents, incidentID);
+  const selectedCluster = selected?.clusterID == null ? undefined : clusters?.find((c) => c.id === selected.clusterID);
   const selectedClusterName = selectedCluster && displayName(selectedCluster);
   const { reachable, newChatIdle, investigate } = useInvestigateInChat(selectedCluster?.id);
   const kubeContext = selectedCluster?.spec.source.kubeconfig?.context;
   const selectedContext = kubeContext && reachable(kubeContext) ? kubeContext : undefined;
   const investigateHold = holdOf({
-    // The kube contexts come from the live list, not the settled one drawn through a reconnect.
     clusterLoading: selected?.clusterID != null && clusters === null,
     clustersFailed: clustersPhase === 'failed',
     reachable: selectedContext !== undefined,

@@ -38,9 +38,7 @@ import {
 import type { ServerKind } from '@/lib/dashboard-resources';
 import { useShowDashboardObject, useShowDashboardPage } from '@/lib/dashboard-view';
 import type { ShownObject, ShownPage } from '@/lib/dashboard-view';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
-import { useLastSettled } from '@/lib/graphql/use-last-settled';
 import { gvrKey } from '@/lib/gvr';
 import { useLogWindows } from '@/lib/log-windows';
 import { useNamespaceScope } from '@/lib/namespace-scope';
@@ -79,16 +77,18 @@ function Dashboard() {
   // every render.
   const serverKind = useMemo(() => serverKindForResource(kinds, resolved), [kinds, resolved]);
 
-  // A new connection replays the catalog onto a clean slate, so it is empty until the
-  // next Bookmark. Holding the last resolved kind through that keeps `ObjectsTable`
-  // mounted, with its scroll, sort and selection.
+  // A namespace switch re-subscribes the catalog, which lists from nothing. Holding the last
+  // resolved kind through that first listing keeps `ObjectsTable` mounted, with its scroll and
+  // sort. The catalog itself holds through a reconnect, and a failed one names no kind.
   const [held, setHeld] = useState<HeldKind>();
   if (serverKind && (held?.kind !== serverKind || held.cacheID !== cacheID || held.resource !== resolved)) {
     setHeld({ cacheID, resource: resolved, kind: serverKind });
+  } else if (held && phase === 'failed') {
+    setHeld(undefined);
   }
-  const holding = held && active && !hasSnapshot(phase) && held.cacheID === cacheID && held.resource === resolved;
+  const holding = held && active && phase === 'connecting' && held.cacheID === cacheID && held.resource === resolved;
   const kind = serverKind ?? (holding ? held.kind : undefined);
-  // From the kind the page shows, so the label and the breadcrumb hold through a replay too.
+  // From the kind the page shows, so the label and the breadcrumb hold with it.
   // Without one, `kinds` was just searched for the id, so neither searches it again.
   const label = dashboardResourceLabel(kind ? [kind] : [], resolved);
 
@@ -171,13 +171,10 @@ function KindPage({ kind, label, open, onOpen }: KindPageProps) {
     [kind.apiVersion, kind.resource, kind.kind, open],
   );
   useShowDashboardObject(shownObject);
-  const watch = useClusterCachedDataObjects({ apiVersion: kind.apiVersion, resource: kind.resource });
-  // A reconnect replays the watch onto a clean slate. The rows and phase as they last stood
-  // whole hold through it, so the table, and an open object's detail, stay mounted.
-  const settled = hasSnapshot(watch.phase);
-  const objects = useLastSettled(watch.objects, settled);
-  const phase = useLastSettled(watch.phase, settled);
-  const { active } = watch;
+  const { objects, phase, active } = useClusterCachedDataObjects({
+    apiVersion: kind.apiVersion,
+    resource: kind.resource,
+  });
   const namespaced = kind.scope === 'Namespaced';
   const scope = namespaced ? namespace : undefined;
   const shown = useMemo(() => inScope(objects, scope, (o) => o.namespace), [objects, scope]);
@@ -247,12 +244,7 @@ function KindPage({ kind, label, open, onOpen }: KindPageProps) {
 // in the namespace of the object it is about.
 function EventsPage() {
   const { namespace } = useNamespaceScope();
-  const watch = useClusterCachedDataEvents();
-  // A reconnect replays the watch onto a clean slate. The rows and phase as they last stood
-  // whole hold through it, so the table, and an open event's detail, stay mounted.
-  const settled = hasSnapshot(watch.phase);
-  const events = useLastSettled(watch.events, settled);
-  const phase = useLastSettled(watch.phase, settled);
+  const { events, phase, active } = useClusterCachedDataEvents();
   const shown = useMemo(() => inScope(events, namespace, (e) => e.involvedNamespace), [events, namespace]);
 
   // The open event is a selection inside the page, as a kind page's open object is, so it stays
@@ -276,7 +268,7 @@ function EventsPage() {
   return (
     <EventsTable
       events={shown}
-      active={watch.active}
+      active={active}
       phase={phase}
       namespace={namespace}
       openUid={openUid}
@@ -288,11 +280,12 @@ function EventsPage() {
 type MissingKindPageProps = { label: string; active: boolean; phase: SubscriptionPhase };
 
 // A resource the catalog does not name: "not synced" with no active cache, a spinner until
-// the Bookmark, and after it not served by this cluster.
+// the catalog is live, and after it not served by this cluster. A catalog held through a
+// replay lacks the kinds added since.
 function MissingKindPage({ label, active, phase }: MissingKindPageProps) {
   const name = label.toLowerCase();
   if (!active) return <Note>No synced cache for this cluster yet — {name} appear once syncing has started.</Note>;
-  if (!hasSnapshot(phase)) {
+  if (phase !== 'live') {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" />

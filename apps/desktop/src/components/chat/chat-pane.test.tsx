@@ -242,7 +242,7 @@ const draftBox = () => screen.getByRole('textbox', { name: 'draft' });
 
 beforeEach(() => {
   vi.clearAllMocks();
-  useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+  useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
   useClustersMock.mockReturnValue({ clusters: [] });
   useSandboxMock.mockReturnValue({
     available: true,
@@ -310,7 +310,7 @@ describe('NewChatPane', () => {
   // The clusters watch is what it waits on: with no snapshot yet there is no answer
   // to "is there a cluster to file this under?", so the composer stays closed.
   it('hands the composer the clusters watch’s phase, not a hardcoded one', () => {
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'connecting' });
     renderPanes().fresh();
 
     expect(props('composer').phase).toBe('connecting');
@@ -432,9 +432,9 @@ describe('ChatPane', () => {
     // Ask again sends it as what the user saw.
     expect(props('transcript')).toMatchObject({ sandboxAvailable: true, sandboxDisabled: true });
 
-    // Before the list answers, the composer holds no switch to draw.
+    // Before the list answers there is no composer to hold a switch.
     panes.open('c1', { chats: [], listPhase: 'connecting' });
-    expect(props('composer').sandboxDisabled).toBeUndefined();
+    expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
 
     useSandboxMock.mockReturnValue({ available: undefined, failed: false, retry: sandboxRetry });
     panes.open('c1', { chats: [chat('c1')] });
@@ -539,17 +539,15 @@ describe('ChatPane', () => {
       expect(drawnIn()).toBe('null');
     });
 
-    // `useChats` holds the last synced list through a replay, so the chat is there
-    // before the list can vouch for it.
-    it.each(['connecting', 'failed'])('waits for the list’s Bookmark while it replays (%s)', (listPhase) => {
-      const { rerender } = renderReporting({ listPhase });
+    it.each(['connecting', 'failed'])('waits for the list to deliver the chat (%s)', (listPhase) => {
+      const { rerender } = renderReporting({ chats: [], listPhase });
       expect(drawnIn()).toBe('null');
       rerender({});
       expect(drawnIn()).toBe('1');
     });
 
     it('waits for the clusters snapshot', () => {
-      useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+      useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'connecting' });
       renderReporting({});
       expect(drawnIn()).toBe('null');
     });
@@ -571,7 +569,41 @@ describe('ChatPane', () => {
     renderPanes().open('c1', { chats: [], listPhase: 'connecting', messages: [] });
 
     expect(screen.queryByText('This chat was deleted.')).not.toBeInTheDocument();
-    expect(props('transcript').phase).toBe('connecting');
+    expect(screen.getByText('Loading the chat…')).toBeInTheDocument();
+  });
+
+  // A held list lacks a chat started since, and the messages watch is a stream of its
+  // own: it can deliver before the list says which cluster the chat belongs to.
+  it('draws no message of a chat whose cluster is not known, and calls it deleted only on a live list', () => {
+    const { open } = renderPanes();
+    open('c1', { chats: [], listPhase: 'reconnecting' });
+    expect(screen.queryByText('This chat was deleted.')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('transcript')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
+
+    open('c1', { chats: [chat('c1', '2')], listPhase: 'reconnecting' });
+    expect(screen.getByText('This chat belongs to another cluster.')).toBeInTheDocument();
+    expect(screen.queryByTestId('transcript')).not.toBeInTheDocument();
+
+    open('c1', { chats: [] });
+    expect(screen.getByText('This chat was deleted.')).toBeInTheDocument();
+  });
+
+  // Back to staging while the clusters list replays: prod's chat is still on show.
+  it('draws no message of another cluster’s chat while the clusters list replays', () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'reconnecting' });
+    renderPanes().open('c1', { chats: [chat('c1', '1')] });
+
+    expect(screen.getByText('This chat belongs to another cluster.')).toBeInTheDocument();
+    expect(screen.queryByTestId('transcript')).not.toBeInTheDocument();
+  });
+
+  it('says a chat belongs to another cluster while the window is on none', () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live' });
+    renderPanes().open('c1');
+
+    expect(screen.getByText('This chat belongs to another cluster.')).toBeInTheDocument();
+    expect(screen.queryByTestId('transcript')).not.toBeInTheDocument();
   });
 
   // A chat belongs to a cluster: a deep link, Back, or a cluster switch in chat mode
@@ -593,11 +625,13 @@ describe('ChatPane', () => {
   // look like another cluster's — the pane waits for that snapshot exactly as it waits
   // for the list's before calling a chat deleted.
   it('waits for the clusters snapshot before calling a chat out of scope', () => {
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'connecting' });
     renderPanes().open('c1', { chats: [chat('c1', '2')] });
 
     expect(screen.queryByText('This chat belongs to another cluster.')).not.toBeInTheDocument();
-    expect(props('transcript').phase).toBe('connecting');
+    expect(screen.getByText('Loading the chat…')).toBeInTheDocument();
+    expect(screen.queryByTestId('transcript')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
   });
 
   // A disabled cluster, or one the kubeconfig no longer declares, keeps the context
@@ -650,17 +684,28 @@ describe('ChatPane', () => {
     panes.open('c1');
     await userEvent.type(draftBox(), 'half a question');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'reconnecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'reconnecting' });
     useClustersMock.mockReturnValue({ clusters: null });
     panes.open('c1', { chats: [], messages: [] });
     expect(screen.getByRole('button', { name: 'Start a new one' })).toBeDisabled();
 
-    useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     useClustersMock.mockReturnValue({ clusters: [] });
     panes.open('c1', { chats: [], messages: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
     panes.fresh();
     expect(draftBox()).toHaveValue('half a question');
+  });
+
+  // A held clusters list that lacks the window's context leaves the window's cluster unknown.
+  it('holds Start a new one while a held clusters list cannot name the window’s cluster', async () => {
+    const panes = renderPanes();
+    panes.open('c1');
+
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'reconnecting' });
+    useClustersMock.mockReturnValue({ clusters: [] });
+    panes.open('c1', { chats: [], messages: [] });
+    expect(screen.getByRole('button', { name: 'Start a new one' })).toBeDisabled();
   });
 
   // A window with no cluster has no new chat to start, but the text is still the user's to copy.
@@ -669,7 +714,7 @@ describe('ChatPane', () => {
     panes.open('c1');
     await userEvent.type(draftBox(), 'half a question');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live' });
     panes.open('c1', { chats: [], messages: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
     expect(onGone).toHaveBeenCalled();
@@ -691,19 +736,20 @@ describe('ChatPane', () => {
   // ride a reconnect out.
   it.each([
     // `useChats` holds the chat through its replay.
-    ['chats', { listPhase: 'connecting' }, 'live'],
-    ['clusters', {}, 'connecting'],
+    ['chats', { listPhase: 'reconnecting' }, 'live'],
+    // The clusters list holds the window's cluster through its replay.
+    ['clusters', {}, 'reconnecting'],
   ])('keeps the same title bar through a reconnect of the %s watch', (_, watches, clusterPhase) => {
     const { open } = renderPanes();
     open('c1');
     const header = screen.getByTestId('chat-header');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: clusterPhase === 'live' ? '1' : undefined, phase: clusterPhase });
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: clusterPhase });
     open('c1', watches);
     expect(screen.getByTestId('chat-header')).toBe(header);
     expect(header).toHaveTextContent('A chat');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     open('c1');
     expect(screen.getByTestId('chat-header')).toBe(header);
   });
@@ -711,15 +757,15 @@ describe('ChatPane', () => {
   it('leaves for the out-of-scope notice once the clusters watch settles on another cluster', () => {
     const { open } = renderPanes();
     open('c1');
-    useActiveClusterMock.mockReturnValue({ clusterID: '2', phase: 'live' });
-    open('c1', { listPhase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
+    open('c1', { listPhase: 'reconnecting' });
     expect(screen.queryByTestId('chat-header')).not.toBeInTheDocument();
     expect(screen.getByText('This chat belongs to another cluster.')).toBeInTheDocument();
   });
 
   // Its Rename and Delete would reach a chat that may be another cluster's.
   it('draws no title bar before the clusters snapshot', () => {
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'connecting' });
     renderPanes().open('c1');
     expect(screen.queryByTestId('chat-header')).not.toBeInTheDocument();
   });

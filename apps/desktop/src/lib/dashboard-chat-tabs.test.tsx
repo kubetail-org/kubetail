@@ -124,7 +124,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   setChats([chat('c1'), chat('c2'), chat('c3')]);
-  useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+  useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
 });
 
 // Tests ---------------------------------------------------------------
@@ -259,6 +259,16 @@ describe('useDashboardChatTabs', () => {
     setChats([chat('c2')]);
     await press('close-c3');
     expect(absence()).toBe('deleted');
+  });
+
+  // A refused replay drops the list: it no longer says the chat exists, nor that it is gone.
+  it('says the active chat is loading, not deleted, while a refused replay holds no list', async () => {
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('(none)');
+
+    setChats([], 'failed');
+    await press('close-c3');
+    expect(absence()).toBe('loading');
   });
 
   // The URL names a chat deleted while the window was closed.
@@ -479,7 +489,7 @@ describe('useDashboardChatTabs', () => {
     expect(stored()).toEqual(['c1', 'c2', 'c3']);
     unmount();
 
-    useActiveClusterMock.mockReturnValue({ clusterID: '2', phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
     await renderWithRouter(buildTree(), '/dashboard');
     expect(tabs()).toBe('c2');
   });
@@ -507,41 +517,41 @@ describe('useDashboardChatTabs', () => {
 
   // Before the clusters watch answers, every chat looks like another cluster's.
   it('says a listed chat is loading until the clusters watch answers', async () => {
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'connecting' });
     await renderWithRouter(buildTree(), '/dashboard?chat=c1');
     expect(absence()).toBe('loading');
 
-    useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     await press('close-c3');
     expect(absence()).toBe('(none)');
   });
 
   // Its kube context removed, with no default: the pane says the chat is another cluster's.
   it('says a listed chat is elsewhere in a window the clusters watch gives no cluster', async () => {
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'live' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: true, phase: 'live' });
     await renderWithRouter(buildTree(), '/dashboard?chat=c1');
     expect(absence()).toBe('elsewhere');
   });
 
-  it('holds the cluster through a reconnect of the clusters watch', async () => {
+  // The clusters list holds the window's cluster through its replay.
+  it('keeps its tabs through a reconnect of the clusters watch', async () => {
     const { router } = await renderWithRouter(buildTree(), '/dashboard');
     await press('open-c1');
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'reconnecting' });
     await press('open-c2');
     expect(tabs()).toBe('c1,c2');
     expect(searchOf(router)).toEqual({ chat: 'c2' });
   });
 
-  it('holds the cluster through a failed replay of the clusters watch', async () => {
+  // A refused replay holds no cluster, so no chat can be said to be the window's.
+  it('draws no tab while a refused clusters replay names no cluster, and keeps the set', async () => {
     store(['c1', 'c2']);
     await renderWithRouter(buildTree(), '/dashboard');
     expect(tabs()).toBe('c1,c2');
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'connecting' });
-    await press('open-c1');
-    useActiveClusterMock.mockReturnValue({ clusterID: undefined, phase: 'failed' });
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'failed' });
     await press('open-c2');
-    expect(tabs()).toBe('c1,c2');
-    useActiveClusterMock.mockReturnValue({ clusterID: '1', phase: 'live' });
+    expect(tabs()).toBe('');
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     await press('new');
     expect(tabs()).toBe('c1,c2');
   });

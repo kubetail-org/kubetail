@@ -73,8 +73,11 @@ vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
   // The catalog's watch, as the stub's last frame: none until it holds models.
   useModels: () => {
-    const { data } = catalog.current as { data?: { models: import('@/lib/models').Model[] } };
-    return { models: data?.models ?? [], snapshotComplete: data !== undefined };
+    const { data, live = true } = catalog.current as {
+      data?: { models: import('@/lib/models').Model[] };
+      live?: boolean;
+    };
+    return { models: data?.models ?? [], snapshotComplete: data !== undefined, live: data !== undefined && live };
   },
 }));
 vi.mock('@/gql', () => ({
@@ -1121,6 +1124,23 @@ describe('ChatComposer', () => {
     expect(pickerModels().map((m) => m.textContent)).toEqual(['Opus 5']);
   });
 
+  // A catalog held through a reconnect may list a model another window's change took away.
+  it('holds Send while the catalog is reconnecting, and keeps its pick on show', async () => {
+    catalog.current = { fetching: false, data: { models: [fake] } };
+    const view = renderComposer();
+    type('hello');
+    expect(button('Send')).toBeEnabled();
+
+    catalog.current = { fetching: false, data: { models: [fake] }, live: false };
+    view.rerender({ replaced: true });
+    expect(picker()).toHaveAccessibleName('Model: Fake model, effort: high');
+    expect(button('Send')).toBeDisabled();
+
+    catalog.current = { fetching: false, data: { models: [fake] } };
+    view.rerender({ replaced: true });
+    expect(button('Send')).toBeEnabled();
+  });
+
   // No action in a session stores a pick the list lacks, so the state is set
   // directly: a pick made under one catalog, then a composer mounted under another.
   // The guard is what makes the composer correct whatever the outbox holds.
@@ -1145,6 +1165,19 @@ describe('ChatComposer', () => {
       expect(button('Send')).toBeEnabled();
       await click('Send');
       expect(sendMock.mock.calls[0][0]).toMatchObject({ providerID: 'fake', modelID: 'fake', effort: 'high' });
+    });
+
+    it('is left alone while the catalog is reconnecting', async () => {
+      catalog.current = { fetching: false, data: { models: [fake, plain] } };
+      const view = await picked(renderComposer());
+
+      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
+      view.rerender({ replaced: true });
+      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
+
+      catalog.current = { fetching: false, data: { models: [fake, plain] } };
+      view.rerender({ replaced: true });
+      expect(screen.getByTestId('pick')).toHaveTextContent('plain');
     });
 
     it('leaves Send disabled and the pick alone with nothing to seed', async () => {

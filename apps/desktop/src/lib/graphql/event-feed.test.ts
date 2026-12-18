@@ -54,4 +54,9 @@ describe('eventFeedReducer', () => {
   it('drops a change that carries no event', () => {
     expect(reduce(undefined, [{ type: 'Added', run: null }])).toEqual({ events: [], snapshotComplete: false });
   });
+
+  it('says its history is partial until the Bookmark', () => {
+    expect(reduce.delivery?.(reduce(undefined, [added('a', 1)]))).toBe('partial');
+    expect(reduce.delivery?.(reduce(undefined, [added('a', 1), BOOKMARK]))).toBe('whole');
+  });
 });

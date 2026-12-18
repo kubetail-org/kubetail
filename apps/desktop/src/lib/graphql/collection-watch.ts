@@ -13,10 +13,7 @@
 // limitations under the License.
 
 // The fold every collection watch shares. See docs/read-contracts/README.md, *Collection watch*.
-import type { CombinedError } from 'urql';
-
-import { subscriptionPhase } from './use-folded-subscription';
-import type { SubscriptionPhase, SubscriptionReducer } from './use-folded-subscription';
+import type { Delivery, SubscriptionPhase, SubscriptionReducer } from './use-folded-subscription';
 
 // A map keyed by item id, accumulated from a collection watch.
 export type Keyed<T> = ReadonlyMap<string, T>;
@@ -61,13 +58,16 @@ export function collectionWatchReducer<Data, T>(
     let snapshotComplete = prev?.snapshotComplete ?? false;
     let revision = prev?.revision ?? null;
     let replay = prev ? prev.replay : emptyListing<T>();
-    // The listing a change lands in: the replay while one builds, the shown list after.
     const copied = new Set<Listing<T>>();
-    const writable = (): WritableListing<T> => {
-      const listing = replay ?? shown;
+    const copyOf = (listing: Listing<T>): WritableListing<T> => {
       if (copied.has(listing)) return listing as WritableListing<T>;
       const copy = { items: new Map(listing.items), unread: new Set(listing.unread) };
       copied.add(copy);
+      return copy;
+    };
+    // The listing a change lands in: the replay while one builds, the shown list after.
+    const writable = (): WritableListing<T> => {
+      const copy = copyOf(replay ?? shown);
       if (replay) replay = copy;
       else shown = copy;
       return copy;
@@ -88,6 +88,13 @@ export function collectionWatchReducer<Data, T>(
         const { items, unread } = writable();
         items.delete(id);
         unread.delete(id);
+        // A Deleted says the row is gone, so it leaves the list on show before the Bookmark.
+        if (replay && (shown.items.has(id) || shown.unread.has(id))) {
+          const trimmed = copyOf(shown);
+          trimmed.items.delete(id);
+          trimmed.unread.delete(id);
+          shown = trimmed;
+        }
         return;
       }
       if (item) {
@@ -97,15 +104,22 @@ export function collectionWatchReducer<Data, T>(
         return;
       }
       // The last row: the replay's, else the shown list's.
-      const held = replay && (replay.items.get(id) ?? shown.items.get(id));
+      const last = replay && (replay.items.get(id) ?? shown.items.get(id));
       const { items, unread } = writable();
-      if (held) items.set(id, held);
+      if (last) items.set(id, last);
       unread.add(id);
     });
     return { items: shown.items, unread: shown.unread, snapshotComplete, revision, replay };
   };
   reduce.restart = restartCollectionWatch;
+  reduce.delivery = collectionDelivery;
   return reduce;
+}
+
+// A restart's replay still building reads as `replaying`: the list on show is the last stream's.
+export function collectionDelivery(state: CollectionState<unknown>): Delivery {
+  if (!state.snapshotComplete) return 'partial';
+  return state.replay ? 'replaying' : 'whole';
 }
 
 // What a reconnect's stream folds onto: the last whole list stays on show while the
@@ -114,12 +128,15 @@ export function restartCollectionWatch<S extends CollectionState<unknown>>(last:
   return { ...last, replay: emptyListing() };
 }
 
-// A collection watch's phase. A restart's replay still building reads as `reconnecting`:
-// the list on show is the last stream's.
-export function collectionPhase<T>(
-  state: CollectionState<T> | undefined,
-  connected: boolean,
-  error: CombinedError | undefined,
-): SubscriptionPhase {
-  return subscriptionPhase(!!state?.snapshotComplete, connected && !state?.replay, error);
+// Whether what the list lacks does not exist: it is live, and holds a row for every item
+// it names. A held list lacks whatever was added since, until the replay's Bookmark.
+export function isAuthoritative(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase): boolean {
+  if (phase !== 'live' || !state) return false;
+  for (const id of state.unread) if (!state.items.has(id)) return false;
+  return true;
+}
+
+// Whether the item `id` names does not exist: a live list neither holds nor names it.
+export function isAbsent(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase, id: string): boolean {
+  return phase === 'live' && state !== undefined && !state.items.has(id) && !state.unread.has(id);
 }
