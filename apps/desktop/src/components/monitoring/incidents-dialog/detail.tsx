@@ -14,7 +14,7 @@
 
 // One incident: the facts its row shows, its subject's attributes, its triage, and
 // its occurrences from the feed, which is subscribed while the detail is mounted.
-// Drawn, it marks read each notification that leads to it.
+// Drawn while the dialog is open, it marks read each notification that leads to it.
 import { humanDuration } from '@/lib/human-duration';
 import { END_REASON_TEXT, MAX_OCCURRENCES, useIncidentOccurrenceEventFeed } from '@/lib/incidents';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
@@ -24,11 +24,20 @@ import { Attributes } from './attributes';
 import { IncidentSummary } from './list';
 import { IncidentTriageSection } from './triage';
 
-export function IncidentDetail({ incident, target }: { incident: Incident; target: MonitorTarget }) {
+export function IncidentDetail({
+  incident,
+  target,
+  open,
+}: {
+  incident: Incident;
+  target: MonitorTarget;
+  // False while the dialog closes through its exit animation: nothing is marked read then.
+  open: boolean;
+}) {
   const { occurrences, snapshotComplete } = useIncidentOccurrenceEventFeed(incident.id);
-  useMarkIncidentNotificationsRead(incident.id);
   return (
     <section aria-label="Incident" className="flex flex-col gap-4 text-sm">
+      {open && <MarkNotificationsRead incidentID={incident.id} />}
       <div className="flex flex-col gap-0.5">
         <IncidentSummary incident={incident} target={target} />
       </div>
@@ -55,6 +64,11 @@ export function IncidentDetail({ incident, target }: { incident: Incident; targe
       </div>
     </section>
   );
+}
+
+function MarkNotificationsRead({ incidentID }: { incidentID: string }) {
+  useMarkIncidentNotificationsRead(incidentID);
+  return null;
 }
 
 function Occurrence({ occurrence }: { occurrence: IncidentOccurrence }) {

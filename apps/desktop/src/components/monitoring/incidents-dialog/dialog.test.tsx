@@ -30,6 +30,8 @@ const { state, feedFor, markIncidentRead } = vi.hoisted(() => ({
     snapshotComplete: true,
     windowClusterID: undefined as string | undefined,
     reconnecting: false,
+    // Ids whose incident, target or cluster row is unread, so live lists cannot say they are gone.
+    unread: [] as string[],
   },
   feedFor: vi.fn(),
   markIncidentRead: vi.fn(),
@@ -67,7 +69,8 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
       targetID === undefined ? state.incidents : (state.incidents?.filter((i) => i.targetID === targetID) ?? null);
     const whole = state.reconnecting ? 'reconnecting' : 'live';
     const phase = incidents === null ? 'connecting' : whole;
-    return { incidents, phase, absent: () => phase === 'live' };
+    // Per id, as the provider's: a verdict can land while the joined list is null.
+    return { incidents, phase, absent: (id) => !state.reconnecting && !state.unread.includes(id) };
   },
   useMonitorSignals: () => new Map(),
   useIncidentOccurrenceEventFeed: (incidentID: string | undefined) => {
@@ -94,6 +97,23 @@ function Harness({ on }: { on?: string }) {
   return activeDialog === 'incidents' && <IncidentsDialog open onOpenChange={() => closeDialog()} />;
 }
 
+// Mounts the dialog as the app does, through its exit animation, with a way to close
+// it from inside a test's batch.
+function MountedHarness({ on }: { on?: string }) {
+  const { openDialog, activeDialog, mountedDialog, closeDialog } = useDialog();
+  useEffect(() => openDialog('incidents', on), [openDialog, on]);
+  return (
+    <>
+      <button type="button" onClick={closeDialog}>
+        Close from host
+      </button>
+      {mountedDialog === 'incidents' && (
+        <IncidentsDialog open={activeDialog === 'incidents'} onOpenChange={() => closeDialog()} />
+      )}
+    </>
+  );
+}
+
 const tree = (on?: string) => (
   <DialogProvider>
     <Harness on={on} />
@@ -115,6 +135,17 @@ async function openIncidentsDialog(on?: string) {
   return view;
 }
 
+// Renders the dialog as the app mounts it, and returns the host's close.
+async function openMountedIncidentsDialog(on?: string) {
+  render(
+    <DialogProvider>
+      <MountedHarness on={on} />
+    </DialogProvider>,
+  );
+  await screen.findByRole('dialog', { name: 'Incidents' });
+  return screen.getByRole('button', { name: 'Close from host', hidden: true });
+}
+
 const rows = () => within(screen.getByRole('list', { name: 'Incidents' })).queryAllByRole('button');
 const filter = () => screen.getByRole('combobox', { name: 'Target' });
 
@@ -126,6 +157,7 @@ beforeEach(() => {
   state.snapshotComplete = true;
   state.windowClusterID = 'id-prod';
   state.reconnecting = false;
+  state.unread = [];
 });
 
 describe('IncidentsDialog', () => {
@@ -217,7 +249,7 @@ describe('IncidentsDialog', () => {
     expect(rows()[1]).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('clears a selection the picked filter leaves out', async () => {
+  it('hides the detail of a selection the picked filter leaves out', async () => {
     const user = userEvent.setup();
     await openIncidentsDialog('i-prod');
     await user.click(filter());
@@ -382,6 +414,205 @@ describe('IncidentsDialog', () => {
     update({ reconnecting: false, incidents: [onProd, onDev, late] });
     expect(filter()).toHaveTextContent('prod');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+  });
+
+  it('waits on an incident the live lists lack while its row is unread, and selects it when the row arrives', async () => {
+    state.unread = ['i-unread'];
+    await openIncidentsDialog('i-unread');
+    expect(filter()).toHaveTextContent('prod');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    update({ unread: [], incidents: [onProd, onDev, fresh] });
+    expect(filter()).toHaveTextContent('dev');
+    expect(screen.getByRole('button', { name: /default\/jobs/, pressed: true })).toBeInTheDocument();
+  });
+
+  it('keeps the incident the user picks while it waits, when the awaited row arrives', async () => {
+    const user = userEvent.setup();
+    state.unread = ['i-unread'];
+    await openIncidentsDialog('i-unread');
+    await user.click(rows()[0]);
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ unread: [], incidents: [onProd, onDev, fresh] });
+    expect(screen.getByRole('button', { name: /default\/web/, pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /default\/jobs/, pressed: false })).toBeInTheDocument();
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unread');
+  });
+
+  it('keeps the filter the user picks while it waits, when the awaited row arrives', async () => {
+    const user = userEvent.setup();
+    state.unread = ['i-unread'];
+    await openIncidentsDialog('i-unread');
+    await user.click(filter());
+    await user.click(await screen.findByRole('option', { name: 'dev' }));
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ unread: [], incidents: [onProd, onDev, fresh] });
+    expect(filter()).toHaveTextContent('dev');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unread');
+  });
+
+  it("filters to the awaited incident's target when the same update drops the filter's target", async () => {
+    state.unread = ['i-unread'];
+    await openIncidentsDialog('i-unread');
+    expect(filter()).toHaveTextContent('prod');
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    update({ unread: [], targets: [dev], incidents: [onDev, fresh] });
+    expect(filter()).toHaveTextContent('dev');
+    expect(screen.getByRole('button', { name: /default\/jobs/, pressed: true })).toBeInTheDocument();
+  });
+
+  it('does not take an incident it dropped as absent again after its lists are lost and return', async () => {
+    await openIncidentsDialog('i-gone');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+
+    update({ incidents: null });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+
+    const late = incidentRecord({ id: 'i-gone', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    update({ incidents: [onProd, onDev, late] });
+    expect(filter()).toHaveTextContent('prod');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+  });
+
+  it('keeps the incident the user picks when the same batch loses a list', async () => {
+    state.unread = ['i-unread', 'i-prod'];
+    await openIncidentsDialog('i-unread');
+    act(() => {
+      rows()[0].click();
+      update({ incidents: null });
+    });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ unread: [], incidents: [onProd, onDev, fresh] });
+    expect(screen.getByRole('button', { name: /default\/web/, pressed: true })).toBeInTheDocument();
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unread');
+  });
+
+  it('keeps the filter the user picks when the same batch loses a list', async () => {
+    const user = userEvent.setup();
+    state.unread = ['i-unread'];
+    await openIncidentsDialog('i-unread');
+    await user.click(filter());
+    const devOption = await screen.findByRole('option', { name: 'dev' });
+    act(() => {
+      devOption.click();
+      update({ incidents: null });
+    });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ unread: [], incidents: [onProd, onDev, fresh] });
+    expect(filter()).toHaveTextContent('dev');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unread');
+  });
+
+  it('drops an incident the reads know absent while a list is missing', async () => {
+    state.unread = ['i-unread'];
+    await openIncidentsDialog('i-unread');
+    update({ targets: null, incidents: null });
+    update({ unread: [] });
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+
+    const late = incidentRecord({ id: 'i-unread', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    update({ targets: [dev, prod], incidents: [onProd, onDev, late] });
+    expect(filter()).toHaveTextContent('prod');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unread');
+  });
+
+  it('marks nothing read when it closes as the awaited row arrives', async () => {
+    state.unread = ['i-unread'];
+    const close = await openMountedIncidentsDialog('i-unread');
+
+    const fresh = incidentRecord({ id: 'i-unread', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    act(() => {
+      close.click();
+      update({ unread: [], incidents: [onProd, onDev, fresh] });
+    });
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unread');
+  });
+
+  it('marks nothing read for a row pressed in the batch that closes it', async () => {
+    const close = await openMountedIncidentsDialog();
+    act(() => {
+      rows()[0].click();
+      close.click();
+    });
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-prod');
+  });
+
+  it('marks nothing read for a drawn detail its lists return in the batch that closes it', async () => {
+    const close = await openMountedIncidentsDialog();
+    act(() => rows()[0].click());
+    expect(markIncidentRead).toHaveBeenCalledWith('i-prod');
+    markIncidentRead.mockClear();
+
+    update({ unread: ['i-prod'], incidents: null });
+    act(() => {
+      close.click();
+      update({ unread: [], incidents: [onProd, onDev] });
+    });
+    expect(markIncidentRead).not.toHaveBeenCalled();
+  });
+
+  it('keeps a selection a whole list lacks while its row is unread, and draws it once readable', async () => {
+    const user = userEvent.setup();
+    await openIncidentsDialog();
+    await user.click(rows()[0]);
+    update({ unread: ['i-prod'], incidents: null });
+    update({ incidents: [onDev] });
+    expect(screen.queryByRole('region', { name: 'Incident' })).not.toBeInTheDocument();
+
+    update({ unread: [], incidents: [onProd, onDev] });
+    expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Incident' })).toBeInTheDocument();
+  });
+
+  it('draws no detail, and marks nothing read, for a selection the picked filter hides', async () => {
+    const user = userEvent.setup();
+    await openIncidentsDialog();
+    await user.click(rows()[0]);
+    update({ unread: ['i-prod'], incidents: null });
+    update({ incidents: [onDev] });
+    await user.click(filter());
+    await user.click(await screen.findByRole('option', { name: 'dev' }));
+    markIncidentRead.mockClear();
+
+    update({ unread: [], incidents: [onProd, onDev] });
+    expect(screen.queryByRole('region', { name: 'Incident' })).not.toBeInTheDocument();
+    expect(markIncidentRead).not.toHaveBeenCalled();
+
+    // Widening the filter shows the selection again.
+    await user.click(filter());
+    await user.click(await screen.findByRole('option', { name: 'All targets' }));
+    expect(screen.getByRole('button', { name: /default\/web/, pressed: true })).toBeInTheDocument();
+    expect(markIncidentRead).toHaveBeenCalledWith('i-prod');
+  });
+
+  it('drops a selection the reads know absent while a list is missing', async () => {
+    const user = userEvent.setup();
+    await openIncidentsDialog();
+    await user.click(rows()[0]);
+    update({ targets: null, incidents: null });
+    update({ targets: [dev, prod], incidents: [onProd, onDev] });
+    expect(rows()[0]).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
+  });
+
+  it('keeps a selection the reads cannot yet say of while a list is missing', async () => {
+    const user = userEvent.setup();
+    await openIncidentsDialog();
+    await user.click(rows()[0]);
+    update({ unread: ['i-prod'], targets: null, incidents: null });
+    update({ unread: [], targets: [dev, prod], incidents: [onProd, onDev] });
+    expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
   });
 
   it("reopens after a close on its window's filter, with nothing selected", async () => {
