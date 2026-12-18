@@ -17,7 +17,8 @@
 // own and both start over at each opening. A filter whose target leaves the
 // provider's lists is dropped in the render that sees it, a selection once the reads
 // know its incident gone. An incident opened on that the lists lack waits until they
-// bring it or know it absent, or until the user picks.
+// bring it or know it absent, or until the user picks. The panes draw only whole
+// lists, which hold every cluster's target.
 import { Button } from '@kubetail/ui/elements/button';
 import { X } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -59,7 +60,7 @@ function IncidentsBody({ open }: { open: boolean }) {
   const { clusterID } = useActiveCluster();
   const targets = useMonitorTargets();
   const read = useIncidents();
-  const { incidents } = read;
+  const { incidents, whole, phase } = read;
   // The incident opened on, until the lists bring it, the reads know it gone or the
   // user picks: a press can name one newer than the lists, or whose row is unread.
   const [awaitedID, setAwaitedID] = useState(host?.incidentID ?? null);
@@ -73,7 +74,20 @@ function IncidentsBody({ open }: { open: boolean }) {
   const awaited = incidentOf(read, awaitedID);
   if (awaited === null) setAwaitedID(null);
   if (incidentOf(read, selectedID) === null) setSelectedID(null);
-  if (!targets || !incidents) return <p className="px-6 py-4 text-sm text-muted-foreground">Loading…</p>;
+  if (!targets || !incidents || !whole) {
+    // Without whole lists only the incident opened on, else the one selected, is drawn,
+    // if they hold it.
+    const alone = awaited ?? incidentOf(read, selectedID);
+    const aloneTarget = alone && targetsByID.get(alone.targetID);
+    let waiting = aloneTarget ? 'The other incidents are loading…' : 'Loading…';
+    if (phase === 'failed') waiting = 'The incidents could not be loaded.';
+    return (
+      <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
+        <p className="text-sm text-muted-foreground">{waiting}</p>
+        {alone && aloneTarget && <IncidentDetail incident={alone} target={aloneTarget} open={open} />}
+      </div>
+    );
+  }
 
   if (awaited) {
     setAwaitedID(null);

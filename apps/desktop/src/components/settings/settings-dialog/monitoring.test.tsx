@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { MonitoringTriageModel, MonitorSignal, MonitorTarget, MonitorTargetEnabledSet } from '@/lib/incidents';
 import { clusterRecord, monitorTargetRecord } from '@/test-utils';
 
@@ -26,6 +27,9 @@ const { state, set, turnOff } = vi.hoisted(() => ({
     signals: Map<string, MonitorSignal>;
     switch: Omit<MonitorTargetEnabledSet, 'set'>;
     clusters: Cluster[] | null;
+    // Whether the targets are whole, and the phase of the reads behind them.
+    whole: boolean;
+    phase: SubscriptionPhase;
     setting: MonitoringTriageModel | null | undefined;
     settingLive: boolean;
     offError: string | null;
@@ -36,6 +40,7 @@ const { state, set, turnOff } = vi.hoisted(() => ({
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useMonitorTargets: () => state.targets,
+  useIncidents: () => ({ incidents: [], whole: state.whole, phase: state.phase, absent: () => false }),
   useMonitorSignals: () => state.signals,
   useMonitorTargetEnabledSet: () => ({ ...state.switch, set }),
   useMonitoringTriageModel: () => ({ setting: state.setting, live: state.settingLive }),
@@ -81,6 +86,8 @@ beforeEach(() => {
   ]);
   state.switch = { changing: new Set(), errors: new Map() };
   state.clusters = [];
+  state.whole = true;
+  state.phase = 'live';
   state.setting = null;
   state.settingLive = true;
   state.offError = null;
@@ -164,6 +171,28 @@ describe('MonitoringSettings', () => {
     render(<MonitoringSettings />);
     expect(screen.getByText('No targets to watch.')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('says Loading, then that the clusters failed, in place of no targets while the list is not whole', () => {
+    state.whole = false;
+    state.phase = 'connecting';
+    const view = render(<MonitoringSettings />);
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByText('No targets to watch.')).toBeNull();
+
+    state.phase = 'failed';
+    view.rerender(<MonitoringSettings />);
+    expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('No targets to watch.')).toBeNull();
+  });
+
+  it('draws a clusterless target while the list is not whole', () => {
+    state.whole = false;
+    state.phase = 'failed';
+    state.targets = [monitorTargetRecord({ id: 't-account', clusterID: null, label: 'account' })];
+    render(<MonitoringSettings />);
+    expect(screen.getByRole('switch', { name: 'account' })).toBeInTheDocument();
+    expect(screen.queryByText('The clusters could not be loaded.')).toBeNull();
   });
 
   it("draws a row per target in the hook's order, each switch at the watch's enabled", () => {

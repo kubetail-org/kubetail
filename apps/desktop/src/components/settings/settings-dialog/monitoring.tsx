@@ -22,10 +22,12 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { MonitorTargetStatus } from '@/components/monitoring/target-status';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusters } from '@/lib/clusters';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import {
   MAX_AUTOMATIC_TRIAGES_PER_HOUR,
   type MonitoringTriageModel,
   type MonitorTarget,
+  useIncidents,
   useMonitoringTriageModel,
   useMonitoringTriageModelOff,
   useMonitorSignals,
@@ -41,6 +43,7 @@ const list = new Intl.ListFormat('en', { type: 'conjunction' });
 
 export function MonitoringSettings() {
   const targets = useMonitorTargets();
+  const { whole, phase } = useIncidents();
   const signals = useMonitorSignals();
   const { changing, errors, set } = useMonitorTargetEnabledSet();
   const { clusters } = useClusters();
@@ -73,10 +76,17 @@ export function MonitoringSettings() {
           ))}
         </ul>
       ) : (
-        <p className="text-sm text-muted-foreground">No targets to watch.</p>
+        <p className="text-sm text-muted-foreground">{emptyText(whole, phase)}</p>
       )}
     </Intro>
   );
+}
+
+// What an empty list says: no targets only once the list is whole, since the clusters'
+// targets are missing while no clusters snapshot is held.
+function emptyText(whole: boolean, phase: SubscriptionPhase): string {
+  if (whole) return 'No targets to watch.';
+  return phase === 'failed' ? 'The clusters could not be loaded.' : 'Loading…';
 }
 
 // The automatic triage setting as the watch holds it, and the way to turn it off. It

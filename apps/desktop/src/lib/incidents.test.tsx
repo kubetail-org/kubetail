@@ -167,8 +167,9 @@ function bookmarkBoth() {
 }
 
 describe('IncidentsProvider', () => {
-  it('holds nothing until both watches and the clusters list have their snapshots', () => {
+  it("holds nothing until both watches have their snapshots, and a cluster's target until the clusters list", () => {
     state.clusters = null;
+    state.clustersPhase = 'connecting';
     const { result, rerender } = renderProviderHooks();
     pushTargets(targetAdded({ id: 't1', clusterID: 'id-prod' }));
     pushTargets({ type: 'Bookmark', target: null });
@@ -178,12 +179,37 @@ describe('IncidentsProvider', () => {
 
     pushIncidents({ type: 'Bookmark', incident: null });
     rerender();
-    expect(result.current.targets).toBeNull();
+    expect(result.current.targets).toEqual([]);
+    expect(result.current.incidents).toEqual([]);
+    expect(result.current.whole).toBe(false);
+    expect(result.current.phase).toBe('connecting');
 
     state.clusters = [clusterRecord({ context: 'prod' })];
+    state.clustersPhase = 'live';
     rerender();
     expect(result.current.targets?.map((t) => t.id)).toEqual(['t1']);
     expect(result.current.incidents).toEqual([]);
+    expect(result.current.whole).toBe(true);
+    expect(result.current.phase).toBe('live');
+  });
+
+  it('lists an incident on a target with no cluster while the clusters read is failed', () => {
+    state.clusters = null;
+    state.clustersPhase = 'failed';
+    const { result, rerender } = renderProviderHooks();
+    pushTargets(
+      targetAdded({ id: 't1', clusterID: 'id-prod', label: 'prod' }),
+      targetAdded({ id: 't2', clusterID: null, label: 'account' }),
+    );
+    pushIncidents(incidentAdded({ id: 'i1', targetID: 't1' }), incidentAdded({ id: 'i2', targetID: 't2' }));
+    bookmarkBoth();
+    rerender();
+    expect(result.current.targets?.map((t) => t.id)).toEqual(['t2']);
+    expect(result.current.incidents?.map((i) => i.id)).toEqual(['i2']);
+    expect(result.current.phase).toBe('failed');
+    expect(incidentOf(result.current, 'i2')?.id).toBe('i2');
+    // The cluster's incident waits for the list: it may yet be kept.
+    expect(incidentOf(result.current, 'i1')).toBeUndefined();
   });
 
   it('tells a failed incident watch from a loading one, until a later snapshot clears its error', () => {

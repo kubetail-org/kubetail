@@ -30,6 +30,11 @@ const { state, feedFor, markIncidentRead } = vi.hoisted(() => ({
     snapshotComplete: true,
     windowClusterID: undefined as string | undefined,
     reconnecting: false,
+    // Whether the clusters list has landed, and whether its read failed before it did.
+    whole: true,
+    clustersFailed: false,
+    // Whether a monitoring watch failed before its Bookmark.
+    watchFailed: false,
     // Ids whose incident, target or cluster row is unread, so live lists cannot say they are gone.
     unread: [] as string[],
   },
@@ -67,10 +72,17 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
     useStateVersion();
     const incidents =
       targetID === undefined ? state.incidents : (state.incidents?.filter((i) => i.targetID === targetID) ?? null);
-    const whole = state.reconnecting ? 'reconnecting' : 'live';
-    const phase = incidents === null ? 'connecting' : whole;
+    const held = state.reconnecting ? 'reconnecting' : 'live';
+    let phase: IncidentsRead['phase'] = incidents === null ? 'connecting' : held;
+    if (state.clustersFailed || state.watchFailed) phase = 'failed';
+    else if (!state.whole && phase === 'live') phase = 'connecting';
     // Per id, as the provider's: a verdict can land while the joined list is null.
-    return { incidents, phase, absent: (id) => !state.reconnecting && !state.unread.includes(id) };
+    return {
+      incidents,
+      whole: state.whole,
+      phase,
+      absent: (id) => !state.reconnecting && !state.unread.includes(id),
+    };
   },
   useMonitorSignals: () => new Map(),
   useIncidentOccurrenceEventFeed: (incidentID: string | undefined) => {
@@ -90,6 +102,8 @@ const prod = monitorTargetRecord({ id: 't-prod', clusterID: 'id-prod', label: 'p
 const dev = monitorTargetRecord({ id: 't-dev', clusterID: 'id-dev', label: 'dev' });
 const onProd = incidentRecord({ id: 'i-prod', targetID: 't-prod', subjectLabel: 'Deployment default/web' });
 const onDev = incidentRecord({ id: 'i-dev', targetID: 't-dev', subjectLabel: 'Deployment default/api' });
+const account = monitorTargetRecord({ id: 't-account', clusterID: null, label: 'account' });
+const onAccount = incidentRecord({ id: 'i-account', targetID: 't-account', subjectLabel: 'Account default/key' });
 
 function Harness({ on }: { on?: string }) {
   const { openDialog, activeDialog, closeDialog } = useDialog();
@@ -157,6 +171,9 @@ beforeEach(() => {
   state.snapshotComplete = true;
   state.windowClusterID = 'id-prod';
   state.reconnecting = false;
+  state.whole = true;
+  state.clustersFailed = false;
+  state.watchFailed = false;
   state.unread = [];
 });
 
@@ -208,6 +225,88 @@ describe('IncidentsDialog', () => {
     await openIncidentsDialog();
     expect(screen.getByText(/cannot be read: access denied/)).toBeInTheDocument();
     expect(screen.getByText('Nothing found')).toBeInTheDocument();
+  });
+
+  it('draws the clusterless incident it opened on alone while the clusters load, then while they failed', async () => {
+    update({ whole: false, targets: [account], incidents: [onAccount] });
+    await openIncidentsDialog('i-account');
+    expect(screen.getByText('The other incidents are loading…')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Incident' })).toHaveTextContent('Account default/key');
+    expect(feedFor).toHaveBeenLastCalledWith('i-account');
+    expect(markIncidentRead).toHaveBeenCalledWith('i-account');
+    expect(screen.queryByRole('combobox', { name: 'Target' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Incidents' })).not.toBeInTheDocument();
+
+    update({ clustersFailed: true });
+    expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Incident' })).toHaveTextContent('Account default/key');
+  });
+
+  it('keeps the incident it opened on drawn when the clusters land and the panes open', async () => {
+    update({ whole: false, targets: [account], incidents: [onAccount] });
+    await openIncidentsDialog('i-account');
+    update({ whole: true, targets: [account, dev, prod], incidents: [onProd, onDev, onAccount] });
+    expect(filter()).toHaveTextContent('account');
+    expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Incident' })).toHaveTextContent('Account default/key');
+  });
+
+  it('draws only Loading, or that the incidents could not be loaded, while the lists lack the clusters', async () => {
+    update({ whole: false, targets: [account], incidents: [onAccount] });
+    await openIncidentsDialog();
+    expect(screen.getByText('Loading…')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Target' })).not.toBeInTheDocument();
+
+    update({ clustersFailed: true });
+    expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Incidents' })).not.toBeInTheDocument();
+  });
+
+  it('keeps drawing a selected clusterless incident through a refused clusters replay', async () => {
+    const user = userEvent.setup();
+    update({ targets: [account, dev, prod], incidents: [onProd, onDev, onAccount] });
+    await openIncidentsDialog();
+    await user.click(filter());
+    await user.click(await screen.findByRole('option', { name: 'account' }));
+    await user.click(rows()[0]);
+
+    update({ whole: false, clustersFailed: true, targets: [account], incidents: [onAccount], unread: ['i-prod'] });
+    expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Incident' })).toHaveTextContent('Account default/key');
+
+    update({
+      whole: true,
+      clustersFailed: false,
+      targets: [account, dev, prod],
+      incidents: [onProd, onDev, onAccount],
+    });
+    expect(filter()).toHaveTextContent('account');
+    expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('region', { name: 'Incident' })).toHaveTextContent('Account default/key');
+  });
+
+  it('says the incidents could not be loaded when a monitoring watch failed while the clusters connect', async () => {
+    update({ whole: false, watchFailed: true, targets: null, incidents: null });
+    await openIncidentsDialog();
+    expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/clusters could not/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the filter the user picks through a refused clusters replay', async () => {
+    const user = userEvent.setup();
+    await openIncidentsDialog();
+    await user.click(filter());
+    await user.click(await screen.findByRole('option', { name: 'dev' }));
+
+    // The refused replay holds no clusters list, so every cluster's target and incident
+    // leaves the lists, though the reads cannot say they are gone.
+    update({ whole: false, clustersFailed: true, targets: [], incidents: [], unread: ['i-prod', 'i-dev'] });
+    expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Target' })).not.toBeInTheDocument();
+
+    update({ whole: true, clustersFailed: false, targets: [dev, prod], incidents: [onProd, onDev], unread: [] });
+    expect(filter()).toHaveTextContent('dev');
+    expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('Deployment default/api')]);
   });
 
   it('shows a line per target on All targets', async () => {

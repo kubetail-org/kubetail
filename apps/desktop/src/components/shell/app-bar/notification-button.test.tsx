@@ -67,7 +67,12 @@ vi.mock('@/lib/incidents', async (importOriginal) => {
     // Re-renders what reads it when `landIncidents` runs, as the real watch does.
     useIncidents: (): IncidentsRead => {
       const incidents = useSyncExternalStore(subscribe, () => state.incidents);
-      return { incidents, phase: incidents === null ? 'connecting' : 'live', absent: () => incidents !== null };
+      return {
+        incidents,
+        whole: true,
+        phase: incidents === null ? 'connecting' : 'live',
+        absent: () => incidents !== null,
+      };
     },
   };
 });
