@@ -154,6 +154,9 @@ type ClustersContextValue = {
   authoritative: boolean;
   // Whether the cluster `id` names does not exist (`isAbsent`); one awaiting deletion is gone.
   absent: (id: string) => boolean;
+  // Whether the list names the cluster `id` names but could not read its latest frame;
+  // a row kept for it is stale.
+  unread: (id: string) => boolean;
 };
 
 const ClustersContext = createContext<ClustersContextValue | null>(null);
@@ -236,9 +239,10 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
 
   const authoritative = isAuthoritative(clusterState, phase);
   const absent = useCallback((id: string) => isAbsent(clusterState, phase, id), [clusterState, phase]);
+  const unread = useCallback((id: string) => clusterState?.unread.has(id) ?? false, [clusterState]);
   const value = useMemo<ClustersContextValue>(
-    () => ({ clusters, phase, authoritative, absent }),
-    [clusters, phase, authoritative, absent],
+    () => ({ clusters, phase, authoritative, absent, unread }),
+    [clusters, phase, authoritative, absent, unread],
   );
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }

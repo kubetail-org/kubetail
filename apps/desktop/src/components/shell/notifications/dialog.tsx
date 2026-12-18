@@ -21,10 +21,12 @@
 // a cluster gone from a settled list drops the pick.
 // An OS notification's press, or a popup row's, opens it with that notification
 // selected, or none. Investigate in chat closes it on a new chat on the notification's
-// cluster, focus in its box, once its kube context is one the window can switch to and
-// the new chat has no send unsettled. It never waits on the incidents: a read that retries
-// or stalls would hold it for good, so a draft made before the incident lands leaves out
-// its resource, and the pane says so.
+// cluster, focus in its box, once a live clusters read names that cluster, its kube
+// context is one the window can switch to, and the new chat has no send unsettled. A
+// replay's held list may name a cluster disabled since, and a live one may name one it
+// could not read, or keep a stale row for one: each waits as its cluster loading. It never waits on the incidents:
+// a read that retries or stalls would hold it for good, so a draft made before the
+// incident lands leaves out its resource, and the pane says so.
 // Mark all as read marks every cluster's, so it shows under every cluster alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
@@ -63,7 +65,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const { marking, errors, markRead } = useNotificationMarkRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [picked, setPicked] = useState(EVERY);
-  const { clusters, phase: clustersPhase } = useClusters();
+  const { clusters, phase: clustersPhase, absent: clusterAbsent, unread: clusterUnread } = useClusters();
   const clusterNames = useMemo(() => new Map(clusters?.map((c) => [c.id, displayName(c)])), [clusters]);
   // Investigate hands focus to the new chat's box, so the close returns none to the bell.
   // A reopen during the exit animation returns it again.
@@ -112,7 +114,11 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const kubeContext = selectedCluster?.spec.source.kubeconfig?.context;
   const selectedContext = kubeContext && reachable(kubeContext) ? kubeContext : undefined;
   const investigateHold = holdOf({
-    clusterLoading: selected?.clusterID != null && clusters === null,
+    clusterLoading:
+      selected?.clusterID != null &&
+      (clustersPhase !== 'live' ||
+        clusterUnread(selected.clusterID) ||
+        (selectedCluster === undefined && !clusterAbsent(selected.clusterID))),
     clustersFailed: clustersPhase === 'failed',
     reachable: selectedContext !== undefined,
     newChatIdle,
