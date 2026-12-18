@@ -17,11 +17,17 @@ import { describe, expect, it } from 'vitest';
 import {
   cacheFailureSummary,
   connectionFailureSummary,
+  connectionStatus,
   contextHealth,
+  drawnTone,
   overallTone,
   syncReason,
+  syncStatus,
 } from '@/lib/cluster-health';
 import { clusterRecord } from '@/test-utils';
+
+// Every reason Local-Server's health fold can send, kept in step with the fold by its own test.
+import serverReasons from '../../../../local-server/graph/cluster-cache-health-reasons.json?raw';
 
 describe('overallTone', () => {
   it('rolls up to the most severe of the two sub-system tones', () => {
@@ -32,6 +38,16 @@ describe('overallTone', () => {
     expect(overallTone('ok', 'attention')).toBe('attention');
     expect(overallTone('error', 'attention')).toBe('error');
     expect(overallTone('ok', 'error')).toBe('error');
+  });
+});
+
+describe('drawnTone', () => {
+  it('draws a cache catching up at ok muted, and keeps every other tone', () => {
+    expect(drawnTone('ok', true)).toBe('muted');
+    expect(drawnTone('ok', false)).toBe('ok');
+    expect(drawnTone('attention', true)).toBe('attention');
+    expect(drawnTone('error', true)).toBe('error');
+    expect(drawnTone('muted', true)).toBe('muted');
   });
 });
 
@@ -62,9 +78,62 @@ describe('cacheFailureSummary', () => {
     expect(cacheFailureSummary('SyncFailed', 'Bogus')).toBe('Some kinds aren’t syncing');
   });
 
+  it('names a failed discovery sweep', () => {
+    expect(cacheFailureSummary('DiscoveryFailed')).toBe('Can’t list the cluster’s kinds');
+  });
+
   it('names a failed store, and anything else as a cache error', () => {
     expect(cacheFailureSummary('StoreFailed')).toBe('Cache storage failed');
     expect(cacheFailureSummary(undefined)).toBe('Cache error');
+  });
+});
+
+describe('connectionStatus', () => {
+  it('reads a connection no probe has answered yet as muted, not amber', () => {
+    expect(connectionStatus(clusterRecord({ context: 'prod', connected: 'Unknown' }), 'active')).toEqual({
+      label: 'Connecting',
+      tone: 'muted',
+    });
+  });
+});
+
+describe('syncStatus', () => {
+  const statusFor = (reason: string) => syncStatus(clusterRecord({ context: 'prod', reason }), 'active');
+
+  it('labels every reason Local-Server can send', () => {
+    const reasons: string[] = JSON.parse(serverReasons);
+    expect(reasons.length).toBeGreaterThan(0);
+    for (const reason of reasons) {
+      expect(statusFor(reason).label, reason).not.toBe('Degraded');
+    }
+  });
+
+  it.each(['Connecting', 'Syncing', 'Resyncing', 'Resuming'])('reads %s as syncing', (reason) => {
+    expect(statusFor(reason)).toEqual({ label: 'Syncing', tone: 'ok', syncing: true });
+  });
+
+  it('reads a cluster switched off as paused at once, its last frame still syncing', () => {
+    const record = clusterRecord({ context: 'prod', reason: 'Resuming' });
+    record.spec.enabled = false;
+    expect(syncStatus(record, 'active')).toEqual({ label: 'Paused', tone: 'muted' });
+    expect(contextHealth([record], 'prod').syncing).toBe(false);
+  });
+
+  it('reads a record with no verdict yet as syncing', () => {
+    expect(syncStatus(clusterRecord({ context: 'prod', reason: null }), 'active').syncing).toBe(true);
+  });
+
+  it('names a cache at its size limit and one reaching another cluster, in amber', () => {
+    expect(statusFor('SizeLimit')).toEqual({ label: 'Size limit reached', tone: 'attention' });
+    expect(statusFor('IdentityMismatch')).toEqual({ label: 'Different cluster', tone: 'attention' });
+  });
+
+  it('reads a cache blocked on a failing discovery sweep as an error', () => {
+    expect(statusFor('DiscoveryFailed')).toEqual({ label: 'Discovery failed', tone: 'error' });
+  });
+
+  it('reads a reason it does not know as degraded', () => {
+    expect(statusFor('QuotaExceeded')).toEqual({ label: 'Degraded', tone: 'attention' });
   });
 });
 
@@ -73,24 +142,40 @@ describe('contextHealth', () => {
     expect(contextHealth([clusterRecord({ context: 'staging' })], 'prod')).toEqual({
       tone: 'muted',
       summary: 'Not reached',
+      syncing: false,
     });
   });
 
   it('reads every context so before the clusters snapshot lands', () => {
-    expect(contextHealth(null, 'prod')).toEqual({ tone: 'muted', summary: 'Not reached' });
+    expect(contextHealth(null, 'prod')).toEqual({ tone: 'muted', summary: 'Not reached', syncing: false });
   });
 
   it('reads a connected, watching record as ok', () => {
     expect(contextHealth([clusterRecord({ context: 'prod' })], 'prod')).toEqual({
       tone: 'ok',
       summary: 'Active · Current',
+      syncing: false,
     });
+  });
+
+  it('flags a record whose cache is still syncing, beside its tone', () => {
+    expect(contextHealth([clusterRecord({ context: 'prod', reason: 'Resyncing' })], 'prod')).toEqual({
+      tone: 'ok',
+      summary: 'Active · Syncing',
+      syncing: true,
+    });
+  });
+
+  it('reads a starting record as syncing, never degraded', () => {
+    const record = clusterRecord({ context: 'prod', connected: 'Unknown', reason: 'Connecting' });
+    expect(contextHealth([record], 'prod')).toEqual({ tone: 'ok', summary: 'Connecting · Syncing', syncing: true });
   });
 
   it('reads a disconnected record as an error, its sync stalled', () => {
     expect(contextHealth([clusterRecord({ context: 'prod', connected: 'False' })], 'prod')).toEqual({
       tone: 'error',
       summary: 'Disconnected · Stalled',
+      syncing: false,
     });
   });
 });
@@ -139,6 +224,21 @@ describe('syncReason', () => {
   it('says a cache whose file will not open', () => {
     const h = health({ reason: 'StoreFailed' });
     expect(syncReason({ label: 'Storage error', tone: 'error' }, h)).toBe('The cache file will not open.');
+  });
+
+  it('says a cache at its size limit, and one reaching another cluster', () => {
+    expect(syncReason({ label: 'Size limit reached', tone: 'attention' }, health({ reason: 'SizeLimit' }))).toBe(
+      'The cache file reached its size limit.',
+    );
+    expect(syncReason({ label: 'Different cluster', tone: 'attention' }, health({ reason: 'IdentityMismatch' }))).toBe(
+      'The context now reaches a different cluster.',
+    );
+  });
+
+  it('says a cache blocked on a failing discovery sweep', () => {
+    expect(syncReason({ label: 'Discovery failed', tone: 'error' }, health({ reason: 'DiscoveryFailed' }))).toBe(
+      'Nothing syncs until the cluster’s kinds can be listed.',
+    );
   });
 
   it('summarises the failing kinds', () => {

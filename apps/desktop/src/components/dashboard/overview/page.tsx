@@ -19,6 +19,7 @@
 import { useState } from 'react';
 
 import { ObjectYamlDialog } from '@/components/dashboard/object-yaml-dialog';
+import { SyncingIcon } from '@/components/primitives/syncing-icon';
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { ObjectRef } from '@/lib/object-actions';
 import { useOverview } from '@/lib/overview';
@@ -52,7 +53,12 @@ export function OverviewPage() {
     // page's width, which the right sidebar narrows to 320px.
     <div className="@container flex-1 overflow-y-auto">
       <div className="flex flex-col gap-3">
-        {syncing && <p className="text-xs/4.5 text-muted-foreground">Still syncing — counts may be incomplete.</p>}
+        {syncing && (
+          <p className="flex items-center gap-1.5 text-xs/4.5 text-muted-foreground">
+            <SyncingIcon className="size-3" />
+            Still syncing — counts may be incomplete.
+          </p>
+        )}
         <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} />
         <NeedsAttention
           problems={problems}

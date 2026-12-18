@@ -121,6 +121,8 @@ desktop-webview:
   - apps/desktop/pnpm-workspace.yaml
   - apps/desktop/public/**
   - local-server/graph/schema.graphqls
+  # cluster-health.test.ts labels every reason this lists.
+  - local-server/graph/cluster-cache-health-reasons.json
   - apps/desktop/src/**
   - apps/desktop/vite/**
   # index.test.ts checks src/assets/icons/ against the masters.

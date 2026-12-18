@@ -125,12 +125,13 @@ type ClusterCacheHealth struct {
 	// renders this exactly as it renders a per-kind verdict.
 	Status ConditionStatus
 	Reason string
-	// UnhealthyKindRefs names every kind that is not Watching, sorted, each with its own
-	// reason — the identity a consumer can act on (look the kind's record up, key a
-	// subscription on it), not a rendered phrase. Empty when healthy. Only the entries whose
-	// reason is the cache's are behind the verdict; the rest are catching up. It is a
+	// UnhealthyKindRefs names every kind that has answered and is not Watching, sorted, each
+	// with its own reason — the identity a consumer can act on (look the kind's record up, key
+	// a subscription on it), not a rendered phrase. Empty when healthy. Only the entries whose
+	// reason is the cache's are behind the verdict; each other entry's own reason says what it
+	// is doing, which may be a failure that ranked below the verdict. It is a
 	// list rather than a message because truncation ("+2 more") is a layout decision, and the
-	// consumer that needs the first offender must not have to parse it back out of prose.
+	// consumer that needs an offender must not have to parse it back out of prose.
 	UnhealthyKindRefs []UnhealthyKindRef
 	// UnansweredKindRefs names every kind that has reported no state this session, sorted:
 	// the kinds behind a Connecting verdict. Not on the wire, so no frame is sent for a
@@ -141,7 +142,8 @@ type ClusterCacheHealth struct {
 	// on the wire either; the monitor reads both.
 	WatchingKindRefs []KindRef
 	PausedKindRefs   []KindRef
-	// Failure is the first offender's class of failure (a kubeconn.Reason such as Forbidden);
+	// Failure is the class of failure (a kubeconn.Reason such as Forbidden) of the kind whose
+	// reason is the verdict, the worst offender, first in sorted order among equals;
 	// empty when unclassified or not failing.
 	Failure string
 	// TotalKinds is how many kinds this cache mirrors; UnhealthyKinds how many are not
@@ -168,7 +170,7 @@ type ClusterCacheHealth struct {
 // instead (ListedKinds).
 func (h ClusterCacheHealth) Trusted() bool {
 	switch h.Reason {
-	case "", ReasonConnecting, ReasonSizeLimit:
+	case "", ReasonConnecting, ReasonSizeLimit, kubesync.ReasonDiscoveryFailed:
 		return false
 	}
 	return !RefusedCacheWide(h.Reason)
@@ -491,6 +493,15 @@ func (a cachesAPI) WatchHealthKeyedState(ctx context.Context) (*Stream[ClusterCa
 	}), nil
 }
 
+// cacheHealthReasons is every reason readCacheHealth can send: its own cache-wide verdicts,
+// then each reason a kind can carry. graph/cluster-cache-health-reasons.json holds the same
+// set for the webview, which labels each one. Tests keep the two in step and fail on a
+// verdict the fold sends that is not listed here.
+var cacheHealthReasons = append([]string{
+	ReasonConnecting, ReasonSizeLimit, ReasonPaused, kubesync.ReasonStoreFailed, kubesync.ReasonIdentityMismatch,
+	kubesync.ReasonDiscoveryFailed,
+}, kubesync.KindReasons...)
+
 // readCacheHealth folds one cache's verdict over every kind it mirrors — the records, which
 // is what is actually being synced, rather than everything the cluster serves.
 //
@@ -511,6 +522,7 @@ func (a cachesAPI) readCacheHealth(
 	var (
 		anyKindUnanswered bool
 		anyKindUnproven   bool
+		anyKindRefused    bool
 		newestUpdateAt    time.Time
 		oldestLiveAt      time.Time
 		stateByRef        = map[KindRef]kubesync.KindState{}
@@ -537,6 +549,7 @@ func (a cachesAPI) readCacheHealth(
 			health.UnansweredKindRefs = append(health.UnansweredKindRefs, kindRefOf(kindObj.Spec))
 			continue
 		}
+		anyKindRefused = anyKindRefused || state.Reason == kubesync.ReasonIdentityMismatch
 		if ref := kindRefOf(kindObj.Spec); state.Reason == kubesync.ReasonWatching {
 			health.WatchingKindRefs = append(health.WatchingKindRefs, ref)
 		} else {
@@ -583,14 +596,22 @@ func (a cachesAPI) readCacheHealth(
 		// Ahead of every arm below: paused kinds are skipped, so a fully paused cache has
 		// no offenders and nothing unanswered — and the Watching arm would call it healthy.
 		health.Reason = ReasonPaused
-	case discovery.Reason == kubesync.ReasonStoreFailed, discovery.Reason == kubesync.ReasonIdentityMismatch:
-		// The cache's own verdicts, above the per-kind fold. A file that will not open arms
-		// nothing, so every kind reads as unanswered and the default below would report a
-		// permanently broken cache as still connecting. A context reaching another server
-		// is a cache-wide refusal, and a kind reports it only once its own run has hit the
-		// gate: until every kind has, the cache would read Connecting, which answers from
-		// the other cluster's rows.
-		health.Reason = discovery.Reason
+	// The cache's own verdicts, above the per-kind fold. Each arm sends a constant, never the
+	// sweep's reason, so every reason the fold can send is named here and in
+	// cacheHealthReasons.
+	case discovery.Reason == kubesync.ReasonStoreFailed:
+		// A file that will not open arms nothing, so every kind reads as unanswered and the
+		// default below would report a permanently broken cache as still connecting.
+		health.Reason = kubesync.ReasonStoreFailed
+	case discovery.Reason == kubesync.ReasonIdentityMismatch, anyKindRefused:
+		// A context reaching another server is a cache-wide refusal, whichever saw it first:
+		// the sweep, or one kind while others have not answered. Read as Connecting, the
+		// cache would answer from the other cluster's rows.
+		health.Reason = kubesync.ReasonIdentityMismatch
+	case health.TotalKinds == 0 && discovery.Reason == kubesync.ReasonDiscoveryFailed:
+		// No kind to sync until a sweep answers, so the sweep's failure is the cache's: read
+		// as Connecting, a cache blocked on a failing sweep would look like one still starting.
+		health.Reason = kubesync.ReasonDiscoveryFailed
 	case health.TotalKinds == 0 || anyKindUnanswered:
 		// Still connecting, which is not Paused: an enabled cluster's cache has no kinds
 		// until its sweep has run, and calling that paused would show a user their own
@@ -598,12 +619,38 @@ func (a cachesAPI) readCacheHealth(
 	case health.UnhealthyKinds == 0:
 		health.Status, health.Reason = ConditionTrue, kubesync.ReasonWatching
 	default:
-		// The first offender's own reason and failure, so a consumer reading the verdict
-		// beside the first ref sees one story.
-		first := stateByRef[health.UnhealthyKindRefs[0].KindRef]
-		health.Reason, health.Failure = first.Reason, string(first.Failure)
+		// The worst offender's own reason and failure, the first in sorted order among equals,
+		// so the verdict is one kind's whole story and a catching-up kind never hides a failing
+		// one that sorts after it.
+		worst := health.UnhealthyKindRefs[0].KindRef
+		for _, ref := range health.UnhealthyKindRefs[1:] {
+			if offenderSeverity(ref.Reason) > offenderSeverity(stateByRef[worst].Reason) {
+				worst = ref.KindRef
+			}
+		}
+		health.Reason, health.Failure = stateByRef[worst].Reason, string(stateByRef[worst].Failure)
 	}
 	return health, nil
+}
+
+// offenderSeverity ranks a kind's reason for the cache's verdict: a refusal beats a hard
+// failure beats a stall beats a wait beats a catch-up. A refusal ranks alone at the top
+// because the verdict decides Trusted: a kind that found another server behind the context
+// must withhold every row, whatever another kind failed with. A reason not named here ranks
+// as a failure, so a new one cannot hide behind a kind that is only catching up.
+func offenderSeverity(reason string) int {
+	switch reason {
+	case kubesync.ReasonIdentityMismatch:
+		return 4
+	case kubesync.ReasonSyncing, kubesync.ReasonResyncing, kubesync.ReasonResuming:
+		return 0
+	case kubesync.ReasonNoConnection:
+		return 1
+	case kubesync.ReasonStale:
+		return 2
+	default:
+		return 3
+	}
 }
 
 // kindRefOf is the (APIVersion, Resource) pair that identifies a kind on the wire.

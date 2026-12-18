@@ -43,6 +43,7 @@ import {
   connectionFailureSummary,
   connectionStatus,
   countLabel,
+  drawnTone,
   findCondition,
   overallTone,
   syncReason,
@@ -81,11 +82,17 @@ function Section({ title, verdict, children }: { title: string; verdict?: ReactN
   );
 }
 
-// A section's verdict: a check when healthy, the tone's dot otherwise.
+// A section's verdict: the turning arrow while syncing, a check when healthy, the tone's dot
+// otherwise.
 function Verdict({ status, label = status.label }: { status: Status; label?: string }) {
+  let icon = <ClusterDot tone={status.tone} syncing={status.syncing} />;
+  if (status.tone === 'ok' && !status.syncing) icon = <Check className="size-3.5" aria-hidden />;
   return (
-    <span data-tone={status.tone} className={`inline-flex items-center gap-1 text-xs ${TONE[status.tone].text}`}>
-      {status.tone === 'ok' ? <Check className="size-3.5" aria-hidden /> : <ClusterDot tone={status.tone} />}
+    <span
+      data-tone={status.tone}
+      className={`inline-flex items-center gap-1 text-xs ${TONE[drawnTone(status.tone, status.syncing === true)].text}`}
+    >
+      {icon}
       {label}
     </span>
   );
@@ -206,11 +213,12 @@ function RetryLine({ check }: { check: NextCheckState }) {
 }
 
 // A syncing cache's verdict counts its progress, and a current one its paused kinds. A paused
-// kind never syncs, so it is left out of the progress.
+// kind never syncs, so it is left out of the progress. Under Connecting some kind has not
+// answered, and an unanswered kind is no offender, so a count would overstate the progress.
 function cacheVerdictLabel(status: Status, health: ClusterCacheHealth | null | undefined): string {
-  if (!health || health.totalKinds === 0) return status.label;
+  if (!health || health.totalKinds === 0 || health.reason === 'Connecting') return status.label;
   const active = health.totalKinds - health.pausedKinds;
-  if (status.label === 'Syncing') return `Syncing (${active - health.unhealthyKinds}/${active})…`;
+  if (status.syncing) return `Syncing (${active - health.unhealthyKinds}/${active})…`;
   if (status.label === 'Current' && health.pausedKinds > 0) return `Current · ${health.pausedKinds} paused`;
   return status.label;
 }
@@ -298,8 +306,20 @@ function StaleAlert({ health }: { health: ClusterCacheHealth }) {
   );
 }
 
-// The context, the overall tone as a pill and a one-line subtitle; `children` are the alerts.
-function Header({ context, tone, subtitle }: { context: string; tone: Tone; subtitle: string }) {
+// The context, the overall tone as a pill and a one-line subtitle. A syncing cache's pill says
+// so, in the tone's drawn colour.
+function Header({
+  context,
+  tone,
+  syncing = false,
+  subtitle,
+}: {
+  context: string;
+  tone: Tone;
+  syncing?: boolean;
+  subtitle: string;
+}) {
+  const shown = drawnTone(tone, syncing);
   return (
     <header className="shrink-0 space-y-0.5 px-3 py-2.5">
       <div className="flex items-center gap-2">
@@ -309,10 +329,10 @@ function Header({ context, tone, subtitle }: { context: string; tone: Tone; subt
         </p>
         <span
           data-tone={tone}
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${PILL[tone].className} ${TONE[tone].text}`}
+          className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${PILL[shown].className} ${TONE[shown].text}`}
         >
-          <ClusterDot tone={tone} />
-          {PILL[tone].label}
+          <ClusterDot tone={tone} syncing={syncing} />
+          {syncing ? 'Syncing' : PILL[tone].label}
         </span>
       </div>
       <p className="text-xs text-muted-foreground">{subtitle}</p>
@@ -368,7 +388,12 @@ function ClusterStatus({ context, cluster, onClose }: { context: string; cluster
   const stale = sync.tone === 'attention' && health?.reason === 'Stale' ? health : null;
   return (
     <>
-      <Header context={context} tone={overallTone(connection.tone, sync.tone)} subtitle={summary(connection, sync)} />
+      <Header
+        context={context}
+        tone={overallTone(connection.tone, sync.tone)}
+        syncing={sync.syncing}
+        subtitle={summary(connection, sync)}
+      />
       {/* Content-sized; scrolls when the window is too short for it. The alerts scroll too, so a
           long message never pushes the footer's buttons out of the popup. */}
       <div className="min-h-0 flex-auto overflow-y-auto">

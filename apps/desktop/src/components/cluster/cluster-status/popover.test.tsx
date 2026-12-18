@@ -636,8 +636,45 @@ describe('ClusterStatusPopover', () => {
   });
 
   it('names a syncing cache by its label before discovery lands', async () => {
-    const cluster = withHealth(clusterRecord({ context: 'prod', reason: 'Unknown' }), { totalKinds: 0 });
+    const cluster = withHealth(clusterRecord({ context: 'prod', reason: 'Connecting' }), { totalKinds: 0 });
     const { popup } = await openStatus(cluster);
     expect(within(section(popup, 'Cache')).getByText('Syncing')).toBeInTheDocument();
+  });
+
+  it('counts no progress while a kind has not answered', async () => {
+    const cluster = withHealth(clusterRecord({ context: 'prod', reason: 'Connecting' }), { totalKinds: 5 });
+    const { popup } = await openStatus(cluster);
+    expect(within(section(popup, 'Cache')).getByText('Syncing')).toHaveAttribute('data-tone', 'ok');
+    expect(popup).not.toHaveTextContent('(5/5)');
+  });
+
+  it('heads a syncing cluster as syncing, its arrows turning, never degraded', async () => {
+    const { popup } = await openStatus(clusterRecord({ context: 'prod', reason: 'Resyncing' }));
+    expect(within(popup).getByText('Syncing')).toHaveAttribute('data-tone', 'ok');
+    expect(within(popup).queryByText('Degraded')).not.toBeInTheDocument();
+    const arrows = within(popup).getAllByTestId('cluster-dot');
+    expect(arrows).toHaveLength(2);
+    for (const arrow of arrows) expect(arrow).toHaveAttribute('data-syncing');
+    expect(within(section(popup, 'Cache')).getByTestId('cluster-dot')).toHaveAttribute('data-syncing');
+  });
+
+  // Green says caught up: the pill, the cache's verdict and their arrows are drawn neutral.
+  it('draws a syncing cluster neutral, not green', async () => {
+    const { popup } = await openStatus(clusterRecord({ context: 'prod', reason: 'Resyncing' }));
+    const pill = within(popup).getByText('Syncing');
+    expect(pill).toHaveClass('text-muted-foreground', 'bg-muted');
+    expect(pill).not.toHaveClass('text-success');
+    const verdict = within(section(popup, 'Cache')).getByText(/^Syncing/);
+    expect(verdict).toHaveClass('text-muted-foreground');
+    for (const arrow of within(popup).getAllByTestId('cluster-dot')) expect(arrow).toHaveClass('text-muted-foreground');
+  });
+
+  it('names a cache at its size limit and one reaching another cluster', async () => {
+    const { popup, rerender } = await openStatus(clusterRecord({ context: 'prod', reason: 'SizeLimit' }));
+    expect(within(section(popup, 'Cache')).getByText('Size limit reached')).toHaveAttribute('data-tone', 'attention');
+    expect(popup).toHaveTextContent('The cache file reached its size limit.');
+
+    rerender(clusterRecord({ context: 'prod', reason: 'IdentityMismatch' }));
+    expect(within(section(popup, 'Cache')).getByText('Different cluster')).toHaveAttribute('data-tone', 'attention');
   });
 });

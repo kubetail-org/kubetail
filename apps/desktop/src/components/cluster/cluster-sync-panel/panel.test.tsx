@@ -79,6 +79,10 @@ type Row = {
   // Model a cache whose kinds are all still paused (Synced=False/Paused) — what a
   // just-resumed cluster reads as until its children reconcile.
   kindsPaused?: boolean;
+  // Model a cache relisting a kind under its rows (Synced=False/Resyncing).
+  resyncing?: boolean;
+  // Model a cache whose health rollup has not streamed in yet.
+  noHealth?: boolean;
   // Model a verdict this build doesn't recognise — a reason a newer Local-Server emits.
   unknownReason?: boolean;
   // Model a sync waiting on credentials the connection hasn't produced yet
@@ -121,6 +125,14 @@ function healthOf(r: Row): {
       unhealthyKindRefs: [{ apiVersion: 'v1', resource: 'pods', reason: 'Stale' }],
       unhealthyKinds: 1,
     };
+  if (r.resyncing) {
+    return {
+      status: 'False',
+      reason: 'Resyncing',
+      unhealthyKindRefs: [{ apiVersion: 'v1', resource: 'pods', reason: 'Resyncing' }],
+      unhealthyKinds: 1,
+    };
+  }
   if (r.kindsPaused) return { status: 'False', reason: 'Paused', unhealthyKindRefs: [], unhealthyKinds: 2 };
   if (r.unknownReason)
     return {
@@ -218,6 +230,7 @@ function pushClusters(rows: Row[]) {
         },
       }),
     );
+    if (r.noHealth) return;
     healthCh.onmessage!(
       JSON.stringify({
         type: 'next',
@@ -773,6 +786,35 @@ describe('ClusterSyncPanel', () => {
     expect(screen.getByText('Degraded', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'attention');
   });
 
+  it('turns the syncing arrow on a syncing row’s indicator and its sync verdict', async () => {
+    await openWith([
+      { uuid: 'u-prod', name: 'prod-us', enabled: true, present: true, connected: 'True', resyncing: true },
+      { uuid: 'u-dev', name: 'dev', enabled: true, present: true, connected: 'True' },
+    ]);
+
+    const indicator = await screen.findByRole('img', { name: 'Active · Syncing' });
+    expect(indicator).toHaveAttribute('data-syncing');
+    expect(indicator).toHaveAttribute('data-tone', 'ok');
+    expect(within(screen.getByText('Syncing', { selector: '[data-tone]' })).getByTestId('syncing-icon')).toBeVisible();
+    // Green says caught up: a syncing verdict is drawn neutral, a current one green.
+    expect(indicator).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Syncing', { selector: '[data-tone]' })).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Current', { selector: '[data-tone]' })).toHaveClass('text-success');
+    // A table cell lays out an inline span with no size: the circle needs to be a block.
+    expect(screen.getByRole('img', { name: 'Active · Current' })).toHaveClass('block');
+    expect(screen.getByRole('img', { name: 'Active · Current' })).not.toHaveAttribute('data-syncing');
+    expect(within(screen.getByText('Current', { selector: '[data-tone]' })).queryByTestId('syncing-icon')).toBeNull();
+  });
+
+  it('turns the syncing arrow on a sync verdict that has no rollup to open yet', async () => {
+    await openWith([{ uuid: 'u-prod', name: 'prod-us', enabled: true, present: true, noHealth: true }]);
+
+    const verdict = await screen.findByText('Syncing', { selector: '[data-tone]' });
+    expect(verdict.tagName).toBe('SPAN');
+    expect(within(verdict).getByTestId('syncing-icon')).toBeVisible();
+    expect(verdict).toHaveClass('text-muted-foreground');
+  });
+
   // After a Local-Server restart the conditions on disk were written by the previous
   // process. beehive downgrades them to Unknown and flags them `unconfirmed`, but their
   // reason survives and still names the pre-restart state. Reporting that reason would
@@ -832,7 +874,7 @@ describe('ClusterSyncPanel', () => {
     // the most severe of the two.
     expect(await screen.findByRole('img', { name: 'Active · Current' })).toHaveAttribute('data-tone', 'ok');
     expect(screen.getByRole('img', { name: 'Disconnected · Stalled' })).toHaveAttribute('data-tone', 'error');
-    expect(screen.getByRole('img', { name: 'Connecting · Not synced' })).toHaveAttribute('data-tone', 'attention');
+    expect(screen.getByRole('img', { name: 'Connecting · Not synced' })).toHaveAttribute('data-tone', 'muted');
     expect(screen.getByRole('img', { name: 'Unavailable · Stopped' })).toHaveAttribute('data-tone', 'muted');
   });
 
@@ -849,7 +891,8 @@ describe('ClusterSyncPanel', () => {
     // from the group-header text (which shares words like "Active").
     expect(screen.getByText('Active', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'ok');
     expect(screen.getByText('Disconnected', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'error');
-    expect(screen.getByText('Connecting', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'attention');
+    // No probe has answered yet: every start, not a fault.
+    expect(screen.getByText('Connecting', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'muted');
     expect(screen.getByText('Unavailable', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'muted');
     // Sync axis.
     expect(screen.getByText('Current', { selector: '[data-tone]' })).toHaveAttribute('data-tone', 'ok');
@@ -1665,6 +1708,34 @@ describe('ClusterSyncPanel', () => {
       .map(([, arg]) => arg as { query: string; variables?: Record<string, unknown> })
       .filter((a) => a.query.includes('ObjectEventFeedSync'));
     expect(events.at(-1)?.variables?.id).toBe('g-crd');
+  });
+
+  // The verdict is the worst kind's, which need not sort first: the timeline follows the kind
+  // behind it, not a kind that is only catching up.
+  it('opens the timeline of the kind behind the verdict, not the first offender', async () => {
+    const user = await openWith([{ uuid: 'u-gw', name: 'prod', enabled: true, present: true }]);
+    await user.click(await screen.findByRole('button', { name: /current/i }));
+
+    await act(async () => {
+      pushCachedKind('k-deployments', 'deployments', 'Resuming', 'apps/v1');
+      pushCachedKind('k-pods', 'pods', 'SyncFailed', 'v1');
+      pushHealth('cache-u-gw', {
+        status: 'False',
+        reason: 'SyncFailed',
+        unhealthyKindRefs: [
+          { apiVersion: 'apps/v1', resource: 'deployments', reason: 'Resuming' },
+          { apiVersion: 'v1', resource: 'pods', reason: 'SyncFailed' },
+        ],
+        totalKinds: 2,
+        unhealthyKinds: 2,
+      });
+    });
+
+    const subs = invokeMock.mock.calls.filter(([cmd]) => cmd === 'graphql_subscribe');
+    const events = subs
+      .map(([, arg]) => arg as { query: string; variables?: Record<string, unknown> })
+      .filter((a) => a.query.includes('ObjectEventFeedSync'));
+    expect(events.at(-1)?.variables?.id).toBe('k-pods');
   });
 
   it('holds the countdown across an in-flight probe, then clears it once the schedule is authoritatively empty', async () => {

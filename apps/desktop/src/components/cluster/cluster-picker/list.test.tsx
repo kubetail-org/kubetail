@@ -71,6 +71,12 @@ describe('ClusterList', () => {
     expect(within(row('prod')).getByText('Disconnected · Stalled')).toBeInTheDocument();
   });
 
+  it('turns a syncing row’s arrow in place of its dot', () => {
+    renderList({ clusters: [clusterRecord({ context: 'prod', reason: 'Resuming' })] });
+    expect(within(row('prod')).getByTestId('cluster-dot')).toHaveAttribute('data-syncing');
+    expect(within(row('prod')).getByText('Active · Syncing')).toBeInTheDocument();
+  });
+
   it('reads a context with no record as not reached', () => {
     renderList({ clusters: [clusterRecord({ context: 'prod' })] });
     expect(within(row('dev')).getByTestId('cluster-dot')).toHaveAttribute('data-tone', 'muted');

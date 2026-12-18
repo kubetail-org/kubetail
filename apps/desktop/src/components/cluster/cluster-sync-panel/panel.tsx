@@ -22,11 +22,13 @@ import { ChevronDown, Database, Pause, Play, Power, PowerOff, Slash, Trash2 } fr
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from 'urql';
 
+import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { DataRateSparkline } from '@/components/cluster/data-rate-sparkline';
 import { Countdown } from '@/components/primitives/countdown';
 import { Dialog } from '@/components/primitives/dialog';
 import { RelativeTime } from '@/components/primitives/relative-time';
 import { RetryButton } from '@/components/primitives/retry-button';
+import { SyncingIcon } from '@/components/primitives/syncing-icon';
 import { graphql } from '@/gql';
 import type { ClusterCachedKindCollectionWatchSubscription } from '@/gql/graphql';
 import {
@@ -42,6 +44,7 @@ import {
   TONE,
   connectionStatus,
   countLabel,
+  drawnTone,
   findCondition,
   isPending,
   kindsSyncingLabel,
@@ -317,9 +320,10 @@ const COLUMN_COUNT = 6;
 const STATUS_CELL_CLASS = 'w-5 pr-0';
 
 // A tinted status label (the connection/sync column word).
-function ToneText({ tone, children }: { tone: Tone; children: ReactNode }) {
+function ToneText({ tone, syncing = false, children }: { tone: Tone; syncing?: boolean; children: ReactNode }) {
   return (
-    <span data-tone={tone} className={TONE[tone].text}>
+    <span data-tone={tone} className={`${TONE[drawnTone(tone, syncing)].text} inline-flex items-center gap-1`}>
+      {syncing && <SyncingIcon className="size-3" />}
       {children}
     </span>
   );
@@ -522,11 +526,12 @@ function CacheSizeCell({ contents }: { contents: CacheContents | null }) {
   return <span title={breakdown}>{formatBytes(contents.bytes)}</span>;
 }
 
-// Which per-kind record's transition log to show. Deterministic and sticky (first
-// sorted offender) — picking "whichever unhealthy record arrived first" would
-// re-key the subscription per frame. Falls back to Events, always present.
+// Which per-kind record's transition log to show: the first sorted kind behind the verdict,
+// else the first offender. Deterministic and sticky — picking "whichever unhealthy record
+// arrived first" would re-key the subscription per frame. Falls back to Events, always present.
 function timelineSyncFor(all: CachedKind[], health: ClusterCacheHealth): CachedKind | null {
-  const firstOffender = health.unhealthyKindRefs[0];
+  const firstOffender =
+    health.unhealthyKindRefs.find((ref) => ref.reason === health.reason) ?? health.unhealthyKindRefs[0];
   if (firstOffender) {
     // Match the whole kind, not the plural: a CRD may reuse a built-in's plural
     // under its own api group, and a loose match would open the wrong timeline.
@@ -805,11 +810,13 @@ type DetailPane = 'connection' | 'sync' | null;
 function DisclosureLabel({
   tone,
   label,
+  syncing = false,
   expanded,
   onToggle,
 }: {
   tone: Tone;
   label: string;
+  syncing?: boolean;
   expanded: boolean;
   onToggle: () => void;
 }) {
@@ -819,8 +826,9 @@ function DisclosureLabel({
       aria-expanded={expanded}
       onClick={onToggle}
       data-tone={tone}
-      className={`${TONE[tone].text} inline-flex items-center gap-1 rounded-sm underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring`}
+      className={`${TONE[drawnTone(tone, syncing)].text} inline-flex items-center gap-1 rounded-sm underline decoration-dotted underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring`}
     >
+      {syncing && <SyncingIcon className="size-3" />}
       {label}
       <ChevronDown className={`size-3 transition-transform ${expanded ? 'rotate-180' : ''}`} aria-hidden />
     </button>
@@ -877,12 +885,12 @@ function ClusterRow({
     <>
       <TableRow ref={rowRef}>
         <TableCell className={`${STATUS_CELL_CLASS} align-top`}>
-          <span
-            role="img"
-            aria-label={overall.summary}
+          <ClusterDot
+            tone={overall.tone}
+            syncing={overall.syncing}
+            label={overall.summary}
             title={overall.summary}
-            data-tone={overall.tone}
-            className={`mt-1 block size-2.5 shrink-0 rounded-full ${TONE[overall.tone].dot}`}
+            className="mt-1 block size-2.5"
           />
         </TableCell>
         <TableCell className="max-w-0 truncate font-medium align-top">{name}</TableCell>
@@ -900,11 +908,14 @@ function ClusterRow({
             <DisclosureLabel
               tone={status.tone}
               label={status.label}
+              syncing={status.syncing}
               expanded={openDetail === 'sync'}
               onToggle={() => toggleDetail('sync')}
             />
           ) : (
-            <ToneText tone={status.tone}>{status.label}</ToneText>
+            <ToneText tone={status.tone} syncing={status.syncing}>
+              {status.label}
+            </ToneText>
           )}
         </TableCell>
         <TableCell className="tabular-nums">

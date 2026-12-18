@@ -3,6 +3,7 @@ title: A failed kind sync carries its class of failure beside its reason
 date: 2026-11-03
 scope: cross-cutting
 status: Accepted
+amended_by: ../../../../local-server/docs/adr/2026-12-18-fold-a-caches-health-by-its-worst-kind.md
 ---
 
 # A failed kind sync carries its class of failure beside its reason

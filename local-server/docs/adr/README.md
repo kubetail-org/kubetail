@@ -172,3 +172,4 @@ What differs here:
 | 2026-12-14 | [Pin the shared folder layout by its fixture, and keep the layout package internal](2026-12-14-pin-the-shared-folder-layout-by-its-fixture-and-keep-the-layout-package-internal.md) | host-contract | Accepted |
 | 2026-12-17 | [Call it Local-Server in prose](2026-12-17-call-it-local-server-in-prose.md) | local-server | Accepted |
 | 2026-12-18 | [Give each cache clear a new file](2026-12-18-give-each-cache-clear-a-new-file.md) | local-server | Accepted |
+| 2026-12-18 | [Fold a cache's health by its worst kind](2026-12-18-fold-a-caches-health-by-its-worst-kind.md) | local-server | Accepted |
