@@ -40,7 +40,7 @@ function model(providerID: string, label: string, id: string): Model {
 }
 
 function serve(models: Model[], state: Partial<Catalog> = {}) {
-  catalog.current = { models, snapshotComplete: true, live: true, ...state };
+  catalog.current = { models, snapshotComplete: true, live: true, phase: 'live', ...state };
 }
 
 // Every provider, as Local-Server lists them, each with no credential. Of the
@@ -75,6 +75,7 @@ function credentials(
   keys.current = {
     snapshotComplete,
     live: snapshotComplete,
+    phase: snapshotComplete ? 'live' : 'connecting',
     credentials: CREDENTIALS.filter(([id]) => !omit.includes(id)).map(([id, label, keyVariable]) => ({
       id,
       label,
@@ -608,11 +609,28 @@ describe('ProvidersSettings', () => {
     credentials({}, false);
     render(<ProvidersSettings />);
     expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText('The provider keys could not be loaded.')).toBeNull();
   });
 
   it('draws nothing before the catalog answers', () => {
-    serve([], { snapshotComplete: false });
+    serve([], { snapshotComplete: false, live: false, phase: 'connecting' });
     render(<ProvidersSettings />);
+    expect(screen.queryByRole('list')).toBeNull();
+    expect(screen.queryByText('The models could not be loaded.')).toBeNull();
+  });
+
+  it('says the models could not be loaded when the catalog is refused before it lands', () => {
+    serve([], { snapshotComplete: false, live: false, phase: 'failed' });
+    render(<ProvidersSettings />);
+    expect(screen.getByText('The models could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('says the provider keys could not be loaded when their watch is refused before it lands', () => {
+    credentials({}, false);
+    keys.current = { ...keys.current, phase: 'failed' };
+    render(<ProvidersSettings />);
+    expect(screen.getByText('The provider keys could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByRole('list')).toBeNull();
   });
 

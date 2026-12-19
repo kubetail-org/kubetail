@@ -19,6 +19,7 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { type ReactNode } from 'react';
 
 import type { ToolGroup } from '@/gql/graphql';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { type ToolSetting, useToolSettings } from '@/lib/tool-settings';
 
 import { Group } from './group';
@@ -35,7 +36,7 @@ const GROUPS: { group: ToolGroup; title: string }[] = [
 ];
 
 export function ToolsSettings() {
-  const { tools, live, changing, error, set } = useToolSettings();
+  const { tools, live, phase, changing, error, set } = useToolSettings();
   return (
     <>
       <p className="text-xs text-muted-foreground">
@@ -46,6 +47,9 @@ export function ToolsSettings() {
         <p role="alert" className="text-xs text-destructive">
           {error}
         </p>
+      )}
+      {!tools && snapshotState(phase) === 'failed' && (
+        <p className="text-sm text-muted-foreground">The tools could not be loaded.</p>
       )}
       {tools &&
         GROUPS.map(({ group, title }) => {

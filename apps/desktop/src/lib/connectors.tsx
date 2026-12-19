@@ -29,7 +29,7 @@ import type {
   OpenRouterConnectionStateWatchSubscription,
 } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { combinePhases, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { combinePhases, type SubscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
 /** Why a connector's last attempt, session or key ended: one enum for every connector. */
 export type { ConnectorFailure };
@@ -139,6 +139,8 @@ export type Connectors = {
   snapshotComplete: boolean;
   // Every watch is current, none held through a reconnect: a sign-in waits on it.
   live: boolean;
+  // The watches' joined phase: it tells them still loading from one refused before its first frame.
+  phase: SubscriptionPhase;
 };
 
 // Every connector the tab lists, which sorts them by name. An entry drops `planned`
@@ -412,10 +414,11 @@ export function useConnectors(): Connectors {
   const awsActions = useAWSActions();
   const gitHubActions = useGitHubActions();
   const googleActions = useGoogleActions();
-  const live = combinePhases(chatGPTPhase, openRouterPhase, awsPhase, gitHubPhase, googlePhase) === 'live';
+  const phase = combinePhases(chatGPTPhase, openRouterPhase, awsPhase, gitHubPhase, googlePhase);
+  const live = phase === 'live';
   return useMemo(() => {
     if (!chatGPT || !openRouter || !aws || !gitHub || !google) {
-      return { connectors: CONNECTORS, snapshotComplete: false, live };
+      return { connectors: CONNECTORS, snapshotComplete: false, live, phase };
     }
     const connectors = CONNECTORS.map((c): Connector => {
       switch (c.id) {
@@ -465,7 +468,7 @@ export function useConnectors(): Connectors {
           return c;
       }
     });
-    return { connectors, snapshotComplete: true, live };
+    return { connectors, snapshotComplete: true, live, phase };
   }, [
     chatGPT,
     chatGPTActions,
@@ -478,6 +481,7 @@ export function useConnectors(): Connectors {
     google,
     googleActions,
     live,
+    phase,
   ]);
 }
 

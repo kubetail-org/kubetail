@@ -39,14 +39,20 @@ import {
   ClusterSyncEnabledSetMutation,
 } from '@/lib/cluster-mutations';
 import { type Cluster, formatBytes, useClusters } from '@/lib/clusters';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { Group } from './group';
 
 export function ClustersSettings() {
-  const { clusters } = useClusters();
-  // Nothing before the Bookmark: a half-listed fleet must not read as the whole.
-  if (clusters === null) return null;
+  const { clusters, phase } = useClusters();
+  // No rows before the Bookmark, a half-listed fleet must not read as the whole; a refused read says so.
+  if (clusters === null) {
+    if (snapshotState(phase) === 'failed') {
+      return <p className="text-sm text-muted-foreground">The clusters could not be loaded.</p>;
+    }
+    return null;
+  }
 
   const tracked = clusters.filter((c) => c.spec.source.kubeconfig);
   const present = tracked.filter((c) => c.status.source.kubeconfig?.isPresent);

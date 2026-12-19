@@ -51,7 +51,7 @@ const skip = () => screen.getByRole('button', { name: 'Skip for now' });
 const getStarted = () => screen.getByRole('button', { name: 'Get started' });
 
 beforeEach(() => {
-  catalog.current = { models: [], snapshotComplete: true, live: true };
+  catalog.current = { models: [], snapshotComplete: true, live: true, phase: 'live' };
   setUserAgent(MAC_USER_AGENT);
 });
 
@@ -149,7 +149,7 @@ describe('OnboardingScreen', () => {
     const { rerender } = render(<OnboardingScreen onFinish={onFinish} />);
     expect(getStarted()).toBeDisabled();
 
-    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true };
+    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true, phase: 'live' };
     rerender(<OnboardingScreen onFinish={onFinish} />);
     expect(getStarted()).toBeEnabled();
     fireEvent.click(getStarted());
@@ -157,11 +157,11 @@ describe('OnboardingScreen', () => {
   });
 
   it('holds Get started while the catalog is held through a reconnect', () => {
-    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: false };
+    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: false, phase: 'reconnecting' };
     const { rerender } = render(<OnboardingScreen onFinish={vi.fn()} />);
     expect(getStarted()).toBeDisabled();
 
-    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true };
+    catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true, phase: 'live' };
     rerender(<OnboardingScreen onFinish={vi.fn()} />);
     expect(getStarted()).toBeEnabled();
   });

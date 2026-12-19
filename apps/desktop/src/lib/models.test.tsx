@@ -66,7 +66,7 @@ beforeEach(() => {
 describe('useModels', () => {
   it('has answered nothing before the first frame', () => {
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [], snapshotComplete: false, live: false });
+    expect(result.current).toEqual({ models: [], snapshotComplete: false, live: false, phase: 'connecting' });
   });
 
   it('serves the catalog in the order the server sent it', () => {
@@ -81,7 +81,7 @@ describe('useModels', () => {
   it('has answered an empty catalog', () => {
     watch.frames = [{ modelsStateWatch: [] }];
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [], snapshotComplete: true, live: true });
+    expect(result.current).toEqual({ models: [], snapshotComplete: true, live: true, phase: 'live' });
   });
 
   // A catalog held through a reconnect still names its models, but may list one that left
@@ -90,7 +90,7 @@ describe('useModels', () => {
     watch.frames = [{ modelsStateWatch: [opus] }];
     watch.phase = 'reconnecting';
     const { result } = renderHook(() => useModels(), { wrapper });
-    expect(result.current).toEqual({ models: [opus], snapshotComplete: true, live: false });
+    expect(result.current).toEqual({ models: [opus], snapshotComplete: true, live: false, phase: 'reconnecting' });
   });
 
   // A connection that comes or goes changes the list: the latest frame is the

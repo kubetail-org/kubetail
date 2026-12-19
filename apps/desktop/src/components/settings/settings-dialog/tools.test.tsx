@@ -37,6 +37,7 @@ beforeEach(() => {
   hook.current = {
     tools: [tool('Read', 'Files'), tool('Bash', 'Commands'), tool('WebFetch', 'Web', false), tool('Write', 'Files')],
     live: true,
+    phase: 'live',
     changing: new Set(),
     error: null,
     set: vi.fn(async () => {}),
@@ -45,9 +46,17 @@ beforeEach(() => {
 
 describe('ToolsSettings', () => {
   it('draws nothing but the lede before the server answers', () => {
-    hook.current = { ...hook.current, tools: undefined };
+    hook.current = { ...hook.current, tools: undefined, live: false, phase: 'connecting' };
     render(<ToolsSettings />);
     expect(screen.queryByRole('group')).toBeNull();
+    expect(screen.queryByRole('switch')).toBeNull();
+    expect(screen.queryByText('The tools could not be loaded.')).toBeNull();
+  });
+
+  it('says the tools could not be loaded when the watch is refused before its first frame', () => {
+    hook.current = { ...hook.current, tools: undefined, live: false, phase: 'failed' };
+    render(<ToolsSettings />);
+    expect(screen.getByText('The tools could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
   });
 
