@@ -48,7 +48,7 @@ func (s *Stream[T]) Err() error {
 // each change to what it serves. A target's delete arrives as Deleted.
 func (m *Monitor) WatchTargetCollection(ctx context.Context) (*Stream[MonitorTargetCollectionWatchFrame], error) {
 	return stream(ctx, m, func(ctx context.Context, out chan<- MonitorTargetCollectionWatchFrame) error {
-		return pumpCollection(ctx, m, out, m.servedTargets, servedTargetID, targetFrame, appdb.KeyMonitorTargets)
+		return pumpCollection(ctx, m, out, m.servedTargets, servedTargetID, MonitorTarget.Equal, targetFrame, appdb.KeyMonitorTargets)
 	})
 }
 
@@ -57,7 +57,7 @@ func (m *Monitor) WatchTargetCollection(ctx context.Context) (*Stream[MonitorTar
 // whose delete cascades to their incidents.
 func (m *Monitor) WatchIncidentCollection(ctx context.Context) (*Stream[IncidentCollectionWatchFrame], error) {
 	return stream(ctx, m, func(ctx context.Context, out chan<- IncidentCollectionWatchFrame) error {
-		return pumpCollection(ctx, m, out, m.store.servedIncidents, servedIncidentID, incidentFrame,
+		return pumpCollection(ctx, m, out, m.store.servedIncidents, servedIncidentID, Incident.Equal, incidentFrame,
 			appdb.KeyIncidents, appdb.KeyMonitorTargets)
 	})
 }
@@ -136,16 +136,16 @@ func stream[T any](ctx context.Context, m *Monitor, pump func(context.Context, c
 }
 
 // pumpCollection is a collection watch over read: listen on keys, then read, a
-// snapshot, then a re-read and a diff on each notice.
-func pumpCollection[K comparable, T comparable, F any](
+// snapshot, then a re-read and a diff by equal on each notice.
+func pumpCollection[K comparable, T any, F any](
 	ctx context.Context, m *Monitor, out chan<- F, read func(context.Context) ([]T, error),
-	key func(T) K, frame func(apimeta.CollectionWatchFrameType, T) F, keys ...string,
+	key func(T) K, equal func(T, T) bool, frame func(apimeta.CollectionWatchFrameType, T) F, keys ...string,
 ) error {
 	// Listen, then read: a snapshot taken first would miss a commit in between.
 	rx := m.store.db.ListenForChanges(keys...)
 	defer rx.Close()
 
-	f := deltafold.New(key, deltafold.Equal[T], frame)
+	f := deltafold.New(key, equal, frame)
 	records, err := read(ctx)
 	if err != nil {
 		return err

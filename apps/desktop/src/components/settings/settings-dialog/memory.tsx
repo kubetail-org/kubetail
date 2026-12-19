@@ -63,16 +63,14 @@ export function MemorySettings() {
 
   // Every cluster's memories ride on any cluster's watch.
   const watchID = cluster?.id ?? activeID ?? clusters?.[0]?.id;
-  const { memories, allResolved, phase } = useMemories(watchID);
+  const { memories, phase } = useMemories(watchID);
   const scopeMemories = memories.filter((m) => m.clusterID === clusterID);
   // A reconnecting watch's count may be stale: the clear deletes the rows as they are now.
   const live = phase === 'live';
-  // The count is given only from a live list whose every memory resolved: an unresolved one
-  // may be this scope's, and a list not live may hold too few or none.
-  const count =
-    live && allResolved
-      ? `${scopeMemories.length} ${scopeMemories.length === 1 ? 'memory' : 'memories'}`
-      : `${cluster ? 'its' : 'the'} memories`;
+  // The count is given only from a live list: one not live may hold too few or none.
+  const count = live
+    ? `${scopeMemories.length} ${scopeMemories.length === 1 ? 'memory' : 'memories'}`
+    : `${cluster ? 'its' : 'the'} memories`;
 
   // The confirm closes once its scope is gone, so a vanished cluster's clear
   // never falls through to every cluster's.
@@ -128,7 +126,6 @@ export function MemorySettings() {
           scope={name ?? 'every cluster'}
           clusterID={clusterID}
           memories={scopeMemories}
-          allResolved={allResolved}
           pending={pending}
         />
       )}
@@ -166,13 +163,11 @@ function ScopeMemory({
   scope,
   clusterID,
   memories,
-  allResolved,
   pending,
 }: {
   scope: string;
   clusterID: string | null;
   memories: Memory[];
-  allResolved: boolean;
   pending: ReactNode;
 }) {
   const { save, remove } = useMemoryWrites();
@@ -198,7 +193,6 @@ function ScopeMemory({
           <MemoryList
             scope={scope}
             memories={memories}
-            allResolved={allResolved}
             adding={adding}
             onSave={(memory, name, body) => save({ id: memory?.id ?? null, clusterID, name, body })}
             onAddDone={() => setAdding(false)}

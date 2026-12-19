@@ -85,8 +85,8 @@ type ClusterCachedDataKindCollectionWatchFrame struct {
 	Namespace string
 }
 
-// ID is the kind's kindKey, nil on a Bookmark. It rides beside the item, so a frame
-// whose item fails to resolve still names it.
+// ID is the kind's kindKey, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
 func (f ClusterCachedDataKindCollectionWatchFrame) ID() *string {
 	if f.Kind == nil {
 		return nil
@@ -149,8 +149,8 @@ type ClusterCachedDataEventCollectionWatchFrame struct {
 	CacheID ClusterCacheID
 }
 
-// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
-// whose item fails to resolve still names it.
+// ID is the item's id, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
 func (f ClusterCachedDataEventCollectionWatchFrame) ID() *string {
 	if f.Event == nil {
 		return nil
@@ -216,8 +216,8 @@ type ClusterCachedDataObjectCollectionWatchFrame struct {
 	Resource   string
 }
 
-// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
-// whose item fails to resolve still names it.
+// ID is the item's id, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
 func (f ClusterCachedDataObjectCollectionWatchFrame) ID() *string {
 	if f.Object == nil {
 		return nil

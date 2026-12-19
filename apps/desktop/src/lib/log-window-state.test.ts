@@ -31,16 +31,14 @@ const transcript = (...calls: ChatToolCall[]) => [{ id: 'm1', toolCalls: calls }
 
 describe('chatStatus', () => {
   it.each([
-    ['live', [chat], [], 'present'],
-    ['reconnecting', [chat], [], 'present'],
-    ['live', [], ['chat-1'], 'unresolved'],
-    ['reconnecting', [], ['chat-1'], 'unresolved'],
-    ['live', [], [], 'deleted'],
-    ['reconnecting', [], [], 'pending'],
-    ['connecting', [], [], 'pending'],
-    ['failed', [], [], 'failed'],
-  ] as const)('a %s list holding %j and naming %j unresolved says %s', (phase, chats, unresolved, kind) => {
-    expect(chatStatus(chats, new Set(unresolved), phase, 'chat-1').kind).toBe(kind);
+    ['live', [chat], 'present'],
+    ['reconnecting', [chat], 'present'],
+    ['live', [], 'deleted'],
+    ['reconnecting', [], 'pending'],
+    ['connecting', [], 'pending'],
+    ['failed', [], 'failed'],
+  ] as const)('a %s list holding %j says %s', (phase, chats, kind) => {
+    expect(chatStatus(chats, phase, 'chat-1').kind).toBe(kind);
   });
 });
 
@@ -82,7 +80,6 @@ describe('callWindowState', () => {
   const chats: Record<ChatStatus['kind'], ChatStatus> = {
     present: { kind: 'present', chat },
     deleted: { kind: 'deleted' },
-    unresolved: { kind: 'unresolved' },
     pending: { kind: 'pending' },
     failed: { kind: 'failed' },
   };
@@ -125,18 +122,6 @@ describe('callWindowState', () => {
     ['deleted', 'failed', 'found', 'deleted', undefined],
     ['deleted', 'failed', 'pending', 'deleted', undefined],
     ['deleted', 'failed', 'failed', 'deleted', undefined],
-    ['unresolved', 'found', 'found', 'unresolved', null],
-    ['unresolved', 'found', 'pending', 'unresolved', null],
-    ['unresolved', 'found', 'failed', 'unresolved', null],
-    ['unresolved', 'absent', 'found', 'unresolved', null],
-    ['unresolved', 'absent', 'pending', 'unresolved', null],
-    ['unresolved', 'absent', 'failed', 'unresolved', null],
-    ['unresolved', 'pending', 'found', 'unresolved', null],
-    ['unresolved', 'pending', 'pending', 'unresolved', null],
-    ['unresolved', 'pending', 'failed', 'unresolved', null],
-    ['unresolved', 'failed', 'found', 'unresolved', null],
-    ['unresolved', 'failed', 'pending', 'unresolved', null],
-    ['unresolved', 'failed', 'failed', 'unresolved', null],
     ['pending', 'found', 'found', 'loading', null],
     ['pending', 'found', 'pending', 'loading', null],
     ['pending', 'found', 'failed', 'failed', null],

@@ -35,8 +35,8 @@ const { state, feedFor, markIncidentRead } = vi.hoisted(() => ({
     clustersFailed: false,
     // Whether a monitoring watch failed before its Bookmark.
     watchFailed: false,
-    // Ids whose incident, target or cluster is unresolved, so live lists cannot say they are gone.
-    unresolved: [] as string[],
+    // Ids the reads cannot yet say are gone: a list one rests on is not live.
+    undecided: [] as string[],
   },
   feedFor: vi.fn(),
   markIncidentRead: vi.fn(),
@@ -81,7 +81,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
       incidents,
       whole: state.whole,
       phase,
-      absent: (id) => !state.reconnecting && !state.unresolved.includes(id),
+      absent: (id) => !state.reconnecting && !state.undecided.includes(id),
     };
   },
   useMonitorSignals: () => new Map(),
@@ -174,7 +174,7 @@ beforeEach(() => {
   state.whole = true;
   state.clustersFailed = false;
   state.watchFailed = false;
-  state.unresolved = [];
+  state.undecided = [];
 });
 
 describe('IncidentsDialog', () => {
@@ -270,7 +270,7 @@ describe('IncidentsDialog', () => {
     await user.click(await screen.findByRole('option', { name: 'account' }));
     await user.click(rows()[0]);
 
-    update({ whole: false, clustersFailed: true, targets: [account], incidents: [onAccount], unresolved: ['i-prod'] });
+    update({ whole: false, clustersFailed: true, targets: [account], incidents: [onAccount], undecided: ['i-prod'] });
     expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Incident' })).toHaveTextContent('Account default/key');
 
@@ -300,11 +300,11 @@ describe('IncidentsDialog', () => {
 
     // The refused replay holds no clusters list, so every cluster's target and incident
     // leaves the lists, though the reads cannot say they are gone.
-    update({ whole: false, clustersFailed: true, targets: [], incidents: [], unresolved: ['i-prod', 'i-dev'] });
+    update({ whole: false, clustersFailed: true, targets: [], incidents: [], undecided: ['i-prod', 'i-dev'] });
     expect(screen.getByText('The incidents could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Target' })).not.toBeInTheDocument();
 
-    update({ whole: true, clustersFailed: false, targets: [dev, prod], incidents: [onProd, onDev], unresolved: [] });
+    update({ whole: true, clustersFailed: false, targets: [dev, prod], incidents: [onProd, onDev], undecided: [] });
     expect(filter()).toHaveTextContent('dev');
     expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining('Deployment default/api')]);
   });
@@ -531,52 +531,52 @@ describe('IncidentsDialog', () => {
     expect(markIncidentRead).toHaveBeenCalledWith('i-new');
   });
 
-  it('waits on an incident the live lists lack while it is unresolved, and selects it when the row arrives', async () => {
-    state.unresolved = ['i-unresolved'];
-    await openIncidentsDialog('i-unresolved');
+  it('waits on an incident the lists lack while the reads cannot say it is gone, and selects it when the row arrives', async () => {
+    state.undecided = ['i-awaited'];
+    await openIncidentsDialog('i-awaited');
     expect(filter()).toHaveTextContent('prod');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
-    update({ unresolved: [], incidents: [onProd, onDev, fresh] });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    update({ undecided: [], incidents: [onProd, onDev, fresh] });
     expect(filter()).toHaveTextContent('dev');
     expect(screen.getByRole('button', { name: /default\/jobs/, pressed: true })).toBeInTheDocument();
   });
 
   it('keeps the incident the user picks while it waits, when the awaited row arrives', async () => {
     const user = userEvent.setup();
-    state.unresolved = ['i-unresolved'];
-    await openIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited'];
+    await openIncidentsDialog('i-awaited');
     await user.click(rows()[0]);
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
-    update({ unresolved: [], incidents: [onProd, onDev, fresh] });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ undecided: [], incidents: [onProd, onDev, fresh] });
     expect(screen.getByRole('button', { name: /default\/web/, pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /default\/jobs/, pressed: false })).toBeInTheDocument();
-    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unresolved');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-awaited');
   });
 
   it('keeps the filter the user picks while it waits, when the awaited row arrives', async () => {
     const user = userEvent.setup();
-    state.unresolved = ['i-unresolved'];
-    await openIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited'];
+    await openIncidentsDialog('i-awaited');
     await user.click(filter());
     await user.click(await screen.findByRole('option', { name: 'dev' }));
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
-    update({ unresolved: [], incidents: [onProd, onDev, fresh] });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ undecided: [], incidents: [onProd, onDev, fresh] });
     expect(filter()).toHaveTextContent('dev');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
-    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unresolved');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-awaited');
   });
 
   it("filters to the awaited incident's target when the same update drops the filter's target", async () => {
-    state.unresolved = ['i-unresolved'];
-    await openIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited'];
+    await openIncidentsDialog('i-awaited');
     expect(filter()).toHaveTextContent('prod');
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
-    update({ unresolved: [], targets: [dev], incidents: [onDev, fresh] });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    update({ undecided: [], targets: [dev], incidents: [onDev, fresh] });
     expect(filter()).toHaveTextContent('dev');
     expect(screen.getByRole('button', { name: /default\/jobs/, pressed: true })).toBeInTheDocument();
   });
@@ -595,24 +595,24 @@ describe('IncidentsDialog', () => {
   });
 
   it('keeps the incident the user picks when the same batch loses a list', async () => {
-    state.unresolved = ['i-unresolved', 'i-prod'];
-    await openIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited', 'i-prod'];
+    await openIncidentsDialog('i-awaited');
     act(() => {
       rows()[0].click();
       update({ incidents: null });
     });
     expect(screen.getByText('Loading…')).toBeInTheDocument();
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
-    update({ unresolved: [], incidents: [onProd, onDev, fresh] });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ undecided: [], incidents: [onProd, onDev, fresh] });
     expect(screen.getByRole('button', { name: /default\/web/, pressed: true })).toBeInTheDocument();
-    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unresolved');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-awaited');
   });
 
   it('keeps the filter the user picks when the same batch loses a list', async () => {
     const user = userEvent.setup();
-    state.unresolved = ['i-unresolved'];
-    await openIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited'];
+    await openIncidentsDialog('i-awaited');
     await user.click(filter());
     const devOption = await screen.findByRole('option', { name: 'dev' });
     act(() => {
@@ -621,37 +621,37 @@ describe('IncidentsDialog', () => {
     });
     expect(screen.getByText('Loading…')).toBeInTheDocument();
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
-    update({ unresolved: [], incidents: [onProd, onDev, fresh] });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-prod', subjectLabel: 'Deployment default/jobs' });
+    update({ undecided: [], incidents: [onProd, onDev, fresh] });
     expect(filter()).toHaveTextContent('dev');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
-    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unresolved');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-awaited');
   });
 
   it('drops an incident the reads know absent while a list is missing', async () => {
-    state.unresolved = ['i-unresolved'];
-    await openIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited'];
+    await openIncidentsDialog('i-awaited');
     update({ targets: null, incidents: null });
-    update({ unresolved: [] });
+    update({ undecided: [] });
     expect(screen.getByText('Loading…')).toBeInTheDocument();
 
-    const late = incidentRecord({ id: 'i-unresolved', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    const late = incidentRecord({ id: 'i-awaited', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
     update({ targets: [dev, prod], incidents: [onProd, onDev, late] });
     expect(filter()).toHaveTextContent('prod');
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
-    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unresolved');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-awaited');
   });
 
   it('marks nothing read when it closes as the awaited row arrives', async () => {
-    state.unresolved = ['i-unresolved'];
-    const close = await openMountedIncidentsDialog('i-unresolved');
+    state.undecided = ['i-awaited'];
+    const close = await openMountedIncidentsDialog('i-awaited');
 
-    const fresh = incidentRecord({ id: 'i-unresolved', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    const fresh = incidentRecord({ id: 'i-awaited', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
     act(() => {
       close.click();
-      update({ unresolved: [], incidents: [onProd, onDev, fresh] });
+      update({ undecided: [], incidents: [onProd, onDev, fresh] });
     });
-    expect(markIncidentRead).not.toHaveBeenCalledWith('i-unresolved');
+    expect(markIncidentRead).not.toHaveBeenCalledWith('i-awaited');
   });
 
   it('marks nothing read for a row pressed in the batch that closes it', async () => {
@@ -669,23 +669,23 @@ describe('IncidentsDialog', () => {
     expect(markIncidentRead).toHaveBeenCalledWith('i-prod');
     markIncidentRead.mockClear();
 
-    update({ unresolved: ['i-prod'], incidents: null });
+    update({ undecided: ['i-prod'], incidents: null });
     act(() => {
       close.click();
-      update({ unresolved: [], incidents: [onProd, onDev] });
+      update({ undecided: [], incidents: [onProd, onDev] });
     });
     expect(markIncidentRead).not.toHaveBeenCalled();
   });
 
-  it('keeps a selection a whole list lacks while it is unresolved, and draws it once readable', async () => {
+  it('keeps a selection a whole list lacks while the reads cannot say it is gone, and draws it once held', async () => {
     const user = userEvent.setup();
     await openIncidentsDialog();
     await user.click(rows()[0]);
-    update({ unresolved: ['i-prod'], incidents: null });
+    update({ undecided: ['i-prod'], incidents: null });
     update({ incidents: [onDev] });
     expect(screen.queryByRole('region', { name: 'Incident' })).not.toBeInTheDocument();
 
-    update({ unresolved: [], incidents: [onProd, onDev] });
+    update({ undecided: [], incidents: [onProd, onDev] });
     expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('region', { name: 'Incident' })).toBeInTheDocument();
   });
@@ -694,13 +694,13 @@ describe('IncidentsDialog', () => {
     const user = userEvent.setup();
     await openIncidentsDialog();
     await user.click(rows()[0]);
-    update({ unresolved: ['i-prod'], incidents: null });
+    update({ undecided: ['i-prod'], incidents: null });
     update({ incidents: [onDev] });
     await user.click(filter());
     await user.click(await screen.findByRole('option', { name: 'dev' }));
     markIncidentRead.mockClear();
 
-    update({ unresolved: [], incidents: [onProd, onDev] });
+    update({ undecided: [], incidents: [onProd, onDev] });
     expect(screen.queryByRole('region', { name: 'Incident' })).not.toBeInTheDocument();
     expect(markIncidentRead).not.toHaveBeenCalled();
 
@@ -725,8 +725,8 @@ describe('IncidentsDialog', () => {
     const user = userEvent.setup();
     await openIncidentsDialog();
     await user.click(rows()[0]);
-    update({ unresolved: ['i-prod'], targets: null, incidents: null });
-    update({ unresolved: [], targets: [dev, prod], incidents: [onProd, onDev] });
+    update({ undecided: ['i-prod'], targets: null, incidents: null });
+    update({ undecided: [], targets: [dev, prod], incidents: [onProd, onDev] });
     expect(rows()[0]).toHaveAttribute('aria-pressed', 'true');
   });
 

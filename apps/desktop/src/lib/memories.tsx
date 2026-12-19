@@ -56,9 +56,6 @@ const reduceMemories = collectionWatchReducer(
  */
 export function useMemories(clusterID: string | undefined): {
   memories: Memory[];
-  /** Whether every memory the list names resolved on its latest frame. An unresolved memory
-   * has no row, or a held row whose scope may have changed since. */
-  allResolved: boolean;
   phase: SubscriptionPhase;
 } {
   // Unshared: the Context panel and Settings › Memory can watch one cluster at once, and
@@ -72,5 +69,5 @@ export function useMemories(clusterID: string | undefined): {
   const items = data?.items;
   const memories = useMemo(() => [...(items?.values() ?? [])].toSorted(clusterFirstByName), [items]);
 
-  return { memories, allResolved: !data || data.unresolved.size === 0, phase };
+  return { memories, phase };
 }

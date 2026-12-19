@@ -24,10 +24,9 @@ vi.mock('urql', () => ({ useMutation: () => [{}, sendMock] }));
 
 const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
-// The window is on dev; 1 and 2 are clusters it can switch to, 'off' one it cannot, and
-// 'stale' one whose current row is unread.
+// The window is on dev; 1 and 2 are clusters it can switch to, and 'off' one it cannot.
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: 'dev' }) }));
-// The provider leaves 'off' and 'stale' out of the switchable contexts.
+// The provider leaves 'off' out of the switchable contexts.
 const { kubePhase } = vi.hoisted(() => ({ kubePhase: { current: 'live' } }));
 vi.mock('@/lib/kube-config', () => ({
   useKubeConfig: () => ({
@@ -116,7 +115,6 @@ describe('useInvestigateInChat', () => {
   it.each([
     { clusterID: '1', reachable: true },
     { clusterID: 'off', reachable: false },
-    { clusterID: 'stale', reachable: false },
     { clusterID: 'gone', reachable: false },
   ])('reaches only a current cluster the window can switch to: $clusterID', ({ clusterID, reachable }) => {
     expect(renderInvestigate(clusterID).result.current.reachable).toBe(reachable);

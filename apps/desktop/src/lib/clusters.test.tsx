@@ -577,7 +577,7 @@ describe('useClusters', () => {
     return <div data-testid="probe">{String(useClusters().authoritative)}</div>;
   }
 
-  it('is authoritative only while live with a row for every cluster it names', async () => {
+  it('is authoritative only while live', async () => {
     vi.useFakeTimers();
     renderProvider(<AuthoritativeProbe />);
     await flush();
@@ -588,58 +588,8 @@ describe('useClusters', () => {
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('true');
 
-    // A cluster the watch names but could not read: a lookup that misses may be it.
-    await act(async () => {
-      channelFor('clusterCollectionWatch').onmessage!(
-        JSON.stringify({
-          type: 'next',
-          payload: { data: { clusterCollectionWatch: { type: 'Added', id: 'u-b', cluster: null } } },
-        }),
-      );
-    });
-    expect(screen.getByTestId('probe')).toHaveTextContent('false');
-    await act(async () => {
-      pushClusterChange('Added', clusterOf({ id: 'u-b', name: 'staging' }));
-    });
-    expect(screen.getByTestId('probe')).toHaveTextContent('true');
-
     await reconnect('clusterCollectionWatch');
     expect(screen.getByTestId('probe')).toHaveTextContent('false');
-  });
-
-  function SettledProbe() {
-    const { settled, unresolved } = useClusters();
-    return <div data-testid="probe">{JSON.stringify([settled, unresolved('u-a'), unresolved('u-b')])}</div>;
-  }
-
-  it('is settled only while live with nothing unresolved, and names what is unresolved', async () => {
-    vi.useFakeTimers();
-    renderProvider(<SettledProbe />);
-    await flush();
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
-    await act(async () => {
-      channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
-      pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
-    });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false,false]');
-
-    // A held row whose update did not resolve is not current.
-    await act(async () => {
-      channelFor('clusterCollectionWatch').onmessage!(
-        JSON.stringify({
-          type: 'next',
-          payload: { data: { clusterCollectionWatch: { type: 'Modified', id: 'u-a', cluster: null } } },
-        }),
-      );
-    });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,true,false]');
-    await act(async () => {
-      pushClusterChange('Modified', clusterOf({ id: 'u-a', name: 'prod-us' }));
-    });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[true,false,false]');
-
-    await reconnect('clusterCollectionWatch');
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
   });
 
   function AbsentProbe() {
@@ -647,25 +597,17 @@ describe('useClusters', () => {
     return <div data-testid="probe">{JSON.stringify(['u-a', 'u-b', 'u-gone'].map(absent))}</div>;
   }
 
-  it('says a cluster is gone only off a live list that neither holds nor names it', async () => {
+  it('says a cluster is gone only off a live list that does not hold it', async () => {
     vi.useFakeTimers();
     renderProvider(<AbsentProbe />);
     await flush();
     expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,false]');
     await act(async () => {
       channelFor('clusterCollectionWatch').onmessage!(JSON.stringify({ type: 'open' }));
-      pushClusters(channelFor, [{ id: 'u-a', name: 'prod-us' }]);
-    });
-    expect(screen.getByTestId('probe')).toHaveTextContent('[false,true,true]');
-
-    // Named but unresolved: not gone.
-    await act(async () => {
-      channelFor('clusterCollectionWatch').onmessage!(
-        JSON.stringify({
-          type: 'next',
-          payload: { data: { clusterCollectionWatch: { type: 'Added', id: 'u-b', cluster: null } } },
-        }),
-      );
+      pushClusters(channelFor, [
+        { id: 'u-a', name: 'prod-us' },
+        { id: 'u-b', name: 'staging' },
+      ]);
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('[false,false,true]');
 

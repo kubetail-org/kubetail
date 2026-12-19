@@ -27,20 +27,13 @@ const unknown = (phase: SubscriptionPhase): Unknown => (phase === 'failed' ? { k
 
 /**
  * The chat, from the chats watch alone. Absence is a live list's to say: one still listing,
- * or held through a replay, lacks a chat it has yet to reach. An unresolved chat exists,
- * and is present while the list holds its last row.
+ * or held through a replay, lacks a chat it has yet to reach.
  */
-export type ChatStatus = { kind: 'present'; chat: Chat } | { kind: 'deleted' } | { kind: 'unresolved' } | Unknown;
+export type ChatStatus = { kind: 'present'; chat: Chat } | { kind: 'deleted' } | Unknown;
 
-export function chatStatus(
-  chats: readonly Chat[],
-  unresolved: ReadonlySet<string>,
-  phase: SubscriptionPhase,
-  chatId: string,
-): ChatStatus {
+export function chatStatus(chats: readonly Chat[], phase: SubscriptionPhase, chatId: string): ChatStatus {
   const chat = chats.find((c) => c.id === chatId);
   if (chat) return { kind: 'present', chat };
-  if (unresolved.has(chatId)) return { kind: 'unresolved' };
   if (phase === 'live') return { kind: 'deleted' };
   return unknown(phase);
 }
@@ -72,19 +65,18 @@ export function clusterStatus(clusters: readonly Cluster[] | null, phase: Subscr
  */
 export type CallWindowState = { chatLink: string | null | undefined; cluster: Cluster | undefined } & (
   | { kind: 'view'; view: LogsView; chatTitle: string }
-  | { kind: 'loading' | 'failed' | 'deleted' | 'unresolved' | 'unavailable' }
+  | { kind: 'loading' | 'failed' | 'deleted' | 'unavailable' }
 );
 
 /**
- * Joins the three answers. A settled answer beats an unsettled one: a deleted or unresolved
- * chat, then a call its live transcript lacks, each says all there is to say whatever the
- * other watches hold. Then a failure beats pending, since a refused replay will not settle.
+ * Joins the three answers. A settled answer beats an unsettled one: a deleted chat, then a
+ * call its live transcript lacks, each says all there is to say whatever the other watches
+ * hold. Then a failure beats pending, since a refused replay will not settle.
  */
 export function callWindowState(chat: ChatStatus, call: CallStatus, clusters: ClusterStatus): CallWindowState {
   if (chat.kind === 'deleted') return { kind: 'deleted', chatLink: undefined, cluster: undefined };
   // The host's answer names the chat, so it is linked until a live list says it is gone.
   if (chat.kind !== 'present') {
-    if (chat.kind === 'unresolved') return { kind: 'unresolved', chatLink: null, cluster: undefined };
     const kind = chat.kind === 'failed' || call.kind === 'failed' || clusters.kind === 'failed' ? 'failed' : 'loading';
     return { kind, chatLink: null, cluster: undefined };
   }

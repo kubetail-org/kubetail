@@ -254,9 +254,8 @@ describe('useClusterCachedDataEvents', () => {
     expect(uids(result.current.events)).toEqual(['a']);
   });
 
-  // A change whose item is null is a server-side field error (a nested non-null
-  // field erroring nulls its parent), not the snapshot boundary. Folding it as one
-  // would report a still-loading table as live and empty.
+  // A change with no item is not the snapshot boundary: the Bookmark is told by its
+  // type. Folding it as one would report a still-loading table as live and empty.
   it('does not treat a change with no item as the Bookmark', () => {
     useClustersMock.mockReturnValue({ clusters: [clusterFixture(true)] });
     const { result, rerender } = renderHook(() => useClusterCachedDataEvents());

@@ -37,10 +37,9 @@ const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state }
   sends: new Map<string, ReturnType<typeof vi.fn>>(),
   listenMock: vi.fn(),
   openDialog: vi.fn(),
-  // `unresolved`: the incidents the reads cannot say are gone: one that did not resolve,
-  // or one whose cluster the clusters list has not resolved.
+  // `undecided`: the incidents the reads cannot say are gone: a list one rests on is not live.
   // `clustersFailed`: the clusters read failed, so the lists are not whole.
-  state: { incidents: null as Incident[] | null, unresolved: new Set<string>(), clustersFailed: false },
+  state: { incidents: null as Incident[] | null, undecided: new Set<string>(), clustersFailed: false },
 }));
 const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
@@ -58,7 +57,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
       incidents: state.incidents,
       whole: !state.clustersFailed,
       phase,
-      absent: (id) => state.incidents !== null && !state.unresolved.has(id),
+      absent: (id) => state.incidents !== null && !state.undecided.has(id),
     };
   },
 }));
@@ -100,7 +99,7 @@ beforeEach(() => {
   folds.clear();
   vi.clearAllMocks();
   state.incidents = null;
-  state.unresolved = new Set();
+  state.undecided = new Set();
   state.clustersFailed = false;
   invokeMock.mockResolvedValue(null);
   listenMock.mockResolvedValue(() => {});
@@ -366,7 +365,7 @@ describe('an OS notification press', () => {
     expect(sends.get('NotificationMarkRead')).not.toHaveBeenCalled();
   });
 
-  it('opens the inbox for a notification the settled map lacks', async () => {
+  it('opens the inbox for a notification the live map lacks', async () => {
     pressesWaiting({ notificationID: 'gone' });
     const { result } = press();
     await taken();
@@ -390,18 +389,8 @@ describe('an OS notification press', () => {
     expect(result.current.outcome).toEqual({ kind: 'inbox' });
   });
 
-  it('waits for a notification the watch names but could not read', async () => {
-    pressesWaiting({ notificationID: 'n2' });
-    const { result } = press();
-    await taken();
-    pushNotifications(added({ id: 'n1' }), { type: 'Added', id: 'n2', notification: null }, bookmark);
-    expect(result.current.outcome).toBeNull();
-    pushNotifications(added({ id: 'n2', destination: null }));
-    expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n2' });
-  });
-
   it('waits on an incident the reads cannot say is gone, then opens the details', async () => {
-    state.unresolved = new Set(['i-new']);
+    state.undecided = new Set(['i-new']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -409,7 +398,7 @@ describe('an OS notification press', () => {
     incidentsLand([], rerender);
     expect(result.current.outcome).toBeNull();
 
-    state.unresolved = new Set();
+    state.undecided = new Set();
     rerender();
     expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
   });
@@ -427,7 +416,7 @@ describe('an OS notification press', () => {
 
   it("waits on a cluster's incident the lists lack while the clusters read is failed", async () => {
     state.clustersFailed = true;
-    state.unresolved = new Set(['i-cluster']);
+    state.undecided = new Set(['i-cluster']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -438,7 +427,7 @@ describe('an OS notification press', () => {
 
   it('opens the details of a deleted incident while the clusters read is failed', async () => {
     state.clustersFailed = true;
-    state.unresolved = new Set(['i-cluster']);
+    state.undecided = new Set(['i-cluster']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -448,7 +437,7 @@ describe('an OS notification press', () => {
   });
 
   it('opens the details of one whose incident is gone while another is unread', async () => {
-    state.unresolved = new Set(['i-other']);
+    state.undecided = new Set(['i-other']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -457,7 +446,7 @@ describe('an OS notification press', () => {
     expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
   });
 
-  it('opens the inbox with the details of one whose incident the settled lists lack, and lets them go', async () => {
+  it('opens the inbox with the details of one whose incident the live lists lack, and lets them go', async () => {
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();

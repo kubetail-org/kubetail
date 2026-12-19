@@ -3,6 +3,8 @@ title: A window names its cluster by ID in the URL
 date: 2026-12-19
 scope: frontend
 status: Accepted
+amended_by:
+  - [A collection watch frame carries its item whole](2026-12-19-a-collection-watch-frame-carries-its-item-whole.md)
 ---
 
 # A window names its cluster by ID in the URL

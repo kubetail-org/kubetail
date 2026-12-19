@@ -121,8 +121,8 @@ type ClusterCachedKindCollectionWatchFrame struct {
 	Kind *ClusterCachedKind
 }
 
-// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
-// whose item fails to resolve still names it.
+// ID is the item's id, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
 func (f ClusterCachedKindCollectionWatchFrame) ID() *ObjectID {
 	if f.Kind == nil {
 		return nil

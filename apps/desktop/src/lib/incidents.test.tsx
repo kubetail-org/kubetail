@@ -239,24 +239,9 @@ describe('IncidentsProvider', () => {
     rerender();
     expect(result.current.absent('gone')).toBe(true);
 
-    // A row the watch names but could not read is not gone.
-    pushIncidents({ type: 'Added', id: 'i9', incident: null });
-    rerender();
-    expect(result.current.absent('i9')).toBe(false);
-
     state.clustersPhase = 'reconnecting';
     rerender();
     expect(result.current.absent('gone')).toBe(true);
-  });
-
-  it('answers each incident apart from another one the watches could not read', () => {
-    const { result, rerender } = renderProviderHooks();
-    bookmarkBoth();
-    pushTargets({ type: 'Added', id: 't9', target: null });
-    pushIncidents({ type: 'Added', id: 'i9', incident: null });
-    rerender();
-    expect(result.current.absent('gone')).toBe(true);
-    expect(result.current.absent('i9')).toBe(false);
   });
 
   it('says an incident is gone with its target or its cluster', () => {
@@ -266,13 +251,8 @@ describe('IncidentsProvider', () => {
     pushIncidents(incidentAdded({ id: 'i1', targetID: 't1' }), incidentAdded({ id: 'i2', targetID: 't2' }));
     rerender();
     expect(result.current.absent('i1')).toBe(false);
-    // `t2` is neither held nor named.
+    // `t2` is not held.
     expect(result.current.absent('i2')).toBe(true);
-
-    // Its target, unresolved, may yet hold it.
-    pushTargets({ type: 'Added', id: 't2', target: null });
-    rerender();
-    expect(result.current.absent('i2')).toBe(false);
 
     state.clusters = [];
     rerender();
@@ -315,7 +295,7 @@ describe('IncidentsProvider', () => {
     expect(result.current.incidents?.map((i) => i.id)).toEqual(['i2']);
   });
 
-  it('keeps the last row of a frame whose item is null, and folds each change by id', () => {
+  it('ignores a change with an id and no item, and folds each change by id', () => {
     const { result, rerender } = renderProviderHooks();
     pushTargets(targetAdded({ id: 't1', clusterID: 'id-prod', label: 'prod' }));
     bookmarkBoth();

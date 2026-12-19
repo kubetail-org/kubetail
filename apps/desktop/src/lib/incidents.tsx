@@ -315,8 +315,7 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
   const incidentMap = incidentWatch.data?.snapshotComplete ? incidentWatch.data.items : undefined;
   const phase = combinePhases(targetWatch.phase, incidentWatch.phase, clustersPhase);
 
-  // Asked of each id alone: a row another incident's watch names but could not read says
-  // nothing of this one.
+  // Asked of each id alone: only its own incident, target and cluster speak for it.
   const { data: incidentList, phase: incidentPhase } = incidentWatch;
   const { data: targetList, phase: targetPhase } = targetWatch;
   const absent = useCallback(

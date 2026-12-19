@@ -102,8 +102,7 @@ describe('useCacheCollectionWatch', () => {
     expect(result.current.items).toHaveLength(1);
   });
 
-  // A nested non-null field erroring nulls its parent, so a change with no item is an
-  // ordinary frame, not the snapshot boundary.
+  // A change with no item is not the snapshot boundary: the Bookmark is told by its type.
   it('drops a change with no item without closing the snapshot', () => {
     const { result, rerender } = renderWatch();
     push(frame('Added', null));

@@ -276,11 +276,10 @@ The publisher mirrors a keyed set, one item per frame. The subscriber keeps a ma
   revision.** The first still ends the snapshot; a later one adds no loading boundary. The
   subscriber folds it away and keeps its revision. `chatMessageCollectionWatch` is the one
   publisher that does.
-- **Every frame but the `Bookmark` carries its item's `id`, beside the item.** A frame whose item
-  is null names an item that changed and could not be read: keep its last row, and count the
-  item as in the list even with none. Remove by `id` alone. A publisher whose item has no
-  failing field never sends a null one: `chatMessageCollectionWatch` serves a stored list that
-  does not parse as empty, and leaves out a null element.
+- **Every frame but the `Bookmark` carries its item's `id`, beside the item, and an `Added` or
+  `Modified` always carries its item.** A publisher that cannot build an item whole ends the
+  stream with an error, and the subscriber reconnects, as for any drop: a live list is held, and
+  a replay that fails before its `Bookmark` holds nothing. Remove by `id` alone.
 - **A `Deleted` carries the item's last-known state.**
 - **A row is gone only when a whole list lacks it or a `Deleted` names it.** A reconnect replays
   the set: keep the last whole list on show and swap the replay in at its `Bookmark`. A

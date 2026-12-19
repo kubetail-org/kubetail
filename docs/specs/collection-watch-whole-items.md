@@ -187,11 +187,11 @@ needs them landed on `wip/collection-watch-whole-items`.
 
 | # | Task | Status |
 | --- | --- | --- |
-| 1 | Carry `unknownSignals` and `subjectAttributes` parsed on the monitor's records and compare them by value; make the nested lists and `permissions` nullable; `make generate-desktop` | Planned |
-| 2 | End the stream on a frame whose item went null (`subscription_failure.go`), with a wire case per watch whose item can | Planned |
-| 3 | Add `TestCollectionWatchItemsStayWhole` with its reviewed list | Planned |
-| 4 | State the rule: the read contracts, the schema's frame descriptions, the guides | Planned |
-| 5 | Remove `unresolved` from the fold, its hooks and each consumer | Planned |
+| 1 | Carry `unknownSignals` and `subjectAttributes` parsed on the monitor's records and compare them by value; make the nested lists and `permissions` nullable; `make generate-desktop` | Done |
+| 2 | End the stream on a frame whose item went null (`subscription_failure.go`), with a wire case per watch whose item can | Done |
+| 3 | Add `TestCollectionWatchItemsStayWhole` with its reviewed list | Done |
+| 4 | State the rule: the read contracts, the schema's frame descriptions, the guides | Done |
+| 5 | Remove `unresolved` from the fold, its hooks and each consumer | Done |
 
 Task 1's nullable lists change generated types in `apps/desktop/src/gql/`, so it also runs
 `make vet-desktop test-desktop`.

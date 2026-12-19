@@ -34,14 +34,12 @@ export type ClusterStanding =
   | 'not-from-kubeconfig'
   | 'context-gone'
   | 'checking'
-  | 'unreadable'
   | 'gone'
-  | 'unsettled'
   | 'none-selected'
   | 'no-clusters';
 
 export type ActiveCluster = {
-  // The record, once the list holds it; a held row through a reconnect or an unresolved update.
+  // The record, once the list holds it; a held row through a reconnect.
   cluster: Cluster | undefined;
   // `cluster`'s id: what everything that writes, subscribes or acts reads.
   clusterID: string | undefined;
@@ -53,8 +51,8 @@ export type ActiveCluster = {
   // The param, else `clusterID`: the ID before its record arrives, for views that only
   // filter what they show. It may yet prove absent.
   scopeID: string | undefined;
-  // Whether `scopeID` can be filtered on: it is set, or a settled list says the window has
-  // no cluster. A list that is not settled may hold a stale row of the default.
+  // Whether `scopeID` can be filtered on: it is set, or a live list says the window has
+  // no cluster. A list that is not live may hold a stale row of the default.
   known: boolean;
   // The clusters watch's phase.
   phase: SubscriptionPhase;
@@ -70,7 +68,7 @@ export function useActiveCluster(): ActiveCluster {
   // `strict: false`: read the merged search of whatever `_app` descendant renders this.
   const { cluster: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { clusters, phase, settled, absent, unresolved } = useClusters();
+  const { clusters, phase, authoritative, absent } = useClusters();
   const defaultID = useKubeConfig().kubeConfig?.defaultClusterID || undefined;
 
   const id = param ?? defaultID;
@@ -80,10 +78,8 @@ export function useActiveCluster(): ActiveCluster {
   if (clusters === null) standing = 'connecting';
   else if (id === undefined) {
     if (phase !== 'live') standing = 'connecting';
-    else if (!settled) standing = 'unsettled';
     else standing = clusters.some(isSwitchable) ? 'none-selected' : 'no-clusters';
-  } else if (unresolved(id)) standing = 'unreadable';
-  else if (cluster) standing = switchStanding(cluster);
+  } else if (cluster) standing = switchStanding(cluster);
   else standing = absent(id) ? 'gone' : 'connecting';
 
   const clusterID = cluster?.id;
@@ -102,7 +98,7 @@ export function useActiveCluster(): ActiveCluster {
     cacheID,
     active: !!(clusterID && cacheID),
     scopeID,
-    known: scopeID !== undefined || settled,
+    known: scopeID !== undefined || authoritative,
     phase,
     standing,
     ready: standing === 'ready' && phase === 'live',
@@ -111,19 +107,19 @@ export function useActiveCluster(): ActiveCluster {
 }
 
 // Fixes the window's cluster in the `cluster` param, so a later change to the default moves
-// no open window. It writes only from a settled list: the default with no param, the
+// no open window. It writes only from a live list: the default with no param, the
 // default in place of an absent param, or no param when there is no default. A param whose
 // record is held stays, however that record reads. Replaces the history entry: it is not a
 // move the user made, so Back must not undo it. Called once per window, by `AppLayout`.
 export function useFixWindowCluster() {
   const { cluster: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { settled, absent } = useClusters();
+  const { authoritative, absent } = useClusters();
   const defaultID = useKubeConfig().kubeConfig?.defaultClusterID || undefined;
 
   useEffect(() => {
-    if (!settled) return;
+    if (!authoritative) return;
     if (param === undefined ? defaultID === undefined : !absent(param)) return;
     void navigate({ to: '.', search: (prev) => ({ ...prev, cluster: defaultID }), replace: true });
-  }, [param, defaultID, settled, absent, navigate]);
+  }, [param, defaultID, authoritative, absent, navigate]);
 }

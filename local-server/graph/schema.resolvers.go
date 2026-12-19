@@ -135,7 +135,11 @@ func (r *chatMessageResolver) Citations(ctx context.Context, obj *chat.ChatMessa
 // Caches is the resolver for the caches field — the caches this cluster owns. A
 // separate beehive read, so it runs only when selected.
 func (r *clusterResolver) Caches(ctx context.Context, obj *cluster.Cluster) ([]*cluster.ClusterCache, error) {
-	return r.ClusterSvc.Caches().ListByCluster(ctx, obj.ID)
+	caches, err := r.ClusterSvc.Caches().ListByCluster(ctx, obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return nonNil(caches), nil
 }
 
 // Events is the resolver for the events field — this cluster's event timeline. A
@@ -161,7 +165,11 @@ func (r *clusterCacheResolver) Kinds(ctx context.Context, obj *cluster.ClusterCa
 // CachedKinds is the resolver for the cachedKinds field — the kinds this cache
 // mirrors. Keyed by the cache; the catalog between them is resolved in the service.
 func (r *clusterCacheResolver) CachedKinds(ctx context.Context, obj *cluster.ClusterCache) ([]*cluster.ClusterCachedKind, error) {
-	return r.ClusterSvc.CachedKinds().ListByCache(ctx, obj.ID)
+	kinds, err := r.ClusterSvc.CachedKinds().ListByCache(ctx, obj.ID)
+	if err != nil {
+		return nil, err
+	}
+	return nonNil(kinds), nil
 }
 
 // Events is the resolver for the events field — this cache's own event timeline.
@@ -275,7 +283,7 @@ func (r *googleConnectionResolver) Failure(ctx context.Context, obj *connectors.
 
 // SubjectAttributes is the resolver for the subjectAttributes field.
 func (r *incidentResolver) SubjectAttributes(ctx context.Context, obj *monitor.Incident) ([]*model.MonitorAttribute, error) {
-	return monitorAttributes(obj.AttributesJSON)
+	return monitorAttributes(obj.SubjectAttributes), nil
 }
 
 // LastSeenAt is the resolver for the lastSeenAt field.
@@ -300,7 +308,7 @@ func (r *incidentOccurrenceResolver) EndReason(ctx context.Context, obj *monitor
 
 // Detail is the resolver for the detail field.
 func (r *incidentOccurrenceResolver) Detail(ctx context.Context, obj *monitor.IncidentOccurrence) ([]*model.MonitorAttribute, error) {
-	return monitorAttributes(obj.DetailJSON)
+	return storedMonitorAttributes(obj.DetailJSON)
 }
 
 // Verdict is the resolver for the verdict field.
@@ -384,7 +392,7 @@ func (r *monitorTargetResolver) CurrentUID(ctx context.Context, obj *monitor.Mon
 
 // UnknownSignals is the resolver for the unknownSignals field.
 func (r *monitorTargetResolver) UnknownSignals(ctx context.Context, obj *monitor.MonitorTarget) ([]*model.MonitorUnknownSignal, error) {
-	return monitorUnknownSignals(obj.UnknownJSON)
+	return monitorUnknownSignals(obj.UnknownSignals), nil
 }
 
 // Effort is the resolver for the effort field.

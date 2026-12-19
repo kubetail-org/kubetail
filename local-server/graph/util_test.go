@@ -25,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/graph/model"
+	"github.com/kubetail-org/kubetail/local-server/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/local-server/internal/agent/monitor/kubesignals"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
@@ -344,12 +345,20 @@ func TestEveryMonitorIntegrationHasAValue(t *testing.T) {
 	assert.Error(t, err)
 }
 
-// Stored JSON that does not decode fails the field that reads it.
+// An occurrence's stored detail that does not decode fails the field that reads it.
 func TestMonitorJSONThatDoesNotDecodeFailsItsField(t *testing.T) {
-	_, err := monitorAttributes(`[`)
+	_, err := storedMonitorAttributes(`[`)
 	assert.ErrorContains(t, err, "read attributes")
-	_, err = monitorUnknownSignals(`[`)
-	assert.ErrorContains(t, err, "read unknown signals")
+}
+
+// A target's unknown signals and an incident's attributes reach the wire in
+// the order the monitor serves them.
+func TestMonitorRecordsKeepTheirOrderOnTheWire(t *testing.T) {
+	assert.Equal(t, []*model.MonitorUnknownSignal{{Name: "a", Reason: monitor.CodeTimeout}, {Name: "b", Reason: monitor.CodeDisabled}},
+		monitorUnknownSignals([]monitor.UnknownSignal{{Name: "a", Reason: monitor.CodeTimeout}, {Name: "b", Reason: monitor.CodeDisabled}}))
+	assert.Equal(t, []*model.MonitorAttribute{{Label: "name", Value: "web"}, {Label: "zone", Value: "b"}},
+		monitorAttributes([]monitor.Attribute{{Label: "name", Value: "web"}, {Label: "zone", Value: "b"}}))
+	assert.Equal(t, []*model.MonitorAttribute{}, monitorAttributes(nil))
 }
 
 // A stored destination is the union's member its type names, none is null,

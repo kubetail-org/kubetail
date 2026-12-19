@@ -46,8 +46,8 @@ export function ClusterPicker({
 }) {
   const { clusterID, standing, phase } = useActiveCluster();
   const { kubeConfig } = useKubeConfig();
-  const { clusters, settled } = useClusters();
-  const contexts = kubeConfig?.switchable ?? [];
+  const { clusters } = useClusters();
+  const contexts = kubeConfig?.contexts ?? [];
   // The window's row is marked only while the window can start a turn on it.
   const currentID = standing === 'ready' ? clusterID : undefined;
   const { clear: clearView } = useLogsView();
@@ -104,10 +104,6 @@ export function ClusterPicker({
         Connecting…
       </Notice>
     );
-  } else if (!settled) {
-    // A live list that is not settled names an unresolved cluster: there is one, but none
-    // can be picked.
-    body = <Notice>Kubetail can’t read your clusters’ settings.</Notice>;
   } else {
     body = <Notice>No kubeconfig</Notice>;
   }

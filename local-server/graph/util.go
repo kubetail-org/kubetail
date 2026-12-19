@@ -17,7 +17,6 @@ package graph
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -251,31 +250,41 @@ func monitorIntegrationOf(name string) (model.MonitorIntegration, error) {
 	return "", fmt.Errorf("integration %q has no MonitorIntegration value", name)
 }
 
-// monitorAttributes is a stored JSON object of strings as label–value pairs,
-// sorted by label.
-func monitorAttributes(stored string) ([]*model.MonitorAttribute, error) {
-	var m map[string]string
-	if err := json.Unmarshal([]byte(stored), &m); err != nil {
-		return nil, fmt.Errorf("read attributes: %w", err)
+// storedMonitorAttributes is a stored JSON object of strings as label–value
+// pairs, sorted by label.
+func storedMonitorAttributes(stored string) ([]*model.MonitorAttribute, error) {
+	attributes, err := monitor.ParseAttributes(stored)
+	if err != nil {
+		return nil, err
 	}
-	out := make([]*model.MonitorAttribute, 0, len(m))
-	for _, label := range slices.Sorted(maps.Keys(m)) {
-		out = append(out, &model.MonitorAttribute{Label: label, Value: m[label]})
-	}
-	return out, nil
+	return monitorAttributes(attributes), nil
 }
 
-// monitorUnknownSignals is a target's stored unknown signals, sorted by name.
-func monitorUnknownSignals(stored string) ([]*model.MonitorUnknownSignal, error) {
-	var m map[string]monitor.ReadErrorCode
-	if err := json.Unmarshal([]byte(stored), &m); err != nil {
-		return nil, fmt.Errorf("read unknown signals: %w", err)
+// monitorUnknownSignals is a target's unknown signals on the wire.
+func monitorUnknownSignals(signals []monitor.UnknownSignal) []*model.MonitorUnknownSignal {
+	out := make([]*model.MonitorUnknownSignal, 0, len(signals))
+	for _, s := range signals {
+		out = append(out, &model.MonitorUnknownSignal{Name: s.Name, Reason: s.Reason})
 	}
-	out := make([]*model.MonitorUnknownSignal, 0, len(m))
-	for _, name := range slices.Sorted(maps.Keys(m)) {
-		out = append(out, &model.MonitorUnknownSignal{Name: name, Reason: m[name]})
+	return out
+}
+
+// monitorAttributes is the monitor's label–value pairs on the wire.
+func monitorAttributes(attributes []monitor.Attribute) []*model.MonitorAttribute {
+	out := make([]*model.MonitorAttribute, 0, len(attributes))
+	for _, a := range attributes {
+		out = append(out, &model.MonitorAttribute{Label: a.Label, Value: a.Value})
 	}
-	return out, nil
+	return out
+}
+
+// nonNil is items, or an empty list for nil: a nullable list answers null only
+// for a read that failed.
+func nonNil[T any](items []T) []T {
+	if items == nil {
+		return []T{}
+	}
+	return items
 }
 
 // nonZero is &v, or nil for v's zero value: the wire's null for a record's unset field.

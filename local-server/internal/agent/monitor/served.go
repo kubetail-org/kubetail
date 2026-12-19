@@ -18,6 +18,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
@@ -40,9 +42,9 @@ const (
 	ReadStateFailed    ReadState = "failed"     // no signal was
 )
 
-// The served records are compared by value, so the watches' diff is ==: a
-// nullable value is a zero value beside a flag, never a pointer, and JSON is
-// held as the string it is stored as, for the resolver to decode.
+// The served records are compared by value, so a re-read that changed nothing
+// sends nothing: a nullable value is a zero value beside a flag, never a
+// pointer.
 
 // MonitorTarget is a target as the targets watch serves it.
 type MonitorTarget struct {
@@ -53,10 +55,23 @@ type MonitorTarget struct {
 	CurrentUID  string // "" before a reading named one
 	Enabled     bool
 	ReadState   ReadState
-	// UnknownJSON is each registered signal the last reading could not judge, by
-	// name, with its ReadErrorCode, as a JSON object with sorted keys.
-	UnknownJSON string
-	CanTriage   bool // its integration has a Triager
+	// UnknownSignals is each registered signal the last reading could not judge,
+	// sorted by name.
+	UnknownSignals []UnknownSignal
+	CanTriage      bool // its integration has a Triager
+}
+
+// Equal reports whether t and u hold the same values.
+func (t MonitorTarget) Equal(u MonitorTarget) bool {
+	return t.ID == u.ID && t.Integration == u.Integration && t.Key == u.Key && t.Label == u.Label &&
+		t.CurrentUID == u.CurrentUID && t.Enabled == u.Enabled && t.ReadState == u.ReadState &&
+		slices.Equal(t.UnknownSignals, u.UnknownSignals) && t.CanTriage == u.CanTriage
+}
+
+// UnknownSignal is a signal a reading could not judge, and why.
+type UnknownSignal struct {
+	Name   string
+	Reason ReadErrorCode
 }
 
 // MonitorSignal is a registered signal as the list serves it.
@@ -69,21 +84,52 @@ type MonitorSignal struct {
 
 // Incident is an incident as the incidents watch serves it.
 type Incident struct {
-	ID              IncidentID
-	TargetID        MonitorTargetID
-	TargetUID       string
-	SubjectLabel    string
-	AttributesJSON  string // incidents.subject_attributes_json
-	Signal          string
-	SignalLabel     string
-	Severity        Severity
-	FirstSeenAt     time.Time
-	Open            bool
-	OccurrenceCount int
-	LastStartedAt   time.Time // its newest occurrence's start
-	LastSeenAt      time.Time // zero while open
-	LastEndReason   EndReason // "" while open
-	Triage          IncidentTriage
+	ID           IncidentID
+	TargetID     MonitorTargetID
+	TargetUID    string
+	SubjectLabel string
+	// SubjectAttributes is the subject's label–value pairs, sorted by label.
+	SubjectAttributes []Attribute
+	Signal            string
+	SignalLabel       string
+	Severity          Severity
+	FirstSeenAt       time.Time
+	Open              bool
+	OccurrenceCount   int
+	LastStartedAt     time.Time // its newest occurrence's start
+	LastSeenAt        time.Time // zero while open
+	LastEndReason     EndReason // "" while open
+	Triage            IncidentTriage
+}
+
+// Equal reports whether i and j hold the same values.
+func (i Incident) Equal(j Incident) bool {
+	return i.ID == j.ID && i.TargetID == j.TargetID && i.TargetUID == j.TargetUID &&
+		i.SubjectLabel == j.SubjectLabel && slices.Equal(i.SubjectAttributes, j.SubjectAttributes) &&
+		i.Signal == j.Signal && i.SignalLabel == j.SignalLabel && i.Severity == j.Severity &&
+		i.FirstSeenAt.Equal(j.FirstSeenAt) && i.Open == j.Open && i.OccurrenceCount == j.OccurrenceCount &&
+		i.LastStartedAt.Equal(j.LastStartedAt) && i.LastSeenAt.Equal(j.LastSeenAt) &&
+		i.LastEndReason == j.LastEndReason && i.Triage == j.Triage
+}
+
+// Attribute is one label–value pair describing an incident's subject.
+type Attribute struct {
+	Label string
+	Value string
+}
+
+// ParseAttributes is a stored JSON object of strings as label–value pairs,
+// sorted by label.
+func ParseAttributes(stored string) ([]Attribute, error) {
+	var m map[string]string
+	if err := json.Unmarshal([]byte(stored), &m); err != nil {
+		return nil, fmt.Errorf("read attributes: %w", err)
+	}
+	out := make([]Attribute, 0, len(m))
+	for _, label := range slices.Sorted(maps.Keys(m)) {
+		out = append(out, Attribute{Label: label, Value: m[label]})
+	}
+	return out, nil
 }
 
 // IncidentOccurrence is an occurrence as the occurrence feed serves it.
@@ -104,8 +150,8 @@ type MonitorTargetCollectionWatchFrame struct {
 	Target *MonitorTarget
 }
 
-// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
-// whose item fails to resolve still names it.
+// ID is the item's id, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
 func (f MonitorTargetCollectionWatchFrame) ID() *MonitorTargetID {
 	if f.Target == nil {
 		return nil
@@ -120,8 +166,8 @@ type IncidentCollectionWatchFrame struct {
 	Incident *Incident
 }
 
-// ID is the item's id, nil on a Bookmark. It rides beside the item, so a frame
-// whose item fails to resolve still names it.
+// ID is the item's id, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
 func (f IncidentCollectionWatchFrame) ID() *IncidentID {
 	if f.Incident == nil {
 		return nil
@@ -178,10 +224,10 @@ func (m *Monitor) servedTarget(row storedTarget) (MonitorTarget, error) {
 		return MonitorTarget{}, fmt.Errorf("read unknown signals: %w", err)
 	}
 	reg := m.byName[row.integration]
-	unknown := map[string]ReadErrorCode{}
-	for name, code := range stored {
+	unknown := []UnknownSignal{}
+	for _, name := range slices.Sorted(maps.Keys(stored)) {
 		if reg.names[name] {
-			unknown[name] = code
+			unknown = append(unknown, UnknownSignal{Name: name, Reason: stored[name]})
 		}
 	}
 	var state ReadState
@@ -195,10 +241,9 @@ func (m *Monitor) servedTarget(row storedTarget) (MonitorTarget, error) {
 	default:
 		state = ReadStatePartial
 	}
-	b, _ := json.Marshal(unknown) // a map of strings always marshals, its keys sorted
 	return MonitorTarget{
 		ID: MonitorTargetID(row.id), Integration: row.integration, Key: row.key, Label: row.label,
-		CurrentUID: row.uid, Enabled: row.enabled, ReadState: state, UnknownJSON: string(b),
+		CurrentUID: row.uid, Enabled: row.enabled, ReadState: state, UnknownSignals: unknown,
 		CanTriage: reg.Triager != nil,
 	}, nil
 }

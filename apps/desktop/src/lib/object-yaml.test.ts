@@ -142,15 +142,6 @@ describe('useObjectYaml', () => {
     expect(result.current).toEqual({ state: 'missing', yaml: undefined });
   });
 
-  it('waits while the live watch names the object but could not read it', () => {
-    useObjectsMock.mockReturnValue({ objects: [], absent: () => false, active: true, phase: 'live', lineage: 1 });
-    const { result, rerender } = renderHook(() => useObjectYaml(POD));
-    expect(result.current).toEqual({ state: 'loading', yaml: undefined });
-    watch([row('Running')]);
-    rerender();
-    expect(result.current).toEqual({ state: 'live', yaml: RUNNING });
-  });
-
   it('says there is no cache without an active one', () => {
     watch([row('Running')], 'live', 1, false);
     const { result } = renderHook(() => useObjectYaml(POD));
@@ -226,15 +217,5 @@ describe('useObjectYaml over the real watch', () => {
       [OPEN, BOOKMARK].forEach(emit);
     });
     expect(result.current).toEqual({ state: 'missing', yaml: undefined });
-  });
-
-  it('waits on an object the snapshot names but could not read', async () => {
-    const result = await mount();
-    await act(async () => [OPEN, frame('Added', null, 'u1'), BOOKMARK].forEach(emit));
-    expect(result.current).toEqual({ state: 'loading', yaml: undefined });
-    await act(async () =>
-      emit(frame('Modified', { ...POD, creationTimestamp: '', rawJSON: { now: true }, status: null })),
-    );
-    expect(result.current).toEqual({ state: 'live', yaml: 'now: true\n' });
   });
 });

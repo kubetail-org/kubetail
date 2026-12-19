@@ -143,31 +143,6 @@ describe('useChats', () => {
     expect(result.current.chats.map((c) => c.title)).toEqual(['renamed']);
   });
 
-  // A replay frame whose chat failed to resolve still names it: the chat stays, and
-  // leaves only when a Deleted names it.
-  it('keeps a chat the replay could not read, until a Deleted names it', () => {
-    const { result, rerender } = renderChats();
-    pushChats(
-      { type: 'Added', chat: chat('x', '2026-09-01T10:00:00Z') },
-      { type: 'Added', chat: chat('y', '2026-09-01T09:00:00Z') },
-      { type: 'Bookmark', chat: null },
-    );
-    rerender();
-
-    reconnect();
-    pushChats(
-      { type: 'Added', chat: chat('x', '2026-09-01T10:00:00Z') },
-      { type: 'Added', id: 'y', chat: null },
-      { type: 'Bookmark', chat: null },
-    );
-    rerender();
-    expect(result.current.chats.map((c) => c.id)).toEqual(['x', 'y']);
-
-    pushChats({ type: 'Deleted', id: 'y', chat: null });
-    rerender();
-    expect(result.current.chats.map((c) => c.id)).toEqual(['x']);
-  });
-
   it('sorts by updatedAt newest first, parsing the ISO wire value', () => {
     const { result, rerender } = renderChats();
     pushChats(

@@ -327,12 +327,8 @@ function standingNote(standing: ClusterStanding, name: string | undefined): Reac
       return <>{named}’s context is no longer in your kubeconfig.</>;
     case 'checking':
       return <>Kubetail is still checking {named}.</>;
-    case 'unreadable':
-      return 'Kubetail can’t read this cluster’s settings.';
     case 'gone':
       return 'This cluster no longer exists.';
-    case 'unsettled':
-      return 'Kubetail can’t read every cluster, so it has not picked one.';
     case 'none-selected':
       return 'No cluster selected.';
   }

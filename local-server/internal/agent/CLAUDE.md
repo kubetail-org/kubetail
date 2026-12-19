@@ -386,5 +386,5 @@ detect](../../../apps/desktop/docs/adr/2026-11-28-detect-failures-without-a-mode
   `recoveringFor`. → [ADR](../../docs/adr/2026-12-07-open-a-monitor-incident-for-a-failing-object-no-signal-covers.md),
   [ADR](../../docs/adr/2026-12-07-open-a-monitor-incident-for-an-object-that-stays-pending-too-long.md).
 - **The reads serve the registered integrations' targets alone**, and what is under them. Each
-  record is comparable (a zero value for null, JSON as stored, which the resolver decodes), so a
-  watch diffs with `==`. A subscription joins `wg` through `enter`; `Close` ends it too.
+  record holds a zero value for null and its stored JSON parsed, and a watch diffs by its
+  `Equal`. A subscription joins `wg` through `enter`; `Close` ends it too.

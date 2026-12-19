@@ -55,6 +55,12 @@ coerced or its variables were rejected, ends with one marked `{"subscriptionFail
 (`SubscriptionFailureExtension`), whatever the error and whatever the contract. So does any
 request over SSE that is rejected before it is dispatched.
 
+A collection watch frame whose item went null is the `stream` failure too: the extension sends
+its errors in its place, marked `stream`, and ends the subscription. So a field under a frame's
+item that has a resolver is nullable or cannot fail; `TestCollectionWatchItemsStayWhole` lists
+each non-null one and why, and `TestACollectionWatchEndsOnAFrameWhoseItemWentNull` holds a case
+per watch.
+
 ## The transport's names
 
 **`Query` and `Subscription` are the generic nouns, for the transport and nothing else**:
