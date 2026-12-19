@@ -16,17 +16,14 @@ package settings
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"fmt"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 )
 
-// SandboxDefault is the sandbox switch a new chat starts with, in one scope.
-// A chat copies it when it is created; nothing reads it for a chat that
-// exists.
+// SandboxDefault is where a new chat's sandbox switch starts, in one scope.
+// The new-chat composer reads it; nothing reads it for a chat that exists.
 type SandboxDefault struct {
 	// Disabled starts a new chat outside the sandbox.
 	Disabled bool
@@ -143,25 +140,4 @@ func (s *Service) ResetSandboxDefault(ctx context.Context, cluster apimeta.Clust
 		return SandboxDefault{}, ErrNoSandbox
 	}
 	return s.Store.ResetSandboxDefault(ctx, cluster, disabled)
-}
-
-// SelectSandboxDefault reads the default's rows for one cluster and every
-// cluster: its arguments are SandboxDefaultArgs, and ScanSandboxDefault reads
-// its rows. agent/chat reads it in the transaction that creates a chat.
-const SelectSandboxDefault = selectScopedSettingQuery
-
-// SandboxDefaultArgs is SelectSandboxDefault's arguments for cluster.
-func SandboxDefaultArgs(cluster apimeta.ClusterID) []any {
-	return []any{string(cluster), sandboxDefaultEntry.Key}
-}
-
-// ScanSandboxDefault is whether a new chat on cluster starts outside the
-// sandbox, from SelectSandboxDefault's rows. It closes rows.
-func ScanSandboxDefault(rows *sql.Rows, cluster apimeta.ClusterID) (bool, error) {
-	scopes, err := scanSettings[apimeta.ClusterID](rows)
-	if err != nil { // coverage:ignore scanSettings fails only past a row that read
-		return false, fmt.Errorf("scan sandbox default: %w", err)
-	}
-	disabled, _ := sandboxDefaultEntry.valueFor(scopes, cluster)
-	return disabled, nil
 }

@@ -117,12 +117,13 @@ directory **before** reading the chats, since a send can commit before `Start`.
 The migrations are the only schema authority.
 
 - `mode` and `cluster_id` are fixed at creation; each mode and cluster lists only its own chats.
-- `is_sandbox_disabled` and `is_network_enabled` are the user's switches; a create copies the
-  cluster's sandbox default into the first; nothing reads it again. Leaving the
+- `is_sandbox_disabled` and `is_network_enabled` are the user's switches; a create writes the
+  first as its sender chose, and the chat service reads no default. Leaving the
   sandbox clears network in the same statement, and network cannot go on outside it. Neither
   moves `updated_at`.
   → [ADR](../../../apps/desktop/docs/adr/2026-09-30-leaving-the-sandbox-is-the-users-switch-for-a-chat.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-10-04-network-is-the-users-switch.md).
+  [ADR](../../../apps/desktop/docs/adr/2026-10-04-network-is-the-users-switch.md),
+  [ADR](../../../apps/desktop/docs/adr/2026-12-19-a-new-chat-starts-where-its-switch-says.md).
 - **Ids are UUIDv7 and identity alone**: transcript order is `messages.seq`, list order
   `chats.updated_at`.
 - **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction
@@ -143,8 +144,7 @@ The migrations are the only schema authority.
 ### Writes
 
 **A send is one transaction** (`writeTurnRows`): `checkChat` refuses a switch that differs from the
-row, or for a create from the default it resolves (`ErrChatSandboxChanged`,
-`ErrChatNetworkChanged`), a send's mode that differs (`ErrChatPermissionModeChanged`; a
+row (`ErrChatSandboxChanged`, `ErrChatNetworkChanged`), a send's mode that differs (`ErrChatPermissionModeChanged`; a
 resend names none) and a disabled cluster, then the turn is reserved and the question, run and
 answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
 (`claimRequest`): a retry overlapping its first attempt is `ErrRequestInFlight`. **A send is idempotent on its `requestID`** (`seenBefore`, one joined statement, run

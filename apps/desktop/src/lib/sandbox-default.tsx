@@ -12,11 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The sandbox switch a new chat starts with: the one reader of its state watch
-// and its mutations. A chat copies the default when it is created, and a send
-// that creates one names the default it saw, so a new chat's Send waits while
-// a change is in flight. A send that saw a stale default is still refused,
-// which covers a change made in another window.
+// Where a new chat's sandbox switch starts: the one reader of its state watch
+// and its mutations. A new chat's Send waits while a change is in flight, so
+// the switch it sends with shows the default the change landed on.
 import { useState } from 'react';
 import { useMutation } from 'urql';
 

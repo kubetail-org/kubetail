@@ -91,7 +91,6 @@ const (
 	stmtSelectLiveClusterIDs
 
 	stmtSelectToolSettings
-	stmtSelectSandboxDefault
 
 	stmtSelectChatRules
 	stmtInsertChatRule
@@ -379,8 +378,6 @@ var statements = []sqlstmt.Statement{
 	// them). OnBoth, since a send reads them in the transaction that reserves
 	// its turn.
 	stmtSelectToolSettings: sqlstmt.OnBoth(settings.SelectToolSettings),
-	// OnBoth, since a create reads it in its transaction.
-	stmtSelectSandboxDefault: sqlstmt.OnBoth(settings.SelectSandboxDefault),
 
 	// OnBoth, since a rule's write reads the chat's rules in its transaction.
 	stmtSelectChatRules: sqlstmt.OnBoth(`SELECT ` + settings.RuleColumns + ` FROM permission_rules WHERE chat_id = ? ORDER BY created_at, id`),

@@ -12,24 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's sandbox button. It names where the next message's commands
-// run: the open chat's switch as the list watch has it, or the default a new
-// chat starts with, unless the message's toggle takes it outside. Its popup
-// holds the open chat's switch and the toggle, each of which confirms leaving
-// the sandbox in its own dialog.
+// The composer's sandbox button. It names where the chat's commands run: an
+// open chat's switch as the list watch has it, or where a new chat will start.
+// Its popup holds the chat's switch, which confirms leaving the sandbox in a
+// dialog, and a way to Settings › Sandbox.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
-import { BadgeCheck, Container } from 'lucide-react';
+import { BadgeCheck, Container, TriangleAlert } from 'lucide-react';
+import { useState } from 'react';
 
-import { MessageSandboxSwitch } from './message-sandbox-switch';
 import { SandboxSwitch } from './sandbox-switch';
+import { SettingsLink } from './settings-link';
 
-// A container, sealed with a check while the next message runs in the sandbox.
-function SandboxIcon({ inside }: { inside: boolean }) {
+// A warning while the chat runs outside the sandbox; else a container, sealed
+// with a check once the chat is known to run inside.
+function SandboxIcon({ sandboxDisabled }: { sandboxDisabled: boolean | undefined }) {
+  if (sandboxDisabled === true) return <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />;
   return (
     <span className="relative size-4 shrink-0" aria-hidden>
       <Container className="size-4" />
-      {inside && (
+      {sandboxDisabled === false && (
         // The seal's outline in the background's colour is the ring that parts it from the container.
         <BadgeCheck className="absolute -right-1 -bottom-1 size-2.5 fill-success text-background" />
       )}
@@ -39,43 +41,32 @@ function SandboxIcon({ inside }: { inside: boolean }) {
 
 type SandboxPopoverProps = {
   /**
-   * The open chat's switch, or the default a chat that has not started is
-   * created with. Undefined until its watch delivers it.
+   * The open chat's switch, or where a chat that has not started is created.
+   * Undefined until its watch delivers it.
    */
   sandboxDisabled: boolean | undefined;
-  /** The open chat's switch; absent for a chat that has not started. */
-  chat?: { switching: boolean; onSwitch: (disabled: boolean) => void };
-  /** The next message's toggle. */
-  thisMessage: boolean;
-  onThisMessage: (on: boolean) => void;
+  switching: boolean;
+  onSwitch: (disabled: boolean) => void;
   /**
    * What is drawn is a held send's, which Retry resends as it is, so nothing
    * here changes it until Retry or Discard.
    */
   held?: boolean;
+  /** Opens Settings › Sandbox. */
+  onOpenSettings: () => void;
 };
 
 export function SandboxPopover({
   sandboxDisabled,
-  chat,
-  thisMessage,
-  onThisMessage,
+  switching,
+  onSwitch,
   held = false,
+  onOpenSettings,
 }: SandboxPopoverProps) {
-  let label = 'Sandbox';
-  if (sandboxDisabled === true) label = 'Outside the sandbox';
-  else if (thisMessage) label = 'Outside for this message';
-  // A held create keeps the default it left with, whatever cluster the window shows by now.
-  let newChat = sandboxDisabled
-    ? 'New chats on this cluster start outside the sandbox. Settings › Sandbox changes it.'
-    : 'New chats on this cluster start in the sandbox. Settings › Sandbox changes it.';
-  if (held) {
-    newChat = sandboxDisabled
-      ? 'This message starts its chat outside the sandbox.'
-      : 'This message starts its chat in the sandbox.';
-  }
+  const [open, setOpen] = useState(false);
+  const label = sandboxDisabled === true ? 'Sandbox disabled' : 'Sandbox';
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
           <Button
@@ -87,27 +78,31 @@ export function SandboxPopover({
         }
         disabled={sandboxDisabled === undefined}
       >
-        {/* Sealed only once the switch is known to keep the message inside. */}
-        <SandboxIcon inside={sandboxDisabled === false && !thisMessage} />
-        {label}
+        <SandboxIcon sandboxDisabled={sandboxDisabled} />
+        {/* Read, not drawn, where the composer's settings row is narrow: the icon says it. */}
+        <span className="@max-[15rem]/settings:sr-only">{label}</span>
       </PopoverTrigger>
-      <PopoverContent align="start" sideOffset={8} className="flex w-80 flex-col items-start gap-2">
-        <p className="text-sm font-medium">Sandbox</p>
-        {chat ? (
-          <>
-            <p className="text-xs text-muted-foreground">Where this chat&apos;s commands run.</p>
-            <SandboxSwitch
-              sandboxDisabled={sandboxDisabled}
-              switching={chat.switching || held}
-              onSwitch={chat.onSwitch}
-            />
-          </>
-        ) : (
-          <p className="text-xs text-muted-foreground">{newChat}</p>
-        )}
-        {sandboxDisabled === false && (
-          <MessageSandboxSwitch on={thisMessage} disabled={held} onSwitch={onThisMessage} />
-        )}
+      <PopoverContent align="start" sideOffset={8} className="flex w-80 flex-col p-0">
+        <div className="flex flex-col gap-1 px-4 pt-3.5 pb-3">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm font-medium">Sandbox</p>
+            <SandboxSwitch sandboxDisabled={sandboxDisabled} switching={switching || held} onSwitch={onSwitch} />
+          </div>
+          {/* Only what holds whatever the network switch, the machine or the user's imports say, and
+              nothing while a replay leaves the switch unknown. */}
+          {sandboxDisabled !== undefined && (
+            <p className="text-xs text-muted-foreground">
+              {sandboxDisabled ? 'Commands run on your machine as you.' : 'Commands run in an isolated sandbox.'}
+            </p>
+          )}
+        </div>
+        <SettingsLink
+          pane="Sandbox"
+          onClick={() => {
+            setOpen(false);
+            onOpenSettings();
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

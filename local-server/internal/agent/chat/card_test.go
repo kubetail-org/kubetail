@@ -34,7 +34,8 @@ func serviceWithClusterCards(t *testing.T, clusterCards ClusterCards) *service {
 }
 
 // sendAndSettle is one turn, run to its end so the next send is not refused. It
-// sends the chat's switch as stored, as a sender who read the list would.
+// sends the chat's switch as stored, as a sender who read the list would, and
+// starts a new chat in the sandbox.
 func sendAndSettle(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.ClusterID, key, text string) ChatMessage {
 	t.Helper()
 	var disabled bool
@@ -42,10 +43,6 @@ func sendAndSettle(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.C
 		c, _, err := s.Get(t.Context(), *chatID)
 		require.NoError(t, err)
 		disabled = c.SandboxDisabled
-	} else if s.sandboxState.Available {
-		d, err := settingsStore(t, s.db).GetSandboxDefault(t.Context(), clusterID)
-		require.NoError(t, err)
-		disabled = d.Disabled
 	}
 	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, SendSwitches{SandboxDisabled: disabled}, "fake", "fake", "high", reqID(key), text, nil, nil)
 	require.NoError(t, err)

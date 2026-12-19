@@ -199,7 +199,8 @@ export function ChatComposer({
     refusal,
     refusedAskAgain,
     pick,
-    sandboxDisabledThisTurn,
+    sandboxDisabled: newChatSandboxDisabled,
+    setSandboxDisabled: setNewChatSandboxDisabled,
     permissionMode: newChatMode,
     setPermissionMode: setNewChatMode,
     setDraft,
@@ -208,7 +209,6 @@ export function ChatComposer({
     setPick,
     removedChips,
     setRemovedChips,
-    setSandboxDisabledThisTurn,
     submit,
     retry,
     discard,
@@ -316,10 +316,12 @@ export function ChatComposer({
     retry: retryClusterMode,
   } = useClusterMode(send.status === 'held' ? send.clusterID : clusterID);
   // What a send says the user saw. A chat that has not started has no row: it
-  // starts with the default `sandboxDisabled` names, no network, and the mode
-  // picked for it, if any, as the menu draws it: no looser than its cluster's,
-  // which can have tightened since the pick. A pick waits for the cluster's.
+  // starts where its switch says, else where the default `sandboxDisabled` names,
+  // with no network, and the mode picked for it, if any, as the menu draws it: no
+  // looser than its cluster's, which can have tightened since the pick. A pick
+  // waits for the cluster's.
   const shownNetwork = chatID === null ? false : networkEnabled;
+  const chatSandboxDisabled = chatID === null ? (newChatSandboxDisabled ?? sandboxDisabled) : sandboxDisabled;
   let chatMode = permissionMode;
   // The pick outlives the composer and the sandbox's state, so Send can wait on a
   // read whose menu is not drawn.
@@ -331,11 +333,11 @@ export function ChatComposer({
   // The network switch changes nothing outside the sandbox.
   // A held send is drawn as it left, since Retry resends it so, whatever the
   // chat's switch says by now.
-  const shownSandboxDisabled = send.status === 'held' ? send.switches.sandboxDisabled : sandboxDisabled;
+  const shownSandboxDisabled = send.status === 'held' ? send.switches.sandboxDisabled : chatSandboxDisabled;
   // A resend names no mode, so Retry of a held Edit or Reload runs under the
   // chat's mode as it is then.
   const shownMode = send.status === 'held' && send.fromID === null ? send.switches.permissionMode : chatMode;
-  const inSandbox = sandboxAvailable === true && shownSandboxDisabled !== true && !sandboxDisabledThisTurn;
+  const inSandbox = sandboxAvailable === true && shownSandboxDisabled !== true;
   // Drawn only while network is on, so a chat that has it can still turn it off.
   const showNetwork = inSandbox && shownNetwork === true;
   const openChat = chatID !== null;
@@ -354,7 +356,7 @@ export function ChatComposer({
     hasSnapshot(phase) &&
     !streaming &&
     !switching &&
-    sandboxDisabled !== undefined &&
+    chatSandboxDisabled !== undefined &&
     shownNetwork !== undefined &&
     chatMode !== undefined &&
     draft.trim() !== '';
@@ -384,7 +386,7 @@ export function ChatComposer({
   };
 
   const onSend = () => {
-    if (canSend && sandboxDisabled !== undefined && shownNetwork !== undefined && chatMode !== undefined) {
+    if (canSend && chatSandboxDisabled !== undefined && shownNetwork !== undefined && chatMode !== undefined) {
       // Read at the press: the sidebar's handle as its viewer wrote it, a window's
       // mirror as its last push left it.
       const shown = viewport.get();
@@ -393,7 +395,7 @@ export function ChatComposer({
         : null;
       void follow(
         submit(
-          { sandboxDisabled, networkEnabled: shownNetwork, permissionMode: chatMode },
+          { sandboxDisabled: chatSandboxDisabled, networkEnabled: shownNetwork, permissionMode: chatMode },
           snapshot,
           onDashboard ? dashboard.context : null,
         ),
@@ -401,13 +403,8 @@ export function ChatComposer({
     }
   };
 
-  // The chat's own switch replaces the message's toggle: the user has said
-  // where the chat runs, and a toggle hidden while it ran outside must not
-  // come back armed.
-  const switchSandbox = (disabled: boolean) => {
-    setSandboxDisabledThisTurn(false);
-    onSwitchSandbox(disabled);
-  };
+  // An open chat's switch is its row's; a chat not yet started keeps its own on its entry.
+  const switchSandbox = openChat ? onSwitchSandbox : setNewChatSandboxDisabled;
 
   let action;
   if (streaming && chatID) {
@@ -554,25 +551,38 @@ export function ChatComposer({
               onSend();
             }}
           />
-          <div
-            className={`flex shrink-0 gap-2 ${compact ? 'justify-end p-1.5' : 'h-9.25 justify-between px-px pb-px'}`}
-          >
-            {!compact && <ContextPopover />}
-            {action}
-          </div>
+          {(!compact || action) && (
+            // Tall, the toolbar keeps Send's height while Send is hidden, so typing moves nothing.
+            <div
+              className={`flex shrink-0 gap-2 ${compact ? 'justify-end p-1.5' : 'min-h-12 justify-between pr-3 pb-3 pl-0.5'}`}
+            >
+              {!compact && (
+                // Below the toolbar's padding, so + sits as far from the bottom edge as from the left.
+                <div className="-mb-2.5 self-end">
+                  <ContextPopover />
+                </div>
+              )}
+              {action}
+            </div>
+          )}
         </div>
-        {/* The chat's settings. Wraps rather than clip at the dashboard sidebar's narrowest. */}
-        <div className="flex flex-wrap items-center justify-between gap-1 px-1">
-          <div className="flex min-w-0 items-center gap-0.5">
+        {/* The chat's settings, on one line at any width: as the row narrows, the effort hides,
+            then Sandbox's label, then the model's name truncates. The mode is never cut. */}
+        <div
+          className={`@container/settings flex items-center justify-between gap-1 ${compact ? 'pr-1.75 pl-1' : 'pr-3 pl-2'}`}
+        >
+          <div className="flex shrink-0 items-center gap-0.5">
             {/* Outside is only ever said where there is a sandbox, so it is drawn
                 even before Local-Server says whether there is one. */}
             {(sandboxAvailable === true || shownSandboxDisabled === true) && (
               <SandboxPopover
                 sandboxDisabled={shownSandboxDisabled}
-                chat={openChat ? { switching, onSwitch: switchSandbox } : undefined}
-                thisMessage={sandboxDisabledThisTurn}
-                onThisMessage={setSandboxDisabledThisTurn}
+                // The send's answer clears a new chat's switch, so a flip made
+                // meanwhile would be drawn but never sent.
+                switching={switching || send.status === 'sending'}
+                onSwitch={switchSandbox}
                 held={send.status === 'held'}
+                onOpenSettings={() => openDialog('settings', 'Sandbox')}
               />
             )}
             {showNetwork && (

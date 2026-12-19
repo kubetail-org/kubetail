@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SandboxSwitch } from './sandbox-switch';
 
-const button = () => screen.getByRole('button', { name: /sandbox/i });
+const sandboxSwitch = () => screen.getByRole('switch', { name: 'Run this chat in the sandbox' });
 const onSwitch = vi.fn();
 
 beforeEach(() => {
@@ -28,17 +28,17 @@ beforeEach(() => {
 describe('SandboxSwitch', () => {
   it("draws the chat's switch", () => {
     const view = render(<SandboxSwitch sandboxDisabled={false} switching={false} onSwitch={onSwitch} />);
-    expect(button()).toHaveTextContent('Sandboxed');
-    expect(button()).toBeEnabled();
+    expect(sandboxSwitch()).toBeChecked();
+    expect(sandboxSwitch()).not.toHaveAttribute('aria-disabled');
     view.rerender(<SandboxSwitch sandboxDisabled switching={false} onSwitch={onSwitch} />);
-    expect(button()).toHaveTextContent('Outside the sandbox');
+    expect(sandboxSwitch()).not.toBeChecked();
   });
 
   // Before the list watch delivers the chat, it reads as a chat starts: sandboxed.
-  it('is drawn disabled as Sandboxed before the chat arrives', () => {
+  it('is drawn disabled and on before the chat arrives', () => {
     render(<SandboxSwitch sandboxDisabled={undefined} switching={false} onSwitch={onSwitch} />);
-    expect(button()).toHaveTextContent('Sandboxed');
-    expect(button()).toBeDisabled();
+    expect(sandboxSwitch()).toBeChecked();
+    expect(sandboxSwitch()).toHaveAttribute('aria-disabled', 'true');
   });
 
   // Widening what a command can reach is said before it is done.
@@ -46,7 +46,7 @@ describe('SandboxSwitch', () => {
     const user = userEvent.setup();
     render(<SandboxSwitch sandboxDisabled={false} switching={false} onSwitch={onSwitch} />);
 
-    await user.click(button());
+    await user.click(sandboxSwitch());
     expect(screen.getByText("Run this chat's commands outside the sandbox?")).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -59,7 +59,7 @@ describe('SandboxSwitch', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onSwitch).not.toHaveBeenCalled();
 
-    await user.click(button());
+    await user.click(sandboxSwitch());
     await user.click(screen.getByRole('button', { name: 'Run outside the sandbox' }));
     expect(onSwitch).toHaveBeenCalledWith(true);
   });
@@ -68,7 +68,7 @@ describe('SandboxSwitch', () => {
     const user = userEvent.setup();
     render(<SandboxSwitch sandboxDisabled={false} switching={false} onSwitch={onSwitch} />);
 
-    await user.click(button());
+    await user.click(sandboxSwitch());
     await user.keyboard('{Escape}');
     expect(screen.queryByText("Run this chat's commands outside the sandbox?")).not.toBeInTheDocument();
     expect(onSwitch).not.toHaveBeenCalled();
@@ -79,13 +79,13 @@ describe('SandboxSwitch', () => {
     const user = userEvent.setup();
     render(<SandboxSwitch sandboxDisabled switching={false} onSwitch={onSwitch} />);
 
-    await user.click(button());
+    await user.click(sandboxSwitch());
     expect(onSwitch).toHaveBeenCalledWith(false);
     expect(screen.queryByText("Run this chat's commands outside the sandbox?")).toBeNull();
   });
 
   it('is disabled while the switch is in flight', () => {
     render(<SandboxSwitch sandboxDisabled switching onSwitch={onSwitch} />);
-    expect(button()).toBeDisabled();
+    expect(sandboxSwitch()).toHaveAttribute('aria-disabled', 'true');
   });
 });

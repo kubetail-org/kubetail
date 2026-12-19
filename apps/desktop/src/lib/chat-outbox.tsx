@@ -223,7 +223,8 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
 /**
  * `thisTurn` changes the next send's turn: the entry's, so it survives the
  * composer unmounting, and cleared once a send is accepted. `permissionMode` is
- * the pick for a chat not yet started, which rides its first send and goes with it.
+ * the pick for a chat not yet started, which rides its first send and goes with it;
+ * `sandboxDisabled` is its sandbox switch, null while it follows the cluster's default.
  * `focus` asks the chat's box for focus, from text joined onto its draft before
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
  * out, kept with the draft so they outlive the composer. `pickFromSeed` is whether
@@ -238,6 +239,7 @@ type Entry = {
   pick: ModelPick | null;
   pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
+  sandboxDisabled: boolean | null;
   refusal: Refusal | null;
   refusedAskAgain: AskedAgain | null;
   rewind: Rewind | null;
@@ -252,6 +254,7 @@ const EMPTY: Entry = {
   pick: null,
   pickFromSeed: false,
   permissionMode: null,
+  sandboxDisabled: null,
   refusal: null,
   refusedAskAgain: null,
   rewind: null,
@@ -506,11 +509,16 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       return { status: 'refused' };
     }
     // Only the text sent leaves the draft: one moved onto it meanwhile stays. A
-    // new chat's mode is the created chat's now, so the next starts following
-    // its cluster.
+    // new chat's mode and switch are the created chat's now, so the next starts
+    // following its cluster.
     const sent = (current: Entry): Entry =>
       own
-        ? { ...withDraft(current, unsent(current.draft, content), seed), thisTurn: null, permissionMode: null }
+        ? {
+            ...withDraft(current, unsent(current.draft, content), seed),
+            thisTurn: null,
+            permissionMode: null,
+            sandboxDisabled: null,
+          }
         : current;
     if (chatID) {
       // Send stays closed until the row reaches the watch; before that the last
@@ -603,6 +611,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     setPermissionMode: (picked: PermissionMode) => {
       if (clusterID) patch({ permissionMode: { clusterID, mode: picked } });
     },
+    /** A chat not yet started's sandbox switch, null while it follows the cluster's default. */
+    sandboxDisabled: entry.sandboxDisabled,
+    /** Sets where a chat not yet started is created: in the sandbox or outside it. */
+    setSandboxDisabled: (disabled: boolean) => patch({ sandboxDisabled: disabled }),
     // Turning one on takes the other's place; turning one off leaves the other.
     setNetworkThisTurn: (on: boolean) => setThisTurn('network', on),
     setSandboxDisabledThisTurn: (on: boolean) => setThisTurn('outside', on),
