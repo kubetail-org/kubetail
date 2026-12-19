@@ -19,6 +19,7 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -223,6 +224,17 @@ func (f ClusterCachedDataObjectCollectionWatchFrame) ID() *string {
 		return nil
 	}
 	return &f.Object.UID
+}
+
+// ClusterCachedDataObjectState is one cached object as its state watch sends it. Object is nil
+// while the cache holds no object of that uid. CacheID, APIVersion, Resource and UID are
+// provenance, as on the objects watch: a client switching objects rejects a straggler by them.
+type ClusterCachedDataObjectState struct {
+	Object     *ClusterCachedDataObject
+	CacheID    ClusterCacheID
+	APIVersion string
+	Resource   string
+	UID        string
 }
 
 // The trailing edges each watch collapses a burst of writes onto. Three, because they do
@@ -450,6 +462,127 @@ func (a cachedDataAPI) WatchObjectCollectionByNamespaces(ctx context.Context, cl
 	}), nil
 }
 
+func (a cachedDataAPI) WatchObjectState(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, apiVersion, resource, uid string) (*Stream[ClusterCachedDataObjectState], error) {
+	absent := ClusterCachedDataObjectState{CacheID: cacheID, APIVersion: apiVersion, Resource: resource, UID: uid}
+	live, err := a.gate(ctx, clusterID, cacheID)
+	if err != nil {
+		return nil, err
+	}
+	if !live {
+		return NewStream(ctx, func(ctx context.Context, out chan<- ClusterCachedDataObjectState) error {
+			sendAbsent(ctx, out, absent)
+			return nil
+		}), nil
+	}
+	w := objectStateWatch{
+		stores:   a.s.kubestoreMgr,
+		cacheID:  int64(cacheID),
+		debounce: dataObjectsDebounce,
+		absent:   absent,
+		read: func(ctx context.Context, s *kubestore.Store, apiVersion, resource, uid string) (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+			return s.GetObject(ctx, apiVersion, resource, uid)
+		},
+	}
+	return NewStream(ctx, w.run), nil
+}
+
+// objectStateWatch follows one cached object as a state watch. Each value is one whole read of
+// the object, sent when it differs from the last value sent; nothing is kept between reads but
+// that value.
+type objectStateWatch struct {
+	stores   cachedDataWatchStores
+	cacheID  int64
+	debounce time.Duration
+	// absent is the value with no object, which names the object the watch follows.
+	absent ClusterCachedDataObjectState
+	// read is one whole read of the object, kubestore.Store.GetObject.
+	read func(ctx context.Context, s *kubestore.Store, apiVersion, resource, uid string) (kubestore.ObjectRow, kubestore.ObjectBody, bool, error)
+}
+
+func (w objectStateWatch) run(ctx context.Context, out chan<- ClusterCachedDataObjectState) error {
+	// Its kind's writes move the object, and the catalog's move what its plural names.
+	busKeys := []string{kubestore.ObjectsKey(w.absent.APIVersion, w.absent.Resource), kubestore.KindCatalogKey}
+	// Counted before the bind, so a clear while there is no file ends the watch.
+	clears := w.stores.Clears(w.cacheID)
+	store, sub, err := bind(ctx, w.stores, w.cacheID, busKeys...)
+	if err != nil {
+		return watchEnd(err)
+	}
+	defer func() {
+		if store != nil {
+			store.Release()
+			sub.Close()
+		}
+	}()
+
+	// last is the last value sent, encoded, since the value itself is the subscriber's to change.
+	var last []byte
+	// send reads the object and sends it if it moved; false ends the watch with err.
+	send := func() (bool, error) {
+		v := w.absent
+		if store != nil {
+			r, b, ok, err := w.read(ctx, store, w.absent.APIVersion, w.absent.Resource, w.absent.UID)
+			if err != nil {
+				// A read a clear or a removal cut short ends the watch as the clear itself does.
+				if w.stores.Clears(w.cacheID) != clears || w.stores.Removed(w.cacheID) {
+					return false, nil
+				}
+				return false, watchEnd(err)
+			}
+			if ok {
+				v.Object = new(objectWithBody(r, b))
+			}
+		}
+		encoded, err := json.Marshal(v)
+		if err != nil { // coverage:ignore every field of the value encodes
+			return false, err
+		}
+		if bytes.Equal(encoded, last) {
+			return true, nil
+		}
+		last = encoded
+		return sendFrame(ctx, out, v), nil
+	}
+
+	// A cache with no file yet holds no object: absent, then the object once the file opens.
+	if ok, err := send(); !ok {
+		return err
+	}
+	if store == nil {
+		if store, sub, err = awaitOpen(ctx, w.stores, w.cacheID, clears, busKeys...); err != nil || store == nil {
+			return watchEnd(err)
+		}
+		if ok, err := send(); !ok {
+			return err
+		}
+	}
+
+	debounce := time.NewTimer(w.debounce)
+	debounce.Stop()
+	armed := false
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case _, ok := <-sub.Chan():
+			if !ok {
+				// The file closed under the watch: a clear, a teardown, a shutdown.
+				return nil
+			}
+			// Armed once per burst, so a write storm cannot starve the read.
+			if !armed {
+				debounce.Reset(w.debounce)
+				armed = true
+			}
+		case <-debounce.C:
+			armed = false
+			if ok, err := send(); !ok {
+				return err
+			}
+		}
+	}
+}
+
 func (a cachedDataAPI) WatchEventCollection(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID) (*Stream[ClusterCachedDataEventCollectionWatchFrame], error) {
 	bookmark := ClusterCachedDataEventCollectionWatchFrame{Type: CollectionWatchFrameBookmark, CacheID: cacheID}
 	live, err := a.gate(ctx, clusterID, cacheID)
@@ -556,10 +689,17 @@ func hydrateObject(ctx context.Context, s *kubestore.Store, t CollectionWatchFra
 		return obj
 	}
 	if b, ok, err := s.ObjectBody(ctx, r.UID); ok && err == nil {
-		obj.RawJSON = rawjson.RawJSON(b.RawJSON)
-		obj.Status = objectStatusOf(b.StatusLabel, b.StatusVerdict, b.StatusFirstSeenAt, b.StatusClusterAt)
-		obj.Status.Containers = containerStatusesOf(b.Containers)
+		return objectWithBody(r, b)
 	}
+	return obj
+}
+
+// objectWithBody projects one object row with its body and the status read with it.
+func objectWithBody(r kubestore.ObjectRow, b kubestore.ObjectBody) ClusterCachedDataObject {
+	obj := objectOf(r)
+	obj.RawJSON = rawjson.RawJSON(b.RawJSON)
+	obj.Status = objectStatusOf(b.StatusLabel, b.StatusVerdict, b.StatusFirstSeenAt, b.StatusClusterAt)
+	obj.Status.Containers = containerStatusesOf(b.Containers)
 	return obj
 }
 

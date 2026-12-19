@@ -144,6 +144,7 @@ const (
 	stmtSelectEvents
 	stmtSelectObjectBody
 	stmtSelectObjectBodyWithStatus
+	stmtSelectObject
 	stmtSelectObjects
 	// What moved past a cursor: one range per table plus the log, and the kind the
 	// caller's plural names.
@@ -698,6 +699,10 @@ var statements = []sqlstmt.Statement{
 		         FROM containers c WHERE c.pod_uid = objects.uid AND c.status_label IS NOT NULL)
 		       END
 		FROM objects WHERE uid = ?`),
+	// The caller binds the Kind its plural resolved to, as for stmtSelectObjects.
+	stmtSelectObject: sqlstmt.OnReader(`
+		SELECT ` + objectColumns + `
+		FROM objects WHERE uid = ? AND api_version = ? AND kind = ?`),
 	// The caller binds the Kind its plural resolved to (resolveKind); the empty Kind of an
 	// unresolved plural matches nothing.
 	stmtSelectObjects: sqlstmt.OnReader(`

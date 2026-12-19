@@ -276,12 +276,17 @@ func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, e
 		return ObjectBody{}, false, err
 	}
 	defer done()
+	return readObjectBody(ctx, f.set.Stmts(), uid)
+}
+
+// readObjectBody reads one object's body and status on st.
+func readObjectBody(ctx context.Context, st stmts, uid string) (ObjectBody, bool, error) {
 	var (
 		stored     []byte
 		body       ObjectBody
 		containers sql.NullString
 	)
-	err = f.set.Stmts().QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusLabel, &body.StatusVerdict,
+	err := st.QueryRow(ctx, stmtSelectObjectBodyWithStatus, uid).Scan(&stored, &body.StatusLabel, &body.StatusVerdict,
 		&body.StatusFirstSeenAt, &body.StatusClusterAt, &containers)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ObjectBody{}, false, nil
@@ -299,6 +304,46 @@ func (s *Store) ObjectBody(ctx context.Context, uid string) (ObjectBody, bool, e
 		}
 	}
 	return body, true, nil
+}
+
+// GetObject reads one object by uid, its row and its body from one snapshot, false when the kind
+// the plural names holds none of that uid. The plural translates through kind_catalog, as for
+// ObjectsWithCursor.
+func (s *Store) GetObject(ctx context.Context, apiVersion, resource, uid string) (ObjectRow, ObjectBody, bool, error) {
+	f, done, err := s.use()
+	if err != nil {
+		return ObjectRow{}, ObjectBody{}, false, err
+	}
+	defer done()
+	var (
+		row  ObjectRow
+		body ObjectBody
+		ok   bool
+	)
+	err = inReadTx(ctx, f, "read object", func(st stmts) error {
+		if row, ok, err = getObject(ctx, st, apiVersion, resource, uid); err != nil || !ok {
+			return err
+		}
+		body, ok, err = readObjectBody(ctx, st, uid)
+		return err
+	})
+	if !ok {
+		return ObjectRow{}, ObjectBody{}, false, err
+	}
+	return row, body, true, err
+}
+
+// getObject reads one object's row on st, within the kind the plural names.
+func getObject(ctx context.Context, st stmts, apiVersion, resource, uid string) (ObjectRow, bool, error) {
+	kind, _, err := resolveKind(ctx, st, apiVersion, resource)
+	if err != nil {
+		return ObjectRow{}, false, err
+	}
+	rows, err := scanObjects(ctx, st, stmtSelectObject, uid, apiVersion, kind)
+	if err != nil || len(rows) == 0 {
+		return ObjectRow{}, false, err
+	}
+	return rows[0], true, nil
 }
 
 // ObjectsWithCursor reads one kind's whole cached set, ordered by (namespace, name), beside

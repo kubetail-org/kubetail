@@ -214,6 +214,9 @@ models:
   ClusterCachedDataObjectCollectionWatchFrame:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/cluster.ClusterCachedDataObjectCollectionWatchFrame
 
+  ClusterCachedDataObjectState:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/cluster.ClusterCachedDataObjectState
+
   # The record holds a pod's status as a value, empty for none; the field resolver serves an
   # empty one as null.
   ClusterCachedDataObjectStatus:

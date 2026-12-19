@@ -350,6 +350,100 @@ func TestObjectBodyReportsARowThatIsGone(t *testing.T) {
 	assert.Zero(t, body)
 }
 
+// One object's row by uid, the same row the kind's read gives. A uid the kind does not hold
+// is reported, not an error: one the cache lacks, and one of another kind.
+func TestGetObjectReadsOneRowOfTheKind(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{
+		podRow, {APIVersion: "v1", Kind: "Service", Resource: "services", Scope: ScopeNamespaced},
+	}, true, 7))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-a", "api-0", "41")))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-b", "api-1", "42")))
+
+	got, _, ok, err := s.GetObject(ctx, "v1", "pods", "uid-b")
+	require.NoError(t, err)
+	require.True(t, ok)
+	all, _, err := s.ObjectsWithCursor(ctx, "v1", "pods")
+	require.NoError(t, err)
+	assert.Equal(t, all[1], got)
+
+	for name, tc := range map[string]struct{ resource, uid string }{
+		"a uid the cache lacks": {"pods", "uid-gone"},
+		"a uid of another kind": {"services", "uid-b"},
+		"a plural with no kind": {"widgets", "uid-b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gone, _, ok, err := s.GetObject(ctx, "v1", tc.resource, tc.uid)
+			require.NoError(t, err)
+			assert.False(t, ok)
+			assert.Zero(t, gone)
+		})
+	}
+}
+
+// A cache gone under the read answers ErrClosed, and a catalog it cannot read an error, never
+// an object it lacks.
+func TestGetObjectReportsWhatItCannotRead(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	_, _, ok, err := closedStore(t).GetObject(ctx, "v1", "pods", "uid-a")
+	assert.ErrorIs(t, err, ErrClosed)
+	assert.False(t, ok)
+
+	s := newTestStore(t)
+	dropTable(t, s, "kind_catalog")
+	_, _, ok, err = s.GetObject(ctx, "v1", "pods", "uid-a")
+	assert.Error(t, err)
+	assert.False(t, ok)
+}
+
+// One kind served at two versions: the object is read at the version it is stored under alone.
+func TestGetObjectReadsTheVersionItIsStoredUnder(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{
+		deploymentRow,
+		{APIVersion: "apps/v1beta2", Kind: "Deployment", Resource: "deployments", Scope: ScopeNamespaced},
+	}, true, 7))
+	require.NoError(t, s.ApplyChange(ctx, deploymentKind, watch.Added, jsonBody(t,
+		`{"apiVersion":"apps/v1","kind":"Deployment","metadata":{"uid":"d","name":"web","namespace":"shop","resourceVersion":"1"}}`)))
+
+	_, _, ok, err := s.GetObject(ctx, "apps/v1", "deployments", "d")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	_, _, ok, err = s.GetObject(ctx, "apps/v1beta2", "deployments", "d")
+	require.NoError(t, err)
+	assert.False(t, ok)
+}
+
+// The row and the body come from one snapshot; a uid the kind does not hold reads neither.
+func TestGetObjectReadsTheRowAndItsBody(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := newTestStore(t)
+	require.NoError(t, s.SyncKindCatalog(ctx, []KindCatalogRow{podRow}, true, 7))
+	require.NoError(t, s.ApplyChange(ctx, podKind, watch.Added, pod("uid-a", "api-0", "41")))
+
+	row, body, ok, err := s.GetObject(ctx, "v1", "pods", "uid-a")
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.Equal(t, "41", row.ResourceVersion)
+	assert.Contains(t, string(body.RawJSON), `"resourceVersion":"41"`)
+
+	row, body, ok, err = s.GetObject(ctx, "v1", "pods", "uid-gone")
+	require.NoError(t, err)
+	assert.False(t, ok)
+	assert.Zero(t, row)
+	assert.Zero(t, body)
+}
+
 // Ordered by (namespace, name), which is what the table renders and what the index serves.
 func TestObjectsAreOrderedByNamespaceAndName(t *testing.T) {
 	t.Parallel()
