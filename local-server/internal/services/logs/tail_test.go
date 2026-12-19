@@ -3616,6 +3616,29 @@ func TestAStreamThatEndsOnAnErrorSaysSo(t *testing.T) {
 	}
 }
 
+// A stream whose pod is gone is finished, so it says nothing; another stream's
+// failure still says so. The tail ends once both have ended, so every frame
+// either sent comes before its end.
+func TestAStreamWhosePodIsGoneSaysNothing(t *testing.T) {
+	t.Parallel()
+	denied := &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}
+	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusNotFound, Message: `pods "web-1" not found`, PodGone: true}}, fakeRead{err: denied})
+	svc, f := serviceOn(t, backend)
+	stream, _ := openTail(t, svc, f)
+
+	var notices []Notice
+	for {
+		frame := testutil.Recv(t, stream.Frames, "a frame")
+		if frame.Ended != nil {
+			break
+		}
+		require.NotNil(t, frame.Notice, "%+v", frame)
+		notices = append(notices, *frame.Notice)
+	}
+
+	assert.Equal(t, []Notice{{refusal.CodeStreamSkipped, skippedLine(logline.StreamKey{Namespace: "prod", PodName: "web-2", ContainerName: "app"}, denied)}}, notices)
+}
+
 // A stream held for its backoff says nothing: it is read again. The notice would
 // go out before the hold, so the reopen proves none was sent.
 func TestAHeldStreamSaysNothing(t *testing.T) {

@@ -20,6 +20,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -312,6 +313,76 @@ func TestARefusalIsItsStatus(t *testing.T) {
 	require.True(t, errors.As(err, &se))
 	assert.Equal(t, http.StatusBadRequest, se.Code)
 	assert.Equal(t, `container "app" in pod "web" is waiting to start: ContainerCreating`, se.Message)
+}
+
+// A 404 is a pod gone only as the API server says so, one whole Status of
+// NotFound for the core pod the request reads: a kubelet's or a proxy's 404 says
+// nothing of the pod, nor does a body that is no Status, does not decode, carries
+// more after the Status or names another pod.
+func TestARefusalSaysWhetherThePodIsGone(t *testing.T) {
+	t.Parallel()
+	for body, gone := range map[string]bool{
+		`{"kind":"Status","message":"pods \"web\" not found","reason":"NotFound","details":{"name":"web","kind":"pods"},"code":404}`: true,
+		`{"kind":"Status","message":"nodes \"node-a\" not found","reason":"NotFound","details":{"name":"node-a","kind":"nodes"}}`:    false,
+		`{"kind":"Status","message":"the server could not find the requested resource","reason":"NotFound"}`:                         false,
+		`{"kind":"Error","message":"no route","reason":"NotFound","details":{"kind":"pods"}}`:                                        false,
+		`{"kind":"Status","message":5,"reason":"NotFound","details":{"kind":"pods"}}`:                                                false,
+		`{"kind":"Status","reason":"NotFound","details":{"kind":"pods"}}`:                                                            false,
+		`{"kind":"Status","reason":"NotFound","details":{"name":"worker","kind":"pods"}}`:                                            false,
+		`{"kind":"Status","reason":"NotFound","details":{"name":"web","group":"metrics.k8s.io","kind":"pods"}}`:                      false,
+		`{"kind":"Status","reason":"NotFound","details":{"name":"web","kind":"pods"}}{"kind":"Status"}`:                              false,
+		`{"kind":"Status","reason":"NotFound","details":{"name":"web","kind":"pods"}} upstream error`:                                false,
+		`{"kind":"Status","reason":"NotFound","details":{"name":"web","kind":"pods"}}` + strings.Repeat(" ", maxStatusBody):          false,
+		`404 page not found`: false,
+	} {
+		svc := serving(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(body))
+		}))
+		c, err := Acquire(t.Context(), svc, "7", "uid-1")
+		require.NoError(t, err)
+
+		_, err = c.Get(t.Context(), "/api/v1/namespaces/prod/pods/web/log", nil)
+		c.Close()
+
+		var se *StatusError
+		require.True(t, errors.As(err, &se), body)
+		assert.Equal(t, gone, se.PodGone, body)
+	}
+}
+
+// A pod gone is judged by the URL the claim asked for, so a transport that
+// answers with no request still has one.
+func TestARefusalFromATransportWithNoRequestSaysThePodIsGone(t *testing.T) {
+	t.Parallel()
+	svc := serving(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"kind":"Status","reason":"NotFound","details":{"name":"web","kind":"pods"}}`))
+	}))
+	client := *svc.lease.conn.HTTPClient
+	client.Transport = noRequest{client.Transport}
+	svc.lease.conn.HTTPClient = &client
+	c, err := Acquire(t.Context(), svc, "7", "uid-1")
+	require.NoError(t, err)
+	defer c.Close()
+
+	_, err = c.Get(t.Context(), "/api/v1/namespaces/prod/pods/web/log", nil)
+
+	var se *StatusError
+	require.ErrorAs(t, err, &se)
+	assert.True(t, se.PodGone)
+}
+
+// noRequest is a transport whose responses carry no request.
+type noRequest struct{ http.RoundTripper }
+
+func (n noRequest) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := n.RoundTripper.RoundTrip(req)
+	if resp != nil {
+		resp.Request = nil
+	}
+	return resp, err
 }
 
 // A refusal whose body is no Status is named by its code alone.

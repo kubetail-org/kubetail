@@ -40,7 +40,7 @@ const (
 // newServer is a server whose refusals read as "<code> <message>".
 func newServer() *Server {
 	s := New()
-	s.Refused = func(code int, message string) error { return fmt.Errorf("%d %s", code, message) }
+	s.Refused = func(d Denial) error { return fmt.Errorf("%d %s", d.Code, d.Message) }
 	return s
 }
 
@@ -375,6 +375,11 @@ func TestServeHTTPReadsAndRefuses(t *testing.T) {
 	status, text = httpGet(t, srv.URL+webPath+"?"+query().Encode())
 	assert.Equal(t, http.StatusForbidden, status)
 	assert.JSONEq(t, `{"kind":"Status","message":"pods \"web-1\" is forbidden"}`, text)
+
+	s.SetRefusal(webKey, &Denial{Code: http.StatusNotFound, Message: `pods "web-1" not found`, PodGone: true})
+	status, text = httpGet(t, srv.URL+webPath+"?"+query().Encode())
+	assert.Equal(t, http.StatusNotFound, status)
+	assert.JSONEq(t, `{"kind":"Status","message":"pods \"web-1\" not found","reason":"NotFound","details":{"name":"web-1","kind":"pods"}}`, text)
 }
 
 // A broken read over HTTP sends its lines and drops the connection.

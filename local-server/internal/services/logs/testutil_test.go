@@ -1014,7 +1014,9 @@ func randomCaps(rng *rand.Rand) kubelet.Quota {
 // answers.
 func newLogServer() *logstest.Server {
 	s := logstest.New()
-	s.Refused = func(code int, message string) error { return &kubelet.StatusError{Code: code, Message: message} }
+	s.Refused = func(d logstest.Denial) error {
+		return &kubelet.StatusError{Code: d.Code, Message: d.Message, PodGone: d.PodGone}
+	}
 	return s
 }
 

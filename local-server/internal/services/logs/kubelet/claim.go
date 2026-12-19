@@ -22,6 +22,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
@@ -38,10 +39,13 @@ var ErrRevoked = refusal.New(refusal.CodeRevoked, "Kubetail no longer connects t
 const maxStatusBody = 4 << 10
 
 // StatusError is a request the API server refused: its HTTP code and the message
-// its Status carried, cleaned as a line is.
+// its Status carried, cleaned as a line is. PodGone is the API server's own
+// answer that the pod does not exist, a NotFound for pods: a kubelet or a proxy
+// answering 404 says nothing of the pod.
 type StatusError struct {
 	Code    int
 	Message string
+	PodGone bool
 }
 
 func (e *StatusError) Error() string {
@@ -189,7 +193,7 @@ func (c *Claim) Get(ctx context.Context, path string, query url.Values) (io.Read
 	if resp.StatusCode != http.StatusOK {
 		defer cancel(nil)
 		defer resp.Body.Close()
-		return nil, statusOf(resp)
+		return nil, statusOf(resp, u)
 	}
 	return body{resp.Body, ctx, cancel}, nil
 }
@@ -214,13 +218,32 @@ func (c *Claim) IsRevoked() bool {
 }
 
 // statusOf is a refusal's code and the message of the Status it carries,
-// redacted as every diagnostic is.
-func statusOf(resp *http.Response) *StatusError {
+// redacted as every diagnostic is, and whether it says the pod is gone. Only a
+// body that is one whole Status within maxStatusBody can, naming the core pod
+// that u, the request's URL, reads: a proxy's body may carry the same fields.
+func statusOf(resp *http.Response, u *url.URL) *StatusError {
 	var status struct {
+		Kind    string `json:"kind"`
 		Message string `json:"message"`
+		Reason  string `json:"reason"`
+		Details struct {
+			Name  string `json:"name"`
+			Group string `json:"group"`
+			Kind  string `json:"kind"`
+		} `json:"details"`
 	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, maxStatusBody)).Decode(&status) // a body that is no Status has no message
-	return &StatusError{Code: resp.StatusCode, Message: logline.StripControl(safe.String(status.Message))}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxStatusBody+1))
+	if err == nil && len(raw) <= maxStatusBody {
+		err = json.Unmarshal(raw, &status) // a body that is no Status has no message
+	}
+	return &StatusError{
+		Code:    resp.StatusCode,
+		Message: logline.StripControl(safe.String(status.Message)),
+		PodGone: err == nil && len(raw) <= maxStatusBody && resp.StatusCode == http.StatusNotFound &&
+			status.Kind == "Status" && status.Reason == "NotFound" &&
+			status.Details.Group == "" && status.Details.Kind == "pods" && status.Details.Name != "" &&
+			strings.HasSuffix(u.EscapedPath(), "/pods/"+url.PathEscape(status.Details.Name)+"/log"),
+	}
 }
 
 // body is a response's body that ends its request's context once closed, and

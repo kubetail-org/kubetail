@@ -883,7 +883,7 @@ func TestASkippedStreamAnswersFromTheFile(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-2/app", logstest.Stamped(500*time.Millisecond, "b0"), logstest.Stamped(5*time.Second, "b5"))
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 400, Message: `container "app" in pod "web-1" is not available`})
 	svc, f := serviceOver(t, webMirror(t), s)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(0, time.Second), AtBeginning: true})
 
@@ -891,7 +891,7 @@ func TestASkippedStreamAnswersFromTheFile(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"0", "b0", "1", "b5"}, messages(page.Records))
-	assert.Equal(t, []string{`web-1/app: pods "web-1" not found`}, skippedOf(page))
+	assert.Equal(t, []string{`web-1/app: container "app" in pod "web-1" is not available`}, skippedOf(page))
 	assert.Nil(t, page.Page.Next)
 }
 
@@ -911,7 +911,7 @@ func TestADenseSkippedStreamHoldsTheCut(t *testing.T) {
 		s.Add("prod/web-2/app", logstest.Stamped(time.Duration(4*i)*time.Second+500*time.Millisecond, "b"+strconv.Itoa(4*i)))
 		want = slices.Insert(want, slices.Index(want, strconv.Itoa(4*i))+1, "b"+strconv.Itoa(4*i))
 	}
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 400, Message: `container "app" in pod "web-1" is not available`})
 	svc, f := serviceOver(t, webMirror(t), s)
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(dense...), AtBeginning: true})
 
@@ -919,7 +919,7 @@ func TestADenseSkippedStreamHoldsTheCut(t *testing.T) {
 
 	assert.Equal(t, want, recordsOf(got, PageFromFirst))
 	assert.Empty(t, skippedOf(got[0]), "the file holds the first page")
-	assert.Equal(t, []string{`web-1/app: pods "web-1" not found`}, skippedOf(got[len(got)-1]))
+	assert.Equal(t, []string{`web-1/app: container "app" in pod "web-1" is not available`}, skippedOf(got[len(got)-1]))
 }
 
 // A grep matches as Go's regexp does, flags and all, over the stored text without
@@ -2140,7 +2140,7 @@ func TestAPaddingReadWithASkippedStream(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-2/app", logstest.LineEvery(6)...)
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 400, Message: `container "app" in pod "web-1" is not available`})
 	svc, _ := serviceOver(t, webMirror(t), s)
 
 	page := fetch(t, svc, FetchRequest{Scope: webScope, Since: moment(4 * time.Second), Until: moment(5 * time.Second), Before: Padding{Lines: 10}, PageFrom: PageFromFirst})
@@ -2234,21 +2234,41 @@ func TestARecordsPlaceIsItsTimestamp(t *testing.T) {
 	assert.Equal(t, []string{"8", "9", "13"}, padding)
 }
 
-// A stream the page could not read is a stream-skipped notice of its own; with
-// every stream failed and nothing read, the page is refused as read-failed.
+// A stream the page could not read is a stream-skipped notice of its own, a
+// 404 that does not say the pod is gone included.
 func TestASkippedStreamIsANotice(t *testing.T) {
+	t.Parallel()
+	for _, denial := range []logstest.Denial{
+		{Code: 400, Message: `container "app" in pod "web-1" is not available`},
+		{Code: 404, Message: `pod "web-1" not found on this node`},
+	} {
+		s := newLogServer()
+		s.Add("prod/web-2/app", logstest.LineEvery(2)...)
+		s.SetRefusal("prod/web-1/app", &denial)
+		svc, _ := serviceOver(t, webMirror(t), s)
+
+		page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
+		assert.Equal(t, []Notice{{refusal.CodeStreamSkipped, "web-1/app: " + denial.Message}}, page.Notices)
+	}
+}
+
+// A stream whose pod is gone is finished, so the page says nothing of it; with
+// every stream's pod gone and nothing read, the page is refused as read-failed.
+func TestAStreamWhosePodIsGoneIsNoNotice(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-2/app", logstest.LineEvery(2)...)
-	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`})
+	s.SetRefusal("prod/web-1/app", &logstest.Denial{Code: 404, Message: `pods "web-1" not found`, PodGone: true})
 	svc, _ := serviceOver(t, webMirror(t), s)
 
 	page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst})
-	assert.Equal(t, []Notice{{refusal.CodeStreamSkipped, `web-1/app: pods "web-1" not found`}}, page.Notices)
+	assert.Empty(t, page.Notices)
+	assert.NotEmpty(t, page.Records)
 
-	s.SetRefusal("prod/web-2/app", &logstest.Denial{Code: 404, Message: `pods "web-2" not found`})
+	s.SetRefusal("prod/web-2/app", &logstest.Denial{Code: 404, Message: `pods "web-2" not found`, PodGone: true})
 	_, err := svc.Fetch(t.Context(), "7", FetchRequest{Scope: webScope, Since: moment(time.Minute), PageFrom: PageFromFirst})
 	assert.Equal(t, refusal.CodeReadFailed, codeOf(err))
+	assert.ErrorContains(t, err, `web-1/app: pods "web-1" not found`)
 }
 
 // A first page's Seen reads the named stream past its line, and every other
@@ -5819,19 +5839,20 @@ func failed(ctx context.Context, pod, container string, err error) *kubelet.Read
 	return cannedFrom(ctx, logline.StreamKey{Namespace: "prod", PodName: pod, ContainerName: container}, nil, err, logline.Cursor{})
 }
 
-// A stream answering 400 or 404 is skipped and named, and the others fill the page.
+// A stream answering 400 is skipped and named, one whose pod is gone is finished
+// and not named, and the others fill the page.
 func TestAFailedStreamIsSkippedAndNamed(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	page, err := mergePage(ctx, []*kubelet.Read{
 		canned(ctx, line("a", "app", 0, "ok")),
 		failed(ctx, "b", "istio-proxy", &kubelet.StatusError{Code: http.StatusBadRequest, Message: "container is waiting to start"}),
-		failed(ctx, "c", "app", &kubelet.StatusError{Code: http.StatusNotFound, Message: `pods "c" not found`}),
+		failed(ctx, "c", "app", &kubelet.StatusError{Code: http.StatusNotFound, Message: `pods "c" not found`, PodGone: true}),
 	}, logline.Newer, 10)
 
 	require.NoError(t, err)
 	assert.Equal(t, []string{"ok"}, messages(page.records))
-	assert.Equal(t, []string{"b/istio-proxy: container is waiting to start", `c/app: pods "c" not found`}, page.skipped)
+	assert.Equal(t, []string{"b/istio-proxy: container is waiting to start"}, page.skipped)
 }
 
 // A stream's transport error is named in skipped as safe renders it, with its

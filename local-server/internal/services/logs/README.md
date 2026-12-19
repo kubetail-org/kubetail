@@ -111,7 +111,9 @@ as `cursor-invalid`.
     page. Each container resumes from its own last line, so a container whose clock runs behind
     loses nothing.
 14. A container that fails to read on one page is skipped and named in a notice. The page is
-    still served. That container resumes where it stopped on the next `Next`.
+    still served. That container resumes where it stopped on the next `Next`. A container whose
+    pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
+    notice names it.
 15. The scope is resolved again on every page. A scope that is now refused keeps the refusal's
     code. A workload's pods the mirror no longer holds are read from the file, found by the
     controller chain filed with their streams, so a replaced pod's lines read as previous on any
