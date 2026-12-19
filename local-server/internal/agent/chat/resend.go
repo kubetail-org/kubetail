@@ -33,10 +33,12 @@ import (
 // errRewinding is a task start in a chat whose tail a resend is deleting.
 var errRewinding = errors.New("chat: the chat is being asked again")
 
-// rewindHold is one resend's hold on its chat, and the seq of the question it
-// asks again from. A resend lifts only its own hold.
+// rewindHold is one resend's hold on its chat, the seq of the question it asks
+// again from, and the target checkResend admitted, which the turn runs on. A
+// resend lifts only its own hold.
 type rewindHold struct {
-	seq int64
+	seq    int64
+	target llm.Target
 }
 
 // Resend holds the chat against any other turn or task, stops and joins the
@@ -51,19 +53,18 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	if appdb.ValidateUUID(requestID) != nil {
 		return ChatMessage{}, ErrBadRequest
 	}
-	seen := func() (prior ChatMessage, retried bool, err error) {
-		err = s.store.InReadTx(ctx, func(st stmts) (err error) {
-			prior, retried, err = s.seenBefore(ctx, st, requestID)
-			return err
-		})
-		return prior, retried, err
+	// A key replays across chats, so a Send under it would otherwise land between
+	// this resend's stop and its turn, and be its answer.
+	if !s.claimRequest(requestID) {
+		return ChatMessage{}, ErrRequestInFlight
 	}
+	defer s.releaseRequest(requestID)
 	hold, err := s.guardRewind(chatID)
 	if err != nil {
 		// A retry racing its own first attempt, whose turn holds the chat, is
 		// answered by it.
 		if errors.Is(err, ErrTurnInFlight) {
-			if prior, retried, err := seen(); err != nil || retried {
+			if prior, retried, err := s.replay(ctx, requestID); err != nil || retried {
 				return prior, err
 			}
 		}
@@ -72,18 +73,17 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	// A send that lands lifts the hold before its turn starts, and another resend
 	// can take the chat before this returns: the release is a no-op then.
 	defer s.releaseRewind(chatID, hold)
-	if prior, retried, err := seen(); err != nil || retried {
+	if prior, retried, err := s.replay(ctx, requestID); err != nil || retried {
 		return prior, err
 	}
-	target, err := s.checkResend(ctx, chatID, switches, providerID, modelID, effort, content)
-	if err != nil {
+	if hold.target, err = s.checkResend(ctx, chatID, switches, providerID, modelID, effort, content); err != nil {
 		return ChatMessage{}, err
 	}
 
 	if hold.seq, err = questionSeq(ctx, s.store.Stmts(), chatID, from); err != nil {
 		return ChatMessage{}, err
 	}
-	if err := s.checkRoom(ctx, chatID, hold.seq, target); err != nil {
+	if err := s.checkRoom(ctx, chatID, hold.seq, hold.target); err != nil {
 		return ChatMessage{}, err
 	}
 	runs, err := tailRuns(ctx, s.store.Stmts(), chatID, hold.seq)
@@ -112,18 +112,21 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 }
 
 // checkResend refuses, before any task is stopped, what send would refuse for
-// what the resend names: an empty question, a model the catalog lacks, a chat
-// that is gone or whose cluster is, or whose switches the sender saw the other
-// way. It answers the model's target. The transaction checks each again.
+// what the resend names: an empty question, a model the catalog cannot run, a
+// chat that is gone, whose cluster is gone, disabled or not in the kubeconfig,
+// or whose switches the sender saw the other way. It answers the model's
+// target. The resend is admitted here: a stopped task cannot be started again,
+// so a model or a cluster that changes after this refuses it no more. The
+// transaction checks the rest again.
 func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendSwitches, providerID, modelID, effort, content string) (llm.Target, error) {
 	if strings.TrimSpace(content) == "" {
 		return llm.Target{}, ErrBadRequest
 	}
 	target, err := s.llmSvc.Resolve(providerID, modelID, effort)
 	if err != nil {
-		return llm.Target{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
+		return llm.Target{}, err
 	}
-	c, err := s.checkChat(ctx, s.store.Stmts(), &chatID, "")
+	c, err := s.checkChat(ctx, s.store.Stmts(), &chatID, "", false)
 	if err != nil {
 		return llm.Target{}, err
 	}
@@ -132,6 +135,13 @@ func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendS
 	}
 	if c.NetworkEnabled != switches.NetworkEnabled {
 		return llm.Target{}, ErrChatNetworkChanged
+	}
+	notInKubeconfig, err := s.clusterCards.NotInKubeconfig(ctx, c.ClusterID)
+	switch {
+	case err != nil:
+		return llm.Target{}, err
+	case notInKubeconfig:
+		return llm.Target{}, ErrClusterNotInKubeconfig
 	}
 	return target, nil
 }

@@ -44,9 +44,9 @@ export type ModelRef = { providerID: string; id: string };
 
 /**
  * The catalog. `snapshotComplete` is the watch's first frame: before it nothing has been
- * answered; after it an empty catalog is a Local-Server with no provider, which disables
- * Send with a placeholder. `live` is the current catalog, not the last one held through a
- * reconnect: a send checks its pick against that alone, since a model may have left meanwhile.
+ * answered; after it an empty catalog is a Local-Server with no provider. `live` is the
+ * current catalog, not the last one held through a reconnect: the transcript checks a
+ * resend's pick against that alone, since a model may have left meanwhile.
  */
 export type Catalog = { models: Model[]; snapshotComplete: boolean; live: boolean };
 
@@ -125,6 +125,9 @@ export function catalogRuns(models: Model[], pick: ModelPick): boolean {
   if (!model) return false;
   return model.efforts.length === 0 ? pick.effort === '' : model.efforts.includes(pick.effort);
 }
+
+/** What the composer and the triage say of a catalog that has answered empty, with no pick to send. */
+export const NO_MODELS_TEXT = 'No models are available right now. Check Providers in Settings.';
 
 /** The catalog's providers, in the order their first model comes. */
 export function providersOf(models: Model[]): Model['provider'][] {

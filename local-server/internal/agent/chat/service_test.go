@@ -990,15 +990,6 @@ func TestSendSetsTheClusterOnlyWhenItCreatesTheChat(t *testing.T) {
 	assert.Equal(t, apimeta.ClusterID("7"), c.ClusterID, "the chat keeps the cluster it was made under")
 }
 
-func TestSendRefusesAProviderTheServiceDoesNotHold(t *testing.T) {
-	t.Parallel()
-
-	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "nobody", "fake", "high", reqID("1"), "hi", nil, nil)
-	assert.ErrorIs(t, err, ErrBadRequest)
-	assert.Zero(t, tableCount(t, s.db, "chats"))
-}
-
 func TestSendIntoAnUnknownChatIsChatGone(t *testing.T) {
 	t.Parallel()
 
@@ -1019,6 +1010,113 @@ func TestSendIntoAMarkedClusterIsClusterGone(t *testing.T) {
 	_, err = s.Send(t.Context(), nil, ModeChat, "no-such-cluster", SendSwitches{}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
 	assert.ErrorIs(t, err, ErrClusterGone)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
+}
+
+// A chat's cluster the user turned off runs no turn: a send into a chat on it,
+// and a create on it, is ErrClusterDisabled with nothing written.
+func TestSendOnADisabledClusterIsClusterDisabled(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	disableCluster(t, s.db, "1")
+
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	assert.ErrorIs(t, err, ErrClusterDisabled)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", nil, nil)
+	assert.ErrorIs(t, err, ErrClusterDisabled, "a create")
+	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
+	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
+}
+
+// A chat whose cluster's context has left the kubeconfig runs no turn: the send
+// is ErrClusterNotInKubeconfig with nothing written, a create's too, and the
+// cluster asked about is the chat's own.
+func TestSendOnAClusterNotInTheKubeconfigIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
+
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", nil, nil)
+	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig, "a create")
+	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
+	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
+}
+
+// A cluster record that cannot be read refuses the send with the read's error,
+// writing nothing.
+func TestASendWhoseClusterCannotBeReadIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	errRead := errors.New("read failed")
+	s.clusterCards.(*stubClusterCards).failKubeconfig(errRead)
+
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+
+	assert.ErrorIs(t, err, errRead)
+	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
+}
+
+// A retry that arrives while its first attempt is running is refused
+// ErrRequestInFlight, never what that attempt has passed, and is answered by
+// its key once that attempt is filed.
+func TestARetryOverlappingItsFirstAttemptIsRefusedUntilItIsFiled(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	cards := s.clusterCards.(*stubClusterCards)
+	sendSecond := func(modelID string) (ChatMessage, error) {
+		return s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", modelID, "high", reqID("2"), "and?", nil, nil)
+	}
+	var overlapping error
+	armed := true
+	cards.onKubeconfig = func() {
+		if !armed {
+			return
+		}
+		armed = false
+		_, overlapping = sendSecond("gone")
+	}
+
+	original, err := sendSecond("fake")
+	require.NoError(t, err)
+	assert.ErrorIs(t, overlapping, ErrRequestInFlight, "not the model's refusal")
+
+	retry, err := sendSecond("gone")
+	require.NoError(t, err)
+	assert.Equal(t, original.ID, retry.ID)
+	awaitSettled(t, s, original.ChatID, original.ID)
+}
+
+// A retry of a send that committed is answered by its key whatever has changed
+// since: its model left the catalog, its cluster was disabled, its context left
+// the kubeconfig.
+func TestARetryIsAnsweredAfterItsModelOrClusterCannotRun(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	retry := func(why string) {
+		t.Helper()
+		again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+		require.NoError(t, err, why)
+		assert.Equal(t, first.ID, again.ID, why)
+	}
+
+	s.llmSvc.SetCatalog("fake", []llm.Model{{ID: "other"}})
+	retry("the model left the catalog")
+	disableCluster(t, s.db, "1")
+	retry("the cluster is disabled")
+	s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
+	retry("the cluster left the kubeconfig")
+	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
 }
 
 // runDialect is a run's stored dialect.
@@ -1050,19 +1148,28 @@ func TestARunRecordsItsDialect(t *testing.T) {
 }
 
 // A send names what it runs on, and the catalog is the authority: a model the
-// provider does not hold, or an effort the model does not list, is a bad request
-// with nothing written. The replay lookup comes first, so a retry of a send that
-// already ran is answered whatever the catalog holds now.
-func TestSendRefusesAnEffortTheModelDoesNotList(t *testing.T) {
+// catalog lacks, or a provider Local-Server does not hold, is llm.ErrUnknownModel,
+// an effort the model does not list llm.ErrBadEffort, and a model of a
+// provider whose catalog is empty llm.ErrProviderHasNoModels, each with nothing
+// written. The replay lookup comes first, so a retry of a send that already ran
+// is answered whatever the catalog holds now.
+func TestSendRefusesAModelTheCatalogCannotRun(t *testing.T) {
 	t.Parallel()
 
-	s := newTestService(t)
+	s := startServiceWith(t, t.TempDir(), llm.New(llm.FakeProvider(llm.NewFake(0)), llm.Provider{ID: "empty", Dialect: llm.DialectFake}),
+		&stubClusterCards{}, testReaders, noLists)
 
-	for _, ref := range [][3]string{{"nobody", "fake", "high"}, {"fake", "other", "high"}, {"fake", "fake", "max"}} {
+	for ref, want := range map[[3]string]error{
+		{"nobody", "fake", "high"}: llm.ErrUnknownModel,
+		{"fake", "other", "high"}:  llm.ErrUnknownModel,
+		{"fake", "fake", "max"}:    llm.ErrBadEffort,
+		{"empty", "fake", ""}:      llm.ErrProviderHasNoModels,
+	} {
 		_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, ref[0], ref[1], ref[2], reqID("1"), "hi", nil, nil)
-		assert.ErrorIs(t, err, ErrBadRequest, ref)
+		assert.ErrorIs(t, err, want, ref)
+		assert.NotErrorIs(t, err, ErrBadRequest, ref)
 	}
-	assert.Zero(t, tableCount(t, s.db, "messages"))
+	assert.Zero(t, tableCount(t, s.db, "chats"))
 
 	first := send(t, s, nil, "1", "hi")
 	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "max", reqID("1"), "hi", nil, nil)
@@ -2200,18 +2307,6 @@ func TestARetryWithNoContentIsStillTheSameSend(t *testing.T) {
 	close(gate)
 	awaitSettled(t, s, first.ChatID, first.ID)
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
-}
-
-// A model the provider does not hold is a bad request, with nothing written.
-func TestSendRefusesAModelTheRegistryDoesNotHold(t *testing.T) {
-	t.Parallel()
-
-	s := newTestService(t)
-
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "nonesuch", "high", reqID("1"), "hello", nil, nil)
-
-	assert.ErrorIs(t, err, ErrBadRequest)
-	assert.Zero(t, tableCount(t, s.db, "chats"))
 }
 
 // A follow-up is checked against its chat's cluster, never the one its argument

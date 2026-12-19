@@ -408,6 +408,36 @@ describe('a send', () => {
     expect(result.current.refusal).toEqual({ kind: 'sandbox-changed' });
   });
 
+  it.each([
+    ['KUBETAIL_MODEL_UNAVAILABLE', { kind: 'model-unavailable', model: seeded.model }],
+    ['KUBETAIL_MODEL_EFFORT_UNAVAILABLE', { kind: 'effort-unavailable', model: seeded.model, effort: 'high' }],
+    ['KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS', { kind: 'provider-has-no-models', model: seeded.model }],
+    ['KUBETAIL_CHAT_CLUSTER_DISABLED', { kind: 'cluster-disabled' }],
+    ['KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG', { kind: 'cluster-not-in-kubeconfig' }],
+  ])('keeps a refusal for %s on the entry, with what the send named', async (code, refusal) => {
+    sendMock.mockResolvedValue(refused(code));
+    const { result } = renderOutbox();
+    act(() => result.current.setDraft('hello'));
+    await submit(result);
+
+    expect(result.current.draft).toBe('hello');
+    expect(result.current.send).toEqual({ status: 'idle' });
+    expect(result.current.refusal).toEqual(refusal);
+
+    // The next send names the pick as it is then, under a new id.
+    const next: Pick = { model: { providerID: 'anthropic', id: 'claude-opus-5' }, effort: 'low' };
+    act(() => result.current.setPick(next));
+    sendMock.mockResolvedValue(accepted());
+    await submit(result);
+    expect(sendMock.mock.calls[1][0]).toMatchObject({
+      providerID: 'anthropic',
+      modelID: 'claude-opus-5',
+      effort: 'low',
+    });
+    expect(sendMock.mock.calls[1][0].requestID).not.toBe(sendMock.mock.calls[0][0].requestID);
+    expect(result.current.refusal).toBeNull();
+  });
+
   it('clears the refusal on the next send', async () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_CONTEXT_FULL'));
     const { result } = renderOutbox();
@@ -778,6 +808,87 @@ describe('a send', () => {
     });
   });
 
+  describe('a seed under a draft', () => {
+    const other: Pick = { model: { providerID: 'anthropic', id: 'claude-opus-5' }, effort: 'low' };
+    const mine: Pick = { model: { providerID: 'openai', id: 'gpt-6' }, effort: '' };
+
+    it('is pinned by the first keystroke, and the draft runs on it', async () => {
+      const { result, rerender } = renderOutbox();
+      act(() => result.current.setDraft('h'));
+      rerender(['chat', 'c1', '1', other]);
+
+      expect(result.current.pick).toEqual(seeded);
+      await submit(result);
+      expect(sendMock.mock.calls[0][0]).toMatchObject({ providerID: 'fake', modelID: 'fake', effort: 'high' });
+    });
+
+    it('follows the seed again once the draft is erased', () => {
+      const { result, rerender } = renderOutbox();
+      act(() => result.current.setDraft('h'));
+      act(() => result.current.setDraft(''));
+      rerender(['chat', 'c1', '1', other]);
+
+      expect(result.current.pick).toEqual(other);
+    });
+
+    it('follows the seed again once an accepted send empties the draft', async () => {
+      const { result, rerender } = renderOutbox();
+      act(() => result.current.setDraft('hello'));
+      await submit(result);
+      rerender(['chat', 'c1', '1', other]);
+
+      expect(result.current.pick).toEqual(other);
+    });
+
+    it('stays pinned while text joined during the send is left', async () => {
+      const { result, rerender } = renderOutbox(null);
+      act(() => result.current.setDraft('hello'));
+      let resolve!: (value: unknown) => void;
+      sendMock.mockReturnValue(
+        new Promise((r) => {
+          resolve = r;
+        }),
+      );
+      const sending = act(async () => {
+        await result.current.submit(OFF);
+      });
+      // Text joined onto the draft in flight, as moveDraft joins it.
+      act(() => result.current.setDraft('hello\n\nmore'));
+      resolve(accepted());
+      await sending;
+      rerender(['chat', null, '1', other]);
+
+      expect(result.current.draft).toBe('more');
+      expect(result.current.pick).toEqual(seeded);
+    });
+
+    it('is pinned by text joined from outside', () => {
+      const { result, rerender } = renderHook(
+        ({ seed }: { seed: Pick }) => ({
+          append: useAppendChatDraft(),
+          outbox: useChatOutbox('chat', null, '1', seed),
+        }),
+        { wrapper, initialProps: { seed: seeded } },
+      );
+      act(() => result.current.append('chat', '1', 'look at this'));
+      rerender({ seed: other });
+      expect(result.current.outbox.pick).toEqual(seeded);
+    });
+
+    it('keeps a pick the user made, through an erase and a send', async () => {
+      const { result, rerender } = renderOutbox();
+      act(() => result.current.setDraft('h'));
+      act(() => result.current.setPick(mine));
+      act(() => result.current.setDraft(''));
+      rerender(['chat', 'c1', '1', other]);
+      expect(result.current.pick).toEqual(mine);
+
+      act(() => result.current.setDraft('hello'));
+      await submit(result);
+      expect(result.current.pick).toEqual(mine);
+    });
+  });
+
   it('belongs to one chat, like the draft', () => {
     const { result, rerender } = renderOutbox();
     act(() => result.current.setPick({ model: { providerID: 'anthropic', id: 'claude-opus-5' }, effort: 'low' }));
@@ -786,15 +897,18 @@ describe('a send', () => {
     expect(result.current.pick).toEqual(seeded);
   });
 
-  // Nothing to seed with means the catalog has not answered, and a send with no
-  // model is one Local-Server would refuse.
-  it('sends nothing with no pick', async () => {
+  // A send with no model names nothing for Local-Server to refuse: the outbox
+  // refuses it itself, and the composer lets it through only once the catalog
+  // has answered empty.
+  it('sends nothing with no pick, and lands no-model', async () => {
     const { result } = renderOutbox('c1', 'chat', '1', null);
     act(() => result.current.setDraft('hello'));
     await submit(result);
 
     expect(sendMock).not.toHaveBeenCalled();
     expect(result.current.draft).toBe('hello');
+    expect(result.current.send).toEqual({ status: 'idle' });
+    expect(result.current.refusal).toEqual({ kind: 'no-model' });
   });
 
   // A retry is the same send, so it runs what the user sent — not what the select

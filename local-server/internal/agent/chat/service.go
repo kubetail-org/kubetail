@@ -55,13 +55,15 @@ const usageLimitText = "usage limit reached"
 
 var (
 	// ErrBadRequest is a request key or a deleted chat's id that is not a UUID,
-	// an empty message, a mode that is neither constant, a model the llm service
-	// does not hold or an effort it does not list, a title that is empty or
-	// too long, a resend from an answer, or a snapshot or dashboard context the
-	// service cannot vouch for.
+	// an empty message, a mode that is neither constant, a title that is empty
+	// or too long, a resend from an answer, or a snapshot or dashboard context
+	// the service cannot vouch for.
 	ErrBadRequest = errors.New("chat: bad request")
 	// ErrTurnInFlight is a send into a chat whose turn is still running.
 	ErrTurnInFlight = errors.New("chat: a turn is already in flight")
+	// ErrRequestInFlight is a send under a request key whose first attempt is
+	// still running: that attempt may yet be filed.
+	ErrRequestInFlight = errors.New("chat: a send under this request key is still running")
 	// ErrChatGone is a send or rename naming a chat that does not exist.
 	ErrChatGone = errors.New("chat: chat not found")
 	// ErrMessageGone is a resend from a message the chat does not hold.
@@ -72,6 +74,12 @@ var (
 	// ErrClusterGone is a send into a cluster that does not exist or is marked for
 	// deletion.
 	ErrClusterGone = errors.New("chat: cluster not found")
+	// ErrClusterDisabled is a send whose chat's cluster, or for a create the
+	// cluster it names, the user has turned off.
+	ErrClusterDisabled = errors.New("chat: the chat's cluster is disabled")
+	// ErrClusterNotInKubeconfig is a send whose chat's cluster, or for a create
+	// the cluster it names, has no context in the kubeconfig.
+	ErrClusterNotInKubeconfig = errors.New("chat: the chat's cluster is not in the kubeconfig")
 	// ErrStopping is work arriving after stop began.
 	ErrStopping = errors.New("chat: service is stopping")
 	// ErrChatContextFull is a send into a chat longer than the model it named can
@@ -153,6 +161,10 @@ type ClusterCards interface {
 	// ClusterCardAt is the card read at serverUID's server ("" for whichever the
 	// record names), and false when the cluster's record names another.
 	ClusterCardAt(ctx context.Context, clusterID apimeta.ClusterID, serverUID string) (string, bool)
+	// NotInKubeconfig is whether the cluster's record names no kubeconfig
+	// context, or names one the kubeconfig no longer holds. A record whose
+	// context has not been looked for yet is not, nor one gone or marked.
+	NotInKubeconfig(ctx context.Context, clusterID apimeta.ClusterID) (bool, error)
 }
 
 // DashboardObjects reads what a dashboard send names from the chat's cluster's
@@ -261,6 +273,9 @@ type Service interface {
 	// serverUID names and no other: a run of target over brief in the monitor's
 	// session, settled when it returns, if admit admits it inside the run's insert.
 	RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, serverUID string, target llm.Target, brief string, admit Admit) (MonitorResult, error)
+	// MonitorOffersTools is whether a monitor run on target would be offered a
+	// tool, under the tool settings as they stand.
+	MonitorOffersTools(ctx context.Context, target llm.Target) (bool, error)
 }
 
 var _ Service = (*service)(nil)
@@ -312,6 +327,8 @@ type service struct {
 	// resend takes no chat while one writes, so the switches the resend checks
 	// stay put until it lands.
 	switching map[ChatID]int
+	// sending is the request key of each Send and Resend running, under turnsMu too.
+	sending map[string]struct{}
 	// pending is the waiter of each command put to the user, under turnsMu too.
 	pending map[ApprovalID]*waiter
 	// betweenPolicyReads, when set, runs in readPolicy between the account's
@@ -413,6 +430,7 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 		deleting:           map[ChatID]int{},
 		rewinding:          map[ChatID]*rewindHold{},
 		switching:          map[ChatID]int{},
+		sending:            map[string]struct{}{},
 		pending:            map[ApprovalID]*waiter{},
 		tasks:              map[ChatID]map[TaskID]*task{},
 		monitors:           map[apimeta.ClusterID]*monitor{},
@@ -539,7 +557,31 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, err
 	}
 	defer s.wg.Done()
+	// Claimed before the first lookup, so a retry overlapping its first attempt
+	// is refused rather than answered by a check that attempt has passed.
+	if !s.claimRequest(requestID) {
+		return ChatMessage{}, ErrRequestInFlight
+	}
+	defer s.releaseRequest(requestID)
 	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, snap, dash, nil)
+}
+
+// claimRequest marks a send under requestID running, or is false when one is.
+func (s *service) claimRequest(requestID string) bool {
+	s.turnsMu.Lock()
+	defer s.turnsMu.Unlock()
+	if _, running := s.sending[requestID]; running {
+		return false
+	}
+	s.sending[requestID] = struct{}{}
+	return true
+}
+
+// releaseRequest marks the send under requestID done.
+func (s *service) releaseRequest(requestID string) {
+	s.turnsMu.Lock()
+	defer s.turnsMu.Unlock()
+	delete(s.sending, requestID)
 }
 
 // send is Send's body, whose caller has entered the service's WaitGroup. A
@@ -555,14 +597,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, ErrBadRequest
 	}
 	content = strings.TrimSpace(content)
-	var (
-		prior   ChatMessage
-		retried bool
-	)
-	err := s.store.InReadTx(ctx, func(st stmts) (err error) {
-		prior, retried, err = s.seenBefore(ctx, st, requestID)
-		return err
-	})
+	prior, retried, err := s.replay(ctx, requestID)
 	if err != nil || retried {
 		return prior, err
 	}
@@ -584,16 +619,30 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, ErrBadRequest
 	}
 	// After the lookup, never before: a check ahead of it would refuse a retry of
-	// a send that already ran because the catalog moved in between.
-	target, err := s.llmSvc.Resolve(providerID, modelID, effort)
-	if err != nil {
-		return ChatMessage{}, fmt.Errorf("%w: %w", ErrBadRequest, err)
+	// a send that already ran because the catalog moved in between. A resend's
+	// target was checked before its first stop, and is the one it runs on.
+	var target llm.Target
+	if rewind != nil {
+		target = rewind.target
+	} else if target, err = s.llmSvc.Resolve(providerID, modelID, effort); err != nil {
+		return ChatMessage{}, err
 	}
 	// The chat's stored cluster and mode, never the send's arguments, which only
 	// a create files under.
 	runCluster, runMode, err := s.sendChat(ctx, chatID, mode, clusterID)
 	if err != nil {
 		return ChatMessage{}, err
+	}
+	// Outside the transaction: the context's presence is the cluster service's
+	// observation, not a column. A resend checked it before its first stop.
+	if rewind == nil {
+		notInKubeconfig, err := s.clusterCards.NotInKubeconfig(ctx, runCluster)
+		switch {
+		case err != nil:
+			return ChatMessage{}, err
+		case notInKubeconfig:
+			return ChatMessage{}, ErrClusterNotInKubeconfig
+		}
 	}
 	// A create's mode is checked as a set checks it, outside the transaction,
 	// since the account's mode is the settings store's read.
@@ -660,7 +709,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 			return err
 		}
 		// Inside the transaction, so a send and a cluster's mark are serialized.
-		c, err := s.checkChat(ctx, st, chatID, clusterID)
+		c, err := s.checkChat(ctx, st, chatID, clusterID, rewind != nil)
 		if err != nil {
 			return err
 		}
@@ -807,6 +856,16 @@ func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text 
 	return []llm.Block{llm.ContextBlock(contextText), llm.TextBlock(text)}, nil
 }
 
+// replay looks requestID up outside any write: the answer to a send already
+// filed under it, and whether there was one.
+func (s *service) replay(ctx context.Context, requestID string) (prior ChatMessage, retried bool, err error) {
+	err = s.store.InReadTx(ctx, func(st stmts) (err error) {
+		prior, retried, err = s.seenBefore(ctx, st, requestID)
+		return err
+	})
+	return prior, retried, err
+}
+
 // seenBefore is whether a question already carries the request key, with the
 // answer that attempt returned — overlaid, so a retry landing mid-answer carries
 // the text so far. A key whose question a resend deleted is ErrTurnRewound, so
@@ -829,10 +888,11 @@ func (s *service) seenBefore(ctx context.Context, st stmts, requestID string) (C
 	return msgs[0], true, nil
 }
 
-// checkChat refuses a send into a chat nobody has and a cluster that is missing or
-// marked, and answers the chat: the zero Chat for one the send creates. An
-// existing chat's cluster is the chat's own, never the argument's.
-func (s *service) checkChat(ctx context.Context, st stmts, chatID *ChatID, clusterID apimeta.ClusterID) (Chat, error) {
+// checkChat refuses a send into a chat nobody has and a cluster that is missing,
+// marked or, unless admitted, disabled, and answers the chat: the zero Chat for
+// one the send creates. An existing chat's cluster is the chat's own, never the
+// argument's. admitted is a resend checked before its first stop.
+func (s *service) checkChat(ctx context.Context, st stmts, chatID *ChatID, clusterID apimeta.ClusterID, admitted bool) (Chat, error) {
 	var c Chat
 	if chatID != nil {
 		found, ok, err := getChat(ctx, st, *chatID)
@@ -844,12 +904,14 @@ func (s *service) checkChat(ctx context.Context, st stmts, chatID *ChatID, clust
 		}
 		c, clusterID = found, found.ClusterID
 	}
-	ok, err := clusterAccepts(ctx, st, clusterID)
-	if err != nil {
+	found, enabled, err := clusterAccepts(ctx, st, clusterID)
+	switch {
+	case err != nil:
 		return Chat{}, err
-	}
-	if !ok {
+	case !found:
 		return Chat{}, ErrClusterGone
+	case !enabled && !admitted:
+		return Chat{}, ErrClusterDisabled
 	}
 	return c, nil
 }

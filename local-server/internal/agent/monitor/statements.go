@@ -134,8 +134,9 @@ var statements = []sqlstmt.Statement{
 	stmtSelectServedIncident: sqlstmt.OnWriter(servedIncidentsQuery + ` AND i.id = ?`),
 
 	// What a triage's run is handed and checked against, read in the transaction
-	// that queues it: the newest occurrence's detail is the one with the highest seq.
-	stmtSelectTriageSubject: sqlstmt.OnWriter(`SELECT t.id, t.integration, t.key, t.label, t.generation, coalesce(t.current_uid, ''),
+	// that queues it and before it, to check the model: the newest occurrence's
+	// detail is the one with the highest seq.
+	stmtSelectTriageSubject: sqlstmt.OnBoth(`SELECT t.id, t.integration, t.key, t.label, t.generation, coalesce(t.current_uid, ''),
 	  i.target_uid, i.triage_state, i.subject_label, i.subject_attributes_json, i.signal_label, i.first_seen_at, i.occurrence_count,
 	  coalesce((SELECT o.detail_json FROM incident_occurrences o WHERE o.incident_id = i.id ORDER BY o.seq DESC LIMIT 1), '{}')
 	FROM incidents i JOIN monitor_targets t ON t.id = i.target_id

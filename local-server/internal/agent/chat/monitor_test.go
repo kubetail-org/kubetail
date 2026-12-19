@@ -204,6 +204,26 @@ func TestRunMonitorRefuses(t *testing.T) {
 	}
 }
 
+// A monitor run is offered MonitorBox, so with every tool it keeps turned off
+// it has nothing to triage with, though the chat's box still holds TaskStop:
+// MonitorOffersTools says so ahead, and RunMonitor refuses it.
+func TestAMonitorWithEveryToolOffIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := startMonitorService(t, "", testTool{name: "echo"}, kindTool{testTool{name: "TaskStop"}, tools.ActionStop})
+	offers, err := s.MonitorOffersTools(t.Context(), fakeTarget(s))
+	require.NoError(t, err)
+	assert.True(t, offers)
+	setToolEnabled(t, s, "echo", false)
+
+	offers, err = s.MonitorOffersTools(t.Context(), fakeTarget(s))
+	require.NoError(t, err)
+	assert.False(t, offers)
+	_, err = s.RunMonitor(t.Context(), "7", "uid-1", fakeTarget(s), "look", admitted)
+	assert.ErrorIs(t, err, ErrBadRequest)
+	assert.Zero(t, tableCount(t, s.db, "agent_runs"))
+}
+
 // A cluster holds one monitor run at a time; another cluster's runs meanwhile.
 func TestRunMonitorHoldsOneRunPerCluster(t *testing.T) {
 	t.Parallel()

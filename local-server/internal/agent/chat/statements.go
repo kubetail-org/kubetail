@@ -362,9 +362,10 @@ var statements = []sqlstmt.Statement{
 	AND NOT EXISTS (SELECT 1 FROM json_each(c.server_uses_json) WHERE value > 0)
 	ORDER BY m.seq DESC, c.seq DESC LIMIT 1`),
 
-	// A send lands under a cluster that exists and is not marked; inside the send's
-	// transaction, so a mark cannot commit between the check and the rows.
-	stmtSelectClusterAccepts: sqlstmt.OnBoth(`SELECT 1 FROM clusters WHERE id = ? AND delete_requested_at IS NULL`),
+	// A send lands under a cluster that exists and is not marked, and is refused
+	// on one turned off; inside the send's transaction, so neither change can
+	// commit between the check and the rows.
+	stmtSelectClusterAccepts: sqlstmt.OnBoth(`SELECT is_enabled FROM clusters WHERE id = ? AND delete_requested_at IS NULL`),
 
 	// The clusters whose chats the sweeper deletes.
 	stmtSelectMarkedClusterIDs: sqlstmt.OnReader(`SELECT id FROM clusters WHERE delete_requested_at IS NOT NULL ORDER BY id`),

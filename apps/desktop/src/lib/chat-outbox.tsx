@@ -18,7 +18,7 @@
 // new chat's route, and a chat deleted elsewhere takes its pane down — and a send
 // must settle into its entry whatever became of the box that started it.
 import type { ReactNode } from 'react';
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
@@ -160,16 +160,49 @@ const IDLE: Send = { status: 'idle' };
 
 /**
  * Why the last send was refused, when the composer has something to say about it.
- * A full chat carries the model the send named: the composer's pick can move on —
- * or an Ask again can have run on another — and the refusal is still that model's.
- * A changed switch means the chat's sandbox or network switch was not what the
- * sender saw.
+ * A refusal of the model carries what the send named: the composer's pick can move
+ * on — or an Ask again can have run on another — and the refusal is still that
+ * model's. A changed switch means the chat's sandbox or network switch was not
+ * what the sender saw. `no-model` is the webview's own: a submit with no pick,
+ * which the composer allows only once the catalog has answered empty.
  */
 export type Refusal =
   | { kind: 'context-full'; model: ModelRef }
+  | { kind: 'model-unavailable'; model: ModelRef }
+  | { kind: 'effort-unavailable'; model: ModelRef; effort: string }
+  | { kind: 'provider-has-no-models'; model: ModelRef }
   | { kind: 'sandbox-changed' }
   | { kind: 'network-changed' }
-  | { kind: 'permission-mode-changed' };
+  | { kind: 'permission-mode-changed' }
+  | { kind: 'cluster-disabled' }
+  | { kind: 'cluster-not-in-kubeconfig' }
+  | { kind: 'no-model' };
+
+/** The refusal a send's error code is, given the pick the send named; null for one the composer draws no line for. */
+function refusalOf(code: unknown, pick: ModelPick): Refusal | null {
+  switch (code) {
+    case 'KUBETAIL_CHAT_CONTEXT_FULL':
+      return { kind: 'context-full', model: pick.model };
+    case 'KUBETAIL_MODEL_UNAVAILABLE':
+      return { kind: 'model-unavailable', model: pick.model };
+    case 'KUBETAIL_MODEL_EFFORT_UNAVAILABLE':
+      return { kind: 'effort-unavailable', model: pick.model, effort: pick.effort };
+    case 'KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS':
+      return { kind: 'provider-has-no-models', model: pick.model };
+    case 'KUBETAIL_CHAT_SANDBOX_CHANGED':
+      return { kind: 'sandbox-changed' };
+    case 'KUBETAIL_CHAT_NETWORK_CHANGED':
+      return { kind: 'network-changed' };
+    case 'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED':
+      return { kind: 'permission-mode-changed' };
+    case 'KUBETAIL_CHAT_CLUSTER_DISABLED':
+      return { kind: 'cluster-disabled' };
+    case 'KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG':
+      return { kind: 'cluster-not-in-kubeconfig' };
+    default:
+      return null;
+  }
+}
 
 /** The permission mode the user picked for a chat not yet started, on the cluster it was picked for. */
 type PermissionModePick = { clusterID: string; mode: PermissionMode };
@@ -180,12 +213,15 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * the pick for a chat not yet started, which rides its first send and goes with it.
  * `focus` asks the chat's box for focus, from text joined onto its draft before
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
- * out, kept with the draft so they outlive the composer.
+ * out, kept with the draft so they outlive the composer. `pickFromSeed` is whether
+ * the pick is the seed a draft pinned, which lasts as long as the draft, rather
+ * than the user's, which lasts.
  */
 type Entry = {
   draft: string;
   send: Send;
   pick: ModelPick | null;
+  pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
   refusal: Refusal | null;
   thisTurn: ThisTurn;
@@ -197,6 +233,7 @@ const EMPTY: Entry = {
   draft: '',
   send: IDLE,
   pick: null,
+  pickFromSeed: false,
   permissionMode: null,
   refusal: null,
   thisTurn: null,
@@ -233,6 +270,17 @@ function joinDraft(entries: Entries, key: string, text: string, focus = false): 
 function unsent(draft: string, content: string): string {
   if (draft === content) return '';
   return draft.startsWith(`${content}\n\n`) ? draft.slice(content.length + 2) : draft;
+}
+
+/**
+ * The entry with `draft` in its box. A draft runs on the model drawn beside it,
+ * so its first text pins the seed; once it is empty a pinned seed goes, and the
+ * entry follows the seed again. A pick the user made stays.
+ */
+function withDraft(entry: Entry, draft: string, seed: ModelPick | undefined): Entry {
+  if (!draft && entry.pickFromSeed) return { ...entry, draft, pick: null, pickFromSeed: false };
+  if (draft && entry.pick === null && seed) return { ...entry, draft, pick: seed, pickFromSeed: true };
+  return { ...entry, draft };
 }
 
 /** What an entry has typed: its draft, then a held Edit's text, which no dialog holds any longer. */
@@ -293,8 +341,8 @@ const createdOf = (outcome: Outcome) => (outcome.status === 'accepted' ? outcome
  * One chat's outbox. `submit` and `retry` resolve to the chat the send created, or
  * null; everything else they decide lands in the entry, which outlives the caller.
  * `clusterID` is what a send is filed under, and where the chat that has not
- * started keeps its entry; `seed` is what an entry not yet picked for runs on.
- * Without either `submit` sends nothing.
+ * started keeps its entry; without it `submit` sends nothing. `seed` is what an
+ * entry not yet picked for runs on, until its draft pins it.
  */
 export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: string, seed?: ModelPick) {
   const ctx = useContext(ChatOutboxContext);
@@ -387,17 +435,11 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     }
     if (!message) {
       // Refused, so nothing committed: the draft stays and the next submit mints a
-      // fresh id. A full chat and a changed switch are the refusals the composer draws.
-      let refusal: Refusal | null = null;
-      if (code === 'KUBETAIL_CHAT_CONTEXT_FULL') refusal = { kind: 'context-full', model: pick.model };
-      else if (code === 'KUBETAIL_CHAT_SANDBOX_CHANGED') refusal = { kind: 'sandbox-changed' };
-      else if (code === 'KUBETAIL_CHAT_NETWORK_CHANGED') refusal = { kind: 'network-changed' };
-      else if (code === 'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED') refusal = { kind: 'permission-mode-changed' };
-      // A first resend's dialog still holds the edit. A held one's closed, so its
-      // text joins the draft, where the user will look.
+      // fresh id. A first resend's dialog still holds the edit. A held one's
+      // closed, so its text joins the draft, where the user will look.
       land((current) => ({
         send: IDLE,
-        refusal,
+        refusal: refusalOf(code, pick),
         ...(edit && retrying ? { draft: joined(current.draft, content) } : {}),
       }));
       return REFUSED;
@@ -405,8 +447,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     // Only the text sent leaves the draft: one moved onto it meanwhile stays. A
     // new chat's mode is the created chat's now, so the next starts following
     // its cluster.
-    const sent = (current: Entry) =>
-      own ? { draft: unsent(current.draft, content), thisTurn: null, permissionMode: null } : {};
+    const sent = (current: Entry): Entry =>
+      own
+        ? { ...withDraft(current, unsent(current.draft, content), seed), thisTurn: null, permissionMode: null }
+        : current;
     if (chatID) {
       // Send stays closed until the row reaches the watch; before that the last
       // message on screen is still the one from before this send.
@@ -425,7 +469,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       const created = current[message.chatID] ?? EMPTY;
       return {
         ...current,
-        [key]: { ...settling, ...sent(settling), send: IDLE, removedChips: NONE_REMOVED },
+        [key]: { ...sent(settling), send: IDLE, removedChips: NONE_REMOVED },
         [message.chatID]: { ...created, removedChips: joinRemoved(created.removedChips, settling.removedChips) },
       };
     });
@@ -441,9 +485,20 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     else if (entry.thisTurn === toggle) patch({ thisTurn: null });
   };
 
-  // The pick is the entry's own once the composer has set one; until then it is
-  // whatever the composer seeds, which is the chat's last answer or the catalog's
-  // first model.
+  // Text joined from outside had no seed to pin, so the box pins it once drawn.
+  const unpinned = entry.draft !== '' && entry.pick === null && seed !== undefined;
+  useEffect(() => {
+    if (!unpinned) return;
+    setEntries((current) => {
+      /* v8 ignore next -- the entry holds the draft that made it unpinned, and nothing removes it between render and effect */
+      const waiting = current[key] ?? EMPTY;
+      return { ...current, [key]: withDraft(waiting, waiting.draft, seed) };
+    });
+  }, [unpinned, key, seed, setEntries]);
+
+  // The pick is the entry's own once a draft pinned the seed or the user picked;
+  // until then it is whatever the composer seeds, which is the chat's last answer
+  // or the catalog's first model.
   const pick = entry.pick ?? seed ?? null;
 
   return {
@@ -453,12 +508,13 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     pick,
     networkThisTurn: thisTurn === 'network',
     sandboxDisabledThisTurn: thisTurn === 'outside',
-    setDraft: (draft: string) => patch({ draft }),
+    setDraft: (draft: string) =>
+      setEntries((current) => ({ ...current, [key]: withDraft(current[key] ?? EMPTY, draft, seed) })),
     /** Whether text joined from outside waits for the box to take focus. */
     focusRequested: entry.focus,
     /** The box took focus. */
     clearFocusRequest: () => patch({ focus: false }),
-    setPick: (next: ModelPick) => patch({ pick: next }),
+    setPick: (next: ModelPick) => patch({ pick: next, pickFromSeed: false }),
     removedChips: entry.removedChips,
     setRemovedChips: (removedChips: RemovedChips) => patch({ removedChips }),
     /**
@@ -478,18 +534,23 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     /**
      * Sends the draft under `switches`, the chat's switches as the composer shows
      * them, with the turn's toggle, `snapshot`, what the focused log view shows, and
-     * `dashboard`, what the dashboard shows.
+     * `dashboard`, what the dashboard shows. With no pick it sends nothing and
+     * lands `no-model`.
      */
     submit: (
       switches: Switches,
       snapshot: LogsViewSnapshotInput | null = null,
       dashboard: DashboardSend | null = null,
-    ) =>
-      clusterID && pick
-        ? run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot, dashboard).then(
-            createdOf,
-          )
-        : Promise.resolve(null),
+    ) => {
+      if (!clusterID) return Promise.resolve(null);
+      if (!pick) {
+        patch({ refusal: { kind: 'no-model' } });
+        return Promise.resolve(null);
+      }
+      return run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot, dashboard).then(
+        createdOf,
+      );
+    },
     retry: () =>
       entry.send.status === 'held'
         ? run(

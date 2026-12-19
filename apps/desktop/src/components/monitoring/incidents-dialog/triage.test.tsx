@@ -28,6 +28,7 @@ type State = {
   errors: Map<string, string>;
   setting: MonitoringTriageModel | null | undefined;
   catalogLive: boolean;
+  snapshotComplete: boolean;
   settingLive: boolean;
 };
 
@@ -39,6 +40,7 @@ const { state, triage, openDialog } = vi.hoisted(() => {
     errors: new Map(),
     setting: null,
     catalogLive: true,
+    snapshotComplete: true,
     settingLive: true,
   };
   return { state: initial, triage: vi.fn(async () => {}), openDialog: vi.fn() };
@@ -46,7 +48,7 @@ const { state, triage, openDialog } = vi.hoisted(() => {
 
 vi.mock('@/lib/models', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/models')>()),
-  useModels: () => ({ models: state.models, snapshotComplete: true, live: state.catalogLive }),
+  useModels: () => ({ models: state.models, snapshotComplete: state.snapshotComplete, live: state.catalogLive }),
 }));
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => ({ available: state.sandbox }) }));
 vi.mock('@/lib/incidents', async (importOriginal) => ({
@@ -88,6 +90,7 @@ beforeEach(() => {
   state.errors = new Map();
   state.setting = null;
   state.catalogLive = true;
+  state.snapshotComplete = true;
   state.settingLive = true;
 });
 
@@ -119,36 +122,59 @@ describe('IncidentTriageSection', () => {
     );
   });
 
-  // A catalog held through a reconnect may offer a model another window's change took away.
-  it('waits for a live catalog', () => {
+  // Whether the model runs is Local-Server's to say, so a held catalog is pressed on.
+  it('asks on a catalog held through a reconnect', async () => {
     state.catalogLive = false;
     render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
+    expect(triage).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a pick whose effort the model no longer offers', async () => {
-    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    await pickGPT();
-    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeEnabled();
-
-    state.models = [
-      model('anthropic', 'claude'),
-      { ...model('openai', 'gpt'), efforts: ['high'], defaultEffort: 'high' },
-    ];
-    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    expect(screen.getByRole('button', { name: 'Triage with AI' })).toBeDisabled();
-    expect(screen.getByText('The model no longer offers this effort.')).toBeInTheDocument();
-  });
-
-  it('runs a picked model that has dropped its effort levels with none', async () => {
+  // The pick is sent as chosen: nothing rewrites its effort, and the server's
+  // refusal says what to change.
+  it('sends an effort the model no longer offers, and Reset effort sets the default', async () => {
     const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     await pickGPT();
 
     state.models = [model('anthropic', 'claude'), { ...model('openai', 'gpt'), efforts: [], defaultEffort: '' }];
     view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    expect(screen.queryByText('The model no longer offers this effort.')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
-    expect(triage).toHaveBeenCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: '' }, false);
+    expect(triage).toHaveBeenLastCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: 'low' }, false);
+
+    await userEvent.click(screen.getByRole('button', { name: /^Model:/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Reset effort' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
+    expect(triage).toHaveBeenLastCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: '' }, false);
+  });
+
+  it('keeps a pick the catalog emptied under, sends it, and draws the refusal', async () => {
+    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    await pickGPT();
+
+    state.models = [];
+    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(action()).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Model: gpt, unavailable' })).toBeInTheDocument();
+    expect(screen.queryByText(/No models are available/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
+    expect(triage).toHaveBeenCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: 'low' }, false);
+
+    state.errors = new Map([['i1', "This model's provider has no models available right now"]]);
+    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(screen.getByText("This model's provider has no models available right now")).toBeInTheDocument();
+  });
+
+  it('is disabled with no pick before the catalog answers, and says it is empty after', () => {
+    state.models = [];
+    state.snapshotComplete = false;
+    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(action()).toBeDisabled();
+    expect(screen.queryByText(/No models are available/)).toBeNull();
+
+    state.snapshotComplete = true;
+    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    expect(action()).toBeDisabled();
+    expect(screen.getByText('No models are available right now. Check Providers in Settings.')).toBeInTheDocument();
   });
 
   // The box writes the setting, which a held read may show as it was before another
@@ -236,7 +262,7 @@ describe('IncidentTriageSection', () => {
     expect(action()).not.toBeInTheDocument();
   });
 
-  it('is disabled, saying why, with no sandbox, monitoring off or no provider signed in', () => {
+  it('is disabled, saying why, with no sandbox or monitoring off', () => {
     state.sandbox = false;
     const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     expect(action()).toBeDisabled();
@@ -246,28 +272,12 @@ describe('IncidentTriageSection', () => {
     view.rerender(<IncidentTriageSection incident={incidentRecord()} target={{ ...target, enabled: false }} />);
     expect(action()).toBeDisabled();
     expect(screen.getByText(/Monitoring of this target is off/)).toBeInTheDocument();
-
-    state.models = [];
-    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    expect(action()).toBeDisabled();
-    expect(screen.getByText('No model provider is signed in.')).toBeInTheDocument();
   });
 
   it('is disabled while the sandbox is unanswered', () => {
     state.sandbox = undefined;
     render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     expect(action()).toBeDisabled();
-  });
-
-  it('is disabled once the picked model’s provider signs out', async () => {
-    const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-    await pickGPT();
-
-    state.models = [model('anthropic', 'claude')];
-    view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
-
-    expect(action()).toBeDisabled();
-    expect(screen.getByText("The model's provider is signed out.")).toBeInTheDocument();
   });
 
   it('draws a queued triage under way, and one being sent', () => {

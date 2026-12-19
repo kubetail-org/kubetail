@@ -292,6 +292,38 @@ describe('ModelPicker', () => {
     expect(screen.queryByRole('menuitem', { name: /^Effort/ })).toBeNull();
   });
 
+  it('offers Reset effort only for an effort the picked model does not offer', async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<Harness models={[fake, plain]} />);
+    await open(user);
+    expect(screen.queryByRole('menuitem', { name: 'Reset effort' })).toBeNull();
+    unmount();
+
+    render(<Harness models={[fake, plain]} initial={{ model: { providerID: 'fake', id: 'fake' }, effort: 'max' }} />);
+    await open(user);
+    await user.click(screen.getByRole('menuitem', { name: 'Reset effort' }));
+    await waitClosed();
+    expect(trigger()).toHaveAccessibleName('Model: Fake model, effort: high');
+  });
+
+  it('resets the effort of a model with no levels to none', async () => {
+    const user = userEvent.setup();
+    render(<Harness models={[fake, plain]} initial={{ model: { providerID: 'fake', id: 'plain' }, effort: 'high' }} />);
+    await open(user);
+    await user.click(screen.getByRole('menuitem', { name: 'Reset effort' }));
+    await waitClosed();
+
+    await open(user);
+    expect(screen.queryByRole('menuitem', { name: 'Reset effort' })).toBeNull();
+  });
+
+  it('offers no Reset effort for a pick the catalog lacks', async () => {
+    const user = userEvent.setup();
+    render(<Harness models={[fake]} initial={{ model: { providerID: 'fake', id: 'gone' }, effort: 'max' }} />);
+    await open(user);
+    expect(screen.queryByRole('menuitem', { name: 'Reset effort' })).toBeNull();
+  });
+
   // A pick whose provider lists nothing (ChatGPT, disconnected) stays as it is.
   it('checks nothing for an unavailable pick', async () => {
     const user = userEvent.setup();

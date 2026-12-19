@@ -64,6 +64,25 @@ func (c *ClusterCards) ClusterCardAt(ctx context.Context, clusterID apimeta.Clus
 	return Render(f), true
 }
 
+// NotInKubeconfig is whether clusterID's record names no kubeconfig context, or
+// names one its last look at the kubeconfig did not find. A record not looked
+// for yet is not, nor one gone or marked for deletion: those are the send's
+// transaction to refuse as gone.
+func (c *ClusterCards) NotInKubeconfig(ctx context.Context, clusterID apimeta.ClusterID) (bool, error) {
+	record, err := c.svc.Clusters().Get(ctx, clusterID)
+	if err != nil {
+		return false, fmt.Errorf("read cluster: %w", err)
+	}
+	if record == nil || record.DeletionRequestedAt != nil {
+		return false, nil
+	}
+	if record.KubeContext() == "" {
+		return true, nil
+	}
+	observed := record.Status.Source.Kubeconfig
+	return observed != nil && !observed.IsPresent, nil
+}
+
 // Read gathers the card's facts for the cluster it is handed: the record's fields,
 // and with a cache its health, sync rows, kind catalog and namespace names.
 func Read(ctx context.Context, svc cluster.Service, a cluster.ActiveCluster) (Facts, error) {

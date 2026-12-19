@@ -17,6 +17,7 @@ package graph
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"testing"
 	"time"
@@ -28,6 +29,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/local-server/internal/agent/monitor/kubesignals"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/envvars"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
@@ -43,9 +45,27 @@ import (
 // since its package cannot see the table. A new entry fails here until it has a case
 // there.
 func TestTheChatRefusalTableIsPinned(t *testing.T) {
-	if got := len(chatRefusals); got != 13 {
+	if got := len(chatRefusals); got != 19 {
 		t.Fatalf("chatRefusals has %d entries; give TestChatRefusalsCarryTheirCode a case for each, then pin the count", got)
 	}
+}
+
+// A triage on a model that cannot run carries the code a chat's send does, and
+// one offered no tool a code of its own, each with the user's words.
+func TestMonitorErrNamesWhyAModelCannotTriage(t *testing.T) {
+	for err, code := range map[error]string{
+		llm.ErrUnknownModel:              "KUBETAIL_MODEL_UNAVAILABLE",
+		llm.ErrBadEffort:                 "KUBETAIL_MODEL_EFFORT_UNAVAILABLE",
+		llm.ErrProviderHasNoModels:       "KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS",
+		monitor.ErrTriageModelHasNoTools: "KUBETAIL_TRIAGE_MODEL_HAS_NO_TOOLS",
+	} {
+		var got *gqlerror.Error
+		require.ErrorAs(t, monitorErr(fmt.Errorf("check: %w", err)), &got, code)
+		assert.Equal(t, code, got.Extensions["code"])
+	}
+	var got *gqlerror.Error
+	require.ErrorAs(t, monitorErr(monitor.ErrTriageModelHasNoTools), &got)
+	assert.Equal(t, "This model has no tools to triage with", got.Message)
 }
 
 // mapSubscription applies mapFn to every source value in order, then closes the

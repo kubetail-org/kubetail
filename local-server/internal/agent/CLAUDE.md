@@ -84,8 +84,7 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
 ### The turn
 
 - `Send` checks the model and effort **after the replay lookup** (a replay answers by `requestID`
-  alone, so a catalog change must not refuse a retry); a bad name is `ErrBadRequest` with nothing
-  written (chat maps `llm`'s sentinels itself).
+  alone, so a catalog change must not refuse a retry); `llm`'s refusal passes up as it is.
 - **The box is `boxFor`**: the target's list `.WithoutNames` the disabled tools, read where the
   turn is reserved; its subagents keep it. Off leaves the offer, not the box,
   so stored calls draw. `AffinityKey` is the chat id.
@@ -145,10 +144,11 @@ The migrations are the only schema authority.
 
 **A send is one transaction** (`writeTurnRows`): `checkChat` refuses a switch that differs from the
 row, or for a create from the default it resolves (`ErrChatSandboxChanged`,
-`ErrChatNetworkChanged`), and a send's mode that differs (`ErrChatPermissionModeChanged`; a
-resend names none), then the turn is reserved and the question, run and answer inserted, in
-that order. **A send is idempotent on its `requestID`** (`seenBefore`,
-one joined statement, run first and again in the transaction). On a hit the key is the whole
+`ErrChatNetworkChanged`), a send's mode that differs (`ErrChatPermissionModeChanged`; a
+resend names none) and a disabled cluster, then the turn is reserved and the question, run and
+answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
+(`claimRequest`): a retry overlapping its first attempt is `ErrRequestInFlight`. **A send is idempotent on its `requestID`** (`seenBefore`, one joined statement, run
+first and again in the transaction). On a hit the key is the whole
 identity; a retry after the chat's delete is a fresh send, after a resend's `ErrTurnRewound`.
 
 **The turn is the recorder** (`turn.go`). `LLMCallStarted` claims the run and opens the call row in
@@ -193,10 +193,11 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
 - **`Delete` cancels and joins the chat's turn** before its rows go, marking the chat `deleting` so
   `reserveTurn` refuses a send meanwhile. Its write runs on the service's context, not the caller's.
 - **`Resend` (`resend.go`) holds the chat `rewinding`** (its own): no turn, no task. It
-  refuses what `Send` would, stops and joins the tail's tasks, then, on the service's context,
-  deletes the tail (requeuing by `notified_run_id`) and files the turn. A held chat refuses
-  `SetSandboxDisabled` and `SetNetworkEnabled`, and a resend is refused while either is writing
-  (`switching`).
+  refuses what `Send` would (`checkResend`), stops and joins the tail's tasks, then, on the
+  service's context, deletes the tail (requeuing by `notified_run_id`) and files the turn. A held
+  chat refuses `SetSandboxDisabled` and `SetNetworkEnabled`, and a resend is refused while either is writing
+  (`switching`). **A resend is admitted in `checkResend`**, since a stopped task cannot be
+  restarted: a model or cluster that changes after it refuses it no more.
 - **Work that outlives its caller joins the service's `WaitGroup` through `enter()`**, never a bare
   `wg.Add`, which races stop's `Wait`. Once stopping, `Send`, `Resend` and `Delete` answer `ErrStopping`. A
   failed `Start` joins the watches that arrived before it.
@@ -227,8 +228,9 @@ writer of the end.** → [ADR](../../docs/adr/2026-09-25-an-agent-is-a-tool-in-t
 when the caller's `Admit`, called after the insert in its transaction, refuses. **It reads one
 server** (`serverUID`): `ErrServerChanged` before the insert, and `Runtime.ServerMoved` fails it
 mid-run. It runs in
-`monitorSession()`, told the card alone (never memory), offered `MonitorBox`, which keeps `LogsRead`
-and drops `LogsView` and `LogsWatch`; nothing it asks is approved. →
+`monitorSession()`, told the card alone (never memory), offered `monitorBox`, which keeps
+`LogsRead` and drops `LogsView` and `LogsWatch`; an empty one is `ErrBadRequest`. Nothing it asks
+is approved. →
 [ADR](../../docs/adr/2026-10-05-a-monitor-run-is-a-run-of-the-chat-service.md),
 [the monitoring session](../../../apps/desktop/docs/security/2026-10-05-the-monitoring-session.md).
 
@@ -370,8 +372,9 @@ detect](../../../apps/desktop/docs/adr/2026-11-28-detect-failures-without-a-mode
   [ADR](../../../apps/desktop/docs/adr/2026-12-07-alert-at-an-incidents-first-occurrence-with-no-baseline.md)
 - **A triage is the user's press** (`Monitor.Triage`) **or the setting's** (`setting.go`): its
   first occurrence and its third queue one in the fold's transaction. Queued per target,
-  run through its `Triager` (`monitor/kubetriage`, the one importer of `chat`). The admit and the
-  outcome write only while the incident holds the request, the admit only under its queued
+  run through its `Triager` (`monitor/kubetriage`, the one importer of `chat`). **A press is
+  refused for a model its run could not take** (`Triager.CheckModel`, in `queueTriage`), writing
+  nothing. The admit and the outcome write only while the incident holds the request, the admit only under its queued
   generation and the automatic cap. A setting write fails the automatic triages not yet started.
   A first line of `DISMISS` dismisses; anything else is attention.
 - **A signal reports an object only under its `status_verdict`**: a crash-loop or image-pull Pod and a

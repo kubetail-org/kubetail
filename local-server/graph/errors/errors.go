@@ -36,6 +36,17 @@ var (
 	ErrMemoryNameTaken           = NewError("KUBETAIL_MEMORY_NAME_TAKEN", "Memory name taken")
 	ErrMemoryFull                = NewError("KUBETAIL_MEMORY_FULL", "Not enough room for this memory")
 	ErrMemorySecret              = NewError("KUBETAIL_MEMORY_SECRET", "Memory holds a credential")
+	// Why a chat's cluster cannot run a turn.
+	ErrChatClusterDisabled        = NewError("KUBETAIL_CHAT_CLUSTER_DISABLED", "This chat's cluster is disabled")
+	ErrChatClusterNotInKubeconfig = NewError("KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG", "This chat's cluster is not in the kubeconfig")
+	// The three refusals of a model that cannot run, shared by chat and triage. A
+	// triage draws the message as it comes, so it is worded for the user.
+	ErrModelUnavailable         = NewError("KUBETAIL_MODEL_UNAVAILABLE", "This model is not available")
+	ErrModelEffortUnavailable   = NewError("KUBETAIL_MODEL_EFFORT_UNAVAILABLE", "This model does not offer this effort")
+	ErrModelProviderHasNoModels = NewError("KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS", "This model's provider has no models available right now")
+	// ErrTriageModelHasNoTools is a triage on a model whose run would be offered
+	// no tool.
+	ErrTriageModelHasNoTools = NewError("KUBETAIL_TRIAGE_MODEL_HAS_NO_TOOLS", "This model has no tools to triage with")
 	// ErrSavedUnread is a write that committed whose answer could not be read
 	// after: the change took, so the client treats it as taken.
 	ErrSavedUnread = NewError("KUBETAIL_SAVED_UNREAD", "Saved, but not read back")

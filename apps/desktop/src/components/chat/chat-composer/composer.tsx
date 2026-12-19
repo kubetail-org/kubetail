@@ -18,7 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextPopover } from '@/components/chat/context-popover';
@@ -27,15 +27,12 @@ import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { graphql } from '@/gql';
 import type { ChatMode, PermissionMode } from '@/gql/graphql';
-import { useActiveCluster } from '@/lib/active-cluster';
-import type { ClusterStanding } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
-import type { Created } from '@/lib/chat-outbox';
+import type { Created, Refusal } from '@/lib/chat-outbox';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { chatModeOf, inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
-import { CHATGPT_ID } from '@/lib/connectors';
 import { useDashboardContext } from '@/lib/dashboard-view';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
@@ -43,7 +40,8 @@ import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
-import { catalogRuns, modelOf, seedPick, useModels } from '@/lib/models';
+import { modelOf, NO_MODELS_TEXT, providersOf, seedPick, useModels } from '@/lib/models';
+import type { Model, ModelRef } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
@@ -180,10 +178,10 @@ export function ChatComposer({
   onSwitchPermissionMode = noop,
   oneLine = false,
 }: ChatComposerProps) {
-  const { models, snapshotComplete, live: catalogLive } = useModels();
+  const { models, snapshotComplete } = useModels();
   // Seeded only once both things it depends on have answered: before the messages
   // watch's Bookmark the last answer is whichever row arrived first, and before the
-  // catalog there is nothing to check a pick against.
+  // catalog's first snapshot there is no first model.
   const seed =
     snapshotComplete && hasSnapshot(phase)
       ? seedPick(
@@ -222,23 +220,9 @@ export function ChatComposer({
     el.setSelectionRange(el.value.length, el.value.length);
     clearFocusRequest();
   }, [focusRequested, clearFocusRequest]);
+  // The pick is never moved for the catalog: a model that left, or an effort it no
+  // longer offers, is sent as it is, and the server's refusal says what to change.
   const picked = modelOf(models, pick?.model ?? null);
-  // A pick whose provider still lists models, but not this one, moves to the seed:
-  // a model can leave the catalog, and the outbox outlives the composer. A pick
-  // whose provider lists none (the ChatGPT plan, disconnected) stays, so a send
-  // never moves to another provider unasked and the pick returns with its
-  // provider. Either way, without `picked` Send stays shut. An effort the model no
-  // longer offers stays too, Send shut, since another level costs another amount,
-  // unless the model lists no levels: the picker then offers none to pick, so the
-  // pick takes none. Only a live catalog moves it: a held one may lack a model that
-  // has since come back.
-  const providerGone = pick != null && !models.some((m) => m.provider.id === pick.model.providerID);
-  useEffect(() => {
-    if (!catalogLive || !pick) return;
-    if (!picked && seed && !providerGone) setPick(seed);
-    else if (picked?.efforts.length === 0 && pick.effort !== '') setPick({ ...pick, effort: '' });
-  });
-  const runs = catalogLive && pick != null && catalogRuns(models, pick);
   const [, chatCancel] = useMutation(ChatCancelMutation);
 
   // What the user looks at rides the send, in chat mode on a chat: the focused view
@@ -347,21 +331,15 @@ export function ChatComposer({
   const compact = openChat || oneLine;
   // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
   const unfiled = !openChat && clusterID === undefined;
-  // A turn starts only on a record that is ready on a live list: the URL names the cluster
-  // before its record arrives, and a held row says what it was. A new chat's draft is filed
-  // under the cluster, so its box waits too.
-  const { ready, standing } = useActiveCluster();
-  const waiting = !openChat && !ready;
-  // `streaming` is checked here as well as behind the Cancel button, so Enter refuses
-  // for the same reason the button is not a Send: one turn per chat.
-  // `runs` is the entry's own pick checked against the list, never a fallback
-  // computed here: what `submit` sends is the entry's, so a stale one holds Send shut.
-  // A catalog held through a reconnect may still list a model that left meanwhile.
+  // Send waits only on what it echoes: whether the cluster and the model can run a
+  // turn is the server's to say. `streaming` is checked here as well as behind the
+  // Cancel button, so Enter refuses for the same reason the button is not a Send:
+  // one turn per chat. With no pick, a press after the catalog's first snapshot
+  // says it is empty.
   const canSend =
     settled &&
-    ready &&
     clusterID !== undefined &&
-    runs &&
+    (pick !== null || snapshotComplete) &&
     hasSnapshot(phase) &&
     !streaming &&
     !switching &&
@@ -369,17 +347,10 @@ export function ChatComposer({
     shownNetwork !== undefined &&
     chatMode !== undefined &&
     draft.trim() !== '';
-  // All only once the watch they wait on has answered: a window at startup has not
-  // failed to pick anything, and a catalog still in flight is not an empty one.
+  // A new chat's draft waits under its cluster, so with none the box takes no text;
+  // said only once the clusters watch has answered.
   let placeholder = openChat ? 'Reply' : 'How can I help?';
-  if (snapshotComplete && models.length === 0) placeholder = 'Connect ChatGPT, or set an API key and restart Kubetail';
-  else if (snapshotComplete && providerGone)
-    placeholder =
-      pick.model.providerID === CHATGPT_ID
-        ? 'ChatGPT isn’t connected. Connect it in Settings, or pick another model'
-        : 'This model is unavailable. Pick another model';
-  else if (catalogLive && picked && !runs) placeholder = 'This model no longer offers this effort. Pick another effort';
-  else if ((unfiled || waiting) && hasSnapshot(phase)) placeholder = newChatWaitingWords(standing, clusterID);
+  if (unfiled && hasSnapshot(phase)) placeholder = 'Pick a cluster to start a chat';
 
   const follow = async (outcome: Promise<Created | null>) => {
     const created = await outcome;
@@ -428,7 +399,7 @@ export function ChatComposer({
   } else if (send.status === 'held') {
     action = (
       <>
-        <Button type="button" size="sm" disabled={!ready} onClick={() => follow(retry())}>
+        <Button type="button" size="sm" onClick={() => follow(retry())}>
           {send.clusterID === clusterID ? 'Retry' : <RetryOn clusterID={send.clusterID} />}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={discard}>
@@ -452,26 +423,7 @@ export function ChatComposer({
         onSend();
       }}
     >
-      {/* Named for the model that refused, since another may still take the chat: the draft stays and Send stays open. */}
-      {refusal?.kind === 'context-full' && (
-        <p className="text-xs text-destructive">
-          This chat is longer than {modelOf(models, refusal.model)?.label ?? refusal.model.id} can read. Pick a model
-          that reads more, or start a new chat.
-        </p>
-      )}
-      {refusal?.kind === 'sandbox-changed' && (
-        <p className="text-xs text-destructive">
-          {openChat
-            ? "This chat's sandbox switch changed. Check it, then send again."
-            : 'The sandbox default for new chats changed. Check it, then send again.'}
-        </p>
-      )}
-      {refusal?.kind === 'network-changed' && (
-        <p className="text-xs text-destructive">This chat&apos;s network switch changed. Check it, then send again.</p>
-      )}
-      {refusal?.kind === 'permission-mode-changed' && (
-        <p className="text-xs text-destructive">This chat&apos;s permission mode changed. Check it, then send again.</p>
-      )}
+      {refusal && <p className="text-xs text-destructive">{refusalLine(refusal, models, openChat)}</p>}
       {/* A pick for a new chat waits on its cluster's mode, so Send does too, wherever the sandbox stands. */}
       {(sandboxAvailable === true || modeWaits) && clusterMode === undefined && clusterModeReadError !== null && (
         <p className="flex items-center gap-2 text-xs text-destructive">
@@ -535,7 +487,7 @@ export function ChatComposer({
             {...PROSE_TEXT}
             value={draft}
             // What is in flight is what the box shows, so it must not change under it.
-            readOnly={send.status === 'sending' || send.status === 'held' || unfiled || waiting}
+            readOnly={send.status === 'sending' || send.status === 'held' || unfiled}
             placeholder={placeholder}
             rows={1}
             className={`max-h-60 w-full resize-none bg-transparent px-3.5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 text-base/5' : 'min-h-21 pt-3.5 pb-1 text-sm/5'}`}
@@ -579,9 +531,7 @@ export function ChatComposer({
             {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-1">
-            {pick && models.length > 0 && !unfiled && (
-              <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />
-            )}
+            {pick && !unfiled && <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />}
             {/* Modes decide only what sandboxed commands send, as Settings › Permissions says. */}
             {inSandbox && !unfiled && (
               <ModePopover
@@ -604,14 +554,57 @@ export function ChatComposer({
   );
 }
 
-// Why a new chat's box takes no text: the window has no cluster to file it under, or its
-// cluster cannot start a turn.
-function newChatWaitingWords(standing: ClusterStanding, clusterID: string | undefined): string {
-  if (clusterID === undefined) return 'Pick a cluster to start a chat';
-  if (standing === 'disabled') return 'This cluster is disabled. Pick another to start a chat';
-  if (standing === 'not-from-kubeconfig' || standing === 'context-gone')
-    return 'This cluster isn’t in your kubeconfig. Pick another to start a chat';
-  return 'Waiting for this cluster…';
+// What the composer says of the last refusal. A model or provider is named by its
+// catalog label while the catalog has it, else by its id, through VisibleText: the
+// catalog is a provider's. The draft stays and Send stays open, so each says what to
+// change. A new chat's cluster is the window's, so it is this one.
+function refusalLine(refusal: Refusal, models: Model[], openChat: boolean): ReactNode {
+  const modelName = (ref: ModelRef) => <VisibleText text={modelOf(models, ref)?.label ?? ref.id} />;
+  const cluster = openChat ? "This chat's cluster" : 'This cluster';
+  switch (refusal.kind) {
+    case 'context-full':
+      return (
+        <>
+          This chat is longer than {modelName(refusal.model)} can read. Pick a model that reads more, or start a new
+          chat.
+        </>
+      );
+    case 'model-unavailable':
+      return <>{modelName(refusal.model)} is not available. Pick another model, then send again.</>;
+    // The line says what the server refused and no more: the picker offers
+    // Reset effort or the effort menu when the catalog it holds has them.
+    case 'effort-unavailable':
+      return refusal.effort === '' ? (
+        <>{modelName(refusal.model)} now needs an effort.</>
+      ) : (
+        <>
+          {modelName(refusal.model)} does not offer the effort <VisibleText text={refusal.effort} />.
+        </>
+      );
+    case 'provider-has-no-models': {
+      const provider = providersOf(models).find((p) => p.id === refusal.model.providerID);
+      return (
+        <>
+          <VisibleText text={provider?.label ?? refusal.model.providerID} /> has no models available right now. Check it
+          in Settings, or pick another model.
+        </>
+      );
+    }
+    case 'sandbox-changed':
+      return openChat
+        ? "This chat's sandbox switch changed. Check it, then send again."
+        : 'The sandbox default for new chats changed. Check it, then send again.';
+    case 'network-changed':
+      return "This chat's network switch changed. Check it, then send again.";
+    case 'permission-mode-changed':
+      return "This chat's permission mode changed. Check it, then send again.";
+    case 'cluster-disabled':
+      return `${cluster} is disabled. Enable it, then send again.`;
+    case 'cluster-not-in-kubeconfig':
+      return `${cluster} isn't in your kubeconfig.`;
+    case 'no-model':
+      return NO_MODELS_TEXT;
+  }
 }
 
 // A held send is retried under the cluster it left with, so a composer that does

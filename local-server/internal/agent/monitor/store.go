@@ -619,24 +619,41 @@ func (s *store) warnUnparsed(unparsed map[IncidentID]string) {
 // queueTriage queues the user's triage of incident id under requestID, in one
 // transaction that reads what its run is handed, and writes setting, unless nil,
 // as the triage setting: ErrNoIncident for an incident the reads do not serve,
-// ErrCannotTriage for one whose integration canTriage refuses, ErrTriageQueued
-// for one queued, ErrTargetMoved for one opened under a UID its target no longer
-// has. A refusal writes nothing, the setting included. It notifies after the
-// commit.
-func (s *store) queueTriage(ctx context.Context, id IncidentID, requestID string, canTriage func(integration string) bool, setting *TriageModel) (triageRequest, error) {
+// ErrCannotTriage for one whose integration triagerOf has no Triager for,
+// ErrTriageQueued for one queued, ErrTargetMoved for one opened under a UID its
+// target no longer has, ErrInvalidTriageModel for a setting with no ids, and the
+// Triager's CheckModel error for model, in that order. A refusal writes nothing,
+// the setting included. It notifies after the commit.
+func (s *store) queueTriage(ctx context.Context, id IncidentID, requestID string, triagerOf func(integration string) Triager, model TriageModel, setting *TriageModel) (triageRequest, error) {
+	// The model is checked on the reader before the transaction, which would
+	// hold the writer while CheckModel reads the tool settings, and after the
+	// incident's own refusals, which the transaction checks again. An
+	// incident's integration never changes.
+	t, err := s.selectTriage(ctx, s.set.Stmts(), id)
+	if err != nil {
+		return triageRequest{}, err
+	}
+	triager := triagerOf(t.req.integration)
+	if err := triageRefusal(t, triager); err != nil {
+		return triageRequest{}, err
+	}
+	if setting != nil {
+		if _, err := triageModelValues(setting, 0); err != nil {
+			return triageRequest{}, err
+		}
+	}
+	if err := triager.CheckModel(ctx, model); err != nil {
+		return triageRequest{}, err
+	}
 	var req triageRequest
 	var cancelled, alerted bool
-	err := s.set.InTx(ctx, func(st stmts) error {
+	err = s.set.InTx(ctx, func(st stmts) error {
 		t, err := s.selectTriage(ctx, st, id)
-		switch {
-		case err != nil:
+		if err != nil {
 			return err
-		case !canTriage(t.req.integration):
-			return ErrCannotTriage
-		case t.state == TriageStateQueued:
-			return ErrTriageQueued
-		case t.req.uid != t.currentUID:
-			return ErrTargetMoved
+		}
+		if err := triageRefusal(t, triager); err != nil {
+			return err
 		}
 		if setting != nil {
 			if cancelled, alerted, err = s.writeTriageModel(ctx, st, setting); err != nil {
@@ -654,6 +671,20 @@ func (s *store) queueTriage(ctx context.Context, id IncidentID, requestID string
 	}
 	s.db.Notify(appdb.KeyIncidents)
 	return req, nil
+}
+
+// triageRefusal is why incident t, whose integration's Triager is triager,
+// cannot take a triage now, or nil.
+func triageRefusal(t triageSubject, triager Triager) error {
+	switch {
+	case triager == nil:
+		return ErrCannotTriage
+	case t.state == TriageStateQueued:
+		return ErrTriageQueued
+	case t.req.uid != t.currentUID:
+		return ErrTargetMoved
+	}
+	return nil
 }
 
 // triageSubject is what a triage of an incident is handed and checked against,

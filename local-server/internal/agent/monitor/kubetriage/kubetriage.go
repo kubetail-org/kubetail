@@ -32,6 +32,7 @@ import (
 // Runs is the chat service's monitor run.
 type Runs interface {
 	RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, serverUID string, target llm.Target, brief string, admit chat.Admit) (chat.MonitorResult, error)
+	MonitorOffersTools(ctx context.Context, target llm.Target) (bool, error)
 }
 
 // Models resolves the model a triage names, as the catalog offers it now.
@@ -45,6 +46,23 @@ func New(runs Runs, models Models) monitor.Triager { return &triager{runs: runs,
 type triager struct {
 	runs   Runs
 	models Models
+}
+
+// CheckModel resolves model as Triage would, and asks whether its run would be
+// offered a tool.
+func (tr *triager) CheckModel(ctx context.Context, model monitor.TriageModel) error {
+	target, err := tr.models.Resolve(model.ProviderID, model.ModelID, model.Effort)
+	if err != nil {
+		return err
+	}
+	offers, err := tr.runs.MonitorOffersTools(ctx, target)
+	switch {
+	case err != nil:
+		return err
+	case !offers:
+		return monitor.ErrTriageModelHasNoTools
+	}
+	return nil
 }
 
 // Triage runs one monitor run on the cluster t's key names, reading the server

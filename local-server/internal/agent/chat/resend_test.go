@@ -16,6 +16,7 @@ package chat
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -374,7 +375,7 @@ func TestARefusedResendStopsNoTask(t *testing.T) {
 		want           error
 	}{
 		{"an empty question", SendSwitches{}, "fake", "  ", ErrBadRequest},
-		{"a model the catalog lacks", SendSwitches{}, "gone", "again", ErrBadRequest},
+		{"a model the catalog lacks", SendSwitches{}, "gone", "again", llm.ErrUnknownModel},
 		{"another sandbox switch", SendSwitches{SandboxDisabled: true}, "fake", "again", ErrChatSandboxChanged},
 		{"another network switch", SendSwitches{NetworkEnabled: true}, "fake", "again", ErrChatNetworkChanged},
 	} {
@@ -385,13 +386,66 @@ func TestARefusedResendStopsNoTask(t *testing.T) {
 			assert.Empty(t, ft.stopsSeen())
 		})
 	}
-	_, err := s.Resend(t.Context(), ChatID(appdb.NewID()), question.ID, SendSwitches{}, "fake", "fake", "high", reqID("gone"), "again")
+	_, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "max", reqID("effort"), "again")
+	assert.ErrorIs(t, err, llm.ErrBadEffort, "an effort the model does not list")
+	fake, _ := s.llmSvc.Provider("fake")
+	s.llmSvc.SetCatalog("fake", nil)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("no models"), "again")
+	assert.ErrorIs(t, err, llm.ErrProviderHasNoModels, "a provider with no models")
+	s.llmSvc.SetCatalog("fake", fake.Catalog)
+	disableCluster(t, s.db, "1")
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("disabled"), "again")
+	assert.ErrorIs(t, err, ErrClusterDisabled, "a disabled cluster")
+	_, err = s.db.Write.Exec(`UPDATE clusters SET is_enabled = 1 WHERE id = '1'`)
+	require.NoError(t, err)
+	s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("kubeconfig"), "again")
+	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig, "a cluster gone from the kubeconfig")
+	errRead := errors.New("read failed")
+	s.clusterCards.(*stubClusterCards).failKubeconfig(errRead)
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("unread"), "again")
+	assert.ErrorIs(t, err, errRead, "a cluster record that cannot be read")
+	s.clusterCards.(*stubClusterCards).failKubeconfig(nil)
+	assert.Len(t, transcriptOf(t, s, first.ChatID), 2, "the tail is in place")
+	_, err = s.Resend(t.Context(), ChatID(appdb.NewID()), question.ID, SendSwitches{}, "fake", "fake", "high", reqID("gone"), "again")
 	assert.ErrorIs(t, err, ErrChatGone)
 	markClusterIn(s, "1")
 	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("marked"), "again")
 	assert.ErrorIs(t, err, ErrClusterGone, "a cluster marked for deletion")
 	assert.Empty(t, ft.stopsSeen())
 	ft.exit(0)
+}
+
+// A resend is admitted once, before it stops a task: a cluster disabled or gone
+// from the kubeconfig, and a model that leaves the catalog, while it stops the
+// tail's tasks refuse it no more. The tail goes and the turn is filed on the
+// model the resend named, as a send a moment before the change would be.
+func TestAResendAdmittedBeforeItsStopLands(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	question := transcriptOf(t, s, first.ChatID)[0]
+	var during sync.Once
+	s.finishWrite = func(ctx context.Context, id TaskID, end taskEnd) error {
+		during.Do(func() {
+			disableCluster(t, s.db, "1")
+			s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
+			s.llmSvc.SetCatalog("fake", []llm.Model{{ID: "other"}})
+		})
+		return s.finishRow(ctx, id, end)
+	}
+
+	got, err := s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "never mind")
+
+	require.NoError(t, err)
+	assert.Equal(t, []bool{true}, ft.stopsSeen(), "the tail's task is stopped")
+	assert.Equal(t, "fake", got.ModelID)
+	msgs := transcriptOf(t, s, first.ChatID)
+	require.Len(t, msgs, 2, "the tail is deleted")
+	assert.Equal(t, "never mind", textOfQuestion(t, msgs[0]))
+	awaitSettled(t, s, first.ChatID, got.ID)
 }
 
 // A resend into a chat being deleted is refused as gone, and one after stop
@@ -734,4 +788,19 @@ func TestALateEndOfAStopWhoseRunWentWaits(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, "stopped", rows[0].status)
 	assert.False(t, rows[0].notified, "the notice waits")
+}
+
+// A resend under a key a send is running under is refused before it stops
+// anything, since that send could land as its answer.
+func TestAResendUnderARunningSendsKeyIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	first := settledTurn(t, s, nil, "1", "hi")
+	require.True(t, s.claimRequest(reqID("2")))
+	defer s.releaseRequest(reqID("2"))
+
+	_, err := s.Resend(t.Context(), first.ChatID, first.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "again")
+
+	assert.ErrorIs(t, err, ErrRequestInFlight)
 }

@@ -122,6 +122,8 @@ var chatRefusals = []struct {
 	{chat.ErrChatGone, gqlerrors.ErrRecordNotFound},
 	{chat.ErrClusterGone, gqlerrors.ErrRecordNotFound},
 	{chat.ErrTurnInFlight, gqlerrors.ErrConflict},
+	// A Retry overlapping its first attempt stays held, as that attempt may yet land.
+	{chat.ErrRequestInFlight, gqlerrors.ErrConflict},
 	{chat.ErrStopping, gqlerrors.ErrServiceUnavailable},
 	// A chat the model cannot read whole is the model's limit, not the chat's
 	// state: the composer names it so the user can pick another model.
@@ -136,6 +138,13 @@ var chatRefusals = []struct {
 	{chat.ErrMessageGone, gqlerrors.ErrRecordNotFound},
 	// The turn the retry names is gone from the chat, as a deleted message is.
 	{chat.ErrTurnRewound, gqlerrors.ErrRecordNotFound},
+	// The composer names the model, the effort or the provider the send named.
+	{llm.ErrUnknownModel, gqlerrors.ErrModelUnavailable},
+	{llm.ErrBadEffort, gqlerrors.ErrModelEffortUnavailable},
+	{llm.ErrProviderHasNoModels, gqlerrors.ErrModelProviderHasNoModels},
+	// The cluster is there, and the user can turn it on or restore its context.
+	{chat.ErrClusterDisabled, gqlerrors.ErrChatClusterDisabled},
+	{chat.ErrClusterNotInKubeconfig, gqlerrors.ErrChatClusterNotInKubeconfig},
 }
 
 // clusterRefusals maps the cluster service's named errors onto wire codes: an id
@@ -189,7 +198,8 @@ func memoryErr(err error) error {
 
 // monitorRefusals maps the monitor's named errors onto wire codes: an unknown
 // target or incident, a triage the incident cannot take, a triage model with no
-// ids, and a subscription or a triage asked for as the monitor stops.
+// ids or that cannot run, and a subscription or a triage asked for as the
+// monitor stops.
 var monitorRefusals = []struct {
 	err  error
 	wire *gqlerror.Error
@@ -200,6 +210,11 @@ var monitorRefusals = []struct {
 	{monitor.ErrCannotTriage, gqlerrors.ErrValidationError},
 	{monitor.ErrTargetMoved, gqlerrors.ErrValidationError},
 	{monitor.ErrInvalidTriageModel, gqlerrors.ErrValidationError},
+	// A model a triage cannot run on reads as a chat's send would.
+	{llm.ErrUnknownModel, gqlerrors.ErrModelUnavailable},
+	{llm.ErrBadEffort, gqlerrors.ErrModelEffortUnavailable},
+	{llm.ErrProviderHasNoModels, gqlerrors.ErrModelProviderHasNoModels},
+	{monitor.ErrTriageModelHasNoTools, gqlerrors.ErrTriageModelHasNoTools},
 	{monitor.ErrStopping, gqlerrors.ErrServiceUnavailable},
 }
 

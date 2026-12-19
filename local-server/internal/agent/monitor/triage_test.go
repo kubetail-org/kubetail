@@ -56,6 +56,19 @@ type fakeTriager struct {
 	pause, paused chan struct{}
 	result        func(runID string) TriageResult
 	err           error // when set, every triage fails to start with it
+	// modelErr, when set, is CheckModel's answer; checked is each model it was asked.
+	modelErr error
+	checked  []TriageModel
+	// onCheck, when set, runs in CheckModel before it answers.
+	onCheck func()
+}
+
+func (f *fakeTriager) CheckModel(_ context.Context, model TriageModel) error {
+	f.checked = append(f.checked, model)
+	if f.onCheck != nil {
+		f.onCheck()
+	}
+	return f.modelErr
 }
 
 func newFakeTriager(db *appdb.DB) *fakeTriager {
@@ -448,6 +461,71 @@ func TestATriageIsRefused(t *testing.T) {
 	assert.True(t, served[0].CanTriage)
 }
 
+// A model the integration's triager cannot run on refuses the press with its
+// error, after the incident's own refusals, and writes nothing: no triage is
+// queued and the setting is not written.
+func TestATriageOnAModelThatCannotRunIsRefused(t *testing.T) {
+	tr := &fakeTriager{}
+	m, db := startTriageMonitor(t, tr)
+	*tr = *newFakeTriager(db)
+	tr.modelErr = ErrTriageModelHasNoTools
+
+	_, err := m.Triage(t.Context(), "nope", testModel, true)
+	assert.ErrorIs(t, err, ErrNoIncident, "the incident is checked first")
+	_, err = m.Triage(t.Context(), "i1", testModel, true)
+
+	assert.ErrorIs(t, err, ErrTriageModelHasNoTools)
+	assert.Equal(t, []TriageModel{testModel}, tr.checked)
+	assert.Equal(t, TriageStateNone, triageOf(t, m, "i1").State)
+	setting, err := m.store.triageModel(t.Context(), m.store.set.Stmts())
+	require.NoError(t, err)
+	assert.Nil(t, setting, "the setting is not written")
+}
+
+// The incident's refusals and a setting with no ids come before the model's,
+// since they refuse any model.
+func TestATriagesOwnRefusalsComeBeforeTheModels(t *testing.T) {
+	tr := &fakeTriager{}
+	m, db := startTriageMonitor(t, tr)
+	*tr = *newFakeTriager(db)
+	tr.gate = make(chan struct{})
+	t.Cleanup(func() { close(tr.gate) })
+	_, err := m.Triage(t.Context(), "i1", testModel, false)
+	require.NoError(t, err)
+	tr.modelErr = ErrTriageModelHasNoTools
+	tr.checked = nil
+
+	_, err = m.Triage(t.Context(), "i1", testModel, false)
+	assert.ErrorIs(t, err, ErrTriageQueued)
+	insertIncident(t, db, "t1", "i2", "fake.flip", 1)
+	_, err = m.Triage(t.Context(), "i2", testModel, true)
+	assert.ErrorIs(t, err, ErrTriageModelHasNoTools, "the setting is valid")
+	_, err = m.Triage(t.Context(), "i2", TriageModel{ProviderID: "fake"}, true)
+	assert.ErrorIs(t, err, ErrInvalidTriageModel)
+	assert.Equal(t, []TriageModel{testModel}, tr.checked, "only the press nothing else refused asks the model")
+}
+
+// An incident deleted while its model is checked is refused in the transaction,
+// and the setting is left as it was.
+func TestATriageOfAnIncidentDeletedDuringItsModelCheckWritesNothing(t *testing.T) {
+	tr := &fakeTriager{}
+	m, db := startTriageMonitor(t, tr)
+	*tr = *newFakeTriager(db)
+	require.NoError(t, m.SetTriageModel(t.Context(), &testModel))
+	tr.onCheck = func() {
+		_, err := db.Write.Exec(`DELETE FROM incidents WHERE id = 'i1'`)
+		require.NoError(t, err)
+	}
+
+	other := TriageModel{ProviderID: "fake", ModelID: "fake-2"}
+	_, err := m.Triage(t.Context(), "i1", other, true)
+
+	assert.ErrorIs(t, err, ErrNoIncident)
+	setting, err := m.store.triageModel(t.Context(), m.store.set.Stmts())
+	require.NoError(t, err)
+	assert.Equal(t, &testModel, setting)
+}
+
 // The brief the run is handed is the incident's, with its newest occurrence's
 // detail and no other's.
 func TestTheBriefCarriesTheNewestOccurrence(t *testing.T) {
@@ -494,7 +572,7 @@ func TestAWorkerThatOutlivedItsRequestWritesNothing(t *testing.T) {
 	tr := &fakeTriager{}
 	m, db := startTriageMonitor(t, tr)
 	*tr = *newFakeTriager(db)
-	req, err := m.store.queueTriage(t.Context(), "i1", "r1", func(string) bool { return true }, nil)
+	req, err := m.store.queueTriage(t.Context(), "i1", "r1", func(string) Triager { return tr }, TriageModel{}, nil)
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`UPDATE incidents SET triage_request_id = 'r2' WHERE id = 'i1'`)
 	require.NoError(t, err)
@@ -927,6 +1005,8 @@ func TestAnAutomaticTriageFailedByTheStopIsLeftQueued(t *testing.T) {
 // cutTriager is a Triager whose triage waits for its context to end, then answers
 // the bare error, as a read the stop cancelled does.
 type cutTriager struct{ started chan struct{} }
+
+func (cutTriager) CheckModel(context.Context, TriageModel) error { return nil }
 
 func (c cutTriager) Triage(ctx context.Context, _ Target, _, _ string, _ TriageModel, _ Admit) (TriageResult, error) {
 	c.started <- struct{}{}

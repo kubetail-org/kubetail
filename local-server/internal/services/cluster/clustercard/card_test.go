@@ -81,6 +81,13 @@ func (f fakeClusters) ReadActive(ctx context.Context, _ cluster.ClusterID, read 
 	return read(ctx, f.active)
 }
 
+func (f fakeClusters) Get(context.Context, cluster.ClusterID) (*cluster.Cluster, error) {
+	if f.readErr != nil {
+		return nil, f.readErr
+	}
+	return f.active.Cluster, nil
+}
+
 func (f fakeCaches) Health(_ context.Context, _ cluster.ClusterID, cacheID cluster.ClusterCacheID) (cluster.ClusterCacheHealth, bool, error) {
 	f.asked = append(f.asked, cacheID)
 	if f.fail == "health" {
@@ -400,4 +407,36 @@ func TestCardAtAServerIsRefusedForAnother(t *testing.T) {
 	card, ok = New(f).ClusterCardAt(context.Background(), "7", "")
 	assert.True(t, ok, "a chat's card, read at whichever server")
 	assert.Equal(t, Unavailable, card)
+}
+
+// A send is refused on a record that names no kubeconfig context, or one the
+// kubeconfig no longer holds; a record whose context has not been looked for
+// yet, or that is marked for deletion, is not. A failed read is an error.
+func TestNotInKubeconfigReadsTheObservedContext(t *testing.T) {
+	present := clusterRecord("uid-2")
+	present.Status.Source.Kubeconfig.IsPresent = true
+	gone := clusterRecord("uid-2")
+	unobserved := clusterRecord("uid-2")
+	unobserved.Status.Source.Kubeconfig = nil
+	sourceless := clusterRecord("uid-2")
+	sourceless.Spec.Source.Kubeconfig = nil
+	marked := clusterRecord("uid-2")
+	marked.DeletionRequestedAt = new(time.Now())
+	for name, tc := range map[string]struct {
+		record *cluster.Cluster
+		want   bool
+	}{
+		"present":    {present, false},
+		"gone":       {gone, true},
+		"unobserved": {unobserved, false},
+		"sourceless": {sourceless, true},
+		"marked":     {marked, false},
+	} {
+		f := &fakeService{active: cluster.ActiveCluster{Cluster: tc.record}}
+		got, err := New(f).NotInKubeconfig(context.Background(), "7")
+		require.NoError(t, err, name)
+		assert.Equal(t, tc.want, got, name)
+	}
+	_, err := New(&fakeService{readErr: errRead}).NotInKubeconfig(context.Background(), "7")
+	assert.ErrorIs(t, err, errRead)
 }
