@@ -74,9 +74,9 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
 - **`reader.lines` is the one place a bound is applied.** The walk applies the far bound beside
   the near one, and the filler passes the range to the read through `kubelet.Options`.
 - **`FailureKind` is the one classification of a failed read**: fatal (401, revoked) fails the
-  page or tail; denied (403) and ended (other <500) end one stream; transient (5xx, 408, 429, and
-  any error with no status) is skipped by a page and retried by a tail; limit (`LoudSecond`,
-  checked first) stops the stream at a second too loud to read.
+  page or tail; denied (403), gone (pod NotFound) and ended (other <500) end one stream;
+  transient (5xx, 408, 429, and any error with no status) is skipped by a page and retried by a
+  tail; limit (`LoudSecond`, checked first) stops the stream at a second too loud to read.
 - **A backward read sizes its windows from nearby rates** (`sizing.go`) and **a page reads within
   limits** (`limits.go`): the numbers and the reasoning are the ADR's. → [ADR: backward log reads
   assume normal logs](../../../docs/adr/2026-10-18-backward-reads-assume-normal-logs.md).
@@ -156,7 +156,7 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   `NoNodes` as a page does, refusing only with no such instance to read; a scope of gone pods
   alone then ends with it.
 - A stream that ends on an error says so once a generation, in a `stream-skipped` notice, unless
-  its container is waiting to start.
+  it is waiting to start or gone.
 - **A tail walks the file from a watermark per stream.** One tailer per stream is shared through
   the file's registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's
   writer (`logstore/writer.go`) in batches; a tailer the writer cannot take from within

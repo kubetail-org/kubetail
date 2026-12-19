@@ -685,20 +685,22 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill) (mer
 	if err != nil {
 		return merge{}, err
 	}
-	m.skipped, m.reaches = []string{}, reaches
-	// failed is the streams skipped for a failure: one stopped at a loud second cut
-	// the page, and does not count toward refusing it.
+	m.reaches = reaches
+	// failed is the streams a failure kept from reading: one stopped at a loud
+	// second cut the page, and does not count toward refusing it.
+	unread := unreadStreams{skipped: []string{}}
 	failed := 0
 	for i, f := range fills {
 		if f.err != nil {
-			m.skipped = append(m.skipped, skippedLine(p.streams[i].key, f.err))
+			unread.add(p.streams[i].key, f.err)
 			if kubelet.FailureKind(f.err) != kubelet.FailLimit {
 				failed++
 			}
 		}
 	}
+	m.skipped = unread.skipped
 	if failed == len(p.t.streams) && len(m.records) == 0 {
-		if err := everyStreamFailed(m.skipped); err != nil {
+		if err := everyStreamFailed(unread.all); err != nil {
 			return merge{}, err
 		}
 	}
@@ -708,7 +710,7 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill) (mer
 	// this one, so the page is refused instead.
 	if m.cut.IsZero() && left {
 		if len(m.records) == 0 {
-			return merge{}, refusal.New(refusal.CodeReadFailed, "Kubetail could not read "+string(q.mode)+" lines of this view: "+strings.Join(m.skipped, "; "))
+			return merge{}, refusal.New(refusal.CodeReadFailed, "Kubetail could not read "+string(q.mode)+" lines of this view: "+strings.Join(unread.all, "; "))
 		}
 		m.cut = logline.CursorOf(m.records[len(m.records)-1])
 		if q.mode == logline.Older {
@@ -2845,14 +2847,15 @@ func mergePage(ctx context.Context, readings []*kubelet.Read, mode logline.Direc
 // it read a line in range, so no cursor could go on from it.
 var errReplaced = refusal.New(refusal.CodeReplaced, "the connection to the cluster was replaced while this page was read; read it again")
 
-// failures names each reading that ended in an error, one line each, and fails
-// the page when the cluster refused the user's credentials, when Kubetail no longer
-// connects to it, or when every reading failed. A reading the page's own stop
-// ended is no failure, and neither is one that ran short — the connection's
-// retirement cut it, or it failed past a line in range — since the page ends where
-// it stopped and the next page reads it again.
+// failures names each reading that ended in an error, one line each, but one
+// whose pod is gone; and fails the page when the cluster refused the user's
+// credentials, when Kubetail no longer connects to it, or when every reading
+// failed, a gone pod's included. A reading the page's own stop ended is no
+// failure, and neither is one that ran short — the connection's retirement cut
+// it, or it failed past a line in range — since the page ends where it stopped
+// and the next page reads it again.
 func failures(readings []*kubelet.Read) ([]string, error) {
-	skipped := []string{}
+	unread := unreadStreams{skipped: []string{}}
 	for _, r := range readings {
 		if err := kubelet.FatalError(r.Err); err != nil {
 			return nil, err
@@ -2860,14 +2863,27 @@ func failures(readings []*kubelet.Read) ([]string, error) {
 		if r.Err == nil || r.Short || errors.Is(r.Err, context.Canceled) {
 			continue
 		}
-		skipped = append(skipped, skippedLine(r.Key, r.Err))
+		unread.add(r.Key, r.Err)
 	}
-	if len(skipped) == len(readings) {
-		if err := everyStreamFailed(skipped); err != nil {
+	if len(unread.all) == len(readings) {
+		if err := everyStreamFailed(unread.all); err != nil {
 			return nil, err
 		}
 	}
-	return skipped, nil
+	return unread.skipped, nil
+}
+
+// unreadStreams is the lines naming the streams a failure kept a page from
+// reading: every one in all, and in skipped the ones the page's notices name. A
+// stream whose pod is gone is finished, so it is in all alone.
+type unreadStreams struct{ all, skipped []string }
+
+func (u *unreadStreams) add(key logline.StreamKey, err error) {
+	line := skippedLine(key, err)
+	u.all = append(u.all, line)
+	if kubelet.FailureKind(err) != kubelet.FailGone {
+		u.skipped = append(u.skipped, line)
+	}
 }
 
 // everyStreamFailed refuses a page every stream of which failed, naming the first,

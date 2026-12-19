@@ -124,7 +124,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       return (
         <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
           {toolbarSlot && createPortal(<span data-testid="viewer-toolbar" />, toolbarSlot)}
-          <button type="button" onClick={() => onFeed?.({ state: 'live', pods: 2, containers: 3 })}>
+          <button type="button" onClick={() => onFeed?.({ state: 'live' })}>
             feed
           </button>
           <button type="button" onClick={() => onGrepApplied('panic')}>
@@ -402,7 +402,7 @@ describe('LogsWindow', () => {
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-feed')).toBeEmptyDOMElement();
     fireEvent.click(screen.getByRole('button', { name: 'feed' }));
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent('Live · 2 pods · 3 containers');
+    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(/^Live$/);
     expect(screen.getByText('From chat:')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Why is web down' }));
     expect(invokeMock).toHaveBeenCalledWith('log_window_show_chat');
@@ -767,7 +767,7 @@ describe('LogsWindow on an object', () => {
     await screen.findByTestId('log-viewer');
     expect(screen.getByTestId('logs-window-toolbar')).toContainElement(await screen.findByTestId('viewer-toolbar'));
     fireEvent.click(screen.getByRole('button', { name: 'feed' }));
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent('Live · 2 pods · 3 containers');
+    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(/^Live$/);
   });
 
   it('sends the source and the cluster name as its title, with no chat part', async () => {

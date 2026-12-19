@@ -12,9 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's footer: the viewer's feed on the left (live, paused or ended, and how many
-// pods and containers its lines come from), and on a call's window the chat it came from,
-// a link that shows that chat.
+// A log window's footer: the viewer's feed on the left (live, paused or ended), and on a call's
+// window the chat it came from, a link that shows that chat.
 import { Button } from '@kubetail/ui/elements/button';
 import { cn } from '@kubetail/ui/lib/utils';
 import { invoke } from '@tauri-apps/api/core';
@@ -31,8 +30,6 @@ const STATE_LABELS: Record<LogFeed['state'], string> = {
   ended: 'Ended',
 };
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-
 function showChat() {
   invoke('log_window_show_chat').catch(reportHostActionError);
 }
@@ -44,15 +41,7 @@ function Feed({ feed }: { feed: LogFeed }) {
         aria-hidden
         className={cn('size-1.5 shrink-0 rounded-full', feed.state === 'live' ? 'bg-success' : 'bg-muted-foreground')}
       />
-      <span className="truncate">
-        <span className="text-foreground">{STATE_LABELS[feed.state]}</span>
-        {/* Hidden until the first line arrives. */}
-        {feed.pods > 0 && (
-          <span className="text-muted-foreground">
-            {` · ${plural(feed.pods, 'pod')} · ${plural(feed.containers, 'container')}`}
-          </span>
-        )}
-      </span>
+      <span className="truncate text-foreground">{STATE_LABELS[feed.state]}</span>
     </>
   );
 }

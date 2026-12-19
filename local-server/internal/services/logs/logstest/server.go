@@ -67,17 +67,20 @@ type Server struct {
 	// before its body fails.
 	Broken *int
 	// Refused builds the error Get answers a refused request with, from the
-	// refusal's status and message. Get needs it set to answer a refusal.
-	Refused func(code int, message string) error
+	// refusal. Get needs it set to answer a refusal.
+	Refused func(Denial) error
 }
 
 // ErrBroken is a body that failed under its read, as a dropped connection does.
 var ErrBroken = errors.New("connection reset")
 
 // Denial is a refusal the server answers with: an HTTP status and a message.
+// PodGone is the API server's own answer that the pod does not exist: a Status
+// of reason NotFound naming the pod.
 type Denial struct {
 	Code    int
 	Message string
+	PodGone bool
 }
 
 // New is an empty server whose Part is the runtime's 16 KiB.
@@ -221,7 +224,7 @@ func keyOf(path string, q url.Values) string {
 func (s *Server) Get(_ context.Context, path string, q url.Values) (io.ReadCloser, error) {
 	text, _, broken, refused := s.serve(keyOf(path, q), q)
 	if refused != nil {
-		return nil, s.Refused(refused.Code, refused.Message)
+		return nil, s.Refused(*refused)
 	}
 	if broken {
 		return io.NopCloser(io.MultiReader(strings.NewReader(text), iotest.ErrReader(ErrBroken))), nil
@@ -241,7 +244,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if refused != nil {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(refused.Code)
-		_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q}`, refused.Message)
+		if refused.PodGone {
+			pod := strings.Split(r.URL.Path, "/")[6]
+			_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q,"reason":"NotFound","details":{"name":%q,"kind":"pods"}}`, refused.Message, pod)
+		} else {
+			_, _ = fmt.Fprintf(w, `{"kind":"Status","message":%q}`, refused.Message)
+		}
 		return
 	}
 	_, _ = w.Write([]byte(text))

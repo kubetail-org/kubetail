@@ -812,7 +812,8 @@ func (f *cursorTail) ended(ctx context.Context, h *handle) error {
 // other end is the server's answer for this log: the stream is tailed again once the
 // view sees a later generation of it, and the view's end is judged again. One that
 // ended on an error says so in a stream-skipped notice, once a generation, unless
-// the server only answered that its container is waiting to start.
+// the server only answered that its container is waiting to start or its pod is
+// gone.
 func (f *cursorTail) failed(ctx context.Context, tr *tracked, err error) error {
 	ran := time.Duration(0)
 	if tr.h != nil {
@@ -833,9 +834,10 @@ func (f *cursorTail) failed(ctx context.Context, tr *tracked, err error) error {
 	}
 	tr.ended, tr.endedAt, tr.refused = true, tr.st.gen, refused
 	f.rejudge = true
-	// A waiting container's log is still to come, so its refusal is no skip.
+	// A waiting container's log is still to come, and a gone pod's is finished, so
+	// neither refusal is a skip.
 	waiting := kind == kubelet.FailEnded && tr.st.gen.state == stateWaiting
-	if kind == kubelet.FailNone || waiting || tr.skipped == tr.st.gen {
+	if kind == kubelet.FailNone || kind == kubelet.FailGone || waiting || tr.skipped == tr.st.gen {
 		return nil
 	}
 	tr.skipped = tr.st.gen

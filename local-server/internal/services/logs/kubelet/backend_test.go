@@ -24,23 +24,26 @@ import (
 )
 
 // A read's failure is fatal for the user's credentials or a claim revoked, denied
-// for a 403, ended for any other status under 500 but a 408 or a 429, and
-// transient for anything else; a clean end is none.
+// for a 403, gone for the API server's answer that the pod does not exist,
+// ended for any other status under 500 but a 408 or a 429, and transient for
+// anything else; a clean end is none.
 func TestFailureKind(t *testing.T) {
 	t.Parallel()
 	for err, want := range map[error]Failure{
 		nil:                                FailNone,
 		ErrRevoked:                         FailFatal,
 		fmt.Errorf("read: %w", ErrRevoked): FailFatal,
-		&StatusError{Code: http.StatusUnauthorized}:        FailFatal,
-		&StatusError{Code: http.StatusForbidden}:           FailDenied,
-		&StatusError{Code: http.StatusBadRequest}:          FailEnded,
-		&StatusError{Code: http.StatusNotFound}:            FailEnded,
-		&StatusError{Code: http.StatusRequestTimeout}:      FailTransient,
-		&StatusError{Code: http.StatusTooManyRequests}:     FailTransient,
-		&StatusError{Code: http.StatusInternalServerError}: FailTransient,
-		errors.New("connection reset"):                     FailTransient,
-		ErrRetired:                                         FailTransient,
+		&StatusError{Code: http.StatusUnauthorized}:                                    FailFatal,
+		&StatusError{Code: http.StatusForbidden}:                                       FailDenied,
+		&StatusError{Code: http.StatusBadRequest}:                                      FailEnded,
+		&StatusError{Code: http.StatusNotFound}:                                        FailEnded,
+		&StatusError{Code: http.StatusNotFound, PodGone: true}:                         FailGone,
+		fmt.Errorf("read: %w", &StatusError{Code: http.StatusNotFound, PodGone: true}): FailGone,
+		&StatusError{Code: http.StatusRequestTimeout}:                                  FailTransient,
+		&StatusError{Code: http.StatusTooManyRequests}:                                 FailTransient,
+		&StatusError{Code: http.StatusInternalServerError}:                             FailTransient,
+		errors.New("connection reset"):                                                 FailTransient,
+		ErrRetired:                                                                     FailTransient,
 	} {
 		assert.Equal(t, want, FailureKind(err), "%v", err)
 	}

@@ -59,8 +59,11 @@ const (
 	// this stream's alone.
 	FailDenied
 	// failEnded is any other status under 500, the server's answer for this log
-	// now (a container waiting to start, a pod gone).
+	// now (a container waiting to start).
 	FailEnded
+	// failGone is the API server's answer that the stream's pod is deleted, as a
+	// rollout's are, so its log is finished rather than failed.
+	FailGone
 	// failTransient is a 5xx, a 408, a 429 or a transport error, which a follow
 	// retries: a request the server timed out or throttled says nothing about
 	// the log.
@@ -89,6 +92,8 @@ func FailureKind(err error) Failure {
 		return FailFatal
 	case se.Code == http.StatusForbidden:
 		return FailDenied
+	case se.PodGone:
+		return FailGone
 	}
 	return FailEnded
 }

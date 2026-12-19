@@ -24,7 +24,7 @@ vi.mock('@tauri-apps/api/core', () => factory());
 const { onError } = await import('@/lib/error-bus');
 const { LogsWindowFooter } = await import('./footer');
 
-const feed = (over: Partial<LogFeed> = {}): LogFeed => ({ state: 'live', pods: 2, containers: 2, ...over });
+const feed = (over: Partial<LogFeed> = {}): LogFeed => ({ state: 'live', ...over });
 
 const dot = () => screen.getByTestId('logs-window-feed').querySelector('[aria-hidden]');
 
@@ -34,9 +34,9 @@ beforeEach(() => {
 });
 
 describe('LogsWindowFooter', () => {
-  it('says the feed is live, with a green dot, and counts its pods and containers', () => {
+  it('says the feed is live, with a green dot', () => {
     render(<LogsWindowFooter feed={feed()} />);
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent('Live · 2 pods · 2 containers');
+    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(/^Live$/);
     expect(dot()).toHaveClass('bg-success');
   });
 
@@ -47,16 +47,6 @@ describe('LogsWindowFooter', () => {
     render(<LogsWindowFooter feed={feed({ state })} />);
     expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(word);
     expect(dot()).toHaveClass('bg-muted-foreground');
-  });
-
-  it('counts one pod and one container in the singular', () => {
-    render(<LogsWindowFooter feed={feed({ pods: 1, containers: 1 })} />);
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent('Live · 1 pod · 1 container');
-  });
-
-  it('hides the counts until the first line arrives', () => {
-    render(<LogsWindowFooter feed={feed({ pods: 0, containers: 0 })} />);
-    expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(/^Live$/);
   });
 
   it('draws no feed while no viewer draws', () => {
@@ -90,7 +80,7 @@ describe('LogsWindowFooter', () => {
     ['loading', 'Loading'],
     ['failed', 'Not loaded'],
   ] as const)('draws %s as %s', (state, label) => {
-    render(<LogsWindowFooter feed={feed({ state, pods: 0, containers: 0 })} />);
+    render(<LogsWindowFooter feed={feed({ state })} />);
     expect(screen.getByTestId('logs-window-feed')).toHaveTextContent(new RegExp(`^${label}$`));
   });
 

@@ -1094,19 +1094,18 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(slot).not.toContainElement(said);
     });
 
-    it('reports the feed: loading, live with its pods and containers, then paused, then ended', async () => {
+    it('reports the feed: loading, live, then paused, then ended', async () => {
       const s = scripted();
       const onFeed = vi.fn();
       mount(action(), { onFeed });
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'loading', pods: 0, containers: 0 });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'loading' });
 
-      const held = [line(0), line(1, { podName: 'worker' }), line(2, { podName: 'worker', containerName: 'sidecar' })];
-      await answer(s.fetches[0], { ...page(0, 3, { edges: { ...START, ...END } }), lines: held });
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', pods: 2, containers: 3 });
+      await answer(s.fetches[0], page(0, 3, { edges: { ...START, ...END } }));
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live' });
 
       fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
       await frame();
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'paused', pods: 2, containers: 3 });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'paused' });
 
       fireEvent.click(screen.getByRole('button', { name: 'Play' }));
       await frame();
@@ -1114,7 +1113,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
         s.follows.at(-1)!.onFrame({ kind: 'Ended', reason: 'the pod was deleted' });
       });
       await frame(2);
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'ended', pods: 2, containers: 3 });
+      expect(onFeed).toHaveBeenLastCalledWith({ state: 'ended' });
     });
 
     it('reports loading, never live, while a jump to the start lands', async () => {
@@ -1166,20 +1165,6 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
       fireEvent.change(within(slot).getByRole('textbox', { name: 'Grep' }), { target: { value: 'panic' } });
       expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('No search applied');
-    });
-
-    it('counts the pod a new line brings', async () => {
-      const s = scripted();
-      const onFeed = vi.fn();
-      mount(action(), { onFeed });
-      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', pods: 1, containers: 1 });
-
-      await act(async () => {
-        s.follows.at(-1)!.onFrame({ kind: 'Line', line: line(20, { podName: 'worker' }) });
-      });
-      await frame(2);
-      expect(onFeed).toHaveBeenLastCalledWith({ state: 'live', pods: 2, containers: 2 });
     });
   });
 });
