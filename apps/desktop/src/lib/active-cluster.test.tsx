@@ -43,6 +43,8 @@ vi.mock('@/routes/__root', async () => {
 });
 vi.mock('@/layouts/app-layout', () => ({ AppLayout: () => null }));
 vi.mock('@/components/shell/onboarding', () => ({ OnboardingGate: () => null }));
+const writes = vi.hoisted(() => ({ settled: true }));
+vi.mock('@/lib/cluster-writes', () => ({ useClusterWrites: () => ({ settled: writes.settled }) }));
 
 const { createGraphqlClient } = await import('@/lib/graphql/client');
 const { ClustersProvider } = await import('./clusters');
@@ -167,6 +169,7 @@ afterEach(() => {
 
 beforeEach(() => {
   drawnIDs.length = 0;
+  writes.settled = true;
   invokeMock.mockReset();
   channels.length = 0;
   let id = 0;
@@ -529,6 +532,24 @@ describe('useFixWindowCluster', () => {
     });
     await waitFor(() => expect(search(router).cluster).toBe('a'));
     expect(router.history.length).toBe(entries);
+  });
+
+  it("waits for the list to show the window's own cluster writes", async () => {
+    writes.settled = false;
+    const { router } = await renderWithRouter(buildTree(), '/chat');
+    await act(async () => {
+      listClusters([
+        { id: 'a', name: 'prod', current: true },
+        { id: 'b', name: 'staging' },
+      ]);
+    });
+    expect(search(router).cluster).toBeUndefined();
+
+    writes.settled = true;
+    await act(async () => {
+      pushClusterModified(channelFor, { id: 'b', name: 'staging', isDefault: true });
+    });
+    await waitFor(() => expect(search(router).cluster).toBe('b'));
   });
 
   // The log windows close on a change from one cluster to another, so the default's ID,

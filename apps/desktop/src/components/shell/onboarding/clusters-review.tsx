@@ -109,7 +109,7 @@ function ClusterRow({ cluster, isDefault }: { cluster: Cluster; isDefault: boole
       <Checkbox
         aria-labelledby={nameId}
         checked={spec.enabled}
-        disabled={writes.isEnabling(id)}
+        disabled={writes.isWriting(id)}
         onCheckedChange={(enabled) => writes.setEnabled(id, enabled)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
@@ -139,7 +139,7 @@ function ClusterRow({ cluster, isDefault }: { cluster: Cluster; isDefault: boole
               variant="ghost"
               size="sm"
               aria-labelledby={`${setDefaultId} ${nameId}`}
-              disabled={writes.defaultPending}
+              disabled={writes.defaultPending || writes.isWriting(id)}
               onClick={() => writes.setDefault(id, true)}
             >
               Set as default

@@ -37,13 +37,14 @@ vi.mock('@/lib/desktop-settings', () => ({
 // The cluster writes, real, over a held mutation and a cluster watch the test moves.
 const writes = vi.hoisted(() => ({
   defaultID: 'a',
+  listSettled: true,
   setDefault: vi.fn<(variables: unknown) => Promise<{ error?: unknown }>>(),
 }));
 vi.mock('urql', () => ({ useMutation: () => [{}, writes.setDefault] }));
 vi.mock('@/lib/clusters', () => ({
   useClusters: () => ({
     clusters: ['a', 'b'].map((id) => ({ id, spec: { enabled: true, isDefault: id === writes.defaultID } })),
-    phase: 'live',
+    settled: writes.listSettled,
   }),
 }));
 
@@ -72,7 +73,15 @@ const { OnboardingGate } = await import('./gate');
 // The app pins the window to the default it mounts on, as useFixWindowCluster does.
 function App() {
   const [opened] = useState(writes.defaultID);
-  return <p>the app, on {opened}</p>;
+  const { setDefault } = useClusterWrites();
+  return (
+    <>
+      <p>the app, on {opened}</p>
+      <button type="button" onClick={() => setDefault('a', true)}>
+        pick a
+      </button>
+    </>
+  );
 }
 
 function renderGate() {
@@ -94,6 +103,7 @@ beforeEach(() => {
   settings.unsubscribe.mockReset();
   settings.onUpdate = undefined;
   writes.defaultID = 'a';
+  writes.listSettled = true;
   writes.setDefault.mockReset();
   writes.setDefault.mockResolvedValue({});
 });
@@ -154,10 +164,34 @@ describe('OnboardingGate', () => {
     rerender();
     expect(screen.getByText('the app, on b')).toBeInTheDocument();
 
-    // A later default write leaves the app in place.
+    // A later default write, in flight and then answered, leaves the app in place.
+    let answerLater!: (result: { error?: unknown }) => void;
+    writes.setDefault.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerLater = resolve;
+      }),
+    );
+    const app = screen.getByText('the app, on b');
+    fireEvent.click(screen.getByRole('button', { name: 'pick a' }));
+    expect(screen.getByText('the app, on b')).toBe(app);
+    await act(async () => answerLater({}));
+    expect(screen.getByText('the app, on b')).toBe(app);
     writes.defaultID = 'a';
     rerender();
-    expect(screen.getByText('the app, on b')).toBeInTheDocument();
+    expect(screen.getByText('the app, on b')).toBe(app);
+  });
+
+  it('opens the app while the cluster list is not current, which the app waits on itself', async () => {
+    const { rerender } = renderGate();
+    fireEvent.click(screen.getByRole('button', { name: 'pick b' }));
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    await act(async () => {});
+    expect(screen.getByText('finishing')).toBeInTheDocument();
+
+    // b's row names it but cannot be read.
+    writes.listSettled = false;
+    rerender();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
   });
 
   it('opens the app once a refused pick answers', async () => {

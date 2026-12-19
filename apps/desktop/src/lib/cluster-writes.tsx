@@ -14,8 +14,8 @@
 
 // The window's writes of a cluster's enabled flag and of the default cluster, for every
 // view that makes them. Views draw the values from clusterCollectionWatch; this holds a
-// control while its write is in flight, keeps what Local-Server refused, and follows
-// each write it took until the watch shows it.
+// row's controls while a write to it is in flight, keeps what Local-Server refused, and
+// keeps the flags each write it took set until a settled list shows them.
 import { createContext, useContext, useMemo, useRef, useState } from 'react';
 import { useMutation } from 'urql';
 
@@ -28,9 +28,11 @@ export type ClusterWrite = { id: string; kind: 'enabled' | 'default'; value: boo
 // A write Local-Server refused.
 export type ClusterWriteRefusal = Omit<ClusterWrite, 'id'>;
 
+type Flags = { enabled?: boolean; isDefault?: boolean };
+
 type Locks = {
-  // The clusters whose enabled write is in flight.
-  enabling: ReadonlySet<string>;
+  // The clusters a write to is in flight.
+  writing: ReadonlySet<string>;
   defaultPending: boolean;
 };
 
@@ -38,50 +40,74 @@ export type ClusterWrites = {
   // Each does nothing while its control is held.
   setEnabled: (id: string, enabled: boolean) => void;
   setDefault: (id: string, isDefault: boolean) => void;
-  // Whether the cluster's enable control is held.
-  isEnabling: (id: string) => boolean;
-  // Whether every default control is held: a default write is in flight.
+  // Whether a write to the cluster is in flight: its row's controls are held.
+  isWriting: (id: string) => boolean;
+  // Whether a default write is in flight: every default control is held.
   defaultPending: boolean;
-  // The cluster's last refused write, until the next write to it or the watch shows
+  // The cluster's refused write, until the next write to it or a settled list shows
   // its value.
   refusal: (id: string) => ClusterWriteRefusal | undefined;
-  // No write is in flight, and the watch shows each one Local-Server took. A watch that
-  // is not live counts as showing them: the window picks no cluster from it.
+  // No write is in flight and a settled list shows every flag the writes taken set: the
+  // window can pick its cluster from the default.
   settled: boolean;
 };
 
 const ClusterWritesCtx = createContext<ClusterWrites | null>(null);
 
-// Whether the record shows the write. A record gone shows every write to it.
-function shows(clusters: Cluster[], write: ClusterWrite): boolean {
-  const record = clusters.find((c) => c.id === write.id);
-  if (!record) return true;
-  return (write.kind === 'enabled' ? record.spec.enabled : record.spec.isDefault) === write.value;
+// The flags Local-Server sets on taking the write: a disable clears the default, and a
+// pick clears every other row's.
+function expectedAfter(prev: ReadonlyMap<string, Flags>, write: ClusterWrite, rows: string[]) {
+  const next = new Map(prev);
+  const set = (id: string, flags: Flags) => next.set(id, { ...next.get(id), ...flags });
+  if (write.kind === 'enabled') set(write.id, write.value ? { enabled: true } : { enabled: false, isDefault: false });
+  else {
+    if (write.value) for (const id of new Set([...rows, ...prev.keys()])) set(id, { isDefault: false });
+    set(write.id, { isDefault: write.value });
+  }
+  return next;
 }
 
-// A write taken replaces any earlier one to its cluster, and a default write every
-// earlier default write: Local-Server moves the flag off the old default, so the watch
-// may never show the earlier value.
-const supersedes = (next: ClusterWrite) => (w: ClusterWrite) =>
-  w.id === next.id || (next.kind === 'default' && w.kind === 'default');
+// The flags the list does not show yet. A row gone shows every flag.
+function unshown(expected: ReadonlyMap<string, Flags>, clusters: Cluster[]) {
+  const next = new Map<string, Flags>();
+  for (const [id, flags] of expected) {
+    const spec = clusters.find((c) => c.id === id)?.spec;
+    if (!spec) continue;
+    const left: Flags = {};
+    if (flags.enabled !== undefined && flags.enabled !== spec.enabled) left.enabled = flags.enabled;
+    if (flags.isDefault !== undefined && flags.isDefault !== spec.isDefault) left.isDefault = flags.isDefault;
+    if (Object.keys(left).length > 0) next.set(id, left);
+  }
+  return next;
+}
+
+const flagCount = (flags: ReadonlyMap<string, Flags>) =>
+  [...flags.values()].reduce((n, f) => n + Object.keys(f).length, 0);
+
+function shows(clusters: Cluster[], write: ClusterWrite) {
+  const spec = clusters.find((c) => c.id === write.id)?.spec;
+  return !spec || (write.kind === 'enabled' ? spec.enabled : spec.isDefault) === write.value;
+}
 
 export function ClusterWritesProvider({ children }: { children: React.ReactNode }) {
   const [, sendEnabled] = useMutation(ClusterEnabledSetMutation);
   const [, sendDefault] = useMutation(ClusterDefaultSetMutation);
-  const { clusters, phase } = useClusters();
-  const [locks, setLocks] = useState<Locks>({ enabling: new Set(), defaultPending: false });
+  // `settled`: live, and every row on show is current. A held or unread row can show a
+  // flag Local-Server has since changed.
+  const { clusters, settled: listSettled } = useClusters();
+  const [locks, setLocks] = useState<Locks>({ writing: new Set(), defaultPending: false });
   const [refused, setRefused] = useState<ReadonlyMap<string, ClusterWrite>>(new Map());
-  // The writes Local-Server took that the watch does not show yet.
-  const [unshown, setUnshown] = useState<readonly ClusterWrite[]>([]);
+  const [expected, setExpected] = useState<ReadonlyMap<string, Flags>>(new Map());
   // What a press checks: a second click can land before the first one's render.
   const held = useRef(locks);
-  // Each cluster's latest write: only it may draw a refusal or be followed.
-  const latest = useRef(new Map<string, number>());
-  const sequence = useRef(0);
 
-  // Forget each write once a live watch shows it.
-  if (phase === 'live' && clusters && unshown.some((w) => shows(clusters, w))) {
-    setUnshown(unshown.filter((w) => !shows(clusters, w)));
+  // Forget each flag, and each refusal, once a settled list shows it.
+  if (listSettled && clusters) {
+    const left = unshown(expected, clusters);
+    if (flagCount(left) !== flagCount(expected)) setExpected(left);
+    if ([...refused.values()].some((w) => shows(clusters, w))) {
+      setRefused(new Map([...refused].filter(([, w]) => !shows(clusters, w))));
+    }
   }
 
   const value = useMemo((): ClusterWrites => {
@@ -90,59 +116,51 @@ export function ClusterWritesProvider({ children }: { children: React.ReactNode 
       setLocks(held.current);
     };
 
-    const send = (write: ClusterWrite, request: () => Promise<{ error?: unknown }>, release: () => void) => {
-      sequence.current += 1;
-      const n = sequence.current;
-      latest.current.set(write.id, n);
-      setRefused((prev) => new Map([...prev].filter(([id]) => id !== write.id)));
+    // One write to a row at a time, so Local-Server takes a row's writes in the order
+    // they were made.
+    const send = (write: ClusterWrite, request: () => Promise<{ error?: unknown }>) => {
+      const { id, kind } = write;
+      const rows = clusters?.map((c) => c.id) ?? [];
+      lock((prev) => ({
+        writing: new Set(prev.writing).add(id),
+        defaultPending: prev.defaultPending || kind === 'default',
+      }));
+      setRefused((prev) => new Map([...prev].filter(([key]) => key !== id)));
       void request().then(({ error }) => {
-        release();
-        if (latest.current.get(write.id) !== n) return;
-        if (error) setRefused((prev) => new Map(prev).set(write.id, write));
-        else setUnshown((prev) => [...prev.filter((w) => !supersedes(write)(w)), write]);
+        lock((prev) => {
+          const writing = new Set(prev.writing);
+          writing.delete(id);
+          return { writing, defaultPending: prev.defaultPending && kind !== 'default' };
+        });
+        if (error) setRefused((prev) => new Map(prev).set(id, write));
+        else setExpected((prev) => expectedAfter(prev, write, rows));
       });
     };
 
     const setEnabled = (id: string, enabled: boolean) => {
-      if (held.current.enabling.has(id)) return;
-      lock((prev) => ({ ...prev, enabling: new Set(prev.enabling).add(id) }));
-      send(
-        { id, kind: 'enabled', value: enabled },
-        () => sendEnabled({ id, enabled }),
-        () =>
-          lock((prev) => {
-            const enabling = new Set(prev.enabling);
-            enabling.delete(id);
-            return { ...prev, enabling };
-          }),
-      );
+      if (held.current.writing.has(id)) return;
+      send({ id, kind: 'enabled', value: enabled }, () => sendEnabled({ id, enabled }));
     };
 
     const setDefault = (id: string, isDefault: boolean) => {
-      if (held.current.defaultPending) return;
-      lock((prev) => ({ ...prev, defaultPending: true }));
-      send(
-        { id, kind: 'default', value: isDefault },
-        () => sendDefault({ id, isDefault }),
-        () => lock((prev) => ({ ...prev, defaultPending: false })),
-      );
+      if (held.current.writing.has(id) || held.current.defaultPending) return;
+      send({ id, kind: 'default', value: isDefault }, () => sendDefault({ id, isDefault }));
     };
 
     const refusal = (id: string) => {
       const write = refused.get(id);
-      if (!write || (clusters && shows(clusters, write))) return undefined;
-      return { kind: write.kind, value: write.value };
+      return write && { kind: write.kind, value: write.value };
     };
 
     return {
       setEnabled,
       setDefault,
-      isEnabling: (id) => locks.enabling.has(id),
+      isWriting: (id) => locks.writing.has(id),
       defaultPending: locks.defaultPending,
       refusal,
-      settled: locks.enabling.size === 0 && !locks.defaultPending && (phase !== 'live' || unshown.length === 0),
+      settled: locks.writing.size === 0 && expected.size === 0,
     };
-  }, [locks, refused, unshown, clusters, phase, sendEnabled, sendDefault]);
+  }, [locks, refused, expected, clusters, sendEnabled, sendDefault]);
   return <ClusterWritesCtx.Provider value={value}>{children}</ClusterWritesCtx.Provider>;
 }
 

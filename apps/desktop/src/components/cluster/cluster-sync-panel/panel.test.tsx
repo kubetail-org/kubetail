@@ -1958,7 +1958,9 @@ describe('ClusterSyncPanel', () => {
       answer({ status: 200, body: JSON.stringify({ data: null, errors: [{ message: 'refused' }] }) }),
     );
     expect(screen.getByRole('button', { name: /disable prod-us/i })).toBeEnabled();
-    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t disable prod-us');
+    const rowOf = (name: RegExp) => screen.getByRole('button', { name }).closest('tr')!;
+    expect(within(rowOf(/disable prod-us/i)).getByRole('alert')).toHaveTextContent('Couldn’t disable prod-us');
+    expect(within(rowOf(/disable staging/i)).queryByRole('alert')).toBeNull();
   });
 
   // Whether there is anything to clear comes off the live contents state watch, not the cache

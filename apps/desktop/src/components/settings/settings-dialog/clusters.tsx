@@ -139,7 +139,10 @@ function RowMenu({ cluster, title, resettable }: { cluster: Cluster; title: stri
         {/* A disabled cluster can be neither the default nor synced. */}
         {spec.enabled && (
           <>
-            <DropdownMenuItem disabled={writes.defaultPending} onClick={() => writes.setDefault(id, !spec.isDefault)}>
+            <DropdownMenuItem
+              disabled={writes.defaultPending || writes.isWriting(id)}
+              onClick={() => writes.setDefault(id, !spec.isDefault)}
+            >
               {spec.isDefault ? 'Remove as default' : 'Set as default'}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void setSyncEnabled({ id, syncEnabled: !spec.syncEnabled })}>
@@ -147,7 +150,7 @@ function RowMenu({ cluster, title, resettable }: { cluster: Cluster; title: stri
             </DropdownMenuItem>
           </>
         )}
-        <DropdownMenuItem disabled={writes.isEnabling(id)} onClick={() => writes.setEnabled(id, !spec.enabled)}>
+        <DropdownMenuItem disabled={writes.isWriting(id)} onClick={() => writes.setEnabled(id, !spec.enabled)}>
           {spec.enabled ? 'Disable' : 'Enable'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

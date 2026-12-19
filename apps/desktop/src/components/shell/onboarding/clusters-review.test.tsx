@@ -214,6 +214,8 @@ describe('ClustersReview', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: 'prod' }));
     expect(within(dialog).getByRole('checkbox', { name: 'prod' })).toHaveAttribute('aria-disabled', 'true');
     expect(within(dialog).getByRole('checkbox', { name: 'staging' })).not.toHaveAttribute('aria-disabled');
+    // The row's other control waits too, so its writes reach Local-Server in order.
+    expect(within(dialog).getByRole('button', { name: 'Set as default prod' })).toBeDisabled();
 
     await user.click(within(dialog).getByRole('button', { name: 'Set as default staging' }));
     expect(within(dialog).getByRole('button', { name: 'Set as default dev' })).toBeDisabled();

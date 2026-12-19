@@ -20,6 +20,7 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
 
+import { useClusterWrites } from '@/lib/cluster-writes';
 import { useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
@@ -111,7 +112,7 @@ export function useActiveCluster(): ActiveCluster {
 }
 
 // Fixes the window's cluster in the `cluster` param, so a later change to the default moves
-// no open window. It writes only from a settled list: the default with no param, the
+// no open window. It writes only from a settled list that shows the window's cluster writes: the default with no param, the
 // default in place of an absent param, or no param when there is no default. A param whose
 // record is held stays, however that record reads. Replaces the history entry: it is not a
 // move the user made, so Back must not undo it. Called once per window, by `AppLayout`.
@@ -119,11 +120,12 @@ export function useFixWindowCluster() {
   const { cluster: param } = useSearch({ strict: false });
   const navigate = useNavigate();
   const { settled, absent } = useClusters();
+  const writesSettled = useClusterWrites().settled;
   const defaultID = useKubeConfig().kubeConfig?.defaultClusterID || undefined;
 
   useEffect(() => {
-    if (!settled) return;
+    if (!settled || !writesSettled) return;
     if (param === undefined ? defaultID === undefined : !absent(param)) return;
     void navigate({ to: '.', search: (prev) => ({ ...prev, cluster: defaultID }), replace: true });
-  }, [param, defaultID, settled, absent, navigate]);
+  }, [param, defaultID, settled, writesSettled, absent, navigate]);
 }

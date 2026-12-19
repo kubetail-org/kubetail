@@ -949,7 +949,7 @@ function ClusterRow({
               variant="ghost"
               size="icon-sm"
               aria-label={`${enabled ? 'Disable' : 'Enable'} ${name}`}
-              disabled={orphaned || writes.isEnabling(cluster.id)}
+              disabled={orphaned || writes.isWriting(cluster.id)}
               onClick={() => writes.setEnabled(cluster.id, !enabled)}
             >
               {enabled ? <Power className="size-4" aria-hidden /> : <PowerOff className="size-4" aria-hidden />}

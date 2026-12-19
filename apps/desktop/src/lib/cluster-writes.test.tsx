@@ -15,14 +15,12 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
-
 type Answer = { error?: unknown };
 type ClusterRecord = { id: string; spec: { enabled: boolean; isDefault: boolean } };
 
-const { mutations, watch } = vi.hoisted(() => ({
+const { mutations, list } = vi.hoisted(() => ({
   mutations: {} as Record<string, Mock<(variables: unknown) => Promise<Answer>>>,
-  watch: { clusters: null, phase: 'live' } as { clusters: ClusterRecord[] | null; phase: SubscriptionPhase },
+  list: { clusters: null, settled: true } as { clusters: ClusterRecord[] | null; settled: boolean },
 }));
 vi.mock('urql', () => ({
   useMutation: (doc: string) => {
@@ -32,7 +30,7 @@ vi.mock('urql', () => ({
 }));
 // Each document is its name, so the mock can tell the mutations apart.
 vi.mock('@/gql', () => ({ graphql: (source: string) => /(?:query|mutation|subscription) (\w+)/.exec(source)![1] }));
-vi.mock('@/lib/clusters', () => ({ useClusters: () => ({ clusters: watch.clusters, phase: watch.phase }) }));
+vi.mock('@/lib/clusters', () => ({ useClusters: () => ({ clusters: list.clusters, settled: list.settled }) }));
 
 const { ClusterWritesProvider, useClusterWrites } = await import('./cluster-writes');
 
@@ -47,22 +45,26 @@ function held() {
 
 const refused: Answer = { error: new Error('refused') };
 
-const record = (id: string, enabled = true, isDefault = false): ClusterRecord => ({ id, spec: { enabled, isDefault } });
+// A row: `d` marks the default, `off` a disabled one.
+const row = (id: string, ...marks: ('d' | 'off')[]): ClusterRecord => ({
+  id,
+  spec: { enabled: !marks.includes('off'), isDefault: marks.includes('d') },
+});
 
 function renderWrites() {
   const rendered = renderHook(() => useClusterWrites(), { wrapper: ClusterWritesProvider });
   // Delivers a watch frame.
-  const frame = (clusters: ClusterRecord[] | null, phase: SubscriptionPhase = 'live') => {
-    watch.clusters = clusters;
-    watch.phase = phase;
+  const frame = (clusters: ClusterRecord[], settled = true) => {
+    list.clusters = clusters;
+    list.settled = settled;
     rendered.rerender();
   };
   return { ...rendered, frame };
 }
 
 beforeEach(() => {
-  watch.clusters = [record('a'), record('b')];
-  watch.phase = 'live';
+  list.clusters = [row('a', 'd'), row('b')];
+  list.settled = true;
   for (const name of ['ClusterEnabledSet', 'ClusterDefaultSet']) {
     mutations[name] ??= vi.fn();
     mutations[name].mockReset();
@@ -76,106 +78,91 @@ describe('useClusterWrites', () => {
     expect(() => renderHook(() => useClusterWrites())).toThrow(/ClusterWritesProvider/);
   });
 
-  describe('enabled writes', () => {
-    it('holds the cluster while its write is in flight, sending no second one', async () => {
+  describe('locks', () => {
+    it('holds a row while a write to it is in flight, sending nothing more to it', async () => {
       const write = held();
       mutations.ClusterEnabledSet.mockReturnValueOnce(write.promise);
       const { result } = renderWrites();
 
       act(() => {
-        result.current.setEnabled('a', false);
-        // A second click before the first one's render.
-        result.current.setEnabled('a', true);
+        result.current.setEnabled('b', false);
+        // Clicks before the first one's render.
+        result.current.setEnabled('b', true);
+        result.current.setDefault('b', true);
       });
-      expect(result.current.isEnabling('a')).toBe(true);
-      expect(result.current.isEnabling('b')).toBe(false);
-      act(() => result.current.setEnabled('b', false));
+      expect(result.current.isWriting('b')).toBe(true);
+      expect(result.current.isWriting('a')).toBe(false);
+      expect(result.current.defaultPending).toBe(false);
+      act(() => result.current.setEnabled('a', false));
       expect(mutations.ClusterEnabledSet.mock.calls).toEqual([
-        [{ id: 'a', enabled: false }],
         [{ id: 'b', enabled: false }],
+        [{ id: 'a', enabled: false }],
       ]);
+      expect(mutations.ClusterDefaultSet).not.toHaveBeenCalled();
 
       await write.answer();
-      expect(result.current.isEnabling('a')).toBe(false);
-      expect(result.current.refusal('a')).toBeUndefined();
+      expect(result.current.isWriting('b')).toBe(false);
     });
 
+    it('holds every default write, and the row, while one is in flight', async () => {
+      const pick = held();
+      mutations.ClusterDefaultSet.mockReturnValueOnce(pick.promise);
+      const { result } = renderWrites();
+
+      act(() => {
+        result.current.setDefault('b', true);
+        result.current.setDefault('a', false);
+        result.current.setEnabled('b', false);
+      });
+      expect(result.current.defaultPending).toBe(true);
+      expect(result.current.isWriting('b')).toBe(true);
+      expect(mutations.ClusterDefaultSet).toHaveBeenCalledExactlyOnceWith({ id: 'b', isDefault: true });
+      expect(mutations.ClusterEnabledSet).not.toHaveBeenCalled();
+
+      await pick.answer();
+      expect(result.current.defaultPending).toBe(false);
+      expect(result.current.isWriting('b')).toBe(false);
+    });
+  });
+
+  describe('refusals', () => {
     it('keeps a refusal until the next write to the cluster', async () => {
       mutations.ClusterEnabledSet.mockResolvedValueOnce(refused);
       const { result } = renderWrites();
 
-      await act(async () => result.current.setEnabled('a', false));
-      expect(result.current.isEnabling('a')).toBe(false);
-      expect(result.current.refusal('a')).toEqual({ kind: 'enabled', value: false });
-
-      // Another cluster's write leaves it.
       await act(async () => result.current.setEnabled('b', false));
-      expect(result.current.refusal('a')).toEqual({ kind: 'enabled', value: false });
+      expect(result.current.refusal('b')).toEqual({ kind: 'enabled', value: false });
+      // Another cluster's write leaves it.
+      await act(async () => result.current.setEnabled('a', false));
+      expect(result.current.refusal('b')).toEqual({ kind: 'enabled', value: false });
 
       const retry = held();
       mutations.ClusterEnabledSet.mockReturnValueOnce(retry.promise);
-      act(() => result.current.setEnabled('a', false));
-      expect(result.current.refusal('a')).toBeUndefined();
+      act(() => result.current.setEnabled('b', false));
+      expect(result.current.refusal('b')).toBeUndefined();
       await retry.answer();
     });
 
-    it('drops a refusal the watch shows was taken after all', async () => {
-      mutations.ClusterEnabledSet.mockResolvedValueOnce(refused);
-      const { result, frame } = renderWrites();
-      await act(async () => result.current.setEnabled('a', false));
-      expect(result.current.refusal('a')).toBeDefined();
-
-      frame([record('a', false), record('b')]);
-      expect(result.current.refusal('a')).toBeUndefined();
-    });
-  });
-
-  describe('default writes', () => {
-    it('holds every default write while one is in flight', async () => {
-      const first = held();
-      mutations.ClusterDefaultSet.mockReturnValueOnce(first.promise);
-      const { result } = renderWrites();
-
-      act(() => {
-        result.current.setDefault('a', true);
-        result.current.setDefault('b', true);
-      });
-      expect(result.current.defaultPending).toBe(true);
-      expect(mutations.ClusterDefaultSet).toHaveBeenCalledExactlyOnceWith({ id: 'a', isDefault: true });
-
-      await first.answer();
-      expect(result.current.defaultPending).toBe(false);
-      act(() => result.current.setDefault('b', true));
-      expect(mutations.ClusterDefaultSet).toHaveBeenLastCalledWith({ id: 'b', isDefault: true });
-    });
-
-    it('draws a refusal on its cluster', async () => {
+    it('forgets a refusal a settled list shows was taken, for good', async () => {
       mutations.ClusterDefaultSet.mockResolvedValueOnce(refused);
-      const { result } = renderWrites();
-      await act(async () => result.current.setDefault('a', true));
-      expect(result.current.refusal('a')).toEqual({ kind: 'default', value: true });
+      const { result, frame } = renderWrites();
+      await act(async () => result.current.setDefault('b', true));
+      expect(result.current.refusal('b')).toEqual({ kind: 'default', value: true });
+
+      // A list not yet current proves nothing.
+      frame([row('a'), row('b', 'd')], false);
+      expect(result.current.refusal('b')).toBeDefined();
+
+      frame([row('a'), row('b', 'd')]);
+      expect(result.current.refusal('b')).toBeUndefined();
+      frame([row('a', 'd'), row('b')]);
+      expect(result.current.refusal('b')).toBeUndefined();
     });
-  });
-
-  it('draws only the refusal of the latest write to a row', async () => {
-    const disable = held();
-    mutations.ClusterEnabledSet.mockReturnValueOnce(disable.promise);
-    mutations.ClusterDefaultSet.mockResolvedValueOnce(refused);
-    const { result } = renderWrites();
-
-    act(() => result.current.setEnabled('a', false));
-    await act(async () => result.current.setDefault('a', true));
-    expect(result.current.refusal('a')).toEqual({ kind: 'default', value: true });
-
-    // The disable answers late, refused: the default's refusal stays, and the lock goes.
-    await disable.answer(refused);
-    expect(result.current.isEnabling('a')).toBe(false);
-    expect(result.current.refusal('a')).toEqual({ kind: 'default', value: true });
   });
 });
 
 describe('settled', () => {
-  it('holds while a write is in flight, then until the watch shows it', async () => {
+  it('holds while a pick is in flight, then until a settled list shows it whole', async () => {
     const pick = held();
     mutations.ClusterDefaultSet.mockReturnValueOnce(pick.promise);
     const { result, frame } = renderWrites();
@@ -186,87 +173,84 @@ describe('settled', () => {
     await pick.answer();
     expect(result.current.settled).toBe(false);
 
-    frame([record('a'), record('b', true, true)]);
-    expect(result.current.settled).toBe(true);
-  });
-
-  it('forgets a pick once the watch shows it, so a later change to the record holds nothing', async () => {
-    const { result, frame } = renderWrites();
-    await act(async () => result.current.setDefault('b', true));
-    frame([record('a'), record('b', true, true)]);
-
-    // Disabling b clears its default flag.
-    await act(async () => result.current.setEnabled('b', false));
+    // b's frame before a's clear: a is still first among the defaults.
+    frame([row('a', 'd'), row('b', 'd')]);
     expect(result.current.settled).toBe(false);
-    frame([record('a'), record('b', false, false)]);
-    expect(result.current.settled).toBe(true);
-  });
-
-  it('waits on a disable alone, which can move the default', async () => {
-    watch.clusters = [record('a'), record('b', true, true)];
-    const { result, frame } = renderWrites();
-    await act(async () => result.current.setEnabled('b', false));
+    // Current-looking rows the list cannot vouch for.
+    frame([row('a'), row('b', 'd')], false);
     expect(result.current.settled).toBe(false);
 
-    frame([record('a'), record('b', false, false)]);
+    frame([row('a'), row('b', 'd')]);
     expect(result.current.settled).toBe(true);
   });
 
-  it('follows only the later of two writes the watch may fold together', async () => {
+  it('forgets what the list showed, so a later change to the row holds nothing', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    frame([row('a'), row('b', 'd')]);
+    expect(result.current.settled).toBe(true);
+
+    // Another window moves the default back.
+    frame([row('a', 'd'), row('b')]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('waits on a disable alone, which clears the default', async () => {
+    list.clusters = [row('a'), row('b', 'd')];
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setEnabled('b', false));
+    expect(result.current.settled).toBe(false);
+
+    // Disabled, but the frame clearing its default not yet in.
+    frame([row('a'), row('b', 'd', 'off')]);
+    expect(result.current.settled).toBe(false);
+    frame([row('a'), row('b', 'off')]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('waits on a pick that a removal of the old default leaves standing', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    await act(async () => result.current.setDefault('a', false));
+
+    frame([row('a'), row('b')]);
+    expect(result.current.settled).toBe(false);
+    frame([row('a'), row('b', 'd')]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('waits on a pick and then a disable of the same row, in the order made', async () => {
     const { result, frame } = renderWrites();
     await act(async () => result.current.setDefault('b', true));
     await act(async () => result.current.setEnabled('b', false));
-    await act(async () => result.current.setDefault('a', true));
 
-    // One frame: b's pick never shows.
-    frame([record('a', true, true), record('b', false, false)]);
+    // One frame for both: b's pick never shows.
+    frame([row('a'), row('b', 'off')]);
     expect(result.current.settled).toBe(true);
   });
 
-  it('keeps following a write a refused one did not replace', async () => {
+  it('keeps an accepted write when a later one is refused', async () => {
     const { result, frame } = renderWrites();
     await act(async () => result.current.setDefault('b', true));
     mutations.ClusterEnabledSet.mockResolvedValueOnce(refused);
     await act(async () => result.current.setEnabled('b', false));
     expect(result.current.settled).toBe(false);
 
-    frame([record('a'), record('b', true, true)]);
+    frame([row('a'), row('b', 'd')]);
     expect(result.current.settled).toBe(true);
   });
 
-  it('counts a record gone as showing its writes', async () => {
+  it('counts a row gone as showing its writes', async () => {
     const { result, frame } = renderWrites();
     await act(async () => result.current.setDefault('b', true));
-    frame([record('a')]);
+    frame([row('a')]);
     expect(result.current.settled).toBe(true);
-  });
-
-  it('holds nothing while the watch is not live, and follows again once it is', async () => {
-    const { result, frame } = renderWrites();
-    await act(async () => result.current.setDefault('b', true));
-    frame(watch.clusters, 'failed');
-    expect(result.current.settled).toBe(true);
-
-    frame([record('a'), record('b')], 'live');
-    expect(result.current.settled).toBe(false);
   });
 
   it('settles after a refused write', async () => {
     mutations.ClusterDefaultSet.mockResolvedValueOnce(refused);
     const { result } = renderWrites();
-    await act(async () => result.current.setDefault('a', true));
-    expect(result.current.settled).toBe(true);
-  });
-
-  it('follows no write a later one to the cluster overtook', async () => {
-    const disable = held();
-    mutations.ClusterEnabledSet.mockReturnValueOnce(disable.promise);
-    const { result, frame } = renderWrites();
-    act(() => result.current.setEnabled('a', false));
-    await act(async () => result.current.setDefault('a', true));
-    frame([record('a', true, true), record('b')]);
-
-    await disable.answer();
+    await act(async () => result.current.setDefault('b', true));
     expect(result.current.settled).toBe(true);
   });
 });
