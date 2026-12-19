@@ -26,7 +26,6 @@ import { createPortal } from 'react-dom';
 import { useClient } from 'urql';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { type StreamCounts, createStreamCounter } from '@/lib/log-stream-counts';
 import {
   type Client,
   type CoreHandle,
@@ -70,22 +69,18 @@ export type LogViewerProps = {
    * toolbar draws as a row over the lines.
    */
   toolbarSlot?: HTMLElement | null;
-  /** Called with the feed's state and its counts whenever one changes. */
+  /** Called with the feed whenever it changes. */
   onFeed?: (feed: LogFeed) => void;
 };
 
 /**
- * What the lines held come from, and whether new ones arrive: `loading` while a landing is in
- * flight, `failed` once one has failed, `live` while following, `paused` while not (paused, or
- * scrolled off the end), `ended` once the follow has ended.
+ * Whether new lines arrive: `loading` while a landing is in flight, `failed` once one has failed,
+ * `live` while following, `paused` while not (paused, or scrolled off the end), `ended` once the
+ * follow has ended.
  */
 export type LogFeed = {
   state: 'loading' | 'failed' | 'live' | 'paused' | 'ended';
-  pods: number;
-  containers: number;
 };
-
-const NO_STREAMS: StreamCounts = { pods: 0, containers: 0 };
 
 // Only a landing at the end follows, so one in flight is neither live nor paused yet.
 function feedState({
@@ -224,8 +219,6 @@ type RowsProps = {
   scroller: HTMLDivElement | null;
   onSelectionChange: (lines: LogLine[]) => void;
   onRetry: () => void;
-  /** Called with the streams the lines held come from, when they may have changed. */
-  onCounts?: (counts: StreamCounts) => void;
 };
 
 // Drawn by the core's render function under the landing's key, so a landing — whose keys
@@ -239,7 +232,6 @@ function Rows({
   scroller,
   onSelectionChange,
   onRetry,
-  onCounts,
 }: RowsProps) {
   const {
     selectedKeys,
@@ -251,12 +243,6 @@ function Rows({
     handleCellMouseDown,
   } = useSelection(rows, scroller, columns, onSelectionChange);
   const isMultiCellSelection = hasMultipleSelectedCells(selectedCells);
-
-  // A landing mounts its own rows, so its counter starts empty.
-  const [countStreams] = useState(createStreamCounter);
-  useEffect(() => {
-    if (onCounts) onCounts(countStreams(rows));
-  });
 
   // While loading, the overlay over the header and the rows says so.
   let status = null;
@@ -436,14 +422,8 @@ export function LogViewer({
   };
 
   // The feed, for a caller that draws it.
-  const [counts, setCounts] = useState(NO_STREAMS);
-  const onCounts = useCallback(
-    (next: StreamCounts) =>
-      setCounts((prev) => (prev.pods === next.pods && prev.containers === next.containers ? prev : next)),
-    [],
-  );
   const feed = feedState(state);
-  useEffect(() => onFeed?.({ state: feed, ...counts }), [onFeed, feed, counts]);
+  useEffect(() => onFeed?.({ state: feed }), [onFeed, feed]);
 
   // A closed view leaves no range behind for the composer to pull.
   useEffect(() => {
@@ -564,7 +544,6 @@ export function LogViewer({
               scroller={scroller}
               onSelectionChange={onSelectionChange}
               onRetry={() => core.current?.retry()}
-              onCounts={onFeed ? onCounts : undefined}
             />
           )}
         </LogViewerCore>

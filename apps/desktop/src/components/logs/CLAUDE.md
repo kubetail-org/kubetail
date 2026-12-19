@@ -1,6 +1,6 @@
 # src/components/logs — log views
 
-The log panel, the log windows, the log viewer and its headless core, and the transcript's log cards (`components/chat/log-cards/`). Also owns `src/lib/`'s `logs-view.tsx`, `log-windows.tsx`, `log-window-push.ts`, `log-window-state.ts`, `logs-client.ts`, `log-viewport.ts`, `log-stream-counts.ts` and `log-viewer/`. How each card draws in the transcript is in the chat guide ([`../chat/CLAUDE.md`](../chat/CLAUDE.md), *Tool calls*).
+The log panel, the log windows, the log viewer and its headless core, and the transcript's log cards (`components/chat/log-cards/`). Also owns `src/lib/`'s `logs-view.tsx`, `log-windows.tsx`, `log-window-push.ts`, `log-window-state.ts`, `logs-client.ts`, `log-viewport.ts` and `log-viewer/`. How each card draws in the transcript is in the chat guide ([`../chat/CLAUDE.md`](../chat/CLAUDE.md), *Tool calls*).
 
 ## The focused view
 
