@@ -41,6 +41,7 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { useChatOutbox } from '@/lib/chat-outbox';
+import type { Refusal } from '@/lib/chat-outbox';
 import {
   actionKindLabel,
   approvalAnchor,
@@ -65,7 +66,7 @@ import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
-import { catalogRuns, modelOf, useModels } from '@/lib/models';
+import { modelOf, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { cutText, descriptionLine } from '@/lib/visible-text';
 
@@ -1690,20 +1691,20 @@ export function ChatTranscript({
   switching = false,
   footer,
 }: ChatTranscriptProps) {
-  const { models, live: catalogLive } = useModels();
+  const { models } = useModels();
   const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
   // A turn starts only on a cluster ready on a live list: a held row says what it was.
   const { ready } = useActiveCluster();
   // The question Reload or Edit is asking about, while its dialog is open. Its
   // text is taken once, so a snapshot that has yet to deliver it again leaves the
-  // edit alone. `refused` is a send Local-Server turned down: nothing changed, and
-  // the dialog keeps the edit to send again.
+  // edit alone. `refused` is a send Local-Server turned down, with why where there
+  // is a line for it: nothing changed, and the dialog keeps the edit to send again.
   const [rewinding, setRewinding] = useState<{ fromID: string; edit: boolean; question: string | null } | null>(null);
-  const [refused, setRefused] = useState(false);
+  const [refused, setRefused] = useState<{ refusal: Refusal | null } | null>(null);
   // One function for every row, so a streaming answer's frame redraws its row alone.
   const openRewind = useCallback((fromID: string, edit: boolean) => {
     setRewinding({ fromID, edit, question: null });
-    setRefused(false);
+    setRefused(null);
   }, []);
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end, sampled as they scroll. Starts true so opening
@@ -1755,12 +1756,10 @@ export function ChatTranscript({
   const canResend =
     ready && send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
   const canAsk = canResend && permissionMode !== undefined;
-  // A question is asked again on what its answer ran on, which the catalog may no
-  // longer offer: a provider disconnected, a model withdrawn. A catalog held through a
-  // reconnect cannot say, since one may have left meanwhile.
-  const runs = (pick: ModelPick) => catalogLive && catalogRuns(models, pick);
+  // A question is asked again on what its answer ran on, as it is: a model that has
+  // left the catalog is the server's to refuse, and the composer draws why.
   const onAskAgain =
-    failed && question !== null && canAsk && runs(pickOf(last)!)
+    failed && question !== null && canAsk
       ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode })
       : undefined;
 
@@ -1779,23 +1778,20 @@ export function ChatTranscript({
     [rewinding],
   );
   // The dialog waits out what keeps it from sending, a press included, and keeps
-  // the edit: a snapshot loading, a model that left the catalog, a turn another
-  // window started.
+  // the edit: a snapshot loading, a turn another window started.
   const state = snapshotState(phase);
   let unavailable: string | null = null;
   if (state === 'failed') unavailable = 'The messages could not be loaded.';
   else if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
   else if (!ready) unavailable = 'Waiting for this cluster.';
-  else if (!catalogLive) unavailable = 'Waiting for the models to load.';
-  else if (asking && !runs(asking.pick)) unavailable = 'The model this was answered on is unavailable.';
   else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';
   const confirmRewind = async (content: string) => {
     if (!rewind || !asking || !canRewind || unavailable !== null) return;
-    setRefused(false);
+    setRefused(null);
     const switches = { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null };
     const outcome = await resend(rewind.fromID, content, asking.pick, switches, rewind.edit);
     // A held send is the outbox's now, behind Retry.
-    if (outcome.status === 'refused') setRefused(true);
+    if (outcome.status === 'refused') setRefused({ refusal: outcome.refusal });
     else setRewinding(null);
   };
 
@@ -1827,7 +1823,7 @@ export function ChatTranscript({
           labelOf={labelOf}
           last={message.id === last?.id}
           onAskAgain={message.id === last?.id ? onAskAgain : undefined}
-          rewindFrom={asked && runs(asked.pick) ? fromID : undefined}
+          rewindFrom={asked ? fromID : undefined}
           onRewind={canRewind ? openRewind : undefined}
           approveArmMs={approveArmMs}
           sandboxAvailable={sandboxAvailable}

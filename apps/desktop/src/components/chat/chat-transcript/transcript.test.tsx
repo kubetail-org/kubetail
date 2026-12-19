@@ -1217,79 +1217,39 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    // A question is asked again on what its answer ran on: a model the catalog no
-    // longer offers, or an effort it no longer lists, would be refused.
-    it('is not offered on a pick the catalog no longer runs', () => {
-      catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
+    // A question is asked again on what its answer ran on, as it is: the server
+    // decides whether that still runs.
+    it('is offered on a pick the catalog no longer runs, and sends it as it is', async () => {
+      catalog.current = { fetching: false, data: { models: [opus] }, live: false };
       draw(turns);
-      expect(reloads()[0]).toBeDisabled();
-      expect(reloads()[2]).toBeEnabled();
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeEnabled();
 
+      fireEvent.click(reloads()[1]);
+      await confirm('Ask again');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q1', providerID: 'fake', modelID: 'fake', effort: 'low' }),
+      );
+    });
+
+    // The refusal is drawn in the dialog that sent it, which keeps the edit.
+    it("draws the server's refusal of a model that left the catalog, and keeps the edit", async () => {
+      sendMock.mockResolvedValue({
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_MODEL_UNAVAILABLE' } }] },
+      });
       catalog.current = { fetching: false, data: { models: [opus] } };
       draw(turns);
-      for (const button of reloads().slice(4)) expect(button).toBeDisabled();
-    });
-
-    // A catalog held through a reconnect may still list a model that left meanwhile.
-    it('is not offered while the catalog is reconnecting', () => {
-      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
-      draw(turns);
-      for (const button of reloads()) expect(button).toBeDisabled();
-    });
-
-    it('waits in the dialog for a reconnecting catalog, and keeps the edit', async () => {
-      const view = draw(turns);
       fireEvent.click(edits()[1]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
 
-      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
-      view.rerender(
-        wrap(
-          <ChatTranscript
-            messages={[...turns]}
-            phase="live"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
-          />,
-        ),
-      );
-
-      expect(screen.getByText('Waiting for the models to load.')).toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       await confirm('Send');
-      expect(sendMock).not.toHaveBeenCalled();
-    });
 
-    // The model can leave the catalog while the dialog is open: the edit stays.
-    it('keeps the edit when its model leaves the catalog behind the dialog', async () => {
-      const view = draw(turns);
-      fireEvent.click(edits()[1]);
-      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
-
-      catalog.current = { fetching: false, data: { models: [opus] } };
-      view.rerender(
-        wrap(
-          <ChatTranscript
-            messages={[...turns]}
-            phase="live"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
-          />,
-        ),
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/is not available\. Pick another model, then send again\./)).toHaveTextContent(
+        'fake is not available.',
       );
-
-      expect(screen.getByText('The model this was answered on is unavailable.')).toBeInTheDocument();
+      expect(within(dialog).queryByText(/the chat changed meanwhile/)).toBeNull();
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
-      await confirm('Send');
-      expect(sendMock).not.toHaveBeenCalled();
+      expect(within(dialog).getByRole('button', { name: 'Send' })).toBeEnabled();
     });
 
     // A refusal changed nothing: the edit stays, to send again.
@@ -1525,12 +1485,6 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
-    it('is not offered while the catalog is reconnecting', () => {
-      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
-      draw(failed);
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
     it('is not offered while the sandbox switch is in flight', () => {
       draw(failed, { sandboxAvailable: false, switching: true });
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
@@ -1560,10 +1514,15 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
-    it('is not offered on a model the catalog no longer offers', () => {
-      catalog.current = { fetching: false, data: { models: [opus] } };
+    // The server decides whether the failed row's model still runs, and the
+    // composer draws its refusal off the outbox entry.
+    it('asks again on a model the catalog no longer offers', async () => {
+      catalog.current = { fetching: false, data: { models: [opus] }, live: false };
       draw(failed);
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
+      });
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ providerID: 'fake', modelID: 'fake' }));
     });
   });
 

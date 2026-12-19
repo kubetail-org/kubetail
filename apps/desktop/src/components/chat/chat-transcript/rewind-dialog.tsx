@@ -19,8 +19,10 @@
 import { Button } from '@kubetail/ui/elements/button';
 import { useState } from 'react';
 
+import { RefusalLine } from '@/components/chat/refusal-line';
 import { Dialog, DialogDescription } from '@/components/primitives/dialog';
 import { Textarea } from '@/components/primitives/text-entry';
+import type { Refusal } from '@/lib/chat-outbox';
 
 /** A question to ask the chat again from: as it was, or edited first. */
 export type Rewind = { fromID: string; question: string; edit: boolean };
@@ -32,14 +34,17 @@ type RewindDialogProps = {
    * can start a turn while the dialog is open, so it stays open, edit and all.
    */
   unavailable: string | null;
-  /** The last send of this edit was refused, which changed nothing. */
-  refused?: boolean;
+  /**
+   * The last send of this edit was refused, which changed nothing, with why
+   * where there is a line for it.
+   */
+  refused?: { refusal: Refusal | null } | null;
   /** Called with what to ask: the question, or the text the user edited it to. */
   onConfirm: (content: string) => void;
   onClose: () => void;
 };
 
-export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, onClose }: RewindDialogProps) {
+export function RewindDialog({ rewind, unavailable, refused = null, onConfirm, onClose }: RewindDialogProps) {
   // The rewind last asked about: the dialog fades out after `rewind` clears, still drawing it.
   const [shown, setShown] = useState(rewind);
   const [draft, setDraft] = useState(rewind?.question ?? '');
@@ -69,7 +74,12 @@ export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, 
           ran, the files they wrote and the changes they made to the cluster stay done.
         </DialogDescription>
         {unavailable && <p className="text-sm text-muted-foreground">{unavailable}</p>}
-        {!unavailable && refused && (
+        {!unavailable && refused?.refusal && (
+          <p className="text-sm text-destructive">
+            <RefusalLine refusal={refused.refusal} openChat />
+          </p>
+        )}
+        {!unavailable && refused && !refused.refusal && (
           <p className="text-sm text-muted-foreground">
             It was not sent: the chat changed meanwhile. Check it and send again.
           </p>

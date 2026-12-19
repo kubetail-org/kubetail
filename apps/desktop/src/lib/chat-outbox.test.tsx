@@ -1399,9 +1399,10 @@ describe('a send', () => {
     expect(result.current.newChat.draft).toBe('hello');
   });
 
-  // A resend's caller holds the edit, so it is told how the resend went.
-  it('remembers why a resend was refused, sends nothing while busy, and says how each went', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_CONTEXT_FULL'));
+  // A resend's caller holds the edit and draws why, so it is told how the resend
+  // went, and the composer is told nothing.
+  it('tells the caller why a resend was refused, sends nothing while busy, and says how each went', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
     const { result } = renderOutbox();
     const outcomes: unknown[] = [];
     const resend = () =>
@@ -1409,14 +1410,18 @@ describe('a send', () => {
         outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF, true));
       });
     await resend();
-    expect(result.current.refusal).toEqual({ kind: 'context-full', model: seeded.model });
+    expect(result.current.refusal).toBeNull();
     expect(result.current.send).toEqual({ status: 'idle' });
 
     sendMock.mockResolvedValue(dropped());
     await resend();
     await resend();
     expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(outcomes).toEqual([{ status: 'refused' }, { status: 'held' }, { status: 'refused' }]);
+    expect(outcomes).toEqual([
+      { status: 'refused', refusal: { kind: 'model-unavailable', model: seeded.model } },
+      { status: 'held' },
+      { status: 'refused', refusal: null },
+    ]);
 
     act(() => result.current.discard());
     sendMock.mockResolvedValue(resent());

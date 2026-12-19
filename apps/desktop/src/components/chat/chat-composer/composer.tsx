@@ -18,17 +18,18 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextPopover } from '@/components/chat/context-popover';
+import { RefusalLine } from '@/components/chat/refusal-line';
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { graphql } from '@/gql';
 import type { ChatMode, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
-import type { Created, Refusal } from '@/lib/chat-outbox';
+import type { Created } from '@/lib/chat-outbox';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { chatModeOf, inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
@@ -41,8 +42,7 @@ import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
-import { modelOf, NO_MODELS_TEXT, providersOf, seedPick, useModels } from '@/lib/models';
-import type { Model, ModelRef } from '@/lib/models';
+import { modelOf, seedPick, useModels } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
@@ -425,7 +425,11 @@ export function ChatComposer({
         onSend();
       }}
     >
-      {refusal && <p className="text-xs text-destructive">{refusalLine(refusal, models, openChat)}</p>}
+      {refusal && (
+        <p className="text-xs text-destructive">
+          <RefusalLine refusal={refusal} openChat={openChat} />
+        </p>
+      )}
       {/* A pick for a new chat waits on its cluster's mode, so Send does too, wherever the sandbox stands. */}
       {(sandboxAvailable === true || modeWaits) && clusterMode === undefined && clusterModeReadError !== null && (
         <p className="flex items-center gap-2 text-xs text-destructive">
@@ -562,59 +566,6 @@ export function ChatComposer({
       )}
     </form>
   );
-}
-
-// What the composer says of the last refusal. A model or provider is named by its
-// catalog label while the catalog has it, else by its id, through VisibleText: the
-// catalog is a provider's. The draft stays and Send stays open, so each says what to
-// change. A new chat's cluster is the window's, so it is this one.
-function refusalLine(refusal: Refusal, models: Model[], openChat: boolean): ReactNode {
-  const modelName = (ref: ModelRef) => <VisibleText text={modelOf(models, ref)?.label ?? ref.id} />;
-  const cluster = openChat ? "This chat's cluster" : 'This cluster';
-  switch (refusal.kind) {
-    case 'context-full':
-      return (
-        <>
-          This chat is longer than {modelName(refusal.model)} can read. Pick a model that reads more, or start a new
-          chat.
-        </>
-      );
-    case 'model-unavailable':
-      return <>{modelName(refusal.model)} is not available. Pick another model, then send again.</>;
-    // The line says what the server refused and no more: the picker offers
-    // Reset effort or the effort menu when the catalog it holds has them.
-    case 'effort-unavailable':
-      return refusal.effort === '' ? (
-        <>{modelName(refusal.model)} now needs an effort.</>
-      ) : (
-        <>
-          {modelName(refusal.model)} does not offer the effort <VisibleText text={refusal.effort} />.
-        </>
-      );
-    case 'provider-has-no-models': {
-      const provider = providersOf(models).find((p) => p.id === refusal.model.providerID);
-      return (
-        <>
-          <VisibleText text={provider?.label ?? refusal.model.providerID} /> has no models available right now. Check it
-          in Settings, or pick another model.
-        </>
-      );
-    }
-    case 'sandbox-changed':
-      return openChat
-        ? "This chat's sandbox switch changed. Check it, then send again."
-        : 'The sandbox default for new chats changed. Check it, then send again.';
-    case 'network-changed':
-      return "This chat's network switch changed. Check it, then send again.";
-    case 'permission-mode-changed':
-      return "This chat's permission mode changed. Check it, then send again.";
-    case 'cluster-disabled':
-      return `${cluster} is disabled. Enable it, then send again.`;
-    case 'cluster-not-in-kubeconfig':
-      return `${cluster} isn't in your kubeconfig.`;
-    case 'no-model':
-      return NO_MODELS_TEXT;
-  }
 }
 
 // A held send is retried under the cluster it left with, so a composer that does
