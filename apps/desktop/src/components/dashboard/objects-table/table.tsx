@@ -38,7 +38,7 @@ import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cache
 import { TONE, VERDICT_TONE } from '@/lib/cluster-health';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
 import { useShowDashboardControls } from '@/lib/dashboard-view';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { ObjectAction } from '@/lib/object-actions';
 import { matchesFilter } from '@/lib/object-filter';
@@ -304,13 +304,18 @@ export function ObjectsTable({
 
   // Held until the snapshot's Bookmark lands, so the empty state below can only be
   // reached once the kind is genuinely known to have no objects.
-  if (!hasSnapshot(phase)) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner size="sm" />
-        Loading {kind.toLowerCase()}…
-      </div>
-    );
+  switch (snapshotState(phase)) {
+    case 'loading':
+      return (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner size="sm" />
+          Loading {kind.toLowerCase()}…
+        </div>
+      );
+    case 'failed':
+      return <p className="text-sm text-muted-foreground">The {kind.toLowerCase()} objects could not be loaded.</p>;
+    case 'held':
+      break;
   }
 
   // An open object stays on screen to say it is gone, even when it was the last.

@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionMode } from '@/gql/graphql';
 import type { ChatClusterRequest, ChatMessage, ChatSandboxAction, ChatToolCall } from '@/lib/chats';
 import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { FetchQuery } from '@/lib/log-viewer';
 import { fakeLogWindows } from '@/test-utils';
 
@@ -158,7 +159,7 @@ const grown = () =>
 const draw = (
   messages: ChatMessage[],
   props: {
-    phase?: 'connecting' | 'live' | 'reconnecting';
+    phase?: SubscriptionPhase;
     approveArmMs?: number;
     sandboxAvailable?: boolean;
     sandboxDisabled?: boolean;
@@ -554,6 +555,13 @@ describe('ChatTranscript', () => {
     draw([], { phase: 'connecting' });
     expect(screen.queryByText('No messages yet.')).not.toBeInTheDocument();
     expect(screen.getByText('Loading messages…')).toBeInTheDocument();
+  });
+
+  it('says the messages could not be loaded when refused before any arrive', () => {
+    draw([], { phase: 'failed' });
+    expect(screen.getByText('The messages could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument();
+    expect(screen.queryByText('No messages yet.')).not.toBeInTheDocument();
   });
 
   it('keeps waiting while other props change before the snapshot', () => {

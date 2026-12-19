@@ -644,6 +644,26 @@ describe('ClusterSyncPanel', () => {
     expect(screen.queryByText(/no clusters yet/i)).not.toBeInTheDocument();
   });
 
+  it('says the clusters could not be loaded when the registry is refused before it reports', async () => {
+    const user = userEvent.setup();
+    renderPanel();
+    await flush();
+    await act(async () => {
+      const channel = channelFor('clusterCollectionWatch');
+      channel.onmessage!(JSON.stringify({ type: 'open' }));
+      channel.onmessage!(
+        JSON.stringify({
+          type: 'next',
+          payload: { errors: [{ message: 'forbidden' }], data: null, extensions: { subscriptionFailed: 'stream' } },
+        }),
+      );
+    });
+    await user.click(screen.getByRole('button', { name: /clusters/i }));
+    expect(await screen.findByText('The clusters could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/connecting…/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/no clusters yet/i)).not.toBeInTheDocument();
+  });
+
   it('flags reconnecting but keeps the table when the transport drops after loading', async () => {
     await openWith([{ uuid: 'u-prod', name: 'prod-us', enabled: true, present: true }]);
     expect(await screen.findByText('prod-us')).toBeInTheDocument();

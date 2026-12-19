@@ -47,7 +47,7 @@ import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf, chatTitleOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
 import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { ChatDeleteDialog } from './chat-delete-dialog';
@@ -283,7 +283,7 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
 
       {connecting &&
         chats.length === 0 &&
-        (phase === 'failed' ? (
+        (snapshotState(phase) === 'failed' ? (
           <p className={NOTE}>The chats could not be loaded.</p>
         ) : (
           <Spinner size="sm" className="mt-2 self-center" />

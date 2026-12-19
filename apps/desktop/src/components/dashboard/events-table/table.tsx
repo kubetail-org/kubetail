@@ -32,7 +32,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { lastSeenSortValue } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { useShowDashboardControls } from '@/lib/dashboard-view';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { sortRows } from '@/lib/sort-rows';
 import { arrange, useTableColumns } from '@/lib/table-columns';
@@ -133,13 +133,18 @@ export function EventsTable({ events, active, phase, namespace, openUid, onOpen 
   }
 
   // Distinct from a genuinely empty snapshot (below).
-  if (!hasSnapshot(phase)) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner size="sm" />
-        Loading events…
-      </div>
-    );
+  switch (snapshotState(phase)) {
+    case 'loading':
+      return (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Spinner size="sm" />
+          Loading events…
+        </div>
+      );
+    case 'failed':
+      return <p className="text-sm text-muted-foreground">The events could not be loaded.</p>;
+    case 'held':
+      break;
   }
 
   // An open event stays on screen to say it is gone, even when it was the last.

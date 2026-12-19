@@ -30,7 +30,7 @@ import {
 } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { GVR } from '@/lib/gvr';
 import { sortRows } from '@/lib/sort-rows';
@@ -86,14 +86,17 @@ export function EventsCard({ gvr, object, events, phase }: EventsCardProps) {
   const [all, setAll] = useState(false);
   const shown = all ? about : about.slice(0, FIRST);
 
+  const state = snapshotState(phase);
   let body;
-  if (!hasSnapshot(phase)) {
+  if (state === 'loading') {
     body = (
       <div className="flex items-center gap-2 px-3 py-2.5 text-xs text-muted-foreground">
         <Spinner size="sm" />
         Loading events…
       </div>
     );
+  } else if (state === 'failed') {
+    body = <p className="px-3 py-2.5 text-xs text-muted-foreground">The events could not be loaded.</p>;
   } else if (about.length === 0) {
     body = <p className="px-3 py-2.5 text-xs text-muted-foreground">No events.</p>;
   } else {
@@ -122,7 +125,7 @@ export function EventsCard({ gvr, object, events, phase }: EventsCardProps) {
     <DetailCard
       title="Events"
       note={
-        !hasSnapshot(phase) ? undefined : (
+        state !== 'held' ? undefined : (
           <>
             {warnings > 0 && (
               <span className="text-destructive">

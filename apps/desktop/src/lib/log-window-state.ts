@@ -16,6 +16,7 @@
 // answered from its own watch, and `callWindowState` joins the answers once.
 import type { Chat, ChatMessage } from '@/lib/chats';
 import type { Cluster } from '@/lib/clusters';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { viewOfCall } from '@/lib/logs-view';
 import type { LogsView, LogsViewAction } from '@/lib/logs-view';
@@ -23,7 +24,8 @@ import type { LogsView, LogsViewAction } from '@/lib/logs-view';
 // A watch with nothing to say yet is pending, `failed` when its replay was refused.
 type Unknown = { kind: 'pending' } | { kind: 'failed' };
 
-const unknown = (phase: SubscriptionPhase): Unknown => (phase === 'failed' ? { kind: 'failed' } : { kind: 'pending' });
+const unknown = (phase: SubscriptionPhase): Unknown =>
+  snapshotState(phase) === 'failed' ? { kind: 'failed' } : { kind: 'pending' };
 
 /**
  * The chat, from the chats watch alone. Absence is a live list's to say: one still listing,

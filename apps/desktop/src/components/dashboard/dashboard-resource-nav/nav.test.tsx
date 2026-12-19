@@ -209,6 +209,14 @@ describe('DashboardResourceNav', () => {
     expect(screen.getByTestId('nav-status')).toHaveTextContent('Loading resources…');
   });
 
+  it('says the resources could not be loaded when the catalog is refused before it lands', async () => {
+    navState.kinds = undefined;
+    navState.phase = 'failed';
+    await render();
+    expect(screen.getByRole('link', { name: 'StatefulSets' })).toBeInTheDocument();
+    expect(screen.getByTestId('nav-status')).toHaveTextContent('The resources could not be loaded.');
+  });
+
   it('flags reconnecting under the tree when the live watch drops', async () => {
     navState.phase = 'reconnecting';
     await render();

@@ -19,6 +19,7 @@ import { stringify } from 'yaml';
 
 import { useClusterCachedDataObjects } from '@/lib/cluster-cached-data-objects';
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { ObjectRef } from '@/lib/object-actions';
 
 // kubectl's order for the top-level keys; the rest keep the body's own.
@@ -60,7 +61,7 @@ export function useObjectYaml(object: ObjectRef): ObjectYaml {
   const yaml = useMemo(() => (shown ? objectYaml(shown.rawJSON) : undefined), [shown]);
 
   if (!active) return { state: 'no-cache', yaml: undefined };
-  if (phase === 'failed') return { state: 'failed', yaml: undefined };
+  if (snapshotState(phase) === 'failed') return { state: 'failed', yaml: undefined };
   if (current && phase === 'live') return { state: 'live', yaml };
   if (absent(object.uid)) return { state: yaml === undefined ? 'missing' : 'deleted', yaml };
   return { state: yaml === undefined ? 'loading' : 'reconnecting', yaml };

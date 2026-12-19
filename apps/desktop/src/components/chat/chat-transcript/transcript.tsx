@@ -60,7 +60,7 @@ import {
 import type { ChatMessage, ChatSandboxAction, ChatToolCall, Source, TaskNotice, TaskNoticeOf } from '@/lib/chats';
 import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
 import { SMALL_ICON_STROKE } from '@/lib/control-style';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useHeldStill } from '@/lib/held-still';
@@ -1797,14 +1797,17 @@ export function ChatTranscript({
     else setRewinding(null);
   };
 
+  const state = snapshotState(phase);
   let body;
-  if (!hasSnapshot(phase)) {
+  if (state === 'loading') {
     body = (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <Spinner size="sm" />
         Loading messages…
       </div>
     );
+  } else if (state === 'failed') {
+    body = <p className="text-sm text-muted-foreground">The messages could not be loaded.</p>;
   } else if (drawn.length === 0) {
     body = <p className="text-sm text-muted-foreground">No messages yet.</p>;
   } else {

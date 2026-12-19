@@ -71,7 +71,7 @@ import { collectionWatchReducer } from '@/lib/graphql/collection-watch';
 import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { useFoldedSubscription, hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { useFoldedSubscription, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { EVENTS_GVR, gvrKey } from '@/lib/gvr';
 import { humanDuration, humanMinutes } from '@/lib/human-duration';
 
@@ -1030,6 +1030,7 @@ const GROUPS: { key: Group; label: string; suffix: string; match: (c: Cluster) =
 // event/schedule streams mount only when a row's diagnostics open.
 export function ClusterSyncPanel({ open, onOpenChange }: AppDialogProps) {
   const { clusters, phase } = useClusters();
+  const state = snapshotState(phase);
   const rows = clusters ?? [];
   const groups = GROUPS.map((g) => ({ ...g, clusters: rows.filter(g.match) })).filter((g) => g.clusters.length > 0);
 
@@ -1063,15 +1064,14 @@ export function ClusterSyncPanel({ open, onOpenChange }: AppDialogProps) {
       ) : null}
       {/* Guarded branches, not a nested ternary; `rows` is only non-empty once
           loaded, so table and connecting states never overlap. */}
-      {!hasSnapshot(phase) && (
+      {state === 'loading' && (
         <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground">
           <Spinner size="sm" className="mr-0" />
           Connecting…
         </div>
       )}
-      {hasSnapshot(phase) && rows.length === 0 && (
-        <p className="py-6 text-sm text-muted-foreground">No clusters yet.</p>
-      )}
+      {state === 'failed' && <p className="py-6 text-sm text-muted-foreground">The clusters could not be loaded.</p>}
+      {state === 'held' && rows.length === 0 && <p className="py-6 text-sm text-muted-foreground">No clusters yet.</p>}
       {rows.length > 0 && (
         <Table className="table-fixed">
           <TableHeader>

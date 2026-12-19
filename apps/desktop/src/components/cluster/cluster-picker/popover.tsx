@@ -26,7 +26,7 @@ import type { ReactElement, ReactNode, RefObject } from 'react';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useKubeConfig } from '@/lib/kube-config';
 import { useLogsView } from '@/lib/logs-view';
 
@@ -97,15 +97,23 @@ export function ClusterPicker({
         />
       </>
     );
-  } else if (!hasSnapshot(phase)) {
-    body = (
-      <Notice>
-        <Spinner size="xs" className="mr-0" />
-        Connecting…
-      </Notice>
-    );
   } else {
-    body = <Notice>No kubeconfig</Notice>;
+    switch (snapshotState(phase)) {
+      case 'loading':
+        body = (
+          <Notice>
+            <Spinner size="xs" className="mr-0" />
+            Connecting…
+          </Notice>
+        );
+        break;
+      case 'failed':
+        body = <Notice>The clusters could not be loaded.</Notice>;
+        break;
+      case 'held':
+        body = <Notice>No kubeconfig</Notice>;
+        break;
+    }
   }
 
   const popup = (

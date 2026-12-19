@@ -22,6 +22,7 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { MonitorTargetStatus } from '@/components/monitoring/target-status';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusters } from '@/lib/clusters';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import {
   MAX_AUTOMATIC_TRIAGES_PER_HOUR,
@@ -86,7 +87,7 @@ export function MonitoringSettings() {
 // targets are missing while no clusters snapshot is held.
 function emptyText(whole: boolean, phase: SubscriptionPhase): string {
   if (whole) return 'No targets to watch.';
-  return phase === 'failed' ? 'The clusters could not be loaded.' : 'Loading…';
+  return snapshotState(phase) === 'failed' ? 'The clusters could not be loaded.' : 'Loading…';
 }
 
 // The automatic triage setting as the watch holds it, and the way to turn it off. It
