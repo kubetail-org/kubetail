@@ -19,12 +19,13 @@
 // A list carries no value: a value is read one at a time, only to be shown,
 // through uncachedQuery, so the webview holds it only while it is shown.
 import { useCallback, useEffect, useState } from 'react';
-import { type CombinedError, useClient, useMutation, useQuery } from 'urql';
+import { type CombinedError, useClient, useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 import type { EnvVarShellCandidatesGetQuery, EnvVarsGetQuery, EnvVarTarget } from '@/gql/graphql';
-import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
+import { refusalOf, savedUnread, SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import { uncachedQuery } from '@/lib/graphql/uncached-query';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const EnvVarsGetDocument = graphql(`
   query EnvVarsGet($clusterID: ClusterID) {
@@ -123,7 +124,7 @@ export function useEnvVars(clusterID: string | null): EnvVars {
   // A set is sent through the client, never useMutation, whose state would keep
   // the value it sent while this hook is mounted.
   const client = useClient();
-  const [, removeMutation] = useMutation(EnvVarRemoveMutation);
+  const [, removeMutation] = useMutationShowingOwnError(EnvVarRemoveMutation);
   const [changing, setChanging] = useState(false);
   const [removeError, setRemoveError] = useState<{ clusterID: string | null; text: string | null }>({
     clusterID,
@@ -143,7 +144,9 @@ export function useEnvVars(clusterID: string | null): EnvVars {
     async (name: string, value: string, target: EnvVarTarget) => {
       setChanging(true);
       setRemoveError({ clusterID, text: null });
-      const { error } = await client.mutation(EnvVarSetMutation, { clusterID, name, value, target }).toPromise();
+      const { error } = await client
+        .mutation(EnvVarSetMutation, { clusterID, name, value, target }, SHOWS_OWN_ERROR)
+        .toPromise();
       setChanging(false);
       askAgain();
       return refusalOf(error);
@@ -216,7 +219,7 @@ export function useEnvVarImport(): EnvVarImport {
     context: CANDIDATES_CONTEXT,
     pause: sent,
   });
-  const [, importMutation] = useMutation(EnvVarsImportMutation);
+  const [, importMutation] = useMutationShowingOwnError(EnvVarsImportMutation);
   const [importing, setImporting] = useState(false);
 
   const importNames = useCallback(

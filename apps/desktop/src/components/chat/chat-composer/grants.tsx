@@ -35,7 +35,6 @@ export function ChatGrants({ chatID }: { chatID: string }) {
   const [open, setOpen] = useState(false);
   const count = (rules?.length ?? 0) + (folders?.length ?? 0);
   if (count === 0) return null;
-  const failure = error ?? revokeError;
 
   return (
     <div className="relative shrink-0">
@@ -73,9 +72,15 @@ export function ChatGrants({ chatID }: { chatID: string }) {
               </Grant>
             ))}
           </ul>
-          {failure && (
+          {/* Each list's last refusal, so one never hides the other's. */}
+          {error && (
             <p role="alert" className="mt-1 text-destructive">
-              {failure}
+              {error}
+            </p>
+          )}
+          {revokeError && (
+            <p role="alert" className="mt-1 text-destructive">
+              {revokeError}
             </p>
           )}
         </div>

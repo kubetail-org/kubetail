@@ -21,13 +21,13 @@
 // The watch sends the whole list again on each change from any window, so
 // nothing is asked again.
 import { useCallback, useState } from 'react';
-import { useMutation } from 'urql';
-import type { CombinedError } from 'urql';
+import { useMutation, type CombinedError } from 'urql';
 
 import { graphql } from '@/gql';
 import type { FolderAccess, FolderGrantsStateWatchSubscription } from '@/gql/graphql';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const FolderGrantsStateWatchDocument = graphql(`
   subscription FolderGrantsStateWatch($chatID: ChatID, $clusterID: ClusterID) {
@@ -143,9 +143,9 @@ export function useFolderGrantMutations(chatID?: string, clusterID?: string): Fo
   const chat = chatID ?? null;
   const cluster = clusterID ?? null;
   const [, grantMutation] = useMutation(FolderGrantMutation);
-  const [, revokeMutation] = useMutation(FolderRevokeMutation);
-  const [, chatGrantMutation] = useMutation(ChatFolderGrantMutation);
-  const [, chatRevokeMutation] = useMutation(ChatFolderRevokeMutation);
+  const [, revokeMutation] = useMutationShowingOwnError(FolderRevokeMutation);
+  const [, chatGrantMutation] = useMutationShowingOwnError(ChatFolderGrantMutation);
+  const [, chatRevokeMutation] = useMutationShowingOwnError(ChatFolderRevokeMutation);
   const [granting, setGranting] = useState(false);
   const [revoking, setRevoking] = useState<ReadonlySet<string>>(new Set());
   const [grantError, setGrantError] = useState<GrantRefusal | null>(null);

@@ -13,10 +13,11 @@
 // limitations under the License.
 
 import { ScrollArea } from '@base-ui/react/scroll-area';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { reportError } from '@/lib/error-bus';
 import { mockTauriCore, renderWithRouter } from '@/test-utils';
 
 const { invokeMock, factory } = mockTauriCore();
@@ -53,6 +54,16 @@ describe('the root route', () => {
 
     expect(screen.getByTestId('viewport')).toHaveClass('base-ui-disable-scrollbar');
     expect(document.querySelector('style')).toBeNull();
+  });
+
+  // The ready gate stays shut, so nothing under it has mounted.
+  it('shows a failed write outside the frame, whatever the route draws', async () => {
+    invokeMock.mockReturnValue(new Promise(() => {}));
+    await renderWithRouter(Route, '/');
+
+    act(() => reportError({ source: 'graphql', message: 'refused', failedWrite: 'cluster not found' }));
+    expect(screen.getByText('cluster not found')).toBeInTheDocument();
+    expect(screen.getByTestId('window-frame')).not.toContainElement(screen.getByText('cluster not found'));
   });
 
   // Every other call stays in flight, so the providers mount and wait.

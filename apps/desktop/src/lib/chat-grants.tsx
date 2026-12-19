@@ -18,10 +18,11 @@
 // is asked again on focus and after a removal; an approval in this window
 // names the rule's type (`chatGrantsContext`), which asks it again too.
 import { useCallback, useEffect, useState } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 import type { ChatPermissionRulesGetQuery } from '@/gql/graphql';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const ChatPermissionRulesGetDocument = graphql(`
   query ChatPermissionRulesGet($chatID: ChatID!) {
@@ -67,7 +68,7 @@ export function useChatGrants(chatID: string): ChatGrants {
     context: chatGrantsContext,
     requestPolicy: 'cache-and-network',
   });
-  const [, removeMutation] = useMutation(ChatPermissionRuleRemoveMutation);
+  const [, removeMutation] = useMutationShowingOwnError(ChatPermissionRuleRemoveMutation);
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 

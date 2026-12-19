@@ -15,6 +15,8 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { saveMock, deleteMock, clearMock } = vi.hoisted(() => ({
   saveMock: vi.fn(),
   deleteMock: vi.fn(),
@@ -47,7 +49,7 @@ beforeEach(() => {
 describe('useMemoryWrites', () => {
   it('sends a save as given and answers null', async () => {
     expect(await writes().save(input)).toBeNull();
-    expect(saveMock).toHaveBeenCalledWith({ input });
+    expect(saveMock).toHaveBeenCalledWith({ input }, SHOWS_OWN_ERROR);
   });
 
   it.each([
@@ -64,7 +66,7 @@ describe('useMemoryWrites', () => {
 
   it('deletes by id and answers whether the memory is gone', async () => {
     expect(await writes().remove('m1')).toBe(true);
-    expect(deleteMock).toHaveBeenCalledWith({ id: 'm1' });
+    expect(deleteMock).toHaveBeenCalledWith({ id: 'm1' }, SHOWS_OWN_ERROR);
 
     deleteMock.mockResolvedValueOnce({ error: { graphQLErrors: [], message: 'socket closed' } });
     expect(await writes().remove('m1')).toBe(false);
@@ -82,7 +84,7 @@ describe('useMemoryWrites().clear', () => {
     ['a cluster', 'c1'],
   ])("clears %s's scope, naming the instructions so they are asked again", async (_, clusterID) => {
     expect(await writes().clear(clusterID)).toBeNull();
-    expect(clearMock).toHaveBeenCalledWith({ clusterID }, customInstructionsContext);
+    expect(clearMock).toHaveBeenCalledWith({ clusterID }, { ...customInstructionsContext, ...SHOWS_OWN_ERROR });
   });
 
   it.each([

@@ -21,7 +21,7 @@
 // The webview knows an integration in one place, `INTEGRATION_LABEL`: a new value of
 // `MonitorIntegration` fails the build here and nowhere else.
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 import type {
@@ -45,6 +45,7 @@ import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { combinePhases, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useSend } from '@/lib/graphql/use-send';
 import type { ModelPick } from '@/lib/models';
 
@@ -495,7 +496,7 @@ function useSendsContext(): SendsContextValue {
 }
 
 function useEnabledSetState(): MonitorTargetEnabledSet {
-  const [, send] = useMutation(MonitorTargetEnabledSetDocument);
+  const [, send] = useMutationShowingOwnError(MonitorTargetEnabledSetDocument);
   const sendSwitch = useCallback((id: string, enabled: boolean) => send({ id, enabled }), [send]);
   const { pending, errors, run } = useKeyedSend(sendSwitch);
   return useMemo(() => ({ changing: pending, errors, set: run }), [pending, errors, run]);
@@ -519,7 +520,7 @@ export function useIncidentTriage(): IncidentTriageRequest {
 }
 
 function useTriageRequestState(): IncidentTriageRequest {
-  const [, send] = useMutation(IncidentTriageDocument);
+  const [, send] = useMutationShowingOwnError(IncidentTriageDocument);
   const sendTriage = useCallback(
     (id: string, pick: ModelPick, always: boolean) =>
       send({ id, providerID: pick.model.providerID, modelID: pick.model.id, effort: pick.effort || null, always }),
@@ -574,7 +575,7 @@ export function useMonitoringTriageModelOff(): MonitoringTriageModelOff {
 }
 
 function useTriageModelOffState(): MonitoringTriageModelOff {
-  const [, send] = useMutation(MonitoringTriageModelSetDocument);
+  const [, send] = useMutationShowingOwnError(MonitoringTriageModelSetDocument);
   const { sending, error, run } = useSend<void>(useCallback(() => send({ model: null }), [send]));
   return useMemo(() => ({ sending, error, turnOff: run }), [sending, error, run]);
 }

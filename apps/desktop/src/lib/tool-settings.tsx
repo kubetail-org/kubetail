@@ -16,13 +16,13 @@
 // each: the one reader of the state watch and the mutation, so
 // a change made in another window arrives here too.
 import { useCallback, useState } from 'react';
-import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
 import type { ToolSettingsStateWatchSubscription } from '@/gql/graphql';
 import { refusalOf } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const ToolSettingsStateWatchDocument = graphql(`
   subscription ToolSettingsStateWatch {
@@ -67,7 +67,7 @@ export function useToolSettings(): ToolSettings {
     stateWatchReducer((next) => next.toolSettingsStateWatch),
     { unshared: true },
   );
-  const [, setMutation] = useMutation(ToolSettingSetMutation);
+  const [, setMutation] = useMutationShowingOwnError(ToolSettingSetMutation);
   const [changing, setChanging] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 

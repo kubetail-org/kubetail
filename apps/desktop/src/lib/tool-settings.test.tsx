@@ -15,6 +15,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 // The seams: the watch's frames, folded by the hook's own reducer, and the
 // mutation, answering what each test stages.
 const { watch, useMutationMock, setMutation } = vi.hoisted(() => ({
@@ -103,7 +105,7 @@ describe('useToolSettings', () => {
     act(() => {
       void result.current.set('Bash', false);
     });
-    expect(setMutation).toHaveBeenCalledWith({ name: 'Bash', enabled: false });
+    expect(setMutation).toHaveBeenCalledWith({ name: 'Bash', enabled: false }, SHOWS_OWN_ERROR);
     expect(result.current.changing).toEqual(new Set(['Bash']));
 
     await act(async () => answer({ data: { toolSettingSet: [] } }));

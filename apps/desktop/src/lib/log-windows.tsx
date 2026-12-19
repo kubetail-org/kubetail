@@ -22,7 +22,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 
 import { useActiveCluster } from '@/lib/active-cluster';
-import { reportHostError } from '@/lib/error-bus';
+import { reportHostActionError, reportHostError } from '@/lib/error-bus';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import { createMirror } from '@/lib/log-window-push';
 import type { ViewportMirror, ViewportPush } from '@/lib/log-window-push';
@@ -112,8 +112,10 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
   // Opens and closes go one at a time: the host's open is async and its close is not,
   // so a close sent behind an open could run before the open reserves its window.
   const queue = useRef(Promise.resolve());
-  const enqueue = useCallback((command: () => Promise<void>) => {
-    queue.current = queue.current.then(command).catch(reportHostError);
+  // `report` says whether the user asked for the command: a cleanup's failure is
+  // only logged.
+  const enqueue = useCallback((command: () => Promise<void>, report: (e: unknown) => void) => {
+    queue.current = queue.current.then(command).catch(report);
   }, []);
 
   // A channel per subscribe: Tauri ends a channel when the host drops the side a
@@ -185,7 +187,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       (last.cluster !== undefined && last.cluster !== clusterID) ||
       (unchecked && [...windows.values()].some((w) => w.clusterId !== clusterID));
     checked.current = { cluster: clusterID, page, snapshots: snapshots.current };
-    if (close) enqueue(() => invoke('log_window_close_all', { page }));
+    if (close) enqueue(() => invoke('log_window_close_all', { page }), reportHostError);
   }, [page, clusterID, windows, enqueue]);
 
   const open = useCallback(
@@ -210,7 +212,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
         if (!now.focused.view || !sameCall(now.focused.view, view)) return;
         now.focused.clear();
         if (now.sidebar.mode === 'chat' && now.sidebar.open) now.sidebar.close();
-      });
+      }, reportHostActionError);
     },
     [page, enqueue],
   );
@@ -225,7 +227,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
         // An object drawn before a cluster change opens nothing.
         if (clusterId !== checked.current.cluster) return;
         await invoke('log_window_open', { page, source, grep: null });
-      });
+      }, reportHostActionError);
     },
     [page, clusterID, enqueue],
   );
@@ -236,7 +238,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       if (page === null || clusterId === undefined) return;
       // The source an open names, so a call id in another chat names another window.
       const source: CallSource = { type: 'call', clusterId, chatId, callId };
-      invoke('log_window_focus', { page, source }).catch(reportHostError);
+      invoke('log_window_focus', { page, source }).catch(reportHostActionError);
     },
     [page, clusterID],
   );

@@ -15,17 +15,21 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { useQueryMock, useMutationMock, uncachedQueryMock, reexecute, mutations, sources } = vi.hoisted(() => ({
   uncachedQueryMock: vi.fn(),
   useQueryMock: vi.fn(),
   useMutationMock: vi.fn(),
   reexecute: vi.fn(),
-  mutations: {} as Record<string, Mock<(variables: unknown) => Promise<unknown>>>,
+  mutations: {} as Record<string, Mock<(variables: unknown, context?: unknown) => Promise<unknown>>>,
   sources: [] as string[],
 }));
 // The client sends a mutation through the same mutations table, by document.
 const client = {
-  mutation: (doc: string, variables: unknown) => ({ toPromise: () => mutations[doc](variables) }),
+  mutation: (doc: string, variables: unknown, context?: unknown) => ({
+    toPromise: () => mutations[doc](variables, context),
+  }),
 };
 vi.mock('urql', () => ({ useQuery: useQueryMock, useMutation: useMutationMock, useClient: () => client }));
 vi.mock('@/lib/graphql/uncached-query', () => ({ uncachedQuery: uncachedQueryMock }));
@@ -102,12 +106,10 @@ describe('useEnvVars', () => {
     act(() => {
       refusal = result.current.set('EDITOR', 'vi', 'Outside');
     });
-    expect(mutations.EnvVarSet).toHaveBeenCalledWith({
-      clusterID: 'prod',
-      name: 'EDITOR',
-      value: 'vi',
-      target: 'Outside',
-    });
+    expect(mutations.EnvVarSet).toHaveBeenCalledWith(
+      { clusterID: 'prod', name: 'EDITOR', value: 'vi', target: 'Outside' },
+      SHOWS_OWN_ERROR,
+    );
     expect(result.current.changing).toBe(true);
 
     await act(async () => answer({ data: { envVarSet: [] } }));
@@ -135,7 +137,7 @@ describe('useEnvVars', () => {
     });
     const { result } = renderHook(() => useEnvVars('prod'));
     await act(async () => result.current.remove('PAGER'));
-    expect(mutations.EnvVarRemove).toHaveBeenCalledWith({ clusterID: 'prod', name: 'PAGER' });
+    expect(mutations.EnvVarRemove).toHaveBeenCalledWith({ clusterID: 'prod', name: 'PAGER' }, SHOWS_OWN_ERROR);
     expect(result.current.removeError).toBe('That variable is not set.');
     expect(reexecute).toHaveBeenCalledWith({ requestPolicy: 'network-only' });
 
@@ -258,7 +260,7 @@ describe('useEnvVarImport', () => {
     act(() => {
       refusal = result.current.importNames(['EDITOR']);
     });
-    expect(mutations.EnvVarsImport).toHaveBeenCalledWith({ names: ['EDITOR'] });
+    expect(mutations.EnvVarsImport).toHaveBeenCalledWith({ names: ['EDITOR'] }, SHOWS_OWN_ERROR);
     expect(result.current.importing).toBe(true);
     expect(useQueryMock).toHaveBeenLastCalledWith(expect.objectContaining({ pause: true }));
 

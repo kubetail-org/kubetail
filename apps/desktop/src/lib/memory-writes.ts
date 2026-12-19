@@ -14,9 +14,9 @@
 
 // The user's memory writes to Local-Server, and the rules a write must fit.
 // Every save from here marks the memory as the user's.
-import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 import { customInstructionsContext } from './custom-instructions';
 
@@ -109,9 +109,9 @@ export function useMemoryWrites(): {
   // refused, or null once cleared.
   clear: (clusterID: string | null) => Promise<string | null>;
 } {
-  const [, memorySave] = useMutation(MemorySaveMutation);
-  const [, memoryDelete] = useMutation(MemoryDeleteMutation);
-  const [, memoryClear] = useMutation(MemoryClearMutation);
+  const [, memorySave] = useMutationShowingOwnError(MemorySaveMutation);
+  const [, memoryDelete] = useMutationShowingOwnError(MemoryDeleteMutation);
+  const [, memoryClear] = useMutationShowingOwnError(MemoryClearMutation);
 
   const save = async (input: MemorySaveInput) => {
     const result = await memorySave({ input });

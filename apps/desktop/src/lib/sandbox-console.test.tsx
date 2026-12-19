@@ -15,6 +15,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { useFoldedSubscriptionMock, useMutationMock, mutations } = vi.hoisted(() => ({
   useFoldedSubscriptionMock: vi.fn(),
   useMutationMock: vi.fn(),
@@ -119,7 +121,10 @@ describe('useSandboxConsole', () => {
       started = result.current.run('ls ~', '7', true);
     });
     expect(result.current.running).toBe(true);
-    expect(mutations.SandboxConsoleRun).toHaveBeenCalledWith({ command: 'ls ~', clusterID: '7', network: true });
+    expect(mutations.SandboxConsoleRun).toHaveBeenCalledWith(
+      { command: 'ls ~', clusterID: '7', network: true },
+      SHOWS_OWN_ERROR,
+    );
 
     // The snapshot the watch sends as it subscribes: an older command.
     pushFrames(run(5, { running: false, exitCode: 0 }));

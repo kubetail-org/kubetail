@@ -15,6 +15,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { useQueryMock, useMutationMock, reexecute, removeMock } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   useMutationMock: vi.fn(),
@@ -61,7 +63,7 @@ describe('useChatGrants', () => {
     act(() => {
       void result.current.remove('r1');
     });
-    expect(removeMock).toHaveBeenCalledWith({ chatID: 'c1', id: 'r1' });
+    expect(removeMock).toHaveBeenCalledWith({ chatID: 'c1', id: 'r1' }, SHOWS_OWN_ERROR);
     expect(result.current.removing).toBe('r1');
 
     await act(async () => answer({ data: { chatPermissionRuleRemove: [] } }));

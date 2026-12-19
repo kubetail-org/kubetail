@@ -19,11 +19,12 @@
 // Another window can change the setting and each window caches its own, so it
 // is also asked again on opening and whenever the window takes focus.
 import { useCallback, useEffect, useState } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 
 import { graphql } from '@/gql';
 import type { SandboxPathGetQuery } from '@/gql/graphql';
 import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const SandboxPathGetDocument = graphql(`
   query SandboxPathGet {
@@ -88,8 +89,8 @@ export type SandboxPath = {
 
 export function useSandboxPath(): SandboxPath {
   const [{ data }, reexecute] = useQuery({ query: SandboxPathGetDocument, requestPolicy: 'cache-and-network' });
-  const [, saveMutation] = useMutation(SandboxPathSetMutation);
-  const [, refreshMutation] = useMutation(SandboxPathRefreshMutation);
+  const [, saveMutation] = useMutationShowingOwnError(SandboxPathSetMutation);
+  const [, refreshMutation] = useMutationShowingOwnError(SandboxPathRefreshMutation);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);

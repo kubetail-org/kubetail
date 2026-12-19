@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Cluster, displayName } from '@/lib/clusters';
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import type { Memory } from '@/lib/memories';
 import { clusterRecord } from '@/test-utils';
 
@@ -463,9 +464,10 @@ describe('MemorySettings', () => {
       await user.type(newMemory()!, 'Use traefik.');
       await user.keyboard('{Meta>}{Enter}{/Meta}');
 
-      expect(saveMock).toHaveBeenCalledWith({
-        input: { id: null, clusterID, name: 'use-traefik', body: 'Use traefik.' },
-      });
+      expect(saveMock).toHaveBeenCalledWith(
+        { input: { id: null, clusterID, name: 'use-traefik', body: 'Use traefik.' } },
+        SHOWS_OWN_ERROR,
+      );
       expect(newMemory()).toBeNull();
       expect(add()).toBeEnabled();
     });

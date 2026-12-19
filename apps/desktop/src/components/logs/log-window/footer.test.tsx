@@ -106,7 +106,11 @@ describe('LogsWindowFooter', () => {
     invokeMock.mockRejectedValue(new Error('no pair'));
     render(<LogsWindowFooter feed={null} chatTitle="Debug worker crash" />);
     fireEvent.click(screen.getByRole('button', { name: 'Debug worker crash' }));
-    await waitFor(() => expect(reported).toHaveBeenCalledWith(expect.objectContaining({ message: 'no pair' })));
+    await waitFor(() =>
+      expect(reported).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'no pair', failedWrite: 'Kubetail could not do that.' }),
+      ),
+    );
     off();
   });
 });

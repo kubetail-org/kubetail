@@ -220,5 +220,10 @@ describe('the actions', () => {
     openReleasePage();
     await waitFor(() => expect(reported).toHaveBeenCalledTimes(2));
     stop();
+    // The user asked for both, so the shell's notice shows them.
+    expect(reported.mock.calls.map(([e]) => e.failedWrite)).toEqual([
+      'Kubetail could not do that.',
+      'Kubetail could not do that.',
+    ]);
   });
 });

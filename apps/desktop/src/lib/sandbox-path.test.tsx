@@ -15,6 +15,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { useQueryMock, useMutationMock, reexecute, mutations } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   useMutationMock: vi.fn(),
@@ -79,7 +81,7 @@ describe('useSandboxPath', () => {
     act(() => {
       saved = result.current.save('~/bin:$PATH');
     });
-    expect(mutations.SandboxPathSet).toHaveBeenCalledWith({ value: '~/bin:$PATH' });
+    expect(mutations.SandboxPathSet).toHaveBeenCalledWith({ value: '~/bin:$PATH' }, SHOWS_OWN_ERROR);
     expect(result.current.saving).toBe(true);
 
     await act(async () => answer({ data: { sandboxPathSet: { value: '~/bin:$PATH' } } }));

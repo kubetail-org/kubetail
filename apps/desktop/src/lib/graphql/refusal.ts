@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import type { CombinedError } from 'urql';
+import type { CombinedError, OperationContext } from 'urql';
 
 /** What a refused operation said, in the user's words: its first GraphQL error, else the transport's. */
 export function refusalOf(error: CombinedError | undefined): string | null {
@@ -24,3 +24,23 @@ export function refusalOf(error: CombinedError | undefined): string | null {
 export function savedUnread(error: CombinedError | undefined): boolean {
   return error?.graphQLErrors[0]?.extensions?.code === 'KUBETAIL_SAVED_UNREAD';
 }
+
+/**
+ * What `FailedWriteNotice` shows for a failed write. A `KUBETAIL_` code carries
+ * words Local-Server fixed, but a validation error naming a `rule` carries the
+ * refusing check's, which can name a path, as can any uncoded message. Undefined
+ * for a write that took.
+ */
+export function failedWriteOf(error: CombinedError): string | undefined {
+  if (savedUnread(error)) return undefined;
+  if (error.networkError) return 'Local-Server could not be reached.';
+  const first = error.graphQLErrors[0];
+  const code = first?.extensions?.code;
+  if (typeof code !== 'string' || !code.startsWith('KUBETAIL_') || first.extensions.rule !== undefined) {
+    return 'Kubetail could not make that change.';
+  }
+  return first.message;
+}
+
+/** A mutation's context when its view draws every refusal: `FailedWriteNotice` then leaves it out. */
+export const SHOWS_OWN_ERROR = { showsOwnError: true } as const satisfies Partial<OperationContext>;

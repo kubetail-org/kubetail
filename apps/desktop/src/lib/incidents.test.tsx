@@ -18,6 +18,7 @@ import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Cluster } from '@/lib/clusters';
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type {
   Incident,
@@ -558,13 +559,10 @@ describe('useIncidentTriage', () => {
     act(() => void result.current.triage('i1', pick, false));
     act(() => void result.current.triage('i1', pick, false));
     expect(sendEnabled).toHaveBeenCalledTimes(1);
-    expect(sendEnabled).toHaveBeenCalledWith({
-      id: 'i1',
-      providerID: 'anthropic',
-      modelID: 'claude',
-      effort: 'high',
-      always: false,
-    });
+    expect(sendEnabled).toHaveBeenCalledWith(
+      { id: 'i1', providerID: 'anthropic', modelID: 'claude', effort: 'high', always: false },
+      SHOWS_OWN_ERROR,
+    );
     expect(result.current.sending).toEqual(new Set(['i1']));
 
     await act(async () => answer({}));
@@ -581,13 +579,10 @@ describe('useIncidentTriage', () => {
 
     sendEnabled.mockResolvedValueOnce({});
     await act(async () => result.current.triage('i1', { ...pick, effort: '' }, true));
-    expect(sendEnabled).toHaveBeenLastCalledWith({
-      id: 'i1',
-      providerID: 'anthropic',
-      modelID: 'claude',
-      effort: null,
-      always: true,
-    });
+    expect(sendEnabled).toHaveBeenLastCalledWith(
+      { id: 'i1', providerID: 'anthropic', modelID: 'claude', effort: null, always: true },
+      SHOWS_OWN_ERROR,
+    );
     expect(result.current.errors).toEqual(new Map());
   });
 
@@ -641,7 +636,7 @@ describe('useMonitoringTriageModelOff', () => {
     const { result } = renderHook(() => useMonitoringTriageModelOff(), { wrapper });
     sendEnabled.mockResolvedValueOnce({ error: { graphQLErrors: [{ message: 'Validation error' }], message: 'x' } });
     await act(async () => result.current.turnOff());
-    expect(sendEnabled).toHaveBeenLastCalledWith({ model: null });
+    expect(sendEnabled).toHaveBeenLastCalledWith({ model: null }, SHOWS_OWN_ERROR);
     expect(result.current.error).toBe('Validation error');
 
     sendEnabled.mockResolvedValueOnce({});
@@ -697,7 +692,7 @@ describe('useMonitorTargetEnabledSet', () => {
     const { result } = renderHook(() => useMonitorTargetEnabledSet(), { wrapper });
 
     act(() => void result.current.set('t1', false));
-    expect(sendEnabled).toHaveBeenCalledWith({ id: 't1', enabled: false });
+    expect(sendEnabled).toHaveBeenCalledWith({ id: 't1', enabled: false }, SHOWS_OWN_ERROR);
     expect(result.current.changing).toEqual(new Set(['t1']));
 
     await answer();
