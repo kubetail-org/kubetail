@@ -23,8 +23,8 @@ import { SMALL_ICON_STROKE } from '@/lib/control-style';
 const COPIED_FOR_MS = 1_500;
 
 // A small ghost button that copies `text`. The latest click's write decides the
-// icon: the check shows once it lands and stays `COPIED_FOR_MS`, and a refusal
-// clears it. The count re-arms the timer on every landed write.
+// icon: the check shows once it lands, for that text alone, and stays
+// `COPIED_FOR_MS`.
 export function CopyButton({
   text,
   label,
@@ -36,23 +36,26 @@ export function CopyButton({
   disabled?: boolean;
   className?: string;
 }) {
-  const [copies, setCopies] = useState(0);
+  // The latest landed write; a new object per write re-arms the timer.
+  const [landed, setLanded] = useState<{ text: string } | null>(null);
   useEffect(() => {
-    if (copies === 0) return undefined;
-    const timer = setTimeout(() => setCopies(0), COPIED_FOR_MS);
+    if (landed === null) return undefined;
+    const timer = setTimeout(() => setLanded(null), COPIED_FOR_MS);
     return () => clearTimeout(timer);
-  }, [copies]);
+  }, [landed]);
 
   // Each click's number, so an earlier write settling late decides nothing.
   const latestClick = useRef(0);
   const copy = () => {
     const click = ++latestClick.current;
-    void copyToClipboard(text).then((copied) => {
-      if (click !== latestClick.current) return;
-      setCopies((n) => (copied ? n + 1 : 0));
+    const copying = text;
+    setLanded(null);
+    void copyToClipboard(copying).then((copied) => {
+      if (click === latestClick.current && copied) setLanded({ text: copying });
     });
   };
-  const copied = copies > 0;
+  // A streaming code fence can change `text` while its copy is pending.
+  const copied = landed?.text === text;
   const Icon = copied ? Check : Copy;
 
   return (

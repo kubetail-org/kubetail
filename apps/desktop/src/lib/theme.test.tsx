@@ -117,74 +117,93 @@ describe('ThemeProvider', () => {
     );
   });
 
-  // The host refuses every write, and reads back `file` (or rejects with it).
-  function refuseWrites(file: Promise<unknown>) {
-    const updates: { reject: (error: Error) => void }[] = [];
+  // Writes that settle when the test says. The catch-up read finds no preference.
+  function heldWrites() {
+    const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd === 'update_desktop_settings') {
-        return new Promise((_, reject) => {
-          updates.push({ reject });
-        });
-      }
-      if (cmd === 'read_desktop_settings') return file;
-      return Promise.resolve(undefined);
+      if (cmd !== 'update_desktop_settings') return Promise.resolve(undefined);
+      return new Promise<void>((resolve, reject) => {
+        writes.push({ resolve, reject });
+      });
     });
-    return updates;
+    return writes;
   }
 
-  function watchFailedWrites() {
-    const failedWrites: (string | undefined)[] = [];
-    const unsubscribe = onError((e) => failedWrites.push(e.failedWrite));
-    return { failedWrites, unsubscribe };
-  }
+  const shown = () => screen.getByTestId('preference').textContent;
 
   it('reports a refused write and shows the saved scheme', async () => {
     mockMatchMedia(false);
     window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
-    const updates = refuseWrites(Promise.resolve({ schemaVersion: 1, colorSchemePreference: 'light' }));
-    const { failedWrites, unsubscribe } = watchFailedWrites();
+    const writes = heldWrites();
+    const failedWrites: (string | undefined)[] = [];
+    const unsubscribe = onError((e) => failedWrites.push(e.failedWrite));
     renderProvider();
     act(() => screen.getByText('dark').click());
-    expect(screen.getByTestId('preference').textContent).toBe('dark');
-    await act(async () => updates[0].reject(new Error('disk full')));
+    expect(shown()).toBe('dark');
+    await act(async () => writes[0].reject(new Error('disk full')));
     unsubscribe();
     expect(failedWrites).toHaveLength(1);
     expect(failedWrites[0]).toBeDefined();
-    expect(screen.getByTestId('preference').textContent).toBe('light');
+    expect(shown()).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
 
-  it('keeps a refused choice the host saved anyway', async () => {
+  it('keeps a saved choice whose broadcast never arrives', async () => {
     mockMatchMedia(false);
-    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
-    // The file was written; the broadcast after it failed.
-    const updates = refuseWrites(Promise.resolve({ schemaVersion: 1, colorSchemePreference: 'dark' }));
+    const writes = heldWrites();
     renderProvider();
     act(() => screen.getByText('dark').click());
-    await act(async () => updates[0].reject(new Error('emit failed')));
-    expect(screen.getByTestId('preference').textContent).toBe('dark');
+    await act(async () => writes[0].resolve());
+    expect(shown()).toBe('dark');
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'light' });
+    expect(shown()).toBe('light');
+  });
+
+  it('settles a choice by its own broadcast, before or after its write returns', async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
+    await act(async () => writes[0].resolve());
+    expect(shown()).toBe('dark');
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'light' });
+    expect(shown()).toBe('light');
   });
 
   it('does not let an earlier refused choice undo a later one', async () => {
     mockMatchMedia(false);
-    const updates = refuseWrites(Promise.resolve({ schemaVersion: 1 }));
+    const writes = heldWrites();
     renderProvider();
     act(() => screen.getByText('dark').click());
     act(() => screen.getByText('light').click());
-    await act(async () => updates[0].reject(new Error('disk full')));
-    expect(screen.getByTestId('preference').textContent).toBe('light');
+    await act(async () => writes[0].reject(new Error('disk full')));
+    expect(shown()).toBe('light');
   });
 
-  it('keeps the choice when the host cannot be read back', async () => {
+  it('does not let an earlier saved choice undo a later pending one', async () => {
     mockMatchMedia(false);
-    const updates = refuseWrites(Promise.reject(new Error('gone')));
-    const { failedWrites, unsubscribe } = watchFailedWrites();
+    const writes = heldWrites();
     renderProvider();
     act(() => screen.getByText('dark').click());
-    await act(async () => updates[0].reject(new Error('disk full')));
-    unsubscribe();
-    expect(failedWrites).toHaveLength(1);
-    expect(screen.getByTestId('preference').textContent).toBe('dark');
+    act(() => screen.getByText('light').click());
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
+    await act(async () => writes[0].resolve());
+    expect(shown()).toBe('light');
+    await act(async () => writes[1].reject(new Error('disk full')));
+    expect(shown()).toBe('dark');
+  });
+
+  it("falls back to another window's choice saved while its own write was refused", async () => {
+    mockMatchMedia(false);
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'system' });
+    expect(shown()).toBe('dark');
+    await act(async () => writes[0].reject(new Error('disk full')));
+    expect(shown()).toBe('system');
   });
 
   it('hands its readers the same value while the preference stands still', () => {

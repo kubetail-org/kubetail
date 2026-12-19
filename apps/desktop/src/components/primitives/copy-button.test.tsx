@@ -61,6 +61,26 @@ describe('CopyButton', () => {
     expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
   });
 
+  it('shows no check while a repeat copy is pending', async () => {
+    const writes = heldClipboard();
+    render(<CopyButton text="x" label="Copy message" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await act(async () => writes[0].resolve());
+    fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
+    await act(async () => writes[1].resolve());
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('shows no check once the text has changed from what it copied', async () => {
+    const writes = heldClipboard();
+    const { rerender } = render(<CopyButton text="kind: Pod" label="Copy code" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
+    rerender(<CopyButton text={'kind: Pod\nmetadata:'} label="Copy code" />);
+    await act(async () => writes[0].resolve());
+    expect(screen.getByRole('button', { name: 'Copy code' })).toBeInTheDocument();
+  });
+
   it('lets only the latest click decide the icon', async () => {
     const writes = heldClipboard();
     render(<CopyButton text="x" label="Copy message" />);

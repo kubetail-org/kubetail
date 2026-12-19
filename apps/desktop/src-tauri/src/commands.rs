@@ -49,6 +49,9 @@ pub async fn new_window<R: Runtime>(app: AppHandle<R>) -> Result<()> {
 /// every window (`window_manager::desktop_settings_written`), broadcasts it as
 /// `desktop_settings::UPDATED_EVENT` and returns it. See
 /// docs/adr/2026-08-09-host-json-settings.md.
+///
+/// Fails only when the file is not written: a webview takes a failure to mean
+/// its choice was not saved. A failed broadcast is logged.
 #[tauri::command]
 pub fn update_desktop_settings<R: Runtime>(
     app: AppHandle<R>,
@@ -56,7 +59,11 @@ pub fn update_desktop_settings<R: Runtime>(
 ) -> Result<DesktopSettings> {
     let file = desktop_settings::update(&desktop_settings::location(&app)?, patch)?;
     window_manager::desktop_settings_written(&app, &file);
-    app.emit(desktop_settings::UPDATED_EVENT, &file)?;
+    if let Err(err) = app.emit(desktop_settings::UPDATED_EVENT, &file) {
+        // coverage:ignore-start the mock runtime never fails an emit
+        tracing::warn!(%err, "failed to broadcast the desktop settings");
+        // coverage:ignore-stop
+    }
     Ok(file)
 }
 

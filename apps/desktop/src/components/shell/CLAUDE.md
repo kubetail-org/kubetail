@@ -21,7 +21,7 @@ The app bar, both sidebars, the window frame and its controls, the startup and o
 
 ## A failed write
 
-**`FailedWriteNotice` shows every failed mutation**, and a host command whose caller reports it with `reportHostActionError`: `__root.tsx` mounts it beside the frame, and it portals above the dialogs. It draws `AppError.failedWrite`, from `failedWriteOf` (`refusal.ts`). **A view opts out only if it draws every refusal its mutation can get, for every caller**: it sends through `useMutationShowingOwnError`, or passes `SHOWS_OWN_ERROR` to `client.mutation`.
+**`FailedWriteNotice` shows every failed mutation**, and any write the user started that its caller reports with `reportHostActionError`, a copy included: `__root.tsx` mounts it beside the frame, and it portals above the dialogs. It draws `AppError.failedWrite`. **A view opts out only if it draws every refusal its mutation can get, for every caller**: it sends through `useMutationShowingOwnError`, or passes `SHOWS_OWN_ERROR` to `client.mutation`.
 
 ## The bell
 
