@@ -37,11 +37,11 @@ const { useActiveClusterMock, useClustersMock } = vi.hoisted(() => ({
 // The picker's contexts are what the out-of-scope button is gated on: a cluster the
 // picker does not offer is one the window could not be ready on. A test sets the resolved
 // cluster; `scopeID` follows it unless the test names the param.
-const { setCluster, kubeContexts, unreadClusters, kubePhase } = vi.hoisted(() => ({
+const { setCluster, kubeContexts, unresolvedClusters, kubePhase } = vi.hoisted(() => ({
   kubePhase: { current: 'live' },
   setCluster: vi.fn(),
   kubeContexts: { current: [] as { clusterID: string }[] },
-  unreadClusters: { current: new Set<string>() },
+  unresolvedClusters: { current: new Set<string>() },
 }));
 vi.mock('@/lib/active-cluster', () => ({
   useActiveCluster: () => {
@@ -50,13 +50,13 @@ vi.mock('@/lib/active-cluster', () => ({
   },
 }));
 vi.mock('@/lib/clusters', () => ({
-  useClusters: () => ({ unread: (id: string) => unreadClusters.current.has(id), ...useClustersMock() }),
+  useClusters: () => ({ unresolved: (id: string) => unresolvedClusters.current.has(id), ...useClustersMock() }),
 }));
 vi.mock('@/lib/kube-config', () => ({
   useKubeConfig: () => ({
     canSwitchTo: (id: string) =>
       kubePhase.current === 'live' &&
-      kubeContexts.current.some((c) => c.clusterID === id && !unreadClusters.current.has(id)),
+      kubeContexts.current.some((c) => c.clusterID === id && !unresolvedClusters.current.has(id)),
   }),
 }));
 // Whether the machine offers a sandbox, which the composer's switch and the
@@ -201,7 +201,7 @@ const onCreated = vi.fn();
 type Watches = {
   chats?: ReturnType<typeof chat>[];
   listPhase?: string;
-  unread?: ReadonlySet<string>;
+  unresolved?: ReadonlySet<string>;
   messages?: ReturnType<typeof message>[];
   messagesPhase?: string;
   revision?: number | null;
@@ -210,12 +210,12 @@ type Watches = {
 function setWatches({
   chats = [chat('c1')],
   listPhase = 'live',
-  unread = new Set(),
+  unresolved = new Set(),
   messages = [message()],
   messagesPhase = 'live',
   revision = 1,
 }: Watches) {
-  useChatsMock.mockReturnValue({ chats, unread, phase: listPhase });
+  useChatsMock.mockReturnValue({ chats, unresolved, phase: listPhase });
   useChatMessagesMock.mockReturnValue({ messages, phase: messagesPhase, revision });
 }
 
@@ -271,7 +271,7 @@ beforeEach(() => {
   sandboxDefault.value = undefined;
   sandboxDefault.changing = false;
   kubeContexts.current = [{ clusterID: '1' }, { clusterID: '2' }];
-  unreadClusters.current = new Set();
+  unresolvedClusters.current = new Set();
 });
 
 describe('NewChatPane', () => {
@@ -636,9 +636,9 @@ describe('ChatPane', () => {
     expect(setCluster).toHaveBeenCalledWith('2');
   });
 
-  // Its retained row may say it is switchable when its current one cannot be read.
-  it('offers no way back to a cluster whose row is unread', () => {
-    unreadClusters.current = new Set(['2']);
+  // Its retained row may say it is switchable when its cluster is unresolved.
+  it('offers no way back to an unresolved cluster', () => {
+    unresolvedClusters.current = new Set(['2']);
     useClustersMock.mockReturnValue({ clusters: [cluster('2', 'staging')] });
     renderPanes().open('c1', { chats: [chat('c1', '2')] });
 
@@ -889,9 +889,9 @@ describe('ChatPane', () => {
   });
 
   // Its cluster is unknown, so neither its transcript nor its approvals may draw.
-  it('reports no deletion of a chat its list names but could not read, and draws none of it', () => {
+  it('reports no deletion of an unresolved chat, and draws none of it', () => {
     const onDeleted = vi.fn();
-    setWatches({ chats: [], unread: new Set(['c1']), messages: [message()] });
+    setWatches({ chats: [], unresolved: new Set(['c1']), messages: [message()] });
     render(
       <ChatOutboxProvider>
         <ChatPane chatID="c1" mode="dashboard" onGone={() => onGone()} onDeleted={() => onDeleted()} />

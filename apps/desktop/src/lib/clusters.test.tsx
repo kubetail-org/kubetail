@@ -608,11 +608,11 @@ describe('useClusters', () => {
   });
 
   function SettledProbe() {
-    const { settled, unread } = useClusters();
-    return <div data-testid="probe">{JSON.stringify([settled, unread('u-a'), unread('u-b')])}</div>;
+    const { settled, unresolved } = useClusters();
+    return <div data-testid="probe">{JSON.stringify([settled, unresolved('u-a'), unresolved('u-b')])}</div>;
   }
 
-  it('is settled only while live with nothing unread, and names what it could not read', async () => {
+  it('is settled only while live with nothing unresolved, and names what is unresolved', async () => {
     vi.useFakeTimers();
     renderProvider(<SettledProbe />);
     await flush();
@@ -623,7 +623,7 @@ describe('useClusters', () => {
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('[true,false,false]');
 
-    // A held row whose update could not be read is not current.
+    // A held row whose update did not resolve is not current.
     await act(async () => {
       channelFor('clusterCollectionWatch').onmessage!(
         JSON.stringify({
@@ -658,7 +658,7 @@ describe('useClusters', () => {
     });
     expect(screen.getByTestId('probe')).toHaveTextContent('[false,true,true]');
 
-    // Named but unread: not gone.
+    // Named but unresolved: not gone.
     await act(async () => {
       channelFor('clusterCollectionWatch').onmessage!(
         JSON.stringify({

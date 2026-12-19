@@ -41,7 +41,7 @@ export type ClusterStanding =
   | 'no-clusters';
 
 export type ActiveCluster = {
-  // The record, once the list holds it; a held row through a reconnect or an unread update.
+  // The record, once the list holds it; a held row through a reconnect or an unresolved update.
   cluster: Cluster | undefined;
   // `cluster`'s id: what everything that writes, subscribes or acts reads.
   clusterID: string | undefined;
@@ -70,7 +70,7 @@ export function useActiveCluster(): ActiveCluster {
   // `strict: false`: read the merged search of whatever `_app` descendant renders this.
   const { cluster: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { clusters, phase, settled, absent, unread } = useClusters();
+  const { clusters, phase, settled, absent, unresolved } = useClusters();
   const defaultID = useKubeConfig().kubeConfig?.defaultClusterID || undefined;
 
   const id = param ?? defaultID;
@@ -82,7 +82,7 @@ export function useActiveCluster(): ActiveCluster {
     if (phase !== 'live') standing = 'connecting';
     else if (!settled) standing = 'unsettled';
     else standing = clusters.some(isSwitchable) ? 'none-selected' : 'no-clusters';
-  } else if (unread(id)) standing = 'unreadable';
+  } else if (unresolved(id)) standing = 'unreadable';
   else if (cluster) standing = switchStanding(cluster);
   else standing = absent(id) ? 'gone' : 'connecting';
 

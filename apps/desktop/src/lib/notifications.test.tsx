@@ -36,10 +36,10 @@ const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state }
   sends: new Map<string, ReturnType<typeof vi.fn>>(),
   listenMock: vi.fn(),
   openDialog: vi.fn(),
-  // `unread`: the incidents the reads cannot say are gone: a row they could not read,
+  // `unresolved`: the incidents the reads cannot say are gone: one that did not resolve,
   // or one whose cluster the clusters list has not resolved.
   // `clustersFailed`: the clusters read failed, so the lists are not whole.
-  state: { incidents: null as Incident[] | null, unread: new Set<string>(), clustersFailed: false },
+  state: { incidents: null as Incident[] | null, unresolved: new Set<string>(), clustersFailed: false },
 }));
 const { invokeMock, factory } = mockTauriCore();
 vi.mock('@tauri-apps/api/core', () => factory());
@@ -57,7 +57,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
       incidents: state.incidents,
       whole: !state.clustersFailed,
       phase,
-      absent: (id) => state.incidents !== null && !state.unread.has(id),
+      absent: (id) => state.incidents !== null && !state.unresolved.has(id),
     };
   },
 }));
@@ -99,7 +99,7 @@ beforeEach(() => {
   folds.clear();
   vi.clearAllMocks();
   state.incidents = null;
-  state.unread = new Set();
+  state.unresolved = new Set();
   state.clustersFailed = false;
   invokeMock.mockResolvedValue(null);
   listenMock.mockResolvedValue(() => {});
@@ -400,7 +400,7 @@ describe('an OS notification press', () => {
   });
 
   it('waits on an incident the reads cannot say is gone, then opens the details', async () => {
-    state.unread = new Set(['i-new']);
+    state.unresolved = new Set(['i-new']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -408,7 +408,7 @@ describe('an OS notification press', () => {
     incidentsLand([], rerender);
     expect(result.current.outcome).toBeNull();
 
-    state.unread = new Set();
+    state.unresolved = new Set();
     rerender();
     expect(result.current.outcome).toEqual({ kind: 'details', notificationID: 'n1' });
   });
@@ -426,7 +426,7 @@ describe('an OS notification press', () => {
 
   it("waits on a cluster's incident the lists lack while the clusters read is failed", async () => {
     state.clustersFailed = true;
-    state.unread = new Set(['i-cluster']);
+    state.unresolved = new Set(['i-cluster']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -437,7 +437,7 @@ describe('an OS notification press', () => {
 
   it('opens the details of a deleted incident while the clusters read is failed', async () => {
     state.clustersFailed = true;
-    state.unread = new Set(['i-cluster']);
+    state.unresolved = new Set(['i-cluster']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();
@@ -447,7 +447,7 @@ describe('an OS notification press', () => {
   });
 
   it('opens the details of one whose incident is gone while another is unread', async () => {
-    state.unread = new Set(['i-other']);
+    state.unresolved = new Set(['i-other']);
     pressesWaiting({ notificationID: 'n1' });
     const { result, rerender } = press();
     await taken();

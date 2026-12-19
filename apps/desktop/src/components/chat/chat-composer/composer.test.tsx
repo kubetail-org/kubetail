@@ -1449,7 +1449,7 @@ describe('the view', () => {
     expect((await sent()).snapshot).toBeNull();
   });
 
-  // Before the transcript has answered, a view's call is not missing, only unread.
+  // Before the transcript has answered, a view's call is not missing, only not yet read.
   it('keeps a focused view while the transcript connects', () => {
     const view = renderComposer();
     fireEvent.click(button('Focus c1'));

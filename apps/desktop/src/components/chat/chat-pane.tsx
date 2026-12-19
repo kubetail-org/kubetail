@@ -150,7 +150,7 @@ function firstWaitingEarlier(messages: ChatMessage[]): string | undefined {
 function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
-  const { chats, unread: unreadChats, phase: listPhase } = useChats();
+  const { chats, unresolved: unresolvedChats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
   const { clusterID, scopeID, known: windowKnown, standing, phase: clustersPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
@@ -174,11 +174,11 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // and a send naming the held one would be refused.
   const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
 
-  // A chat the list names but could not read exists.
-  const unreadable = !chat && unreadChats.has(chatID);
+  // An unresolved chat exists, though without a held row it cannot draw.
+  const unresolved = !chat && unresolvedChats.has(chatID);
   // Absence is a live list's to say: a list still listing, or held through a replay,
   // lacks a chat it has yet to reach.
-  const deleted = listPhase === 'live' && !chat && !unreadable;
+  const deleted = listPhase === 'live' && !chat && !unresolved;
   useReportRoutedChat(chatID, inScope ? chat.clusterID : null, mode === 'chat');
   // The dashboard's tabs forget a chat on this report, so only a live list makes it.
   useEffect(() => {
@@ -209,7 +209,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   }
 
   // Its cluster is unknown, so nothing of it draws.
-  if (unreadable) {
+  if (unresolved) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat cannot be read right now.</p>

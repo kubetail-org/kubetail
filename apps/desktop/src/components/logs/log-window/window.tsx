@@ -101,11 +101,11 @@ export function LogsWindow() {
 }
 
 function CallPaired({ answer }: { answer: Answer<CallSource> }) {
-  const { chats, unread, phase: chatsPhase } = useChats();
+  const { chats, unresolved, phase: chatsPhase } = useChats();
   const { messages, phase: messagesPhase } = useChatMessages(answer.chatId);
   const { clusters, phase: clustersPhase } = useClusters();
   const state = callWindowState(
-    chatStatus(chats, unread, chatsPhase, answer.chatId),
+    chatStatus(chats, unresolved, chatsPhase, answer.chatId),
     callStatus(messages, messagesPhase, answer.callId),
     clusterStatus(clusters, clustersPhase),
   );
@@ -163,7 +163,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
     case 'deleted':
       body = <Notice>This chat was deleted.</Notice>;
       break;
-    case 'unread':
+    case 'unresolved':
       body = <Notice>This chat cannot be read right now.</Notice>;
       break;
     case 'unavailable':

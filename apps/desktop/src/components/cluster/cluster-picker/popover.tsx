@@ -105,8 +105,8 @@ export function ClusterPicker({
       </Notice>
     );
   } else if (!settled) {
-    // A live list that is not settled holds an unread row: there is a cluster, but none can
-    // be picked.
+    // A live list that is not settled names an unresolved cluster: there is one, but none
+    // can be picked.
     body = <Notice>Kubetail can’t read your clusters’ settings.</Notice>;
   } else {
     body = <Notice>No kubeconfig</Notice>;

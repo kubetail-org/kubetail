@@ -48,8 +48,8 @@ scope is not the one now subscribed to.
 **Detect a frame by its `type`, never by which field is missing.** A nested non-null field that
 errors nulls its parent, so a null item also arrives on ordinary changes: a `Bookmark` is
 `type === 'Bookmark'`. A collection watch's change is keyed by the frame's `id`; one that
-carries no item keeps the item's last row and puts its id in `unread`. A consumer that judges
-a deletion by absence reads `unread` too: an id there is in the list.
+carries no item keeps the item's last row, if it had one, and puts its id in `unresolved`. A
+consumer that judges a deletion by absence reads `unresolved` too: an id there is in the list.
 
 **Draw what a frame read together from that frame.** A pod's container pills come from its
 `status.containers`, which Local-Server read with the pod's own status in one statement, never

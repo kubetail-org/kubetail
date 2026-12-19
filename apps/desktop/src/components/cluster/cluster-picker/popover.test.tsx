@@ -19,10 +19,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Mocks ---------------------------------------------------------------
 
 // The window's cluster, the contexts it can switch to, and the dialog host its footer asks.
-const { activeCluster, kubeContexts, unreadClusters, setCluster, openDialog } = vi.hoisted(() => ({
+const { activeCluster, kubeContexts, unresolvedClusters, setCluster, openDialog } = vi.hoisted(() => ({
   activeCluster: { current: { clusterID: undefined as string | undefined, standing: '', phase: 'live' } },
   kubeContexts: { current: new Array<unknown>() },
-  unreadClusters: { current: new Set<string>() },
+  unresolvedClusters: { current: new Set<string>() },
   setCluster: vi.fn(),
   openDialog: vi.fn(),
 }));
@@ -37,7 +37,7 @@ vi.mock('@/lib/kube-config', async (importOriginal) => ({
         : {
             contexts: kubeContexts.current,
             switchable: (kubeContexts.current as { clusterID: string }[]).filter(
-              (c) => !unreadClusters.current.has(c.clusterID),
+              (c) => !unresolvedClusters.current.has(c.clusterID),
             ),
           },
   }),
@@ -48,8 +48,8 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
   useClusters: () => ({
     clusters: [],
-    unread: (id: string) => unreadClusters.current.has(id),
-    settled: unreadClusters.current.size === 0,
+    unresolved: (id: string) => unresolvedClusters.current.has(id),
+    settled: unresolvedClusters.current.size === 0,
   }),
 }));
 
@@ -104,7 +104,7 @@ const row = (name: string) => screen.getByText(name, { selector: '[data-testid="
 beforeEach(() => {
   vi.clearAllMocks();
   location.pathname = '/dashboard';
-  unreadClusters.current = new Set();
+  unresolvedClusters.current = new Set();
   serveContexts(['prod', 'staging']);
 });
 
@@ -160,8 +160,8 @@ describe('ClusterPicker', () => {
   });
 
   // Its retained row may say it is switchable when its current one cannot be read.
-  it('omits a cluster whose row is unread', async () => {
-    unreadClusters.current = new Set(['id-staging']);
+  it('omits an unresolved cluster', async () => {
+    unresolvedClusters.current = new Set(['id-staging']);
     await openPicker();
     expect(screen.queryByText('staging', { selector: '[data-testid="cluster-name"]' })).not.toBeInTheDocument();
     expect(row('prod')).toBeInTheDocument();
@@ -187,18 +187,18 @@ describe('ClusterPicker', () => {
   });
 
   // The trigger says it can't read the cluster, so the popup must not say there is none.
-  it('says it cannot read the clusters when every row is unread', async () => {
+  it('says it cannot read the clusters when every cluster is unresolved', async () => {
     serveContexts(['prod']);
-    unreadClusters.current = new Set(['id-prod']);
+    unresolvedClusters.current = new Set(['id-prod']);
     await openPicker();
     expect(screen.getByText('Kubetail can’t read your clusters’ settings.')).toBeInTheDocument();
     expect(screen.queryByText('No kubeconfig')).not.toBeInTheDocument();
   });
 
   // A first frame that names an ID with no readable row leaves no context to list.
-  it('says it cannot read the clusters when an unread row has nothing held', async () => {
+  it('says it cannot read the clusters when an unresolved cluster has nothing held', async () => {
     serveContexts([]);
-    unreadClusters.current = new Set(['id-prod']);
+    unresolvedClusters.current = new Set(['id-prod']);
     await openPicker();
     expect(screen.getByText('Kubetail can’t read your clusters’ settings.')).toBeInTheDocument();
   });

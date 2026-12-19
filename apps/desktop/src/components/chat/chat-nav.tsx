@@ -151,7 +151,7 @@ type ChatNavProps = {
 };
 
 export function ChatNav({ mode, focusFallback }: ChatNavProps) {
-  const { chats: all, unread, phase } = useChats();
+  const { chats: all, unresolved, phase } = useChats();
   // The URL's cluster ID, before its record arrives: the rows are only filtered on it.
   const { scopeID, known } = useActiveCluster();
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -179,10 +179,10 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   const connecting = !hasSnapshot(phase) || !known;
   const inScope = (chat: Chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scopeID;
   const chats = all.filter(inScope);
-  // Whether the list read every chat it could show: an unread chat with no row may be this
-  // scope's. A held one keeps its mode and cluster, fixed at creation, but may have been
+  // Whether every chat the list could show resolved: an unresolved chat with no row may be
+  // this scope's. A held one keeps its mode and cluster, fixed at creation, but may have been
   // renamed since, so one in this scope may match a search its old title misses.
-  const scopeRead = [...unread].every((id) => {
+  const scopeResolved = [...unresolved].every((id) => {
     const held = all.find((chat) => chat.id === id);
     return held !== undefined && !inScope(held);
   });
@@ -286,17 +286,19 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
         </div>
       ))}
 
-      {scopeRead && chats.length > 0 && shown.length === 0 && <p className={NOTE}>No chats match.</p>}
+      {scopeResolved && chats.length > 0 && shown.length === 0 && <p className={NOTE}>No chats match.</p>}
 
       {connecting && chats.length === 0 && <Spinner size="sm" className="mt-2 self-center" />}
 
       {/* A chat the list could not read may be this scope's, and may match the search, so
           the list claims neither none nor no match. */}
-      {!connecting && shown.length === 0 && !scopeRead && <p className={NOTE}>Some chats cannot be read right now.</p>}
+      {!connecting && shown.length === 0 && !scopeResolved && (
+        <p className={NOTE}>Some chats cannot be read right now.</p>
+      )}
 
       {/* On `/chat`, the New chat row stands in for the empty state. */}
       {!connecting &&
-        scopeRead &&
+        scopeResolved &&
         chats.length === 0 &&
         (onDashboard ? <p className={NOTE}>No chats yet.</p> : !newChatShown && <NoChats />)}
 

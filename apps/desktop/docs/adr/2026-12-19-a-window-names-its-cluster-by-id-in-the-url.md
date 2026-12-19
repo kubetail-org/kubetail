@@ -17,7 +17,7 @@ old name then moved to the default, a cluster the user had not chosen
 ([ADR: a window fixes its cluster and never falls back](2026-11-25-a-window-fixes-its-cluster-and-never-falls-back.md)).
 
 The clusters watch also holds rows it cannot read: a frame naming a record it cannot decode
-keeps the record's last row and marks its ID unread
+keeps the record's last row and marks its ID unresolved
 ([ADR: hold a watch's last result at the fold](2026-12-18-hold-a-watchs-last-result-at-the-fold.md)).
 A default chosen from such a list could be wrong, and the window's fix would write it for good.
 
@@ -27,7 +27,7 @@ A default chosen from such a list could be wrong, and the window's fix would wri
 (`src/routes/_app.tsx`) takes it as a non-empty string; `retainSearchParams` keeps it.
 `useActiveCluster` (`src/lib/active-cluster.tsx`) is the one resolver.
 
-- **A default is chosen only from a settled list**: live, with nothing unread
+- **A default is chosen only from a settled list**: live, with nothing unresolved
   (`ClustersProvider`'s `settled`). `defaultClusterID` (`src/lib/kube-config.tsx`) is empty
   until then. `useFixWindowCluster` writes only from a settled list, with `replace: true`: the
   default where there is no param, the default in place of an absent param, or no param where an
@@ -53,7 +53,7 @@ A default chosen from such a list could be wrong, and the window's fix would wri
 - **Keep the context name and follow renames.** Discovery cannot tell a rename from a removal
   and an addition, so the window would still move to a cluster the user did not choose.
 - **Choose a default from any live list.** A stale row can say a record is not the default after
-  an unread update made it one; the fix would then write the kubeconfig's current context for
+  an unresolved update made it one; the fix would then write the kubeconfig's current context for
   good.
 - **One ID for every reader.** The param is provisional until its record arrives, and may prove
   absent. Watches and sends on it would subscribe or file under a cluster that never exists.

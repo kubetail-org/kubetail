@@ -268,7 +268,7 @@ describe('IncidentsProvider', () => {
     // `t2` is neither held nor named.
     expect(result.current.absent('i2')).toBe(true);
 
-    // Its target, unread, may yet hold it.
+    // Its target, unresolved, may yet hold it.
     pushTargets({ type: 'Added', id: 't2', target: null });
     rerender();
     expect(result.current.absent('i2')).toBe(false);

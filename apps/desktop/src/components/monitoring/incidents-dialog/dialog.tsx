@@ -62,7 +62,7 @@ function IncidentsBody({ open }: { open: boolean }) {
   const read = useIncidents();
   const { incidents, whole, phase } = read;
   // The incident opened on, until the lists bring it, the reads know it gone or the
-  // user picks: a press can name one newer than the lists, or whose row is unread.
+  // user picks: a press can name one newer than the lists, or one unresolved.
   const [awaitedID, setAwaitedID] = useState(host?.incidentID ?? null);
   // A target's id, or ALL_TARGETS; null until it is chosen, against whole lists.
   const [filter, setFilter] = useState<string | null>(null);

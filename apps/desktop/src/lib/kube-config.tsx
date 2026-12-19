@@ -54,8 +54,8 @@ export type KubeConfig = {
   // until the list is settled: a stale row of the default can say it is not the default.
   defaultClusterID: string;
   contexts: KubeContextInfo[];
-  // The contexts a window can switch to now: `contexts` less any whose current row is
-  // unread. `contexts` keeps those, so Settings' lists ride out a transient read error.
+  // The contexts a window can switch to now: `contexts` less any whose cluster is
+  // unresolved. `contexts` keeps those, so Settings' lists ride out a transient read error.
   switchable: KubeContextInfo[];
 };
 
@@ -100,7 +100,7 @@ function currentContextCluster(switchable: Cluster[]): Cluster | undefined {
 const KubeConfigCtx = createContext<KubeConfigContextValue | null>(null);
 
 export function KubeConfigProvider({ children }: { children: React.ReactNode }) {
-  const { clusters, phase, settled, unread } = useClusters();
+  const { clusters, phase, settled, unresolved } = useClusters();
   const value = useMemo<KubeConfigContextValue>(() => {
     if (clusters === null) return { kubeConfig: null, phase, canSwitchTo: NEVER };
     const present = clusters.filter(isSwitchable);
@@ -114,7 +114,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
       clusterEntry: c.status.source.kubeconfig?.cluster.entry ?? null,
       /* v8 ignore stop */
     }));
-    const switchable = contexts.filter((c) => !unread(c.clusterID));
+    const switchable = contexts.filter((c) => !unresolved(c.clusterID));
     return {
       phase,
       kubeConfig: {
@@ -125,7 +125,7 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
       },
       canSwitchTo: (id) => phase === 'live' && switchable.some((c) => c.clusterID === id),
     };
-  }, [clusters, phase, settled, unread]);
+  }, [clusters, phase, settled, unresolved]);
   return <KubeConfigCtx.Provider value={value}>{children}</KubeConfigCtx.Provider>;
 }
 
