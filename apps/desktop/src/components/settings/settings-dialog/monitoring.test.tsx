@@ -41,8 +41,9 @@ const { state, set, turnOff } = vi.hoisted(() => ({
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useMonitorTargets: () => state.targets,
+  // Null with the targets, as the provider's: both wait on the same two lists.
   useIncidents: () => ({
-    incidents: [],
+    incidents: state.targets === null ? null : [],
     whole: state.whole,
     phase: state.phase,
     listPhase: state.listPhase,
