@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PermissionMode } from '@/gql/graphql';
 import type { ChatClusterRequest, ChatMessage, ChatSandboxAction, ChatToolCall } from '@/lib/chats';
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import type { FetchQuery } from '@/lib/log-viewer';
 import { fakeLogWindows } from '@/test-utils';
 
@@ -1719,7 +1720,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(within(requests[1]).getByRole('button', { name: 'Approve' }));
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-2', decision: 'Once' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-2', decision: 'Once' }, SHOWS_OWN_ERROR);
       expect(within(requests[0]).getByRole('button', { name: 'Approve' })).toBeEnabled();
     });
 
@@ -1896,7 +1897,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
       expect(approve()).toBeDisabled();
       expect(deny()).toBeDisabled();
     });
@@ -1975,7 +1976,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(deny());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
     });
 
     // A read asks for the file by its path, spelled like a command: the path is
@@ -2015,7 +2016,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
     });
 
     // A fetch asks for the URL and names, on its own line, the host the
@@ -2055,7 +2056,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
     });
 
     // A memory call for one cluster never waits on the user, so a request naming
@@ -2130,7 +2131,7 @@ describe('ChatTranscript', () => {
         await act(async () => {
           fireEvent.click(approve());
         });
-        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
       });
 
       it('spells the whitespace that ends a line', () => {
@@ -2163,7 +2164,7 @@ describe('ChatTranscript', () => {
         await act(async () => {
           fireEvent.click(approve());
         });
-        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
       });
     });
 
@@ -2206,7 +2207,7 @@ describe('ChatTranscript', () => {
         await act(async () => {
           fireEvent.click(approve());
         });
-        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
       });
 
       it('folds a long content and holds Approve until the rest is shown', async () => {
@@ -2473,7 +2474,7 @@ describe('ChatTranscript', () => {
         await act(async () => {
           fireEvent.click(approve());
         });
-        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' });
+        expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Once' }, SHOWS_OWN_ERROR);
       });
 
       // Each string is a piece of a file: every \r, and each space or tab that
@@ -2606,7 +2607,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(deny());
       });
-      expect(sendMock).toHaveBeenLastCalledWith({ id: 'ap-1', decision: 'Deny' });
+      expect(sendMock).toHaveBeenLastCalledWith({ id: 'ap-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
       expect(deny()).toBeDisabled();
       expect(screen.queryByText('The decision did not go through. Try again.')).toBeNull();
     });
@@ -2837,7 +2838,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(deny());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
     });
 
     it('draws a short command whole with no fold', () => {
@@ -3111,7 +3112,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(deny());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'ap-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
     });
 
     it('draws a waiting answer with the spinner and no Stopped line', () => {
@@ -3988,7 +3989,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenCalledWith({ id: 'w-1', decision: 'Once' });
+      expect(sendMock).toHaveBeenCalledWith({ id: 'w-1', decision: 'Once' }, SHOWS_OWN_ERROR);
     });
 
     it("ends a dry run's heading with (dry run)", () => {
@@ -4089,7 +4090,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Allow for this command' }));
       });
-      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Command' });
+      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Command' }, SHOWS_OWN_ERROR);
     });
 
     // An answer that writes a rule names the rules' type, so the lists of them
@@ -4102,7 +4103,10 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name }));
       });
-      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision }, { additionalTypenames: ['PermissionRule'] });
+      expect(sendMock).toHaveBeenLastCalledWith(
+        { id: 'w-1', decision },
+        { additionalTypenames: ['PermissionRule'], ...SHOWS_OWN_ERROR },
+      );
     });
 
     it('sends Deny as Deny', async () => {
@@ -4110,7 +4114,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
       });
-      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Deny' });
+      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Deny' }, SHOWS_OWN_ERROR);
     });
 
     it('arms the four allow answers by their place, and Deny at once', () => {
@@ -4155,7 +4159,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(approve());
       });
-      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Once' });
+      expect(sendMock).toHaveBeenLastCalledWith({ id: 'w-1', decision: 'Once' }, SHOWS_OWN_ERROR);
     });
 
     it("draws a rule's line through VisibleText", () => {
@@ -4809,7 +4813,7 @@ describe('ChatTranscript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
       });
 
-      expect(sendMock).toHaveBeenCalledWith({ chatID: 'c1', path: '/Users/ana/code', access: 'Read' });
+      expect(sendMock).toHaveBeenCalledWith({ chatID: 'c1', path: '/Users/ana/code', access: 'Read' }, SHOWS_OWN_ERROR);
       expect(screen.queryByRole('textbox', { name: 'Folder to grant' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Grant a folder…' })).toBeNull();
       expect(screen.getByText('Granted')).toBeInTheDocument();

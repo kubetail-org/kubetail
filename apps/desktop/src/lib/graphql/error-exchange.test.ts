@@ -12,20 +12,28 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { onError, type AppError } from '@/lib/error-bus';
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 
 // Mocks ---------------------------------------------------------------
 
 // The exchange's whole surface is the `onError` callback it hands urql, so capture
 // the config rather than driving an operation stream through the real exchange.
 const { mapExchangeMock } = vi.hoisted(() => ({ mapExchangeMock: vi.fn() }));
-vi.mock('urql', () => ({ mapExchange: mapExchangeMock }));
+vi.mock('urql', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('urql')>()),
+  mapExchange: mapExchangeMock,
+}));
 
 await import('./error-exchange');
 
-const report = mapExchangeMock.mock.calls[0][0].onError as (error: unknown, operation: { kind: string }) => void;
+const report = mapExchangeMock.mock.calls[0][0].onError as (
+  error: CombinedError,
+  operation: { kind: string; context: Record<string, unknown> },
+) => void;
 
 // Helpers -------------------------------------------------------------
 
@@ -38,35 +46,50 @@ beforeEach(() => {
   unsubscribe = onError((err) => reported.push(err));
 });
 
+const refused = (message: string) =>
+  new CombinedError({ graphQLErrors: [{ message, extensions: { code: 'KUBETAIL_CONFLICT' } }] });
+const unreachable = (message: string) => new CombinedError({ networkError: new Error(message) });
+
 // Tests ---------------------------------------------------------------
 
 describe('errorReportExchange', () => {
   it('reports a failed query on the bus', () => {
-    report({ message: 'query failed' }, { kind: 'query' });
+    report(refused('query failed'), { kind: 'query', context: {} });
     expect(reported).toHaveLength(1);
-    expect(reported[0]).toMatchObject({ source: 'graphql', message: 'query failed' });
+    expect(reported[0]).toMatchObject({ source: 'graphql', message: '[GraphQL] query failed' });
   });
 
   it('prefers the network message, which names the actual failure', () => {
-    // "Local-Server unreachable" beats urql's "an error occurred".
-    report(
-      { message: '[Network] an error occurred', networkError: { message: 'server unreachable' } },
-      {
-        kind: 'query',
-      },
-    );
+    // "Local-Server unreachable" beats urql's "[Network] …".
+    report(unreachable('server unreachable'), { kind: 'query', context: {} });
     expect(reported[0].message).toBe('server unreachable');
   });
 
-  it('marks a subscription failure as one, so the banner softens its wording', () => {
-    report({ message: 'watch died' }, { kind: 'subscription' });
+  it('marks a subscription failure as one', () => {
+    report(refused('watch died'), { kind: 'subscription', context: {} });
     expect(reported[0].source).toBe('subscription');
   });
 
   it('carries the urql error as the cause', () => {
-    const error = { message: 'boom' };
-    report(error, { kind: 'mutation' });
+    const error = refused('boom');
+    report(error, { kind: 'mutation', context: {} });
     expect(reported[0].cause).toBe(error);
     expect(reported[0].source).toBe('graphql');
+  });
+
+  it("gives a failed mutation the server's message to show", () => {
+    report(refused('Conflict'), { kind: 'mutation', context: {} });
+    expect(reported[0].failedWrite).toBe('Conflict');
+  });
+
+  it('leaves out a mutation whose view draws its own refusal', () => {
+    report(refused('refused'), { kind: 'mutation', context: SHOWS_OWN_ERROR });
+    expect(reported).toHaveLength(1);
+    expect(reported[0].failedWrite).toBeUndefined();
+  });
+
+  it.each(['query', 'subscription'])('leaves out a failed %s, which its view draws', (kind) => {
+    report(refused('refused'), { kind, context: {} });
+    expect(reported[0].failedWrite).toBeUndefined();
   });
 });

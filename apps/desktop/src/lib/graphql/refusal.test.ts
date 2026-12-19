@@ -15,7 +15,7 @@
 import { CombinedError } from 'urql';
 import { describe, expect, it } from 'vitest';
 
-import { refusalOf, savedUnread } from './refusal';
+import { failedWriteOf, refusalOf, savedUnread } from './refusal';
 
 describe('refusalOf', () => {
   it("reads the server's words, else the transport's, else nothing", () => {
@@ -39,5 +39,48 @@ describe('savedUnread', () => {
         new CombinedError({ graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_VALIDATION_ERROR' } }] }),
       ),
     ).toBe(false);
+  });
+});
+
+describe('failedWriteOf', () => {
+  const refused = (message: string, code?: string) =>
+    new CombinedError({ graphQLErrors: [{ message, extensions: code === undefined ? {} : { code } }] });
+  const MADE_NOTHING = 'Kubetail could not make that change.';
+
+  it('shows the words Local-Server fixed for a coded refusal', () => {
+    expect(failedWriteOf(refused('Record not found', 'KUBETAIL_RECORD_NOT_FOUND'))).toBe('Record not found');
+  });
+
+  // A folder grant refused for a link names the path and where it leads.
+  // `ErrCannotBeDefault`: a cluster disabled from another window before Set as default landed.
+  it('shows the fixed words of a validation error naming no rule', () => {
+    expect(failedWriteOf(refused('Validation error', 'KUBETAIL_VALIDATION_ERROR'))).toBe('Validation error');
+  });
+
+  it('shows no words of a validation error naming its rule, which a check wrote and which can name a path', () => {
+    const link = new CombinedError({
+      graphQLErrors: [
+        {
+          message: '/Users/ana/link is a link to /Volumes/secret; grant /Volumes/secret instead.',
+          extensions: { code: 'KUBETAIL_VALIDATION_ERROR', rule: 'link', target: '/Volumes/secret' },
+        },
+      ],
+    });
+    expect(failedWriteOf(link)).toBe(MADE_NOTHING);
+  });
+
+  it('shows no uncoded or internal message, which can hold a path', () => {
+    expect(failedWriteOf(refused('remove /cache/c1.db: permission denied'))).toBe(MADE_NOTHING);
+    expect(failedWriteOf(refused('Internal server error', 'INTERNAL_SERVER_ERROR'))).toBe(MADE_NOTHING);
+  });
+
+  it('shows a fixed line for the transport, whose text can name a path', () => {
+    expect(failedWriteOf(new CombinedError({ networkError: new Error('dial /run/x.sock') }))).toBe(
+      'Local-Server could not be reached.',
+    );
+  });
+
+  it('shows nothing for a write that took', () => {
+    expect(failedWriteOf(refused('Saved, but not read back', 'KUBETAIL_SAVED_UNREAD'))).toBeUndefined();
   });
 });

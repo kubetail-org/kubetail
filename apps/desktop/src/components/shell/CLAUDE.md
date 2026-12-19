@@ -19,6 +19,10 @@ The app bar, both sidebars, the window frame and its controls, the startup and o
 - **The update notice** (`update-notice.tsx`) is a band under the app bar, never an overlay or in the bar, which carries no body text. → [ADR](../../../docs/adr/2026-12-11-the-host-checks-for-updates-on-every-platform-and-the-webview-shows-its-offer.md)
 - **The right sidebar** (`right-sidebar.tsx`) is a row item, taking width from the page; the dashboard's holds its chat alone. A drag stops where `<main>` reaches its floor, `min(320px, 50%)` of the row (`PAGE_MIN_WIDTH`); on a narrower window it shrinks to its minimum first, leaving the stored width alone. Its state is `useRightSidebar` (`src/lib/right-sidebar.tsx`), persisted **per mode** (open state and width); `usePersistedWidth` re-reads when its key changes. **The `aside` does not scroll**; its contents own a scroller each.
 
+## A failed write
+
+**`FailedWriteNotice` shows every failed mutation**, and a host command whose caller reports it with `reportHostActionError`: `__root.tsx` mounts it beside the frame, and it portals above the dialogs. It draws `AppError.failedWrite`, from `failedWriteOf` (`refusal.ts`). **A view opts out only if it draws every refusal its mutation can get, for every caller**: it sends through `useMutationShowingOwnError`, or passes `SHOWS_OWN_ERROR` to `client.mutation`.
+
 ## The bell
 
 **`NotificationsProvider`** (in `AppLayout`, inside `IncidentsProvider`) holds the one `notificationCollectionWatch`, the mark-read sends and the OS notification's press. Its hooks are null until the `Bookmark` and hold the last map through a reconnect.

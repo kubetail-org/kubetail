@@ -28,7 +28,6 @@ import { ChatNav } from '@/components/chat/chat-nav';
 import { DashboardResourceNav } from '@/components/dashboard/dashboard-resource-nav';
 import { AppBar } from '@/components/shell/app-bar';
 import { AppDialogs } from '@/components/shell/app-dialogs';
-import { ConnectionStatus } from '@/components/shell/connection-status';
 import { LeftSidebar } from '@/components/shell/left-sidebar';
 import { RightSidebar, pageMinWidth } from '@/components/shell/right-sidebar';
 import { UpdateNotice } from '@/components/shell/update-notice';
@@ -75,7 +74,6 @@ export function AppLayout() {
           dialog read the same watches, so none joins a shared stream late. */}
           <IncidentsProvider>
             <NotificationsProvider>
-              <ConnectionStatus />
               <FixWindowCluster />
               {/* The dashboard chat's open tabs live as long as the window, so a navigation
           made while the right sidebar is closed still opens its chat's tab. */}

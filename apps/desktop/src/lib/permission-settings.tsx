@@ -17,7 +17,7 @@
 // mutations over modes and always rules, for the Settings section, and of the
 // modes alone for the composer's permission-mode menu.
 import { useCallback, useMemo, useState } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 import type { CombinedError } from 'urql';
 
 import { graphql } from '@/gql';
@@ -33,6 +33,7 @@ import type {
 import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 // The modes alone: the composer needs no rule, and each rule's line costs
 // Local-Server a lookup per frame.
@@ -286,12 +287,12 @@ export function usePermissionSettings(clusterID: string | null): PermissionSetti
   const readingRules = clusterID !== null && (fetching || stale);
   const retryRuleList = useCallback(() => reexecuteList({ requestPolicy: 'network-only' }), [reexecuteList]);
   const [error, setError] = useState<string | null>(null);
-  const [, setDefaultMode] = useMutation(DefaultModeSetMutation);
-  const [, setMode] = useMutation(ModeSetMutation);
-  const [, clearMode] = useMutation(ModeClearMutation);
-  const [, addRule] = useMutation(RuleAddMutation);
-  const [, updateRule] = useMutation(RuleUpdateMutation);
-  const [, removeRule] = useMutation(RuleRemoveMutation);
+  const [, setDefaultMode] = useMutationShowingOwnError(DefaultModeSetMutation);
+  const [, setMode] = useMutationShowingOwnError(ModeSetMutation);
+  const [, clearMode] = useMutationShowingOwnError(ModeClearMutation);
+  const [, addRule] = useMutationShowingOwnError(RuleAddMutation);
+  const [, updateRule] = useMutationShowingOwnError(RuleUpdateMutation);
+  const [, removeRule] = useMutationShowingOwnError(RuleRemoveMutation);
 
   const readError = refusalOf(watchError);
   const readingSettings = phase !== 'live';

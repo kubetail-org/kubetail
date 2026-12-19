@@ -20,6 +20,7 @@ import { Provider as UrqlProvider } from 'urql';
 import { WindowFrame } from '@/components/primitives/window-frame';
 import { WindowResizeHandles } from '@/components/primitives/window-resize-handles';
 import { ErrorBoundary } from '@/components/shell/error-boundary';
+import { FailedWriteNotice } from '@/components/shell/failed-write-notice';
 import { ReadyGate } from '@/components/shell/ready-gate';
 import { AuthProvider } from '@/lib/auth';
 import { ClustersProvider } from '@/lib/clusters';
@@ -62,6 +63,9 @@ export function NotFound() {
 // `contain: paint` would re-anchor and clip its fixed grips.
 // See docs/adr/2026-08-09-per-platform-window-chrome.md
 //
+// `FailedWriteNotice` sits outside the routes, so onboarding and the log windows
+// show a failed write too.
+//
 // `CSPProvider` keeps Base UI from rendering a `<style>` element, which the
 // production CSP refuses; `index.css` holds the rule it would carry.
 function RootComponent() {
@@ -90,6 +94,7 @@ function RootComponent() {
         </ThemeProvider>
       </WindowFrame>
       <WindowResizeHandles />
+      <FailedWriteNotice />
     </CSPProvider>
   );
 }

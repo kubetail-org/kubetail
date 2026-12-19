@@ -18,6 +18,8 @@ import { type Exchange, makeResult } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { map, pipe } from 'wonka';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { useQueryMock, setMock, reexecute } = vi.hoisted(() => ({
   useQueryMock: vi.fn(),
   setMock: vi.fn(),
@@ -98,7 +100,10 @@ describe('useCustomInstructions', () => {
     await act(async () => {
       refusal = await result.current.save('x');
     });
-    expect(setMock).toHaveBeenCalledWith({ clusterID: 'prod', text: 'x' }, customInstructionsContext);
+    expect(setMock).toHaveBeenCalledWith(
+      { clusterID: 'prod', text: 'x' },
+      { ...customInstructionsContext, ...SHOWS_OWN_ERROR },
+    );
     expect(refusal).toBeNull();
   });
 

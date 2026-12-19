@@ -19,13 +19,13 @@
 // value on each start, each end and each change to the registered executables,
 // from every window, so nothing is asked again.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
 import type { SandboxExecutablesStateWatchSubscription } from '@/gql/graphql';
 import { refusalOf, savedUnread } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const SandboxExecutablesStateWatchDocument = graphql(`
   subscription SandboxExecutablesStateWatch {
@@ -106,9 +106,9 @@ export function useSandboxExecutables(): SandboxExecutables {
     { query: SandboxExecutablesStateWatchDocument },
     lastReport,
   );
-  const [, probeMutation] = useMutation(SandboxExecutablesProbeMutation);
-  const [, registerMutation] = useMutation(SandboxExecutableRegisterMutation);
-  const [, removeMutation] = useMutation(SandboxExecutableRemoveMutation);
+  const [, probeMutation] = useMutationShowingOwnError(SandboxExecutablesProbeMutation);
+  const [, registerMutation] = useMutationShowingOwnError(SandboxExecutableRegisterMutation);
+  const [, removeMutation] = useMutationShowingOwnError(SandboxExecutableRemoveMutation);
   // The watch can fold a short probe's start into its end, so a press is held
   // down by the count of probes, not by `probing`. The mutation answers at once,
   // before its probe starts when one runs, so the press waits for a live report

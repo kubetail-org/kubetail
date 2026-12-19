@@ -21,6 +21,7 @@ import { type CombinedError, useClient } from 'urql';
 
 import { graphql } from '@/gql';
 import type { ModelProviderCredentialSource, ModelProviderCredentialsStateWatchSubscription } from '@/gql/graphql';
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
@@ -103,7 +104,9 @@ export function useProviderCredentials(): ProviderCredentials {
   // Not useMutation: its state would hold the operation, and with it the key.
   const saveKey = useCallback(
     async (providerID: string, key: string): Promise<SaveKeyResult> => {
-      const { error } = await client.mutation(ModelProviderKeySaveDocument, { providerID, key }).toPromise();
+      const { error } = await client
+        .mutation(ModelProviderKeySaveDocument, { providerID, key }, SHOWS_OWN_ERROR)
+        .toPromise();
       if (!error) return 'saved';
       switch (codeOf(error)) {
         case 'KUBETAIL_VALIDATION_ERROR':
@@ -157,7 +160,7 @@ export function useOpenModelProviderKeys(): (providerID: string) => Promise<bool
       let open = opening.current.get(providerID);
       if (!open) {
         open = client
-          .mutation(ModelProviderKeysOpenDocument, { providerID })
+          .mutation(ModelProviderKeysOpenDocument, { providerID }, SHOWS_OWN_ERROR)
           .toPromise()
           .then(
             ({ error }) => !error,

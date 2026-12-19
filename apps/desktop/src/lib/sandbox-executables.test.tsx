@@ -15,6 +15,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 const { useFoldedSubscriptionMock, useMutationMock, mutations } = vi.hoisted(() => ({
   useFoldedSubscriptionMock: vi.fn(),
   useMutationMock: vi.fn(),
@@ -325,7 +327,10 @@ describe('useSandboxExecutables', () => {
     await act(async () => {
       taken = await result.current.register('k9s', '');
     });
-    expect(mutations.SandboxExecutableRegister).toHaveBeenCalledWith({ name: 'k9s', invocation: null });
+    expect(mutations.SandboxExecutableRegister).toHaveBeenCalledWith(
+      { name: 'k9s', invocation: null },
+      SHOWS_OWN_ERROR,
+    );
     expect(taken).toBe(true);
 
     mutations.SandboxExecutableRegister.mockResolvedValue({
@@ -334,10 +339,10 @@ describe('useSandboxExecutables', () => {
     await act(async () => {
       taken = await result.current.register('kubectl', 'kubectl version');
     });
-    expect(mutations.SandboxExecutableRegister).toHaveBeenLastCalledWith({
-      name: 'kubectl',
-      invocation: 'kubectl version',
-    });
+    expect(mutations.SandboxExecutableRegister).toHaveBeenLastCalledWith(
+      { name: 'kubectl', invocation: 'kubectl version' },
+      SHOWS_OWN_ERROR,
+    );
     expect(taken).toBe(false);
     expect(result.current.registerError).toBe('Kubetail probes kubectl already.');
   });
@@ -364,7 +369,7 @@ describe('useSandboxExecutables', () => {
     act(() => {
       void result.current.remove('k9s');
     });
-    expect(mutations.SandboxExecutableRemove).toHaveBeenCalledWith({ name: 'k9s' });
+    expect(mutations.SandboxExecutableRemove).toHaveBeenCalledWith({ name: 'k9s' }, SHOWS_OWN_ERROR);
     expect(result.current.changing).toBe(true);
 
     await act(async () => answer({ error: { graphQLErrors: [{ message: 'That executable is not registered.' }] } }));

@@ -138,6 +138,18 @@ describe('ChatGrants', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('gone');
   });
 
+  it("shows a refused revoke beside an earlier rule's refusal, which must not hide it", async () => {
+    grants.current = held({ error: 'not found' });
+    folders.current = {
+      ...folders.current,
+      chat: [{ id: 'f1', path: '/srv', access: 'Read', refusal: null }],
+      revokeError: 'gone',
+    };
+    render(<ChatGrants chatID="c1" />);
+    await userEvent.click(screen.getByRole('button', { name: /3 allowed/ }));
+    expect(screen.getAllByRole('alert').map((a) => a.textContent)).toEqual(['not found', 'gone']);
+  });
+
   // Two folders that differ by trailing whitespace never look alike beside Remove.
   it("spells a folder path's trailing whitespace", async () => {
     grants.current = held({ rules: [] });

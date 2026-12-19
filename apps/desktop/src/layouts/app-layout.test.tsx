@@ -55,9 +55,6 @@ vi.mock('@/components/shell/app-dialogs', async () => {
 vi.mock('@/components/shell/app-bar/settings-button', () => ({
   SettingsButton: () => <div data-testid="settings-button" />,
 }));
-vi.mock('@/components/shell/connection-status', () => ({
-  ConnectionStatus: () => <div data-testid="connection-status" />,
-}));
 // The update notice reads the host's offer; its own test covers what it draws.
 vi.mock('@/components/shell/update-notice', () => ({
   UpdateNotice: () => <div data-testid="update-notice" />,
@@ -429,11 +426,6 @@ describe('AppLayout', () => {
   it("fixes the window's cluster in its param", async () => {
     await renderWithRouter(buildTree(), '/chat');
     expect(fixWindowCluster).toHaveBeenCalled();
-  });
-
-  it('renders the connection-status banner', async () => {
-    await renderWithRouter(buildTree(), '/');
-    expect(screen.getByTestId('connection-status')).toBeInTheDocument();
   });
 
   it('mounts the log windows, which the panel and the cards reach', async () => {

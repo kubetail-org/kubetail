@@ -19,7 +19,7 @@
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 
-import { reportHostError } from '@/lib/error-bus';
+import { reportHostActionError, reportHostError } from '@/lib/error-bus';
 import { storageKey } from '@/lib/storage-key';
 
 /** What the notice's button does: install in the app, or open the release's page. */
@@ -110,10 +110,10 @@ export function useShownUpdateOffer(): [UpdateOffer | null, () => void] {
 
 /** Runs the tray's install of the update on offer, which restarts the app. */
 export function installUpdate(): void {
-  invoke('install_update').catch(reportHostError);
+  invoke('install_update').catch(reportHostActionError);
 }
 
 /** Opens the page of the release on offer in the system browser. */
 export function openReleasePage(): void {
-  invoke('open_release_page').catch(reportHostError);
+  invoke('open_release_page').catch(reportHostActionError);
 }

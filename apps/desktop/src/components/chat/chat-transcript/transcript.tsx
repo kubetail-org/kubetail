@@ -62,6 +62,7 @@ import { CHATGPT_ID, useOpenChatGPTUsage } from '@/lib/connectors';
 import { SMALL_ICON_STROKE } from '@/lib/control-style';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
 import { catalogRuns, modelOf, useModels } from '@/lib/models';
@@ -1042,7 +1043,7 @@ function ApprovalRequest({
   armMs: number;
   sandboxAvailable: boolean | undefined;
 }) {
-  const [, approvalDecide] = useMutation(ApprovalDecideMutation);
+  const [, approvalDecide] = useMutationShowingOwnError(ApprovalDecideMutation);
   const buttons = useRef<HTMLDivElement>(null);
   const armed = useHeldStill(buttons, armMs);
   const [decided, setDecided] = useState(false);

@@ -24,6 +24,7 @@ import { graphql } from '@/gql';
 import type { SandboxConsoleStateWatchSubscription } from '@/gql/graphql';
 import { refusalOf } from '@/lib/graphql/refusal';
 import { perFrame, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const SandboxConsoleStateWatchDocument = graphql(`
   subscription SandboxConsoleStateWatch {
@@ -87,7 +88,7 @@ export function useSandboxConsole(open: boolean): SandboxConsoleState {
     { query: SandboxConsoleStateWatchDocument, pause: !open },
     foldRuns,
   );
-  const [, runMutation] = useMutation(SandboxConsoleRunMutation);
+  const [, runMutation] = useMutationShowingOwnError(SandboxConsoleRunMutation);
   const [, stopMutation] = useMutation(SandboxConsoleStopMutation);
   const [error, setError] = useState<string | null>(null);
   // A refusal does not outlive the console it was shown in.

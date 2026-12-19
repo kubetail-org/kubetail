@@ -17,6 +17,7 @@ import { type ReactNode, useReducer } from 'react';
 import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import type { Incident, IncidentsRead } from '@/lib/incidents';
 import type { Notification } from '@/lib/notifications';
 import { incidentDestination, incidentRecord, mockTauriCore, notificationRecord } from '@/test-utils';
@@ -324,11 +325,11 @@ describe('useNotificationSettings', () => {
     sends.get('NotificationRetentionDaysSet')!.mockResolvedValue({ error: refused });
     const { result } = renderHook(() => useNotificationSettings());
     await act(() => result.current.osEnabled.run(false));
-    expect(sends.get('NotificationOSEnabledSet')).toHaveBeenCalledWith({ enabled: false });
+    expect(sends.get('NotificationOSEnabledSet')).toHaveBeenCalledWith({ enabled: false }, SHOWS_OWN_ERROR);
     expect(sends.get('NotificationRetentionDaysSet')).not.toHaveBeenCalled();
 
     await act(() => result.current.retentionDays.run(400));
-    expect(sends.get('NotificationRetentionDaysSet')).toHaveBeenCalledWith({ days: 400 });
+    expect(sends.get('NotificationRetentionDaysSet')).toHaveBeenCalledWith({ days: 400 }, SHOWS_OWN_ERROR);
     expect(sends.get('NotificationOSEnabledSet')).toHaveBeenCalledTimes(1);
     expect(result.current.retentionDays.error).toBeTruthy();
     expect(result.current.osEnabled.error).toBeNull();

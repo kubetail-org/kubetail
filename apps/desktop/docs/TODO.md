@@ -693,8 +693,8 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   - **Revisit the limits** (500 bytes a memory, 4 KiB a scope) after use. Any memory change resends the
     card and the whole section, up to about 12 KiB, on the next question.
 
-- **Recent webview errors on screen.** `ConnectionStatus` shows only the newest bus error and
-  dismisses it after 5s. Retain errors in a bounded ring buffer behind a "Recent errors" list in
+- **Recent webview errors on screen.** `FailedWriteNotice` shows only the newest failed write, and
+  no other bus error. Retain errors in a bounded ring buffer behind a "Recent errors" list in
   the settings dialog. A shipped build has no inspector (`debug-prod` must not ship).
 
   `error-bus.ts` is the shared producer: the host-log forwarder persists its errors,

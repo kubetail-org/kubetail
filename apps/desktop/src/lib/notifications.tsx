@@ -39,6 +39,7 @@ import { collectionWatchReducer, isAbsent } from '@/lib/graphql/collection-watch
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { type Send, useSend } from '@/lib/graphql/use-send';
 import { incidentOf, useIncidents } from '@/lib/incidents';
 import type { IncidentsRead } from '@/lib/incidents';
@@ -473,7 +474,7 @@ function useMarkReadState(): NotificationMarkRead {
 }
 
 function useMarkAllReadState(): NotificationMarkAllRead {
-  const [, send] = useMutation(NotificationMarkAllReadDocument);
+  const [, send] = useMutationShowingOwnError(NotificationMarkAllReadDocument);
   const { sending, error, run } = useSend<void>(useCallback(() => send({}), [send]));
   return useMemo(() => ({ sending, error, markAllRead: run }), [sending, error, run]);
 }
@@ -504,8 +505,8 @@ export function useNotificationSettings(): NotificationSettingsControl {
   const { data, phase } = useFoldedSubscription({ query: NotificationSettingsStateWatchDocument }, reduceSettings, {
     unshared: true,
   });
-  const [, sendOSEnabled] = useMutation(NotificationOSEnabledSetDocument);
-  const [, sendRetentionDays] = useMutation(NotificationRetentionDaysSetDocument);
+  const [, sendOSEnabled] = useMutationShowingOwnError(NotificationOSEnabledSetDocument);
+  const [, sendRetentionDays] = useMutationShowingOwnError(NotificationRetentionDaysSetDocument);
   const osEnabled = useSend(useCallback((enabled: boolean) => sendOSEnabled({ enabled }), [sendOSEnabled]));
   const retentionDays = useSend(useCallback((days: number) => sendRetentionDays({ days }), [sendRetentionDays]));
   return { settings: data, live: phase === 'live', osEnabled, retentionDays };

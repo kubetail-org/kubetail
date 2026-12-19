@@ -14,7 +14,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { errorMessage, toError } from './error-bus';
+import { type AppError, errorMessage, onError, reportHostActionError, reportHostError, toError } from './error-bus';
 
 describe('toError', () => {
   it('passes an Error through unchanged (preserves the stack)', () => {
@@ -47,5 +47,22 @@ describe('errorMessage', () => {
   it('stringifies a non-Error value', () => {
     expect(errorMessage('raw')).toBe('raw');
     expect(errorMessage(42)).toBe('42');
+  });
+});
+
+describe('reportHostActionError', () => {
+  it("gives a host command the user started a fixed line to show, and keeps the host's text for the log", () => {
+    const reported: AppError[] = [];
+    const unsubscribe = onError((e) => reported.push(e));
+    reportHostActionError(new Error('open /Users/ana/x: denied'));
+    reportHostError(new Error('watch ended'));
+    unsubscribe();
+
+    expect(reported[0]).toMatchObject({
+      source: 'network',
+      message: 'open /Users/ana/x: denied',
+      failedWrite: 'Kubetail could not do that.',
+    });
+    expect(reported[1].failedWrite).toBeUndefined();
   });
 });

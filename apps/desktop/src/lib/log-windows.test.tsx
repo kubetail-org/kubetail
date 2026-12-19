@@ -541,7 +541,9 @@ describe('LogWindowsProvider: open', () => {
     await flush();
     expect(screen.getByTestId('focused')).toHaveTextContent('call-1:');
     expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
-    expect(reported).toHaveBeenCalledWith(expect.objectContaining({ source: 'network', message: 'refused' }));
+    expect(reported).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'network', message: 'refused', failedWrite: 'Kubetail could not do that.' }),
+    );
   });
 
   it('sends each open after the last settles', async () => {
@@ -614,6 +616,18 @@ describe('LogWindowsProvider: open', () => {
     await flush();
     fireEvent.click(screen.getByText('focus'));
     expect(sent('log_window_focus')).toEqual([{ page: 1, source: callOn('c-a') }]);
+  });
+  it('shows a surface the host refused, which the user asked for', async () => {
+    render(wrap(<Probe />));
+    await flush();
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === 'log_window_focus' ? Promise.reject(new Error('no window')) : Promise.resolve(),
+    );
+    fireEvent.click(screen.getByText('focus'));
+    await flush();
+    expect(reported).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'no window', failedWrite: 'Kubetail could not do that.' }),
+    );
   });
 });
 
@@ -771,7 +785,9 @@ describe('LogWindowsProvider: the cluster', () => {
     );
     setCluster('c-b');
     await flush();
+    // A cleanup the user did not ask for is only logged.
     expect(reported).toHaveBeenCalledWith(expect.objectContaining({ message: 'gone' }));
+    expect(reported.mock.lastCall![0]).not.toHaveProperty('failedWrite');
     fireEvent.click(screen.getByText('open window'));
     await flush();
     expect(sent('log_window_open')).toHaveLength(1);

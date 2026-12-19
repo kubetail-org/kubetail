@@ -15,6 +15,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 // The seams: the watch's frames, folded by the hook's own reducer, and each
 // mutation by name.
 const { useFoldedSubscriptionMock, useMutationMock, watch, mutations } = vi.hoisted(() => ({
@@ -112,7 +114,7 @@ describe('useFolderGrantMutations', () => {
     });
     expect(mutations.FolderGrant).toHaveBeenCalledWith({ path: '/srv/prod', access: 'Read', clusterID: 'prod' });
     await act(async () => result.current.revoke('a', false));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: 'prod' });
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: 'prod' }, SHOWS_OWN_ERROR);
   });
 
   it('opens no watch', () => {
@@ -148,7 +150,10 @@ describe('useFolderGrantMutations', () => {
     await act(async () => {
       await result.current.grant('/Users/ren/code', 'Read', true);
     });
-    expect(mutations.ChatFolderGrant).toHaveBeenCalledWith({ chatID: 'c1', path: '/Users/ren/code', access: 'Read' });
+    expect(mutations.ChatFolderGrant).toHaveBeenCalledWith(
+      { chatID: 'c1', path: '/Users/ren/code', access: 'Read' },
+      SHOWS_OWN_ERROR,
+    );
     expect(mutations.FolderGrant).not.toHaveBeenCalled();
   });
 
@@ -220,7 +225,7 @@ describe('useFolderGrantMutations', () => {
     mutations.FolderRevoke.mockResolvedValue({ data: { folderRevoke: true } });
     const { result } = renderHook(() => useFolderGrantMutations('c1'));
     await act(async () => result.current.revoke('a', false));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: null });
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: null }, SHOWS_OWN_ERROR);
     expect(mutations.ChatFolderRevoke).not.toHaveBeenCalled();
     expect(result.current.revokeError).toBeNull();
   });
@@ -229,7 +234,7 @@ describe('useFolderGrantMutations', () => {
     mutations.FolderRevoke.mockResolvedValue({ error: { graphQLErrors: [{ message: 'Record not found' }] } });
     const { result } = renderHook(() => useFolderGrantMutations());
     await act(async () => result.current.revoke('a', false));
-    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: null });
+    expect(mutations.FolderRevoke).toHaveBeenCalledWith({ id: 'a', clusterID: null }, SHOWS_OWN_ERROR);
     expect(result.current.revokeError).toBe('Record not found');
     expect(result.current.revoking).toEqual(new Set());
   });
@@ -308,7 +313,7 @@ describe('useFolderGrantMutations', () => {
     mutations.ChatFolderRevoke.mockResolvedValue({ data: { chatFolderRevoke: true } });
     const { result } = renderHook(() => useFolderGrantMutations('c1'));
     await act(async () => result.current.revoke('b', true));
-    expect(mutations.ChatFolderRevoke).toHaveBeenCalledWith({ chatID: 'c1', id: 'b' });
+    expect(mutations.ChatFolderRevoke).toHaveBeenCalledWith({ chatID: 'c1', id: 'b' }, SHOWS_OWN_ERROR);
     expect(mutations.FolderRevoke).not.toHaveBeenCalled();
     expect(result.current.revokeError).toBeNull();
   });

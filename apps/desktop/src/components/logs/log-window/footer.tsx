@@ -21,7 +21,7 @@ import { invoke } from '@tauri-apps/api/core';
 
 import type { LogFeed } from '@/components/logs/log-viewer';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { reportHostError } from '@/lib/error-bus';
+import { reportHostActionError } from '@/lib/error-bus';
 
 const STATE_LABELS: Record<LogFeed['state'], string> = {
   loading: 'Loading',
@@ -34,7 +34,7 @@ const STATE_LABELS: Record<LogFeed['state'], string> = {
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 function showChat() {
-  invoke('log_window_show_chat').catch(reportHostError);
+  invoke('log_window_show_chat').catch(reportHostActionError);
 }
 
 function Feed({ feed }: { feed: LogFeed }) {

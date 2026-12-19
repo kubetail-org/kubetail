@@ -18,9 +18,10 @@
 // `memory-writes.ts`, carries `customInstructionsContext`, so the query is asked
 // again; another window can change them, so it is also asked again on focus.
 import { useCallback, useEffect } from 'react';
-import { useMutation, useQuery } from 'urql';
+import { useQuery } from 'urql';
 
 import { graphql } from '@/gql';
+import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const CustomInstructionsGetDocument = graphql(`
   query CustomInstructionsGet($clusterID: ClusterID) {
@@ -65,7 +66,7 @@ export function useCustomInstructions(clusterID: string | null): CustomInstructi
     context: customInstructionsContext,
     requestPolicy: 'cache-and-network',
   });
-  const [, setMutation] = useMutation(CustomInstructionsSetMutation);
+  const [, setMutation] = useMutationShowingOwnError(CustomInstructionsSetMutation);
   // urql keeps the last scope's answer while it asks for the next.
   const answered = (operation?.variables.clusterID ?? null) === clusterID;
 

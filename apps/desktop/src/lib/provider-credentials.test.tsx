@@ -15,6 +15,8 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+
 import type { ModelProviderCredentialState } from './provider-credentials';
 
 // The seams: the watch's frames, folded by the hook's own reducer, and the
@@ -95,6 +97,7 @@ describe('useProviderCredentials', () => {
     expect(client.mutation).toHaveBeenCalledWith(
       { name: 'ModelProviderKeySave' },
       { providerID: 'groq', key: 'gsk-0123456789abcdef' },
+      SHOWS_OWN_ERROR,
     );
   });
 
@@ -128,6 +131,7 @@ describe('useOpenModelProviderKeys', () => {
     expect(client.mutation).toHaveBeenCalledExactlyOnceWith(
       { name: 'ModelProviderKeysOpen' },
       { providerID: 'anthropic' },
+      SHOWS_OWN_ERROR,
     );
   });
 
