@@ -398,6 +398,15 @@ describe('MemorySettings', () => {
       expect(screen.getByText('Loading...')).toBeInTheDocument();
     });
 
+    it('says so when the memories are refused before any arrive, holding Clear and Add', () => {
+      watched.phase = 'failed';
+      render(<MemorySettings />);
+      expect(screen.getByText('The memories could not be loaded.')).toBeInTheDocument();
+      expect(screen.queryByText('Loading...')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Clear memory' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add memory' })).toBeDisabled();
+    });
+
     it('waits for the clusters, never saying none was reached', () => {
       state.clusters = null;
       state.activeID = undefined;
