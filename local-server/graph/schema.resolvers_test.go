@@ -3395,12 +3395,17 @@ func TestAClusterWriteCarriesItsDurationAndDiff(t *testing.T) {
 
 // fakeProber probes each tool as found and passing but for helm, which
 // fails, and a refused one, which it leaves.
-// A probe runs when the test says: StartProbe publishes it running and
-// keeps what it was asked, and finish runs it and publishes its end.
+// A probe runs when the test says: StartProbe starts one when none runs,
+// publishing it running, and otherwise queues one behind it; finish runs the
+// running probe and publishes its end, or starts the queued one in its place,
+// as the real probe does.
 type fakeProber struct {
 	mu         sync.Mutex
 	last       []bash.ExecutableReport
 	registered []settings.Executable
+	running    bool
+	queued     bool // a probe waits for the running one to end
+	calls      int  // StartProbe's
 	probes     int
 	hub        *watch.Hub[bash.ProbeState]
 }
@@ -3413,13 +3418,24 @@ func (f *fakeProber) StartProbe(registered []settings.Executable) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.registered = registered
+	f.calls++
+	f.queued = true
+	if !f.running {
+		f.start_UNSAFE()
+	}
+}
+
+// start_UNSAFE starts the queued probe and publishes it running.
+func (f *fakeProber) start_UNSAFE() {
+	f.queued, f.running = false, true
 	f.probes++
 	f.hub.Sender().Send(bash.ProbeState{Probing: true, Probes: f.probes, Last: f.last}) //nolint:errcheck // never closed
 }
 
 func (f *fakeProber) WatchProbeState() *watch.Receiver[bash.ProbeState] { return f.hub.Receiver() }
 
-// finish runs the probe StartProbe was asked for and publishes its end.
+// finish runs the running probe, then publishes its end or starts the
+// queued one.
 func (f *fakeProber) finish() {
 	f.mu.Lock()
 	registered := f.registered
@@ -3438,7 +3454,11 @@ func (f *fakeProber) finish() {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.last = probed
+	f.last, f.running = probed, false
+	if f.queued {
+		f.start_UNSAFE()
+		return
+	}
 	f.hub.Sender().Send(bash.ProbeState{Probes: f.probes, Last: probed}) //nolint:errcheck // never closed
 }
 
@@ -3449,11 +3469,11 @@ func (f *fakeProber) Report(registered []settings.Executable) []bash.ExecutableR
 	return bash.ReportOver(f.last, registered)
 }
 
-// started is how many probes StartProbe was asked for.
-func (f *fakeProber) started() int {
+// asked is how many times StartProbe was called.
+func (f *fakeProber) asked() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.probes
+	return f.calls
 }
 
 // sandboxExecutablesServer is a server over a fake prober and a settings store,
@@ -3568,6 +3588,27 @@ func TestSandboxExecutableMutationsAnswerTheReport(t *testing.T) {
 	assert.Equal(t, "That executable is already listed.", got)
 }
 
+// A probe asked while one runs answers at once, before it starts: the watch
+// counts it when the running one ends.
+func TestSandboxExecutablesProbeAnswersBeforeAQueuedProbeStarts(t *testing.T) {
+	srv, prober, _ := sandboxExecutablesServer(t, true)
+	curated := []string{"kubectl", "helm", "kustomize", "git", "jq", "yq"}
+	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxExecutablesStateWatch { probing probes executables { name } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	executablesReport(t, events, false, curated)
+
+	mutation(t, srv.URL, `mutation { sandboxExecutablesProbe { name } }`)
+	assert.Equal(t, float64(1), executablesReport(t, events, true, curated)["probes"])
+
+	data, _ := mutation(t, srv.URL, `mutation { sandboxExecutablesProbe `+sandboxExecutableFields+` }`)
+	assert.Equal(t, false, data["sandboxExecutablesProbe"].([]any)[0].(map[string]any)["probed"], "answered while the first probe runs")
+	assert.Equal(t, 2, prober.asked())
+
+	prober.finish()
+	assert.Equal(t, float64(2), executablesReport(t, events, true, curated)["probes"], "counted when the first ends")
+}
+
 // A prober that shuts its feed down ends the watch, which has nothing left to report.
 func TestSandboxExecutablesStateWatchEndsWithTheProbersFeed(t *testing.T) {
 	srv, prober, _ := sandboxExecutablesServer(t, true)
@@ -3672,7 +3713,7 @@ func TestAnExecutablesReadThatFailsIsAnError(t *testing.T) {
 
 	_, errs := mutation(t, srv.URL, `mutation { sandboxExecutablesProbe { name } }`)
 	assert.NotEmpty(t, errs, "the probe")
-	assert.Zero(t, prober.started(), "no probe started")
+	assert.Zero(t, prober.asked(), "no probe asked")
 
 	for _, query := range []string{
 		`mutation { sandboxExecutableRegister(name: "k9s") { name } }`,
