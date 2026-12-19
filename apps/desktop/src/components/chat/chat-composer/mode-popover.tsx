@@ -65,9 +65,18 @@ type ModePopoverProps = {
   onOpenSettings: () => void;
 };
 
+// The trigger's box, wide enough for the longest mode's word, so the button
+// keeps its width whichever mode it names and while it names none: the model
+// picker beside it keeps its place through a reconnect.
+const TRIGGER = 'min-w-20 shrink-0 px-1 text-sm font-normal text-muted-foreground';
+
 export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: ModePopoverProps) {
   const [open, setOpen] = useState(false);
-  if (mode === undefined) return null;
+  // The mode folds to unknown while its watch reconnects: the button stays in the
+  // row, disabled and naming no mode, until the watch answers.
+  if (mode === undefined) {
+    return <Button type="button" variant="ghost" size="sm" className={TRIGGER} aria-label="Permission mode" disabled />;
+  }
   const pick = (value: PermissionMode) => {
     setOpen(false);
     if (value !== mode) onPick(value);
@@ -80,7 +89,7 @@ export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: 
             type="button"
             variant="ghost"
             size="sm"
-            className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
+            className={TRIGGER}
             aria-label={`Permission mode: ${labelOf(mode)}`}
           />
         }

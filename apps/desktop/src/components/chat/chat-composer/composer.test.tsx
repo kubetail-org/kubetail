@@ -2008,7 +2008,7 @@ describe('ChatComposer, the permission mode', () => {
     renderComposer({ sandboxState: sandboxStateOf({ available: true }), permissionMode: undefined });
     type('hello');
     expect(button('Send')).toBeDisabled();
-    expect(screen.queryByRole('button', { name: /^Permission mode/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Permission mode:/ })).toBeNull();
   });
 
   // Only a chat not yet started starts at its cluster's mode.
@@ -2281,6 +2281,22 @@ describe('ChatComposer, the permission mode', () => {
       );
     },
   );
+
+  // The modes watch folds to unknown while it reconnects: the button keeps its
+  // place, so the model picker beside it does not move.
+  it("keeps a new chat's mode button in place while its watch reconnects", () => {
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true }) };
+    const view = renderComposer(props);
+    expect(modeButton()).toHaveTextContent('Manual');
+    clusterMode.current = undefined;
+    view.rerender(props);
+    const placeholder = button('Permission mode');
+    expect(placeholder).toBeDisabled();
+    expect(placeholder).toHaveTextContent('');
+    clusterMode.current = 'Manual';
+    view.rerender(props);
+    expect(modeButton()).toHaveTextContent('Manual');
+  });
 
   it("offers a failed read of the cluster's mode again wherever the sandbox stands", async () => {
     clusterMode.current = undefined;

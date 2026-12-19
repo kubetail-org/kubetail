@@ -65,9 +65,16 @@ describe('ModePopover', () => {
     expect(row(/^Manual/)).not.toHaveTextContent('Not allowed');
   });
 
-  it('draws nothing until the mode is known', () => {
-    render(<ModePopover mode={undefined} onPick={onPick} onOpenSettings={onOpenSettings} />);
-    expect(screen.queryByRole('button')).toBeNull();
+  // The mode drops to unknown on a reconnect; the button keeps its place so the
+  // model picker beside it does not move.
+  it('keeps its place, disabled and naming no mode, until the mode is known', () => {
+    const view = render(<ModePopover mode="Manual" onPick={onPick} onOpenSettings={onOpenSettings} />);
+    const { className } = trigger();
+    view.rerender(<ModePopover mode={undefined} onPick={onPick} onOpenSettings={onOpenSettings} />);
+    const placeholder = screen.getByRole('button', { name: 'Permission mode' });
+    expect(placeholder).toBeDisabled();
+    expect(placeholder).toHaveTextContent('');
+    expect(placeholder.className).toBe(className);
   });
 
   it("says what each mode does, and checks the chat's", async () => {
