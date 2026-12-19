@@ -174,6 +174,39 @@ func windowsOf(p llm.Provider) map[string]int {
 	return out
 }
 
+// A new chat starts on its provider's default model: the lineup's middle, never
+// its strongest.
+func TestEachWrittenDefaultModelIsInItsCatalog(t *testing.T) {
+	defaults := map[string]string{
+		"anthropic": "claude-sonnet-5-5",
+		"openai":    "gpt-5.6-terra",
+		"gemini":    "gemini-3.8-flash",
+		"mistral":   "mistral-medium-latest",
+		"chatgpt":   "gpt-5.6-terra",
+		"google":    "google/gemini-3.8-flash",
+	}
+	for _, r := range rows("https://vertex.example") {
+		p := r.provider
+		assert.Equal(t, defaults[p.ID], p.DefaultModel, p.ID)
+		if p.DefaultModel == "" || r.models != nil {
+			continue
+		}
+		assert.True(t, slices.ContainsFunc(p.Catalog, func(m llm.Model) bool { return m.ID == p.DefaultModel }), p.ID)
+	}
+}
+
+// Every model that offers medium starts on it, so no pick lands on the most a
+// model can spend unasked.
+func TestEveryWrittenModelOfferingMediumStartsOnIt(t *testing.T) {
+	for _, r := range rows("https://vertex.example") {
+		for _, m := range r.provider.Catalog {
+			if slices.Contains(m.Efforts, "medium") {
+				assert.Equal(t, "medium", m.DefaultEffort, r.provider.ID+"/"+m.ID)
+			}
+		}
+	}
+}
+
 // Each row is written out whole and as its comment says: the dialect, where it
 // goes, the catalog in picker order, the efforts each model takes in the
 // vendor's own words, the request parameters of the vendor's own, and each
@@ -414,20 +447,6 @@ func TestAnthropicCatalogStatesAContextWindow(t *testing.T) {
 	for _, m := range newAnthropicProvider().Catalog {
 		assert.Equal(t, 1_000_000, m.ContextWindow, m.ID)
 	}
-}
-
-// Each Claude model defaults to the effort the API gives it when none is sent.
-func TestAnthropicCatalogDefaultsToTheAPIsEffort(t *testing.T) {
-	defaults := map[string]string{}
-	for _, m := range newAnthropicProvider().Catalog {
-		defaults[m.ID] = m.DefaultEffort
-	}
-	assert.Equal(t, map[string]string{
-		"claude-fable-5-1":  "high",
-		"claude-opus-5-5":   "medium",
-		"claude-sonnet-5-5": "high",
-		"claude-haiku-5-5":  "medium",
-	}, defaults)
 }
 
 // Every entry states how its provider caches it, since the wire marks a prompt by

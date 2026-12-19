@@ -29,6 +29,7 @@ const fake: Model = {
   label: 'Fake model',
   efforts: ['low', 'high'],
   defaultEffort: 'high',
+  isDefault: false,
 };
 const plain: Model = {
   provider: { id: 'fake', label: 'Fake' },
@@ -36,6 +37,7 @@ const plain: Model = {
   label: 'Plain model',
   efforts: [],
   defaultEffort: '',
+  isDefault: false,
 };
 const opus: Model = {
   provider: { id: 'anthropic', label: 'Anthropic' },
@@ -43,6 +45,7 @@ const opus: Model = {
   label: 'Claude Opus 5',
   efforts: ['low', 'medium', 'high'],
   defaultEffort: 'medium',
+  isDefault: false,
 };
 
 const gpt: Model = {
@@ -51,6 +54,7 @@ const gpt: Model = {
   label: 'GPT-6',
   efforts: [],
   defaultEffort: '',
+  isDefault: false,
 };
 const llama: Model = {
   provider: { id: 'ollama', label: 'Ollama' },
@@ -58,6 +62,7 @@ const llama: Model = {
   label: 'llama',
   efforts: [],
   defaultEffort: '',
+  isDefault: false,
 };
 
 // The picker holds no pick of its own, so the harness keeps it as the outbox would.
@@ -360,6 +365,7 @@ describe('ModelPicker', () => {
       label: 'lla\u200bma',
       efforts: [],
       defaultEffort: '',
+      isDefault: false,
     };
     render(<Harness models={[hidden, fake]} initial={{ model: { providerID: 'ollama', id: 'llama' }, effort: '' }} />);
     expect(trigger()).toHaveAccessibleName(`Model: lla${spell('\u200b')}ma`);

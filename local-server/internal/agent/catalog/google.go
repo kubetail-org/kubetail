@@ -28,13 +28,15 @@ const GoogleID = google.ID
 // models under Vertex AI's publisher ids. That Vertex AI serves each id and
 // effort is UNVERIFIED.
 func newGoogleProvider(vertexBaseURL string) llm.Provider {
-	models := newGeminiProvider().Catalog
+	gemini := newGeminiProvider()
+	models := gemini.Catalog
 	for i := range models {
 		models[i].ID = "google/" + models[i].ID
 	}
 	return llm.Provider{
 		ID: GoogleID, Label: "Vertex AI", Dialect: llm.DialectChatCompletions,
-		BaseURL: vertexBaseURL,
-		Catalog: models,
+		BaseURL:      vertexBaseURL,
+		Catalog:      models,
+		DefaultModel: "google/" + gemini.DefaultModel,
 	}
 }

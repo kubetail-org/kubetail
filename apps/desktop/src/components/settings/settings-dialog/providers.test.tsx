@@ -36,7 +36,7 @@ const { SelectSettingsTab } = await import('@/lib/settings-tab');
 const { keyFailureText, ProvidersSettings } = await import('./providers');
 
 function model(providerID: string, label: string, id: string): Model {
-  return { provider: { id: providerID, label }, id, label: id, efforts: [], defaultEffort: '' };
+  return { provider: { id: providerID, label }, id, label: id, efforts: [], defaultEffort: '', isDefault: false };
 }
 
 function serve(models: Model[], state: Partial<Catalog> = {}) {

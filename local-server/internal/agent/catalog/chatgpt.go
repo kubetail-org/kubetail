@@ -55,6 +55,8 @@ func newChatGPTProvider() llm.Provider {
 	return llm.Provider{
 		ID: ChatGPTID, Label: "ChatGPT plan", Dialect: llm.DialectResponses,
 		BaseURL: chatgpt.APIBaseURL,
+		// The openai row's, when the account lists it.
+		DefaultModel: newOpenAIProvider().DefaultModel,
 		Extra: map[string]any{
 			"include":           []string{"reasoning.encrypted_content"},
 			"reasoning.summary": "auto",
