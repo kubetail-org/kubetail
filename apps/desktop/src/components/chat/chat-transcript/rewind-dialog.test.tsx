@@ -13,17 +13,39 @@
 // limitations under the License.
 
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Rewind } from '@/lib/chat-outbox';
+
 import { RewindDialog } from './rewind-dialog';
+
+vi.mock('@/lib/models', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/models')>()),
+  useModels: () => ({ models: [], snapshotComplete: true, live: true }),
+}));
 
 const onConfirm = vi.fn();
 const onClose = vi.fn();
 
-const RELOAD = { fromID: 'q1', question: 'what is a pod?', edit: false };
-const EDIT = { ...RELOAD, edit: true };
+const RELOAD: Rewind = { fromID: 'q1', text: 'what is a pod?', edit: false, refused: null };
+const EDIT: Rewind = { ...RELOAD, edit: true };
 
 const button = (name: string) => screen.getByRole('button', { name });
+
+// The dialog as the transcript draws it: the outbox entry holds the edit.
+function Harness({ initial, unavailable = null }: { initial: Rewind | null; unavailable?: string | null }) {
+  const [rewind, setRewind] = useState(initial);
+  return (
+    <RewindDialog
+      rewind={rewind}
+      unavailable={unavailable}
+      onEdit={(text) => setRewind((current) => current && { ...current, text })}
+      onConfirm={() => onConfirm(rewind?.text)}
+      onClose={onClose}
+    />
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -31,21 +53,20 @@ beforeEach(() => {
 
 describe('RewindDialog', () => {
   it('stays closed with nothing to ask again', () => {
-    render(<RewindDialog rewind={null} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    render(<Harness initial={null} />);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   // What goes and what stays is said before anything runs.
   it('says what is replaced, deleted and stopped, and what stays done', () => {
-    const { rerender } = render(
-      <RewindDialog rewind={RELOAD} unavailable={null} onConfirm={onConfirm} onClose={onClose} />,
-    );
+    const { unmount } = render(<Harness initial={RELOAD} />);
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Ask again?');
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
       'This message is asked again in its place. Every message after it is deleted from every window, and the background tasks those turns started are stopped. What their commands ran, the files they wrote and the changes they made to the cluster stay done.',
     );
+    unmount();
 
-    rerender(<RewindDialog rewind={EDIT} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    render(<Harness initial={EDIT} />);
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
       'Your edit replaces this message. Every message after it is deleted from every window, and the background tasks those turns started are stopped. What their commands ran, the files they wrote and the changes they made to the cluster stay done.',
     );
@@ -53,29 +74,27 @@ describe('RewindDialog', () => {
 
   // Another window can start a turn while the dialog is open: the edit waits it out.
   it('keeps the edit, says why and sends nothing while the chat cannot be asked again', () => {
-    const { rerender } = render(
-      <RewindDialog rewind={EDIT} unavailable={null} onConfirm={onConfirm} onClose={onClose} />,
-    );
+    const { rerender } = render(<Harness initial={EDIT} />);
     fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'what is a node?' } });
 
-    rerender(<RewindDialog rewind={EDIT} unavailable="This chat is busy." onConfirm={onConfirm} onClose={onClose} />);
+    rerender(<Harness initial={EDIT} unavailable="This chat is busy." />);
     expect(button('Send')).toBeDisabled();
     expect(screen.getByText('This chat is busy.')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('what is a node?');
 
-    rerender(<RewindDialog rewind={EDIT} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    rerender(<Harness initial={EDIT} />);
     fireEvent.click(button('Send'));
     expect(onConfirm).toHaveBeenCalledWith('what is a node?');
   });
 
   it('asks the question again as it was', () => {
-    render(<RewindDialog rewind={RELOAD} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    render(<Harness initial={RELOAD} />);
     fireEvent.click(button('Ask again'));
     expect(onConfirm).toHaveBeenCalledWith('what is a pod?');
   });
 
   it('sends the question as edited, and nothing while it is empty', () => {
-    render(<RewindDialog rewind={EDIT} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    render(<Harness initial={EDIT} />);
     expect(screen.getByRole('dialog')).toHaveAccessibleName('Edit message');
     const box = screen.getByRole('textbox', { name: 'Message' });
     expect(box).toHaveValue('what is a pod?');
@@ -88,32 +107,29 @@ describe('RewindDialog', () => {
     expect(onConfirm).toHaveBeenCalledWith('what is a node?');
   });
 
-  // Each open starts from the question it names, not from an earlier edit.
-  it('starts each edit from its question', () => {
-    const { rerender } = render(
-      <RewindDialog rewind={EDIT} unavailable={null} onConfirm={onConfirm} onClose={onClose} />,
+  // A refusal is drawn whatever holds Send, so the user reads what to change.
+  it("draws a refusal's line beside what holds Send, and a refusal with none as not sent", () => {
+    const { unmount } = render(
+      <Harness initial={{ ...EDIT, refused: { refusal: { kind: 'cluster-disabled' } } }} unavailable="Waiting." />,
     );
-    fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'never sent' } });
+    expect(screen.getByText("This chat's cluster is disabled. Enable it, then send again.")).toBeInTheDocument();
+    expect(screen.getByText('Waiting.')).toBeInTheDocument();
+    unmount();
 
-    rerender(
-      <RewindDialog
-        rewind={{ ...EDIT, fromID: 'q2', question: 'and a node?' }}
-        unavailable={null}
-        onConfirm={onConfirm}
-        onClose={onClose}
-      />,
-    );
-    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a node?');
+    render(<Harness initial={{ ...EDIT, refused: { refusal: null } }} unavailable="Waiting." />);
+    expect(
+      screen.getByText('It was not sent: the chat changed meanwhile. Check it and send again.'),
+    ).toBeInTheDocument();
   });
 
   it('closes on Escape', () => {
-    render(<RewindDialog rewind={RELOAD} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    render(<Harness initial={RELOAD} />);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).toHaveBeenCalled();
   });
 
   it('keeps the transcript on Cancel', () => {
-    render(<RewindDialog rewind={EDIT} unavailable={null} onConfirm={onConfirm} onClose={onClose} />);
+    render(<Harness initial={EDIT} />);
     fireEvent.click(button('Cancel'));
     expect(onClose).toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();

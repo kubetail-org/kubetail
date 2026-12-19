@@ -122,11 +122,12 @@ export type ThisTurn = 'network' | 'outside' | null;
 
 /**
  * How far a send has got. One value, so a held send cannot also be settled. A send in
- * flight keeps the dashboard context it carries, whose chips the composer draws.
+ * flight keeps the dashboard context it carries, whose chips the composer draws, and
+ * whether it is an Edit, whose text the user typed and no closed dialog holds.
  */
 export type Send =
   | { status: 'idle' }
-  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null }
+  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null; edit: boolean }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
    * pick, switches, turn's toggle, snapshot, dashboard context and question it asks
@@ -204,6 +205,19 @@ function refusalOf(code: unknown, pick: ModelPick): Refusal | null {
   }
 }
 
+/**
+ * A Reload or Edit's dialog, open on the question `fromID`: the text it asks,
+ * which an Edit changes, and its last send's refusal, with why where there is a
+ * line for it. The entry holds it, so the edit and the reason outlive the
+ * transcript, and a refusal that lands after the dialog closed opens it again.
+ */
+export type Rewind = {
+  fromID: string;
+  edit: boolean;
+  text: string;
+  refused: { refusal: Refusal | null } | null;
+};
+
 /** The permission mode the user picked for a chat not yet started, on the cluster it was picked for. */
 type PermissionModePick = { clusterID: string; mode: PermissionMode };
 
@@ -215,7 +229,9 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
  * out, kept with the draft so they outlive the composer. `pickFromSeed` is whether
  * the pick is the seed a draft pinned, which lasts as long as the draft, rather
- * than the user's, which lasts.
+ * than the user's, which lasts. `refusedAskAgain` is whether the refused send was
+ * Ask again's rather than the draft, which the composer's line must not send in
+ * its place.
  */
 type Entry = {
   draft: string;
@@ -224,6 +240,8 @@ type Entry = {
   pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
   refusal: Refusal | null;
+  refusedAskAgain: boolean;
+  rewind: Rewind | null;
   thisTurn: ThisTurn;
   focus: boolean;
   removedChips: RemovedChips;
@@ -236,6 +254,8 @@ const EMPTY: Entry = {
   pickFromSeed: false,
   permissionMode: null,
   refusal: null,
+  refusedAskAgain: false,
+  rewind: null,
   thisTurn: null,
   focus: false,
   removedChips: NONE_REMOVED,
@@ -283,9 +303,13 @@ function withDraft(entry: Entry, draft: string, seed: ModelPick | undefined): En
   return { ...entry, draft };
 }
 
-/** What an entry has typed: its draft, then a held Edit's text, which no dialog holds any longer. */
-const typedOf = (entry: Entry) =>
-  joined(entry.draft, entry.send.status === 'held' && entry.send.edit ? entry.send.content : '');
+/** What an entry has typed: its draft, then an Edit's text, in its dialog or else in flight or held. */
+function typedOf(entry: Entry): string {
+  const { send, rewind } = entry;
+  if (rewind) return joined(entry.draft, rewind.edit ? rewind.text : '');
+  const out = (send.status === 'sending' || send.status === 'held') && send.edit;
+  return joined(entry.draft, out ? send.content : '');
+}
 
 type ChatOutboxContextValue = {
   entries: Entries;
@@ -332,8 +356,6 @@ export type Created = { chatID: string; clusterID: string };
  * one; refused, or never sent, with nothing committed; or held behind Retry.
  */
 export type Outcome = { status: 'accepted'; created: Created | null } | { status: 'refused' } | { status: 'held' };
-
-const REFUSED: Outcome = { status: 'refused' };
 
 const createdOf = (outcome: Outcome) => (outcome.status === 'accepted' ? outcome.created : null);
 
@@ -399,7 +421,21 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       fromID,
       edit,
     };
-    patch({ send: { status: 'sending', requestID, content, dashboard }, refusal: null });
+    // A dialog sending again has nothing to say until this send lands.
+    setEntries((current) => {
+      const sending = current[key] ?? EMPTY;
+      const { rewind } = sending;
+      return {
+        ...current,
+        [key]: {
+          ...sending,
+          send: { status: 'sending', requestID, content, dashboard, edit },
+          refusal: null,
+          refusedAskAgain: false,
+          rewind: rewind && { ...rewind, refused: null },
+        },
+      };
+    });
     const turn = {
       sandboxDisabled: switches.sandboxDisabled,
       networkEnabled: switches.networkEnabled,
@@ -429,20 +465,28 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     // Retry ask again under it, and Local-Server answers a repeat by its key. A
     // retry refused as a conflict can be racing its own first attempt, which may
     // yet commit: it stays held, and the next Retry finds that attempt's answer.
+    // A held resend closes its dialog: Retry is the composer's now.
     if (error?.networkError || (retrying && code === 'KUBETAIL_CONFLICT')) {
-      land(() => ({ send: held }));
+      land(() => ({ send: held, ...(fromID ? { rewind: null } : {}) }));
       return { status: 'held' };
     }
     if (!message) {
       // Refused, so nothing committed: the draft stays and the next submit mints a
-      // fresh id. A first resend's dialog still holds the edit. A held one's
-      // closed, so its text joins the draft, where the user will look.
-      land((current) => ({
-        send: IDLE,
-        refusal: refusalOf(code, pick),
-        ...(edit && retrying ? { draft: joined(current.draft, content) } : {}),
-      }));
-      return REFUSED;
+      // fresh id. A resend's dialog draws why: still open, with what the user has
+      // typed since; else open again with what it sent.
+      const refusal = refusalOf(code, pick);
+      land((current) =>
+        fromID
+          ? {
+              send: IDLE,
+              rewind:
+                current.rewind?.fromID === fromID
+                  ? { ...current.rewind, refused: { refusal } }
+                  : { fromID, edit, text: content, refused: { refusal } },
+            }
+          : { send: IDLE, refusal, refusedAskAgain: !own },
+      );
+      return { status: 'refused' };
     }
     // Only the text sent leaves the draft: one moved onto it meanwhile stays. A
     // new chat's mode is the created chat's now, so the next starts following
@@ -457,6 +501,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       land((current) => ({
         ...sent(current),
         send: { status: 'awaiting', id: message.id, commitRevision: message.commitRevision },
+        ...(fromID ? { rewind: null } : {}),
       }));
       return { status: 'accepted', created: null };
     }
@@ -496,6 +541,17 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     });
   }, [unpinned, key, seed, setEntries]);
 
+  // One function for every transcript row, so a streaming answer's frame redraws
+  // its row alone.
+  const openRewind = useCallback(
+    (fromID: string, edit: boolean, text: string) =>
+      setEntries((current) => ({
+        ...current,
+        [key]: { ...(current[key] ?? EMPTY), rewind: { fromID, edit, text, refused: null } },
+      })),
+    [key, setEntries],
+  );
+
   // The pick is the entry's own once a draft pinned the seed or the user picked;
   // until then it is whatever the composer seeds, which is the chat's last answer
   // or the catalog's first model.
@@ -505,6 +561,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     draft: entry.draft,
     send: entry.send,
     refusal: entry.refusal,
+    refusedAskAgain: entry.refusedAskAgain,
+    rewind: entry.rewind,
     pick,
     networkThisTurn: thisTurn === 'network',
     sandboxDisabledThisTurn: thisTurn === 'outside',
@@ -544,7 +602,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     ) => {
       if (!clusterID) return Promise.resolve(null);
       if (!pick) {
-        patch({ refusal: { kind: 'no-model' } });
+        patch({ refusal: { kind: 'no-model' }, refusedAskAgain: false });
         return Promise.resolve(null);
       }
       return run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot, dashboard).then(
@@ -580,19 +638,41 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       clusterID && entry.send.status === 'idle'
         ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, null, false).then(createdOf)
         : Promise.resolve(null),
+    /** Opens the Reload or Edit dialog on the question `fromID`, whose text is `text`. */
+    openRewind,
+    /** An Edit's text, as the user types it. */
+    setRewindText: (text: string) =>
+      setEntries((current) => {
+        const { rewind } = current[key] ?? EMPTY;
+        return rewind ? { ...current, [key]: { ...current[key], rewind: { ...rewind, text } } } : current;
+      }),
+    closeRewind: () => patch({ rewind: null }),
     /**
-     * Asks the chat again from its question `fromID`: Local-Server deletes it and
-     * everything after it, and files `content` in its place; `edit` says the user
-     * typed it, and Reload sends the question as it was. Like Ask again, it is
-     * a fresh send under a new id that carries the pick it names, rides the entry's
-     * one send, and sends no toggle, snapshot or dashboard context. It resolves to
-     * the outcome, so a refused edit stays with whoever holds it. A held Edit's
-     * Retry has no such caller: its refusal joins the edit onto the draft.
+     * Asks the chat again from the open dialog's question: Local-Server deletes it
+     * and everything after it, and files the dialog's text in its place, as an
+     * Edit typed it or as the question was. Like Ask again, it is a fresh send
+     * under a new id that carries the pick it names, rides the entry's one send,
+     * and sends no toggle, snapshot or dashboard context. Accepted or held, it
+     * closes the dialog; refused, the dialog holds the text and why.
      */
-    resend: (fromID: string, content: string, ran: ModelPick, switches: Switches, edit: boolean) =>
-      clusterID && entry.send.status === 'idle'
-        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, null, false, fromID, edit)
-        : Promise.resolve(REFUSED),
+    resend: async (ran: ModelPick, switches: Switches) => {
+      const { rewind } = entry;
+      if (!clusterID || !rewind || entry.send.status !== 'idle') return;
+      const content = rewind.edit ? rewind.text.trim() : rewind.text;
+      await run(
+        crypto.randomUUID(),
+        content,
+        clusterID,
+        ran,
+        switches,
+        null,
+        null,
+        null,
+        false,
+        rewind.fromID,
+        rewind.edit,
+      );
+    },
     /**
      * Closes an accepted send once the watch's `messages` hold the answer it is
      * awaiting, or once `revision`, that of the complete read they hold, is at or

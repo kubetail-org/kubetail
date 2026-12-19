@@ -167,6 +167,7 @@ const draw = (
     permissionMode?: PermissionMode | null;
     switching?: boolean;
     mode?: 'chat' | 'dashboard';
+    footer?: ReactNode;
   } = {
     sandboxAvailable: false,
   },
@@ -185,6 +186,7 @@ const draw = (
         networkEnabled={'networkEnabled' in props ? props.networkEnabled : false}
         permissionMode={'permissionMode' in props ? props.permissionMode : null}
         switching={props.switching}
+        footer={props.footer}
       />,
       props.mode ?? 'chat',
     ),
@@ -1217,79 +1219,123 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
-    // A question is asked again on what its answer ran on: a model the catalog no
-    // longer offers, or an effort it no longer lists, would be refused.
-    it('is not offered on a pick the catalog no longer runs', () => {
-      catalog.current = { fetching: false, data: { models: [{ ...fake, efforts: ['high'] }] } };
+    // A question is asked again on what its answer ran on, as it is: the server
+    // decides whether that still runs.
+    it('is offered on a pick the catalog no longer runs, and sends it as it is', async () => {
+      catalog.current = { fetching: false, data: { models: [opus] }, live: false };
       draw(turns);
-      expect(reloads()[0]).toBeDisabled();
-      expect(reloads()[2]).toBeEnabled();
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeEnabled();
 
+      fireEvent.click(reloads()[1]);
+      await confirm('Ask again');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q1', providerID: 'fake', modelID: 'fake', effort: 'low' }),
+      );
+    });
+
+    // The refusal is drawn in the dialog that sent it, which keeps the edit.
+    it("draws the server's refusal of a model that left the catalog, and keeps the edit", async () => {
+      sendMock.mockResolvedValue({
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_MODEL_UNAVAILABLE' } }] },
+      });
       catalog.current = { fetching: false, data: { models: [opus] } };
       draw(turns);
-      for (const button of reloads().slice(4)) expect(button).toBeDisabled();
-    });
-
-    // A catalog held through a reconnect may still list a model that left meanwhile.
-    it('is not offered while the catalog is reconnecting', () => {
-      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
-      draw(turns);
-      for (const button of reloads()) expect(button).toBeDisabled();
-    });
-
-    it('waits in the dialog for a reconnecting catalog, and keeps the edit', async () => {
-      const view = draw(turns);
       fireEvent.click(edits()[1]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
 
-      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
-      view.rerender(
-        wrap(
-          <ChatTranscript
-            messages={[...turns]}
-            phase="live"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
-          />,
-        ),
-      );
-
-      expect(screen.getByText('Waiting for the models to load.')).toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       await confirm('Send');
-      expect(sendMock).not.toHaveBeenCalled();
+
+      // The dialog asks on its answer's model alone, so another model is the composer's.
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/is not available\./)).toHaveTextContent(
+        'fake is not available. To ask on another model, copy the message and send it from the composer.',
+      );
+      expect(within(dialog).queryByText(/the chat changed meanwhile/)).toBeNull();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      expect(within(dialog).getByRole('button', { name: 'Send' })).toBeEnabled();
     });
 
-    // The model can leave the catalog while the dialog is open: the edit stays.
-    it('keeps the edit when its model leaves the catalog behind the dialog', async () => {
-      const view = draw(turns);
+    // What disables Send now does not hide what the user must change to send again.
+    it('draws the refusal beside what holds Send', async () => {
+      sendMock.mockImplementation(async () => {
+        readiness.ready = false;
+        return { error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_CLUSTER_DISABLED' } }] } };
+      });
+      draw(turns);
+      fireEvent.click(edits()[1]);
+
+      await confirm('Send');
+      setReady(false);
+
+      const dialog = screen.getByRole('dialog');
+      expect(
+        within(dialog).getByText("This chat's cluster is disabled. Enable it, then send again."),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText('Waiting for this cluster.')).toBeInTheDocument();
+    });
+
+    // The composer's refusal line, which a Reload or Edit leaves alone.
+    function RefusalShown() {
+      const { refusal } = useChatOutbox('chat', 'c1', '1');
+      return <output data-testid="refusal">{refusal?.kind ?? ''}</output>;
+    }
+
+    // A dialog closed while its send was out opens again on the refusal, edit and all.
+    it('opens the dialog again when its refusal lands after it closed', async () => {
+      let refuse!: (r: unknown) => void;
+      sendMock.mockReturnValue(
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+      );
+      draw(turns, { sandboxAvailable: false, footer: <RefusalShown /> });
       fireEvent.click(edits()[1]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
-
-      catalog.current = { fetching: false, data: { models: [opus] } };
-      view.rerender(
-        wrap(
-          <ChatTranscript
-            messages={[...turns]}
-            phase="live"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
-          />,
-        ),
-      );
-
-      expect(screen.getByText('The model this was answered on is unavailable.')).toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       await confirm('Send');
-      expect(sendMock).not.toHaveBeenCalled();
+      act(() => {
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await act(async () => {
+        refuse({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_MODEL_UNAVAILABLE' } }] } });
+      });
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText(/is not available\./)).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      expect(screen.getByTestId('refusal')).toBeEmptyDOMElement();
+    });
+
+    // The outbox holds the dialog, so leaving the chat loses neither the edit nor why.
+    it('draws the dialog again, edit and refusal, when the transcript mounts again', async () => {
+      sendMock.mockResolvedValue({
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_MODEL_UNAVAILABLE' } }] },
+      });
+      const transcript = (shown: boolean) =>
+        wrap(
+          shown ? (
+            <ChatTranscript
+              messages={turns}
+              phase="live"
+              mode="chat"
+              chatID="c1"
+              clusterID="1"
+              sandboxDisabled={false}
+              networkEnabled={false}
+              permissionMode={null}
+            />
+          ) : null,
+        );
+      const view = render(transcript(true));
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+      await confirm('Send');
+
+      view.rerender(transcript(false));
+      expect(screen.queryByRole('dialog')).toBeNull();
+      view.rerender(transcript(true));
+      expect(within(screen.getByRole('dialog')).getByText(/is not available\./)).toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
     });
 
     // A refusal changed nothing: the edit stays, to send again.
@@ -1333,8 +1379,8 @@ describe('ChatTranscript', () => {
           footer={<Composer />}
         />,
       );
-    // A dropped response holds the edit behind Retry and closes the dialog, so
-    // nothing else has the text when that Retry is refused.
+    // A dropped response holds the edit behind Retry and closes the dialog, which a
+    // refused Retry opens again.
     const hold = async () => {
       sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
       fireEvent.click(edits()[1]);
@@ -1351,17 +1397,19 @@ describe('ChatTranscript', () => {
       });
     };
 
-    it('hands the edit to the draft when its held Retry is refused', async () => {
+    it('opens the dialog again, edit and all, when its held Retry is refused', async () => {
       render(withComposer(turns));
       await hold();
       await refuseRetry();
 
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.getByTestId('draft')).toHaveTextContent('and a pod?');
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      expect(
+        within(screen.getByRole('dialog')).getByText("This chat's sandbox switch changed. Check it, then send again."),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('draft')).toBeEmptyDOMElement();
     });
 
-    // A Reload carries no text the user typed, so its refused Retry leaves the draft alone.
-    it('leaves the draft alone when a held Reload is refused', async () => {
+    it('opens the dialog again on a held Reload whose Retry is refused', async () => {
       render(withComposer(turns));
       sendMock.mockResolvedValueOnce({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
       fireEvent.click(reloads()[1]);
@@ -1369,8 +1417,8 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
       await refuseRetry();
 
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.getByTestId('draft')).toHaveTextContent('');
+      expect(screen.getByRole('dialog')).toHaveAccessibleName('Ask again?');
+      expect(screen.getByTestId('draft')).toBeEmptyDOMElement();
     });
 
     // A reconnect replays the snapshot from nothing: until its Bookmark, a missing
@@ -1431,8 +1479,9 @@ describe('ChatTranscript', () => {
       expect(sendMock).not.toHaveBeenCalled();
     });
 
-    // Another window can delete the question while the dialog is open.
-    it('closes when its question leaves the transcript', () => {
+    // Another window can delete the question while the dialog is open: the edit
+    // stays, to copy, and nothing is sent.
+    it('says so when its question leaves the transcript, and keeps the edit', async () => {
       const view = draw(turns);
       fireEvent.click(reloads()[3]);
       view.rerender(
@@ -1449,7 +1498,9 @@ describe('ChatTranscript', () => {
           />,
         ),
       );
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByText('This message is no longer in the chat.')).toBeInTheDocument();
+      await confirm('Ask again');
+      expect(sendMock).not.toHaveBeenCalled();
     });
   });
 
@@ -1525,12 +1576,6 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
-    it('is not offered while the catalog is reconnecting', () => {
-      catalog.current = { fetching: false, data: { models: [fake] }, live: false };
-      draw(failed);
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
     it('is not offered while the sandbox switch is in flight', () => {
       draw(failed, { sandboxAvailable: false, switching: true });
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
@@ -1560,10 +1605,15 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
-    it('is not offered on a model the catalog no longer offers', () => {
-      catalog.current = { fetching: false, data: { models: [opus] } };
+    // The server decides whether the failed row's model still runs, and the
+    // composer draws its refusal off the outbox entry.
+    it('asks again on a model the catalog no longer offers', async () => {
+      catalog.current = { fetching: false, data: { models: [opus] }, live: false };
       draw(failed);
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
+      });
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ providerID: 'fake', modelID: 'fake' }));
     });
   });
 

@@ -210,7 +210,7 @@ function Harness({ replaced = false, ...props }: Props & { replaced?: boolean })
             {/* The entry the composer writes into, which the transcript's Ask again reads. */}
             <SendStatus chatID={props.chatID ?? 'c1'} />
             <AppendDraft />
-            <Resend />
+            <RowActions />
           </ChatOutboxProvider>
         </LogWindowsContext.Provider>
       </LogsViewProvider>
@@ -228,25 +228,24 @@ function AppendDraft() {
   );
 }
 
-// Asks again from a question with an edit, as the transcript's Edit does, under
-// the switches the transcript saw.
-function Resend() {
-  const { resend } = useChatOutbox('chat', 'c1', '1');
+// The transcript's row actions on the composer's entry: an Edit's dialog and its
+// send, and Ask again, under the switches the transcript saw.
+function RowActions() {
+  const { openRewind, resend, askAgain } = useChatOutbox('chat', 'c1', '1');
+  const pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
+  const switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: 'ReadOnly' as const };
   return (
-    <button
-      type="button"
-      onClick={() =>
-        void resend(
-          'm1',
-          'edited',
-          { model: { providerID: 'fake', id: 'fake' }, effort: 'high' },
-          { sandboxDisabled: false, networkEnabled: false, permissionMode: 'ReadOnly' },
-          true,
-        )
-      }
-    >
-      Resend
-    </button>
+    <>
+      <button type="button" onClick={() => openRewind('m1', true, 'edited')}>
+        Open Edit
+      </button>
+      <button type="button" onClick={() => void resend(pick, switches)}>
+        Resend
+      </button>
+      <button type="button" onClick={() => void askAgain('what is a pod?', pick, switches)}>
+        Ask again
+      </button>
+    </>
   );
 }
 
@@ -1274,6 +1273,46 @@ describe('ChatComposer', () => {
       expect(box()).toHaveAttribute('placeholder', 'How can I help?');
     });
 
+    // Ask again's question is not the draft, which the line must not send.
+    it.each([
+      [
+        'KUBETAIL_MODEL_UNAVAILABLE',
+        'Ask again was not sent. Fake model is not available. To ask on another model, copy the question and send it.',
+      ],
+      [
+        'KUBETAIL_CHAT_NETWORK_CHANGED',
+        "Ask again was not sent. This chat's network switch changed. Check it, then press Ask again.",
+      ],
+    ])("says Ask again's %s was not sent, and leaves the draft alone", async (code, line) => {
+      renderComposer();
+      type('a follow-up');
+      sendMock.mockResolvedValue(refused(code));
+      await click('Ask again');
+
+      expect(screen.getByText(line)).toBeInTheDocument();
+      expect(box()).toHaveValue('a follow-up');
+
+      sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      await click('Send');
+      expect(screen.getByText('Fake model is not available. Pick another model, then send again.')).toBeInTheDocument();
+    });
+
+    it('says Ask again was not sent when its refusal has no line of its own', async () => {
+      renderComposer();
+      sendMock.mockResolvedValue(refused('KUBETAIL_CONFLICT'));
+      await click('Ask again');
+      expect(screen.getByText('Ask again was not sent: the chat changed meanwhile.')).toBeInTheDocument();
+    });
+
+    // A Reload or Edit's refusal is its dialog's to draw.
+    it("draws nothing for a resend's refusal", async () => {
+      renderComposer();
+      sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      await click('Open Edit');
+      await click('Resend');
+      expect(screen.queryByText(/is not available/)).toBeNull();
+    });
+
     it('names a provider the catalog no longer holds by its id', async () => {
       catalog.current = { fetching: false, data: { models: [opus, fake] } };
       const view = renderComposer();
@@ -1780,6 +1819,7 @@ describe('ChatComposer, the permission mode', () => {
   it("draws the chat's mode now over a held Edit's", async () => {
     sendMock.mockResolvedValue(dropped());
     renderComposer({ sandboxAvailable: true, permissionMode: null });
+    await click('Open Edit');
     await click('Resend');
     expect(screen.getByTestId('send-status')).toHaveTextContent('held');
     expect(modeButton()).toHaveTextContent('Manual');
