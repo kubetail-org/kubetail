@@ -18,7 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextPopover } from '@/components/chat/context-popover';
@@ -30,7 +30,7 @@ import { graphql } from '@/gql';
 import type { ChatMode, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import type { Created } from '@/lib/chat-outbox';
-import { useChatOutbox } from '@/lib/chat-outbox';
+import { AskAgainOfferedContext, useChatOutbox } from '@/lib/chat-outbox';
 import { chatModeOf, inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
@@ -300,6 +300,14 @@ export function ChatComposer({
   // A turn waiting on a command is as busy as one streaming: one turn per chat.
   const last = messages.at(-1);
   const streaming = last !== undefined && inFlight(last.status);
+  // A refused Ask again's line names the button only while it would send the same
+  // question from the same row: the transcript can change under it.
+  const offered = useContext(AskAgainOfferedContext);
+  const askAgainOffered =
+    offered !== null &&
+    refusedAskAgain !== null &&
+    offered.failedID === refusedAskAgain.failedID &&
+    offered.question === refusedAskAgain.question;
   const settled = send.status === 'idle';
   // A held send's mode is drawn against the cluster it is retried under.
   const {
@@ -427,14 +435,25 @@ export function ChatComposer({
       }}
     >
       {/* A refused draft stays in the box, which shows it was not sent; Ask again leaves nothing there, so its refusal is said even with no line of its own. */}
-      {(refusal !== null || refusedAskAgain) && (
+      {(refusal !== null || refusedAskAgain !== null) && (
         <p className="text-xs text-destructive">
           {refusal ? (
-            <RefusalLine refusal={refusal} openChat={openChat} sentBy={refusedAskAgain ? 'ask-again' : undefined} />
+            <RefusalLine
+              refusal={refusal}
+              openChat={openChat}
+              sentBy={refusedAskAgain === null ? undefined : 'ask-again'}
+              askAgainOffered={askAgainOffered}
+            />
           ) : (
             'Ask again was not sent: the chat changed meanwhile.'
           )}
         </p>
+      )}
+      {/* The question as Ask again sent it, to copy: its row can go, or end up under another question. */}
+      {refusedAskAgain !== null && refusedAskAgain.question !== '' && (
+        <blockquote className="max-h-24 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-xs whitespace-pre-wrap">
+          {refusedAskAgain.question}
+        </blockquote>
       )}
       {/* A pick for a new chat waits on its cluster's mode, so Send does too, wherever the sandbox stands. */}
       {(sandboxAvailable === true || modeWaits) && clusterMode === undefined && clusterModeReadError !== null && (

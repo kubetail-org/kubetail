@@ -58,6 +58,12 @@ export function RewindDialog({ rewind, unavailable, onEdit, onConfirm, onClose }
             autoFocus
           />
         )}
+        {/* The question as it will be asked, which the entry holds after its row goes, so a refusal's advice to copy it can be followed. */}
+        {!edit && (
+          <blockquote className="max-h-40 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+            {text}
+          </blockquote>
+        )}
         <DialogDescription>
           {edit ? 'Your edit replaces this message.' : 'This message is asked again in its place.'} Every message after
           it is deleted from every window, and the background tasks those turns started are stopped. What their commands

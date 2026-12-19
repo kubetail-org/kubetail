@@ -31,11 +31,13 @@ type RefusalLineProps = {
    * names Ask again, not Send.
    */
   sentBy?: 'rewind' | 'ask-again';
+  /** Whether the Ask again drawn now would send what was refused, so the line can name it. */
+  askAgainOffered?: boolean;
 };
 
 const ON_ANOTHER = {
   rewind: 'To ask on another model, copy the message and send it from the composer.',
-  'ask-again': 'To ask on another model, copy the question and send it.',
+  'ask-again': 'To ask on another model, copy the question below and send it.',
 };
 
 export function RefusalLine(props: RefusalLineProps) {
@@ -48,11 +50,12 @@ export function RefusalLine(props: RefusalLineProps) {
   );
 }
 
-function Line({ refusal, openChat, sentBy }: RefusalLineProps) {
+function Line({ refusal, openChat, sentBy, askAgainOffered = false }: RefusalLineProps) {
   const { models } = useModels();
   const modelName = (ref: ModelRef) => <VisibleText text={modelOf(models, ref)?.label ?? ref.id} />;
   const onAnother = sentBy && ON_ANOTHER[sentBy];
-  const again = sentBy === 'ask-again' ? 'then press Ask again.' : 'then send again.';
+  let again = ', then send again.';
+  if (sentBy === 'ask-again') again = askAgainOffered ? ', then press Ask again.' : '.';
   const cluster = openChat ? "This chat's cluster" : 'This cluster';
   switch (refusal.kind) {
     case 'context-full':
@@ -94,14 +97,14 @@ function Line({ refusal, openChat, sentBy }: RefusalLineProps) {
     }
     case 'sandbox-changed':
       return openChat
-        ? `This chat's sandbox switch changed. Check it, ${again}`
-        : `The sandbox default for new chats changed. Check it, ${again}`;
+        ? `This chat's sandbox switch changed. Check it${again}`
+        : `The sandbox default for new chats changed. Check it${again}`;
     case 'network-changed':
-      return `This chat's network switch changed. Check it, ${again}`;
+      return `This chat's network switch changed. Check it${again}`;
     case 'permission-mode-changed':
-      return `This chat's permission mode changed. Check it, ${again}`;
+      return `This chat's permission mode changed. Check it${again}`;
     case 'cluster-disabled':
-      return `${cluster} is disabled. Enable it, ${again}`;
+      return `${cluster} is disabled. Enable it${again}`;
     case 'cluster-not-in-kubeconfig':
       return `${cluster} isn't in your kubeconfig.`;
     case 'no-model':

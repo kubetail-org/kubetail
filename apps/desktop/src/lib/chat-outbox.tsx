@@ -135,6 +135,7 @@ export type Send =
    * again from — and under the same ownership, since a held Ask again is still not
    * the draft's send.
    * `edit` is whether a resend is an Edit, whose text the user typed, or a Reload.
+   * `failedID` is the failed answer an Ask again asks the question of.
    */
   | {
       status: 'held';
@@ -149,6 +150,7 @@ export type Send =
       own: boolean;
       fromID: string | null;
       edit: boolean;
+      failedID: string | null;
     }
   /**
    * Accepted, its answer committed at `commitRevision`; over once the messages watch
@@ -226,9 +228,9 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
  * out, kept with the draft so they outlive the composer. `pickFromSeed` is whether
  * the pick is the seed a draft pinned, which lasts as long as the draft, rather
- * than the user's, which lasts. `refusedAskAgain` is whether the refused send was
- * Ask again's rather than the draft, which the composer's line must not send in
- * its place.
+ * than the user's, which lasts. `refusedAskAgain` is what a refused Ask again
+ * sent, null when the draft was refused: the composer's line must not send the
+ * draft in its place, and it keeps the question, which the transcript can lose.
  */
 type Entry = {
   draft: string;
@@ -237,7 +239,7 @@ type Entry = {
   pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
   refusal: Refusal | null;
-  refusedAskAgain: boolean;
+  refusedAskAgain: AskedAgain | null;
   rewind: Rewind | null;
   thisTurn: ThisTurn;
   focus: boolean;
@@ -251,7 +253,7 @@ const EMPTY: Entry = {
   pickFromSeed: false,
   permissionMode: null,
   refusal: null,
-  refusedAskAgain: false,
+  refusedAskAgain: null,
   rewind: null,
   thisTurn: null,
   focus: false,
@@ -314,6 +316,16 @@ type ChatOutboxContextValue = {
 };
 
 const ChatOutboxContext = createContext<ChatOutboxContextValue | null>(null);
+
+/** An Ask again: the failed answer it asks of, and the question it sends. */
+export type AskedAgain = { failedID: string; question: string };
+
+/**
+ * What the Ask again drawn now would send, or null for none drawn: the transcript
+ * provides it around its footer, the composer, whose line for a refused Ask again
+ * names the button only while it would send the same.
+ */
+export const AskAgainOfferedContext = createContext<AskedAgain | null>(null);
 
 /**
  * A chat's key is its id. The chat that has not started gets one per mode and
@@ -387,8 +399,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
   // `own` is whether the draft is what is being sent: askAgain and resend send a
   // question off a row instead, and clearing the draft or its toggle then would
   // take what the user set up for a follow-up. `fromID` is the question a resend
-  // asks the chat again from, which only an open chat has, and `edit` whether
-  // the user typed its text.
+  // asks the chat again from, which only an open chat has, `edit` whether
+  // the user typed its text, and `failedID` the failed answer Ask again asks of.
   const run = async (
     requestID: string,
     content: string,
@@ -401,6 +413,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     own = true,
     fromID: string | null = null,
     edit = false,
+    failedID: string | null = null,
   ): Promise<Outcome> => {
     // This render's entry is from before the press: a retry is the held send's.
     const retrying = entry.send.status === 'held' && entry.send.requestID === requestID;
@@ -417,6 +430,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       own,
       fromID,
       edit,
+      failedID,
     };
     // A dialog sending again has nothing to say until this send lands.
     setEntries((current) => {
@@ -428,7 +442,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
           ...sending,
           send: { status: 'sending', requestID, content, dashboard, edit },
           refusal: null,
-          refusedAskAgain: false,
+          refusedAskAgain: null,
           rewind: rewind && { ...rewind, refused: null },
         },
       };
@@ -487,7 +501,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
                   ? { ...current.rewind, refused: { refusal } }
                   : { fromID, edit, text: content, refused: { refusal } },
             }
-          : { send: IDLE, refusal, refusedAskAgain: !own },
+          : { send: IDLE, refusal, refusedAskAgain: failedID === null ? null : { failedID, question: content } },
       );
       return { status: 'refused' };
     }
@@ -605,7 +619,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     ) => {
       if (!clusterID) return Promise.resolve(null);
       if (!pick) {
-        patch({ refusal: { kind: 'no-model' }, refusedAskAgain: false });
+        patch({ refusal: { kind: 'no-model' }, refusedAskAgain: null });
         return Promise.resolve(null);
       }
       return run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot, dashboard).then(
@@ -626,20 +640,34 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             entry.send.own,
             entry.send.fromID,
             entry.send.edit,
+            entry.send.failedID,
           ).then(createdOf)
         : Promise.resolve(null),
     /**
-     * Asks a failed answer's question again: a fresh send under a new id, carrying
-     * what the failed row ran on. It is the user asking twice, which is theirs to
+     * Asks the question of the failed answer `failedID` again: a fresh send under a
+     * new id, carrying what the failed row ran on. It is the user asking twice, which is theirs to
      * do — Local-Server never retries a turn — and it rides the entry's one send, so
      * a press while anything is in flight sends nothing. It never sends the toggle:
      * it is the draft's, and the user gave it for the message they are typing.
      * Nor a snapshot or a dashboard context: the screen now does not describe an
      * earlier question.
      */
-    askAgain: (content: string, ran: ModelPick, switches: Switches) =>
+    askAgain: (content: string, ran: ModelPick, switches: Switches, failedID: string) =>
       clusterID && entry.send.status === 'idle'
-        ? run(crypto.randomUUID(), content, clusterID, ran, switches, null, null, null, false).then(createdOf)
+        ? run(
+            crypto.randomUUID(),
+            content,
+            clusterID,
+            ran,
+            switches,
+            null,
+            null,
+            null,
+            false,
+            null,
+            false,
+            failedID,
+          ).then(createdOf)
         : Promise.resolve(null),
     /** Opens the Reload or Edit dialog on the question `fromID`, whose text is `text`. */
     openRewind,

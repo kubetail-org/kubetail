@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { Profiler, useSyncExternalStore } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { AskedAgain } from '@/lib/chat-outbox';
 import type { LogLine } from '@/lib/log-viewer';
 import { createLogViewportHandle, EMPTY_LOG_VIEWPORT } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
@@ -88,7 +89,8 @@ vi.mock('@/gql', () => ({
   graphql: (source: string) => ({ kind: source.includes('chatCancel') ? 'cancel' : 'send' }),
 }));
 
-const { ChatOutboxProvider, useAppendChatDraft, useChatOutbox } = await import('@/lib/chat-outbox');
+const { AskAgainOfferedContext, ChatOutboxProvider, useAppendChatDraft, useChatOutbox } =
+  await import('@/lib/chat-outbox');
 const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
@@ -110,6 +112,10 @@ const answer = (id: string, status: string, calls: string[] = []) => ({
 const TRANSCRIPT = [answer('m1', 'Complete', ['call-1', 'call-9'])] as NonNullable<Props['messages']>;
 // The transcript once the accepted answer, m2, has landed with status.
 const landed = (status = 'Complete') => [...TRANSCRIPT, answer('m2', status)] as Props['messages'];
+// The transcript ending in the failed answer f1, whose row offers Ask again.
+const FAILED = [...TRANSCRIPT, answer('f1', 'Failed')] as NonNullable<Props['messages']>;
+// What its Ask again sends, as RowActions does.
+const F1 = { failedID: 'f1', question: 'what is a pod?' };
 
 const onCreated = vi.fn();
 const composerRendered = vi.fn();
@@ -183,9 +189,12 @@ const logWindows = {
   shownWindowOf: (chatId: string) => (chatId === 'c1' ? inWindow.current : null),
 };
 
+type HarnessProps = Props & { replaced?: boolean; offered?: AskedAgain | null };
+
 // The providers outlive the composer, as the layout's do. `replaced` swaps the
 // key, so the composer unmounts and a fresh one opens on the same chat.
-function Harness({ replaced = false, ...props }: Props & { replaced?: boolean }) {
+// `offered` is what the Ask again the transcript draws would send.
+function Harness({ replaced = false, offered = null, ...props }: HarnessProps) {
   return (
     <RightSidebarProvider mode={props.mode ?? 'chat'}>
       <LogsViewProvider>
@@ -193,19 +202,21 @@ function Harness({ replaced = false, ...props }: Props & { replaced?: boolean })
         <LogWindowsContext.Provider value={logWindows}>
           <ChatOutboxProvider>
             <Profiler id="composer" onRender={composerRendered}>
-              <ChatComposer
-                key={replaced ? 'second' : 'first'}
-                chatID="c1"
-                mode="chat"
-                clusterID="1"
-                phase="live"
-                messages={TRANSCRIPT}
-                onCreated={onCreated}
-                sandboxDisabled={false}
-                networkEnabled={false}
-                permissionMode={null}
-                {...props}
-              />
+              <AskAgainOfferedContext.Provider value={offered}>
+                <ChatComposer
+                  key={replaced ? 'second' : 'first'}
+                  chatID="c1"
+                  mode="chat"
+                  clusterID="1"
+                  phase="live"
+                  messages={TRANSCRIPT}
+                  onCreated={onCreated}
+                  sandboxDisabled={false}
+                  networkEnabled={false}
+                  permissionMode={null}
+                  {...props}
+                />
+              </AskAgainOfferedContext.Provider>
             </Profiler>
             {/* The entry the composer writes into, which the transcript's Ask again reads. */}
             <SendStatus chatID={props.chatID ?? 'c1'} />
@@ -229,7 +240,7 @@ function AppendDraft() {
 }
 
 // The transcript's row actions on the composer's entry: an Edit's dialog and its
-// send, and Ask again, under the switches the transcript saw.
+// send, and Ask again on the failed answer f1, under the switches the transcript saw.
 function RowActions() {
   const { openRewind, resend, askAgain } = useChatOutbox('chat', 'c1', '1');
   const pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
@@ -242,7 +253,7 @@ function RowActions() {
       <button type="button" onClick={() => void resend(pick, switches)}>
         Resend
       </button>
-      <button type="button" onClick={() => void askAgain('what is a pod?', pick, switches)}>
+      <button type="button" onClick={() => void askAgain('what is a pod?', pick, switches, 'f1')}>
         Ask again
       </button>
     </>
@@ -259,11 +270,11 @@ function SendStatus({ chatID }: { chatID: string | null }) {
   );
 }
 
-function renderComposer(props: Props & { replaced?: boolean } = {}) {
+function renderComposer(props: HarnessProps = {}) {
   const view = render(<Harness {...props} />);
   return {
     ...view,
-    rerender: (next: Props & { replaced?: boolean }) => view.rerender(<Harness {...props} {...next} />),
+    rerender: (next: HarnessProps) => view.rerender(<Harness {...props} {...next} />),
   };
 }
 
@@ -1277,14 +1288,14 @@ describe('ChatComposer', () => {
     it.each([
       [
         'KUBETAIL_MODEL_UNAVAILABLE',
-        'Ask again was not sent. Fake model is not available. To ask on another model, copy the question and send it.',
+        'Ask again was not sent. Fake model is not available. To ask on another model, copy the question below and send it.',
       ],
       [
         'KUBETAIL_CHAT_NETWORK_CHANGED',
         "Ask again was not sent. This chat's network switch changed. Check it, then press Ask again.",
       ],
     ])("says Ask again's %s was not sent, and leaves the draft alone", async (code, line) => {
-      renderComposer();
+      renderComposer({ messages: FAILED, offered: F1 });
       type('a follow-up');
       sendMock.mockResolvedValue(refused(code));
       await click('Ask again');
@@ -1295,6 +1306,49 @@ describe('ChatComposer', () => {
       sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
       await click('Send');
       expect(screen.getByText('Fake model is not available. Pick another model, then send again.')).toBeInTheDocument();
+    });
+
+    // Another window's question can fail after it, a rewind can put another question
+    // above it, and the button waits out a switch: the one Ask again then sends
+    // something else, or none is drawn.
+    it('names Ask again only while it would send the same question from the same row', async () => {
+      const view = renderComposer({ messages: FAILED, offered: F1 });
+      sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_NETWORK_CHANGED'));
+      await click('Ask again');
+      const offering = "Ask again was not sent. This chat's network switch changed. Check it, then press Ask again.";
+      const shown = "Ask again was not sent. This chat's network switch changed. Check it.";
+      expect(screen.getByText(offering)).toBeInTheDocument();
+
+      view.rerender({ offered: null });
+      expect(screen.getByText(shown)).toBeInTheDocument();
+
+      view.rerender({ offered: { failedID: 'f2', question: 'what is a pod?' } });
+      expect(screen.getByText(shown)).toBeInTheDocument();
+
+      view.rerender({ offered: { failedID: 'f1', question: 'what is a node?' } });
+      expect(screen.getByText(shown)).toBeInTheDocument();
+    });
+
+    // A rewind in another window can delete the question, or a reload can bring
+    // the composer back before the transcript: the refusal keeps it to copy.
+    it("keeps a refused Ask again's question to copy, whatever the transcript holds", async () => {
+      const view = renderComposer({ messages: FAILED, offered: F1 });
+      sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      await click('Ask again');
+
+      view.rerender({ messages: [], phase: 'connecting', offered: null });
+      expect(
+        screen.getByText(
+          'Ask again was not sent. Fake model is not available. To ask on another model, copy the question below and send it.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText('what is a pod?').tagName).toBe('BLOCKQUOTE');
+
+      sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      view.rerender({ messages: FAILED, phase: 'live', offered: F1 });
+      type('hello');
+      await click('Send');
+      expect(screen.queryByText('what is a pod?')).toBeNull();
     });
 
     it('says Ask again was not sent when its refusal has no line of its own', async () => {
