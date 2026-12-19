@@ -324,6 +324,12 @@ type CachedData interface {
 	// namespaces, each frame carrying no body: a watcher that wants to know what moved, not what it
 	// holds, pays for neither the rest of the cluster nor the bodies.
 	WatchObjectCollectionByNamespaces(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, apiVersion, resource string, namespaces []string) (*Stream[ClusterCachedDataObjectCollectionWatchFrame], error)
+	// WatchObjectState streams one cached object, the one uid names in the kind, as a state
+	// watch: its row and body, read together, then each change, then nil once it is gone. Nil
+	// from the start while the cache holds none. Woken by its kind's writes and the catalog's.
+	// A failed read, an object it cannot read whole among them, ends the stream with the error. A pair naming no live cache
+	// gets one nil value and nothing after it; a clear ends the stream cleanly.
+	WatchObjectState(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, apiVersion, resource, uid string) (*Stream[ClusterCachedDataObjectState], error)
 	// WatchEventCollection streams one cache's cached Kubernetes Events, newest first, as a
 	// collection watch keyed by event UID. Woken separately from WatchKindCollection, so an event
 	// burst never drives the kind-catalog re-read.

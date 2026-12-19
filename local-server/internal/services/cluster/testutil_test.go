@@ -243,9 +243,10 @@ func (l *fakeLease) Release() {
 // which caches were deleted, and answers with err. The zero value clears everything
 // without complaint.
 type fakeKubestore struct {
-	// mgr is a real manager over a temp dir, since OpenExisting hands back a concrete
-	// store nothing can stand in for.
+	// mgr is a real manager over dir, since OpenExisting hands back a concrete store nothing
+	// can stand in for.
 	mgr *kubestore.Manager
+	dir string
 
 	opened []int64
 	// noFile forces the answer for a cache whose file is not there, whatever the manager
@@ -308,9 +309,10 @@ func (f *fakeKubestore) OpenExisting(ctx context.Context, cacheID int64) (*kubes
 // newFakeKubestore builds the fake over a real manager, closed with the test.
 func newFakeKubestore(t *testing.T) *fakeKubestore {
 	t.Helper()
-	mgr := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	dir := t.TempDir()
+	mgr := kubestore.NewManager(dir, kubestore.Retention{})
 	t.Cleanup(func() { assert.NoError(t, mgr.Close()) })
-	return &fakeKubestore{mgr: mgr}
+	return &fakeKubestore{mgr: mgr, dir: dir}
 }
 
 // createFile makes cacheID's file, as a sync session's first claim does, for a test whose

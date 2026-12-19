@@ -880,6 +880,68 @@ func TestClusterCachedDataObjectCollectionWatchServesNativeBody(t *testing.T) {
 	}
 }
 
+// The object state watch serves the object the uid names, body included, with the watch's
+// arguments as its provenance, and a null object for a uid the cache does not hold.
+func TestClusterCachedDataObjectStateWatchServesOneObject(t *testing.T) {
+	fix := clusterFixtures()
+	svc := newFakeClusterService(fix)
+	id := fix[0].id
+	svc.dataObjects = map[cluster.ClusterID][]cluster.ClusterCachedDataObject{
+		id: {
+			{UID: "d1", APIVersion: "apps/v1", Kind: "Deployment", Namespace: "default", Name: "web",
+				RawJSON: rawjson.RawJSON(`{"kind":"Deployment","spec":{"replicas":3}}`)},
+			{UID: "d2", APIVersion: "apps/v1", Kind: "Deployment", Namespace: "default", Name: "api"},
+		},
+	}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	type state struct {
+		Object *struct {
+			UID     string         `json:"uid"`
+			Name    string         `json:"name"`
+			RawJSON map[string]any `json:"rawJSON"`
+		} `json:"object"`
+		CacheID    string `json:"cacheID"`
+		APIVersion string `json:"apiVersion"`
+		Resource   string `json:"resource"`
+		UID        string `json:"uid"`
+	}
+	watch := func(t *testing.T, uid string) state {
+		t.Helper()
+		resp := openSSESubscription(t, srv.URL, "", `subscription { clusterCachedDataObjectStateWatch(id: "`+string(id)+
+			`", cacheID: "7", apiVersion: "apps/v1", resource: "deployments", uid: "`+uid+
+			`") { object { uid name rawJSON } cacheID apiVersion resource uid } }`)
+		defer resp.Body.Close()
+		var frame struct {
+			Data struct {
+				State state `json:"clusterCachedDataObjectStateWatch"`
+			} `json:"data"`
+		}
+		nextFrameData(t, sseEvents(t, resp), &frame)
+		return frame.Data.State
+	}
+
+	t.Run("an object the cache holds", func(t *testing.T) {
+		got := watch(t, "d1")
+		require.NotNil(t, got.Object)
+		assert.Equal(t, "d1", got.Object.UID)
+		assert.Equal(t, "web", got.Object.Name)
+		assert.Equal(t, "Deployment", got.Object.RawJSON["kind"])
+		assert.Equal(t, "7", got.CacheID)
+		assert.Equal(t, "apps/v1", got.APIVersion)
+		assert.Equal(t, "deployments", got.Resource)
+		assert.Equal(t, "d1", got.UID)
+	})
+	t.Run("a uid the cache does not hold", func(t *testing.T) {
+		got := watch(t, "gone")
+		assert.Nil(t, got.Object)
+		assert.Equal(t, "gone", got.UID)
+	})
+}
+
 // Each frame names the namespace its counts were taken in: the one subscribed with, and
 // "" for the whole cache when none is.
 func TestClusterCachedDataKindCollectionWatchNamesItsNamespace(t *testing.T) {
@@ -1363,6 +1425,10 @@ func TestResolverErrorsReachTheCaller(t *testing.T) {
 		},
 		"Subscription.cachedDataObjectsWatch": func() error {
 			_, err := r.Subscription().ClusterCachedDataObjectCollectionWatch(ctx, id, objID, "apps/v1", "deployments")
+			return err
+		},
+		"Subscription.clusterCachedDataObjectStateWatch": func() error {
+			_, err := r.Subscription().ClusterCachedDataObjectStateWatch(ctx, id, objID, "v1", "pods", "uid-1")
 			return err
 		},
 		"Subscription.clusterCachedDataOverviewStateWatch": func() error {

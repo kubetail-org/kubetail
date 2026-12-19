@@ -146,7 +146,7 @@ func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error
 	// hold.
 	armed := false
 	if store == nil {
-		if store, sub, err = w.awaitOpen(ctx, clears); err != nil {
+		if store, sub, err = awaitOpen(ctx, w.stores, w.cacheID, clears, w.busKeys...); err != nil {
 			return watchEnd(err)
 		}
 		if store == nil {
@@ -362,11 +362,11 @@ func bindUncleared(ctx context.Context, stores cachedDataWatchStores, cacheID in
 // error means ctx ended, the manager shut down, or the cache was cleared since its count
 // was clears. Binding is re-tried after registering and after every open signal, so a file
 // that opens (or opens and closes again) at any point in between is never missed.
-func (w cachedDataWatchSpec[T, F]) awaitOpen(ctx context.Context, clears uint64) (*kubestore.Store, kubestore.ChangeNotifications, error) {
-	opens := w.stores.ListenForCacheOpenChanges(w.cacheID)
+func awaitOpen(ctx context.Context, stores cachedDataWatchStores, cacheID int64, clears uint64, busKeys ...string) (*kubestore.Store, kubestore.ChangeNotifications, error) {
+	opens := stores.ListenForCacheOpenChanges(cacheID)
 	defer opens.Close()
 	for {
-		store, sub, cleared, err := bindUncleared(ctx, w.stores, w.cacheID, clears, w.busKeys...)
+		store, sub, cleared, err := bindUncleared(ctx, stores, cacheID, clears, busKeys...)
 		if cleared || err != nil {
 			return nil, nil, err
 		}

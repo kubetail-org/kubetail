@@ -634,6 +634,26 @@ func (f fakeCachedData) WatchObjectCollection(ctx context.Context, clusterID clu
 	}), nil
 }
 
+// WatchObjectState sends the seeded object the uid names, or none, then waits for ctx.
+func (f fakeCachedData) WatchObjectState(ctx context.Context, clusterID cluster.ClusterID, cacheID cluster.ClusterCacheID, apiVersion, resource, uid string) (*cluster.Stream[cluster.ClusterCachedDataObjectState], error) {
+	state := cluster.ClusterCachedDataObjectState{CacheID: cacheID, APIVersion: apiVersion, Resource: resource, UID: uid}
+	f.s.mu.Lock()
+	for _, o := range f.s.dataObjects[clusterID] {
+		if o.UID == uid {
+			state.Object = &o
+		}
+	}
+	f.s.mu.Unlock()
+	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCachedDataObjectState) error {
+		select {
+		case out <- state:
+		case <-ctx.Done():
+		}
+		<-ctx.Done()
+		return nil
+	}), nil
+}
+
 // ListEvents and SubscribeObjectEventFeed serve the cache and kind timelines from one reader, as
 // the real service does; a cluster's is the Clusters() pair. The fixtures' ids are
 // disjoint across kinds (see fixtureCacheID and friends), so the id alone picks the
@@ -1149,6 +1169,10 @@ func (e errCachedData) WatchObjectCollection(context.Context, cluster.ClusterID,
 }
 
 func (e errCachedData) WatchOverviewStateByNamespace(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string) (*cluster.Stream[cluster.ClusterCachedDataOverview], error) {
+	return nil, e.err
+}
+
+func (e errCachedData) WatchObjectState(context.Context, cluster.ClusterID, cluster.ClusterCacheID, string, string, string) (*cluster.Stream[cluster.ClusterCachedDataObjectState], error) {
 	return nil, e.err
 }
 

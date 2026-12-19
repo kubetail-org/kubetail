@@ -17,6 +17,8 @@ package cluster
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -25,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/watch"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlitepool"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/internal/kubestore"
 )
@@ -508,6 +511,344 @@ func TestWatchObjectCollectionByNamespacesSendsOnlyItsNamespaces(t *testing.T) {
 	next := testutil.Recv(t, stream.Frames, "the next object in prod")
 	assert.Equal(t, CollectionWatchFrameAdded, next.Type)
 	assert.Equal(t, "uid-4", next.Object.UID)
+}
+
+// The object's state watch sends the object whole first, with its provenance and no absent
+// value ahead of it, then its own changes and its deletion. A change to another object of its
+// kind sends nothing.
+func TestWatchObjectStateSendsOneObjectAndNoOther(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, dataPod("uid-1", "api-0", "42")))
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, dataPod("uid-2", "api-1", "43")))
+
+	stream, err := f.data().WatchObjectState(ctx, f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+	require.NoError(t, err)
+
+	first := testutil.Recv(t, stream.Frames, "the object")
+	require.NotNil(t, first.Object)
+	assert.Equal(t, "uid-1", first.Object.UID)
+	assert.Contains(t, string(first.Object.RawJSON), `"resourceVersion":"42"`)
+	assert.Equal(t, ClusterCachedDataObjectState{
+		Object: first.Object, CacheID: f.cacheID, APIVersion: "v1", Resource: "pods", UID: "uid-1",
+	}, first)
+
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Modified, dataPod("uid-2", "api-1", "44")))
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, dataPod("uid-3", "api-2", "45")))
+	// Bounded: a stream that must stay silent past the burst's re-read.
+	testutil.NoRecv(t, stream.Frames, 2*dataObjectsDebounce, "a frame for another object's change")
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Modified, dataPod("uid-1", "api-0", "46")))
+
+	changed := testutil.Recv(t, stream.Frames, "the object's change")
+	require.NotNil(t, changed.Object, "another object's change sent a frame")
+	assert.Equal(t, "uid-1", changed.Object.UID)
+	assert.Contains(t, string(changed.Object.RawJSON), `"resourceVersion":"46"`)
+
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Deleted, dataPod("uid-2", "api-1", "44")))
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Deleted, dataPod("uid-1", "api-0", "46")))
+
+	gone := testutil.Recv(t, stream.Frames, "the object's deletion")
+	assert.Nil(t, gone.Object)
+	assert.Equal(t, "uid-1", gone.UID)
+}
+
+// The uid names an object of the watched kind alone: one of another kind is absent.
+func TestWatchObjectStateIsAbsentForAUIDOfAnotherKind(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+		{APIVersion: "v1", Kind: "Service", Resource: "services", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{
+		APIVersion: "v1", Kind: "Pod", Resource: "pods",
+	}, watch.Added, dataPod("uid-1", "api-0", "42")))
+
+	stream, err := f.data().WatchObjectState(ctx, f.clusterID, f.cacheID, "v1", "services", "uid-1")
+	require.NoError(t, err)
+
+	absent := testutil.Recv(t, stream.Frames, "the absent object")
+	assert.Nil(t, absent.Object)
+	assert.Equal(t, "services", absent.Resource)
+}
+
+// A uid the cache does not hold is absent at once, and the object arriving later is sent.
+func TestWatchObjectStateSendsAnObjectTheCacheGainsLater(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	podKind := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+
+	stream, err := f.data().WatchObjectState(ctx, f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+	require.NoError(t, err)
+	absent := testutil.Recv(t, stream.Frames, "the absent object")
+	assert.Nil(t, absent.Object)
+	assert.Equal(t, "uid-1", absent.UID)
+
+	require.NoError(t, f.store.ApplyChange(ctx, podKind, watch.Added, dataPod("uid-1", "api-0", "42")))
+
+	arrived := testutil.Recv(t, stream.Frames, "the object")
+	require.NotNil(t, arrived.Object)
+	assert.Equal(t, "uid-1", arrived.Object.UID)
+}
+
+func TestWatchObjectStateOfAPairNamingNoLiveCacheIsAbsentAndSilent(t *testing.T) {
+	t.Parallel()
+
+	f := newDataFixture(t)
+	stream, err := f.data().WatchObjectState(t.Context(), ClusterID("9999"), f.cacheID, "v1", "pods", "uid-1")
+	require.NoError(t, err)
+
+	v := testutil.Recv(t, stream.Frames, "the absent object")
+	assert.Equal(t, ClusterCachedDataObjectState{CacheID: f.cacheID, APIVersion: "v1", Resource: "pods", UID: "uid-1"}, v)
+	// Bounded: a stream that must stay silent.
+	testutil.NoRecv(t, stream.Frames, 50*time.Millisecond, "a frame after the absent one")
+}
+
+// The plural reaches the object through the catalog, so a catalog change alone moves the
+// value: the object arrives once its plural maps to its kind, and goes once it no longer does.
+func TestWatchObjectStateFollowsTheCatalog(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	require.NoError(t, f.store.ApplyChange(ctx, kubestore.Kind{
+		APIVersion: "v1", Kind: "Pod", Resource: "pods",
+	}, watch.Added, dataPod("uid-1", "api-0", "42")))
+
+	stream, err := f.data().WatchObjectState(ctx, f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+	require.NoError(t, err)
+	assert.Nil(t, testutil.Recv(t, stream.Frames, "the object before its kind is mapped").Object)
+
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	mapped := testutil.Recv(t, stream.Frames, "the object once its kind is mapped")
+	require.NotNil(t, mapped.Object)
+	assert.Equal(t, "uid-1", mapped.Object.UID)
+
+	require.NoError(t, f.store.SyncKindCatalog(ctx, nil, true, 8))
+	assert.Nil(t, testutil.Recv(t, stream.Frames, "the object once its kind is gone").Object)
+}
+
+// A subscriber that changes a value it was sent changes nothing the watch compares: a wake that
+// moves nothing sends nothing, and the next change is sent.
+func TestWatchObjectStateIgnoresASubscribersChanges(t *testing.T) {
+	t.Parallel()
+
+	ctx := t.Context()
+	f := newDataFixture(t)
+	pods := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
+	require.NoError(t, f.store.SyncKindCatalog(ctx, []kubestore.KindCatalogRow{
+		{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+	}, true, 7))
+	require.NoError(t, f.store.ApplyChange(ctx, pods, watch.Added, dataPod("uid-1", "api-0", "42")))
+
+	stream, err := f.data().WatchObjectState(ctx, f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+	require.NoError(t, err)
+	first := testutil.Recv(t, stream.Frames, "the object")
+	require.NotNil(t, first.Object)
+	first.Object.Name = "changed"
+
+	require.NoError(t, f.store.ApplyChange(ctx, pods, watch.Added, dataPod("uid-2", "api-1", "43")))
+	require.NoError(t, f.store.ApplyChange(ctx, pods, watch.Modified, dataPod("uid-1", "api-0", "44")))
+	next := testutil.Recv(t, stream.Frames, "the change")
+	require.NotNil(t, next.Object)
+	assert.Contains(t, string(next.Object.RawJSON), `"resourceVersion":"44"`)
+}
+
+// A read that fails because a clear retired its file ends the watch cleanly, as the clear does.
+func TestWatchObjectStateEndsCleanlyOnAReadAClearCutShort(t *testing.T) {
+	t.Parallel()
+
+	f := newDataFixture(t)
+	stores := kubestoreFake(f.d)
+	w := objectStateWatch{
+		stores:   stores,
+		cacheID:  int64(f.cacheID),
+		debounce: dataObjectsDebounce,
+		absent:   ClusterCachedDataObjectState{CacheID: f.cacheID, APIVersion: "v1", Resource: "pods", UID: "uid-1"},
+		read: func(context.Context, *kubestore.Store, string, string, string) (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+			require.NoError(t, stores.Clear(int64(f.cacheID)))
+			return kubestore.ObjectRow{}, kubestore.ObjectBody{}, false, errors.New("read object body uid-1: unexpected EOF")
+		},
+	}
+	stream := NewStream(t.Context(), w.run)
+	testutil.WaitClosed(t, stream.Frames, "the stream to end")
+	assert.NoError(t, stream.Err())
+}
+
+// newObjectStateWatch is a watch of uid-1 over m's cache 1, with read standing in for the
+// store's.
+func newObjectStateWatch(m *kubestore.Manager, read func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error)) objectStateWatch {
+	return objectStateWatch{
+		stores:   m,
+		cacheID:  1,
+		debounce: time.Millisecond,
+		absent:   ClusterCachedDataObjectState{CacheID: 1, APIVersion: "v1", Resource: "pods", UID: "uid-1"},
+		read: func(context.Context, *kubestore.Store, string, string, string) (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+			return read()
+		},
+	}
+}
+
+// A cache with no file holds no object until its file opens; a clear while it waits, or a
+// failed read once it opens, ends the watch.
+func TestWatchObjectStateWaitsForTheCachesFile(t *testing.T) {
+	t.Parallel()
+
+	held := func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+		return kubestore.ObjectRow{UID: "uid-1"}, kubestore.ObjectBody{}, true, nil
+	}
+	boom := errors.New("boom")
+	failed := func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+		return kubestore.ObjectRow{}, kubestore.ObjectBody{}, false, boom
+	}
+	start := func(t *testing.T, read func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error)) (*kubestore.Manager, *Stream[ClusterCachedDataObjectState]) {
+		m := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+		t.Cleanup(func() { assert.NoError(t, m.Close()) })
+		stream := NewStream(t.Context(), newObjectStateWatch(m, read).run)
+		assert.Nil(t, testutil.Recv(t, stream.Frames, "the absent value").Object)
+		return m, stream
+	}
+	open := func(t *testing.T, m *kubestore.Manager) {
+		store, err := m.OpenOrCreate(1)
+		require.NoError(t, err)
+		t.Cleanup(store.Release)
+	}
+
+	t.Run("the object once the file opens", func(t *testing.T) {
+		t.Parallel()
+		m, stream := start(t, held)
+		open(t, m)
+		got := testutil.Recv(t, stream.Frames, "the object")
+		require.NotNil(t, got.Object)
+		assert.Equal(t, "uid-1", got.Object.UID)
+	})
+
+	t.Run("a clear while it waits", func(t *testing.T) {
+		t.Parallel()
+		m, stream := start(t, held)
+		require.NoError(t, m.Clear(1))
+		testutil.WaitClosed(t, stream.Frames, "the stream to end")
+		assert.NoError(t, stream.Err())
+	})
+
+	t.Run("a failed read once the file opens", func(t *testing.T) {
+		t.Parallel()
+		m, stream := start(t, failed)
+		open(t, m)
+		testutil.WaitClosed(t, stream.Frames, "the stream to end")
+		assert.ErrorIs(t, stream.Err(), boom)
+	})
+}
+
+// A clear while the watch is bound and idle ends it cleanly.
+func TestWatchObjectStateEndsCleanlyOnAClear(t *testing.T) {
+	t.Parallel()
+
+	m := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
+	t.Cleanup(func() { assert.NoError(t, m.Close()) })
+	store, err := m.OpenOrCreate(1)
+	require.NoError(t, err)
+	store.Release()
+	stream := NewStream(t.Context(), newObjectStateWatch(m, func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+		return kubestore.ObjectRow{UID: "uid-1"}, kubestore.ObjectBody{}, true, nil
+	}).run)
+	require.NotNil(t, testutil.Recv(t, stream.Frames, "the object").Object)
+
+	require.NoError(t, m.Clear(1))
+	testutil.WaitClosed(t, stream.Frames, "the stream to end")
+	assert.NoError(t, stream.Err())
+}
+
+// A pair the service cannot check is an error from the call, before any stream.
+func TestWatchObjectStateReportsAPairItCannotCheck(t *testing.T) {
+	t.Parallel()
+
+	f := newDataFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err := f.data().WatchObjectState(ctx, f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// corruptBody makes uid's stored body one no read can inflate.
+func corruptBody(t *testing.T, f *dataFixture, uid string) {
+	t.Helper()
+	db, err := sqlitepool.OpenWriter(filepath.Join(kubestoreFake(f.d).dir, fmt.Sprintf("%d.g0.db", f.cacheID)))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, db.Close()) }()
+	_, err = db.Exec(`UPDATE objects SET raw_json = x'00' WHERE uid = ?`, uid)
+	require.NoError(t, err)
+}
+
+// An object the store cannot read whole ends the stream with the error, never a value without
+// its body: whether it is unreadable from the start or becomes so after a value was sent.
+func TestWatchObjectStateReportsAnObjectItCannotReadWhole(t *testing.T) {
+	t.Parallel()
+
+	pods := kubestore.Kind{APIVersion: "v1", Kind: "Pod", Resource: "pods"}
+	setup := func(t *testing.T) *dataFixture {
+		f := newDataFixture(t)
+		require.NoError(t, f.store.SyncKindCatalog(t.Context(), []kubestore.KindCatalogRow{
+			{APIVersion: "v1", Kind: "Pod", Resource: "pods", Scope: kubestore.ScopeNamespaced},
+		}, true, 7))
+		require.NoError(t, f.store.ApplyChange(t.Context(), pods, watch.Added, dataPod("uid-1", "api-0", "42")))
+		return f
+	}
+
+	t.Run("from the start", func(t *testing.T) {
+		t.Parallel()
+		f := setup(t)
+		corruptBody(t, f, "uid-1")
+
+		stream, err := f.data().WatchObjectState(t.Context(), f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+		require.NoError(t, err)
+		testutil.WaitClosed(t, stream.Frames, "the stream to end")
+		assert.ErrorContains(t, stream.Err(), "read object body uid-1")
+	})
+
+	t.Run("after a value", func(t *testing.T) {
+		t.Parallel()
+		f := setup(t)
+		stream, err := f.data().WatchObjectState(t.Context(), f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+		require.NoError(t, err)
+		require.NotNil(t, testutil.Recv(t, stream.Frames, "the object").Object)
+
+		// A write to another object of the kind wakes the watch; the file edit itself sends no ping.
+		corruptBody(t, f, "uid-1")
+		require.NoError(t, f.store.ApplyChange(t.Context(), pods, watch.Added, dataPod("uid-2", "api-1", "43")))
+		testutil.WaitClosed(t, stream.Frames, "the stream to end")
+		assert.ErrorContains(t, stream.Err(), "read object body uid-1")
+	})
+}
+
+// A store that will not open ends the stream with its error, as the objects watch does.
+func TestWatchObjectStateReportsAStoreThatWillNotOpen(t *testing.T) {
+	t.Parallel()
+
+	f := newDataFixture(t)
+	boom := errors.New("permission denied")
+	kubestoreFake(f.d).err = boom
+
+	stream, err := f.data().WatchObjectState(t.Context(), f.clusterID, f.cacheID, "v1", "pods", "uid-1")
+	require.NoError(t, err)
+
+	testutil.WaitClosed(t, stream.Frames, "the stream to end")
+	assert.ErrorIs(t, stream.Err(), boom)
 }
 
 // A guard on the split's cost: the diff read and the body fetch are two queries against a

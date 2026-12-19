@@ -1407,6 +1407,16 @@ func (r *subscriptionResolver) ClusterCachedDataObjectCollectionWatch(ctx contex
 	return subscriptionStream(ctx, stream.Frames, stream.Err), nil
 }
 
+// ClusterCachedDataObjectStateWatch is the resolver for the clusterCachedDataObjectStateWatch field —
+// one cached object as a state watch, backing the object YAML dialog.
+func (r *subscriptionResolver) ClusterCachedDataObjectStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, apiVersion string, resource string, uid string) (<-chan *cluster.ClusterCachedDataObjectState, error) {
+	stream, err := r.ClusterSvc.CachedData().WatchObjectState(ctx, id, cacheID, apiVersion, resource, uid)
+	if err != nil {
+		return nil, err
+	}
+	return subscriptionStream(ctx, stream.Frames, stream.Err), nil
+}
+
 // ClusterCachedDataOverviewStateWatch is the resolver for the clusterCachedDataOverviewStateWatch field —
 // one cache's overview as a state watch, backing the Dashboard Overview.
 func (r *subscriptionResolver) ClusterCachedDataOverviewStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) (<-chan *cluster.ClusterCachedDataOverview, error) {

@@ -1096,6 +1096,16 @@ type ClusterCachedDataObjectCollectionWatchFrame {
   resource: String!
 }
 
+"One cached object as `clusterCachedDataObjectStateWatch` sends it, with the watch's arguments as its provenance: a client rejects a value whose provenance is not what it now subscribes to."
+type ClusterCachedDataObjectState {
+  "The object, its body read with it. Null while the cache holds no object of this `uid`."
+  object: ClusterCachedDataObject
+  cacheID: ObjectID!
+  apiVersion: String!
+  resource: String!
+  uid: String!
+}
+
 # --- Models ---
 # What Local-Server can answer with. A keyed provider lists its models while it has a credential; a
 # feature that calls a model names one of these per call. A provider is named by its
@@ -3336,6 +3346,15 @@ type Subscription {
     apiVersion: String!
     resource: String!
   ): ClusterCachedDataObjectCollectionWatchFrame!
+
+  "A state watch of one cached object, the one `uid` names in the kind `apiVersion` + `resource` names: the object first, at once, then the object again on each change, and a null `object` once it is gone. Null from the start while the cache holds none. A change to another object sends nothing. A pair naming no live cache gets one null value and nothing after it; a clear ends the stream."
+  clusterCachedDataObjectStateWatch(
+    id: ClusterID!
+    cacheID: ObjectID!
+    apiVersion: String!
+    resource: String!
+    uid: String!
+  ): ClusterCachedDataObjectState!
 
   "A state watch of one cache's overview: the Dashboard Overview's counts and first few rows, sent first at once, then on a change to the cache and every 30 seconds, which moves the warnings' hour forward. A pair naming no live cache gets one value with `exists` false and nothing after it. A clear ends the stream."
   clusterCachedDataOverviewStateWatch(
