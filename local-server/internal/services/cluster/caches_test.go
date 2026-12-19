@@ -2720,7 +2720,7 @@ func TestTheCacheFoldsReportWhatTheyCannotRead(t *testing.T) {
 		cache := createCache(t, d.cacheClient, cluster, "uid-1")
 		kubestoreFake(d).err = assert.AnError
 		_, err := cachesAPI{serviceOver(t, d)}.readSyncState(ctx, ClusterCacheID(cache.ID))
-		assert.ErrorContains(t, err, "open cluster cache")
+		assert.ErrorIs(t, err, assert.AnError)
 	})
 }
 

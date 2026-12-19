@@ -379,7 +379,7 @@ func (m *Manager) claimLocked(e *entry, cacheID int64) (*Store, error) {
 		}
 		var err error
 		if f, err = m.openFile(cacheID, e.gen); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("open cache %d: %w", cacheID, err)
 		}
 		e.cur.Store(f)
 		// Under the lock, so a waiter that registered before the file landed cannot miss
