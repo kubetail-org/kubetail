@@ -137,6 +137,21 @@ describe('ModelPicker', () => {
     expect(trigger()).toHaveTextContent('Fake modelhigh');
   });
 
+  it("gives the effort the caller's classes", () => {
+    const models = [fake];
+    render(
+      <ModelPicker
+        models={models}
+        pick={{ model: { providerID: 'fake', id: 'fake' }, effort: 'high' }}
+        picked={modelOf(models, { providerID: 'fake', id: 'fake' })}
+        onPick={() => {}}
+        onManageProviders={() => {}}
+        effortClassName="hidden"
+      />,
+    );
+    expect(within(trigger()).getByText('high')).toHaveClass('hidden');
+  });
+
   it("drops Anthropic's Claude prefix on the button and the rows", async () => {
     const user = userEvent.setup();
     render(
@@ -255,7 +270,7 @@ describe('ModelPicker', () => {
 
   // The levels are the provider's own words, so the old pick may not exist on the
   // new model.
-  it("resets the effort to the new model's default and closes", async () => {
+  it("resets the effort to the new model's default, staying open to show it", async () => {
     const user = userEvent.setup();
     render(<Harness models={[fake, plain, opus]} />);
     await open(user);
@@ -263,7 +278,9 @@ describe('ModelPicker', () => {
 
     await user.click(option('Model', 'Opus 5'));
     expect(trigger()).toHaveAccessibleName('Model: Opus 5, effort: medium');
-    await waitClosed();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(option('Model', 'Opus 5')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Effort: medium' })).toBeInTheDocument();
   });
 
   it('keeps the effort when the picked model is picked again', async () => {
@@ -273,7 +290,7 @@ describe('ModelPicker', () => {
 
     await user.click(option('Model', 'Fake model'));
     expect(trigger()).toHaveAccessibleName('Model: Fake model, effort: low');
-    await waitClosed();
+    expect(screen.getByRole('menuitem', { name: 'Effort: low' })).toBeInTheDocument();
   });
 
   it('shows the effort on its row and sets it from its submenu', async () => {

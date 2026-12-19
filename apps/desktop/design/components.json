@@ -1151,8 +1151,8 @@
       },
       "code": [
         {
-          "path": "src/components/primitives/model-picker.tsx",
-          "symbol": "ProviderMark",
+          "path": "src/components/primitives/provider-icon.tsx",
+          "symbol": "ProviderIcon",
           "blob": "6a4873520bcd8695cb978c21b6ba63ed8654116d"
         }
       ],

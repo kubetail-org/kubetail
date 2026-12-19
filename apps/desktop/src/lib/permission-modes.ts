@@ -16,26 +16,26 @@
 // and the composer's menu.
 import type { PermissionMode } from '@/gql/graphql';
 
-type ModeOption = { value: PermissionMode; label: string; line: string; disabled?: boolean };
+type ModeOption = { value: PermissionMode; label: string; line?: string; disabled?: boolean };
 
 // Each mode with what it asks, from the strictest. Auto is not yet offered: one
 // already stored is drawn and can be left, never picked.
-// Offering it waits on the composer's menu: docs/TODO.md, *Security*.
+// Offering it waits on the composer's menu: docs/TODO.md, *Security*. A line says
+// only what holds under any rule: the rest is the engine's (`run/permissions`).
 export const MODES: ModeOption[] = [
   {
     value: 'ReadOnly',
     label: 'Read-only',
-    line: 'Every change to the cluster is refused. Showing Secret data asks you first, unless a rule allows it.',
+    line: 'Changes are refused.',
   },
   {
     value: 'Manual',
     label: 'Manual',
-    line: 'Reads run. Changes and showing Secret data ask you first, unless a rule allows them.',
+    line: 'By default, a chat asks before each change.',
   },
   {
     value: 'Auto',
     label: 'Auto',
-    line: 'Changes run and Secret data is shown without asking, except what always asks.',
     disabled: true,
   },
 ];

@@ -210,7 +210,7 @@ function DefaultModePicker({
           {current && (
             <>
               <span>{current.label}</span>
-              <span className="text-xs text-muted-foreground">{current.line}</span>
+              {current.line && <span className="text-xs text-muted-foreground">{current.line}</span>}
             </>
           )}
         </div>
