@@ -23,7 +23,12 @@
 import type { ReactNode } from 'react';
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
-import { readInjectedDesktopSettings, subscribeDesktopSettings, updateDesktopSettings } from '@/lib/desktop-settings';
+import {
+  readDesktopSettings,
+  readInjectedDesktopSettings,
+  subscribeDesktopSettings,
+  updateDesktopSettings,
+} from '@/lib/desktop-settings';
 import { reportHostActionError } from '@/lib/error-bus';
 
 // The user's choice (includes "system"); resolves to a concrete `ColorScheme`.
@@ -40,7 +45,10 @@ function isColorSchemePreference(value: unknown): value is ColorSchemePreference
 // Preference from the injected settings snapshot; defaults to "system" when
 // absent, unset, or unrecognized.
 export function readInjectedPreference(): ColorSchemePreference {
-  const value = readInjectedDesktopSettings().colorSchemePreference;
+  return preferenceOf(readInjectedDesktopSettings().colorSchemePreference);
+}
+
+function preferenceOf(value: unknown): ColorSchemePreference {
   return isColorSchemePreference(value) ? value : DEFAULT_PREFERENCE;
 }
 
@@ -71,8 +79,8 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 // (hence the "Theme" umbrella name).
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preference, setPreferenceState] = useState<ColorSchemePreference>(() => readInjectedPreference());
-  // The preference as the host last saved it, which a failed write falls back to.
-  const saved = useRef(preference);
+  // Each local choice's number, so a failed write rolls back only the latest.
+  const latestChoice = useRef(0);
 
   // Re-apply on preference change and, while "system", on OS scheme flips; an
   // explicit Light/Dark choice ignores the OS entirely.
@@ -92,9 +100,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () =>
       subscribeDesktopSettings((file) => {
         const value = file.colorSchemePreference;
-        if (!isColorSchemePreference(value)) return;
-        saved.current = value;
-        setPreferenceState(value);
+        if (isColorSchemePreference(value)) setPreferenceState(value);
       }),
     [],
   );
@@ -103,12 +109,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       preference,
       setPreference: (next) => {
-        // Optimistic: apply locally now, persist in the background.
+        // Optimistic: apply locally now, persist in the background. A failed
+        // write may still have reached the file (the broadcast after it can
+        // fail), so show what the host reads back.
+        const choice = ++latestChoice.current;
         setPreferenceState(next);
-        void updateDesktopSettings({ colorSchemePreference: next }).then((landed) => {
+        void updateDesktopSettings({ colorSchemePreference: next }).then(async (landed) => {
           if (landed) return;
           reportHostActionError(new Error('desktop settings: write: colorSchemePreference'));
-          setPreferenceState(saved.current);
+          const file = await readDesktopSettings().catch(() => null);
+          if (file && choice === latestChoice.current) setPreferenceState(preferenceOf(file.colorSchemePreference));
         });
       },
     }),

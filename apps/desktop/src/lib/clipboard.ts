@@ -15,13 +15,14 @@
 import { errorMessage, reportHostActionError } from '@/lib/error-bus';
 
 // Resolves to whether the write landed, and never rejects. The user started every
-// copy, so a refused one shows in `FailedWriteNotice`.
-export function copyToClipboard(text: string): Promise<boolean> {
-  return navigator.clipboard.writeText(text).then(
-    () => true,
-    (error: unknown) => {
-      reportHostActionError(new Error(`clipboard: write: ${errorMessage(error)}`, { cause: error }));
-      return false;
-    },
-  );
+// copy, so a refused one shows in `FailedWriteNotice`. `navigator.clipboard` is
+// absent outside a secure context, so reading it can throw too.
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (error: unknown) {
+    reportHostActionError(new Error(`clipboard: write: ${errorMessage(error)}`, { cause: error }));
+    return false;
+  }
 }

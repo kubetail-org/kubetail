@@ -14,7 +14,7 @@
 
 import { Button } from '@kubetail/ui/elements/button';
 import { Check, Copy } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { copyToClipboard } from '@/lib/clipboard';
 import { SMALL_ICON_STROKE } from '@/lib/control-style';
@@ -22,8 +22,9 @@ import { SMALL_ICON_STROKE } from '@/lib/control-style';
 // How long the button shows the check after a click.
 const COPIED_FOR_MS = 1_500;
 
-// A small ghost button that copies `text`. The check shows once the write lands
-// and stays `COPIED_FOR_MS` after the latest; the count re-arms the timer on every one.
+// A small ghost button that copies `text`. The latest click's write decides the
+// icon: the check shows once it lands and stays `COPIED_FOR_MS`, and a refusal
+// clears it. The count re-arms the timer on every landed write.
 export function CopyButton({
   text,
   label,
@@ -42,9 +43,13 @@ export function CopyButton({
     return () => clearTimeout(timer);
   }, [copies]);
 
+  // Each click's number, so an earlier write settling late decides nothing.
+  const latestClick = useRef(0);
   const copy = () => {
+    const click = ++latestClick.current;
     void copyToClipboard(text).then((copied) => {
-      if (copied) setCopies((n) => n + 1);
+      if (click !== latestClick.current) return;
+      setCopies((n) => (copied ? n + 1 : 0));
     });
   };
   const copied = copies > 0;

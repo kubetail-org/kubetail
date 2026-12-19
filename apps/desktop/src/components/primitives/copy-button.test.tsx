@@ -19,6 +19,19 @@ import { onError, type AppError } from '@/lib/error-bus';
 
 import { CopyButton } from './copy-button';
 
+// A clipboard whose writes settle when the test says.
+function heldClipboard() {
+  const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
+  const writeText = vi.fn(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        writes.push({ resolve, reject });
+      }),
+  );
+  Object.assign(navigator, { clipboard: { writeText } });
+  return writes;
+}
+
 describe('CopyButton', () => {
   beforeEach(() => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -29,10 +42,33 @@ describe('CopyButton', () => {
   });
 
   it('copies its text and says so once the write lands', async () => {
+    const writes = heldClipboard();
     render(<CopyButton text="kubectl get pods" label="Copy message" />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('kubectl get pods');
-    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
+    await act(async () => writes[0].resolve());
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+  });
+
+  it('clears the check when a repeat copy is refused', async () => {
+    const writes = heldClipboard();
+    render(<CopyButton text="x" label="Copy message" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await act(async () => writes[0].resolve());
+    fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
+    await act(async () => writes[1].reject(new Error('denied')));
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
+  });
+
+  it('lets only the latest click decide the icon', async () => {
+    const writes = heldClipboard();
+    render(<CopyButton text="x" label="Copy message" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
+    await act(async () => writes[1].reject(new Error('denied')));
+    await act(async () => writes[0].resolve());
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
   });
 
   it('shows no check and reports a failed write when the clipboard refuses', async () => {

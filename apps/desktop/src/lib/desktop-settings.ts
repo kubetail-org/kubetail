@@ -58,6 +58,11 @@ export function updateDesktopSettings(patch: DesktopSettingsPatch): Promise<bool
   );
 }
 
+// The settings file as the host reads it now. Rejects when the host cannot be asked.
+export function readDesktopSettings(): Promise<DesktopSettings> {
+  return invoke<DesktopSettings>('read_desktop_settings').then((file) => file ?? {});
+}
+
 // Subscribe to the host's post-write broadcast. The returned unsubscribe is safe
 // to call before `listen` resolves — a `useEffect` cleanup never awaits registration.
 //
@@ -79,8 +84,8 @@ export function subscribeDesktopSettings(onUpdate: (file: DesktopSettings) => vo
         return undefined;
       }
       unlisten = fn;
-      return invoke<DesktopSettings>('read_desktop_settings').then((file) => {
-        if (!cancelled && !heard) onUpdate(file ?? {});
+      return readDesktopSettings().then((file) => {
+        if (!cancelled && !heard) onUpdate(file);
       });
     })
     // Absent bridge (plain-browser dev) — no settings to track.

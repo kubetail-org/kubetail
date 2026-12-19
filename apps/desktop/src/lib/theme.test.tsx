@@ -82,6 +82,9 @@ function Harness() {
       <button type="button" onClick={() => setPreference('dark')}>
         dark
       </button>
+      <button type="button" onClick={() => setPreference('light')}>
+        light
+      </button>
     </div>
   );
 }
@@ -114,21 +117,74 @@ describe('ThemeProvider', () => {
     );
   });
 
+  // The host refuses every write, and reads back `file` (or rejects with it).
+  function refuseWrites(file: Promise<unknown>) {
+    const updates: { reject: (error: Error) => void }[] = [];
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === 'update_desktop_settings') {
+        return new Promise((_, reject) => {
+          updates.push({ reject });
+        });
+      }
+      if (cmd === 'read_desktop_settings') return file;
+      return Promise.resolve(undefined);
+    });
+    return updates;
+  }
+
+  function watchFailedWrites() {
+    const failedWrites: (string | undefined)[] = [];
+    const unsubscribe = onError((e) => failedWrites.push(e.failedWrite));
+    return { failedWrites, unsubscribe };
+  }
+
   it('reports a refused write and shows the saved scheme', async () => {
     mockMatchMedia(false);
     window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
-    invokeMock.mockImplementation((cmd: string) =>
-      cmd === 'update_desktop_settings' ? Promise.reject(new Error('disk full')) : Promise.resolve(undefined),
-    );
-    const failedWrites: (string | undefined)[] = [];
-    const unsubscribe = onError((e) => failedWrites.push(e.failedWrite));
+    const updates = refuseWrites(Promise.resolve({ schemaVersion: 1, colorSchemePreference: 'light' }));
+    const { failedWrites, unsubscribe } = watchFailedWrites();
     renderProvider();
     act(() => screen.getByText('dark').click());
-    await waitFor(() => expect(failedWrites).toHaveLength(1));
+    expect(screen.getByTestId('preference').textContent).toBe('dark');
+    await act(async () => updates[0].reject(new Error('disk full')));
     unsubscribe();
+    expect(failedWrites).toHaveLength(1);
     expect(failedWrites[0]).toBeDefined();
     expect(screen.getByTestId('preference').textContent).toBe('light');
     expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('keeps a refused choice the host saved anyway', async () => {
+    mockMatchMedia(false);
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
+    // The file was written; the broadcast after it failed.
+    const updates = refuseWrites(Promise.resolve({ schemaVersion: 1, colorSchemePreference: 'dark' }));
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    await act(async () => updates[0].reject(new Error('emit failed')));
+    expect(screen.getByTestId('preference').textContent).toBe('dark');
+  });
+
+  it('does not let an earlier refused choice undo a later one', async () => {
+    mockMatchMedia(false);
+    const updates = refuseWrites(Promise.resolve({ schemaVersion: 1 }));
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    act(() => screen.getByText('light').click());
+    await act(async () => updates[0].reject(new Error('disk full')));
+    expect(screen.getByTestId('preference').textContent).toBe('light');
+  });
+
+  it('keeps the choice when the host cannot be read back', async () => {
+    mockMatchMedia(false);
+    const updates = refuseWrites(Promise.reject(new Error('gone')));
+    const { failedWrites, unsubscribe } = watchFailedWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    await act(async () => updates[0].reject(new Error('disk full')));
+    unsubscribe();
+    expect(failedWrites).toHaveLength(1);
+    expect(screen.getByTestId('preference').textContent).toBe('dark');
   });
 
   it('hands its readers the same value while the preference stands still', () => {

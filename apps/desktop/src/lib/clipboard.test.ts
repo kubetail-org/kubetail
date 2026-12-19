@@ -36,4 +36,14 @@ describe('copyToClipboard', () => {
     expect(seen[0].failedWrite).toBeDefined();
     expect((seen[0].cause as Error).cause).toBe(error);
   });
+
+  it('reports a failed write where the Clipboard API is absent', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    const seen: AppError[] = [];
+    const unsubscribe = onError((e) => seen.push(e));
+    await expect(copyToClipboard('text')).resolves.toBe(false);
+    unsubscribe();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].failedWrite).toBeDefined();
+  });
 });
