@@ -1648,14 +1648,14 @@ function AskAgainOffer({
   return <AskAgainOfferedContext.Provider value={offered}>{children}</AskAgainOfferedContext.Provider>;
 }
 
-// The question a failed answer followed, which Ask again sends afresh; null when
-// that message was notices alone, since then there is nothing to ask.
-function questionBefore(messages: ChatMessage[], index: number): string | null {
-  const question = messages
-    .slice(0, index)
-    .toReversed()
-    .find((m) => m.role === 'User');
-  if (!question) return '';
+// The question a failed answer followed, which Ask again sends afresh: the user
+// message committed with it, never the one above it, since a rewind's frames can
+// land the new question above an answer they have yet to delete. Null while that
+// message is not in the transcript, or when it was notices alone, since then
+// there is nothing to ask.
+function questionOf(messages: ChatMessage[], answer: ChatMessage): string | null {
+  const question = messages.find((m) => m.role === 'User' && m.commitRevision === answer.commitRevision);
+  if (!question) return null;
   const text = textOf(question.content);
   if (text === '' && noticesOf(question.content).length > 0) return null;
   return text;
@@ -1780,7 +1780,7 @@ export function ChatTranscript({
   // one send is busy, which a second turn into the chat would be refused for anyway.
   const last = drawn.at(-1);
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
-  const question = failed ? questionBefore(messages, messages.indexOf(last)) : null;
+  const question = failed ? questionOf(messages, last) : null;
   // What Ask again, Reload and Edit each wait for: the window's cluster, the entry's one
   // send, and the switches a send names. Only Ask again names the mode: a resend names none.
   const canResend =

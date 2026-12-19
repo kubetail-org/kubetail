@@ -1621,15 +1621,41 @@ describe('ChatTranscript', () => {
     });
 
     // A transcript that opens on a failed answer — its question folded away by a
-    // straggling frame — still offers the button, with nothing to send.
-    it('sends an empty question when the transcript holds none before it', async () => {
+    // straggling frame — has nothing to ask again.
+    it('is not offered while its question is not in the transcript', () => {
       draw([msg({ id: 'm2', seq: 2, status: 'Failed', content: [], error: '429 rate_limit_error' })]);
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+    });
 
+    // Another window edits A to C: C and its answer take A's places, and the frames
+    // deleting B and its failed answer can land after them. The answer's question is
+    // the one committed with it, never the nearest above it.
+    it("never sends a rewind's new question for an answer it has yet to delete", async () => {
+      const a = msg({ id: 'a', seq: 1, commitRevision: 1, role: 'User', content: [{ type: 'text', text: 'A' }] });
+      const aAnswer = msg({ id: 'a2', seq: 2, commitRevision: 1 });
+      const b = msg({ id: 'b', seq: 3, commitRevision: 2, role: 'User', content: [{ type: 'text', text: 'B' }] });
+      const bAnswer = msg({
+        id: 'b2',
+        seq: 4,
+        commitRevision: 2,
+        status: 'Failed',
+        content: [],
+        error: '429 rate_limit_error',
+      });
+      const c = msg({ id: 'c', seq: 1, commitRevision: 3, role: 'User', content: [{ type: 'text', text: 'C' }] });
+      const cAnswer = msg({ id: 'c2', seq: 2, commitRevision: 3, status: 'Streaming', content: [] });
+
+      // B's deletion landed first: B's failed answer is last, C the question above it.
+      const { unmount } = draw([c, cAnswer, bAnswer]);
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+      unmount();
+
+      // B's answer's deletion is still to come, and B is still there.
+      draw([a, aAnswer, c, cAnswer, b, bAnswer].toSorted((x, y) => x.seq - y.seq));
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
-
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: '' }), expect.anything());
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'B' }), expect.anything());
     });
 
     it('is not offered on an answer that did not fail', () => {
