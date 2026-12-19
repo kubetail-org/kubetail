@@ -36,10 +36,12 @@ type RewindDialogProps = {
   refused?: boolean;
   /** Called with what to ask: the question, or the text the user edited it to. */
   onConfirm: (content: string) => void;
+  /** Called with the edit's text as the user types it. */
+  onEdit?: (text: string) => void;
   onClose: () => void;
 };
 
-export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, onClose }: RewindDialogProps) {
+export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, onEdit, onClose }: RewindDialogProps) {
   // The rewind last asked about: the dialog fades out after `rewind` clears, still drawing it.
   const [shown, setShown] = useState(rewind);
   const [draft, setDraft] = useState(rewind?.question ?? '');
@@ -58,7 +60,10 @@ export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, 
             prose
             aria-label="Message"
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              onEdit?.(e.target.value);
+            }}
             className="min-h-20 text-sm md:text-sm"
             autoFocus
           />

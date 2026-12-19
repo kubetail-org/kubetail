@@ -768,6 +768,25 @@ describe('ChatPane', () => {
     expect(screen.getByRole('button', { name: 'Start a new one' })).toBeDisabled();
   });
 
+  // A window draws a chat its URL names before the cluster's record arrives; the draft
+  // is still the chat's cluster's.
+  it('moves a draft typed before the cluster’s record arrived to the chat’s cluster', async () => {
+    useActiveClusterMock.mockReturnValue({ scopeID: '2', clusterID: undefined, known: true, phase: 'connecting' });
+    const panes = renderPanes();
+    panes.open('c1', { chats: [chat('c1', '2')] });
+    await userEvent.type(draftBox(), 'half a question');
+
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
+    panes.open('c1', { chats: [], messages: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
+
+    panes.fresh();
+    expect(draftBox()).toHaveValue('');
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
+    panes.fresh();
+    expect(draftBox()).toHaveValue('half a question');
+  });
+
   // A window with no cluster has no new chat to start: the draft waits on its own
   // cluster's, for when the window is back there.
   it('leaves a deleted chat’s draft on its cluster when the window has none', async () => {
@@ -792,17 +811,20 @@ describe('ChatPane', () => {
     expect(draftBox()).toHaveValue('half a question');
   });
 
-  // The param names the window's cluster, with a held record or none at all.
-  it.each(['connecting', 'disabled', 'gone', 'unreadable'])(
-    'offers Start a new one on the param’s cluster at %s',
-    async (standing) => {
-      const panes = renderPanes();
-      panes.open('c1');
-      useActiveClusterMock.mockReturnValue({ clusterID: '1', scopeID: '1', known: true, phase: 'live', standing });
-      panes.open('c1', { chats: [], messages: [] });
-      expect(screen.getByRole('button', { name: 'Start a new one' })).toBeEnabled();
-    },
-  );
+  // A held record names the window's cluster whatever its standing; a gone one names
+  // none, and the window falls back to the default before it can leave.
+  it.each([
+    ['connecting', '1', true],
+    ['disabled', '1', true],
+    ['unreadable', '1', true],
+    ['gone', undefined, false],
+  ])('offers Start a new one at %s: %s', (standing, clusterID, offered) => {
+    const panes = renderPanes();
+    panes.open('c1');
+    useActiveClusterMock.mockReturnValue({ clusterID, scopeID: '1', known: true, phase: 'live', standing });
+    panes.open('c1', { chats: [], messages: [] });
+    expect(screen.getByRole('button', { name: 'Start a new one' }).hasAttribute('disabled')).toBe(!offered);
+  });
 
   // A list Kubetail cannot read whole picks no cluster to move the draft to.
   // A replay may yet delete the held record, and the draft would move under it.

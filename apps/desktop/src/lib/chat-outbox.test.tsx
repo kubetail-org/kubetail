@@ -1177,20 +1177,15 @@ describe('a send', () => {
     expect(result.current.draft).toBe(moved);
   });
 
-  // A deletion unmounts the Edit's dialog, so the outbox holds the only copy of an
-  // Edit in flight, first or retried.
-  it.each([
-    ['a held Edit’s Retry', true, 'a follow-up\n\nwhat is a node?'],
-    ['a first Edit', false, 'a follow-up\n\nwhat is a node?'],
-  ])('moves what %s in flight holds with the draft', async (_, retrying, moved) => {
+  // A held Edit's Retry in flight holds the only copy of the edit: its dialog closed
+  // when the send was held.
+  it('moves what a held Edit’s Retry in flight holds with the draft', async () => {
     const { result, rerender } = renderOutbox();
     act(() => result.current.setDraft('a follow-up'));
-    if (retrying) {
-      sendMock.mockResolvedValue(dropped());
-      await act(async () => {
-        await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
-      });
-    }
+    sendMock.mockResolvedValue(dropped());
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+    });
     let resolve!: (value: unknown) => void;
     sendMock.mockReturnValue(
       new Promise((r) => {
@@ -1198,7 +1193,7 @@ describe('a send', () => {
       }),
     );
     act(() => {
-      void (retrying ? result.current.retry() : result.current.resend('q1', 'what is a node?', seeded, OFF, true));
+      void result.current.retry();
     });
     expect(result.current.send.status).toBe('sending');
 
@@ -1207,52 +1202,16 @@ describe('a send', () => {
       resolve(dropped());
     });
     rerender(['chat', null, '1', seeded]);
-    expect(result.current.draft).toBe(moved);
-  });
-
-  // The deletion can refuse the first resend before the user presses Start a new
-  // one: its dialog is gone, and the edit with it but for the entry's copy.
-  it('moves a first Edit refused before the move', async () => {
-    const { result, rerender } = renderOutbox();
-    act(() => result.current.setDraft('a follow-up'));
-    sendMock.mockResolvedValue(refused('KUBETAIL_NOT_FOUND'));
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
-    });
-    expect(result.current.draft).toBe('a follow-up');
-
-    act(() => result.current.moveDraft(null));
-    rerender(['chat', null, '1', seeded]);
     expect(result.current.draft).toBe('a follow-up\n\nwhat is a node?');
   });
 
-  // The edit is gone once its dialog closes, or once another resend starts the
-  // dialog's edit over; a Reload carries nothing the user typed.
-  it.each([
-    ['its dialog closed', true, true, 'a follow-up'],
-    ['a Reload', false, false, 'a follow-up'],
-  ])('moves no refused edit after %s', async (_, edit, forget, moved) => {
+  // An open dialog's first resend is the dialog's: its text is what the mirror holds.
+  it('moves no text of a first Edit in flight but the mirror’s', async () => {
     const { result, rerender } = renderOutbox();
-    act(() => result.current.setDraft('a follow-up'));
-    sendMock.mockResolvedValue(refused('KUBETAIL_NOT_FOUND'));
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, edit);
-    });
-    if (forget) act(() => result.current.forgetRefusedEdit());
-
-    act(() => result.current.moveDraft(null));
-    rerender(['chat', null, '1', seeded]);
-    expect(result.current.draft).toBe(moved);
-  });
-
-  it('keeps only the latest refused edit of a dialog', async () => {
-    const { result, rerender } = renderOutbox();
-    sendMock.mockResolvedValue(refused('KUBETAIL_NOT_FOUND'));
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
-    });
-    await act(async () => {
-      await result.current.resend('q1', 'what is a pod?', seeded, OFF, true);
+    act(() => result.current.setEditing('what is a pod?'));
+    sendMock.mockReturnValue(new Promise(() => {}));
+    act(() => {
+      void result.current.resend('q1', 'what is a node?', seeded, OFF, true);
     });
 
     act(() => result.current.moveDraft(null));
@@ -1260,22 +1219,28 @@ describe('a send', () => {
     expect(result.current.draft).toBe('what is a pod?');
   });
 
-  // A window whose cluster was removed falls back to the default before the user
-  // presses Start a new one; the draft still waits on the cluster it was typed on.
+  // A deletion unmounts the Edit dialog, leaving its text in the mirror; a dialog
+  // that closed cleared it.
   it.each([
-    ['typed', async (outbox: ReturnType<typeof useChatOutbox>) => act(() => outbox.setDraft('a follow-up'))],
-    [
-      'an Edit held',
-      async (outbox: ReturnType<typeof useChatOutbox>) => {
-        sendMock.mockResolvedValue(dropped());
-        await act(async () => {
-          await outbox.resend('q1', 'a follow-up', seeded, OFF, true);
-        });
-      },
-    ],
-  ])('moves a draft %s on its cluster there, wherever the window is now', async (_, write) => {
+    ['open', 'what is a node?', 'a follow-up\n\nwhat is a node?'],
+    ['closed', null, 'a follow-up'],
+  ])('moves the text of an Edit dialog left %s', (_, editing, moved) => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.setDraft('a follow-up'));
+    act(() => result.current.setEditing('what is a node?'));
+    act(() => result.current.setEditing(editing));
+
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe(moved);
+  });
+
+  // A window whose cluster was removed falls back to the default before the user
+  // presses Start a new one; the draft still waits on the chat's cluster.
+  it('moves a draft to its chat’s cluster, wherever the window is now', () => {
     const { result, rerender } = renderOutbox('c1', 'chat', '2');
-    await write(result.current);
+    act(() => result.current.recordCluster('2'));
+    act(() => result.current.setDraft('a follow-up'));
 
     rerender(['chat', 'c1', '1', seeded]);
     act(() => result.current.moveDraft(null));

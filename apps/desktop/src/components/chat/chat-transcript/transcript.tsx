@@ -1690,7 +1690,7 @@ export function ChatTranscript({
   footer,
 }: ChatTranscriptProps) {
   const { models, live: catalogLive } = useModels();
-  const { send, askAgain, resend, forgetRefusedEdit } = useChatOutbox(mode, chatID, clusterID);
+  const { send, askAgain, resend, setEditing } = useChatOutbox(mode, chatID, clusterID);
   // A turn starts only on a cluster ready on a live list: a held row says what it was.
   const { ready } = useActiveCluster();
   // The question Reload or Edit is asking about, while its dialog is open. Its
@@ -1704,6 +1704,11 @@ export function ChatTranscript({
     setRewinding({ fromID, edit, question: null });
     setRefused(false);
   }, []);
+  // The outbox mirrors an open Edit's text for a deletion, which unmounts the dialog
+  // and leaves the mirror; any other close drops the edit, and the mirror with it.
+  useEffect(() => {
+    if (!rewinding) setEditing(null);
+  }, [rewinding, setEditing]);
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end, sampled as they scroll. Starts true so opening
   // a chat lands at the bottom.
@@ -1849,10 +1854,8 @@ export function ChatTranscript({
         unavailable={unavailable}
         refused={refused}
         onConfirm={(content) => void confirmRewind(content)}
-        onClose={() => {
-          setRewinding(null);
-          forgetRefusedEdit();
-        }}
+        onEdit={setEditing}
+        onClose={() => setRewinding(null)}
       />
     </div>
   );

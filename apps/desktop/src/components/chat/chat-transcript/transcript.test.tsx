@@ -1364,12 +1364,9 @@ describe('ChatTranscript', () => {
       expect(screen.getByTestId('draft')).toHaveTextContent('');
     });
 
-    // The outbox keeps a refused Edit for a deletion that unmounts its dialog; a
-    // Cancel closes the edit, and the copy goes with it.
-    it.each([
-      ['open', false, 'and a pod?'],
-      ['cancelled', true, ''],
-    ])('moves a refused edit on with a deleted chat while its dialog is %s', async (_, cancel, moved) => {
+    // A deletion replaces the transcript with its notice, unmounting the dialog; the
+    // outbox's mirror of the edit is what the notice moves on. Any other close drops it.
+    describe('when the chat is deleted', () => {
       function Notice() {
         const { moveDraft } = useChatOutbox('chat', 'c1', '1');
         const { draft } = useChatOutbox('chat', null, '1');
@@ -1382,30 +1379,89 @@ describe('ChatTranscript', () => {
           </>
         );
       }
-      sendMock.mockResolvedValue({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
-      render(
-        wrap(
-          <ChatTranscript
-            messages={[...turns]}
-            phase="live"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
-            footer={<Notice />}
-          />,
-        ),
+      const transcript = wrap(
+        <ChatTranscript
+          messages={[...turns]}
+          phase="live"
+          mode="chat"
+          chatID="c1"
+          clusterID="1"
+          sandboxDisabled={false}
+          networkEnabled={false}
+          permissionMode={null}
+        />,
       );
-      fireEvent.click(edits()[1]);
-      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
-      await confirm('Send');
-      if (cancel) fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      const type = (text: string) =>
+        fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: text } });
+      const refuse = () =>
+        sendMock.mockResolvedValueOnce({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
+      const pending = () => {
+        let resolve!: (value: unknown) => void;
+        sendMock.mockReturnValueOnce(
+          new Promise((r) => {
+            resolve = r;
+          }),
+        );
+        return (value: unknown) => act(async () => resolve(value));
+      };
+      const deleteAndMove = (view: ReturnType<typeof render>) => {
+        view.rerender(wrap(<Notice />));
+        fireEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
+        return screen.getByTestId('moved').textContent;
+      };
 
-      // An open dialog is modal, and hides the notice from the accessibility tree.
-      fireEvent.click(screen.getByRole('button', { name: 'Start a new one', hidden: true }));
-      expect(screen.getByTestId('moved').textContent).toBe(moved);
+      it('moves the open dialog’s edit as it was last typed', async () => {
+        const view = render(transcript);
+        fireEvent.click(edits()[1]);
+        type('and a pod?');
+        refuse();
+        await confirm('Send');
+        type('and a namespace?');
+        expect(deleteAndMove(view)).toBe('and a namespace?');
+      });
+
+      it('moves the edit typed while its send is in flight', async () => {
+        const view = render(transcript);
+        fireEvent.click(edits()[1]);
+        type('and a pod?');
+        pending();
+        await confirm('Send');
+        type('and a namespace?');
+        expect(deleteAndMove(view)).toBe('and a namespace?');
+      });
+
+      it('moves nothing of an edit cancelled before its send was refused', async () => {
+        const view = render(transcript);
+        fireEvent.click(edits()[1]);
+        type('and a pod?');
+        const settle = pending();
+        await confirm('Send');
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+        await settle({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
+        expect(deleteAndMove(view)).toBe('');
+      });
+
+      it('moves nothing of an edit whose question another window deleted', () => {
+        const view = render(transcript);
+        fireEvent.click(edits()[1]);
+        type('and a pod?');
+        view.rerender(
+          wrap(
+            <ChatTranscript
+              messages={turns.slice(0, 2)}
+              phase="live"
+              mode="chat"
+              chatID="c1"
+              clusterID="1"
+              sandboxDisabled={false}
+              networkEnabled={false}
+              permissionMode={null}
+            />,
+          ),
+        );
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(deleteAndMove(view)).toBe('');
+      });
     });
 
     // A reconnect replays the snapshot from nothing: until its Bookmark, a missing

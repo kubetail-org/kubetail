@@ -153,7 +153,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   const { chats, unread: unreadChats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
   const { clusterID, scopeID, known: windowKnown, standing, phase: clustersPhase } = useActiveCluster();
-  const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
+  const { moveDraft, recordCluster } = useChatOutbox(mode, chatID, clusterID);
   const sandbox = useSandbox();
   const chat = chats.find((c) => c.id === chatID);
   // A transcript and a composer draw only for a chat known to be the window's cluster's,
@@ -184,6 +184,12 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   useEffect(() => {
     if (deleted) onDeleted?.();
   }, [deleted, onDeleted]);
+  // The chat's own cluster, not the window's: a window can draw a chat before its
+  // cluster's record arrives, and falls back to another once that record is removed.
+  const chatClusterID = chat?.clusterID;
+  useEffect(() => {
+    if (chatClusterID !== undefined) recordCluster(chatClusterID);
+  }, [chatClusterID, recordCluster]);
 
   if (deleted) {
     const canLeave =
@@ -197,10 +203,9 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat was deleted.</p>
-        {/* The draft moves to the new chat of the cluster it was typed on, whichever the window
-            is on now. The button waits, as the new chat it leaves for does, for a live list that
-            names the window's cluster or says it has none; the draft stays readable meanwhile in
-            a box that takes no text. */}
+        {/* The draft moves to the new chat of the chat's own cluster, whichever the window is on
+            now. The button waits, as the new chat it leaves for does, for a live list that names
+            the window's cluster or says it has none. */}
         <button type="button" className="text-sm underline" disabled={!canLeave} onClick={leave}>
           Start a new one
         </button>
