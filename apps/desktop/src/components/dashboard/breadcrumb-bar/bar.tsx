@@ -18,7 +18,7 @@ import { cn } from '@kubetail/ui/lib/utils';
 import { ChevronRight } from 'lucide-react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { PINNED_ICON, SECTION_ICON, useDashboardNavPlace } from '@/lib/dashboard-nav';
+import { useDashboardNavPlace } from '@/lib/dashboard-nav';
 import type { DashboardResource, ServerKind } from '@/lib/dashboard-resources';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -37,10 +37,6 @@ type DashboardBreadcrumbBarProps = {
 
 export function DashboardBreadcrumbBar({ resource, label, kind, object }: DashboardBreadcrumbBarProps) {
   const place = useDashboardNavPlace(resource, kind);
-  // A pinned page's icon is its nav row's; a kind's is its section's. The resource comes
-  // from the URL, so only an own key counts: `__proto__` is on every object.
-  const pinnedIcon = Object.hasOwn(PINNED_ICON, resource) ? PINNED_ICON[resource] : undefined;
-  const Icon = place ? SECTION_ICON[place.section] : pinnedIcon;
 
   return (
     <div
@@ -48,8 +44,7 @@ export function DashboardBreadcrumbBar({ resource, label, kind, object }: Dashbo
       className="flex h-10 shrink-0 items-center justify-between gap-4 border-b border-border px-4"
     >
       <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5">
-        {Icon && <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-        {/* The icon alone tells a cluster kind from a namespaced one, and a reader skips it. */}
+        {/* The nav beside it shows a kind's section; a reader is told it here. */}
         {place && <span className="sr-only">{place.sectionLabel}</span>}
         <ol className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
           {place && (

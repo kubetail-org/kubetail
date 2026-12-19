@@ -223,14 +223,15 @@ export function ChatTabs() {
   };
 
   return (
-    <div className="flex h-[41px] shrink-0 items-center border-b px-1.5">
+    // 40px, as the breadcrumb bar beside it, so the two bottom borders line up.
+    <div className="flex h-10 shrink-0 items-center border-b px-1.5">
       {/* `-mb-px` lays the tabs over the strip's border, for the active one's rule to cover it. */}
       <div
         ref={listRef}
         role="tablist"
         tabIndex={-1}
         aria-label="Open chats"
-        className="no-scrollbar -mb-px flex h-[41px] min-w-0 self-end overflow-x-auto"
+        className="no-scrollbar -mb-px flex h-10 min-w-0 self-end overflow-x-auto"
         onKeyDown={onKeyDown}
       >
         {items.map((item) => (

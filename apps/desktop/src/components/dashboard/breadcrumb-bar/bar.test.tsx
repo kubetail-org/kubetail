@@ -34,7 +34,6 @@ const { DashboardBreadcrumbBar } = await import('./bar');
 
 const crumbs = () => screen.getByRole('navigation', { name: 'Breadcrumb' });
 const crumbText = () => Array.from(crumbs().querySelectorAll('li')).map((li) => li.textContent);
-const icon = () => crumbs().querySelector('svg');
 
 // Tests ---------------------------------------------------------------
 
@@ -46,32 +45,31 @@ describe('DashboardBreadcrumbBar', () => {
     expect(Array.from(bar.children)).toEqual([crumbs(), screen.getByRole('button', { name: 'namespace-picker' })]);
   });
 
-  it('names Overview behind its nav icon', () => {
+  // The crumbs start at the page's gutter, with no icon before them.
+  it('names Overview with no icon', () => {
     render(<DashboardBreadcrumbBar resource="overview" label="Overview" />);
     expect(crumbText()).toEqual(['Overview']);
-    expect(icon()).toHaveClass('lucide-compass', 'size-4');
+    expect(crumbs().querySelector('svg')).toBeNull();
   });
 
-  it('names Events behind its list icon', () => {
+  it('names Events', () => {
     render(<DashboardBreadcrumbBar resource="events" label="Events" />);
     expect(crumbText()).toEqual(['Events']);
-    expect(icon()).toHaveClass('lucide-list');
   });
 
-  it('names a cluster kind’s group, then the kind, behind a globe', () => {
+  it('names a cluster kind’s group, then the kind', () => {
     render(<DashboardBreadcrumbBar resource="nodes" label="Nodes" />);
     expect(crumbText()).toEqual(['Infrastructure', 'Nodes']);
-    expect(icon()).toHaveClass('lucide-globe');
     expect(crumbs().querySelector('.lucide-chevron-right')).toHaveClass('size-3.5', 'text-muted-foreground');
   });
 
-  it('names a namespaced kind’s group, then the kind, behind layers', () => {
+  it('names a namespaced kind’s group, then the kind, with no icon', () => {
     render(<DashboardBreadcrumbBar resource="pods" label="Pods" />);
     expect(crumbText()).toEqual(['Workloads', 'Pods']);
-    expect(icon()).toHaveClass('lucide-layers');
+    expect(crumbs().querySelectorAll('svg')).toHaveLength(1);
   });
 
-  it('names a kind’s section to a screen reader, which skips the icon', () => {
+  it('names a kind’s section to a screen reader', () => {
     const { rerender } = render(<DashboardBreadcrumbBar resource="nodes" label="Nodes" />);
     expect(crumbs().querySelector('.sr-only')).toHaveTextContent('Cluster');
     rerender(<DashboardBreadcrumbBar resource="pods" label="Pods" />);
@@ -94,10 +92,9 @@ describe('DashboardBreadcrumbBar', () => {
   });
 
   // The resource comes from the URL, so it can name an object's own properties.
-  it('draws no icon for a resource named after an object property', () => {
+  it('names a resource named after an object property', () => {
     render(<DashboardBreadcrumbBar resource="__proto__" label="__proto__" />);
     expect(crumbText()).toEqual(['__proto__']);
-    expect(icon()).toBeNull();
   });
 
   it('places the kind it is handed, as the page holds it through a replay', () => {
@@ -113,13 +110,13 @@ describe('DashboardBreadcrumbBar', () => {
     };
     render(<DashboardBreadcrumbBar resource="example.com/widgets" label="Widget" kind={widget} />);
     expect(crumbText()).toEqual(['Custom resources', 'Widget']);
-    expect(icon()).toHaveClass('lucide-globe');
+    expect(crumbs().querySelector('.sr-only')).toHaveTextContent('Cluster');
   });
 
   it('names a resource the tree does not place by its label alone', () => {
     render(<DashboardBreadcrumbBar resource="example.com/widgets" label="Widget" />);
     expect(crumbText()).toEqual(['Widget']);
-    expect(icon()).toBeNull();
+    expect(crumbs().querySelector('.sr-only')).toBeNull();
   });
 
   // Keyed by text, the two crumbs would collide and React could leave a stale one.
