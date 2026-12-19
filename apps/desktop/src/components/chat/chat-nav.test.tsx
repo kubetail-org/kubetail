@@ -361,6 +361,13 @@ describe('ChatNav', () => {
     },
   );
 
+  it('says the clusters could not be loaded when they are refused before the window names one', () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, scopeID: undefined, known: false, phase: 'failed' });
+    renderNav();
+    expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
+  });
+
   // The spinner gates on the unfiltered phase; the empty text on what is left after
   // the filter, so a mode with none of its own says so even when the other has some.
   it('says there are no chats when only the other mode has any', () => {

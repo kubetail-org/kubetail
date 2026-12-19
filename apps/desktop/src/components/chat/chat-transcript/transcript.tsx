@@ -1781,8 +1781,10 @@ export function ChatTranscript({
   // The dialog waits out what keeps it from sending, a press included, and keeps
   // the edit: a snapshot loading, a model that left the catalog, a turn another
   // window started.
+  const state = snapshotState(phase);
   let unavailable: string | null = null;
-  if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
+  if (state === 'failed') unavailable = 'The messages could not be loaded.';
+  else if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
   else if (!ready) unavailable = 'Waiting for this cluster.';
   else if (!catalogLive) unavailable = 'Waiting for the models to load.';
   else if (asking && !runs(asking.pick)) unavailable = 'The model this was answered on is unavailable.';
@@ -1797,7 +1799,6 @@ export function ChatTranscript({
     else setRewinding(null);
   };
 
-  const state = snapshotState(phase);
   let body;
   if (state === 'loading') {
     body = (

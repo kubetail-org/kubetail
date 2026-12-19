@@ -152,6 +152,13 @@ describe('MonitoringSettings', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('says the targets could not be loaded when a read is refused before they land', () => {
+    state.targets = null;
+    state.phase = 'failed';
+    render(<MonitoringSettings />);
+    expect(screen.getByText('The targets could not be loaded.')).toBeInTheDocument();
+  });
+
   it('says what is watched, by each signal label in order, and when', () => {
     render(<MonitoringSettings />);
     expect(screen.getByText(/watches each enabled target/)).toHaveTextContent(

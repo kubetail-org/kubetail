@@ -217,6 +217,16 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     );
   }
 
+  // The window's cluster failed before it was known, so the chat stays hidden: it may be
+  // another cluster's.
+  if (chat && !windowKnown && snapshotState(clustersPhase) === 'failed') {
+    return (
+      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+        The clusters could not be loaded.
+      </div>
+    );
+  }
+
   // Either cluster is not known yet: every chat would look like another cluster's.
   if (!chat || !windowKnown) {
     return (

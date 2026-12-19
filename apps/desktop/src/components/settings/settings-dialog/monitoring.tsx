@@ -50,7 +50,12 @@ export function MonitoringSettings() {
   const { clusters } = useClusters();
   const { setting: triageModel, live: triageModelLive } = useMonitoringTriageModel();
   // Nothing before the Bookmarks: a half-listed set must not read as the whole.
-  if (targets === null) return null;
+  if (targets === null) {
+    if (snapshotState(phase) === 'failed') {
+      return <p className="text-sm text-muted-foreground">The targets could not be loaded.</p>;
+    }
+    return null;
+  }
 
   const labels = [...signals.values()].map((s) => s.label);
   const watched = labels.length > 0 ? `: ${list.format(labels)}` : ' failures';

@@ -25,7 +25,12 @@ import { clusterRecord } from '@/test-utils';
 // records), the window's cluster, the memories watch, each scope's stored
 // instructions, urql's mutation hook and the clear.
 const { state, watched, instructions, instructionsChanged, saveMock, clearMock } = vi.hoisted(() => ({
-  state: { clusters: null as Cluster[] | null, contexts: [] as string[], activeID: undefined as string | undefined },
+  state: {
+    clusters: null as Cluster[] | null,
+    contexts: [] as string[],
+    activeID: undefined as string | undefined,
+    clustersFailed: false,
+  },
   watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], phase: 'live' },
   instructions: {} as Record<string, string>,
   instructionsChanged: new Set<() => void>(),
@@ -34,7 +39,10 @@ const { state, watched, instructions, instructionsChanged, saveMock, clearMock }
 }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
+  useClusters: () => {
+    if (state.clustersFailed) return { clusters: null, phase: 'failed' };
+    return { clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' };
+  },
 }));
 vi.mock('@/lib/kube-config', () => ({
   useKubeConfig: () => ({
@@ -110,6 +118,7 @@ beforeEach(() => {
     cluster('alpha-old', { present: false }),
   ];
   state.activeID = 'id-dev';
+  state.clustersFailed = false;
   state.contexts = ['prod', 'dev'];
   watched.ids = [];
   watched.memories = [];
@@ -413,6 +422,15 @@ describe('MemorySettings', () => {
       render(<MemorySettings />);
       expect(screen.queryByText('Kubetail has not reached a cluster yet.')).toBeNull();
       expect(screen.getByText('Loading...')).toBeInTheDocument();
+    });
+
+    it('says the clusters could not be loaded when they are refused before any arrive', () => {
+      state.clusters = null;
+      state.clustersFailed = true;
+      state.activeID = undefined;
+      render(<MemorySettings />);
+      expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
+      expect(screen.queryByText('Loading...')).toBeNull();
     });
 
     it('says so when Kubetail has no cluster record', () => {

@@ -292,6 +292,7 @@ type MissingKindPageProps = { label: string; active: boolean; phase: Subscriptio
 function MissingKindPage({ label, active, phase }: MissingKindPageProps) {
   const name = label.toLowerCase();
   if (!active) return <Note>No synced cache for this cluster yet — {name} appear once syncing has started.</Note>;
+  if (snapshotState(phase) === 'failed') return <Note>The resources could not be loaded.</Note>;
   if (phase !== 'live') {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
