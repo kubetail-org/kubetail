@@ -2783,21 +2783,22 @@ func TestARepeatedToolUseIDLandsARowPerResult(t *testing.T) {
 	})
 }
 
-// A new chat starts with its cluster's default, else every cluster's, else in
-// the sandbox, and with no network either way.
-func TestANewChatStartsWithItsDefault(t *testing.T) {
+// A new chat starts where its sender chose, whatever the cluster's default
+// says, and with no network either way. The default only sets where the
+// composer's switch starts.
+func TestANewChatStartsWhereItsSenderChose(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
 	s.sandboxState = sandbox.State{Available: true}
-	seedClusters(t, s.db, "2", "3")
-	sandboxed := sendAndSettle(t, s, nil, "1", "1", "hi")
-	setSandboxDefault(t, s, "", true)
-	setSandboxDefault(t, s, "3", false)
-	everyClusters := sendAndSettle(t, s, nil, "2", "2", "hi")
-	clustersOwn := sendAndSettle(t, s, nil, "3", "3", "hi")
+	seedClusters(t, s.db, "2")
+	setSandboxDefault(t, s, "1", true)
+	outside, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	require.NoError(t, err)
+	awaitSettled(t, s, outside.ChatID, outside.ID)
+	inside := sendAndSettle(t, s, nil, "1", "2", "hi")
 
-	for msg, want := range map[ChatMessage]bool{sandboxed: false, everyClusters: true, clustersOwn: false} {
+	for msg, want := range map[ChatMessage]bool{outside: true, inside: false} {
 		c, ok, err := s.Get(t.Context(), msg.ChatID)
 		require.NoError(t, err)
 		require.True(t, ok)
@@ -2806,55 +2807,19 @@ func TestANewChatStartsWithItsDefault(t *testing.T) {
 	}
 }
 
-// A default is read only when a chat is created: changing it leaves every chat
-// that exists as it was.
-func TestADefaultChangeLeavesExistingChatsAlone(t *testing.T) {
+// A machine with no sandbox has none to leave: a create that names outside is
+// refused, with nothing written.
+func TestACreateOutsideIsRefusedWithoutASandbox(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	s.sandboxState = sandbox.State{Available: true}
-	sandboxed := sendAndSettle(t, s, nil, "1", "1", "hi")
-	setSandboxDefault(t, s, "", true)
-	outside := sendAndSettle(t, s, nil, "1", "2", "hi")
-	setSandboxDefault(t, s, "", false)
-	setSandboxDefault(t, s, "1", true)
-	setSandboxDefault(t, s, "1", false)
-
-	for msg, want := range map[ChatMessage]bool{sandboxed: false, outside: true} {
-		c, _, err := s.Get(t.Context(), msg.ChatID)
-		require.NoError(t, err)
-		assert.Equal(t, want, c.SandboxDisabled)
-	}
-	again := sendAndSettle(t, s, &outside.ChatID, "1", "3", "and?")
-	assert.Equal(t, outside.ChatID, again.ChatID, "a send names the chat's own switch")
-}
-
-// A default that cannot be read starts no chat: a guess could start one
-// outside the sandbox the user chose.
-func TestACreateWhoseDefaultCannotBeReadIsRefused(t *testing.T) {
-	t.Parallel()
-
-	s := newTestService(t)
-	s.sandboxState = sandbox.State{Available: true}
-	_, err := s.db.Write.Exec(`DROP TABLE settings`)
-	require.NoError(t, err)
-
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
-	assert.Error(t, err)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	assert.ErrorIs(t, err, ErrBadRequest)
 	list, err := s.List(t.Context())
 	require.NoError(t, err)
 	assert.Empty(t, list, "nothing written")
-}
 
-// A machine with no sandbox starts every chat as it can, whatever a stored
-// default says.
-func TestANewChatIgnoresItsDefaultWithoutASandbox(t *testing.T) {
-	t.Parallel()
-
-	s := newTestService(t)
-	setSandboxDefault(t, s, "", true)
-
-	msg := sendAndSettle(t, s, nil, "1", "1", "hi")
+	msg := sendAndSettle(t, s, nil, "1", "2", "hi")
 	c, _, err := s.Get(t.Context(), msg.ChatID)
 	require.NoError(t, err)
 	assert.False(t, c.SandboxDisabled)
@@ -2937,30 +2902,6 @@ func TestASendThatSawTheOtherSwitchIsRefused(t *testing.T) {
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
 	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
-	require.NoError(t, err)
-	awaitSettled(t, s, sent.ChatID, sent.ID)
-}
-
-// A create carries the default its composer showed, and one that differs
-// from the default it resolves saw another window's change: refused, with
-// nothing written.
-func TestACreateThatSawAnotherDefaultIsRefused(t *testing.T) {
-	t.Parallel()
-
-	s := newTestService(t)
-	s.sandboxState = sandbox.State{Available: true}
-
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
-	assert.ErrorIs(t, err, ErrChatSandboxChanged)
-
-	setSandboxDefault(t, s, "1", true)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
-	assert.ErrorIs(t, err, ErrChatSandboxChanged)
-	list, err := s.List(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, list, "nothing written")
-
-	sent, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("3"), "hi", nil, nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
 }

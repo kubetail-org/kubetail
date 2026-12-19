@@ -315,11 +315,26 @@ async function browse(user: ReturnType<typeof userEvent.setup>, provider: string
   await clickInSubmenu(await screen.findByRole('menuitemradio', { name: provider }));
 }
 
-// Clicks a model or an effort level in the open menu, which closes it.
+// The open sandbox popup's switch.
+const chatSwitch = () => screen.findByRole('switch', { name: 'Run this chat in the sandbox' });
+
+// Moves the open sandbox popup's switch outside, through its dialog.
+async function switchOutside(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await chatSwitch());
+  await user.click(screen.getByRole('button', { name: 'Run outside the sandbox' }));
+}
+
+// Clicks a model or an effort level in the open menu, then sees it closed: an
+// effort closes it, and a model leaves it open for its effort, so Escape does.
 async function clickOption(user: ReturnType<typeof userEvent.setup>, group: 'Model' | 'Effort', name: string) {
   const options = await screen.findByRole('group', { name: group });
   const option = within(options).getByRole('menuitemradio', { name });
-  await (group === 'Effort' ? clickInSubmenu(option) : user.click(option));
+  if (group === 'Effort') {
+    await clickInSubmenu(option);
+  } else {
+    await user.click(option);
+    await user.keyboard('{Escape}');
+  }
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 }
 
@@ -399,12 +414,12 @@ describe('ChatComposer', () => {
 
   it('draws the sandbox button where there is a sandbox', () => {
     const view = renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
-    expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
+    expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
     view.rerender({ sandboxAvailable: true, sandboxDisabled: false });
     expect(sandboxButton()).toHaveTextContent('Sandbox');
     // A chat that has not started names the default it starts with, once known.
     view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: true });
-    expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
+    expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
     view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: undefined });
     expect(sandboxButton()).toBeDisabled();
 
@@ -456,19 +471,6 @@ describe('ChatComposer', () => {
     expect(networkButton()).toBeNull();
     view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true, networkEnabled: true });
     expect(networkButton()).toBeNull();
-  });
-
-  // A turn outside the sandbox has the machine's network, so the chat's switch
-  // says nothing about it.
-  it("hides the network switch while the message's toggle runs the turn outside", async () => {
-    const user = userEvent.setup();
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: false, networkAvailable: true, networkEnabled: true });
-    expect(networkButton()).toHaveTextContent('Network on');
-
-    await user.click(sandboxButton()!);
-    await user.click(await screen.findByRole('button', { name: 'Run this message outside the sandbox' }));
-    await user.click(screen.getByRole('button', { name: 'Run outside for this message' }));
-    await waitFor(() => expect(networkButton()).toBeNull());
   });
 
   it('hands a press of the network switch to the pane', async () => {
@@ -761,9 +763,11 @@ describe('ChatComposer', () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
       );
     expect(addContextFirst()).toBe(false);
-    // 123px empty: an 84px text area over a 37px toolbar.
-    expect(screen.getByRole('textbox')).toHaveClass('min-h-21');
-    expect(screen.getByRole('button', { name: 'Add context' }).parentElement).toHaveClass('h-9.25');
+    // 154px empty: a 104px text area over a 48px toolbar, + 2px from the left and bottom edges.
+    expect(screen.getByRole('textbox')).toHaveClass('min-h-26');
+    const plus = screen.getByRole('button', { name: 'Add context' }).parentElement!;
+    expect(plus).toHaveClass('-mb-2.5', 'self-end');
+    expect(plus.parentElement).toHaveClass('pb-3', 'pl-0.5');
 
     view.rerender({ oneLine: true });
     expect(addContextFirst()).toBe(true);
@@ -901,64 +905,75 @@ describe('ChatComposer', () => {
     ).toBeInTheDocument();
   });
 
-  // The message's toggle rides the next send alone, set from the popup behind
-  // its dialog.
-  it("sends the message's toggle, then clears it", async () => {
+  // A new chat starts where its switch says, set behind the switch's dialog, and
+  // the next new chat follows the cluster's default again.
+  it('starts a new chat where its switch says, then follows the default again', async () => {
     const user = userEvent.setup();
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: false });
+    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
     await user.click(sandboxButton()!);
-    await user.click(await screen.findByRole('button', { name: 'Run this message outside the sandbox' }));
-    await user.click(screen.getByRole('button', { name: 'Run outside for this message' }));
+    await switchOutside(user);
     await user.keyboard('{Escape}');
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: /sandbox|this message/i })[0]).toHaveTextContent(
-        'Outside for this message',
-      ),
-    );
+    await waitFor(() => expect(sandboxButton()).toHaveTextContent('Sandbox disabled'));
 
     type('hello');
     await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabledThisTurn: true, networkThisTurn: false });
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /sandbox/i })[0]).toHaveTextContent('Sandbox'));
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: true, sandboxDisabledThisTurn: false });
+    await waitFor(() => expect(sandboxButton()).toHaveTextContent('Sandbox'));
   });
 
-  // The popup hides the toggle while the chat runs outside, so a switch back
-  // inside must not bring it back armed.
-  it("clears the message's toggle when the chat's switch is pressed", async () => {
+  // Coming back needs no dialog.
+  it('moves a new chat back into the sandbox at once', async () => {
+    const user = userEvent.setup();
+    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: true });
+    await user.click(sandboxButton()!);
+    await user.click(await chatSwitch());
+    expect(screen.queryByRole('button', { name: 'Run outside the sandbox' })).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(sandboxButton()).toHaveTextContent('Sandbox'));
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: false });
+  });
+
+  // An open chat's switch is its row's: the press goes to the caller, which writes it.
+  it("hands an open chat's switch to its caller", async () => {
     const user = userEvent.setup();
     const onSwitchSandbox = vi.fn();
-    const view = renderComposer({ sandboxAvailable: true, sandboxDisabled: false, onSwitchSandbox });
+    renderComposer({ sandboxAvailable: true, sandboxDisabled: false, onSwitchSandbox });
     await user.click(sandboxButton()!);
-    await user.click(await screen.findByRole('button', { name: 'Run this message outside the sandbox' }));
-    await user.click(screen.getByRole('button', { name: 'Run outside for this message' }));
-    await user.click(await screen.findByRole('button', { name: 'Sandboxed' }));
-    await user.click(screen.getByRole('button', { name: 'Run outside the sandbox' }));
-    expect(onSwitchSandbox).toHaveBeenCalledWith(true);
-
-    view.rerender({ sandboxAvailable: true, sandboxDisabled: true, onSwitchSandbox });
-    view.rerender({ sandboxAvailable: true, sandboxDisabled: false, onSwitchSandbox });
-    await user.keyboard('{Escape}');
-    await waitFor(() => expect(screen.getAllByRole('button', { name: /sandbox/i })[0]).toHaveTextContent('Sandbox'));
-    type('hello');
-    await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabledThisTurn: false });
+    await switchOutside(user);
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith(true);
   });
 
-  // Retry resends the held send as it left, so its toggle is shown and fixed.
-  it("holds the message's toggle with a held send", async () => {
+  // The send's answer clears a new chat's switch, so a flip made meanwhile would be lost.
+  it("holds a new chat's switch while its send is in flight", async () => {
+    const user = userEvent.setup();
+    sendMock.mockReturnValue(new Promise(() => {}));
+    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    type('hello');
+    await click('Send');
+
+    await user.click(sandboxButton()!);
+    expect(await chatSwitch()).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  // Retry resends the held create as it left, so its switch is shown and fixed.
+  it("holds a new chat's switch with a held send", async () => {
     const user = userEvent.setup();
     sendMock.mockResolvedValue(dropped());
-    renderComposer({ sandboxAvailable: true, sandboxDisabled: false });
+    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
     await user.click(sandboxButton()!);
-    await user.click(await screen.findByRole('button', { name: 'Run this message outside the sandbox' }));
-    await user.click(screen.getByRole('button', { name: 'Run outside for this message' }));
+    await switchOutside(user);
     await user.keyboard('{Escape}');
     type('hello');
     await click('Send');
     expect(button('Retry')).toBeInTheDocument();
 
-    await user.click(screen.getAllByRole('button', { name: /this message/i })[0]);
-    expect(await screen.findByRole('button', { name: 'Keep this message in the sandbox' })).toBeDisabled();
+    await user.click(sandboxButton()!);
+    const held = await chatSwitch();
+    expect(held).toHaveAttribute('aria-disabled', 'true');
+    expect(held).not.toBeChecked();
   });
 
   // Retry resends the held send under the cluster and default it left with,
@@ -971,7 +986,7 @@ describe('ChatComposer', () => {
     expect(button('Retry')).toBeInTheDocument();
 
     view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
-    expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
+    expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
   });
 
   // A reopened chat draws its composer before its row says which cluster it is on.
@@ -1017,7 +1032,7 @@ describe('ChatComposer', () => {
   // before Local-Server has said whether there is one.
   it('draws an outside default before the sandbox is known', () => {
     renderComposer({ chatID: null, sandboxAvailable: undefined, sandboxDisabled: true });
-    expect(sandboxButton()).toHaveTextContent('Outside the sandbox');
+    expect(sandboxButton()).toHaveTextContent('Sandbox disabled');
   });
 
   it('says when the switch changed under a send, and keeps the draft', async () => {

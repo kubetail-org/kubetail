@@ -14,10 +14,10 @@
 
 // The chat's switch between running its commands in the sandbox and outside it.
 // Leaving the sandbox is said in a dialog before it is done; coming back needs no
-// warning. What the chat runs is the row's, so the button draws the list watch's
+// warning. What the chat runs is the row's, so the switch draws the list watch's
 // value and never its own. The mutation is `useSandboxSwitch`'s (`@/lib/sandbox-switch`).
 import { Button } from '@kubetail/ui/elements/button';
-import { ShieldCheck, ShieldOff } from 'lucide-react';
+import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
@@ -32,11 +32,6 @@ type SandboxSwitchProps = {
 export function SandboxSwitch({ sandboxDisabled, switching, onSwitch }: SandboxSwitchProps) {
   const [confirming, setConfirming] = useState(false);
 
-  const onClick = () => {
-    if (sandboxDisabled) onSwitch(false);
-    else setConfirming(true);
-  };
-
   const confirm = () => {
     setConfirming(false);
     onSwitch(true);
@@ -44,17 +39,13 @@ export function SandboxSwitch({ sandboxDisabled, switching, onSwitch }: SandboxS
 
   return (
     <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="shrink-0 rounded-full text-xs font-normal"
+      {/* Before the list watch delivers the chat, it reads as a chat starts: in the sandbox. */}
+      <Switch
+        aria-label="Run this chat in the sandbox"
+        checked={!sandboxDisabled}
         disabled={sandboxDisabled === undefined || switching}
-        onClick={onClick}
-      >
-        {sandboxDisabled ? <ShieldOff aria-hidden /> : <ShieldCheck aria-hidden />}
-        {sandboxDisabled ? 'Outside the sandbox' : 'Sandboxed'}
-      </Button>
+        onCheckedChange={(inside) => (inside ? onSwitch(false) : setConfirming(true))}
+      />
       <Dialog
         open={confirming}
         onOpenChange={(open) => !open && setConfirming(false)}

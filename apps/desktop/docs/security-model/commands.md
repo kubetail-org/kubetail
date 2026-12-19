@@ -11,8 +11,8 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-1 | A command outside the sandbox runs only after the user approves that exact command, in the transcript. That is any command in a chat outside it, any in the turn of a message the user sent outside it, or any on a machine with no sandbox. No setting, no allowlist and no read is exempt. | **Enforced** | — |
 | CMD-2 | A turn's session carries the switch it reserved under, or its message's override, and a subagent's carries its parent turn's. A switch flipped mid-turn changes the next turn, and an override changes its own turn alone. | **Enforced** | — |
 | CMD-3 | The model has no way out of the sandbox: `dangerouslyDisableSandbox` is bad input on every machine. | **Enforced** | — |
-| CMD-4 | Only the user moves a chat, a message or a new-chat default outside the sandbox, from the composer or Settings, after a dialog. | **Enforced** | — |
-| CMD-5 | A send carries the switch its sender saw, or for a new chat the default, and a send whose value differs is refused. | **Enforced** | — |
+| CMD-4 | Only the user moves a chat, open or new, or a new-chat default outside the sandbox, from the composer or Settings, after a dialog. The composer offers no override for one message. | **Enforced** | — |
+| CMD-5 | A send carries the switch its sender saw, for a new chat the one its switch shows, and a send whose value differs from its chat's is refused. | **Enforced** | — |
 | CMD-6 | Bash is offered to every turn on a model that takes tools, wherever a shell is found. | **Enforced** | — |
 | CMD-7 | An input of any other shape than Bash's own shows no request and runs nothing. | **Enforced** | — |
 | CMD-8 | A reply's requests are put to the user one at a time, in reply order. | **Enforced** | — |
@@ -96,7 +96,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-86 | At most 4 background commands run at once in a chat and 16 in the app. | **By decision** | — |
 | CMD-87 | A background command's output file is raw on disk and redacted when `Read` opens it. | **By decision** | — |
 | CMD-88 | A sandboxed command ends with Local-Server however it dies, through the lifeline its forwarder watches. | **By decision** | On macOS a process that left the run's group survives the lifeline too. |
-| CMD-89 | A chat starts with its default: its cluster's, else every cluster's, else sandboxed. A default reaches new chats alone, and a value Kubetail cannot read is sandboxed. A machine with no sandbox ignores a stored default. | **Enforced** | A default set outside opens every new chat; each command there still asks. |
+| CMD-89 | A new chat's switch starts at its default: its cluster's, else every cluster's, else sandboxed. A value Kubetail cannot read is sandboxed. A machine with no sandbox ignores a stored default and refuses a create outside. | **Enforced** | A default set outside starts every new chat's switch outside; each command there still asks. |
 | CMD-90 | A message's override is refused on a machine with no sandbox and beside this turn's network, which only the sandbox can give or take. | **Enforced** | — |
 | CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
 | CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. Local-Server keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
@@ -129,9 +129,9 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-4
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md), [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
-- `TestTheSwitchIsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, from the composer, after a dialog.
-- `message-sandbox-switch.test.tsx` — a message's toggle goes outside only through its dialog.
+- **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md), [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md)
+- `TestTheSwitchIsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, open or new, from the composer, after a dialog.
+- `composer.test.tsx` — a new chat starts where its switch says, and the next new chat follows the default again.
 - `sandbox-card.test.tsx`, `sandbox-new-chats.test.tsx` — every cluster's default and a cluster's go outside, a reset included, only through their dialog.
 - `TestASandboxDefaultResetThatLandsElsewhereIsRefused` — a reset lands only on the default its caller saw, so no reset skips the confirm.
 
@@ -140,7 +140,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
 - `TestASendThatSawTheOtherSwitchIsRefused` — a send whose switch differs from the chat's is refused.
-- `TestACreateThatSawAnotherDefaultIsRefused` — a create whose default differs from the one it resolves is refused.
+- `TestANewChatStartsWhereItsSenderChose` — a create starts where its sender chose, never where a default another window set says.
 
 ### CMD-6
 
@@ -687,11 +687,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-89
 
 - **Where:** `local-server/internal/services/settings/sandboxdefault.go`, `local-server/internal/agent/chat/service.go`
-- **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
-- `TestANewChatStartsWithItsDefault` — a new chat takes its cluster's default, else every cluster's, else the sandbox.
-- `TestADefaultChangeLeavesExistingChatsAlone` — a changed default leaves every chat that exists as it was.
+- **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md)
+- `sandbox-default.test.tsx` — the default is where a new chat's switch starts: its cluster's, else every cluster's, else the sandbox.
 - `TestASandboxDefaultKubetailCannotReadIsSandboxed` — a value Kubetail cannot read is sandboxed.
-- `TestANewChatIgnoresItsDefaultWithoutASandbox`, `TestASandboxDefaultWithoutASandbox` — a machine with no sandbox ignores a stored default and refuses a write.
+- `TestACreateOutsideIsRefusedWithoutASandbox`, `TestASandboxDefaultWithoutASandbox` — a machine with no sandbox refuses a create outside and a default's write.
 
 ### CMD-90
 

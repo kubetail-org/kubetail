@@ -392,9 +392,9 @@ type SandboxConsoleRun struct {
 	DurationMs int `json:"durationMs"`
 }
 
-// The sandbox switch a new chat starts with, in one scope. A chat copies it when it is created; changing it leaves every chat that exists alone.
+// Where a new chat's sandbox switch starts, in one scope. The new-chat composer starts its switch there, and the user can move it before the first send; changing it leaves every chat that exists alone.
 type SandboxDefault struct {
-	// Whether a new chat starts outside the sandbox: the cluster's own value, else every cluster's, else `false`. Always `false` on a machine with no sandbox.
+	// Whether a new chat's switch starts outside the sandbox: the cluster's own value, else every cluster's, else `false`. Always `false` on a machine with no sandbox.
 	SandboxDisabled bool `json:"sandboxDisabled"`
 	// Whether the cluster has a value of its own; `false` for every cluster.
 	ClusterOverride bool `json:"clusterOverride"`

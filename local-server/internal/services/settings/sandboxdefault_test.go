@@ -182,21 +182,3 @@ func TestASandboxDefaultWithoutASandbox(t *testing.T) {
 	_, err = s.ResetSandboxDefault(t.Context(), "dev", false)
 	assert.ErrorIs(t, err, ErrNoSandbox)
 }
-
-// agent/chat reads the default through what this package exports, in its own
-// transaction.
-func TestScanSandboxDefaultReadsAClustersValue(t *testing.T) {
-	t.Parallel()
-	s, db := storeWithClusters(t)
-	ctx := t.Context()
-	setDefault(t, s, "", true)
-	setDefault(t, s, "dev", false)
-
-	for cluster, want := range map[apimeta.ClusterID]bool{"dev": false, "prod": true, "": true} {
-		rows, err := db.Read.QueryContext(ctx, SelectSandboxDefault, SandboxDefaultArgs(cluster)...)
-		require.NoError(t, err)
-		got, err := ScanSandboxDefault(rows, cluster)
-		require.NoError(t, err)
-		assert.Equal(t, want, got, cluster)
-	}
-}

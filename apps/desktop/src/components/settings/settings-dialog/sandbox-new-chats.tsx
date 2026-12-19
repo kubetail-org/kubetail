@@ -12,12 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The Sandbox pane's New chats: the sandbox switch a new chat starts with on
+// The Sandbox pane's New chats: where a new chat's sandbox switch starts on
 // one cluster, picked as Memory's scope is; every cluster's is the status
-// card's switch. A chat copies it when it is created, so a change leaves every
-// chat that exists alone. Any change that starts new chats outside the
-// sandbox, a reset included, is said in a dialog first; one that keeps them in
-// it is not.
+// card's switch. A new chat's composer starts its switch there, so a change
+// leaves every chat that exists alone. Any change that starts new chats
+// outside the sandbox, a reset included, is said in a dialog first; one that
+// keeps them in it is not.
 import { Button } from '@kubetail/ui/elements/button';
 import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';

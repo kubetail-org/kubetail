@@ -185,12 +185,12 @@ type ToolLists interface {
 }
 
 // SendSwitches is where a send's commands run. SandboxDisabled and
-// NetworkEnabled are the chat's switches as the sender saw them: a created
-// chat's sandbox default and no network. NetworkThisTurn gives this turn's
-// commands the internet and SandboxDisabledThisTurn runs them outside the
-// sandbox, the two never together. PermissionMode is the chat's mode as the
-// sender saw it, "" for one that follows its cluster, and the mode a created
-// chat starts with; a resend names none.
+// NetworkEnabled are the chat's switches as the sender saw them: for a created
+// chat, where the user chose it starts, and no network. NetworkThisTurn gives
+// this turn's commands the internet and SandboxDisabledThisTurn runs them
+// outside the sandbox, the two never together. PermissionMode is the chat's
+// mode as the sender saw it, "" for one that follows its cluster, and the mode
+// a created chat starts with; a resend names none.
 type SendSwitches struct {
 	SandboxDisabled         bool
 	NetworkEnabled          bool
@@ -618,6 +618,10 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if switches.SandboxDisabledThisTurn && (!s.sandboxState.Available || switches.NetworkThisTurn) {
 		return ChatMessage{}, ErrBadRequest
 	}
+	// A create starts outside only where there is a sandbox to leave.
+	if chatID == nil && switches.SandboxDisabled && !s.sandboxState.Available {
+		return ChatMessage{}, ErrBadRequest
+	}
 	// After the lookup, never before: a check ahead of it would refuse a retry of
 	// a send that already ran because the catalog moved in between. A resend's
 	// target was checked before its first stop, and is the one it runs on.
@@ -676,7 +680,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		dashboard = dashboardPart(*dash, reading)
 	}
 	// Where the turn's commands run as the sender saw it: the transaction
-	// refuses a switch or a default that differs, so it is the turn's too.
+	// refuses a switch that differs, so it is the turn's too.
 	outside := switches.SandboxDisabled || switches.SandboxDisabledThisTurn
 	// Read outside the transaction too, since checking each reads the disk. A
 	// turn outside the sandbox takes none. The cloud platform switches are read
@@ -733,13 +737,8 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		// Read in the transaction that pins them to the turn, so the turn runs
 		// where and with what the sender saw, whichever window switched meanwhile.
-		// A create checks the default it copies, which a window can change too.
-		if chatID == nil {
-			if c.SandboxDisabled, err = s.sandboxDefault(ctx, st, clusterID); err != nil {
-				return err
-			}
-		}
-		if c.SandboxDisabled != switches.SandboxDisabled {
+		// A create has no row to differ from: it starts where its sender chose.
+		if chatID != nil && c.SandboxDisabled != switches.SandboxDisabled {
 			return ErrChatSandboxChanged
 		}
 		if c.NetworkEnabled != switches.NetworkEnabled {
@@ -760,7 +759,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 				return err
 			}
 		}
-		id, err := s.resolveChat(ctx, st, chatID, mode, clusterID, c.SandboxDisabled, switches.PermissionMode, content, at)
+		id, err := s.resolveChat(ctx, st, chatID, mode, clusterID, switches.SandboxDisabled, switches.PermissionMode, content, at)
 		if err != nil {
 			return err
 		}
@@ -914,20 +913,6 @@ func (s *service) checkChat(ctx context.Context, st stmts, chatID *ChatID, clust
 		return Chat{}, ErrClusterDisabled
 	}
 	return c, nil
-}
-
-// sandboxDefault is the sandbox switch a new chat on cluster starts with: its
-// cluster's default, else every cluster's, else sandboxed. A machine with no
-// sandbox reads none.
-func (s *service) sandboxDefault(ctx context.Context, st stmts, cluster apimeta.ClusterID) (bool, error) {
-	if !s.sandboxState.Available {
-		return false, nil
-	}
-	rows, err := st.Query(ctx, stmtSelectSandboxDefault, settings.SandboxDefaultArgs(cluster)...)
-	if err != nil {
-		return false, fmt.Errorf("sandbox default: %w", err)
-	}
-	return settings.ScanSandboxDefault(rows, cluster)
 }
 
 // resolveChat creates the chat a nil chatID asks for, with no network,
