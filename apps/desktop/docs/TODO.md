@@ -727,17 +727,16 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   column picker (`objects-table/columns/pods.tsx`). The same lookup draws a pod's node name in red while that
   node is not Ready, as the mockup's Pods frame does. The cache already holds the nodes.
 
-- **The YAML dialog and the Events card watch whole streams for one object.** The dialog holds an
-  `unshared` `clusterCachedDataObjectCollectionWatch` of the object's kind, and the open object's
-  detail an `unshared` `clusterCachedDataEventCollectionWatch` of the whole cache, each beside the
-  page's own. **Shape:** watches scoped to one object (by `uid`, or namespace and name), which the
-  pod detail page (dashboard spec, step 4) wants too.
+- **The Events card watches the whole cache's events for one object.** The open object's detail
+  holds an `unshared` `clusterCachedDataEventCollectionWatch` of the whole cache, beside the
+  page's own. **Shape:** a watch of the events about one object (by `uid`, or namespace and name),
+  which the pod detail page (dashboard spec, step 4) wants too.
 - **Other events splits a mirror Pod's or a Node's events in two.** The Events page's detail
   knows an object only by the open event's reference, so a mirror Pod's kubelet events (naming
   its static Pod's uid) list apart from those naming its own uid, and a Node's kubelet events
   (naming the node's name as the uid) apart from those naming its API uid. The object's Events
-  card shows both. **Shape:** resolve the reference through a watch scoped to the one object
-  (above), or have Local-Server record the alias.
+  card shows both. **Shape:** resolve the reference through a watch of the one object by
+  namespace and name, or have Local-Server record the alias.
 - **A recreated Node takes its predecessor's kubelet events.** The kubelet names its Node with
   the node's name as the uid, so its events match any Node of that name
   (`isEventAbout`, `src/lib/cluster-cached-data-events.tsx`). **Shape:** leave out a kubelet
