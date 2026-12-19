@@ -163,6 +163,7 @@ shell:
   - Makefile
   - '**/*.sh'
   - '**/*.bats'
+  - '**/*.bash'
   # The templates apps/desktop/scripts/'s bats files render.
   - .github/ci-config/copr/kubetail-desktop.spec.tmpl
   - .github/ci-config/launchpad-desktop/**
