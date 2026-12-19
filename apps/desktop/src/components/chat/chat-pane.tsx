@@ -150,7 +150,7 @@ function firstWaitingEarlier(messages: ChatMessage[]): string | undefined {
 function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // The list is opened here rather than above so a pane with nothing open costs no
   // second cold list beside the sidebar's.
-  const { chats, unresolved: unresolvedChats, phase: listPhase } = useChats();
+  const { chats, phase: listPhase } = useChats();
   const { messages, phase: messagesPhase, revision } = useChatMessages(chatID);
   const { clusterID, scopeID, known: windowKnown, standing, phase: clustersPhase } = useActiveCluster();
   const { moveDraft } = useChatOutbox(mode, chatID, clusterID);
@@ -174,11 +174,9 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // and a send naming the held one would be refused.
   const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
 
-  // An unresolved chat exists, though without a held row it cannot draw.
-  const unresolved = !chat && unresolvedChats.has(chatID);
   // Absence is a live list's to say: a list still listing, or held through a replay,
   // lacks a chat it has yet to reach.
-  const deleted = listPhase === 'live' && !chat && !unresolved;
+  const deleted = listPhase === 'live' && !chat;
   useReportRoutedChat(chatID, inScope ? chat.clusterID : null, mode === 'chat');
   // The dashboard's tabs forget a chat on this report, so only a live list makes it.
   useEffect(() => {
@@ -208,11 +206,12 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
     );
   }
 
-  // Its cluster is unknown, so nothing of it draws.
-  if (unresolved) {
+  // The list failed before it reached the chat. Any chat may have failed it, so the note
+  // names the list.
+  if (!chat && listPhase === 'failed') {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-2">
-        <p className="text-sm text-muted-foreground">This chat cannot be read right now.</p>
+      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+        The chats could not be loaded.
       </div>
     );
   }

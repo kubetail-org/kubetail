@@ -43,7 +43,16 @@ type Server struct {
 // NewServer builds the GraphQL server around a fully-wired Resolver (see Resolver on the
 // non-nil requirement). Ending streamsCtx ends every SSE subscription.
 func NewServer(streamsCtx context.Context, r *Resolver) *Server {
+	return newServer(streamsCtx, r, nil)
+}
+
+// newServer is NewServer with aroundFields, unless nil, around every field: a
+// test's seam to fail a field nothing in its data can.
+func newServer(streamsCtx context.Context, r *Resolver, aroundFields graphql.FieldMiddleware) *Server {
 	srv := handler.New(NewExecutableSchema(Config{Resolvers: r}))
+	if aroundFields != nil {
+		srv.AroundFields(aroundFields)
+	}
 	// Subscriptions ride SSE: one `POST /graphql` with `Accept: text/event-stream`
 	// per subscription, the keep-alive ping holding the idle UDS connection warm.
 	//

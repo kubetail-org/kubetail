@@ -466,13 +466,8 @@ const reduceChatMessages = collectionWatchReducer(
 
 type ChatList = {
   chats: Chat[];
-  /** The ids of chats that exist but whose latest frame's chat did not resolve. `chats` holds
-   * the last row of each that had one, and lacks the rest. */
-  unresolved: ReadonlySet<string>;
   phase: SubscriptionPhase;
 };
-
-const NONE: ReadonlySet<string> = new Set();
 
 /** The recent list, newest first. A reconnect keeps the last whole list until its replay is whole. */
 export function useChats(): ChatList {
@@ -492,7 +487,7 @@ export function useChats(): ChatList {
     [items],
   );
 
-  return { chats, unresolved: data?.unresolved ?? NONE, phase };
+  return { chats, phase };
 }
 
 /**

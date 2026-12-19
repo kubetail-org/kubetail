@@ -364,9 +364,7 @@ describe('dashboard route', () => {
     { standing: 'not-from-kubeconfig', note: 'prod has no kubeconfig context.' },
     { standing: 'context-gone', note: 'prod’s context is no longer in your kubeconfig.' },
     { standing: 'checking', note: 'Kubetail is still checking prod.' },
-    { standing: 'unreadable', note: 'Kubetail can’t read this cluster’s settings.' },
     { standing: 'gone', note: 'This cluster no longer exists.' },
-    { standing: 'unsettled', note: 'Kubetail can’t read every cluster, so it has not picked one.' },
   ])('draws the $standing note in place of the page', async ({ standing, note }) => {
     activeCache.standing = standing;
     activeCache.cluster = clusterRecord({ context: 'prod' });

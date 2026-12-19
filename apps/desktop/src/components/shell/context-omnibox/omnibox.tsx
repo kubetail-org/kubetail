@@ -115,7 +115,6 @@ const WAITING_WORDS: Partial<Record<ClusterStanding, { shown: string; spoken: st
   'not-from-kubeconfig': { shown: 'Not from kubeconfig', spoken: 'not from kubeconfig' },
   'context-gone': { shown: 'Not in kubeconfig', spoken: 'not in kubeconfig' },
   checking: { shown: 'Checking…', spoken: 'checking' },
-  unreadable: { shown: 'Can’t read', spoken: 'can’t read' },
 };
 
 // The cluster's name, cluster data: every invisible or reordering character spelled out.
@@ -149,7 +148,6 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
 
   let name: string;
   let label: ReactNode;
-  // The held row's endpoint, an unreadable record's included: its last word on TLS stands.
   const entry = cluster?.status.source.kubeconfig?.cluster.entry ?? null;
   const tls = tlsUnverifiedReason(entry) ? ', unverified TLS' : '';
   if (standing === 'ready' && cluster) {
@@ -162,13 +160,12 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
         <UnverifiedTLSBadge entry={entry} collapsible />
       </>
     );
-  } else if (waiting) {
-    // An unreadable record names its held row, if any.
-    const clusterName = cluster ? displayName(cluster) : undefined;
-    name = `Cluster: ${clusterName === undefined ? 'unknown' : visibleTitle(clusterName)}, ${waiting.spoken}${tls}`;
+  } else if (waiting && cluster) {
+    const clusterName = displayName(cluster);
+    name = `Cluster: ${visibleTitle(clusterName)}, ${waiting.spoken}${tls}`;
     label = (
       <>
-        <TriggerName text={clusterName ?? 'Unknown cluster'} />
+        <TriggerName text={clusterName} />
         <Words>{waiting.shown}</Words>
         <UnverifiedTLSBadge entry={entry} collapsible />
       </>
@@ -186,9 +183,6 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
   } else if (standing === 'gone') {
     name = 'Cluster: removed';
     label = <Words>Cluster removed</Words>;
-  } else if (standing === 'unsettled') {
-    name = 'Cluster: not picked';
-    label = <Words>Choose a cluster</Words>;
   } else if (standing === 'none-selected') {
     name = 'Cluster: none selected';
     label = <Words>No cluster selected</Words>;

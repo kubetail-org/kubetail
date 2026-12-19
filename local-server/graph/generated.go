@@ -13275,10 +13275,10 @@ func (ec *executionContext) _Cluster_caches(ctx context.Context, field graphql.C
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*cluster.ClusterCache) graphql.Marshaler {
-			return ec.marshalNClusterCache2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCacheᚄ(ctx, selections, v)
+			return ec.marshalOClusterCache2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCacheᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_Cluster_caches(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -13308,10 +13308,10 @@ func (ec *executionContext) _Cluster_events(ctx context.Context, field graphql.C
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*cluster.Event) graphql.Marshaler {
-			return ec.marshalNEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx, selections, v)
+			return ec.marshalOEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_Cluster_events(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -13531,10 +13531,10 @@ func (ec *executionContext) _ClusterCache_kinds(ctx context.Context, field graph
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*cluster.ClusterCachedDataKind) graphql.Marshaler {
-			return ec.marshalNClusterCachedDataKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKindᚄ(ctx, selections, v)
+			return ec.marshalOClusterCachedDataKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKindᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCache_kinds(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -13574,10 +13574,10 @@ func (ec *executionContext) _ClusterCache_cachedKinds(ctx context.Context, field
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*cluster.ClusterCachedKind) graphql.Marshaler {
-			return ec.marshalNClusterCachedKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKindᚄ(ctx, selections, v)
+			return ec.marshalOClusterCachedKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKindᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCache_cachedKinds(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -13607,10 +13607,10 @@ func (ec *executionContext) _ClusterCache_events(ctx context.Context, field grap
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*cluster.Event) graphql.Marshaler {
-			return ec.marshalNEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx, selections, v)
+			return ec.marshalOEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCache_events(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -16973,10 +16973,10 @@ func (ec *executionContext) _ClusterCachedKind_events(ctx context.Context, field
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*cluster.Event) graphql.Marshaler {
-			return ec.marshalNEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx, selections, v)
+			return ec.marshalOEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_ClusterCachedKind_events(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -17591,10 +17591,10 @@ func (ec *executionContext) _ClusterPrincipal_permissions(ctx context.Context, f
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.ClusterPermissions) graphql.Marshaler {
-			return ec.marshalNClusterPermissions2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐClusterPermissions(ctx, selections, v)
+			return ec.marshalOClusterPermissions2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐClusterPermissions(ctx, selections, v)
 		},
 		true,
-		true,
+		false,
 	)
 }
 func (ec *executionContext) fieldContext_ClusterPrincipal_permissions(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
@@ -36391,13 +36391,13 @@ func (ec *executionContext) _Cluster(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "caches":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Cluster_caches(ctx, field, obj)
 				})
 		case "events":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Cluster_events(ctx, field, obj)
 				})
@@ -36466,19 +36466,19 @@ func (ec *executionContext) _ClusterCache(ctx context.Context, sel ast.Selection
 			}
 		case "kinds":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ClusterCache_kinds(ctx, field, obj)
 				})
 		case "cachedKinds":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ClusterCache_cachedKinds(ctx, field, obj)
 				})
 		case "events":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ClusterCache_events(ctx, field, obj)
 				})
@@ -37786,7 +37786,7 @@ func (ec *executionContext) _ClusterCachedKind(ctx context.Context, sel ast.Sele
 			}
 		case "events":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ClusterCachedKind_events(ctx, field, obj)
 				})
@@ -38104,7 +38104,7 @@ func (ec *executionContext) _ClusterPrincipal(ctx context.Context, sel ast.Selec
 			}
 		case "permissions":
 			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
-				true, true,
+				true, false,
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._ClusterPrincipal_permissions(ctx, field, obj)
 				})
@@ -44583,22 +44583,6 @@ func (ec *executionContext) marshalNCluster2ᚖgithubᚗcomᚋkubetailᚑorgᚋk
 	return ec._Cluster(ctx, sel, v)
 }
 
-func (ec *executionContext) marshalNClusterCache2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCacheᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCache) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNClusterCache2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCache(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
 func (ec *executionContext) marshalNClusterCache2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCache(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCache) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "ClusterCache!")
@@ -44673,22 +44657,6 @@ func (ec *executionContext) marshalNClusterCachedDataEventCollectionWatchFrame2�
 		return graphql.Null
 	}
 	return ec._ClusterCachedDataEventCollectionWatchFrame(ctx, sel, v)
-}
-
-func (ec *executionContext) marshalNClusterCachedDataKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKindᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCachedDataKind) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNClusterCachedDataKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKind(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
 }
 
 func (ec *executionContext) marshalNClusterCachedDataKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKind(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedDataKind) graphql.Marshaler {
@@ -44829,22 +44797,6 @@ func (ec *executionContext) marshalNClusterCachedDataOverviewWarning2ᚕgithub�
 	return ret
 }
 
-func (ec *executionContext) marshalNClusterCachedKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKindᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCachedKind) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNClusterCachedKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKind(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
-
 func (ec *executionContext) marshalNClusterCachedKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKind(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedKind) graphql.Marshaler {
 	if v == nil {
 		graphql.AddInvalidNullError(ctx, "ClusterCachedKind!")
@@ -44914,14 +44866,6 @@ func (ec *executionContext) marshalNClusterID2githubᚗcomᚋkubetailᚑorgᚋku
 		graphql.AddInvalidNullFromMarshaler(ctx, "ClusterID!")
 	}
 	return res
-}
-
-func (ec *executionContext) marshalNClusterPermissions2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐClusterPermissions(ctx context.Context, sel ast.SelectionSet, v *model.ClusterPermissions) graphql.Marshaler {
-	if v == nil {
-		graphql.AddInvalidNullError(ctx, "ClusterPermissions!")
-		return graphql.Null
-	}
-	return ec._ClusterPermissions(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNClusterPrincipal2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterPrincipal(ctx context.Context, sel ast.SelectionSet, v cluster.ClusterPrincipal) graphql.Marshaler {
@@ -45123,22 +45067,6 @@ var (
 		envvars.Both:    "Both",
 	}
 )
-
-func (ec *executionContext) marshalNEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.Event) graphql.Marshaler {
-	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
-		fc := graphql.GetFieldContext(ctx)
-		fc.Result = &v[i]
-		return ec.marshalNEvent2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEvent(ctx, sel, v[i])
-	})
-
-	for _, e := range ret {
-		if e == graphql.Null {
-			return graphql.Null
-		}
-	}
-
-	return ret
-}
 
 func (ec *executionContext) marshalNEvent2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEvent(ctx context.Context, sel ast.SelectionSet, v *cluster.Event) graphql.Marshaler {
 	if v == nil {
@@ -47324,6 +47252,25 @@ func (ec *executionContext) marshalOCluster2ᚖgithubᚗcomᚋkubetailᚑorgᚋk
 	return ec._Cluster(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalOClusterCache2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCacheᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCache) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNClusterCache2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCache(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalOClusterCache2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCache(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCache) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -47336,6 +47283,25 @@ func (ec *executionContext) marshalOClusterCachedDataEvent2ᚖgithubᚗcomᚋkub
 		return graphql.Null
 	}
 	return ec._ClusterCachedDataEvent(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOClusterCachedDataKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKindᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCachedDataKind) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNClusterCachedDataKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKind(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalOClusterCachedDataKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedDataKind(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedDataKind) graphql.Marshaler {
@@ -47378,6 +47344,25 @@ func (ec *executionContext) marshalOClusterCachedDataObjectStatus2ᚖgithubᚗco
 	return ec._ClusterCachedDataObjectStatus(ctx, sel, v)
 }
 
+func (ec *executionContext) marshalOClusterCachedKind2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKindᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.ClusterCachedKind) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNClusterCachedKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKind(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
 func (ec *executionContext) marshalOClusterCachedKind2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterCachedKind(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterCachedKind) graphql.Marshaler {
 	if v == nil {
 		return graphql.Null
@@ -47402,6 +47387,13 @@ func (ec *executionContext) marshalOClusterID2ᚖgithubᚗcomᚋkubetailᚑorg�
 	_ = ctx
 	res := graphql.MarshalString(string(*v))
 	return res
+}
+
+func (ec *executionContext) marshalOClusterPermissions2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐClusterPermissions(ctx context.Context, sel ast.SelectionSet, v *model.ClusterPermissions) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ClusterPermissions(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalOClusterSpecSourceKubeconfig2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐClusterSpecSourceKubeconfig(ctx context.Context, sel ast.SelectionSet, v *cluster.ClusterSpecSourceKubeconfig) graphql.Marshaler {
@@ -47530,6 +47522,25 @@ func (ec *executionContext) marshalOEditAction2ᚖgithubᚗcomᚋkubetailᚑorg�
 		return graphql.Null
 	}
 	return ec._EditAction(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOEvent2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEventᚄ(ctx context.Context, sel ast.SelectionSet, v []*cluster.Event) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNEvent2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEvent(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
 }
 
 func (ec *executionContext) marshalOEvent2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐEvent(ctx context.Context, sel ast.SelectionSet, v *cluster.Event) graphql.Marshaler {

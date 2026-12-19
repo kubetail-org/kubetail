@@ -74,7 +74,7 @@ vi.mock('@/lib/logs-view', () => ({ useLogsView: () => ({ clear: clearView }) })
 // The lookups over the records are the real ones.
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: records.current, unresolved: () => false }),
+  useClusters: () => ({ clusters: records.current }),
 }));
 
 // The picker navigates itself rather than going through `setCluster`, so
@@ -434,7 +434,6 @@ describe('ContextOmnibox', () => {
     { standing: 'not-from-kubeconfig', words: 'Not from kubeconfig', name: 'Cluster: prod, not from kubeconfig' },
     { standing: 'context-gone', words: 'Not in kubeconfig', name: 'Cluster: prod, not in kubeconfig' },
     { standing: 'checking', words: 'Checking…', name: 'Cluster: prod, checking' },
-    { standing: 'unreadable', words: 'Can’t read', name: 'Cluster: prod, can’t read' },
   ])('names the cluster and says it is $standing', ({ standing, words, name }) => {
     serveContexts(['prod'], { standing });
     render(<ContextOmnibox />);
@@ -469,18 +468,6 @@ describe('ContextOmnibox', () => {
     expect(screen.getByTestId('cluster-trigger-name')).toHaveTextContent('prod');
   });
 
-  // A held row's last word on TLS stands while its current one cannot be read.
-  it('keeps the status and the TLS warning of an unreadable record’s held row', () => {
-    serveContexts(['prod'], {
-      standing: 'unreadable',
-      clusterEntry: { server: 'https://prod:6443', insecureSkipTLSVerify: true },
-    });
-    render(<ContextOmnibox />);
-    expect(trigger()).toHaveAccessibleName('Cluster: prod, can’t read, unverified TLS');
-    expect(screen.getByText('Unverified TLS')).toBeInTheDocument();
-    expect(statusButton()).toBeInTheDocument();
-  });
-
   // Cluster names are attacker-controlled: two that differ only by an invisible character
   // must not read the same in the control that names the window's destination.
   it.each(['ready', 'disabled'])('spells out an invisible character in the name at %s', (standing) => {
@@ -492,16 +479,11 @@ describe('ContextOmnibox', () => {
     expect(trigger().getAttribute('aria-label')).not.toContain('\u202e');
   });
 
-  it.each([
-    { standing: 'unreadable', words: 'Can’t read', name: 'Cluster: unknown, can’t read', title: 'Unknown cluster' },
-    { standing: 'gone', words: 'Cluster removed', name: 'Cluster: removed', title: 'Cluster removed' },
-    { standing: 'unsettled', words: 'Choose a cluster', name: 'Cluster: not picked', title: 'Choose a cluster' },
-  ])('says $words with no record to name', ({ standing, words, name, title }) => {
-    serveContexts(['prod'], { context: '', standing });
+  it('says Cluster removed with no record to name', () => {
+    serveContexts(['prod'], { context: '', standing: 'gone' });
     render(<ContextOmnibox />);
-    expect(trigger()).toHaveAccessibleName(name);
-    expect(trigger()).toHaveTextContent(words);
-    expect(trigger()).toHaveTextContent(title);
+    expect(trigger()).toHaveAccessibleName('Cluster: removed');
+    expect(trigger()).toHaveTextContent('Cluster removed');
     expect(screen.queryByRole('button', { name: /^cluster status/i })).not.toBeInTheDocument();
   });
 

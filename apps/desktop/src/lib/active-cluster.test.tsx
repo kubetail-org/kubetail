@@ -142,11 +142,6 @@ function listClusters(rows: ClusterRow[]) {
   pushClusters(channelFor, rows);
 }
 
-// A change to the cluster `id` whose item did not resolve.
-function pushUnresolved(id: string, type = 'Modified') {
-  send({ type: 'next', payload: { data: { clusterCollectionWatch: { type, id, cluster: null } } } });
-}
-
 // A change carrying a raw record, for shapes `clusterOf` does not draw.
 function pushRecord(record: ReturnType<typeof clusterOf>, type = 'Modified') {
   send({ type: 'next', payload: { data: { clusterCollectionWatch: { type, id: record.id, cluster: record } } } });
@@ -272,74 +267,6 @@ describe('useActiveCluster', () => {
     expect(router.state.location.href).toBe(before);
   });
 
-  it('chooses no default while a row never arrives, and a pick still writes', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/chat');
-    await act(async () => {
-      listClusters([{ id: 'c', name: 'prod', current: true }]);
-      pushUnresolved('b', 'Added');
-    });
-    expect(resolved()).toEqual({ scopeID: null, clusterID: null, standing: 'unsettled', ready: false, known: false });
-    expect(search(router).cluster).toBeUndefined();
-
-    act(() => screen.getByRole('button', { name: 'pick-c' }).click());
-    await waitFor(() => expect(search(router).cluster).toBe('c'));
-    expect(resolved()).toMatchObject({ clusterID: 'c', standing: 'ready' });
-  });
-
-  it('waits on a default whose cluster is unresolved', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/chat');
-    const entries = router.history.length;
-    await act(async () => {
-      send({ type: 'open' });
-      // B's last row says it is not the default, and its update cannot be read.
-      send({
-        type: 'next',
-        payload: {
-          data: { clusterCollectionWatch: { type: 'Added', id: 'b', cluster: clusterOf({ id: 'b', name: 'b' }) } },
-        },
-      });
-      send({
-        type: 'next',
-        payload: {
-          data: {
-            clusterCollectionWatch: {
-              type: 'Added',
-              id: 'c',
-              cluster: clusterOf({ id: 'c', name: 'c', current: true }),
-            },
-          },
-        },
-      });
-      pushCollectionWatchBookmark(channelFor, 'clusterCollectionWatch', 'cluster');
-      pushUnresolved('b');
-    });
-    expect(search(router).cluster).toBeUndefined();
-    expect(resolved()).toMatchObject({ standing: 'unsettled' });
-
-    await act(async () => {
-      pushClusterModified(channelFor, { id: 'b', name: 'b', isDefault: true });
-    });
-    await waitFor(() => expect(search(router).cluster).toBe('b'));
-    expect(router.history.length).toBe(entries);
-  });
-
-  it('waits for a settled list before replacing an absent ID', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/chat?cluster=a');
-    const entries = router.history.length;
-    await act(async () => {
-      listClusters([{ id: 'c', name: 'c', current: true }]);
-      pushUnresolved('b', 'Added');
-    });
-    expect(resolved()).toMatchObject({ scopeID: 'a', clusterID: null, standing: 'gone' });
-    expect(search(router).cluster).toBe('a');
-
-    await act(async () => {
-      pushRecord(clusterOf({ id: 'b', name: 'b', isDefault: true }), 'Added');
-    });
-    await waitFor(() => expect(search(router).cluster).toBe('b'));
-    expect(router.history.length).toBe(entries);
-  });
-
   it('removes an absent ID when there is no default', async () => {
     const { router } = await renderWithRouter(buildTree(), '/dashboard?cluster=a&resource=pods');
     await act(async () => {
@@ -357,26 +284,6 @@ describe('useActiveCluster', () => {
     });
     await waitFor(() => expect(search(router).cluster).toBeUndefined());
     expect(resolved()).toMatchObject({ standing: 'no-clusters' });
-  });
-
-  it('holds the window on a record it cannot read', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/chat?cluster=a');
-    await act(async () => {
-      listClusters([{ id: 'a', name: 'prod' }]);
-      pushUnresolved('a');
-    });
-    expect(resolved()).toMatchObject({ clusterID: 'a', standing: 'unreadable', ready: false });
-    expect(search(router).cluster).toBe('a');
-  });
-
-  it('holds the window on a record it has never read', async () => {
-    const { router } = await renderWithRouter(buildTree(), '/chat?cluster=a');
-    await act(async () => {
-      listClusters([{ id: 'b', name: 'b', current: true }]);
-      pushUnresolved('a', 'Added');
-    });
-    expect(resolved()).toMatchObject({ scopeID: 'a', clusterID: null, standing: 'unreadable' });
-    expect(search(router).cluster).toBe('a');
   });
 
   it('shows the held row through a reconnect and starts no turn until the replay ends', async () => {
@@ -407,17 +314,6 @@ describe('useActiveCluster', () => {
 
     await reconnectClusters();
     expect(resolved()).toMatchObject({ standing: 'connecting', known: false });
-  });
-
-  it('reads a record unresolved before a reconnect as unreadable through its replay', async () => {
-    vi.useFakeTimers();
-    await renderWithRouter(buildTree(), '/chat?cluster=a');
-    await act(async () => {
-      listClusters([{ id: 'a', name: 'prod' }]);
-      pushUnresolved('a');
-    });
-    await reconnectClusters();
-    expect(resolved()).toMatchObject({ standing: 'unreadable', ready: false });
   });
 
   it('waits through a reconnect on a record the held list lacks', async () => {
@@ -499,16 +395,6 @@ describe('useActiveCluster', () => {
     });
     expect(search(router).cluster).toBeUndefined();
     expect(resolved()).toMatchObject({ clusterID: null, standing: 'none-selected' });
-  });
-
-  // A stale row can say a chat belongs to another cluster while the default waits.
-  it('does not know the window has no cluster while the default waits', async () => {
-    await renderWithRouter(buildTree(), '/chat');
-    await act(async () => {
-      listClusters([{ id: 'b', name: 'b' }]);
-      pushUnresolved('b');
-    });
-    expect(resolved()).toMatchObject({ scopeID: null, known: false });
   });
 });
 

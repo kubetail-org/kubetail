@@ -15,6 +15,7 @@
 package graph
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -144,4 +145,93 @@ func TestAShellCandidateIsANameAlone(t *testing.T) {
 	if !slices.Equal(fields, []string{"name"}) {
 		t.Errorf("EnvVarShellCandidate fields = %v, want [name]", fields)
 	}
+}
+
+// wholeItemResolvers is each non-null field with a resolver under a collection
+// watch frame's item, and why its error cannot null the item, or what answers
+// it if it does. A resolver error on such a field nulls the item, and the
+// stream then ends (SubscriptionFailureExtension).
+var wholeItemResolvers = map[string]string{
+	"ChatMessage.thinking":              "reads the message's blocks, with no error path",
+	"ChatMessage.toolCalls":             "reads the message's calls, with no error path",
+	"ChatMessage.citations":             "reads the message's citations, with no error path",
+	"ClusterCachedKindSpec.syncEnabled": "negates the stored Paused, with no error path",
+	"MonitorTarget.unknownSignals":      "converts the parsed signals, with no error path",
+	"Incident.subjectAttributes":        "converts the parsed attributes, with no error path",
+	"MonitorTarget.integration":         "fails only for an integration monitorIntegrations lacks, a build fault the ended stream reports",
+}
+
+// A collection watch frame's item is whole: no field with a resolver under it
+// can null it unreviewed. The walk follows every type the item reaches, unions
+// included; a field bound to a Go field directly is the wire test's to show
+// (TestACollectionWatchEndsOnAFrameWhoseItemWentNull).
+func TestCollectionWatchItemsStayWhole(t *testing.T) {
+	resolved := resolverFields()
+	reached := map[string]bool{}
+	var queue []string
+	for name, def := range parsedSchema.Types {
+		if !isCollectionWatchFrame(name) {
+			continue
+		}
+		queue = append(queue, name)
+		// The extension takes the frame's one composite field for its item.
+		var items []string
+		for _, f := range def.Fields {
+			if isComposite(f.Type.Name()) {
+				items = append(items, f.Name)
+			}
+		}
+		if len(items) != 1 {
+			t.Errorf("%s has composite fields %v; a frame carries one item", name, items)
+		}
+	}
+	seen := map[string]bool{}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		def := parsedSchema.Types[name]
+		if seen[name] || def == nil {
+			continue
+		}
+		seen[name] = true
+		for _, p := range parsedSchema.GetPossibleTypes(def) {
+			if p.Name != name {
+				queue = append(queue, p.Name)
+			}
+		}
+		for _, f := range def.Fields {
+			if strings.HasPrefix(f.Name, "__") {
+				continue
+			}
+			queue = append(queue, f.Type.Name())
+			if !f.Type.NonNull || !resolved[name][strings.ToLower(f.Name)] {
+				continue
+			}
+			key := name + "." + f.Name
+			reached[key] = true
+			if _, ok := wholeItemResolvers[key]; !ok {
+				t.Errorf("%s: a non-null field with a resolver under a collection watch item; make it nullable, make its resolver unable to fail, or add it to wholeItemResolvers saying why", key)
+			}
+		}
+	}
+	for key := range wholeItemResolvers {
+		if !reached[key] {
+			t.Errorf("wholeItemResolvers names %s, which is no non-null field with a resolver under a collection watch item", key)
+		}
+	}
+}
+
+// resolverFields is, by GraphQL type, the lowercased names of the fields gqlgen
+// resolves through a resolver: the methods of the type's resolver interface.
+func resolverFields() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	root := reflect.TypeFor[ResolverRoot]()
+	for m := range root.Methods() {
+		fields := map[string]bool{}
+		for f := range m.Type.Out(0).Methods() {
+			fields[strings.ToLower(f.Name)] = true
+		}
+		out[m.Name] = fields
+	}
+	return out
 }

@@ -309,7 +309,8 @@ through as `panic("not implemented")`.
 [`docs/read-contracts/`](../apps/desktop/docs/read-contracts/README.md). A service or store method is named
 and ends as [`go.md`](../apps/desktop/docs/read-contracts/go.md) states; a field is named and described,
 and its resolver reports a failed stream, as
-[`graphql.md`](../apps/desktop/docs/read-contracts/graphql.md) states.
+[`graphql.md`](../apps/desktop/docs/read-contracts/graphql.md) states. **A collection watch item is
+whole**: a resolver under it is nullable or cannot fail (`TestCollectionWatchItemsStayWhole`).
 
 ## Patterns
 

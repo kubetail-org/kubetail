@@ -45,11 +45,10 @@ scope is not the one now subscribed to.
 
 ## Reading a frame
 
-**Detect a frame by its `type`, never by which field is missing.** A nested non-null field that
-errors nulls its parent, so a null item also arrives on ordinary changes: a `Bookmark` is
-`type === 'Bookmark'`. A collection watch's change is keyed by the frame's `id`; one that
-carries no item keeps the item's last row, if it had one, and puts its id in `unresolved`. A
-consumer that judges a deletion by absence reads `unresolved` too: an id there is in the list.
+**Detect a frame by its `type`, never by which field is missing**: a `Bookmark` is
+`type === 'Bookmark'`. A collection watch's change is keyed by the frame's `id`. An `Added` or
+`Modified` always carries its item, so the fold ignores one without, as it ignores a change
+with no `id`; `items` is the whole list.
 
 **Draw what a frame read together from that frame.** A pod's container pills come from its
 `status.containers`, which Local-Server read with the pod's own status in one statement, never
@@ -75,10 +74,10 @@ request: a change of variables or a pause holds nothing, and `reopen()` keeps it
   whole and then died keeps its result as last-known. `keepRefused` keeps a refused one too,
   for a view that draws `error` over what it holds (`usePermissionSettings`).
 - **A held list lacks what was added since.** A caller that acts on a miss waits for a list
-  that can say so: `isAuthoritative(state, phase)` for a lookup by anything but the id,
-  `isAbsent(state, phase, id)` for one by id. `useClusters()` answers
-  `authoritative` and `absent(id)`, `useIncidents()` answers `absent(id)`, and
-  `useActiveCluster()` answers `known`. A caller reads an answer when it renders: an
+  that can say so: `isAuthoritative(state, phase)`, a live list, for a lookup by anything but
+  the id, `isAbsent(state, phase, id)`, an id a live list does not hold, for one by id.
+  `useClusters()` answers `authoritative` and `absent(id)`, `useIncidents()` answers
+  `absent(id)`, and `useActiveCluster()` answers `known`. A caller reads an answer when it renders: an
   absence that comes and goes between two renders was never read, and cancels nothing.
 
 → [ADR: hold a watch's last result at the fold](../adr/2026-12-18-hold-a-watchs-last-result-at-the-fold.md)

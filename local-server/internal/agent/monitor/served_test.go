@@ -15,6 +15,7 @@
 package monitor
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -61,27 +62,29 @@ func TestListSignalsAnswersEveryRegisteredSignal(t *testing.T) {
 
 // A target's read state and unknown signals are derived against the signals
 // the build registers: a retired signal's entry is left out, the entries left
-// decide the state, and the map is served as canonical JSON.
+// decide the state, and the signals are served sorted by name.
 func TestATargetsReadStateIsDerivedFromItsRegisteredSignals(t *testing.T) {
 	m := newTestMonitor(t)
 	for name, tc := range map[string]struct {
 		read    bool
 		unknown string
 		state   ReadState
-		served  string
+		served  []UnknownSignal
 	}{
-		"never read":          {read: false, unknown: `{}`, state: ReadStateNeverRead, served: `{}`},
-		"judging everything":  {read: true, unknown: `{}`, state: ReadStateOk, served: `{}`},
-		"judging some":        {read: true, unknown: `{"fake.flip":"timeout"}`, state: ReadStatePartial, served: `{"fake.flip":"timeout"}`},
-		"judging nothing":     {read: true, unknown: `{"fake.flip":"disabled", "fake.crash":"not_ready"}`, state: ReadStateFailed, served: `{"fake.crash":"not_ready","fake.flip":"disabled"}`},
-		"a retired signal":    {read: true, unknown: `{"fake.gone":"invalid"}`, state: ReadStateOk, served: `{}`},
-		"failed but retired":  {read: true, unknown: `{"fake.gone":"invalid","fake.flip":"timeout","fake.crash":"timeout"}`, state: ReadStateFailed, served: `{"fake.crash":"timeout","fake.flip":"timeout"}`},
-		"another integration": {read: true, unknown: `{"other.down":"timeout"}`, state: ReadStateOk, served: `{}`},
+		"never read":         {read: false, unknown: `{}`, state: ReadStateNeverRead, served: []UnknownSignal{}},
+		"judging everything": {read: true, unknown: `{}`, state: ReadStateOk, served: []UnknownSignal{}},
+		"judging some":       {read: true, unknown: `{"fake.flip":"timeout"}`, state: ReadStatePartial, served: []UnknownSignal{{Name: "fake.flip", Reason: CodeTimeout}}},
+		"judging nothing": {read: true, unknown: `{"fake.flip":"disabled", "fake.crash":"not_ready"}`, state: ReadStateFailed,
+			served: []UnknownSignal{{Name: "fake.crash", Reason: CodeNotReady}, {Name: "fake.flip", Reason: CodeDisabled}}},
+		"a retired signal": {read: true, unknown: `{"fake.gone":"invalid"}`, state: ReadStateOk, served: []UnknownSignal{}},
+		"failed but retired": {read: true, unknown: `{"fake.gone":"invalid","fake.flip":"timeout","fake.crash":"timeout"}`, state: ReadStateFailed,
+			served: []UnknownSignal{{Name: "fake.crash", Reason: CodeTimeout}, {Name: "fake.flip", Reason: CodeTimeout}}},
+		"another integration": {read: true, unknown: `{"other.down":"timeout"}`, state: ReadStateOk, served: []UnknownSignal{}},
 	} {
 		got, err := m.servedTarget(storedTarget{id: "t1", integration: "fake", read: tc.read, unknown: tc.unknown})
 		require.NoError(t, err, name)
 		assert.Equal(t, tc.state, got.ReadState, name)
-		assert.Equal(t, tc.served, got.UnknownJSON, name)
+		assert.Equal(t, tc.served, got.UnknownSignals, name)
 	}
 
 	_, err := m.servedTarget(storedTarget{id: "t1", integration: "fake", unknown: `[`})
@@ -96,7 +99,44 @@ func TestARetiredSignalsEntryLeavesTheTargetEqual(t *testing.T) {
 	require.NoError(t, err)
 	b, err := m.servedTarget(storedTarget{id: "t1", integration: "fake", read: true, unknown: `{"fake.gone":"unavailable","fake.flip":"timeout"}`})
 	require.NoError(t, err)
-	assert.True(t, a == b)
+	assert.True(t, a.Equal(b))
+}
+
+// Equal counts every field: a record that differs from another in any one is
+// not equal to it, so the watch sends it.
+func TestEqualCountsEveryField(t *testing.T) {
+	t.Run("target", func(t *testing.T) { assertEqualCountsEveryField(t, MonitorTarget.Equal) })
+	t.Run("incident", func(t *testing.T) { assertEqualCountsEveryField(t, Incident.Equal) })
+}
+
+// assertEqualCountsEveryField changes each field of a zero T in turn, and
+// asserts equal tells it from the zero T.
+func assertEqualCountsEveryField[T any](t *testing.T, equal func(T, T) bool) {
+	var zero T
+	require.True(t, equal(zero, zero))
+	for i := range reflect.TypeFor[T]().NumField() {
+		var changed T
+		f := reflect.ValueOf(&changed).Elem().Field(i)
+		switch f.Kind() {
+		case reflect.String:
+			f.SetString("x")
+		case reflect.Bool:
+			f.SetBool(true)
+		case reflect.Int:
+			f.SetInt(1)
+		case reflect.Slice:
+			f.Set(reflect.MakeSlice(f.Type(), 1, 1))
+		case reflect.Struct:
+			if f.Type() == reflect.TypeFor[time.Time]() {
+				f.Set(reflect.ValueOf(t0))
+			} else {
+				f.Field(0).SetString("x")
+			}
+		default:
+			t.Fatalf("%s: a field of kind %s; teach this test to change it", f.Type(), f.Kind())
+		}
+		assert.False(t, equal(zero, changed), reflect.TypeFor[T]().Field(i).Name)
+	}
 }
 
 func TestCollectionWatchFrameIDIsItsItems(t *testing.T) {

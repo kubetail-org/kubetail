@@ -18,23 +18,19 @@ import type { Delivery, SubscriptionPhase, SubscriptionReducer } from './use-fol
 // A map keyed by item id, accumulated from a collection watch.
 export type Keyed<T> = ReadonlyMap<string, T>;
 
-// What a list holds: a row per item it could read, and the ids of the items it names whose
-// latest frame's item did not resolve. An unresolved id keeps its last row where it had one;
-// either way the item is in the list, so its absence from `items` is no deletion.
-type Listing<T> = { items: Keyed<T>; unresolved: ReadonlySet<string> };
-
-// `items` and `unresolved` are the last whole list, with the changes since: a stream's snapshot
-// builds in `replay` and replaces them at the stream's first Bookmark. `snapshotComplete`
-// says they are a whole list. `revision` is the last Bookmark's, null until one carries one.
-export type CollectionState<T> = Listing<T> & {
+// `items` is the last whole list, with the changes since: a stream's snapshot builds in
+// `replay` and replaces it at the stream's first Bookmark. `snapshotComplete` says it is a
+// whole list. `revision` is the last Bookmark's, null until one carries one.
+export type CollectionState<T> = {
+  items: Keyed<T>;
   snapshotComplete: boolean;
   revision: number | null;
-  replay: Listing<T> | null;
+  replay: Keyed<T> | null;
 };
 
 // One frame as a collection watch delivers it: the change type, the item's id and the item,
-// and a Bookmark's revision where the watch sends one. The item is null on the Bookmark and
-// on a change whose nested non-null field errored; the id is null on the Bookmark alone.
+// and a Bookmark's revision where the watch sends one. The item and the id are null on the
+// Bookmark alone; a Deleted's item is not read.
 export type CollectionChange<T> = {
   type: string;
   id: string | null | undefined;
@@ -42,31 +38,27 @@ export type CollectionChange<T> = {
   revision?: number | null;
 };
 
-type WritableListing<T> = { items: Map<string, T>; unresolved: Set<string> };
-
-const emptyListing = <T>(): Listing<T> => ({ items: new Map(), unresolved: new Set() });
-
-// Added and Modified upsert, Deleted removes by id. A change whose item did not resolve
-// marks the id unresolved and keeps the item's last row. The Bookmark is detected by `type`,
-// never by a missing item. A later Bookmark moves the revision alone. A listing is copied
-// on its first write in a batch, so a batch that writes nothing to the shown list leaves it.
+// Added and Modified upsert, Deleted removes by id. A change with no id, or an upsert with no
+// item, is ignored. The Bookmark is detected by `type`, never by a missing item. A later
+// Bookmark moves the revision alone. A map is copied on its first write in a batch, so a
+// batch that writes nothing to the shown list leaves it.
 export function collectionWatchReducer<Data, T>(
   select: (data: Data) => CollectionChange<T>,
 ): SubscriptionReducer<Data, CollectionState<T>> {
   const reduce: SubscriptionReducer<Data, CollectionState<T>> = (prev, frames) => {
-    let shown: Listing<T> = prev ?? emptyListing();
+    let shown: Keyed<T> = prev?.items ?? new Map<string, T>();
     let snapshotComplete = prev?.snapshotComplete ?? false;
     let revision = prev?.revision ?? null;
-    let replay = prev ? prev.replay : emptyListing<T>();
-    const copied = new Set<Listing<T>>();
-    const copyOf = (listing: Listing<T>): WritableListing<T> => {
-      if (copied.has(listing)) return listing as WritableListing<T>;
-      const copy = { items: new Map(listing.items), unresolved: new Set(listing.unresolved) };
+    let replay = prev ? prev.replay : new Map<string, T>();
+    const copied = new Set<Keyed<T>>();
+    const copyOf = (items: Keyed<T>): Map<string, T> => {
+      if (copied.has(items)) return items as Map<string, T>;
+      const copy = new Map(items);
       copied.add(copy);
       return copy;
     };
-    // The listing a change lands in: the replay while one builds, the shown list after.
-    const writable = (): WritableListing<T> => {
+    // The map a change lands in: the replay while one builds, the shown list after.
+    const writable = (): Map<string, T> => {
       const copy = copyOf(replay ?? shown);
       if (replay) replay = copy;
       else shown = copy;
@@ -85,31 +77,18 @@ export function collectionWatchReducer<Data, T>(
       }
       if (!id) return;
       if (type === 'Deleted') {
-        const { items, unresolved } = writable();
-        items.delete(id);
-        unresolved.delete(id);
+        writable().delete(id);
         // A Deleted says the row is gone, so it leaves the list on show before the Bookmark.
-        if (replay && (shown.items.has(id) || shown.unresolved.has(id))) {
+        if (replay && shown.has(id)) {
           const trimmed = copyOf(shown);
-          trimmed.items.delete(id);
-          trimmed.unresolved.delete(id);
+          trimmed.delete(id);
           shown = trimmed;
         }
         return;
       }
-      if (item) {
-        const { items, unresolved } = writable();
-        items.set(id, item);
-        unresolved.delete(id);
-        return;
-      }
-      // The last row: the replay's, else the shown list's.
-      const last = replay && (replay.items.get(id) ?? shown.items.get(id));
-      const { items, unresolved } = writable();
-      if (last) items.set(id, last);
-      unresolved.add(id);
+      if (item) writable().set(id, item);
     });
-    return { items: shown.items, unresolved: shown.unresolved, snapshotComplete, revision, replay };
+    return { items: shown, snapshotComplete, revision, replay };
   };
   reduce.restart = restartCollectionWatch;
   reduce.delivery = collectionDelivery;
@@ -125,29 +104,16 @@ export function collectionDelivery(state: CollectionState<unknown>): Delivery {
 // What a reconnect's stream folds onto: the last whole list stays on show while the
 // replay builds beside it.
 export function restartCollectionWatch<S extends CollectionState<unknown>>(last: S): S {
-  return { ...last, replay: emptyListing() };
+  return { ...last, replay: new Map() };
 }
 
-// Whether what the list lacks does not exist: it is live, and holds a row for every item
-// it names. A held list lacks whatever was added since, until the replay's Bookmark.
+// Whether what the list lacks does not exist: it is live. A held list lacks whatever was
+// added since, until the replay's Bookmark.
 export function isAuthoritative(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase): boolean {
-  if (phase !== 'live' || !state) return false;
-  for (const id of state.unresolved) if (!state.items.has(id)) return false;
-  return true;
+  return phase === 'live' && state !== undefined;
 }
 
-// Whether the item `id` names does not exist: a live list neither holds nor names it.
+// Whether the item `id` names does not exist: a live list does not hold it.
 export function isAbsent(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase, id: string): boolean {
-  return phase === 'live' && state !== undefined && !state.items.has(id) && !state.unresolved.has(id);
-}
-
-// Whether the list names `id` but its latest frame's item did not resolve. A row may still be
-// held for it, which is then stale. Through a replay this reads the list on show.
-export function isUnresolved(state: CollectionState<unknown> | undefined, id: string): boolean {
-  return state?.unresolved.has(id) ?? false;
-}
-
-// Whether every row on show is current: the list is live and holds nothing unresolved.
-export function isSettled(state: CollectionState<unknown> | undefined, phase: SubscriptionPhase): boolean {
-  return phase === 'live' && state !== undefined && state.unresolved.size === 0;
+  return phase === 'live' && state !== undefined && !state.items.has(id);
 }

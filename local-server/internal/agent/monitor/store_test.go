@@ -17,6 +17,7 @@ package monitor
 import (
 	"database/sql"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -457,6 +458,47 @@ func TestNoAttributesOrDetailStoreAsEmptyObjects(t *testing.T) {
 
 	assert.Equal(t, 1, count(t, st.db, `SELECT count(*) FROM incidents i JOIN incident_occurrences o ON o.incident_id = i.id
 		WHERE i.subject_attributes_json = '{}' AND o.detail_json = '{}'`))
+}
+
+// A subject's attributes are display detail: a stored value that does not
+// parse is served as none, and the incident is still served.
+// It is warned of once until its value changes, however often the watches
+// reread it, and forgotten once it parses. Serial: it captures the
+// process-wide logger.
+func TestAnIncidentWhoseAttributesDoNotParseIsServedWithNone(t *testing.T) {
+	logs := testutil.CaptureLogs(t)
+	st := openTestStore(t)
+	newCommitter(t, st, targetOf(t, st, "t")).mustAt(0, seeing(flip.Name, "web"))
+	setAttributes := func(stored string) {
+		_, err := st.db.Write.Exec(`UPDATE incidents SET subject_attributes_json = ?`, stored)
+		require.NoError(t, err)
+	}
+	read := func() {
+		got, err := st.servedIncidents(t.Context())
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Equal(t, "Deployment web", got[0].SubjectLabel)
+		assert.Equal(t, []Attribute{}, got[0].SubjectAttributes)
+	}
+	const warning = "an incident's subject attributes do not parse"
+
+	setAttributes(`{"name": 1}`)
+	read()
+	read()
+	assert.Equal(t, 1, strings.Count(logs.String(), warning))
+
+	setAttributes(`{"name": 2}`)
+	read()
+	assert.Equal(t, 2, strings.Count(logs.String(), warning))
+
+	setAttributes(`{"name": "web"}`)
+	_, err := st.servedIncidents(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, st.unparsed)
+
+	setAttributes(`{"name": 2}`)
+	read()
+	assert.Equal(t, 3, strings.Count(logs.String(), warning))
 }
 
 // Each of the store's other statements that fails fails its call, naming it.

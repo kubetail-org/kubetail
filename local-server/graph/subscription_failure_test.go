@@ -19,8 +19,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -31,12 +33,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/kubetail-org/kubetail/local-server/graph"
+	"github.com/kubetail-org/kubetail/local-server/internal/agent/chat"
 	"github.com/kubetail-org/kubetail/local-server/internal/agent/monitor"
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/oauth"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/memory"
 )
 
 const clustersWatchQuery = `subscription { clusterCollectionWatch { type cluster { id } } }`
@@ -309,6 +314,424 @@ func TestChatCollectionWatchReportsItsFailure(t *testing.T) {
 	require.Len(t, failed, 1)
 	assert.Equal(t, "next", failed[0].event)
 	assert.Contains(t, failed[0].data, `"data":null`)
+}
+
+// A frame whose item went null is not sent: the stream ends with one
+// errors-only frame marked as a failed stream, though the source is still
+// open, and the source is torn down. The Bookmark behind it is never sent.
+func TestAFrameWhoseItemWentNullEndsTheStream(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*fakeClusterService)
+		query  string
+	}{
+		"a zero time on the item": {
+			change: func(svc *fakeClusterService) { svc.clusters["1"].CreatedAt = time.Time{} },
+			query:  `subscription { clusterCollectionWatch { type id cluster { id createdAt } } }`,
+		},
+		"an aliased watch and item": {
+			change: func(svc *fakeClusterService) { svc.clusters["1"].CreatedAt = time.Time{} },
+			query:  `subscription { w: clusterCollectionWatch { type id c: cluster { id made: createdAt } } }`,
+		},
+		"a zero time down a list of non-null items": {
+			change: func(svc *fakeClusterService) {
+				svc.clusters["1"].Conditions = []cluster.Condition{{Type: "Connected", Status: "True", Reason: "Probed"}}
+			},
+			query: `subscription { clusterCollectionWatch { type id cluster { id conditions { type transitionedAt } } } }`,
+		},
+		"an item selected through fragments": {
+			change: func(svc *fakeClusterService) { svc.clusters["1"].CreatedAt = time.Time{} },
+			query:  `subscription { clusterCollectionWatch { ...F } } fragment F on ClusterCollectionWatchFrame { type cluster { ... on Cluster { createdAt } } }`,
+		},
+		"a watch selected through fragments": {
+			change: func(svc *fakeClusterService) { svc.clusters["1"].CreatedAt = time.Time{} },
+			query:  `subscription { ...R } fragment R on Subscription { ... on Subscription { clusterCollectionWatch { type cluster { createdAt } } } }`,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			url, svc := clusterServer(t, tc.change, nil)
+
+			resp := openSSESubscription(t, url, "", tc.query)
+			defer resp.Body.Close()
+			got := collectSSE(t, sseEvents(t, resp))
+			require.Len(t, got, 2, "one frame, then complete")
+			assert.Equal(t, "complete", got[1].event)
+			f := decodeFrame(t, got[0])
+			assert.Nil(t, f.Data, "errors-only")
+			assert.Equal(t, "stream", f.Extensions["subscriptionFailed"])
+			require.NotEmpty(t, f.Errors)
+			testutil.Wait(t, svc.watchEnded, "the source to be torn down")
+		})
+	}
+}
+
+// An error under a nullable field below the item nulls that field alone: the
+// frame carries its item, and the stream goes on.
+func TestAnErrorUnderANullableFieldOfTheItemKeepsTheStream(t *testing.T) {
+	url, _ := clusterServer(t, func(svc *fakeClusterService) { svc.caches[0].CreatedAt = time.Time{} }, nil)
+
+	resp := openSSESubscription(t, url, "", `subscription { clusterCollectionWatch { type cluster { id caches { createdAt } } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+
+	f := decodeFrame(t, nextSSE(t, events))
+	item := f.Data["clusterCollectionWatch"].(map[string]any)["cluster"].(map[string]any)
+	assert.Equal(t, "1", item["id"])
+	assert.Nil(t, item["caches"])
+	require.Len(t, f.Errors, 1)
+	assert.Equal(t, []any{"cluster", "caches", float64(0), "createdAt"}, f.Errors[0].Path)
+	assertBookmarkNext(t, events, "clusterCollectionWatch")
+}
+
+// assertBookmarkNext asserts the watch's next frame is its Bookmark: the stream
+// went on.
+func assertBookmarkNext(t *testing.T, events <-chan sseEvent, watch string) {
+	t.Helper()
+	frame, _ := decodeFrame(t, nextSSE(t, events)).Data[watch].(map[string]any)
+	assert.Equal(t, "Bookmark", frame["type"])
+}
+
+// sendThenWait sends frames, then holds the stream open until ctx ends, as a
+// live watch does.
+func sendThenWait[T any](ctx context.Context, frames ...T) <-chan T {
+	ch := make(chan T)
+	go func() {
+		defer close(ch)
+		for _, f := range frames {
+			select {
+			case ch <- f:
+			case <-ctx.Done():
+				return
+			}
+		}
+		<-ctx.Done()
+	}()
+	return ch
+}
+
+// watchingChat serves each chat watch from its frames.
+type watchingChat struct {
+	chat.Service
+	chats    []chat.ChatCollectionWatchFrame
+	messages []chat.ChatMessageCollectionWatchFrame
+}
+
+func (c watchingChat) WatchCollection(ctx context.Context) (*chat.Stream[chat.ChatCollectionWatchFrame], error) {
+	return &chat.Stream[chat.ChatCollectionWatchFrame]{Frames: sendThenWait(ctx, c.chats...)}, nil
+}
+
+func (c watchingChat) WatchMessageCollection(ctx context.Context, _ chat.ChatID) (*chat.Stream[chat.ChatMessageCollectionWatchFrame], error) {
+	return &chat.Stream[chat.ChatMessageCollectionWatchFrame]{Frames: sendThenWait(ctx, c.messages...)}, nil
+}
+
+// watchingMonitor serves each monitor collection watch from its frames.
+type watchingMonitor struct {
+	errMonitor
+	targets   []monitor.MonitorTargetCollectionWatchFrame
+	incidents []monitor.IncidentCollectionWatchFrame
+}
+
+func (m watchingMonitor) WatchTargetCollection(ctx context.Context) (*monitor.Stream[monitor.MonitorTargetCollectionWatchFrame], error) {
+	return &monitor.Stream[monitor.MonitorTargetCollectionWatchFrame]{Frames: sendThenWait(ctx, m.targets...)}, nil
+}
+
+func (m watchingMonitor) WatchIncidentCollection(ctx context.Context) (*monitor.Stream[monitor.IncidentCollectionWatchFrame], error) {
+	return &monitor.Stream[monitor.IncidentCollectionWatchFrame]{Frames: sendThenWait(ctx, m.incidents...)}, nil
+}
+
+// watchingMemory serves the memory watch from its frames.
+type watchingMemory struct {
+	memory.Service
+	frames []memory.MemoryCollectionWatchFrame
+}
+
+func (m watchingMemory) WatchCollectionByCluster(ctx context.Context, _ apimeta.ClusterID) (*memory.Stream[memory.MemoryCollectionWatchFrame], error) {
+	return &memory.Stream[memory.MemoryCollectionWatchFrame]{Frames: sendThenWait(ctx, m.frames...)}, nil
+}
+
+// failField fails one field of one type wherever it resolves.
+func failField(object, field string) graphql.FieldMiddleware {
+	return func(ctx context.Context, next graphql.Resolver) (any, error) {
+		if fc := graphql.GetFieldContext(ctx); fc.Object == object && fc.Field.Name == field {
+			return nil, errors.New("injected failure")
+		}
+		return next(ctx)
+	}
+}
+
+// clusterServer serves a fake cluster service holding fixture "1" as change
+// leaves it, with aroundFields around every field unless nil.
+func clusterServer(t *testing.T, change func(*fakeClusterService), aroundFields graphql.FieldMiddleware) (string, *fakeClusterService) {
+	t.Helper()
+	svc := newFakeClusterService(clusterFixtures()[:1])
+	svc.watchEnded = make(chan struct{})
+	change(svc)
+	srv := httptest.NewServer(graph.NewServerAroundFields(context.Background(), &graph.Resolver{ClusterSvc: svc, Auth: newFakeAuth(oauth.Identity{})}, aroundFields))
+	t.Cleanup(srv.Close)
+	return srv.URL, svc
+}
+
+// resolverServer serves r.
+func resolverServer(t *testing.T, r *graph.Resolver) string {
+	t.Helper()
+	srv := httptest.NewServer(graph.NewServer(context.Background(), r))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
+// No collection watch sends an Added whose item went null, however its item
+// fails: the stream ends with one errors-only frame marked as a failed stream.
+// A case per watch, so a new watch needs one.
+func TestACollectionWatchEndsOnAFrameWhoseItemWentNull(t *testing.T) {
+	added := apimeta.CollectionWatchFrameAdded
+	cases := map[string]struct {
+		server func(t *testing.T) string
+		query  string
+	}{
+		"clusterCollectionWatch": {
+			server: func(t *testing.T) string {
+				url, _ := clusterServer(t, func(svc *fakeClusterService) { svc.clusters["1"].CreatedAt = time.Time{} }, nil)
+				return url
+			},
+			query: `subscription { clusterCollectionWatch { type id cluster { id createdAt } } }`,
+		},
+		"clusterCacheCollectionWatch": {
+			server: func(t *testing.T) string {
+				url, _ := clusterServer(t, func(svc *fakeClusterService) { svc.caches[0].CreatedAt = time.Time{} }, nil)
+				return url
+			},
+			query: `subscription { clusterCacheCollectionWatch { type id cache { id createdAt } } }`,
+		},
+		"clusterCachedKindCollectionWatch": {
+			server: func(t *testing.T) string {
+				url, _ := clusterServer(t, func(svc *fakeClusterService) { svc.cachedKinds[0].CreatedAt = time.Time{} }, nil)
+				return url
+			},
+			query: `subscription { clusterCachedKindCollectionWatch(cacheID: "101") { type id kind { id createdAt } } }`,
+		},
+		"clusterCachedDataKindCollectionWatch": {
+			server: func(t *testing.T) string {
+				url, _ := clusterServer(t, func(svc *fakeClusterService) {
+					svc.kinds = map[cluster.ClusterID][]cluster.ClusterCachedDataKind{"1": {{APIVersion: "apps/v1", Kind: "Deployment", Resource: "deployments"}}}
+				}, failField("ClusterCachedDataKind", "resource"))
+				return url
+			},
+			query: `subscription { clusterCachedDataKindCollectionWatch(id: "1", cacheID: "101") { type id kind { resource } } }`,
+		},
+		"clusterCachedDataEventCollectionWatch": {
+			server: func(t *testing.T) string {
+				url, _ := clusterServer(t, func(svc *fakeClusterService) {
+					svc.dataEvents = map[cluster.ClusterID][]cluster.ClusterCachedDataEvent{"1": {{UID: "e1"}}}
+				}, failField("ClusterCachedDataEvent", "uid"))
+				return url
+			},
+			query: `subscription { clusterCachedDataEventCollectionWatch(id: "1", cacheID: "101") { type id event { uid } } }`,
+		},
+		"clusterCachedDataObjectCollectionWatch": {
+			server: func(t *testing.T) string {
+				url, _ := clusterServer(t, func(svc *fakeClusterService) {
+					svc.dataObjects = map[cluster.ClusterID][]cluster.ClusterCachedDataObject{"1": {{UID: "o1"}}}
+				}, failField("ClusterCachedDataObject", "uid"))
+				return url
+			},
+			query: `subscription { clusterCachedDataObjectCollectionWatch(id: "1", cacheID: "101", apiVersion: "apps/v1", resource: "deployments") { type id object { uid } } }`,
+		},
+		"chatCollectionWatch": {
+			server: func(t *testing.T) string {
+				return resolverServer(t, &graph.Resolver{ChatSvc: watchingChat{chats: []chat.ChatCollectionWatchFrame{{Type: added, Chat: &chat.Chat{ID: "c1"}}}}})
+			},
+			query: `subscription { chatCollectionWatch { type id chat { id createdAt } } }`,
+		},
+		"chatMessageCollectionWatch": {
+			server: func(t *testing.T) string {
+				return resolverServer(t, &graph.Resolver{ChatSvc: watchingChat{messages: []chat.ChatMessageCollectionWatchFrame{{Type: added, Message: &chat.ChatMessage{ID: "m1"}}}}})
+			},
+			query: `subscription { chatMessageCollectionWatch(chatID: "c1") { type id message { id createdAt } } }`,
+		},
+		"monitorTargetCollectionWatch": {
+			server: func(t *testing.T) string {
+				return resolverServer(t, &graph.Resolver{Monitor: watchingMonitor{targets: []monitor.MonitorTargetCollectionWatchFrame{
+					{Type: added, Target: &monitor.MonitorTarget{ID: "t1", Integration: "other"}},
+				}}})
+			},
+			query: `subscription { monitorTargetCollectionWatch { type id target { id integration } } }`,
+		},
+		"incidentCollectionWatch": {
+			server: func(t *testing.T) string {
+				return resolverServer(t, &graph.Resolver{Monitor: watchingMonitor{incidents: []monitor.IncidentCollectionWatchFrame{
+					{Type: added, Incident: &monitor.Incident{ID: "i1"}},
+				}}})
+			},
+			query: `subscription { incidentCollectionWatch { type id incident { id firstSeenAt } } }`,
+		},
+		"memoryCollectionWatch": {
+			server: func(t *testing.T) string {
+				return resolverServer(t, &graph.Resolver{MemorySvc: watchingMemory{frames: []memory.MemoryCollectionWatchFrame{
+					{Type: added, Memory: &memory.Memory{ID: "m1"}},
+				}}})
+			},
+			query: `subscription { memoryCollectionWatch(clusterID: "1") { type id memory { id updatedAt } } }`,
+		},
+		"notificationCollectionWatch": {
+			server: func(t *testing.T) string {
+				srv, db, _ := newNotificationServer(t)
+				_, err := db.Write.Exec(`UPDATE notifications SET occurred_at = ? WHERE id = 'n-i1'`, time.Time{}.UnixMilli())
+				require.NoError(t, err)
+				return srv.URL
+			},
+			query: `subscription { notificationCollectionWatch { type id notification { id occurredAt } } }`,
+		},
+	}
+	assert.ElementsMatch(t, graph.CollectionWatchFields(), slices.Collect(maps.Keys(cases)), "a case per collection watch")
+
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			resp := openSSESubscription(t, tc.server(t), "", tc.query)
+			defer resp.Body.Close()
+
+			got := collectSSE(t, sseEvents(t, resp))
+			require.NotEmpty(t, got)
+			assert.Equal(t, "complete", got[len(got)-1].event)
+			data := got[:len(got)-1]
+			require.NotEmpty(t, data)
+			for _, ev := range data[:len(data)-1] {
+				f := decodeFrame(t, ev)
+				frame, _ := f.Data[name].(map[string]any)
+				assert.False(t, frame["id"] != nil && frame[itemKey(frame)] == nil, "a frame with an id and a null item: %s", ev.data)
+			}
+			last := decodeFrame(t, data[len(data)-1])
+			assert.Nil(t, last.Data, "errors-only")
+			assert.NotEmpty(t, last.Errors)
+			assert.Equal(t, "stream", last.Extensions["subscriptionFailed"])
+		})
+	}
+}
+
+// itemKey is a frame's item field: every key but type, id and cacheID.
+func itemKey(frame map[string]any) string {
+	for k := range frame {
+		if k != "type" && k != "id" && k != "cacheID" {
+			return k
+		}
+	}
+	return ""
+}
+
+// A notification whose destination has no union member arrives whole but for a
+// null destination and its error, and the stream goes on.
+func TestANotificationWithAnUnknownDestinationKeepsTheStream(t *testing.T) {
+	srv, db, _ := newNotificationServer(t)
+	_, err := db.Write.Exec(`UPDATE notifications SET destination_json = '{"type":"elsewhere"}' WHERE id = 'n-i1'`)
+	require.NoError(t, err)
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { notificationCollectionWatch { type id notification { id destination { __typename } } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+
+	var bad gqlFrame
+	for range 2 {
+		f := decodeFrame(t, nextSSE(t, events))
+		if len(f.Errors) > 0 {
+			bad = f
+		}
+	}
+	require.Len(t, bad.Errors, 1)
+	n := bad.Data["notificationCollectionWatch"].(map[string]any)["notification"].(map[string]any)
+	assert.Equal(t, "n-i1", n["id"])
+	assert.Nil(t, n["destination"])
+	assert.NotContains(t, bad.Extensions, "subscriptionFailed")
+	assertBookmarkNext(t, events, "notificationCollectionWatch")
+}
+
+// Only a collection watch's frame is guarded: a state watch's frame with a
+// field error is sent as it is.
+func TestAStateWatchFrameWithAFieldErrorIsSentAsItIs(t *testing.T) {
+	url, _ := clusterServer(t, func(*fakeClusterService) {}, failField("ClusterCacheStats", "bytes"))
+
+	resp := openSSESubscription(t, url, "", `subscription { clusterCacheStatsStateWatch(id: "1", cacheID: "101") { exists bytes } }`)
+	defer resp.Body.Close()
+	f := decodeFrame(t, nextSSE(t, sseEvents(t, resp)))
+	require.Len(t, f.Errors, 1)
+	assert.Contains(t, f.Errors[0].Message, "injected failure")
+	assert.NotContains(t, f.Extensions, "subscriptionFailed")
+}
+
+// An error on a frame's own field, beside the item, nulls that field alone.
+func TestAnErrorBesideTheItemKeepsTheStream(t *testing.T) {
+	url, _ := clusterServer(t, func(*fakeClusterService) {}, failField("ClusterCollectionWatchFrame", "id"))
+
+	resp := openSSESubscription(t, url, "", `subscription { clusterCollectionWatch { type id cluster { id } } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	f := decodeFrame(t, nextSSE(t, events))
+	require.Len(t, f.Errors, 1)
+	frame := f.Data["clusterCollectionWatch"].(map[string]any)
+	assert.Nil(t, frame["id"])
+	assert.NotNil(t, frame["cluster"])
+	assertBookmarkNext(t, events, "clusterCollectionWatch")
+}
+
+// nestedListWatches are the collection watches whose item carries a list read
+// on selection, each with every such list selected.
+var nestedListWatches = []struct {
+	watch, query, item string
+	lists              []string
+}{
+	{"clusterCollectionWatch", `subscription { clusterCollectionWatch { type cluster { id caches { id } events { id } } } }`, "cluster", []string{"caches", "events"}},
+	{"clusterCacheCollectionWatch", `subscription { clusterCacheCollectionWatch { type cache { id kinds { resource } cachedKinds { id } events { id } } } }`, "cache", []string{"kinds", "cachedKinds", "events"}},
+	{"clusterCachedKindCollectionWatch", `subscription { clusterCachedKindCollectionWatch(cacheID: "101") { type kind { id events { id } } } }`, "kind", []string{"events"}},
+}
+
+// A list read under an item that fails nulls that list alone: the frame carries
+// its item and the error, and the stream goes on.
+func TestAFailedListReadUnderAnItemNullsTheListAlone(t *testing.T) {
+	for _, tc := range nestedListWatches {
+		t.Run(tc.watch, func(t *testing.T) {
+			url, _ := clusterServer(t, func(svc *fakeClusterService) { svc.nestedErr = errors.New("beehive read failed") }, nil)
+
+			resp := openSSESubscription(t, url, "", tc.query)
+			defer resp.Body.Close()
+			events := sseEvents(t, resp)
+
+			f := decodeFrame(t, nextSSE(t, events))
+			item, ok := f.Data[tc.watch].(map[string]any)[tc.item].(map[string]any)
+			require.True(t, ok, "the item is served")
+			for _, list := range tc.lists {
+				assert.Contains(t, item, list)
+				assert.Nil(t, item[list], list)
+			}
+			require.Len(t, f.Errors, len(tc.lists))
+			assert.Contains(t, f.Errors[0].Message, "beehive read failed")
+			assert.NotContains(t, f.Extensions, "subscriptionFailed")
+			assertBookmarkNext(t, events, tc.watch)
+		})
+	}
+}
+
+// A list read under an item that finds nothing answers [], never null.
+func TestAnEmptyListReadUnderAnItemAnswersAnEmptyList(t *testing.T) {
+	for _, tc := range nestedListWatches {
+		t.Run(tc.watch, func(t *testing.T) {
+			url, _ := clusterServer(t, func(svc *fakeClusterService) {
+				if tc.item == "cluster" {
+					svc.caches = nil
+				} else {
+					svc.cachedKinds = []cluster.ClusterCachedKind{{ID: fixtureKindID("1"), Owner: cluster.ObjectRef{ID: fixtureCacheID("1"), Kind: "ClusterCache"}}}
+				}
+			}, nil)
+
+			resp := openSSESubscription(t, url, "", tc.query)
+			defer resp.Body.Close()
+			f := decodeFrame(t, nextSSE(t, sseEvents(t, resp)))
+			require.Empty(t, f.Errors)
+			item := f.Data[tc.watch].(map[string]any)[tc.item].(map[string]any)
+			for _, list := range tc.lists {
+				if tc.item == "cache" && list == "cachedKinds" {
+					continue // the fixture's one kind, so the cached kind watch has an item
+				}
+				assert.Equal(t, []any{}, item[list], list)
+			}
+		})
+	}
 }
 
 // The complement: a healthy watch's frames stay clean, so a consumer treating any

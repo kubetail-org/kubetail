@@ -19,10 +19,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 // Mocks ---------------------------------------------------------------
 
 // The window's cluster, the contexts it can switch to, and the dialog host its footer asks.
-const { activeCluster, kubeContexts, unresolvedClusters, setCluster, openDialog } = vi.hoisted(() => ({
+const { activeCluster, kubeContexts, setCluster, openDialog } = vi.hoisted(() => ({
   activeCluster: { current: { clusterID: undefined as string | undefined, standing: '', phase: 'live' } },
   kubeContexts: { current: new Array<unknown>() },
-  unresolvedClusters: { current: new Set<string>() },
   setCluster: vi.fn(),
   openDialog: vi.fn(),
 }));
@@ -31,26 +30,14 @@ vi.mock('@/lib/kube-config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/kube-config')>()),
   // Null before the clusters snapshot, as the provider's is.
   useKubeConfig: () => ({
-    kubeConfig:
-      activeCluster.current.phase === 'connecting'
-        ? null
-        : {
-            contexts: kubeContexts.current,
-            switchable: (kubeContexts.current as { clusterID: string }[]).filter(
-              (c) => !unresolvedClusters.current.has(c.clusterID),
-            ),
-          },
+    kubeConfig: activeCluster.current.phase === 'connecting' ? null : { contexts: kubeContexts.current },
   }),
 }));
 vi.mock('@/lib/dialog', () => ({ useDialog: () => ({ openDialog }) }));
 // The records only; the lookups over them are the real ones.
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({
-    clusters: [],
-    unresolved: (id: string) => unresolvedClusters.current.has(id),
-    settled: unresolvedClusters.current.size === 0,
-  }),
+  useClusters: () => ({ clusters: [] }),
 }));
 
 // The focused log view, which a switch clears.
@@ -104,7 +91,6 @@ const row = (name: string) => screen.getByText(name, { selector: '[data-testid="
 beforeEach(() => {
   vi.clearAllMocks();
   location.pathname = '/dashboard';
-  unresolvedClusters.current = new Set();
   serveContexts(['prod', 'staging']);
 });
 
@@ -159,17 +145,9 @@ describe('ClusterPicker', () => {
     expect(screen.queryByText('Clusters')).not.toBeInTheDocument();
   });
 
-  // Its retained row may say it is switchable when its current one cannot be read.
-  it('omits an unresolved cluster', async () => {
-    unresolvedClusters.current = new Set(['id-staging']);
-    await openPicker();
-    expect(screen.queryByText('staging', { selector: '[data-testid="cluster-name"]' })).not.toBeInTheDocument();
-    expect(row('prod')).toBeInTheDocument();
-  });
-
   // The window waits on its record, so a pick of it is a pick to make.
   it('marks no row current and writes a pick while the window is not ready', async () => {
-    serveContexts(['prod', 'staging'], { standing: 'unsettled', current: '' });
+    serveContexts(['prod', 'staging'], { current: '' });
     const user = await openPicker();
     expect(row('prod')).not.toHaveAttribute('aria-current');
     await user.click(row('prod'));
@@ -184,23 +162,6 @@ describe('ClusterPicker', () => {
     expect(row('staging')).toBeDisabled();
     await user.click(row('staging'));
     expect(navigate).not.toHaveBeenCalled();
-  });
-
-  // The trigger says it can't read the cluster, so the popup must not say there is none.
-  it('says it cannot read the clusters when every cluster is unresolved', async () => {
-    serveContexts(['prod']);
-    unresolvedClusters.current = new Set(['id-prod']);
-    await openPicker();
-    expect(screen.getByText('Kubetail can’t read your clusters’ settings.')).toBeInTheDocument();
-    expect(screen.queryByText('No kubeconfig')).not.toBeInTheDocument();
-  });
-
-  // A first frame that names an ID with no readable row leaves no context to list.
-  it('says it cannot read the clusters when an unresolved cluster has nothing held', async () => {
-    serveContexts([]);
-    unresolvedClusters.current = new Set(['id-prod']);
-    await openPicker();
-    expect(screen.getByText('Kubetail can’t read your clusters’ settings.')).toBeInTheDocument();
   });
 
   it('opens the Clusters dialog from its footer, and closes', async () => {

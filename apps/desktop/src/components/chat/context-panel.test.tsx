@@ -143,17 +143,14 @@ describe('ContextPanel', () => {
     expect(openDialog).toHaveBeenCalledWith('settings', 'Memory');
   });
 
-  // The URL names a cluster the list cannot read yet: an edit must not land on every cluster.
-  it.each(['unreadable', 'gone', 'unsettled'])(
-    'on a new chat, opens nothing while the window waits (%s)',
-    (standing) => {
-      state.params = { chatId: undefined };
-      state.activeID = undefined;
-      state.standing = standing;
-      render(<ContextPanel />);
-      expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
-    },
-  );
+  // The URL names a cluster the list does not hold: an edit must not land on every cluster.
+  it('on a new chat, opens nothing while the window’s cluster is gone', () => {
+    state.params = { chatId: undefined };
+    state.activeID = undefined;
+    state.standing = 'gone';
+    render(<ContextPanel />);
+    expect(screen.queryByRole('button', { name: /Instructions|Memory/ })).not.toBeInTheDocument();
+  });
 
   it.each(['connecting', 'failed'])('on a new chat, opens nothing until the clusters snapshot (%s)', (clusterPhase) => {
     state.params = { chatId: undefined };

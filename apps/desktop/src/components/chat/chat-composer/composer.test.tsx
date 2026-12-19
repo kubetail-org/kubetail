@@ -645,7 +645,7 @@ describe('ChatComposer', () => {
     expect(button('Send')).toBeDisabled();
   });
 
-  it.each(['connecting', 'disabled', 'unreadable', 'gone'])('stops a running turn at %s', async (standing) => {
+  it.each(['connecting', 'disabled', 'gone'])('stops a running turn at %s', async (standing) => {
     standAt(standing);
     renderComposer({ messages: landed('Streaming') });
     await click('Cancel');

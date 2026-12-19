@@ -16,17 +16,21 @@ package graph
 
 import (
 	"context"
+	"strings"
 	"sync/atomic"
 
 	"github.com/99designs/gqlgen/graphql"
 	"github.com/vektah/gqlparser/v2/ast"
+	"github.com/vektah/gqlparser/v2/gqlerror"
 )
 
 // subscriptionFailure is one operation's terminal-reason slot. streamed is set once a
-// response has passed InterceptResponse.
+// response has passed InterceptResponse. cancel, set for a subscription alone, ends
+// the operation's context, after which gqlgen calls no interceptor again.
 type subscriptionFailure struct {
 	err      atomic.Pointer[error]
 	streamed atomic.Bool
+	cancel   context.CancelFunc
 }
 
 type subscriptionFailureKey struct{}
@@ -87,6 +91,11 @@ func recordSubscriptionFailure(ctx context.Context, err error) {
 // returns an error — never has a stream: gqlgen answers with one errors-only response
 // that bypasses InterceptResponse. InterceptOperation marks the response that did.
 //
+// A collection watch frame whose item went null is never sent: an `Added` or
+// `Modified` always carries its item. InterceptResponse sends the frame's errors
+// in its place, marked as a failed stream, and ends the subscription while its
+// source is still open, cancelling the operation so the source tears down.
+//
 // A request gqlgen rejects before it dispatches — variables that fail validation, a
 // document that does not parse — never reaches InterceptOperation, so it has no slot.
 // InterceptResponse marks its error when it came over SSE, unless gqlgen had already
@@ -106,10 +115,11 @@ func (SubscriptionFailureExtension) Validate(graphql.ExecutableSchema) error { r
 
 func (SubscriptionFailureExtension) InterceptOperation(ctx context.Context, next graphql.OperationHandler) graphql.ResponseHandler {
 	f := &subscriptionFailure{}
-	responses := next(context.WithValue(ctx, subscriptionFailureKey{}, f))
 	if graphql.GetOperationContext(ctx).Operation.Operation != ast.Subscription {
-		return responses
+		return next(context.WithValue(ctx, subscriptionFailureKey{}, f))
 	}
+	ctx, f.cancel = context.WithCancel(ctx)
+	responses := next(context.WithValue(ctx, subscriptionFailureKey{}, f))
 	return func(ctx context.Context) *graphql.Response {
 		resp := responses(ctx)
 		if resp == nil || f.streamed.Load() {
@@ -135,6 +145,12 @@ func (SubscriptionFailureExtension) InterceptResponse(ctx context.Context, next 
 		if !ok && rejectedSubscription(ctx) {
 			markSubscriptionFailed(resp, subscriptionFailedOnOpen)
 		}
+		if ok && f.cancel != nil && len(resp.Errors) > 0 && itemWentNull(graphql.GetOperationContext(ctx), resp.Errors) {
+			f.cancel()
+			failed := &graphql.Response{Errors: resp.Errors}
+			markSubscriptionFailed(failed, subscriptionFailedInStream)
+			return failed
+		}
 		return resp
 	}
 	// nil means the stream is over. Queries and mutations reach here too, having
@@ -155,6 +171,78 @@ func (SubscriptionFailureExtension) InterceptResponse(ctx context.Context, next 
 	resp := &graphql.Response{Errors: graphql.GetErrors(ctx)}
 	markSubscriptionFailed(resp, subscriptionFailedInStream)
 	return resp
+}
+
+// itemWentNull reports whether one of errs nulled a collection watch frame's
+// item. An error nulls its nearest nullable ancestor, so the item went null when
+// the error's path runs through the item and no position below it is nullable.
+// gqlgen roots a frame's error paths below the subscription's one root field,
+// and a path holds response keys, so it is read against the operation's
+// selection.
+func itemWentNull(oc *graphql.OperationContext, errs gqlerror.List) bool {
+	roots := graphql.CollectFields(oc, oc.Operation.SelectionSet, nil)
+	if len(roots) != 1 || !isCollectionWatchFrame(roots[0].Definition.Type.Name()) {
+		return false
+	}
+	for _, err := range errs {
+		if len(err.Path) > 0 && pathStaysNonNull(oc, roots[0].Selections, err.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+// isCollectionWatchFrame reports whether the schema type name is a collection
+// watch's frame.
+func isCollectionWatchFrame(name string) bool {
+	return strings.HasSuffix(name, "CollectionWatchFrame")
+}
+
+// pathStaysNonNull reports whether path, starting at a frame's item, names the
+// item and then only non-null positions.
+func pathStaysNonNull(oc *graphql.OperationContext, set ast.SelectionSet, path ast.Path) bool {
+	var typ *ast.Type
+	for i, el := range path {
+		switch el := el.(type) {
+		case ast.PathName:
+			f := selectedField(oc, set, string(el))
+			if f == nil {
+				return false
+			}
+			typ, set = f.Definition.Type, f.Selections
+			// The item is the frame's one field of an object type; an error on
+			// the frame's other fields nulls that field alone.
+			if i == 0 && !isComposite(typ.Name()) {
+				return false
+			}
+		case ast.PathIndex:
+			if typ == nil || typ.Elem == nil { // coverage:ignore gqlgen's error paths index only lists
+				return false
+			}
+			typ = typ.Elem
+		}
+		if i > 0 && !typ.NonNull {
+			return false
+		}
+	}
+	return true
+}
+
+// selectedField is the field whose response key is key in set, fragments
+// included.
+func selectedField(oc *graphql.OperationContext, set ast.SelectionSet, key string) *graphql.CollectedField {
+	for _, f := range graphql.CollectFields(oc, set, nil) {
+		if f.Alias == key {
+			return &f
+		}
+	}
+	return nil
+}
+
+// isComposite reports whether the schema type name has fields of its own.
+func isComposite(name string) bool {
+	def := parsedSchema.Types[name]
+	return def != nil && (def.Kind == ast.Object || def.Kind == ast.Union || def.Kind == ast.Interface)
 }
 
 // rejectedSubscription reports whether a request rejected before dispatch was a

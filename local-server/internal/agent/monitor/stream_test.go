@@ -118,7 +118,7 @@ func TestTheTargetWatchSendsEveryTargetThenABookmark(t *testing.T) {
 	require.Len(t, got, 2)
 	a := got["a"]
 	assert.NotEmpty(t, a.ID)
-	assert.Equal(t, MonitorTarget{ID: a.ID, Integration: "fake", Key: "a", Label: "A", Enabled: true, ReadState: ReadStateNeverRead, UnknownJSON: `{}`}, a)
+	assert.Equal(t, MonitorTarget{ID: a.ID, Integration: "fake", Key: "a", Label: "A", Enabled: true, ReadState: ReadStateNeverRead, UnknownSignals: []UnknownSignal{}}, a)
 }
 
 // Each write to a served field arrives as one Modified: a rename, the first
@@ -149,7 +149,12 @@ func TestTheTargetWatchSendsOneModifiedPerServedChange(t *testing.T) {
 	c.mustAt(30*time.Second, unknown(CodeTimeout))
 	got = modified("a reading that judges nothing")
 	assert.Equal(t, ReadStateFailed, got.ReadState)
-	assert.Equal(t, `{"fake.crash":"timeout","fake.flip":"timeout"}`, got.UnknownJSON)
+	assert.Equal(t, []UnknownSignal{{Name: "fake.crash", Reason: CodeTimeout}, {Name: "fake.flip", Reason: CodeTimeout}}, got.UnknownSignals)
+
+	c.mustAt(45*time.Second, unknown(CodeTimeout))
+	c.mustAt(50*time.Second, unknown(CodeUnavailable))
+	got = modified("a reason that changes, and no frame before it for the same reasons")
+	assert.Equal(t, []UnknownSignal{{Name: "fake.crash", Reason: CodeUnavailable}, {Name: "fake.flip", Reason: CodeUnavailable}}, got.UnknownSignals)
 
 	_, err := m.store.db.Write.Exec(`UPDATE monitor_targets SET unknown_signals_json = json_set(unknown_signals_json, '$."fake.gone"', 'invalid')`)
 	require.NoError(t, err)
@@ -245,7 +250,7 @@ func TestTheIncidentWatchSendsEveryIncidentThenABookmark(t *testing.T) {
 	resolved := got[flip.Name]
 	assert.Equal(t, Incident{
 		ID: resolved.ID, TargetID: MonitorTargetID(id), TargetUID: "u1",
-		SubjectLabel: "Deployment web", AttributesJSON: `{"name":"web"}`,
+		SubjectLabel: "Deployment web", SubjectAttributes: []Attribute{{Label: "name", Value: "web"}},
 		Signal: flip.Name, SignalLabel: "Flip", Severity: SeverityInfo,
 		FirstSeenAt: t0, OccurrenceCount: 1, LastStartedAt: t0,
 		LastSeenAt: t0, LastEndReason: EndResolved, Triage: IncidentTriage{State: TriageStateNone},
@@ -282,6 +287,24 @@ func TestTheIncidentWatchSendsOneModifiedPerOccurrence(t *testing.T) {
 	assert.Equal(t, 2, f.Incident.OccurrenceCount)
 	assert.Equal(t, t0.Add(90*time.Second), f.Incident.LastStartedAt)
 	assert.Empty(t, f.Incident.LastEndReason)
+}
+
+// An incident whose subject's attributes change arrives as one Modified; a
+// re-read of the same values sends nothing.
+func TestTheIncidentWatchSendsOneModifiedPerAttributeChange(t *testing.T) {
+	m := newTestMonitor(t)
+	c := newCommitter(t, m.store, targetOf(t, m.store, "t"))
+	c.mustAt(0, seeing(flip.Name, "web"))
+	frames := watchIncidents(t, m)
+	untilBookmark(t, frames, incidentBookmark)
+
+	m.store.db.Notify(appdb.KeyIncidents)
+	_, err := m.store.db.Write.Exec(`UPDATE incidents SET subject_attributes_json = '{"name":"web","zone":"b"}'`)
+	require.NoError(t, err)
+	m.store.db.Notify(appdb.KeyIncidents)
+	f := testutil.Recv(t, frames, "the change, and no frame before it for the same values")
+	assert.Equal(t, apimeta.CollectionWatchFrameModified, f.Type)
+	assert.Equal(t, []Attribute{{Label: "name", Value: "web"}, {Label: "zone", Value: "b"}}, f.Incident.SubjectAttributes)
 }
 
 // An occurrence that ends while the next starts, both between two re-reads,

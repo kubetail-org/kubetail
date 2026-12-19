@@ -20,7 +20,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
@@ -56,6 +58,11 @@ type store struct {
 	integrations string
 	// clusterOf is each registered integration's ClusterOf, by name.
 	clusterOf map[string]func(key string) apimeta.ClusterID
+	// unparsed is the stored attributes last warned of, by incident: every watch
+	// rereads every incident, so a bad value is warned of once until it changes,
+	// not per read.
+	unparsedMu sync.Mutex
+	unparsed   map[IncidentID]string
 }
 
 // targetRow is a monitored target as the loop reads it. The id, the switch and
@@ -534,8 +541,9 @@ func (s *store) servedIncidents(ctx context.Context) ([]Incident, error) {
 	}
 	defer rows.Close()
 	var out []Incident
+	unparsed := map[IncidentID]string{}
 	for rows.Next() {
-		i, err := scanServedIncident(rows)
+		i, err := scanServedIncident(rows, unparsed)
 		if err != nil { // coverage:ignore the statement's columns are these types, CHECKed by the schema
 			return nil, fmt.Errorf("read incidents: %w", err)
 		}
@@ -544,13 +552,15 @@ func (s *store) servedIncidents(ctx context.Context) ([]Incident, error) {
 	if err := rows.Err(); err != nil { // coverage:ignore a read that began fails only on a closed pool, which outlives the monitor
 		return nil, fmt.Errorf("read incidents: %w", err)
 	}
+	s.warnUnparsed(unparsed)
 	return out, nil
 }
 
 // servedIncident is incident id as servedIncidents holds it: ErrNoIncident for
 // one it does not.
 func (s *store) servedIncident(ctx context.Context, id IncidentID) (Incident, error) {
-	i, err := scanServedIncident(s.set.Stmts().QueryRow(ctx, stmtSelectServedIncident, s.integrations, string(id)))
+	// The watches' whole reads warn of a value that does not parse.
+	i, err := scanServedIncident(s.set.Stmts().QueryRow(ctx, stmtSelectServedIncident, s.integrations, string(id)), map[IncidentID]string{})
 	switch {
 	case errors.Is(err, sql.ErrNoRows): // coverage:ignore the caller queued the incident on the writer just before, and a delete would need its target gone in between
 		return Incident{}, ErrNoIncident
@@ -560,18 +570,27 @@ func (s *store) servedIncident(ctx context.Context, id IncidentID) (Incident, er
 	return i, nil
 }
 
-// scanServedIncident is one row of servedIncidentsQuery.
-func scanServedIncident(r scanner) (Incident, error) {
+// scanServedIncident is one row of servedIncidentsQuery. Its subject's
+// attributes are display detail, so a value that does not parse is served as
+// none and added to unparsed rather than failing the read.
+func scanServedIncident(r scanner, unparsed map[IncidentID]string) (Incident, error) {
 	var i Incident
 	var firstSeen, lastSeen, lastStarted int64
 	var reason sql.NullString
+	var attributes string
 	tr := &i.Triage
-	if err := r.Scan(&i.ID, &i.TargetID, &i.TargetUID, &i.SubjectLabel, &i.AttributesJSON, &i.Signal, &i.SignalLabel,
+	if err := r.Scan(&i.ID, &i.TargetID, &i.TargetUID, &i.SubjectLabel, &attributes, &i.Signal, &i.SignalLabel,
 		&i.Severity, &firstSeen, &lastSeen, &i.OccurrenceCount, &lastStarted, &reason,
 		&tr.State, &tr.Verdict, &tr.Error, &tr.Report, &tr.ProviderID, &tr.ModelID, &tr.Effort); err != nil { // coverage:ignore the statement's columns are these types, CHECKed by the schema
 		return Incident{}, err
 	}
 	i.FirstSeenAt, i.LastStartedAt = fromMillis(firstSeen), fromMillis(lastStarted)
+	parsed, err := ParseAttributes(attributes)
+	if err != nil {
+		parsed = []Attribute{}
+		unparsed[i.ID] = attributes
+	}
+	i.SubjectAttributes = parsed
 	// An open incident's last sighting moves with every reading, so it is not served.
 	if i.Open = !reason.Valid; !i.Open {
 		i.LastSeenAt, i.LastEndReason = fromMillis(lastSeen), EndReason(reason.String)
@@ -581,6 +600,20 @@ func scanServedIncident(r scanner) (Incident, error) {
 		tr.Report = ""
 	}
 	return i, nil
+}
+
+// warnUnparsed warns of each incident in unparsed, a whole read's, once until
+// its value changes. It keeps unparsed alone, so an incident gone or mended is
+// forgotten.
+func (s *store) warnUnparsed(unparsed map[IncidentID]string) {
+	s.unparsedMu.Lock()
+	defer s.unparsedMu.Unlock()
+	for id, stored := range unparsed {
+		if last, warned := s.unparsed[id]; !warned || last != stored {
+			slog.Warn("monitor: an incident's subject attributes do not parse", "incident", string(id))
+		}
+	}
+	s.unparsed = unparsed
 }
 
 // queueTriage queues the user's triage of incident id under requestID, in one

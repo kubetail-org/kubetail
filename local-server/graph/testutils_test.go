@@ -117,16 +117,27 @@ type gqlError struct {
 	Extensions map[string]any `json:"extensions"`
 }
 
+// gqlFrame is one response or subscription frame decoded.
+type gqlFrame struct {
+	Data       map[string]any
+	Errors     []gqlError
+	Extensions map[string]any
+}
+
+func decodeFrame(t *testing.T, ev sseEvent) gqlFrame {
+	t.Helper()
+	var f gqlFrame
+	require.NoError(t, json.Unmarshal([]byte(ev.data), &f), ev.data)
+	return f
+}
+
 // mutation posts one operation and returns its data and coded errors.
 func mutation(t *testing.T, srvURL, mutation string) (map[string]any, []gqlError) {
 	t.Helper()
 	body, _ := json.Marshal(map[string]string{"query": mutation})
 	raw := postGQL(t, srvURL, string(body))
 
-	var resp struct {
-		Data   map[string]any
-		Errors []gqlError
-	}
+	var resp gqlFrame
 	if err := json.Unmarshal(raw, &resp); err != nil {
 		t.Fatalf("decode response %s: %v", raw, err)
 	}
@@ -140,11 +151,7 @@ func firstFrame(t *testing.T, srvURL, subscription string) map[string]any {
 	resp := openSSESubscription(t, srvURL, "", subscription)
 	defer resp.Body.Close()
 	ev := nextSSE(t, sseEvents(t, resp))
-	var frame struct {
-		Data   map[string]any
-		Errors []gqlError
-	}
-	require.NoError(t, json.Unmarshal([]byte(ev.data), &frame), ev.data)
+	frame := decodeFrame(t, ev)
 	require.Empty(t, frame.Errors, ev.data)
 	return frame.Data
 }

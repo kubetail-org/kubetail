@@ -84,6 +84,10 @@ type fakeClusterService struct {
 	dataObjects map[cluster.ClusterID][]cluster.ClusterCachedDataObject // cached objects for one kind, keyed by ClusterID
 	overview    cluster.ClusterCachedDataOverview                       // the overview every overview watch sends, scoped to its pair
 	watchFail   error                                                   // when set, every watch ends with it after its snapshot
+	nestedErr   error                                                   // when set, every list read under an item fails with it
+	// When set, closed once a watch's context ends after its frames: a test
+	// that opens one watch reads it to see the source torn down.
+	watchEnded chan struct{}
 }
 
 // The fake mirrors production's shape: one shared state struct, four accessor
@@ -311,6 +315,9 @@ func streamOf[C any](ctx context.Context, f *fakeClusterService, frames []C) *cl
 			return err
 		}
 		<-ctx.Done()
+		if f.watchEnded != nil {
+			close(f.watchEnded)
+		}
 		return nil
 	})
 }
@@ -320,6 +327,14 @@ func (f *fakeClusterService) failure() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.watchFail
+}
+
+// nestedFailure is the injected failure of a list read under an item, nil
+// unless a test set one.
+func (f *fakeClusterService) nestedFailure() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.nestedErr
 }
 
 // copySlice returns a copy of src taken under the fake's lock, so a watch's replay can't
@@ -535,6 +550,9 @@ func (f fakeCachedData) ReadActive(ctx context.Context, id cluster.ClusterID, se
 func (f fakeCachedData) ListKinds(_ context.Context, clusterID cluster.ClusterID, _ cluster.ClusterCacheID, namespace string) ([]cluster.ClusterCachedDataKind, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	if f.s.nestedErr != nil {
+		return nil, f.s.nestedErr
+	}
 	f.s.kindsIn = namespace
 	return f.s.kinds[clusterID], nil
 }
@@ -623,6 +641,9 @@ func (f fakeCachedData) WatchObjectCollection(ctx context.Context, clusterID clu
 func (f *fakeClusterService) ListEvents(_ context.Context, id cluster.ObjectID, _ *string, _ *int) ([]cluster.Event, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.nestedErr != nil {
+		return nil, f.nestedErr
+	}
 	if evs, ok := f.cacheEvents[id]; ok {
 		return evs, nil
 	}
@@ -642,6 +663,9 @@ func (f *fakeClusterService) eventStream(ctx context.Context) (*cluster.Stream[c
 func (f fakeClusters) ListEvents(_ context.Context, id cluster.ClusterID, _ *string, _ *int) ([]cluster.Event, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	if f.s.nestedErr != nil {
+		return nil, f.s.nestedErr
+	}
 	return f.s.events[id], nil
 }
 
@@ -659,6 +683,9 @@ func (f fakeCaches) Get(_ context.Context, id cluster.ClusterCacheID) (*cluster.
 }
 
 func (f fakeCaches) ListByCluster(_ context.Context, clusterID cluster.ClusterID) ([]*cluster.ClusterCache, error) {
+	if err := f.s.nestedFailure(); err != nil {
+		return nil, err
+	}
 	var out []*cluster.ClusterCache
 	for _, c := range f.s.cacheSnapshot() {
 		if c.ClusterID == clusterID {
@@ -671,6 +698,9 @@ func (f fakeCaches) ListByCluster(_ context.Context, clusterID cluster.ClusterID
 func (f fakeCachedKinds) ListByCache(_ context.Context, cacheID cluster.ClusterCacheID) ([]*cluster.ClusterCachedKind, error) {
 	f.s.mu.Lock()
 	defer f.s.mu.Unlock()
+	if f.s.nestedErr != nil {
+		return nil, f.s.nestedErr
+	}
 	var out []*cluster.ClusterCachedKind
 	for i := range f.s.cachedKinds {
 		if f.s.cachedKinds[i].Owner.ID == cacheID {

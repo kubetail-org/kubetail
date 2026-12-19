@@ -30,13 +30,7 @@ import type {
   ClusterCacheCollectionWatchSubscription,
   ClusterCacheHealthKeyedStateWatchSubscription,
 } from '@/gql/graphql';
-import {
-  collectionWatchReducer,
-  isAbsent,
-  isAuthoritative,
-  isSettled,
-  isUnresolved,
-} from '@/lib/graphql/collection-watch';
+import { collectionWatchReducer, isAbsent, isAuthoritative } from '@/lib/graphql/collection-watch';
 import type { Keyed } from '@/lib/graphql/collection-watch';
 import { keyedStateWatchReducer } from '@/lib/graphql/keyed-state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
@@ -160,11 +154,6 @@ type ClustersContextValue = {
   authoritative: boolean;
   // Whether the cluster `id` names does not exist (`isAbsent`); one awaiting deletion is gone.
   absent: (id: string) => boolean;
-  // Whether the list names `id` but its latest frame's cluster did not resolve
-  // (`isUnresolved`). A stale row may still be held for it.
-  unresolved: (id: string) => boolean;
-  // Whether every row on show is current (`isSettled`). A default is chosen only from one.
-  settled: boolean;
 };
 
 const ClustersContext = createContext<ClustersContextValue | null>(null);
@@ -247,11 +236,9 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
 
   const authoritative = isAuthoritative(clusterState, phase);
   const absent = useCallback((id: string) => isAbsent(clusterState, phase, id), [clusterState, phase]);
-  const unresolved = useCallback((id: string) => isUnresolved(clusterState, id), [clusterState]);
-  const settled = isSettled(clusterState, phase);
   const value = useMemo<ClustersContextValue>(
-    () => ({ clusters, phase, authoritative, absent, unresolved, settled }),
-    [clusters, phase, authoritative, absent, unresolved, settled],
+    () => ({ clusters, phase, authoritative, absent }),
+    [clusters, phase, authoritative, absent],
   );
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }

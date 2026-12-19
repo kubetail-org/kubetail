@@ -51,12 +51,9 @@ export type KubeConfig = {
   // The kubeconfig's `current-context`, when it names a switchable context; else ''.
   currentContext: string;
   // The id of the record a window with no cluster of its own opens on; '' without one or
-  // until the list is settled: a stale row of the default can say it is not the default.
+  // until the list is live: a held row of the default can say it is not the default.
   defaultClusterID: string;
   contexts: KubeContextInfo[];
-  // The contexts a window can switch to now: `contexts` less any whose cluster is
-  // unresolved. `contexts` keeps those, so Settings' lists ride out a transient read error.
-  switchable: KubeContextInfo[];
 };
 
 type KubeConfigContextValue = {
@@ -100,7 +97,7 @@ function currentContextCluster(switchable: Cluster[]): Cluster | undefined {
 const KubeConfigCtx = createContext<KubeConfigContextValue | null>(null);
 
 export function KubeConfigProvider({ children }: { children: React.ReactNode }) {
-  const { clusters, phase, settled, unresolved } = useClusters();
+  const { clusters, phase } = useClusters();
   const value = useMemo<KubeConfigContextValue>(() => {
     if (clusters === null) return { kubeConfig: null, phase, canSwitchTo: NEVER };
     const present = clusters.filter(isSwitchable);
@@ -114,18 +111,16 @@ export function KubeConfigProvider({ children }: { children: React.ReactNode }) 
       clusterEntry: c.status.source.kubeconfig?.cluster.entry ?? null,
       /* v8 ignore stop */
     }));
-    const switchable = contexts.filter((c) => !unresolved(c.clusterID));
     return {
       phase,
       kubeConfig: {
         currentContext,
-        defaultClusterID: (settled && defaultCluster(present)?.id) || '',
+        defaultClusterID: (phase === 'live' && defaultCluster(present)?.id) || '',
         contexts,
-        switchable,
       },
-      canSwitchTo: (id) => phase === 'live' && switchable.some((c) => c.clusterID === id),
+      canSwitchTo: (id) => phase === 'live' && contexts.some((c) => c.clusterID === id),
     };
-  }, [clusters, phase, settled, unresolved]);
+  }, [clusters, phase]);
   return <KubeConfigCtx.Provider value={value}>{children}</KubeConfigCtx.Provider>;
 }
 

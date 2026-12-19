@@ -122,8 +122,8 @@ const searchOf = (router: AnyRouter) => router.state.location.search as Record<s
 
 const absence = () => screen.getByTestId('active-absence-a').textContent;
 
-function setChats(chats: ReturnType<typeof chat>[], phase = 'live', unresolved: ReadonlySet<string> = new Set()) {
-  useChatsMock.mockReturnValue({ chats, unresolved, phase });
+function setChats(chats: ReturnType<typeof chat>[], phase = 'live') {
+  useChatsMock.mockReturnValue({ chats, phase });
 }
 
 beforeEach(() => {
@@ -463,21 +463,6 @@ describe('useDashboardChatTabs', () => {
     await renderWithRouter(buildTree(), '/dashboard');
     expect(tabs()).toBe('c1');
     expect(stored()).toEqual(['c1']);
-  });
-
-  // The chat is unresolved: it exists, so its tab stays, undrawn.
-  it('keeps a stored id the list names unresolved, after a reload', async () => {
-    store(['c1', 'unresolved']);
-    setChats([chat('c1')], 'live', new Set(['unresolved']));
-    await renderWithRouter(buildTree(), '/dashboard');
-    expect(tabs()).toBe('c1');
-    expect(stored()).toEqual(['c1', 'unresolved']);
-  });
-
-  it('says an unresolved active chat is unresolved, not deleted', async () => {
-    setChats([chat('c1')], 'live', new Set(['unresolved']));
-    await renderWithRouter(buildTree(), '/dashboard?chat=unresolved');
-    expect(absence()).toBe('unresolved');
   });
 
   it('keeps the active chat until its pane says it is gone', async () => {
