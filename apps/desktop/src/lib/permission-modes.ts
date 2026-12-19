@@ -20,6 +20,7 @@ type ModeOption = { value: PermissionMode; label: string; line: string; disabled
 
 // Each mode with what it asks, from the strictest. Auto is not yet offered: one
 // already stored is drawn and can be left, never picked.
+// Offering it waits on the composer's menu: docs/TODO.md, *Security*.
 export const MODES: ModeOption[] = [
   {
     value: 'ReadOnly',
