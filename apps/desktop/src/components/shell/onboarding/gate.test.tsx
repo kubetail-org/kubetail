@@ -34,25 +34,28 @@ vi.mock('@/lib/desktop-settings', () => ({
     return settings.unsubscribe;
   },
 }));
-// The default cluster's writes, real, over a held mutation and a kubeconfig the test moves.
+// The cluster writes, real, over a held mutation and a cluster watch the test moves.
 const writes = vi.hoisted(() => ({
-  defaultClusterID: 'a',
+  defaultID: 'a',
   setDefault: vi.fn<(variables: unknown) => Promise<{ error?: unknown }>>(),
 }));
 vi.mock('urql', () => ({ useMutation: () => [{}, writes.setDefault] }));
-vi.mock('@/lib/kube-config', () => ({
-  useKubeConfig: () => ({ kubeConfig: { defaultClusterID: writes.defaultClusterID } }),
+vi.mock('@/lib/clusters', () => ({
+  useClusters: () => ({
+    clusters: ['a', 'b'].map((id) => ({ id, spec: { enabled: true, isDefault: id === writes.defaultID } })),
+    phase: 'live',
+  }),
 }));
-vi.mock('@/lib/clusters', () => ({ useClusters: () => ({ clusters: [] }) }));
 
 const { ClusterWritesProvider, useClusterWrites } = await import('@/lib/cluster-writes');
 
 // The screen reads the catalog and the credentials; its own suite covers it.
 vi.mock('./screen', () => ({
-  OnboardingScreen: ({ onFinish }: { onFinish: () => void }) => {
+  OnboardingScreen: ({ onFinish, finishing }: { onFinish: () => void; finishing: boolean }) => {
     const { setDefault } = useClusterWrites();
     return (
       <>
+        {finishing && <p>finishing</p>}
         <button type="button" onClick={() => setDefault('b', true)}>
           pick b
         </button>
@@ -68,7 +71,7 @@ const { OnboardingGate } = await import('./gate');
 
 // The app pins the window to the default it mounts on, as useFixWindowCluster does.
 function App() {
-  const [opened] = useState(writes.defaultClusterID);
+  const [opened] = useState(writes.defaultID);
   return <p>the app, on {opened}</p>;
 }
 
@@ -90,7 +93,7 @@ beforeEach(() => {
   settings.update.mockResolvedValue(true);
   settings.unsubscribe.mockReset();
   settings.onUpdate = undefined;
-  writes.defaultClusterID = 'a';
+  writes.defaultID = 'a';
   writes.setDefault.mockReset();
   writes.setDefault.mockResolvedValue({});
 });
@@ -141,14 +144,18 @@ describe('OnboardingGate', () => {
 
     await act(async () => answer({}));
     expect(screen.queryByText(/the app/)).not.toBeInTheDocument();
+    expect(screen.getByText('finishing')).toBeInTheDocument();
+    // A second finish while waiting writes nothing more.
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    expect(settings.update).toHaveBeenCalledOnce();
 
-    // The kubeconfig watch's frame carries the pick.
-    writes.defaultClusterID = 'b';
+    // The cluster watch's frame carries the pick.
+    writes.defaultID = 'b';
     rerender();
     expect(screen.getByText('the app, on b')).toBeInTheDocument();
 
     // A later default write leaves the app in place.
-    writes.defaultClusterID = 'a';
+    writes.defaultID = 'a';
     rerender();
     expect(screen.getByText('the app, on b')).toBeInTheDocument();
   });

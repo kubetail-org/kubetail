@@ -15,14 +15,14 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-type Answer = { error?: unknown };
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
-const { mutations, kube } = vi.hoisted(() => ({
+type Answer = { error?: unknown };
+type ClusterRecord = { id: string; spec: { enabled: boolean; isDefault: boolean } };
+
+const { mutations, watch } = vi.hoisted(() => ({
   mutations: {} as Record<string, Mock<(variables: unknown) => Promise<Answer>>>,
-  kube: { defaultClusterID: '', clusters: null } as {
-    defaultClusterID: string | null;
-    clusters: { id: string; spec: { isDefault: boolean } }[] | null;
-  },
+  watch: { clusters: null, phase: 'live' } as { clusters: ClusterRecord[] | null; phase: SubscriptionPhase },
 }));
 vi.mock('urql', () => ({
   useMutation: (doc: string) => {
@@ -32,15 +32,9 @@ vi.mock('urql', () => ({
 }));
 // Each document is its name, so the mock can tell the mutations apart.
 vi.mock('@/gql', () => ({ graphql: (source: string) => /(?:query|mutation|subscription) (\w+)/.exec(source)![1] }));
-vi.mock('@/lib/kube-config', () => ({
-  useKubeConfig: () => ({
-    kubeConfig: kube.defaultClusterID === null ? null : { defaultClusterID: kube.defaultClusterID },
-  }),
-}));
+vi.mock('@/lib/clusters', () => ({ useClusters: () => ({ clusters: watch.clusters, phase: watch.phase }) }));
 
-vi.mock('@/lib/clusters', () => ({ useClusters: () => ({ clusters: kube.clusters }) }));
-
-const { ClusterWritesProvider, useClusterWrites, useDefaultWritesSettled } = await import('./cluster-writes');
+const { ClusterWritesProvider, useClusterWrites } = await import('./cluster-writes');
 
 // A mutation's answer, held until the test gives it.
 function held() {
@@ -53,14 +47,22 @@ function held() {
 
 const refused: Answer = { error: new Error('refused') };
 
-const renderWrites = () =>
-  renderHook(() => ({ writes: useClusterWrites(), settled: useDefaultWritesSettled() }), {
-    wrapper: ClusterWritesProvider,
-  });
+const record = (id: string, enabled = true, isDefault = false): ClusterRecord => ({ id, spec: { enabled, isDefault } });
+
+function renderWrites() {
+  const rendered = renderHook(() => useClusterWrites(), { wrapper: ClusterWritesProvider });
+  // Delivers a watch frame.
+  const frame = (clusters: ClusterRecord[] | null, phase: SubscriptionPhase = 'live') => {
+    watch.clusters = clusters;
+    watch.phase = phase;
+    rendered.rerender();
+  };
+  return { ...rendered, frame };
+}
 
 beforeEach(() => {
-  kube.defaultClusterID = '';
-  kube.clusters = null;
+  watch.clusters = [record('a'), record('b')];
+  watch.phase = 'live';
   for (const name of ['ClusterEnabledSet', 'ClusterDefaultSet']) {
     mutations[name] ??= vi.fn();
     mutations[name].mockReset();
@@ -81,40 +83,50 @@ describe('useClusterWrites', () => {
       const { result } = renderWrites();
 
       act(() => {
-        result.current.writes.setEnabled('a', false);
+        result.current.setEnabled('a', false);
         // A second click before the first one's render.
-        result.current.writes.setEnabled('a', true);
+        result.current.setEnabled('a', true);
       });
-      expect(result.current.writes.isEnabling('a')).toBe(true);
-      expect(result.current.writes.isEnabling('b')).toBe(false);
-      act(() => result.current.writes.setEnabled('b', true));
+      expect(result.current.isEnabling('a')).toBe(true);
+      expect(result.current.isEnabling('b')).toBe(false);
+      act(() => result.current.setEnabled('b', false));
       expect(mutations.ClusterEnabledSet.mock.calls).toEqual([
         [{ id: 'a', enabled: false }],
-        [{ id: 'b', enabled: true }],
+        [{ id: 'b', enabled: false }],
       ]);
 
       await write.answer();
-      expect(result.current.writes.isEnabling('a')).toBe(false);
-      expect(result.current.writes.refusal('a')).toBeUndefined();
+      expect(result.current.isEnabling('a')).toBe(false);
+      expect(result.current.refusal('a')).toBeUndefined();
     });
 
     it('keeps a refusal until the next write to the cluster', async () => {
       mutations.ClusterEnabledSet.mockResolvedValueOnce(refused);
       const { result } = renderWrites();
 
-      await act(async () => result.current.writes.setEnabled('a', false));
-      expect(result.current.writes.isEnabling('a')).toBe(false);
-      expect(result.current.writes.refusal('a')).toEqual({ kind: 'enabled', value: false });
+      await act(async () => result.current.setEnabled('a', false));
+      expect(result.current.isEnabling('a')).toBe(false);
+      expect(result.current.refusal('a')).toEqual({ kind: 'enabled', value: false });
 
       // Another cluster's write leaves it.
-      await act(async () => result.current.writes.setEnabled('b', false));
-      expect(result.current.writes.refusal('a')).toEqual({ kind: 'enabled', value: false });
+      await act(async () => result.current.setEnabled('b', false));
+      expect(result.current.refusal('a')).toEqual({ kind: 'enabled', value: false });
 
       const retry = held();
       mutations.ClusterEnabledSet.mockReturnValueOnce(retry.promise);
-      act(() => result.current.writes.setEnabled('a', false));
-      expect(result.current.writes.refusal('a')).toBeUndefined();
+      act(() => result.current.setEnabled('a', false));
+      expect(result.current.refusal('a')).toBeUndefined();
       await retry.answer();
+    });
+
+    it('drops a refusal the watch shows was taken after all', async () => {
+      mutations.ClusterEnabledSet.mockResolvedValueOnce(refused);
+      const { result, frame } = renderWrites();
+      await act(async () => result.current.setEnabled('a', false));
+      expect(result.current.refusal('a')).toBeDefined();
+
+      frame([record('a', false), record('b')]);
+      expect(result.current.refusal('a')).toBeUndefined();
     });
   });
 
@@ -125,79 +137,136 @@ describe('useClusterWrites', () => {
       const { result } = renderWrites();
 
       act(() => {
-        result.current.writes.setDefault('a', true);
-        result.current.writes.setDefault('b', true);
+        result.current.setDefault('a', true);
+        result.current.setDefault('b', true);
       });
-      expect(result.current.writes.defaultPending).toBe(true);
-      act(() => result.current.writes.setDefault('c', true));
+      expect(result.current.defaultPending).toBe(true);
       expect(mutations.ClusterDefaultSet).toHaveBeenCalledExactlyOnceWith({ id: 'a', isDefault: true });
 
       await first.answer();
-      expect(result.current.writes.defaultPending).toBe(false);
-      expect(result.current.writes.acceptedDefault).toEqual({ id: 'a', isDefault: true });
-      act(() => result.current.writes.setDefault('b', true));
+      expect(result.current.defaultPending).toBe(false);
+      act(() => result.current.setDefault('b', true));
       expect(mutations.ClusterDefaultSet).toHaveBeenLastCalledWith({ id: 'b', isDefault: true });
     });
 
-    it('keeps a refusal on its cluster, and the last pick it took', async () => {
-      const { result } = renderWrites();
-      await act(async () => result.current.writes.setDefault('a', true));
-
+    it('draws a refusal on its cluster', async () => {
       mutations.ClusterDefaultSet.mockResolvedValueOnce(refused);
-      await act(async () => result.current.writes.setDefault('a', false));
-      expect(result.current.writes.refusal('a')).toEqual({ kind: 'default', value: false });
-      expect(result.current.writes.acceptedDefault).toEqual({ id: 'a', isDefault: true });
-
-      await act(async () => result.current.writes.setDefault('a', true));
-      expect(result.current.writes.refusal('a')).toBeUndefined();
+      const { result } = renderWrites();
+      await act(async () => result.current.setDefault('a', true));
+      expect(result.current.refusal('a')).toEqual({ kind: 'default', value: true });
     });
+  });
+
+  it('draws only the refusal of the latest write to a row', async () => {
+    const disable = held();
+    mutations.ClusterEnabledSet.mockReturnValueOnce(disable.promise);
+    mutations.ClusterDefaultSet.mockResolvedValueOnce(refused);
+    const { result } = renderWrites();
+
+    act(() => result.current.setEnabled('a', false));
+    await act(async () => result.current.setDefault('a', true));
+    expect(result.current.refusal('a')).toEqual({ kind: 'default', value: true });
+
+    // The disable answers late, refused: the default's refusal stays, and the lock goes.
+    await disable.answer(refused);
+    expect(result.current.isEnabling('a')).toBe(false);
+    expect(result.current.refusal('a')).toEqual({ kind: 'default', value: true });
   });
 });
 
-describe('useDefaultWritesSettled', () => {
-  it('holds while a pick is in flight, then until the kubeconfig watch shows it', async () => {
+describe('settled', () => {
+  it('holds while a write is in flight, then until the watch shows it', async () => {
     const pick = held();
     mutations.ClusterDefaultSet.mockReturnValueOnce(pick.promise);
-    const { result, rerender } = renderWrites();
+    const { result, frame } = renderWrites();
     expect(result.current.settled).toBe(true);
 
-    act(() => result.current.writes.setDefault('a', true));
+    act(() => result.current.setDefault('b', true));
     expect(result.current.settled).toBe(false);
     await pick.answer();
     expect(result.current.settled).toBe(false);
 
-    kube.defaultClusterID = 'a';
-    rerender();
+    frame([record('a'), record('b', true, true)]);
     expect(result.current.settled).toBe(true);
   });
 
-  it('waits on a kubeconfig not yet read', async () => {
-    kube.defaultClusterID = null;
-    const { result } = renderWrites();
-    await act(async () => result.current.writes.setDefault('a', true));
-    expect(result.current.settled).toBe(false);
-  });
+  it('forgets a pick once the watch shows it, so a later change to the record holds nothing', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    frame([record('a'), record('b', true, true)]);
 
-  it('settles on a removal once its record drops the flag, whatever the kubeconfig falls back to', async () => {
-    const { result, rerender } = renderWrites();
-    await act(async () => result.current.writes.setDefault('a', false));
+    // Disabling b clears its default flag.
+    await act(async () => result.current.setEnabled('b', false));
     expect(result.current.settled).toBe(false);
-
-    kube.clusters = [{ id: 'a', spec: { isDefault: true } }];
-    rerender();
-    expect(result.current.settled).toBe(false);
-
-    // The current-context: still the kubeconfig's default.
-    kube.defaultClusterID = 'a';
-    kube.clusters = [{ id: 'a', spec: { isDefault: false } }];
-    rerender();
+    frame([record('a'), record('b', false, false)]);
     expect(result.current.settled).toBe(true);
   });
 
-  it('settles after a refused pick', async () => {
+  it('waits on a disable alone, which can move the default', async () => {
+    watch.clusters = [record('a'), record('b', true, true)];
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setEnabled('b', false));
+    expect(result.current.settled).toBe(false);
+
+    frame([record('a'), record('b', false, false)]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('follows only the later of two writes the watch may fold together', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    await act(async () => result.current.setEnabled('b', false));
+    await act(async () => result.current.setDefault('a', true));
+
+    // One frame: b's pick never shows.
+    frame([record('a', true, true), record('b', false, false)]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('keeps following a write a refused one did not replace', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    mutations.ClusterEnabledSet.mockResolvedValueOnce(refused);
+    await act(async () => result.current.setEnabled('b', false));
+    expect(result.current.settled).toBe(false);
+
+    frame([record('a'), record('b', true, true)]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('counts a record gone as showing its writes', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    frame([record('a')]);
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('holds nothing while the watch is not live, and follows again once it is', async () => {
+    const { result, frame } = renderWrites();
+    await act(async () => result.current.setDefault('b', true));
+    frame(watch.clusters, 'failed');
+    expect(result.current.settled).toBe(true);
+
+    frame([record('a'), record('b')], 'live');
+    expect(result.current.settled).toBe(false);
+  });
+
+  it('settles after a refused write', async () => {
     mutations.ClusterDefaultSet.mockResolvedValueOnce(refused);
     const { result } = renderWrites();
-    await act(async () => result.current.writes.setDefault('a', true));
+    await act(async () => result.current.setDefault('a', true));
+    expect(result.current.settled).toBe(true);
+  });
+
+  it('follows no write a later one to the cluster overtook', async () => {
+    const disable = held();
+    mutations.ClusterEnabledSet.mockReturnValueOnce(disable.promise);
+    const { result, frame } = renderWrites();
+    act(() => result.current.setEnabled('a', false));
+    await act(async () => result.current.setDefault('a', true));
+    frame([record('a', true, true), record('b')]);
+
+    await disable.answer();
     expect(result.current.settled).toBe(true);
   });
 });

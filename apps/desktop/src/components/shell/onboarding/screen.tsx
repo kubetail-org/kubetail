@@ -19,6 +19,7 @@
 // Both buttons finish onboarding. Off macOS it registers the app's shortcuts, as
 // the app bar's menu does once the app shows.
 import { Button } from '@kubetail/ui/elements/button';
+import { Spinner } from '@kubetail/ui/elements/spinner';
 
 import { AppMark } from '@/components/primitives/app-mark';
 import { TrafficLightGutter } from '@/components/primitives/traffic-light-gutter';
@@ -32,7 +33,8 @@ import { ClustersReview } from './clusters-review';
 import { ColorSchemeMenu } from './color-scheme-menu';
 import { ProviderTiles } from './provider-tiles';
 
-export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
+// `finishing`: a finish waits on the cluster writes, and the screen says so.
+export function OnboardingScreen({ onFinish, finishing = false }: { onFinish: () => void; finishing?: boolean }) {
   const mac = isMacOS();
   useAppShortcuts(!mac);
   // A provider is connected once the catalog serves its models.
@@ -77,12 +79,19 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
         </div>
       </div>
       <div className="flex h-16 shrink-0 items-center justify-between px-6 py-4">
-        <p className="text-xs text-muted-foreground">Change in Settings later</p>
+        {finishing ? (
+          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Spinner size="xs" className="mr-0" />
+            Saving your clusters…
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">Change in Settings later</p>
+        )}
         <div className="flex items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={onFinish}>
+          <Button variant="ghost" size="sm" disabled={finishing} onClick={onFinish}>
             Skip for now
           </Button>
-          <Button size="sm" disabled={!catalogLive || models.length === 0} onClick={onFinish}>
+          <Button size="sm" disabled={finishing || !catalogLive || models.length === 0} onClick={onFinish}>
             Get started
           </Button>
         </div>

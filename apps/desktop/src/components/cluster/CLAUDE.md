@@ -22,7 +22,7 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 
 ## Cluster writes
 
-**`useClusterWrites` (`src/lib/cluster-writes.tsx`) is every view's one way to write a cluster's enabled flag and the default.** A row's enable control is held while its write is in flight, every default control while any default write is; a released control draws the watch's value, so pressing it again retries. A row draws its cluster's last refused write until the next write to it. `useDefaultWritesSettled` holds until the watches show the last default write taken: the app fixes a window's cluster from the default as it mounts, so onboarding's finish waits on it.
+**`useClusterWrites` (`src/lib/cluster-writes.tsx`) is every view's one way to write a cluster's enabled flag and the default.** A row's enable control is held while its write is in flight, every default control while any default write is; a released control draws the watch's value, so pressing it again retries. A row draws its cluster's last refused write, from its latest write alone, until the next write or the watch shows the value. `settled` waits until no write is in flight and a live watch shows each write taken, forgetting each once shown or replaced: the app fixes a window's cluster from the default as it mounts, so onboarding's finish waits on it.
 
 ## The kubeconfig mirror
 

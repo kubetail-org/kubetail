@@ -17,11 +17,11 @@
 // frame already knows which to draw. Another window finishing it reveals this one
 // too, through the settings broadcast. A write that fails still reveals the app,
 // with a notice to retry it: until it lands, the next launch shows onboarding again.
-// Finishing waits on the default cluster's writes, since the app fixes the window's
+// Finishing waits on the window's cluster writes, since the app fixes the window's
 // cluster from the default as it mounts.
 import { useEffect, useState } from 'react';
 
-import { useDefaultWritesSettled } from '@/lib/cluster-writes';
+import { useClusterWrites } from '@/lib/cluster-writes';
 import { readInjectedDesktopSettings, subscribeDesktopSettings, updateDesktopSettings } from '@/lib/desktop-settings';
 
 import { SaveFailedNotice } from './save-failed-notice';
@@ -57,8 +57,8 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
   // Set from a finish until the default writes settle, then never again: a later
   // write must not take the app away.
   const [finishing, setFinishing] = useState(false);
-  const defaultWritesSettled = useDefaultWritesSettled();
-  if (finishing && defaultWritesSettled) setFinishing(false);
+  const writesSettled = useClusterWrites().settled;
+  if (finishing && writesSettled) setFinishing(false);
 
   if (revealed && !finishing) {
     return (
@@ -70,9 +70,10 @@ export function OnboardingGate({ children }: { children: React.ReactNode }) {
   }
 
   const finish = () => {
+    if (finishing) return;
     setFinishing(true);
     save();
     setRevealed(true);
   };
-  return <OnboardingScreen onFinish={finish} />;
+  return <OnboardingScreen onFinish={finish} finishing={finishing} />;
 }

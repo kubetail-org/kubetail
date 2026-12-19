@@ -107,6 +107,14 @@ describe('OnboardingScreen', () => {
     expect(band).not.toContainElement(skip());
   });
 
+  it('holds both finish buttons and says why while a finish waits', () => {
+    render(<OnboardingScreen onFinish={vi.fn()} finishing />);
+    expect(skip()).toBeDisabled();
+    expect(getStarted()).toBeDisabled();
+    expect(screen.getByText('Saving your clusters…')).toBeInTheDocument();
+    expect(screen.queryByText('Change in Settings later')).not.toBeInTheDocument();
+  });
+
   it('reserves the traffic lights on macOS and draws no caption buttons', () => {
     render(<OnboardingScreen onFinish={vi.fn()} />);
     expect(screen.getByTestId('traffic-light-gutter')).toBeInTheDocument();
