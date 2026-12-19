@@ -39,8 +39,9 @@ that cannot run a turn: `KUBETAIL_CHAT_CLUSTER_DISABLED` and
   the draft above it.
 - **A Reload or Edit draws it in `RewindDialog`, whose state is the chat's outbox entry**: the
   question, the edit and the last refusal, or that it was refused with no line of its own. A
-  refusal opens the dialog again with what it sent, whether the dialog was closed, the send
-  held behind Retry, or the transcript unmounted meanwhile. Accepted or held, the send closes
+  refusal leaves an open dialog's text as the user left it, and opens a closed one again with
+  what it sent, whether it was closed, the send held behind Retry, or the transcript unmounted
+  meanwhile. Accepted or held, the send closes
   it. A chat deleted with the dialog open hands an Edit's text to the new chat's draft, and the
   refusal goes with the deleted chat.
 - Ask again, Reload and Edit ask on the model their answer ran on, so a model refusal's line

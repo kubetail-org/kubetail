@@ -426,9 +426,14 @@ export function ChatComposer({
         onSend();
       }}
     >
-      {refusal && (
+      {/* A refused draft stays in the box, which shows it was not sent; Ask again leaves nothing there, so its refusal is said even with no line of its own. */}
+      {(refusal !== null || refusedAskAgain) && (
         <p className="text-xs text-destructive">
-          <RefusalLine refusal={refusal} openChat={openChat} sentBy={refusedAskAgain ? 'ask-again' : undefined} />
+          {refusal ? (
+            <RefusalLine refusal={refusal} openChat={openChat} sentBy={refusedAskAgain ? 'ask-again' : undefined} />
+          ) : (
+            'Ask again was not sent: the chat changed meanwhile.'
+          )}
         </p>
       )}
       {/* A pick for a new chat waits on its cluster's mode, so Send does too, wherever the sandbox stands. */}

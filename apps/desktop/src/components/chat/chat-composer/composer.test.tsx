@@ -1297,6 +1297,13 @@ describe('ChatComposer', () => {
       expect(screen.getByText('Fake model is not available. Pick another model, then send again.')).toBeInTheDocument();
     });
 
+    it('says Ask again was not sent when its refusal has no line of its own', async () => {
+      renderComposer();
+      sendMock.mockResolvedValue(refused('KUBETAIL_CONFLICT'));
+      await click('Ask again');
+      expect(screen.getByText('Ask again was not sent: the chat changed meanwhile.')).toBeInTheDocument();
+    });
+
     // A Reload or Edit's refusal is its dialog's to draw.
     it("draws nothing for a resend's refusal", async () => {
       renderComposer();

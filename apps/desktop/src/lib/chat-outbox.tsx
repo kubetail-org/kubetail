@@ -122,11 +122,12 @@ export type ThisTurn = 'network' | 'outside' | null;
 
 /**
  * How far a send has got. One value, so a held send cannot also be settled. A send in
- * flight keeps the dashboard context it carries, whose chips the composer draws.
+ * flight keeps the dashboard context it carries, whose chips the composer draws, and
+ * whether it is an Edit, whose text the user typed and no closed dialog holds.
  */
 export type Send =
   | { status: 'idle' }
-  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null }
+  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null; edit: boolean }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
    * pick, switches, turn's toggle, snapshot, dashboard context and question it asks
@@ -302,11 +303,12 @@ function withDraft(entry: Entry, draft: string, seed: ModelPick | undefined): En
   return { ...entry, draft };
 }
 
-/** What an entry has typed: its draft, then an Edit's text, held or in its dialog. */
+/** What an entry has typed: its draft, then an Edit's text, in its dialog or else in flight or held. */
 function typedOf(entry: Entry): string {
   const { send, rewind } = entry;
-  if (send.status === 'held' && send.edit) return joined(entry.draft, send.content);
-  return joined(entry.draft, rewind?.edit ? rewind.text : '');
+  if (rewind) return joined(entry.draft, rewind.edit ? rewind.text : '');
+  const out = (send.status === 'sending' || send.status === 'held') && send.edit;
+  return joined(entry.draft, out ? send.content : '');
 }
 
 type ChatOutboxContextValue = {
@@ -427,8 +429,9 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         ...current,
         [key]: {
           ...sending,
-          send: { status: 'sending', requestID, content, dashboard },
+          send: { status: 'sending', requestID, content, dashboard, edit },
           refusal: null,
+          refusedAskAgain: false,
           rewind: rewind && { ...rewind, refused: null },
         },
       };
@@ -469,12 +472,18 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     }
     if (!message) {
       // Refused, so nothing committed: the draft stays and the next submit mints a
-      // fresh id. A resend's dialog draws why, open again with what it sent if it
-      // was closed or held meanwhile.
+      // fresh id. A resend's dialog draws why: still open, with what the user has
+      // typed since; else open again with what it sent.
       const refusal = refusalOf(code, pick);
-      land(() =>
+      land((current) =>
         fromID
-          ? { send: IDLE, rewind: { fromID, edit, text: content, refused: { refusal } } }
+          ? {
+              send: IDLE,
+              rewind:
+                current.rewind?.fromID === fromID
+                  ? { ...current.rewind, refused: { refusal } }
+                  : { fromID, edit, text: content, refused: { refusal } },
+            }
           : { send: IDLE, refusal, refusedAskAgain: !own },
       );
       return { status: 'refused' };

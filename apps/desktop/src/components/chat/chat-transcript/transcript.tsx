@@ -24,7 +24,7 @@
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { ChevronRight } from 'lucide-react';
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
 import type { CombinedError } from 'urql';
@@ -1704,9 +1704,10 @@ export function ChatTranscript({
   const { ready } = useActiveCluster();
   const { questions, fromIDs } = useMemo(() => rewindsOf(messages), [messages]);
   // Read at a press, so one function serves every row and a streaming answer's
-  // frame redraws its row alone.
+  // frame redraws its row alone. Synced before paint, so a row drawn is one a
+  // press finds.
   const questionsAtPress = useRef(questions);
-  useEffect(() => {
+  useLayoutEffect(() => {
     questionsAtPress.current = questions;
   }, [questions]);
   const openRewind = useCallback(
