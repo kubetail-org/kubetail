@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
@@ -38,6 +38,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 }));
 
 const { ClustersReview } = await import('./clusters-review');
+const { ClusterWritesProvider } = await import('@/lib/cluster-writes');
 
 type Row = {
   context: string;
@@ -90,6 +91,10 @@ async function openReview() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const name of ['ClusterEnabledSet', 'ClusterDefaultSet']) {
+    mutations[name] ??= vi.fn();
+    mutations[name].mockResolvedValue({});
+  }
   state.clusters = null;
   state.phase = 'live';
 });
@@ -97,13 +102,13 @@ beforeEach(() => {
 describe('ClustersReview', () => {
   it('draws nothing before the clusters Bookmark', () => {
     state.phase = 'connecting';
-    const { container } = render(<ClustersReview />);
+    const { container } = render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     expect(container).toBeEmptyDOMElement();
   });
 
   it('says so when the clusters watch fails before its Bookmark', () => {
     state.phase = 'failed';
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t read the clusters in your kubeconfig');
     expect(within(pill()).queryByRole('button')).toBeNull();
   });
@@ -115,20 +120,20 @@ describe('ClustersReview', () => {
       cluster({ context: 'dev' }),
       cluster({ context: 'old', present: false }),
     ];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     expect(pill()).toHaveTextContent('3 clusters found in your kubeconfig');
     expect(within(pill()).getByRole('button', { name: 'Review' })).toBeInTheDocument();
   });
 
   it('says cluster for one', () => {
     state.clusters = [cluster({ context: 'prod' })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     expect(pill()).toHaveTextContent('1 cluster found in your kubeconfig');
   });
 
   it('says so, with nothing to review, when the kubeconfig has no cluster', () => {
     state.clusters = [cluster({ context: 'old', present: false })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     expect(pill()).toHaveTextContent('No clusters found in your kubeconfig');
     expect(within(pill()).queryByRole('button')).toBeNull();
   });
@@ -139,7 +144,7 @@ describe('ClustersReview', () => {
       cluster({ context: 'staging', kubeconfigName: 'gke_acme-staging_us-east1_staging' }),
       cluster({ context: 'old', present: false }),
     ];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { dialog, rows } = await openReview();
 
     expect(
@@ -157,7 +162,7 @@ describe('ClustersReview', () => {
 
   it('checks the enabled clusters and writes a toggle through', async () => {
     state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'staging', enabled: false })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { user, dialog } = await openReview();
 
     const prod = within(dialog).getByRole('checkbox', { name: 'prod' });
@@ -177,7 +182,7 @@ describe('ClustersReview', () => {
       cluster({ context: 'staging' }),
       cluster({ context: 'off', enabled: false }),
     ];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { user, rows } = await openReview();
 
     const [prod, staging, off] = rows().map((r) => r.querySelector<HTMLElement>('[data-slot="default"]')!);
@@ -189,10 +194,59 @@ describe('ClustersReview', () => {
     expect(mutations.ClusterDefaultSet).toHaveBeenCalledWith({ id: 'id-staging', isDefault: true });
   });
 
+  it('holds a checkbox while its write is in flight, and every Set as default while a pick is', async () => {
+    let answerEnabled!: (result: unknown) => void;
+    let answerDefault!: (result: unknown) => void;
+    mutations.ClusterEnabledSet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerEnabled = resolve;
+      }),
+    );
+    mutations.ClusterDefaultSet.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerDefault = resolve;
+      }),
+    );
+    state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'staging' }), cluster({ context: 'dev' })];
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
+    const { user, dialog } = await openReview();
+
+    await user.click(within(dialog).getByRole('checkbox', { name: 'prod' }));
+    expect(within(dialog).getByRole('checkbox', { name: 'prod' })).toHaveAttribute('aria-disabled', 'true');
+    expect(within(dialog).getByRole('checkbox', { name: 'staging' })).not.toHaveAttribute('aria-disabled');
+
+    await user.click(within(dialog).getByRole('button', { name: 'Set as default staging' }));
+    expect(within(dialog).getByRole('button', { name: 'Set as default dev' })).toBeDisabled();
+    expect(mutations.ClusterDefaultSet).toHaveBeenCalledExactlyOnceWith({ id: 'id-staging', isDefault: true });
+
+    await act(async () => {
+      answerEnabled({});
+      answerDefault({});
+    });
+    expect(within(dialog).getByRole('checkbox', { name: 'prod' })).not.toHaveAttribute('aria-disabled');
+    expect(within(dialog).getByRole('button', { name: 'Set as default dev' })).toBeEnabled();
+  });
+
+  it.each([
+    ['enable', 'ClusterEnabledSet', 'Couldn’t disable prod'],
+    ['default', 'ClusterDefaultSet', 'Couldn’t make prod the default'],
+  ])('draws a refused %s write on its row', async (_, mutation, text) => {
+    mutations[mutation].mockResolvedValueOnce({ error: new Error('refused') });
+    state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'staging', isDefault: true })];
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
+    const { user, rows } = await openReview();
+    const [prod, staging] = rows();
+
+    if (mutation === 'ClusterEnabledSet') await user.click(within(prod).getByRole('checkbox'));
+    else await user.click(within(prod).getByRole('button', { name: 'Set as default prod' }));
+    expect(await within(prod).findByRole('alert')).toHaveTextContent(text);
+    expect(within(staging).queryByRole('alert')).toBeNull();
+  });
+
   // The badge marks what a new window opens on (`defaultCluster` in kube-config).
   it('badges the kubeconfig’s current-context while no cluster is picked as the default', async () => {
     state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'minikube', current: true })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { dialog, rows } = await openReview();
 
     const [prod, minikube] = rows().map((r) => r.querySelector<HTMLElement>('[data-slot="default"]')!);
@@ -203,7 +257,7 @@ describe('ClustersReview', () => {
 
   it('badges the picked default over the current-context, unless the pick is disabled', async () => {
     state.clusters = [cluster({ context: 'prod', isDefault: true }), cluster({ context: 'minikube', current: true })];
-    const { rerender } = render(<ClustersReview />);
+    const { rerender } = render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { rows } = await openReview();
     const slots = () => rows().map((r) => r.querySelector<HTMLElement>('[data-slot="default"]')!);
     expect(slots()[0]).toHaveTextContent('Default');
@@ -224,7 +278,7 @@ describe('ClustersReview', () => {
       { ...unsourced, spec: { ...unsourced.spec, source: { kubeconfig: null } } },
       cluster({ context: 'b', current: true }),
     ];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { rows } = await openReview();
 
     const [a, b] = rows().map((r) => r.querySelector<HTMLElement>('[data-slot="default"]')!);
@@ -236,7 +290,7 @@ describe('ClustersReview', () => {
     const context = 'a-very-long-kube-context-name-for-the-production-cluster-in-us-east1';
     const kubeconfigName = 'gke_acme-production-project-1234567_us-east1-b_production-cluster-primary';
     state.clusters = [cluster({ context, kubeconfigName })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { rows } = await openReview();
 
     const [row] = rows();
@@ -252,7 +306,7 @@ describe('ClustersReview', () => {
   // Cluster data is attacker-controlled: an escape must be spelled out, never passed through.
   it('spells out control characters in the names and their titles', async () => {
     state.clusters = [cluster({ context: 'prod', name: 'prod\u001b[2J', kubeconfigName: 'gke‮' })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { rows } = await openReview();
 
     const [row] = rows();
@@ -263,7 +317,7 @@ describe('ClustersReview', () => {
 
   it('stays closed when the clusters leave while it is open and one comes back', async () => {
     state.clusters = [cluster({ context: 'prod' })];
-    const { rerender } = render(<ClustersReview />);
+    const { rerender } = render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     await openReview();
 
     state.clusters = [];
@@ -279,7 +333,7 @@ describe('ClustersReview', () => {
   // The clusters list holds its rows through a reconnect.
   it('stays open through a watch reconnect', async () => {
     state.clusters = [cluster({ context: 'prod' })];
-    const { rerender } = render(<ClustersReview />);
+    const { rerender } = render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { dialog } = await openReview();
 
     state.phase = 'reconnecting';
@@ -291,7 +345,7 @@ describe('ClustersReview', () => {
 
   it('closes on Done', async () => {
     state.clusters = [cluster({ context: 'prod' })];
-    render(<ClustersReview />);
+    render(<ClustersReview />, { wrapper: ClusterWritesProvider });
     const { user, dialog } = await openReview();
 
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));

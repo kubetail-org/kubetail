@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { DesktopSettings } from '@/lib/desktop-settings';
@@ -33,23 +34,54 @@ vi.mock('@/lib/desktop-settings', () => ({
     return settings.unsubscribe;
   },
 }));
+// The default cluster's writes, real, over a held mutation and a kubeconfig the test moves.
+const writes = vi.hoisted(() => ({
+  defaultClusterID: 'a',
+  setDefault: vi.fn<(variables: unknown) => Promise<{ error?: unknown }>>(),
+}));
+vi.mock('urql', () => ({ useMutation: () => [{}, writes.setDefault] }));
+vi.mock('@/lib/kube-config', () => ({
+  useKubeConfig: () => ({ kubeConfig: { defaultClusterID: writes.defaultClusterID } }),
+}));
+vi.mock('@/lib/clusters', () => ({ useClusters: () => ({ clusters: [] }) }));
+
+const { ClusterWritesProvider, useClusterWrites } = await import('@/lib/cluster-writes');
+
 // The screen reads the catalog and the credentials; its own suite covers it.
 vi.mock('./screen', () => ({
-  OnboardingScreen: ({ onFinish }: { onFinish: () => void }) => (
-    <button type="button" onClick={onFinish}>
-      finish
-    </button>
-  ),
+  OnboardingScreen: ({ onFinish }: { onFinish: () => void }) => {
+    const { setDefault } = useClusterWrites();
+    return (
+      <>
+        <button type="button" onClick={() => setDefault('b', true)}>
+          pick b
+        </button>
+        <button type="button" onClick={onFinish}>
+          finish
+        </button>
+      </>
+    );
+  },
 }));
 
 const { OnboardingGate } = await import('./gate');
 
+// The app pins the window to the default it mounts on, as useFixWindowCluster does.
+function App() {
+  const [opened] = useState(writes.defaultClusterID);
+  return <p>the app, on {opened}</p>;
+}
+
 function renderGate() {
-  return render(
-    <OnboardingGate>
-      <p>the app</p>
-    </OnboardingGate>,
+  const tree = () => (
+    <ClusterWritesProvider>
+      <OnboardingGate>
+        <App />
+      </OnboardingGate>
+    </ClusterWritesProvider>
   );
+  const rendered = render(tree());
+  return { ...rendered, rerender: () => rendered.rerender(tree()) };
 }
 
 beforeEach(() => {
@@ -58,19 +90,22 @@ beforeEach(() => {
   settings.update.mockResolvedValue(true);
   settings.unsubscribe.mockReset();
   settings.onUpdate = undefined;
+  writes.defaultClusterID = 'a';
+  writes.setDefault.mockReset();
+  writes.setDefault.mockResolvedValue({});
 });
 
 describe('OnboardingGate', () => {
   it('shows onboarding, not the app, until the flag is set', () => {
     renderGate();
     expect(screen.getByRole('button', { name: 'finish' })).toBeInTheDocument();
-    expect(screen.queryByText('the app')).not.toBeInTheDocument();
+    expect(screen.queryByText(/the app/)).not.toBeInTheDocument();
   });
 
   it('goes straight to the app once onboarding is done', () => {
     settings.injected = { schemaVersion: 1, onboardingCompleted: true };
     renderGate();
-    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'finish' })).not.toBeInTheDocument();
     expect(settings.onUpdate).toBeUndefined();
   });
@@ -78,17 +113,52 @@ describe('OnboardingGate', () => {
   it('shows onboarding for a flag that is not true', () => {
     settings.injected = { onboardingCompleted: 'yes' as unknown as boolean };
     renderGate();
-    expect(screen.queryByText('the app')).not.toBeInTheDocument();
+    expect(screen.queryByText(/the app/)).not.toBeInTheDocument();
   });
 
   it('writes the flag and reveals the app when finished, listening until the write lands', async () => {
     renderGate();
     fireEvent.click(screen.getByRole('button', { name: 'finish' }));
     expect(settings.update).toHaveBeenCalledExactlyOnceWith({ onboardingCompleted: true });
-    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
     expect(settings.unsubscribe).not.toHaveBeenCalled();
     await act(async () => {});
     expect(settings.unsubscribe).toHaveBeenCalledOnce();
+  });
+
+  it('opens the app on a default picked just before finishing, once the watch shows it', async () => {
+    let answer!: (result: { error?: unknown }) => void;
+    writes.setDefault.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const { rerender } = renderGate();
+    fireEvent.click(screen.getByRole('button', { name: 'pick b' }));
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    expect(settings.update).toHaveBeenCalledOnce();
+    expect(screen.queryByText(/the app/)).not.toBeInTheDocument();
+
+    await act(async () => answer({}));
+    expect(screen.queryByText(/the app/)).not.toBeInTheDocument();
+
+    // The kubeconfig watch's frame carries the pick.
+    writes.defaultClusterID = 'b';
+    rerender();
+    expect(screen.getByText('the app, on b')).toBeInTheDocument();
+
+    // A later default write leaves the app in place.
+    writes.defaultClusterID = 'a';
+    rerender();
+    expect(screen.getByText('the app, on b')).toBeInTheDocument();
+  });
+
+  it('opens the app once a refused pick answers', async () => {
+    writes.setDefault.mockResolvedValueOnce({ error: new Error('refused') });
+    renderGate();
+    fireEvent.click(screen.getByRole('button', { name: 'pick b' }));
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    expect(await screen.findByText('the app, on a')).toBeInTheDocument();
   });
 
   it('drops the notice once another window saves the flag', async () => {
@@ -98,7 +168,7 @@ describe('OnboardingGate', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     act(() => settings.onUpdate!({ schemaVersion: 1, onboardingCompleted: true }));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
   });
 
   it('shows no notice for a failed retry that resolves after another window saved the flag', async () => {
@@ -120,7 +190,7 @@ describe('OnboardingGate', () => {
     settings.update.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
     renderGate();
     fireEvent.click(screen.getByRole('button', { name: 'finish' }));
-    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
     const notice = await screen.findByRole('alert');
     expect(notice).toHaveTextContent('Couldn’t save your setup');
 
@@ -132,7 +202,7 @@ describe('OnboardingGate', () => {
     await act(async () => {});
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(settings.update).toHaveBeenCalledTimes(3);
-    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
   });
 
   it('dismisses the notice', async () => {
@@ -154,10 +224,10 @@ describe('OnboardingGate', () => {
   it('reveals the app when another window finishes onboarding', () => {
     renderGate();
     act(() => settings.onUpdate!({ schemaVersion: 1, colorSchemePreference: 'dark' }));
-    expect(screen.queryByText('the app')).not.toBeInTheDocument();
+    expect(screen.queryByText(/the app/)).not.toBeInTheDocument();
 
     act(() => settings.onUpdate!({ schemaVersion: 1, onboardingCompleted: true }));
-    expect(screen.getByText('the app')).toBeInTheDocument();
+    expect(screen.getByText(/the app/)).toBeInTheDocument();
     expect(settings.update).not.toHaveBeenCalled();
   });
 

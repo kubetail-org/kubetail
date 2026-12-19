@@ -14,18 +14,19 @@
 
 // The onboarding screen's clusters pill: how many clusters the kubeconfig holds,
 // and *Review*, which lists them to enable, disable or make the default. Each
-// change writes through, and the row redraws from clusterCollectionWatch.
+// change writes through `useClusterWrites`, and the row redraws from
+// clusterCollectionWatch.
 import { Badge } from '@kubetail/ui/elements/badge';
 import { Button } from '@kubetail/ui/elements/button';
 import { Checkbox } from '@kubetail/ui/elements/checkbox';
 import { CircleAlert, CircleCheck, Info } from 'lucide-react';
 import { useId, useState } from 'react';
-import { useMutation } from 'urql';
 
+import { ClusterWriteRefusal } from '@/components/cluster/cluster-write-refusal';
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { countLabel } from '@/lib/cluster-health';
-import { ClusterDefaultSetMutation, ClusterEnabledSetMutation } from '@/lib/cluster-mutations';
+import { useClusterWrites } from '@/lib/cluster-writes';
 import { type Cluster, displayName, useClusters } from '@/lib/clusters';
 import { defaultCluster, isSwitchable } from '@/lib/kube-config';
 import { visibleTitle } from '@/lib/visible-text';
@@ -102,14 +103,14 @@ function ClusterRow({ cluster, isDefault }: { cluster: Cluster; isDefault: boole
   const kubeconfigName = cluster.status.source.kubeconfig?.cluster.name ?? '';
   const nameId = useId();
   const setDefaultId = useId();
-  const [, setEnabled] = useMutation(ClusterEnabledSetMutation);
-  const [, setDefault] = useMutation(ClusterDefaultSetMutation);
+  const writes = useClusterWrites();
   return (
     <li className="flex items-center gap-3 py-2 pr-2 pl-3">
       <Checkbox
         aria-labelledby={nameId}
         checked={spec.enabled}
-        onCheckedChange={(enabled) => void setEnabled({ id, enabled })}
+        disabled={writes.isEnabling(id)}
+        onCheckedChange={(enabled) => writes.setEnabled(id, enabled)}
       />
       <div className="flex min-w-0 flex-1 flex-col">
         <span
@@ -122,6 +123,7 @@ function ClusterRow({ cluster, isDefault }: { cluster: Cluster; isDefault: boole
         <span title={visibleTitle(kubeconfigName)} className="truncate text-[11px] text-muted-foreground">
           <VisibleText text={kubeconfigName} />
         </span>
+        <ClusterWriteRefusal id={id} name={name} className="mt-0.5" />
       </div>
       {/* Fixed width, so the badge and the button line up down the list. A disabled
           cluster can't be the default, so its slot is empty. */}
@@ -137,7 +139,8 @@ function ClusterRow({ cluster, isDefault }: { cluster: Cluster; isDefault: boole
               variant="ghost"
               size="sm"
               aria-labelledby={`${setDefaultId} ${nameId}`}
-              onClick={() => void setDefault({ id, isDefault: true })}
+              disabled={writes.defaultPending}
+              onClick={() => writes.setDefault(id, true)}
             >
               Set as default
             </Button>

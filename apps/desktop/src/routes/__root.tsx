@@ -22,6 +22,7 @@ import { WindowResizeHandles } from '@/components/primitives/window-resize-handl
 import { ErrorBoundary } from '@/components/shell/error-boundary';
 import { ReadyGate } from '@/components/shell/ready-gate';
 import { AuthProvider } from '@/lib/auth';
+import { ClusterWritesProvider } from '@/lib/cluster-writes';
 import { ClustersProvider } from '@/lib/clusters';
 import { createGraphqlClient } from '@/lib/graphql/client';
 import { KubeConfigProvider } from '@/lib/kube-config';
@@ -76,10 +77,12 @@ function RootComponent() {
                   <ClustersProvider>
                     <ModelsProvider>
                       <KubeConfigProvider>
-                        <Outlet />
-                        <Suspense>
-                          <TanStackRouterDevtools />
-                        </Suspense>
+                        <ClusterWritesProvider>
+                          <Outlet />
+                          <Suspense>
+                            <TanStackRouterDevtools />
+                          </Suspense>
+                        </ClusterWritesProvider>
                       </KubeConfigProvider>
                     </ModelsProvider>
                   </ClustersProvider>

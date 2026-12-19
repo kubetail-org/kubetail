@@ -1,6 +1,6 @@
 # src/components/cluster — the cluster's controls
 
-The context omnibox (in `components/shell/`) and what it opens: the cluster picker, the status popover and the sync panel; and memory. Also owns `src/lib/`'s `cluster-health.ts`, `cluster-diagnostics.ts`, `cluster-mutations.ts`, `kube-config.tsx`, `memories.tsx`, `custom-instructions.ts` and `memory-writes.ts`.
+The context omnibox (in `components/shell/`) and what it opens: the cluster picker, the status popover and the sync panel; and memory. Also owns `src/lib/`'s `cluster-health.ts`, `cluster-diagnostics.ts`, `cluster-mutations.ts`, `cluster-writes.tsx`, `kube-config.tsx`, `memories.tsx`, `custom-instructions.ts` and `memory-writes.ts`.
 
 ## The context omnibox
 
@@ -19,6 +19,10 @@ The **context omnibox** (`components/shell/context-omnibox/`) is the cluster chi
 - **A `Stale` sync's alert takes the warning colour**: `Alert` has no warning variant.
 - **Size.** It hangs from the omnibox, at least 320px wide and as tall as its content. When the window is shorter, the alerts and sections scroll between a fixed header and footer, so a long message never hides the footer's buttons.
 - **`clusterDetail` is how the Clusters dialog opens with state** (*View details* calls `openDialog('clusters', { clusterId, pane })`): `ClusterSyncPanel` reads it once as it mounts, opens that row's pane and scrolls to it, and every other open clears it.
+
+## Cluster writes
+
+**`useClusterWrites` (`src/lib/cluster-writes.tsx`) is every view's one way to write a cluster's enabled flag and the default.** A row's enable control is held while its write is in flight, every default control while any default write is; a released control draws the watch's value, so pressing it again retries. A row draws its cluster's last refused write until the next write to it. `useDefaultWritesSettled` holds until the watches show the last default write taken: the app fixes a window's cluster from the default as it mounts, so onboarding's finish waits on it.
 
 ## The kubeconfig mirror
 

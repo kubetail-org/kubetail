@@ -14,8 +14,9 @@
 
 // The Settings dialog's Clusters tab: every kubeconfig cluster Kubetail tracks,
 // then the archived ones, each with its cache size and its actions. An action
-// writes through and the row redraws from clusterCollectionWatch; a failure reaches the
-// error bus through the client.
+// writes through and the row redraws from clusterCollectionWatch. Enable, disable and
+// the default go through `useClusterWrites`, which draws a refusal on the row; any
+// other failure reaches the error bus through the client.
 import { Button } from '@kubetail/ui/elements/button';
 import {
   DropdownMenu,
@@ -29,15 +30,15 @@ import { Ellipsis, Trash2 } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { useMutation } from 'urql';
 
+import { ClusterWriteRefusal } from '@/components/cluster/cluster-write-refusal';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusterCacheStatsStateWatch } from '@/lib/cluster-diagnostics';
 import {
   ClusterCacheClearMutation,
-  ClusterDefaultSetMutation,
   ClusterDeleteMutation,
-  ClusterEnabledSetMutation,
   ClusterSyncEnabledSetMutation,
 } from '@/lib/cluster-mutations';
+import { useClusterWrites } from '@/lib/cluster-writes';
 import { type Cluster, formatBytes, useClusters } from '@/lib/clusters';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -106,6 +107,7 @@ function ClusterRow({ cluster }: { cluster: Cluster }) {
           <span aria-hidden>·</span>
           <Detail text={source?.user.name || '—'} />
         </div>
+        <ClusterWriteRefusal id={cluster.id} name={title} />
       </div>
       <span data-slot="size" className="w-16 shrink-0 text-right text-xs text-muted-foreground">
         {stored ? formatBytes(stored.bytes) : '—'}
@@ -122,9 +124,8 @@ function ClusterRow({ cluster }: { cluster: Cluster }) {
 
 function RowMenu({ cluster, title, resettable }: { cluster: Cluster; title: string; resettable: boolean }) {
   const { id, spec, activeCache } = cluster;
-  const [, setDefault] = useMutation(ClusterDefaultSetMutation);
+  const writes = useClusterWrites();
   const [, setSyncEnabled] = useMutation(ClusterSyncEnabledSetMutation);
-  const [, setEnabled] = useMutation(ClusterEnabledSetMutation);
   const [, clearCache] = useMutation(ClusterCacheClearMutation);
   return (
     <DropdownMenu>
@@ -138,7 +139,7 @@ function RowMenu({ cluster, title, resettable }: { cluster: Cluster; title: stri
         {/* A disabled cluster can be neither the default nor synced. */}
         {spec.enabled && (
           <>
-            <DropdownMenuItem onClick={() => void setDefault({ id, isDefault: !spec.isDefault })}>
+            <DropdownMenuItem disabled={writes.defaultPending} onClick={() => writes.setDefault(id, !spec.isDefault)}>
               {spec.isDefault ? 'Remove as default' : 'Set as default'}
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => void setSyncEnabled({ id, syncEnabled: !spec.syncEnabled })}>
@@ -146,7 +147,7 @@ function RowMenu({ cluster, title, resettable }: { cluster: Cluster; title: stri
             </DropdownMenuItem>
           </>
         )}
-        <DropdownMenuItem onClick={() => void setEnabled({ id, enabled: !spec.enabled })}>
+        <DropdownMenuItem disabled={writes.isEnabling(id)} onClick={() => writes.setEnabled(id, !spec.enabled)}>
           {spec.enabled ? 'Disable' : 'Enable'}
         </DropdownMenuItem>
         <DropdownMenuSeparator />

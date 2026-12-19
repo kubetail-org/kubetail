@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
@@ -41,6 +41,7 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
 vi.mock('@/lib/cluster-diagnostics', () => ({ useClusterCacheStatsStateWatch }));
 
 const { ClustersSettings } = await import('./clusters');
+const { ClusterWritesProvider } = await import('@/lib/cluster-writes');
 
 type Row = {
   context: string;
@@ -99,6 +100,10 @@ const ON_DISK: CacheStats = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  for (const name of ['ClusterEnabledSet', 'ClusterDefaultSet']) {
+    mutations[name] ??= vi.fn();
+    mutations[name].mockResolvedValue({});
+  }
   state.clusters = null;
   useClusterCacheStatsStateWatch.mockReturnValue(ON_DISK);
 });
@@ -107,7 +112,7 @@ const group = (name: string) => screen.getByRole('group', { name });
 
 describe('ClustersSettings', () => {
   it('draws nothing before the clusters Bookmark', () => {
-    const { container } = render(<ClustersSettings />);
+    const { container } = render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
     expect(container).toBeEmptyDOMElement();
   });
 
@@ -117,7 +122,7 @@ describe('ClustersSettings', () => {
       cluster({ context: 'off', enabled: false }),
       cluster({ context: 'old', present: false }),
     ];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const rows = (name: string) => within(group(name)).getAllByRole('listitem');
     expect(rows('Kubeconfig').map((r) => r.textContent)).toEqual([
@@ -133,21 +138,21 @@ describe('ClustersSettings', () => {
 
   it('hides the Archived group when no cluster is archived', () => {
     state.clusters = [cluster({ context: 'prod' })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
     expect(screen.queryByRole('group', { name: 'Archived' })).toBeNull();
     expect(screen.queryByText('Archived')).toBeNull();
   });
 
   it('says so when the kubeconfig has no cluster', () => {
     state.clusters = [cluster({ context: 'old', present: false })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
     expect(within(group('Kubeconfig')).getByText('No clusters in your kubeconfig.')).toBeInTheDocument();
     expect(within(group('Kubeconfig')).queryByRole('list')).toBeNull();
   });
 
   it('draws the name over the server and the user, the context standing in for a missing name', () => {
     state.clusters = [cluster({ context: 'prod', name: 'Production' }), cluster({ context: 'dev' })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const [prod, dev] = within(group('Kubeconfig')).getAllByRole('listitem');
     expect(within(prod).getByText('Production')).toBeInTheDocument();
@@ -158,13 +163,13 @@ describe('ClustersSettings', () => {
 
   it('draws a dash for a cluster with neither a name nor a context', () => {
     state.clusters = [cluster({ context: '' })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
     expect(screen.getByRole('listitem').querySelector('[data-slot="name"]')).toHaveTextContent('—');
   });
 
   it('draws a dash for a missing server and user', () => {
     state.clusters = [cluster({ context: 'prod', server: null, user: '' })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const row = within(group('Kubeconfig')).getByRole('listitem');
     expect(within(row).getAllByText('—')).toHaveLength(2);
@@ -174,7 +179,7 @@ describe('ClustersSettings', () => {
   it('truncates the server and the user alike, each titled with its whole value', () => {
     const user = 'arn:aws:iam::123456789012:user/a-very-long-user-name';
     state.clusters = [cluster({ context: 'prod', user })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const server = screen.getByTitle('https://prod.example:6443');
     const userName = screen.getByTitle(user);
@@ -184,7 +189,7 @@ describe('ClustersSettings', () => {
 
   it('spells invisible characters in the titles too', () => {
     state.clusters = [cluster({ context: 'prod', server: 'https://x\u202e', user: 'u\u0007' })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     expect(screen.getByTitle('https://x\\u{202E}')).toBeInTheDocument();
     expect(screen.getByTitle('u\\u{7}')).toBeInTheDocument();
@@ -193,7 +198,7 @@ describe('ClustersSettings', () => {
   // Cluster data is attacker-controlled: an escape must be spelled out, never passed through.
   it('spells out control characters in cluster data', () => {
     state.clusters = [cluster({ context: 'prod', name: 'prod\u001b[2J', server: 'https://x\u202e', user: 'u\u0007' })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const row = within(group('Kubeconfig')).getByRole('listitem');
     expect(within(row).getAllByTitle('An invisible character')).toHaveLength(3);
@@ -202,7 +207,7 @@ describe('ClustersSettings', () => {
 
   it('marks a disabled row, its name muted, and a paused one', () => {
     state.clusters = [cluster({ context: 'off', enabled: false }), cluster({ context: 'paused', syncEnabled: false })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const [off, paused] = within(group('Kubeconfig')).getAllByRole('listitem');
     expect(within(off).getByText('Disabled')).toBeInTheDocument();
@@ -217,7 +222,7 @@ describe('ClustersSettings', () => {
       cluster({ context: 'staging' }),
       cluster({ context: 'old', present: false, isDefault: true }),
     ];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const [prod, staging] = within(group('Kubeconfig')).getAllByRole('listitem');
     expect(within(prod).getByText('Default')).toBeInTheDocument();
@@ -230,7 +235,7 @@ describe('ClustersSettings', () => {
     useClusterCacheStatsStateWatch.mockImplementation((_id: string, cacheID: string) =>
       cacheID === 'cache-c' ? { ...ON_DISK, exists: false } : ON_DISK,
     );
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     const sizes = within(group('Kubeconfig'))
       .getAllByRole('listitem')
@@ -244,7 +249,7 @@ describe('ClustersSettings', () => {
   it('shows a dash until the cache stats answer', () => {
     state.clusters = [cluster({ context: 'a' })];
     useClusterCacheStatsStateWatch.mockReturnValue(null);
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
     expect(screen.getByRole('listitem').querySelector('[data-slot="size"]')).toHaveTextContent('—');
   });
 
@@ -265,7 +270,7 @@ describe('ClustersSettings', () => {
 
     it('lists its items in order, and each fires its mutation', async () => {
       state.clusters = [cluster({ context: 'prod' })];
-      render(<ClustersSettings />);
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
       const { user, items } = await openMenu('prod');
       expect(items()).toEqual(['Set as default', 'Pause syncing', 'Disable', 'Reset cache']);
@@ -289,16 +294,65 @@ describe('ClustersSettings', () => {
 
     it("offers Remove as default on the default's row", async () => {
       state.clusters = [cluster({ context: 'prod', isDefault: true })];
-      render(<ClustersSettings />);
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
       const { user } = await openMenu('prod');
       await user.click(screen.getByRole('menuitem', { name: 'Remove as default' }));
       expect(mutations.ClusterDefaultSet).toHaveBeenCalledWith({ id: 'id-prod', isDefault: false });
     });
 
+    it('holds Disable while its write is in flight, and every default item while a pick is', async () => {
+      let answerEnabled!: (result: unknown) => void;
+      let answerDefault!: (result: unknown) => void;
+      mutations.ClusterEnabledSet.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerEnabled = resolve;
+        }),
+      );
+      mutations.ClusterDefaultSet.mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerDefault = resolve;
+        }),
+      );
+      state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'staging', isDefault: true })];
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
+
+      const { user } = await openMenu('prod');
+      await user.click(screen.getByRole('menuitem', { name: 'Set as default' }));
+      await openMenu('staging');
+      expect(screen.getByRole('menuitem', { name: 'Remove as default' })).toHaveAttribute('aria-disabled', 'true');
+      await user.click(screen.getByRole('menuitem', { name: 'Disable' }));
+      await openMenu('staging');
+      expect(screen.getByRole('menuitem', { name: 'Disable' })).toHaveAttribute('aria-disabled', 'true');
+      expect(mutations.ClusterDefaultSet).toHaveBeenCalledExactlyOnceWith({ id: 'id-prod', isDefault: true });
+      expect(mutations.ClusterEnabledSet).toHaveBeenCalledExactlyOnceWith({ id: 'id-staging', enabled: false });
+
+      await act(async () => {
+        answerEnabled({});
+        answerDefault({});
+      });
+      expect(screen.getByRole('menuitem', { name: 'Disable' })).not.toHaveAttribute('aria-disabled');
+      expect(screen.getByRole('menuitem', { name: 'Remove as default' })).not.toHaveAttribute('aria-disabled');
+    });
+
+    it.each([
+      ['Disable', 'ClusterEnabledSet', 'Couldn’t disable prod'],
+      ['Set as default', 'ClusterDefaultSet', 'Couldn’t make prod the default'],
+    ])('draws a refused %s on its row', async (item, mutation, text) => {
+      mutations[mutation].mockResolvedValueOnce({ error: new Error('refused') });
+      state.clusters = [cluster({ context: 'prod' }), cluster({ context: 'staging' })];
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
+
+      const { user } = await openMenu('prod');
+      await user.click(screen.getByRole('menuitem', { name: item }));
+      const [prod, staging] = within(group('Kubeconfig')).getAllByRole('listitem');
+      expect(await within(prod).findByRole('alert')).toHaveTextContent(text);
+      expect(within(staging).queryByRole('alert')).toBeNull();
+    });
+
     it('offers Resume on a paused row', async () => {
       state.clusters = [cluster({ context: 'prod', syncEnabled: false })];
-      render(<ClustersSettings />);
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
       const { user } = await openMenu('prod');
       await user.click(screen.getByRole('menuitem', { name: 'Resume syncing' }));
@@ -307,7 +361,7 @@ describe('ClustersSettings', () => {
 
     it('offers Enable alone, then Reset cache, on a disabled row', async () => {
       state.clusters = [cluster({ context: 'off', enabled: false })];
-      render(<ClustersSettings />);
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
       const { user, items } = await openMenu('off');
       expect(items()).toEqual(['Enable', 'Reset cache']);
@@ -321,7 +375,7 @@ describe('ClustersSettings', () => {
     ])('disables Reset cache with %s', async (_, row, contents) => {
       state.clusters = [cluster({ context: 'prod', ...row })];
       useClusterCacheStatsStateWatch.mockReturnValue(contents);
-      render(<ClustersSettings />);
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
       await openMenu('prod');
       expect(screen.getByRole('menuitem', { name: 'Reset cache' })).toHaveAttribute('aria-disabled', 'true');
@@ -331,7 +385,7 @@ describe('ClustersSettings', () => {
     it('keeps the size while the stats reconnect, and holds Reset cache', async () => {
       state.clusters = [cluster({ context: 'prod' })];
       useClusterCacheStatsStateWatch.mockReturnValue({ ...ON_DISK, live: false });
-      render(<ClustersSettings />);
+      render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
       expect(screen.getByRole('listitem').querySelector('[data-slot="size"]')).toHaveTextContent('1.5');
       await openMenu('prod');
@@ -342,7 +396,7 @@ describe('ClustersSettings', () => {
   it('deletes an archived cluster from its trash button, leaving the row to the watch', async () => {
     const user = userEvent.setup();
     state.clusters = [cluster({ context: 'old', present: false })];
-    render(<ClustersSettings />);
+    render(<ClustersSettings />, { wrapper: ClusterWritesProvider });
 
     expect(screen.queryByRole('button', { name: 'Actions for old' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Delete old' }));

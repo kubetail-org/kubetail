@@ -31,6 +31,7 @@ vi.mock('@tauri-apps/api/core', () => factory());
 
 const { createGraphqlClient } = await import('@/lib/graphql/client');
 const { ClustersProvider } = await import('@/lib/clusters');
+const { ClusterWritesProvider } = await import('@/lib/cluster-writes');
 const { ClusterSyncPanel, ConnectionDetail } = await import('./panel');
 const { onError } = await import('@/lib/error-bus');
 const { DialogProvider, useDialog } = await import('@/lib/dialog');
@@ -517,7 +518,9 @@ function renderPanel() {
   return render(
     <UrqlProvider value={createGraphqlClient()}>
       <ClustersProvider>
-        <Harness />
+        <ClusterWritesProvider>
+          <Harness />
+        </ClusterWritesProvider>
       </ClustersProvider>
     </UrqlProvider>,
   );
@@ -544,9 +547,11 @@ async function openOnDetail(rows: Row[], detail: ClusterDetail) {
   render(
     <UrqlProvider value={createGraphqlClient()}>
       <ClustersProvider>
-        <DialogProvider>
-          <HostedHarness detail={detail} />
-        </DialogProvider>
+        <ClusterWritesProvider>
+          <DialogProvider>
+            <HostedHarness detail={detail} />
+          </DialogProvider>
+        </ClusterWritesProvider>
       </ClustersProvider>
     </UrqlProvider>,
   );
@@ -1929,6 +1934,31 @@ describe('ClusterSyncPanel', () => {
       'graphql_query',
       expect.objectContaining({ body: expect.stringContaining('clusterEnabledSet') }),
     );
+  });
+
+  it('holds Disable while its write is in flight, then draws its refusal on the row', async () => {
+    let answer!: (result: unknown) => void;
+    const answered = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const base = invokeMock.getMockImplementation()!;
+    invokeMock.mockImplementation(async (cmd: string, args?: { body?: string }) =>
+      cmd === 'graphql_query' && args?.body?.includes('clusterEnabledSet') ? answered : base(cmd, args),
+    );
+    const user = await openWith([
+      { uuid: 'u-prod', name: 'prod-us', enabled: true, present: true },
+      { uuid: 'u-stg', name: 'staging', enabled: true, present: true },
+    ]);
+
+    await user.click(await screen.findByRole('button', { name: /disable prod-us/i }));
+    expect(screen.getByRole('button', { name: /disable prod-us/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /disable staging/i })).toBeEnabled();
+
+    await act(async () =>
+      answer({ status: 200, body: JSON.stringify({ data: null, errors: [{ message: 'refused' }] }) }),
+    );
+    expect(screen.getByRole('button', { name: /disable prod-us/i })).toBeEnabled();
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t disable prod-us');
   });
 
   // Whether there is anything to clear comes off the live contents state watch, not the cache

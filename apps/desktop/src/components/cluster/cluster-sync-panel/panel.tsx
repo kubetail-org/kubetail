@@ -23,6 +23,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation } from 'urql';
 
 import { ClusterDot } from '@/components/cluster/cluster-dot';
+import { ClusterWriteRefusal } from '@/components/cluster/cluster-write-refusal';
 import { DataRateSparkline } from '@/components/cluster/data-rate-sparkline';
 import { Countdown } from '@/components/primitives/countdown';
 import { Dialog } from '@/components/primitives/dialog';
@@ -55,9 +56,9 @@ import {
 import {
   ClusterCacheClearMutation,
   ClusterDeleteMutation,
-  ClusterEnabledSetMutation,
   ClusterSyncEnabledSetMutation,
 } from '@/lib/cluster-mutations';
+import { useClusterWrites } from '@/lib/cluster-writes';
 import {
   type Cluster,
   type ClusterCacheHealth,
@@ -856,7 +857,6 @@ function ClusterRow({
   cluster,
   group,
   initialDetail,
-  onSetEnabled,
   onToggle,
   onClearCache,
   onRemove,
@@ -865,7 +865,6 @@ function ClusterRow({
   group: Group;
   // The pane the dialog was opened on, for this row alone.
   initialDetail: DetailPane;
-  onSetEnabled: (enabled: boolean) => void;
   onToggle: (enabled: boolean) => void;
   onClearCache: () => void;
   onRemove: () => void;
@@ -897,6 +896,7 @@ function ClusterRow({
   // Sync toggles only for an enabled, identified cluster still in the kubeconfig.
   const syncing = cluster.spec.syncEnabled && enabled && !orphaned && !pending;
   const canToggle = enabled && !orphaned && !pending;
+  const writes = useClusterWrites();
 
   return (
     <>
@@ -910,7 +910,10 @@ function ClusterRow({
             className="mt-1 block size-2.5"
           />
         </TableCell>
-        <TableCell className="max-w-0 truncate font-medium align-top">{name}</TableCell>
+        <TableCell className="max-w-0 align-top">
+          <div className="truncate font-medium">{name}</div>
+          <ClusterWriteRefusal id={cluster.id} name={name} className="mt-0.5" />
+        </TableCell>
         <TableCell className="align-top">
           <DisclosureLabel
             tone={connection.tone}
@@ -946,8 +949,8 @@ function ClusterRow({
               variant="ghost"
               size="icon-sm"
               aria-label={`${enabled ? 'Disable' : 'Enable'} ${name}`}
-              disabled={orphaned}
-              onClick={() => onSetEnabled(!enabled)}
+              disabled={orphaned || writes.isEnabling(cluster.id)}
+              onClick={() => writes.setEnabled(cluster.id, !enabled)}
             >
               {enabled ? <Power className="size-4" aria-hidden /> : <PowerOff className="size-4" aria-hidden />}
             </Button>
@@ -1039,8 +1042,8 @@ export function ClusterSyncPanel({ open, onOpenChange }: AppDialogProps) {
 
   // Actions write through; the clusterCollectionWatch push is the source of truth. A failure needs
   // no handling here — the client's errorReportExchange puts every operation error on the
-  // bus, so a second report at the call site would show one failure twice.
-  const [, clusterEnabledSetMut] = useMutation(ClusterEnabledSetMutation);
+  // bus, so a second report at the call site would show one failure twice. Enable and
+  // disable go through each row's `useClusterWrites`, which draws a refusal on the row.
   const [, clusterSyncEnabledSetMut] = useMutation(ClusterSyncEnabledSetMutation);
   const [, clusterCacheClearMut] = useMutation(ClusterCacheClearMutation);
   const [, clusterDeleteMut] = useMutation(ClusterDeleteMutation);
@@ -1100,7 +1103,6 @@ export function ClusterSyncPanel({ open, onOpenChange }: AppDialogProps) {
                   cluster={c}
                   group={g.key}
                   initialDetail={detail?.clusterId === c.id ? detail.pane : null}
-                  onSetEnabled={(enabled) => clusterEnabledSetMut({ id: c.id, enabled })}
                   onToggle={(syncEnabled) => clusterSyncEnabledSetMut({ id: c.id, syncEnabled })}
                   // The cache's own id, not the cluster's: a UID migration leaves the
                   // cluster owning more than one. The button is disabled until the
