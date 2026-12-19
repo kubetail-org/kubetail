@@ -718,6 +718,25 @@ describe('ChatPane', () => {
     expect(draftBox()).toHaveValue('half a question');
   });
 
+  // The window keeps its cluster by id, so the draft waits on the cluster it was
+  // typed on, and another cluster's new chat never shows it.
+  it('moves a deleted chat’s draft to the new chat on the cluster it was typed on', async () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
+    const panes = renderPanes();
+    panes.open('c1', { chats: [chat('c1', '2')] });
+    await userEvent.type(draftBox(), 'half a question');
+
+    panes.open('c1', { chats: [], messages: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
+
+    panes.fresh();
+    expect(draftBox()).toHaveValue('half a question');
+
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
+    panes.fresh();
+    expect(draftBox()).toHaveValue('');
+  });
+
   // The clusters watch names no cluster through a reconnect, and a draft moved then
   // would wait under none, out of the box the window's cluster reads.
   it('holds Start a new one until the window has a cluster, then moves the draft to it', async () => {

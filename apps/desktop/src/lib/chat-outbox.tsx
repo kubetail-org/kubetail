@@ -126,7 +126,8 @@ export type ThisTurn = 'network' | 'outside' | null;
  */
 export type Send =
   | { status: 'idle' }
-  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null }
+  /** `edit` is whether this is a held Edit's Retry, whose text no dialog holds. */
+  | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null; edit: boolean }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
    * pick, switches, turn's toggle, snapshot, dashboard context and question it asks
@@ -235,9 +236,15 @@ function unsent(draft: string, content: string): string {
   return draft.startsWith(`${content}\n\n`) ? draft.slice(content.length + 2) : draft;
 }
 
-/** What an entry has typed: its draft, then a held Edit's text, which no dialog holds any longer. */
+/**
+ * What an entry has typed: its draft, then a held Edit's text, which no dialog holds
+ * any longer, whether it waits on Retry or its Retry is in flight.
+ */
 const typedOf = (entry: Entry) =>
-  joined(entry.draft, entry.send.status === 'held' && entry.send.edit ? entry.send.content : '');
+  joined(
+    entry.draft,
+    (entry.send.status === 'held' || entry.send.status === 'sending') && entry.send.edit ? entry.send.content : '',
+  );
 
 type ChatOutboxContextValue = {
   entries: Entries;
@@ -351,7 +358,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       fromID,
       edit,
     };
-    patch({ send: { status: 'sending', requestID, content, dashboard }, refusal: null });
+    patch({ send: { status: 'sending', requestID, content, dashboard, edit: edit && retrying }, refusal: null });
     const turn = {
       sandboxDisabled: switches.sandboxDisabled,
       networkEnabled: switches.networkEnabled,

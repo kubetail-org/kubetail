@@ -1177,6 +1177,39 @@ describe('a send', () => {
     expect(result.current.draft).toBe(moved);
   });
 
+  // A held Edit's Retry in flight still holds the only copy of the edit; a first
+  // Edit's dialog holds its own.
+  it.each([
+    ['a held Edit’s Retry', true, 'a follow-up\n\nwhat is a node?'],
+    ['a first Edit', false, 'a follow-up'],
+  ])('moves what %s in flight holds with the draft', async (_, retrying, moved) => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.setDraft('a follow-up'));
+    if (retrying) {
+      sendMock.mockResolvedValue(dropped());
+      await act(async () => {
+        await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+      });
+    }
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    act(() => {
+      void (retrying ? result.current.retry() : result.current.resend('q1', 'what is a node?', seeded, OFF, true));
+    });
+    expect(result.current.send.status).toBe('sending');
+
+    act(() => result.current.moveDraft(null));
+    await act(async () => {
+      resolve(dropped());
+    });
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe(moved);
+  });
+
   // Another chat deleted in this window hands its draft on while the new chat's
   // own send is held, and Retry sends the held text alone.
   it("keeps text joined onto a held send's draft when its Retry is accepted", async () => {
