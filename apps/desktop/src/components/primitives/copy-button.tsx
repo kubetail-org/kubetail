@@ -22,8 +22,8 @@ import { SMALL_ICON_STROKE } from '@/lib/control-style';
 // How long the button shows the check after a click.
 const COPIED_FOR_MS = 1_500;
 
-// A small ghost button that copies `text`. The check stays `COPIED_FOR_MS` after
-// the latest click; the count re-arms the timer on every one.
+// A small ghost button that copies `text`. The check shows once the write lands
+// and stays `COPIED_FOR_MS` after the latest; the count re-arms the timer on every one.
 export function CopyButton({
   text,
   label,
@@ -43,8 +43,9 @@ export function CopyButton({
   }, [copies]);
 
   const copy = () => {
-    copyToClipboard(text);
-    setCopies((n) => n + 1);
+    void copyToClipboard(text).then((copied) => {
+      if (copied) setCopies((n) => n + 1);
+    });
   };
   const copied = copies > 0;
   const Icon = copied ? Check : Copy;

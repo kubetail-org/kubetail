@@ -24,6 +24,7 @@ const { emitEvent, factory: eventFactory } = mockTauriEvent();
 vi.mock('@tauri-apps/api/event', () => eventFactory());
 
 const { ThemeProvider, applyPreference, readInjectedPreference, useColorScheme } = await import('@/lib/theme');
+const { onError } = await import('@/lib/error-bus');
 
 beforeEach(() => {
   document.documentElement.classList.remove('dark');
@@ -111,6 +112,23 @@ describe('ThemeProvider', () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('update_desktop_settings', { patch: { colorSchemePreference: 'dark' } }),
     );
+  });
+
+  it('reports a refused write and shows the saved scheme', async () => {
+    mockMatchMedia(false);
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
+    invokeMock.mockImplementation((cmd: string) =>
+      cmd === 'update_desktop_settings' ? Promise.reject(new Error('disk full')) : Promise.resolve(undefined),
+    );
+    const failedWrites: (string | undefined)[] = [];
+    const unsubscribe = onError((e) => failedWrites.push(e.failedWrite));
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    await waitFor(() => expect(failedWrites).toHaveLength(1));
+    unsubscribe();
+    expect(failedWrites[0]).toBeDefined();
+    expect(screen.getByTestId('preference').textContent).toBe('light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
 
   it('hands its readers the same value while the preference stands still', () => {

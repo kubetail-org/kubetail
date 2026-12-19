@@ -12,8 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { onError, type AppError } from '@/lib/error-bus';
 
 import { CopyButton } from './copy-button';
 
@@ -26,26 +28,37 @@ describe('CopyButton', () => {
     vi.useRealTimers();
   });
 
-  it('copies its text and says so', () => {
+  it('copies its text and says so once the write lands', async () => {
     render(<CopyButton text="kubectl get pods" label="Copy message" />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('kubectl get pods');
-    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 
-  it('shows the check for 1.5 seconds after the latest click', () => {
-    vi.useFakeTimers();
-    const advance = (ms: number) =>
-      act(() => {
-        vi.advanceTimersByTime(ms);
-      });
+  it('shows no check and reports a failed write when the clipboard refuses', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) } });
+    const seen: AppError[] = [];
+    const unsubscribe = onError((e) => seen.push(e));
     render(<CopyButton text="x" label="Copy message" />);
     fireEvent.click(screen.getByRole('button', { name: 'Copy message' }));
-    advance(1000);
-    fireEvent.click(screen.getByRole('button', { name: 'Copied' }));
-    advance(1000);
+    await waitFor(() => expect(seen).toHaveLength(1));
+    unsubscribe();
+    expect(seen[0].failedWrite).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
+  });
+
+  it('shows the check for 1.5 seconds after the latest click', async () => {
+    vi.useFakeTimers();
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    // Each click's write lands before the clock moves on.
+    const click = (name: string) => act(async () => fireEvent.click(screen.getByRole('button', { name })));
+    render(<CopyButton text="x" label="Copy message" />);
+    await click('Copy message');
+    await advance(1000);
+    await click('Copied');
+    await advance(1000);
     expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
-    advance(500);
+    await advance(500);
     expect(screen.getByRole('button', { name: 'Copy message' })).toBeInTheDocument();
   });
 

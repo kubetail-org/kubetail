@@ -154,7 +154,7 @@ describe('Markdown', () => {
     await waitFor(() => expect(document.querySelector('pre .hljs-attr')).toHaveTextContent('kind'));
     fireEvent.click(screen.getByRole('button', { name: 'Copy code' }));
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('kind: Pod\nmetadata:\n  name: api\n');
-    expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
   });
 
   it('copies an empty fence as nothing', () => {
