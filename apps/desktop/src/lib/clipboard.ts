@@ -12,14 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { reportError } from '@/lib/error-bus';
+import { errorMessage, reportHostActionError } from '@/lib/error-bus';
 
-export function copyToClipboard(text: string) {
-  navigator.clipboard.writeText(text).catch((error: unknown) =>
-    reportError({
-      source: 'render',
-      message: `clipboard: write: ${error instanceof Error ? error.message : String(error)}`,
-      cause: error,
-    }),
-  );
+// Resolves to whether the write landed, and never rejects. The user started every
+// copy, so a refused one shows in `FailedWriteNotice`. `navigator.clipboard` is
+// absent outside a secure context, so reading it can throw too.
+export async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (error: unknown) {
+    reportHostActionError(new Error(`clipboard: write: ${errorMessage(error)}`, { cause: error }));
+    return false;
+  }
 }

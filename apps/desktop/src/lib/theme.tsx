@@ -21,9 +21,10 @@
 // `resolveColorScheme` for first paint.
 // See docs/adr/2026-08-09-first-paint-theming.md
 import type { ReactNode } from 'react';
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { readInjectedDesktopSettings, subscribeDesktopSettings, updateDesktopSettings } from '@/lib/desktop-settings';
+import { reportHostActionError } from '@/lib/error-bus';
 
 // The user's choice (includes "system"); resolves to a concrete `ColorScheme`.
 export type ColorSchemePreference = 'system' | 'light' | 'dark';
@@ -59,6 +60,15 @@ export function applyPreference(preference: ColorSchemePreference): void {
   document.documentElement.classList.toggle('dark', resolveColorScheme(preference) === 'dark');
 }
 
+// `saved` is the host's file as last heard; `pending` is this window's choice
+// until the host saves or refuses it. A window shows `pending ?? saved`. It
+// relies on the host's broadcasts for order: a broadcast the host fails to send
+// can leave a window, this one included, off the file until the next.
+type SchemeState = {
+  saved: ColorSchemePreference;
+  pending: ColorSchemePreference | null;
+};
+
 type ThemeContextValue = {
   preference: ColorSchemePreference;
   setPreference: (preference: ColorSchemePreference) => void;
@@ -69,7 +79,10 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 // Owns the color-scheme preference; the future skin selection lands here too
 // (hence the "Theme" umbrella name).
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [preference, setPreferenceState] = useState<ColorSchemePreference>(() => readInjectedPreference());
+  const [scheme, setScheme] = useState<SchemeState>(() => ({ saved: readInjectedPreference(), pending: null }));
+  const preference = scheme.pending ?? scheme.saved;
+  // Each local choice's number, so only the latest one's write settles `pending`.
+  const latestChoice = useRef(0);
 
   // Re-apply on preference change and, while "system", on OS scheme flips; an
   // explicit Light/Dark choice ignores the OS entirely.
@@ -82,14 +95,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => mql.removeEventListener('change', onChange);
   }, [preference]);
 
-  // Track the host's post-write broadcast so any window's change lands here. An
-  // unrecognized value is ignored, not reset — a newer host format can't yank the
-  // scheme out from under us.
+  // Track the host's post-write broadcast so any window's change lands here. A
+  // broadcast settles `pending` only when it carries it: an earlier write's, or
+  // the late catch-up read, must not undo a newer choice. An unrecognized value
+  // is ignored, not reset — a newer host format can't yank the scheme out from
+  // under us.
   useEffect(
     () =>
       subscribeDesktopSettings((file) => {
         const value = file.colorSchemePreference;
-        if (isColorSchemePreference(value)) setPreferenceState(value);
+        if (!isColorSchemePreference(value)) return;
+        setScheme((s) => ({ saved: value, pending: s.pending === value ? null : s.pending }));
       }),
     [],
   );
@@ -98,9 +114,19 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       preference,
       setPreference: (next) => {
-        // Optimistic: apply locally now, persist in the background.
-        setPreferenceState(next);
-        void updateDesktopSettings({ colorSchemePreference: next });
+        // Optimistic: apply locally now, persist in the background. The host
+        // fails the write only when the file is unchanged, so a refused choice
+        // falls back to `saved`.
+        const choice = ++latestChoice.current;
+        setScheme((s) => ({ ...s, pending: next }));
+        void updateDesktopSettings({ colorSchemePreference: next }).then((landed) => {
+          if (!landed) reportHostActionError(new Error('desktop settings: write: colorSchemePreference'));
+          if (choice !== latestChoice.current) return;
+          setScheme((s) => {
+            if (s.pending !== next) return s;
+            return landed ? { saved: next, pending: null } : { ...s, pending: null };
+          });
+        });
       },
     }),
     [preference],

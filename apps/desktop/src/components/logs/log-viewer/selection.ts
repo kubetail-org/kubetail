@@ -509,10 +509,10 @@ function useSelectionKeyboard(
       const keys = store.get('selectedKeys');
       if (cells.size > 0) {
         e.preventDefault();
-        copyToClipboard(formatCellsForCopy(cells, columns, rows.lineOfKey));
+        void copyToClipboard(formatCellsForCopy(cells, columns, rows.lineOfKey));
       } else if (keys.size > 0) {
         e.preventDefault();
-        copyToClipboard(formatRowsForCopy(linesOf(keys, rows), columns));
+        void copyToClipboard(formatRowsForCopy(linesOf(keys, rows), columns));
       }
       return;
     }

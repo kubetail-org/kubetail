@@ -49,8 +49,8 @@ export function readInjectedDesktopSettings(): DesktopSettings {
   return window.__KUBETAIL_DESKTOP_SETTINGS__ ?? {};
 }
 
-// Callers apply optimistically; a failed write costs durability across restart,
-// not the current session. Resolves to whether the write landed, and never rejects.
+// Resolves to whether the host wrote the file, and never rejects. The host fails
+// the command only when the file is unchanged, so `false` means the patch is not saved.
 export function updateDesktopSettings(patch: DesktopSettingsPatch): Promise<boolean> {
   return invoke('update_desktop_settings', { patch }).then(
     () => true,

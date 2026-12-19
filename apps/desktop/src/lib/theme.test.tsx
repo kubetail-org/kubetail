@@ -24,6 +24,7 @@ const { emitEvent, factory: eventFactory } = mockTauriEvent();
 vi.mock('@tauri-apps/api/event', () => eventFactory());
 
 const { ThemeProvider, applyPreference, readInjectedPreference, useColorScheme } = await import('@/lib/theme');
+const { onError } = await import('@/lib/error-bus');
 
 beforeEach(() => {
   document.documentElement.classList.remove('dark');
@@ -81,6 +82,9 @@ function Harness() {
       <button type="button" onClick={() => setPreference('dark')}>
         dark
       </button>
+      <button type="button" onClick={() => setPreference('light')}>
+        light
+      </button>
     </div>
   );
 }
@@ -111,6 +115,111 @@ describe('ThemeProvider', () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith('update_desktop_settings', { patch: { colorSchemePreference: 'dark' } }),
     );
+  });
+
+  // Writes that settle when the test says. The catch-up read finds no preference.
+  function heldWrites() {
+    const writes: { resolve: () => void; reject: (error: Error) => void }[] = [];
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd !== 'update_desktop_settings') return Promise.resolve(undefined);
+      return new Promise<void>((resolve, reject) => {
+        writes.push({ resolve, reject });
+      });
+    });
+    return writes;
+  }
+
+  const shown = () => screen.getByTestId('preference').textContent;
+
+  it('reports a refused write and shows the saved scheme', async () => {
+    mockMatchMedia(false);
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
+    const writes = heldWrites();
+    const failedWrites: (string | undefined)[] = [];
+    const unsubscribe = onError((e) => failedWrites.push(e.failedWrite));
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    expect(shown()).toBe('dark');
+    await act(async () => writes[0].reject(new Error('disk full')));
+    unsubscribe();
+    expect(failedWrites).toHaveLength(1);
+    expect(failedWrites[0]).toBeDefined();
+    expect(shown()).toBe('light');
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+  });
+
+  it('keeps a saved choice whose broadcast never arrives, and reports nothing', async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    const errors: unknown[] = [];
+    const unsubscribe = onError((e) => errors.push(e));
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    await act(async () => writes[0].resolve());
+    unsubscribe();
+    expect(errors).toEqual([]);
+    expect(shown()).toBe('dark');
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'light' });
+    expect(shown()).toBe('light');
+  });
+
+  it("settles a choice by its own broadcast, then follows a later window's choice", async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
+    expect(shown()).toBe('dark');
+    // Another window saves Light before this window's write returns.
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'light' });
+    await act(async () => writes[0].resolve());
+    expect(shown()).toBe('light');
+  });
+
+  it('lets only the latest choice settle, even when an earlier one had its value', async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    act(() => screen.getByText('light').click());
+    act(() => screen.getByText('dark').click());
+    await act(async () => writes[0].reject(new Error('disk full')));
+    expect(shown()).toBe('dark');
+  });
+
+  it('does not let an earlier refused choice undo a later one', async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    act(() => screen.getByText('light').click());
+    await act(async () => writes[0].reject(new Error('disk full')));
+    expect(shown()).toBe('light');
+  });
+
+  it('does not let an earlier saved choice undo a later pending one', async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    act(() => screen.getByText('light').click());
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
+    await act(async () => writes[0].resolve());
+    expect(shown()).toBe('light');
+    await act(async () => writes[1].reject(new Error('disk full')));
+    expect(shown()).toBe('dark');
+  });
+
+  it("falls back to another window's choice saved while its own write was refused", async () => {
+    mockMatchMedia(false);
+    window.__KUBETAIL_DESKTOP_SETTINGS__ = { schemaVersion: 1, colorSchemePreference: 'light' };
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'system' });
+    expect(shown()).toBe('dark');
+    await act(async () => writes[0].reject(new Error('disk full')));
+    expect(shown()).toBe('system');
   });
 
   it('hands its readers the same value while the preference stands still', () => {

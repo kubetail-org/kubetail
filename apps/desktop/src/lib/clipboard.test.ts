@@ -15,23 +15,35 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { copyToClipboard } from './clipboard';
-
-const { reportError } = vi.hoisted(() => ({ reportError: vi.fn() }));
-vi.mock('@/lib/error-bus', () => ({ reportError }));
+import { onError, type AppError } from './error-bus';
 
 describe('copyToClipboard', () => {
-  it('writes the text', () => {
+  it('writes the text and resolves true', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });
-    copyToClipboard('text');
+    await expect(copyToClipboard('text')).resolves.toBe(true);
     expect(writeText).toHaveBeenCalledWith('text');
   });
 
-  it.each([new Error('denied'), 'denied'])('reports a refused write: %s', async (error) => {
+  it.each([new Error('denied'), 'denied'])('reports a refused write as a failed write: %s', async (error) => {
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(error) } });
-    copyToClipboard('text');
-    await vi.waitFor(() =>
-      expect(reportError).toHaveBeenCalledWith({ source: 'render', message: 'clipboard: write: denied', cause: error }),
-    );
+    const seen: AppError[] = [];
+    const unsubscribe = onError((e) => seen.push(e));
+    await expect(copyToClipboard('text')).resolves.toBe(false);
+    unsubscribe();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].message).toBe('clipboard: write: denied');
+    expect(seen[0].failedWrite).toBeDefined();
+    expect((seen[0].cause as Error).cause).toBe(error);
+  });
+
+  it('reports a failed write where the Clipboard API is absent', async () => {
+    Object.assign(navigator, { clipboard: undefined });
+    const seen: AppError[] = [];
+    const unsubscribe = onError((e) => seen.push(e));
+    await expect(copyToClipboard('text')).resolves.toBe(false);
+    unsubscribe();
+    expect(seen).toHaveLength(1);
+    expect(seen[0].failedWrite).toBeDefined();
   });
 });

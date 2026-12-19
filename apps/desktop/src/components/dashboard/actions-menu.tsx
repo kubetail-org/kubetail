@@ -84,7 +84,7 @@ export function ActionsMenu({ items, kind, name, disabled, onAction }: ActionsMe
                 disabled={item !== 'copy-name' && disabled.includes(item)}
                 onClick={() => {
                   if (item === 'copy-name') {
-                    copyToClipboard(name);
+                    void copyToClipboard(name);
                     return;
                   }
                   if (item === 'ask') setAsked(true);

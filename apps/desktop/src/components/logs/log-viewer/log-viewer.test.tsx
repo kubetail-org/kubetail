@@ -37,9 +37,12 @@ vi.mock('@/lib/logs-client', () => ({
   },
 }));
 
-const { reportError } = vi.hoisted(() => ({ reportError: vi.fn() }));
+const { reportError, reportHostActionError } = vi.hoisted(() => ({
+  reportError: vi.fn(),
+  reportHostActionError: vi.fn(),
+}));
 const onGrepApplied = vi.fn();
-vi.mock('@/lib/error-bus', () => ({ reportError }));
+vi.mock('@/lib/error-bus', () => ({ reportError, reportHostActionError, errorMessage: (e: Error) => e.message }));
 
 const { LogViewer } = await import('./log-viewer');
 const { LOG_ROW_PX } = await import('./row');
@@ -267,6 +270,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 9, 15, 12, 0, 0));
   built.calls = [];
   reportError.mockReset();
+  reportHostActionError.mockReset();
   onGrepApplied.mockReset();
   stubLayout();
 });
@@ -925,7 +929,9 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       selectRows('line 19', 'line 19');
       fireEvent.keyDown(scrollerIn(container), { key: 'c', metaKey: true });
       await act(async () => {});
-      expect(reportError).toHaveBeenCalledWith(expect.objectContaining({ message: 'clipboard: write: denied' }));
+      expect(reportHostActionError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'clipboard: write: denied' }),
+      );
     });
 
     it('puts the selected lines in the viewport, in order, and empties it on Escape', async () => {
