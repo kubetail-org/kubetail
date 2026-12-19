@@ -40,6 +40,7 @@ import {
   summaryLine,
   useNotificationMarkAllRead,
   useNotifications,
+  useNotificationsPhase,
   useOpenNotificationDetails,
   useOSNotificationPress,
   useUnreadNotifications,
@@ -97,6 +98,7 @@ function NotificationPopup({ open, onClose }: { open: boolean; onClose: () => vo
   const { openDialog } = useDialog();
   const openDetails = useOpenNotificationDetails();
   const notifications = useNotifications();
+  const notificationsPhase = useNotificationsPhase();
   const unread = useUnreadNotifications();
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
@@ -151,6 +153,7 @@ function NotificationPopup({ open, onClose }: { open: boolean; onClose: () => vo
         variant="popup"
         className="flex max-h-96 min-h-0 flex-col overflow-y-auto"
         notifications={notifications}
+        phase={notificationsPhase}
         unreadOnly={unreadOnly}
         clusterNames={clusterNames}
         busyID={waitingID}

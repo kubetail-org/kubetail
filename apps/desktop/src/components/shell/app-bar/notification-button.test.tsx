@@ -27,6 +27,7 @@ const { state, incidentsListeners, notificationsListeners, openDialog, openDetai
     state: {
       notifications: null as Notification[] | null,
       unread: null as UnreadNotifications | null,
+      notificationsPhase: 'live',
       incidents: null as Incident[] | null,
       clusters: null as Cluster[] | null,
       allError: null as string | null,
@@ -50,6 +51,7 @@ vi.mock('@/lib/notifications', async (importOriginal) => {
     // Re-renders what reads it when `landNotifications` runs, as the real watch does.
     useNotifications: () => useSyncExternalStore(subscribe, () => state.notifications),
     useUnreadNotifications: () => state.unread,
+    useNotificationsPhase: () => state.notificationsPhase,
     useNotificationMarkRead: () => ({ marking: new Set(), errors: new Map(), markRead }),
     useNotificationMarkAllRead: () => ({ sending: false, error: state.allError, markAllRead }),
     useOSNotificationPress: () => state.press,
@@ -123,6 +125,7 @@ beforeEach(() => {
   state.allError = null;
   state.press = null;
   state.clusters = null;
+  state.notificationsPhase = 'live';
   state.notifications = [
     notificationRecord({ id: 'n1', title: 'Crash loop', destination: incidentDestination('i1') }),
     notificationRecord({ id: 'plain', title: 'Details alone', destination: null }),
@@ -138,11 +141,21 @@ describe('NotificationButton', () => {
   it('draws no dot and no summary before the Bookmark, and its list as loading', async () => {
     state.notifications = null;
     state.unread = null;
+    state.notificationsPhase = 'connecting';
     const popup = await openPopup();
     expect(bell()).toHaveAccessibleName('Notifications');
     expect(dot()).toBeNull();
     expect(within(popup).getByText('Loading…')).toBeInTheDocument();
     expect(toggle(popup, 'Unread')).toBeInTheDocument();
+  });
+
+  it('says in its list that the notifications could not be loaded when their read is refused', async () => {
+    state.notifications = null;
+    state.unread = null;
+    state.notificationsPhase = 'failed';
+    const popup = await openPopup();
+    expect(within(popup).getByText('The notifications could not be loaded.')).toBeInTheDocument();
+    expect(within(popup).queryByText('Loading…')).not.toBeInTheDocument();
   });
 
   it('dots the loudest unread severity, and says the summary as its label and tooltip', () => {

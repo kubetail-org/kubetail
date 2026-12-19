@@ -46,6 +46,7 @@ import {
   useNotificationMarkAllRead,
   useNotificationMarkRead,
   useNotifications,
+  useNotificationsPhase,
   usePressedNotificationDetails,
   useUnreadNotifications,
 } from '@/lib/notifications';
@@ -59,6 +60,7 @@ const DETAIL_PANE = 'flex min-w-0 flex-1 flex-col overflow-y-auto px-7 py-6';
 
 export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const notifications = useNotifications();
+  const notificationsPhase = useNotificationsPhase();
   const allUnread = useUnreadNotifications();
   const incidents = useIncidents();
   const { sending, error, markAllRead } = useNotificationMarkAllRead();
@@ -169,6 +171,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
           variant="inbox"
           className="w-85 shrink-0 overflow-y-auto border-r border-input"
           notifications={notifications}
+          phase={notificationsPhase}
           unreadOnly={unreadOnly}
           clusterID={clusterID}
           clusterNames={clusterNames}

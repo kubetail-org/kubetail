@@ -18,6 +18,8 @@ import { Button } from '@kubetail/ui/elements/button';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { Notification, PressedDetails } from '@/lib/notifications';
 
 import { NotificationRow } from './row';
@@ -71,6 +73,8 @@ export function useInboxSelection(
 export type NotificationListProps = {
   /** Null until the notifications land. */
   notifications: Notification[] | null;
+  /** The phase of the read behind `notifications`, which says a refused read from a slow one. */
+  phase: SubscriptionPhase;
   variant: NotificationRowVariant;
   /** The list's scroller, which a switch of filter returns to its top. */
   className?: string;
@@ -90,6 +94,7 @@ export type NotificationListProps = {
 
 export function NotificationList({
   notifications,
+  phase,
   variant,
   className,
   unreadOnly = false,
@@ -125,7 +130,9 @@ export function NotificationList({
   let body: ReactNode;
   const shown = notifications && shownNotifications(notifications, unreadOnly, clusterID, selectedID);
   if (!shown) {
-    body = <ListNote text="Loading…" />;
+    body = (
+      <ListNote text={snapshotState(phase) === 'failed' ? 'The notifications could not be loaded.' : 'Loading…'} />
+    );
   } else if (shown.length === 0) {
     body = <ListNote text={unreadOnly ? 'No unread notifications' : 'No notifications'} />;
   } else {

@@ -30,6 +30,7 @@ type Fold = {
   options: unknown;
   redraw: () => void;
   connected?: boolean;
+  error?: CombinedError;
 };
 const { folds, useFoldedSubscriptionMock, sends, listenMock, openDialog, state } = vi.hoisted(() => ({
   folds: new Map<string, Fold>(),
@@ -86,6 +87,7 @@ const {
   useNotificationMarkRead,
   useNotifications,
   useNotificationSettings,
+  useNotificationsPhase,
   useOpenNotificationDetails,
   useOSNotificationPress,
   usePressedNotificationDetails,
@@ -120,7 +122,8 @@ beforeEach(() => {
     fold.redraw = redraw;
     folds.set(name, fold);
     const connected = fold.connected ?? true;
-    return { data: fold.acc, connected, phase: phaseOf(reduce, fold.acc, { connected }), generation: 1 };
+    const { error } = fold;
+    return { data: fold.acc, connected, error, phase: phaseOf(reduce, fold.acc, { connected, error }), generation: 1 };
   });
 });
 
@@ -169,6 +172,19 @@ describe('useNotifications', () => {
     expect(result.current!.map((n) => n.id)).toEqual(['a']);
     pushNotifications(bookmark);
     expect(result.current!.map((n) => n.id)).toEqual(['b']);
+  });
+
+  it('gives its read as failed, not loading, when it is refused before the Bookmark', () => {
+    const { result } = renderHook(() => ({ notifications: useNotifications(), phase: useNotificationsPhase() }), {
+      wrapper,
+    });
+    expect(result.current).toEqual({ notifications: null, phase: 'connecting' });
+    act(() => {
+      const fold = folds.get('NotificationCollectionWatch')!;
+      fold.error = refused;
+      fold.redraw();
+    });
+    expect(result.current).toEqual({ notifications: null, phase: 'failed' });
   });
 
   it('is shared through the provider alone', () => {

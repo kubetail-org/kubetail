@@ -38,6 +38,7 @@ import { reportHostError } from '@/lib/error-bus';
 import { collectionWatchReducer, isAbsent } from '@/lib/graphql/collection-watch';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { type Send, useSend } from '@/lib/graphql/use-send';
@@ -227,6 +228,7 @@ type NotificationsContextValue = {
   // Null until the Bookmark; the last map through a reconnect.
   notifications: Notification[] | null;
   unread: UnreadNotifications | null;
+  phase: SubscriptionPhase;
 };
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
 
@@ -395,10 +397,10 @@ export function NotificationsProvider({ children }: { children: React.ReactNode 
   const items = data?.snapshotComplete ? data.items : undefined;
 
   const value = useMemo(() => {
-    if (!items) return { notifications: null, unread: null };
+    if (!items) return { notifications: null, unread: null, phase };
     const notifications = [...items.values()].toSorted(compareNewestFirst);
-    return { notifications, unread: countUnread(notifications) };
-  }, [items]);
+    return { notifications, unread: countUnread(notifications), phase };
+  }, [items, phase]);
 
   // Held here, not in the row or popup that sends them, so a send in flight and its
   // refusal outlive what drew them.
@@ -435,6 +437,11 @@ export function useNotifications(): Notification[] | null {
 /** The unread counts of `useNotifications()`'s map; null until the snapshot lands. */
 export function useUnreadNotifications(): UnreadNotifications | null {
   return useNotificationsContext().unread;
+}
+
+/** The phase of the read behind `useNotifications()`, which says a refused read from a slow one. */
+export function useNotificationsPhase(): SubscriptionPhase {
+  return useNotificationsContext().phase;
 }
 
 /** Marks one notification read. The watch's `Modified` draws it read. */

@@ -27,7 +27,7 @@ const { state, feedFor, markIncidentRead } = vi.hoisted(() => ({
     targets: null as MonitorTarget[] | null,
     incidents: null as Incident[] | null,
     occurrences: [] as IncidentOccurrence[],
-    snapshotComplete: true,
+    occurrencesPhase: 'live',
     windowClusterID: undefined as string | undefined,
     reconnecting: false,
     // Whether the clusters list has landed, and whether its read failed before it did.
@@ -91,7 +91,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
   useMonitorSignals: () => new Map(),
   useIncidentOccurrenceEventFeed: (incidentID: string | undefined) => {
     feedFor(incidentID);
-    return { occurrences: incidentID ? state.occurrences : [], snapshotComplete: state.snapshotComplete };
+    return { occurrences: incidentID ? state.occurrences : [], phase: state.occurrencesPhase };
   },
 }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: state.windowClusterID }) }));
@@ -172,7 +172,7 @@ beforeEach(() => {
   state.targets = [dev, prod];
   state.incidents = [onProd, onDev];
   state.occurrences = [];
-  state.snapshotComplete = true;
+  state.occurrencesPhase = 'live';
   state.windowClusterID = 'id-prod';
   state.reconnecting = false;
   state.whole = true;
@@ -461,10 +461,18 @@ describe('IncidentsDialog', () => {
   });
 
   it('shows the detail loading until its Bookmark', async () => {
-    state.snapshotComplete = false;
+    state.occurrencesPhase = 'connecting';
     renderDialog('i-prod');
     const detail = await screen.findByRole('region', { name: 'Incident' });
     expect(within(detail).getByText('Loading occurrences…')).toBeInTheDocument();
+  });
+
+  it('says the occurrences could not be loaded when the feed is refused before its Bookmark', async () => {
+    state.occurrencesPhase = 'failed';
+    renderDialog('i-prod');
+    const detail = await screen.findByRole('region', { name: 'Incident' });
+    expect(within(detail).getByText('The occurrences could not be loaded.')).toBeInTheDocument();
+    expect(within(detail).queryByText('Loading occurrences…')).not.toBeInTheDocument();
   });
 
   it('selects the incident of an open that arrives while it is open', async () => {

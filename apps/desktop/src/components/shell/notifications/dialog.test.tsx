@@ -27,6 +27,7 @@ const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } 
   state: {
     notifications: null as Notification[] | null,
     unread: null as UnreadNotifications | null,
+    notificationsPhase: 'live',
     incidents: null as Incident[] | null,
     authoritative: true,
     // Whether the clusters' read has failed before its snapshot.
@@ -59,6 +60,7 @@ vi.mock('@/lib/notifications', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/notifications')>()),
   useNotifications: () => state.notifications,
   useUnreadNotifications: () => state.unread,
+  useNotificationsPhase: () => state.notificationsPhase,
   useNotificationMarkRead: () => ({ marking: state.marking, errors: state.errors, markRead }),
   useNotificationMarkAllRead: () => ({ sending: false, error: state.allError, markAllRead }),
   usePressedNotificationDetails: () => ({ details: state.details, releaseDetails }),
@@ -146,6 +148,7 @@ beforeEach(() => {
     notificationRecord({ id: 'read', title: 'Image pull', destination: null, readAt: '2026-11-02T00:00:00Z' }),
   ];
   state.unread = { total: 1, critical: 1, warning: 0, info: 0 };
+  state.notificationsPhase = 'live';
   state.incidents = [incidentRecord({ id: 'i1', subjectLabel: 'Node node-3' })];
   state.authoritative = true;
   state.allError = null;
@@ -351,9 +354,19 @@ describe('NotificationsDialog', () => {
 
     state.notifications = null;
     state.unread = null;
+    state.notificationsPhase = 'connecting';
     renderDialog();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByText('None selected')).not.toBeInTheDocument();
+  });
+
+  it('says the notifications could not be loaded when their read is refused before they land', () => {
+    state.notifications = null;
+    state.unread = null;
+    state.notificationsPhase = 'failed';
+    renderDialog();
+    expect(screen.getByText('The notifications could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
   });
 
   it('keeps the selected row once it is read under Unread, and clears it on a switch of filter', async () => {
