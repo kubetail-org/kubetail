@@ -180,6 +180,9 @@ function ClusterTrigger({ anchorRef }: { anchorRef: RefObject<HTMLElement | null
         <span className={COMPACT_HIDDEN}>Connecting…</span>
       </span>
     );
+  } else if (standing === 'failed') {
+    name = 'Cluster: the clusters could not be loaded';
+    label = <Words>Clusters could not be loaded</Words>;
   } else if (standing === 'gone') {
     name = 'Cluster: removed';
     label = <Words>Cluster removed</Words>;

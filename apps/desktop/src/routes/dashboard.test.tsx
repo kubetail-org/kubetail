@@ -175,7 +175,9 @@ vi.mock('@/lib/active-cluster', () => ({
   }),
 }));
 // The Overview's one read, before its first value.
-vi.mock('@/lib/cluster-cached-data-overview', () => ({ useClusterCachedDataOverviewStateWatch: () => undefined }));
+vi.mock('@/lib/cluster-cached-data-overview', () => ({
+  useClusterCachedDataOverviewStateWatch: () => ({ overview: undefined, phase: 'connecting' }),
+}));
 // The window's namespaces provider sits in the layout, above the route.
 vi.mock('@/lib/cluster-namespaces', () => ({
   useClusterNamespaces: () => ({ namespaces: [], active: true, phase: 'live' }),
@@ -357,6 +359,20 @@ describe('dashboard route', () => {
     expect(screen.queryByTestId('events-table')).not.toBeInTheDocument();
     expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
   });
+
+  // The clusters read was refused, so no cluster or cache resolves: the pages would read
+  // as having no synced cache.
+  it.each(['events', 'deployments', 'overview'])(
+    'says the clusters could not be loaded in place of %s',
+    async (resource) => {
+      activeCache.standing = 'failed';
+      await render(`/dashboard?resource=${resource}`, [KIND]);
+      expect(screen.getByTestId('dashboard-note')).toHaveTextContent(/^The clusters could not be loaded\.$/);
+      expect(screen.queryByText(/no synced cache/i)).not.toBeInTheDocument();
+      expect(screen.queryByTestId('events-table')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
+    },
+  );
 
   // A window that waits on its record says why, in place of every page.
   it.each([

@@ -22,6 +22,7 @@ import type { ObjectStatus } from '@/lib/cluster-cached-data-objects';
 import { useClusterCachedDataOverviewStateWatch } from '@/lib/cluster-cached-data-overview';
 import type { ClusterCachedDataOverview } from '@/lib/cluster-cached-data-overview';
 import { cacheCatchingUp } from '@/lib/cluster-health';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 
 export type NodeCounts = ClusterCachedDataOverview['nodes'];
@@ -57,6 +58,8 @@ export type Overview = {
   syncing: boolean;
   // Whether the sections are current, not a reading held through a replay.
   live: boolean;
+  // Whether the watch was refused before its first value: the sections are not coming.
+  failed: boolean;
   nodes?: NodeCounts;
   pods?: PodCounts;
   // The first few failing and pending pods, and how many there are.
@@ -104,7 +107,7 @@ function problemPod(p: ClusterCachedDataOverview['problemPods'][number]): Proble
 export function useOverview(): Overview {
   const { namespace } = useNamespaceScope();
   const { cluster, active: cacheActive } = useActiveCluster();
-  const value = useClusterCachedDataOverviewStateWatch(namespace ?? '');
+  const { overview: value, phase } = useClusterCachedDataOverviewStateWatch(namespace ?? '');
 
   const active = cacheActive && value?.exists !== false;
   const syncing = active && cluster !== undefined && cacheCatchingUp(cluster);
@@ -123,5 +126,6 @@ export function useOverview(): Overview {
       warnings: held && value.warningCount === 0 ? undefined : { count: value.warningCount, rows: value.warnings },
     };
   }, [value]);
-  return { active, syncing, live: value?.live === true, ...sections };
+  const failed = active && value === undefined && snapshotState(phase) === 'failed';
+  return { active, syncing, live: value?.live === true, failed, ...sections };
 }

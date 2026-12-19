@@ -93,11 +93,16 @@ const OVERVIEW: ClusterCachedDataOverview = {
   ],
 };
 
+// What the watch gives: its value, or none, and its phase.
+function reads(overview: (ClusterCachedDataOverview & { live: boolean }) | undefined, phase = 'live') {
+  overviewMock.mockReturnValue({ overview, phase });
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   scope.namespace = undefined;
   Object.assign(activeCluster, { active: true, reason: 'Watching', connected: 'True' });
-  overviewMock.mockReturnValue({ ...OVERVIEW, live: true });
+  reads({ ...OVERVIEW, live: true });
 });
 
 describe('useOverview', () => {
@@ -115,6 +120,7 @@ describe('useOverview', () => {
       active: true,
       syncing: false,
       live: true,
+      failed: false,
       nodes: { total: 3, ready: 2 },
       pods: { total: 5, running: 3, failing: 1, pending: 1 },
       problems: {
@@ -155,9 +161,10 @@ describe('useOverview', () => {
     ['neither has one', null, null, Number.NaN, true],
   ])('dates a problem by the time it has when %s', (_, clusterAt, firstSeenAt, sinceMs, sinceSeen) => {
     const [pod] = OVERVIEW.problemPods;
-    overviewMock.mockReturnValue({
+    reads({
       ...OVERVIEW,
       problemPods: [{ ...pod, status: { ...pod.status, clusterAt, firstSeenAt } }],
+      live: true,
     });
     const [row] = renderHook(() => useOverview()).result.current.problems!.rows;
     expect(row).toMatchObject({ sinceMs, sinceSeen });
@@ -171,19 +178,19 @@ describe('useOverview', () => {
       warningCount: 0,
       warnings: [],
     };
-    overviewMock.mockReturnValue({ ...quiet, live: false });
+    reads({ ...quiet, live: false });
     const held = renderHook(() => useOverview()).result.current;
     expect(held.problems).toBeUndefined();
     expect(held.warnings).toBeUndefined();
     expect(held.nodes).toEqual(OVERVIEW.nodes);
     expect(held.live).toBe(false);
 
-    overviewMock.mockReturnValue({ ...OVERVIEW, live: false });
+    reads({ ...OVERVIEW, live: false });
     const found = renderHook(() => useOverview()).result.current;
     expect(found.problems?.count).toBe(2);
     expect(found.warnings?.count).toBe(4);
 
-    overviewMock.mockReturnValue({ ...quiet, live: true });
+    reads({ ...quiet, live: true });
     const live = renderHook(() => useOverview()).result.current;
     expect(live.problems).toEqual({ count: 0, rows: [] });
     expect(live.warnings).toEqual({ count: 0, rows: [] });
@@ -191,19 +198,39 @@ describe('useOverview', () => {
   });
 
   it('gives no section before the first value', () => {
-    overviewMock.mockReturnValue(undefined);
+    reads(undefined, 'connecting');
     const { result } = renderHook(() => useOverview());
-    expect(result.current).toEqual({ active: true, syncing: false, live: false });
+    expect(result.current).toEqual({ active: true, syncing: false, live: false, failed: false });
+  });
+
+  it('says the watch failed when it was refused before its first value', () => {
+    reads(undefined, 'failed');
+    expect(renderHook(() => useOverview()).result.current).toEqual({
+      active: true,
+      syncing: false,
+      live: false,
+      failed: true,
+    });
   });
 
   it('reads as no cache without an active cache, or on a value saying there is none', () => {
     activeCluster.active = false;
-    overviewMock.mockReturnValue(undefined);
-    expect(renderHook(() => useOverview()).result.current).toEqual({ active: false, syncing: false, live: false });
+    reads(undefined, 'connecting');
+    expect(renderHook(() => useOverview()).result.current).toEqual({
+      active: false,
+      syncing: false,
+      live: false,
+      failed: false,
+    });
 
     activeCluster.active = true;
-    overviewMock.mockReturnValue({ ...OVERVIEW, exists: false });
-    expect(renderHook(() => useOverview()).result.current).toEqual({ active: false, syncing: false, live: false });
+    reads({ ...OVERVIEW, exists: false, live: false });
+    expect(renderHook(() => useOverview()).result.current).toEqual({
+      active: false,
+      syncing: false,
+      live: false,
+      failed: false,
+    });
   });
 
   it.each([

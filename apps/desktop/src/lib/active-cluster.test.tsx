@@ -303,6 +303,21 @@ describe('useActiveCluster', () => {
     expect(resolved()).toMatchObject({ standing: 'ready', ready: true });
   });
 
+  it.each([
+    ['names a cluster', '/chat?cluster=a', 'a'],
+    ['names none', '/chat', null],
+  ])('says the clusters failed when refused before they arrive, while the window %s', async (_, path, scopeID) => {
+    await renderWithRouter(buildTree({ fix: false }), path);
+    await act(async () => {
+      send({ type: 'open' });
+      send({
+        type: 'next',
+        payload: { errors: [{ message: 'app.db unreadable' }], extensions: { subscriptionFailed: 'open' } },
+      });
+    });
+    expect(resolved()).toMatchObject({ scopeID, clusterID: null, standing: 'failed', ready: false });
+  });
+
   // The replay may yet bring the default the window would open on.
   it('says a window with no cluster is connecting while the clusters reconnect', async () => {
     vi.useFakeTimers();

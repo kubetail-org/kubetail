@@ -70,8 +70,8 @@ type OpenObject = { scope: string; uid: string; namespace: string; name: string 
 // Each resource is a page under the breadcrumb bar, a note over a panel: `overview` →
 // `OverviewPage`; `events` → `EventsPage`; a resolved discovered kind → `KindPage`; anything
 // else → `MissingKindPage`. Label and kind resolve against the same live catalog the
-// sidebar uses. A window that waits on its cluster in a way the user can resolve draws one
-// note in place of every page.
+// sidebar uses. A window that waits on its cluster in a way the user can resolve, or whose
+// clusters could not be loaded, draws one note in place of every page.
 function Dashboard() {
   const { resource } = Route.useSearch();
   const { cluster, standing } = useActiveCluster();
@@ -134,7 +134,7 @@ function Dashboard() {
 
   let page;
   if (waits) {
-    page = <Note testID="dashboard-note">{note} Pick one from the cluster menu at the top of the window.</Note>;
+    page = <Note testID="dashboard-note">{note}</Note>;
   } else if (resolved === DEFAULT_DASHBOARD_RESOURCE) {
     page = <OverviewPage />;
   } else if (resolved === 'events') {
@@ -313,26 +313,37 @@ function Note({ children, testID }: { children: ReactNode; testID?: string }) {
 }
 
 // What the dashboard says in place of its pages while the window waits on its cluster in a
-// way a pick resolves; undefined where the pages draw, which say for themselves that they
-// are connecting or have no cache. `name` is the held record's, and cluster data.
+// way a pick resolves, or once the clusters read failed; undefined where the pages draw, which
+// say for themselves that they are connecting or have no cache. `name` is the held record's,
+// and cluster data.
 function standingNote(standing: ClusterStanding, name: string | undefined): ReactNode {
   const named = <VisibleText text={name ?? ''} />;
+  let waiting: ReactNode;
   switch (standing) {
     case 'ready':
     case 'connecting':
     case 'no-clusters':
       return undefined;
+    case 'failed':
+      return 'The clusters could not be loaded.';
     case 'disabled':
-      return <>{named} is disabled.</>;
+      waiting = <>{named} is disabled.</>;
+      break;
     case 'not-from-kubeconfig':
-      return <>{named} has no kubeconfig context.</>;
+      waiting = <>{named} has no kubeconfig context.</>;
+      break;
     case 'context-gone':
-      return <>{named}’s context is no longer in your kubeconfig.</>;
+      waiting = <>{named}’s context is no longer in your kubeconfig.</>;
+      break;
     case 'checking':
-      return <>Kubetail is still checking {named}.</>;
+      waiting = <>Kubetail is still checking {named}.</>;
+      break;
     case 'gone':
-      return 'This cluster no longer exists.';
+      waiting = 'This cluster no longer exists.';
+      break;
     case 'none-selected':
-      return 'No cluster selected.';
+      waiting = 'No cluster selected.';
+      break;
   }
+  return <>{waiting} Pick one from the cluster menu at the top of the window.</>;
 }
