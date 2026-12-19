@@ -42,6 +42,16 @@ type fakeRuns struct {
 	target    llm.Target
 	brief     string
 	admitted  bool
+	// noTools is what MonitorOffersTools answers false for; offersErr fails it.
+	noTools   bool
+	offersErr error
+	// offered is the target MonitorOffersTools was last asked about.
+	offered llm.Target
+}
+
+func (f *fakeRuns) MonitorOffersTools(_ context.Context, target llm.Target) (bool, error) {
+	f.offered = target
+	return !f.noTools, f.offersErr
 }
 
 func (f *fakeRuns) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, serverUID string, target llm.Target, brief string, admit chat.Admit) (chat.MonitorResult, error) {
@@ -64,8 +74,14 @@ func (f *fakeRuns) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, 
 type fakeModels struct{}
 
 func (fakeModels) Resolve(providerID, modelID, effort string) (llm.Target, error) {
+	if providerID == "empty" {
+		return llm.Target{}, llm.ErrProviderHasNoModels
+	}
 	if providerID != "fake" || modelID != "fake-1" {
 		return llm.Target{}, llm.ErrUnknownModel
+	}
+	if effort == "max" {
+		return llm.Target{}, llm.ErrBadEffort
 	}
 	return llm.Target{Provider: llm.Provider{ID: providerID}, Model: llm.Model{ID: modelID}, Effort: effort}, nil
 }
@@ -78,6 +94,39 @@ func admitAll(seen *string) monitor.Admit {
 		*seen = runID
 		return true, nil
 	}
+}
+
+// A triage's model is checked as the run would take it: the catalog's own
+// refusal, or ErrTriageModelHasNoTools for a model the monitor would offer no
+// tool, with nothing run.
+func TestCheckModelRefusesAModelATriageCannotRun(t *testing.T) {
+	t.Parallel()
+
+	for name, c := range map[string]struct {
+		model   monitor.TriageModel
+		noTools bool
+		want    error
+	}{
+		"runs":             {model: model},
+		"unknown model":    {model: monitor.TriageModel{ProviderID: "fake", ModelID: "gone"}, want: llm.ErrUnknownModel},
+		"unlisted effort":  {model: monitor.TriageModel{ProviderID: "fake", ModelID: "fake-1", Effort: "max"}, want: llm.ErrBadEffort},
+		"empty provider":   {model: monitor.TriageModel{ProviderID: "empty", ModelID: "x"}, want: llm.ErrProviderHasNoModels},
+		"no tools offered": {model: model, noTools: true, want: monitor.ErrTriageModelHasNoTools},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runs := &fakeRuns{noTools: c.noTools}
+			err := New(runs, fakeModels{}).CheckModel(t.Context(), c.model)
+			if c.want == nil {
+				require.NoError(t, err)
+				assert.Equal(t, "fake-1", runs.offered.Model.ID, "the tools are those of the model's target")
+				return
+			}
+			assert.ErrorIs(t, err, c.want)
+			assert.Empty(t, runs.brief, "nothing ran")
+		})
+	}
+	errRead := errors.New("boom")
+	assert.ErrorIs(t, New(&fakeRuns{offersErr: errRead}, fakeModels{}).CheckModel(t.Context(), model), errRead)
 }
 
 // A triage is one monitor run on the cluster the target's key names, at the
@@ -138,14 +187,21 @@ func TestARunThatCouldNotStartCarriesItsCode(t *testing.T) {
 		assert.ErrorIs(t, got, err)
 	}
 
-	runs := &fakeRuns{}
-	var seen string
-	_, err := New(runs, fakeModels{}).Triage(t.Context(), monitor.Target{Key: "7"}, "uid-1", "look",
-		monitor.TriageModel{ProviderID: "gone", ModelID: "x"}, admitAll(&seen))
-	te, ok := errors.AsType[*monitor.TriageError](err)
-	require.True(t, ok)
-	assert.Equal(t, monitor.TriageCodeModelUnavailable, te.Code)
-	assert.Empty(t, runs.brief, "no run is asked for")
+	// A model that stopped running between the queue and the run: whatever the
+	// catalog says, the triage fails as model_unavailable and asks for no run.
+	for _, m := range []monitor.TriageModel{
+		{ProviderID: "gone", ModelID: "x"},
+		{ProviderID: "fake", ModelID: "fake-1", Effort: "max"},
+		{ProviderID: "empty", ModelID: "x"},
+	} {
+		runs := &fakeRuns{}
+		var seen string
+		_, err := New(runs, fakeModels{}).Triage(t.Context(), monitor.Target{Key: "7"}, "uid-1", "look", m, admitAll(&seen))
+		te, ok := errors.AsType[*monitor.TriageError](err)
+		require.True(t, ok, m)
+		assert.Equal(t, monitor.TriageCodeModelUnavailable, te.Code, m)
+		assert.Empty(t, runs.brief, "no run is asked for")
+	}
 }
 
 // A triage queued before its context moved takes no run, though no fold has yet

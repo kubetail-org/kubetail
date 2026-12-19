@@ -1140,18 +1140,17 @@ func scanMessage(s scanner) (ChatMessage, error) {
 
 // --- clusters ---
 
-// clusterAccepts is whether a send can be filed under the cluster: it exists and
-// is not marked for deletion.
-func clusterAccepts(ctx context.Context, st stmts, clusterID apimeta.ClusterID) (bool, error) {
-	var one int
-	err := st.QueryRow(ctx, stmtSelectClusterAccepts, string(clusterID)).Scan(&one)
+// clusterAccepts reads the cluster a send is filed under: found is whether it
+// exists and is not marked for deletion, enabled whether the user has it on.
+func clusterAccepts(ctx context.Context, st stmts, clusterID apimeta.ClusterID) (found, enabled bool, err error) {
+	err = st.QueryRow(ctx, stmtSelectClusterAccepts, string(clusterID)).Scan(&enabled)
 	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
+		return false, false, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("cluster accepts: %w", err)
+		return false, false, fmt.Errorf("cluster accepts: %w", err)
 	}
-	return true, nil
+	return true, enabled, nil
 }
 
 // markedClusterIDs lists the clusters marked for deletion: whose chats the

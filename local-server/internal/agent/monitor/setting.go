@@ -101,20 +101,30 @@ func (s *store) setTriageModel(ctx context.Context, model *TriageModel) error {
 	return nil
 }
 
+// triageModelValues is the setting's row for model, nil to unset, written at
+// at: ErrInvalidTriageModel for a model with no ids.
+func triageModelValues(model *TriageModel, at int64) ([]any, error) {
+	var stored *settings.MonitoringTriageModel
+	if model != nil {
+		stored = &settings.MonitoringTriageModel{ProviderID: model.ProviderID, ModelID: model.ModelID, Effort: model.Effort}
+	}
+	args, err := settings.MonitoringTriageModelValues(stored, at)
+	if err != nil {
+		return nil, ErrInvalidTriageModel
+	}
+	return args, nil
+}
+
 // writeTriageModel writes model as the triage setting inside st, nil to unset.
 // A write that changes it fails every queued automatic triage whose run has not
 // started, as setting_changed, alerting its incident: a triage runs only under
 // the setting it was queued under. It answers whether it failed any, and
 // whether that alerted: an incident alerts once.
 func (s *store) writeTriageModel(ctx context.Context, st stmts, model *TriageModel) (cancelled, alerted bool, err error) {
-	var stored *settings.MonitoringTriageModel
-	if model != nil {
-		stored = &settings.MonitoringTriageModel{ProviderID: model.ProviderID, ModelID: model.ModelID, Effort: model.Effort}
-	}
 	at := s.clock().UnixMilli()
-	args, err := settings.MonitoringTriageModelValues(stored, at)
+	args, err := triageModelValues(model, at)
 	if err != nil {
-		return false, false, ErrInvalidTriageModel
+		return false, false, err
 	}
 	current, err := s.triageModel(ctx, st)
 	if err != nil { // coverage:ignore a read inside a write transaction fails only on a closed pool, which outlives the monitor

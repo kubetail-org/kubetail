@@ -32,6 +32,10 @@ var (
 	// ErrUnknownModel is a provider the service does not hold, or a model its
 	// catalog lacks.
 	ErrUnknownModel = errors.New("llm: unknown model")
+	// ErrProviderHasNoModels is a provider the service holds whose catalog is
+	// empty: signed out, with no key, turned off, still reading its models, or
+	// with none this build can use. The service cannot tell these apart.
+	ErrProviderHasNoModels = errors.New("llm: the provider has no models")
 	// ErrBadEffort is a level the model does not list. A model with no efforts
 	// takes the empty string alone.
 	ErrBadEffort = errors.New("llm: effort not listed by the model")
@@ -308,6 +312,9 @@ func (s *Service) resolve(providerID, modelID, effort string) (Target, error) {
 	p, ok := s.Provider(providerID)
 	if !ok {
 		return Target{}, ErrUnknownModel
+	}
+	if len(p.Catalog) == 0 {
+		return Target{}, ErrProviderHasNoModels
 	}
 	i := slices.IndexFunc(p.Catalog, func(m Model) bool { return m.ID == modelID })
 	if i < 0 {

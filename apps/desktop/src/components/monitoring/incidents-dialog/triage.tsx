@@ -27,7 +27,7 @@ import { TONE } from '@/lib/cluster-health';
 import { useDialog } from '@/lib/dialog';
 import { TRIAGE_ERROR_TEXT, useIncidentTriage, useMonitoringTriageModel } from '@/lib/incidents';
 import type { Incident, IncidentTriage, MonitoringTriageModel, MonitorTarget } from '@/lib/incidents';
-import { catalogRuns, modelOf, seedPick, useModels } from '@/lib/models';
+import { modelOf, NO_MODELS_TEXT, seedPick, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { useSandbox } from '@/lib/sandbox';
 
@@ -50,7 +50,7 @@ export function IncidentTriageSection({ incident, target }: { incident: Incident
 }
 
 function TriageAction({ incident, target }: { incident: Incident; target: MonitorTarget }) {
-  const { models, live: catalogLive } = useModels();
+  const { models, snapshotComplete } = useModels();
   const sandbox = useSandbox();
   const { sending, errors, triage } = useIncidentTriage();
   const { setting, live: settingLive } = useMonitoringTriageModel();
@@ -58,11 +58,10 @@ function TriageAction({ incident, target }: { incident: Incident; target: Monito
   // Ticking writes nothing: the box rides the press, so closing the picker leaves the
   // setting. It is ticked for one pick and one press: another pick, or a press, unticks it.
   const [alwaysFor, setAlwaysFor] = useState<ModelPick | null>(null);
-  const seeded = chosen ?? seedPick(models, null);
-  const picked = seeded ? modelOf(models, seeded.model) : null;
-  // A model that has dropped its effort levels runs with none, and the picker then offers no
-  // effort to pick, so the pick follows it.
-  const pick = seeded && picked?.efforts.length === 0 ? { ...seeded, effort: '' } : seeded;
+  // The pick is what the user chose, or the seed, sent as it is: whether it runs is
+  // Local-Server's to say, and its refusal is drawn below.
+  const pick = chosen ?? seedPick(models, null);
+  const picked = pick ? modelOf(models, pick.model) : null;
   const always = !!pick && !!alwaysFor && samePick(alwaysFor, pick);
   const alreadyOn = !!pick && !!setting && namesPick(setting, pick);
   const underWay = incident.triage.state === 'Queued' || sending.has(incident.id);
@@ -70,13 +69,11 @@ function TriageAction({ incident, target }: { incident: Incident; target: Monito
   let blocked: string | null = null;
   if (sandbox.available === false) blocked = 'Triage needs a sandbox, which this machine does not have.';
   else if (!target.enabled) blocked = 'Monitoring of this target is off. Turn it on to triage its incidents.';
-  else if (!pick) blocked = 'No model provider is signed in.';
-  else if (!picked) blocked = "The model's provider is signed out.";
-  else if (!catalogRuns(models, pick)) blocked = 'The model no longer offers this effort.';
+  // With no pick there is nothing to send, said once the catalog has answered empty.
+  else if (!pick && snapshotComplete) blocked = NO_MODELS_TEXT;
   const refusal = errors.get(incident.id);
-  // A catalog held through a reconnect may offer a model that has since left, and a held
-  // setting may be one another window has since changed, which the box would overwrite.
-  const current = catalogLive && (settingLive || !always);
+  // A held setting may be one another window has since changed, which the box would overwrite.
+  const current = settingLive || !always;
   // Undefined with no pick, when the button is disabled.
   const press =
     pick &&
@@ -91,12 +88,12 @@ function TriageAction({ incident, target }: { incident: Incident; target: Monito
         <Button
           type="button"
           size="sm"
-          disabled={underWay || blocked !== null || !current || sandbox.available === undefined}
+          disabled={underWay || blocked !== null || !pick || !current || sandbox.available === undefined}
           onClick={press}
         >
           {underWay ? 'Triage under way…' : 'Triage with AI'}
         </Button>
-        {pick && models.length > 0 && <ModelPicker models={models} pick={pick} picked={picked} onPick={setChosen} />}
+        {pick && <ModelPicker models={models} pick={pick} picked={picked} onPick={setChosen} />}
       </div>
       {pick && setting !== undefined && (
         <AlwaysTriage on={alreadyOn} checked={always} onCheck={(v) => setAlwaysFor(v ? pick : null)} />

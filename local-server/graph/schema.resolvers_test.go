@@ -2043,6 +2043,7 @@ func TestChatRefusalsCarryTheirCode(t *testing.T) {
 		{chat.ErrChatGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrClusterGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrTurnInFlight, "KUBETAIL_CONFLICT"},
+		{chat.ErrRequestInFlight, "KUBETAIL_CONFLICT"},
 		{chat.ErrStopping, "KUBETAIL_SERVICE_UNAVAILABLE"},
 		{chat.ErrChatContextFull, "KUBETAIL_CHAT_CONTEXT_FULL"},
 		{chat.ErrChatSandboxChanged, "KUBETAIL_CHAT_SANDBOX_CHANGED"},
@@ -2052,6 +2053,11 @@ func TestChatRefusalsCarryTheirCode(t *testing.T) {
 		{chat.ErrPermissionModeNotAllowed, "KUBETAIL_VALIDATION_ERROR"},
 		{chat.ErrMessageGone, "KUBETAIL_RECORD_NOT_FOUND"},
 		{chat.ErrTurnRewound, "KUBETAIL_RECORD_NOT_FOUND"},
+		{llm.ErrUnknownModel, "KUBETAIL_MODEL_UNAVAILABLE"},
+		{llm.ErrBadEffort, "KUBETAIL_MODEL_EFFORT_UNAVAILABLE"},
+		{llm.ErrProviderHasNoModels, "KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS"},
+		{chat.ErrClusterDisabled, "KUBETAIL_CHAT_CLUSTER_DISABLED"},
+		{chat.ErrClusterNotInKubeconfig, "KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG"},
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: refusingChat{err: tc.err}}))
@@ -2063,11 +2069,13 @@ func TestChatRefusalsCarryTheirCode(t *testing.T) {
 		})
 	}
 
-	// Send wraps the catalog's refusal in ErrBadRequest, which chatErr sees through.
+	// The catalog's refusal reaches chatErr as the service returns it, and its
+	// message is worded for the user, since the triage draws it as it comes.
 	t.Run("an effort the model does not list", func(t *testing.T) {
 		raw := postGQL(t, newChatServer(t).URL, send("max"))
 
-		assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`)
+		assert.Contains(t, string(raw), `"code":"KUBETAIL_MODEL_EFFORT_UNAVAILABLE"`)
+		assert.Contains(t, string(raw), `"message":"This model does not offer this effort"`)
 	})
 }
 
@@ -5558,6 +5566,8 @@ type idleTriager struct{}
 func (idleTriager) Triage(context.Context, monitor.Target, string, string, monitor.TriageModel, monitor.Admit) (monitor.TriageResult, error) {
 	panic("a monitor that never started runs no triage")
 }
+
+func (idleTriager) CheckModel(context.Context, monitor.TriageModel) error { return nil }
 
 // A target serves whether its integration can triage, and an incident its
 // triage, none until one is asked for.

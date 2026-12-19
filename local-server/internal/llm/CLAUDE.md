@@ -25,8 +25,9 @@ written and whose code is not.
   `WithoutEnvironmentDefaults`; the OpenAI wires build their service from `openAIOptions`, never
   `NewClient`. An empty key sends no `Authorization`. **Bumping either SDK means re-reading its
   `DefaultClientOptions`.**
-- **`Resolve(providerID, modelID, effort)`** refuses an unknown provider, model or unspoken dialect
-  (`ErrUnknownModel`) and an unlisted effort (`ErrBadEffort`; a model with no efforts takes `""`).
+- **`Resolve(providerID, modelID, effort)`** refuses a provider whose catalog is empty
+  (`ErrProviderHasNoModels`), an unknown provider, model or unspoken dialect (`ErrUnknownModel`) and
+  an unlisted effort (`ErrBadEffort`; a model with no efforts takes `""`).
   The agent never builds a `Request`; `Target.Stream` does. `Model.ContextWindow` 0 is unstated,
   and such a model is never refused ahead.
 - **The provider list is fixed; a provider's catalog is not.** `SetCatalog` replaces one provider's

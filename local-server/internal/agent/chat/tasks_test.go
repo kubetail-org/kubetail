@@ -701,13 +701,21 @@ func TestACancelledTurnKicksNothing(t *testing.T) {
 }
 
 // A kick the send's checks refuse starts nothing and leaves the notices waiting:
-// a cluster marked for deletion, or a model the catalog no longer holds.
+// a cluster marked for deletion, disabled, gone from the kubeconfig or whose
+// record cannot be read, or a model the catalog no longer holds.
 func TestAKickTheSendRefusesStartsNothing(t *testing.T) {
 	t.Parallel()
 
-	for name, refuse := range map[string]func(*service, ChatMessage){
-		"marked cluster": func(s *service, _ ChatMessage) { markClusterIn(s, "1") },
-		"model gone": func(s *service, msg ChatMessage) {
+	for name, refuse := range map[string]func(*testing.T, *service, ChatMessage){
+		"marked cluster":   func(_ *testing.T, s *service, _ ChatMessage) { markClusterIn(s, "1") },
+		"disabled cluster": func(t *testing.T, s *service, _ ChatMessage) { disableCluster(t, s.db, "1") },
+		"cluster not in the kubeconfig": func(_ *testing.T, s *service, _ ChatMessage) {
+			s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
+		},
+		"cluster record unreadable": func(_ *testing.T, s *service, _ ChatMessage) {
+			s.clusterCards.(*stubClusterCards).failKubeconfig(errors.New("read failed"))
+		},
+		"model gone": func(_ *testing.T, s *service, msg ChatMessage) {
 			_, _ = s.db.Write.Exec(`UPDATE agent_runs SET model = 'gone' WHERE id = ?`, string(msg.RunID))
 		},
 	} {
@@ -715,7 +723,7 @@ func TestAKickTheSendRefusesStartsNothing(t *testing.T) {
 			tt := newTaskTool()
 			s := startServiceWithTool(t, tt)
 			first, ft := startTaskTurn(t, s, tt, nil, "1")
-			refuse(s, first)
+			refuse(t, s, first)
 
 			done := taskDoneOf(t, s, first.ChatID, ft)
 			ft.exit(0)

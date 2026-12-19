@@ -109,6 +109,18 @@ func TestServiceRefusesAModelItDoesNotHold(t *testing.T) {
 	}
 }
 
+// A provider the service holds whose catalog is empty is its own refusal, for
+// ResolveUnder too: what it lacks is every model, not this one.
+func TestResolveRefusesAProviderWithNoModels(t *testing.T) {
+	s := New(Provider{ID: "x", Dialect: DialectFake, fake: NewFake(0)})
+
+	_, err := s.Resolve("x", "m", "")
+	assert.ErrorIs(t, err, ErrProviderHasNoModels)
+	assert.NotErrorIs(t, err, ErrUnknownModel)
+	_, err = s.ResolveUnder(Target{Provider: Provider{ID: "x"}}, "m", "")
+	assert.ErrorIs(t, err, ErrProviderHasNoModels)
+}
+
 // A model with efforts takes one of them; a model with none takes the empty string
 // alone.
 func TestServiceChecksTheEffortAgainstTheModel(t *testing.T) {

@@ -150,3 +150,4 @@ What differs here:
 | 2026-12-18 | [Hold a watch's last result at the fold](2026-12-18-hold-a-watchs-last-result-at-the-fold.md) | frontend | Accepted |
 | 2026-12-19 | [A window names its cluster by ID in the URL](2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md) | frontend | Accepted |
 | 2026-12-19 | [A collection watch frame carries its item whole](2026-12-19-a-collection-watch-frame-carries-its-item-whole.md) | cross-cutting | Accepted |
+| 2026-12-19 | [A send is refused by the server, and the composer draws why](2026-12-19-a-send-is-refused-by-the-server-and-the-composer-draws-why.md) | cross-cutting | Accepted |

@@ -82,6 +82,13 @@ func seedClusters(t *testing.T, db *appdb.DB, ids ...apimeta.ClusterID) {
 	}
 }
 
+// disableCluster turns a seeded cluster off, as the user's switch does.
+func disableCluster(t *testing.T, db *appdb.DB, id apimeta.ClusterID) {
+	t.Helper()
+	_, err := db.Write.Exec(`UPDATE clusters SET is_enabled = 0 WHERE id = ?`, string(id))
+	require.NoError(t, err)
+}
+
 // markCluster marks a seeded cluster for deletion, the way the cluster service does.
 func markCluster(t *testing.T, db *appdb.DB, id apimeta.ClusterID) {
 	t.Helper()
@@ -343,6 +350,21 @@ type stubClusterCards struct {
 	asked []apimeta.ClusterID
 	// server is the server the cluster reaches, "" for whichever a run reads.
 	server string
+	// gone is the clusters whose context has left the kubeconfig.
+	gone []apimeta.ClusterID
+	// onKubeconfig, when set, runs as NotInKubeconfig is asked, before it reads gone.
+	onKubeconfig func()
+	// kubeconfigErr, when set, is NotInKubeconfig's error.
+	kubeconfigErr error
+}
+
+func (c *stubClusterCards) NotInKubeconfig(_ context.Context, clusterID apimeta.ClusterID) (bool, error) {
+	if c.onKubeconfig != nil {
+		c.onKubeconfig()
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Contains(c.gone, clusterID), c.kubeconfigErr
 }
 
 func (c *stubClusterCards) ClusterCard(_ context.Context, clusterID apimeta.ClusterID) string {
@@ -360,6 +382,20 @@ func (c *stubClusterCards) ClusterCardAt(_ context.Context, clusterID apimeta.Cl
 		return "", false
 	}
 	return c.card, true
+}
+
+// leaveKubeconfig marks cluster's context as gone from the kubeconfig.
+// failKubeconfig makes NotInKubeconfig fail with err.
+func (c *stubClusterCards) failKubeconfig(err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.kubeconfigErr = err
+}
+
+func (c *stubClusterCards) leaveKubeconfig(cluster apimeta.ClusterID) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gone = append(c.gone, cluster)
 }
 
 // moveTo points the cluster at another server.

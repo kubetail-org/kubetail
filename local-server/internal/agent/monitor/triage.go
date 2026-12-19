@@ -43,6 +43,9 @@ type Triager interface {
 	// whether it starts. A Go error is a triage no run was inserted for: a
 	// *TriageError says why.
 	Triage(ctx context.Context, t Target, uid, brief string, model TriageModel, admit Admit) (TriageResult, error)
+	// CheckModel refuses a model a triage could not run on as the catalog and
+	// the tool settings stand: the catalog's refusal, or ErrTriageModelHasNoTools.
+	CheckModel(ctx context.Context, model TriageModel) error
 }
 
 // TriageModel is the model the user picked for a triage, by the ids the catalog
@@ -145,6 +148,9 @@ var (
 	// ErrTargetMoved is a triage of an incident opened under a UID its target no
 	// longer has: the run would read another server.
 	ErrTargetMoved = errors.New("monitor: the incident's target reaches another server")
+	// ErrTriageModelHasNoTools is a triage on a model whose run would be offered
+	// no tool: one that takes none, or with every tool it would keep turned off.
+	ErrTriageModelHasNoTools = errors.New("monitor: the triage model has no tools to triage with")
 )
 
 // triageRequest is one triage queued: its own id, which the incident holds
@@ -168,8 +174,9 @@ type triageRequest struct {
 // triage setting in the same transaction. ErrNoIncident for an incident the reads
 // do not serve, ErrTriageQueued for one already queued, ErrCannotTriage for one
 // whose integration cannot triage, ErrTargetMoved for one its target has moved
-// off, ErrInvalidTriageModel for a model with no ids to set; ErrStopping once the
-// monitor stops. The triage runs after the target's earlier ones.
+// off, ErrInvalidTriageModel for a model with no ids to set, the Triager's
+// CheckModel error for a model it cannot run on; ErrStopping once the monitor
+// stops. The triage runs after the target's earlier ones.
 func (m *Monitor) Triage(ctx context.Context, id IncidentID, model TriageModel, always bool) (Incident, error) {
 	if err := m.enter(); err != nil {
 		return Incident{}, err
@@ -179,7 +186,7 @@ func (m *Monitor) Triage(ctx context.Context, id IncidentID, model TriageModel, 
 	if always {
 		setting = &model
 	}
-	req, err := m.store.queueTriage(ctx, id, appdb.NewID(), m.canTriage, setting)
+	req, err := m.store.queueTriage(ctx, id, appdb.NewID(), m.triagerOf, model, setting)
 	if err != nil {
 		return Incident{}, err
 	}
@@ -201,10 +208,13 @@ func (m *Monitor) enqueue(reqs ...triageRequest) {
 	}
 }
 
-// canTriage is whether integration has a Triager.
-func (m *Monitor) canTriage(integration string) bool {
+// triagerOf is integration's Triager, nil when it has none.
+func (m *Monitor) triagerOf(integration string) Triager {
 	reg, ok := m.byName[integration]
-	return ok && reg.Triager != nil
+	if !ok { // coverage:ignore the triage reads serve only registered integrations
+		return nil
+	}
+	return reg.Triager
 }
 
 // triageLoop takes targets off the queue until ctx ends, running each one's

@@ -68,7 +68,7 @@ type Admit func(ctx context.Context, tx *sql.Tx, runID RunID) (bool, error)
 // cluster's card names another server; ErrClusterGone for a cluster marked or
 // gone; ErrMonitoringOff when admit refuses it; ErrMonitorInFlight while the
 // cluster has a run; ErrBadRequest for an empty brief, one over
-// MaxMonitorBriefLen, or a target that takes no tools; ErrStopping once the
+// MaxMonitorBriefLen, or a target offered no tool; ErrStopping once the
 // service is stopping. Once the run is inserted its rows are written whatever it
 // answers, and a read of another server ends it failed; a write of its end the
 // store refuses is an error, so no outcome outlives an unsaved report.
@@ -79,11 +79,10 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 		return MonitorResult{}, ErrNoSandbox
 	}
 	brief = strings.TrimSpace(brief)
-	off, err := disabledTools(ctx, s.store.Stmts())
+	box, err := s.monitorBox(ctx, target)
 	if err != nil {
 		return MonitorResult{}, err
 	}
-	box := s.boxFor(target, off)
 	if brief == "" || len(brief) > MaxMonitorBriefLen || box.Empty() {
 		return MonitorResult{}, ErrBadRequest
 	}
@@ -147,7 +146,7 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 		Target: target, SystemPrompt: MonitorSystemPrompt(),
 		Messages:    []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, brief)}},
 		AffinityKey: string(run.ID),
-		Tools:       MonitorBox(box),
+		Tools:       box,
 		Runtime: tools.Runtime{
 			ClusterID: clusterID, Session: monitorSession(),
 			Dir: s.monitorDir(clusterID), Tasks: monitorTasks{}, Files: runStamps{},
@@ -167,6 +166,23 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 		return MonitorResult{}, err
 	}
 	return MonitorResult{RunID: run.ID, Status: m.status, Report: m.report, Error: m.errText, ServerChanged: moved}, nil
+}
+
+// MonitorOffersTools is whether a monitor run on target would be offered a
+// tool, under the tool settings as they stand.
+func (s *service) MonitorOffersTools(ctx context.Context, target llm.Target) (bool, error) {
+	box, err := s.monitorBox(ctx, target)
+	return !box.Empty(), err
+}
+
+// monitorBox is what a monitor run on target is offered: MonitorBox of the
+// chat's box, less the tools turned off.
+func (s *service) monitorBox(ctx context.Context, target llm.Target) (tools.Box, error) {
+	off, err := disabledTools(ctx, s.store.Stmts())
+	if err != nil {
+		return tools.Box{}, err
+	}
+	return MonitorBox(s.boxFor(target, off)), nil
 }
 
 // MonitorBox is what a monitor run is offered of the chat's box: the tools that

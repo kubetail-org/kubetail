@@ -21,7 +21,6 @@ package chat
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -245,6 +244,13 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 	if err != nil {
 		return err
 	}
+	notInKubeconfig, err := s.clusterCards.NotInKubeconfig(ctx, stored.ClusterID)
+	switch {
+	case err != nil:
+		return err
+	case notInKubeconfig:
+		return ErrClusterNotInKubeconfig
+	}
 	outside := stored.SandboxDisabled
 	// Outside the sandbox a turn takes no folder.
 	var grants []foldergrants.Grant
@@ -279,7 +285,7 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if !startsTurn(waiting) {
 			return errNothingToTell
 		}
-		c, err := s.checkChat(ctx, st, &chatID, "")
+		c, err := s.checkChat(ctx, st, &chatID, "", false)
 		if err != nil {
 			return err
 		}
@@ -301,7 +307,7 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		}
 		target, err := s.llmSvc.Resolve(providerID, modelID, effort)
 		if err != nil {
-			return fmt.Errorf("%w: %w", ErrBadRequest, err)
+			return err
 		}
 		newest, err := newestContext(ctx, st, chatID)
 		if err != nil {

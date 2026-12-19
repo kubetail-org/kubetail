@@ -29,7 +29,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { type Model, type ModelPick, providersOf, shortLabel } from '@/lib/models';
+import { type Model, type ModelPick, catalogRuns, providersOf, shortLabel } from '@/lib/models';
 import { visibleTitle } from '@/lib/visible-text';
 
 // The rows are Base UI's own items: the library's paint every descendant in its
@@ -109,6 +109,9 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
   // reopened.
   const browsed = providers.find((p) => p.id === browsedID) ?? providers.find((p) => p.id === pickedProviderID);
   const hasEffort = picked !== null && picked.efforts.length > 0;
+  // The model dropped the pick's level, or every level: nothing else clears it,
+  // and nothing resets it unasked.
+  const staleEffort = picked !== null && !catalogRuns(models, pick);
   const label = picked ? shortLabel(picked) : '';
   // An aria-label replaces the drawn text, so it spells what VisibleText spells.
   let name = `Model: ${visibleTitle(pick.model.id)}, unavailable`;
@@ -264,6 +267,18 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
                   </DropdownMenuRadioGroup>
                 </RowSubmenu>
               </DropdownMenuSub>
+            </>
+          )}
+          {staleEffort && (
+            <>
+              <RowSeparator />
+              <Menu.Item
+                closeOnClick
+                className={ROW}
+                onClick={() => onPick({ model: pick.model, effort: picked.defaultEffort })}
+              >
+                Reset effort
+              </Menu.Item>
             </>
           )}
         </div>

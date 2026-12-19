@@ -81,7 +81,7 @@ func TestEveryRowHelperNamesItsFailure(t *testing.T) {
 		"close stranded tool calls": func() error { return closeStrandedToolCalls(ctx, st, now) },
 		"upsert approval":           func() error { return upsertApproval(ctx, st, approval{}) },
 		"flip run":                  func() error { return flipRun(ctx, st, "r", RunRunning) },
-		"cluster accepts":           func() error { _, err := clusterAccepts(ctx, st, "1"); return err },
+		"cluster accepts":           func() error { _, _, err := clusterAccepts(ctx, st, "1"); return err },
 		"insert task":               func() error { return insertTask(ctx, st, "t", id, "c", "/p", now) },
 		"delete task":               func() error { return deleteTask(ctx, st, "t") },
 		"finish task":               func() error { return finishTask(ctx, st, "t", taskEnd{Status: taskExited, At: now}) },
