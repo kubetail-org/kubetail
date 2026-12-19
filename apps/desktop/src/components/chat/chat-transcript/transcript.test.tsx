@@ -167,6 +167,7 @@ const draw = (
     permissionMode?: PermissionMode | null;
     switching?: boolean;
     mode?: 'chat' | 'dashboard';
+    footer?: ReactNode;
   } = {
     sandboxAvailable: false,
   },
@@ -185,6 +186,7 @@ const draw = (
         networkEnabled={'networkEnabled' in props ? props.networkEnabled : false}
         permissionMode={'permissionMode' in props ? props.permissionMode : null}
         switching={props.switching}
+        footer={props.footer}
       />,
       props.mode ?? 'chat',
     ),
@@ -1243,13 +1245,71 @@ describe('ChatTranscript', () => {
 
       await confirm('Send');
 
+      // The dialog asks on its answer's model alone, so another model is the composer's.
       const dialog = screen.getByRole('dialog');
-      expect(within(dialog).getByText(/is not available\. Pick another model, then send again\./)).toHaveTextContent(
-        'fake is not available.',
+      expect(within(dialog).getByText(/is not available\./)).toHaveTextContent(
+        'fake is not available. To ask on another model, copy the message and send it from the composer.',
       );
       expect(within(dialog).queryByText(/the chat changed meanwhile/)).toBeNull();
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       expect(within(dialog).getByRole('button', { name: 'Send' })).toBeEnabled();
+    });
+
+    // What disables Send now does not hide what the user must change to send again.
+    it('draws the refusal beside what holds Send', async () => {
+      sendMock.mockImplementation(async () => {
+        readiness.ready = false;
+        return { error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_CLUSTER_DISABLED' } }] } };
+      });
+      draw(turns);
+      fireEvent.click(edits()[1]);
+
+      await confirm('Send');
+      setReady(false);
+
+      const dialog = screen.getByRole('dialog');
+      expect(
+        within(dialog).getByText("This chat's cluster is disabled. Enable it, then send again."),
+      ).toBeInTheDocument();
+      expect(within(dialog).getByText('Waiting for this cluster.')).toBeInTheDocument();
+    });
+
+    // The composer's refusal line, where a refusal no dialog drew goes.
+    function RefusalShown() {
+      const { refusal } = useChatOutbox('chat', 'c1', '1');
+      return <output data-testid="refusal">{refusal?.kind ?? ''}</output>;
+    }
+
+    // A dialog closed before its refusal landed draws nothing, so the composer does.
+    it('leaves the refusal to the composer when the dialog closed before it landed', async () => {
+      let refuse!: (r: unknown) => void;
+      sendMock.mockReturnValue(
+        new Promise((resolve) => {
+          refuse = resolve;
+        }),
+      );
+      draw(turns, { sandboxAvailable: false, footer: <RefusalShown /> });
+      fireEvent.click(edits()[1]);
+      await confirm('Send');
+      act(() => {
+        fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+      });
+
+      await act(async () => {
+        refuse({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_MODEL_UNAVAILABLE' } }] } });
+      });
+      expect(screen.getByTestId('refusal')).toHaveTextContent('model-unavailable');
+    });
+
+    it('keeps the refusal from the composer while the dialog draws it', async () => {
+      sendMock.mockResolvedValue({
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_MODEL_UNAVAILABLE' } }] },
+      });
+      draw(turns, { sandboxAvailable: false, footer: <RefusalShown /> });
+      fireEvent.click(edits()[1]);
+      await confirm('Send');
+      expect(within(screen.getByRole('dialog')).getByText(/is not available\./)).toBeInTheDocument();
+      expect(screen.getByTestId('refusal')).toBeEmptyDOMElement();
     });
 
     // A refusal changed nothing: the edit stays, to send again.

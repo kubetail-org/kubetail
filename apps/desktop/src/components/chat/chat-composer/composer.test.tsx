@@ -242,6 +242,7 @@ function Resend() {
           { model: { providerID: 'fake', id: 'fake' }, effort: 'high' },
           { sandboxDisabled: false, networkEnabled: false, permissionMode: 'ReadOnly' },
           true,
+          () => false,
         )
       }
     >

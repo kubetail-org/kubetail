@@ -21,7 +21,19 @@ import type { ModelRef } from '@/lib/models';
 // catalog has it, else by its id, through VisibleText: the catalog is a provider's.
 // What was sent stays, so each line says what to change. A new chat's cluster is
 // the window's, so it is this one.
-export function RefusalLine({ refusal, openChat }: { refusal: Refusal; openChat: boolean }) {
+type RefusalLineProps = {
+  refusal: Refusal;
+  openChat: boolean;
+  /**
+   * Drawn by a Reload or Edit, which always asks on the model its answer ran on:
+   * another model is the composer's, and closing the dialog drops an edit.
+   */
+  rewind?: boolean;
+};
+
+const REWIND_ON_ANOTHER = 'To ask on another model, copy the message and send it from the composer.';
+
+export function RefusalLine({ refusal, openChat, rewind = false }: RefusalLineProps) {
   const { models } = useModels();
   const modelName = (ref: ModelRef) => <VisibleText text={modelOf(models, ref)?.label ?? ref.id} />;
   const cluster = openChat ? "This chat's cluster" : 'This cluster';
@@ -29,20 +41,30 @@ export function RefusalLine({ refusal, openChat }: { refusal: Refusal; openChat:
     case 'context-full':
       return (
         <>
-          This chat is longer than {modelName(refusal.model)} can read. Pick a model that reads more, or start a new
-          chat.
+          This chat is longer than {modelName(refusal.model)} can read.{' '}
+          {rewind ? REWIND_ON_ANOTHER : 'Pick a model that reads more, or start a new chat.'}
         </>
       );
     case 'model-unavailable':
-      return <>{modelName(refusal.model)} is not available. Pick another model, then send again.</>;
-    // The line says what the server refused and no more: the picker offers
-    // Reset effort or the effort menu when the catalog it holds has them.
-    case 'effort-unavailable':
-      return refusal.effort === '' ? (
-        <>{modelName(refusal.model)} now needs an effort.</>
-      ) : (
+      return (
         <>
-          {modelName(refusal.model)} does not offer the effort <VisibleText text={refusal.effort} />.
+          {modelName(refusal.model)} is not available.{' '}
+          {rewind ? REWIND_ON_ANOTHER : 'Pick another model, then send again.'}
+        </>
+      );
+    // In the composer the line says what the server refused and no more: the
+    // picker offers Reset effort or the effort menu when the catalog it holds has them.
+    case 'effort-unavailable':
+      return (
+        <>
+          {refusal.effort === '' ? (
+            <>{modelName(refusal.model)} now needs an effort.</>
+          ) : (
+            <>
+              {modelName(refusal.model)} does not offer the effort <VisibleText text={refusal.effort} />.
+            </>
+          )}
+          {rewind && <> {REWIND_ON_ANOTHER}</>}
         </>
       );
     case 'provider-has-no-models': {
@@ -50,7 +72,7 @@ export function RefusalLine({ refusal, openChat }: { refusal: Refusal; openChat:
       return (
         <>
           <VisibleText text={provider?.label ?? refusal.model.providerID} /> has no models available right now. Check it
-          in Settings, or pick another model.
+          in Settings{rewind ? `. ${REWIND_ON_ANOTHER}` : ', or pick another model.'}
         </>
       );
     }

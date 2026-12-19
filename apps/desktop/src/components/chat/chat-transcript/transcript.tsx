@@ -1701,6 +1701,12 @@ export function ChatTranscript({
   // is a line for it: nothing changed, and the dialog keeps the edit to send again.
   const [rewinding, setRewinding] = useState<{ fromID: string; edit: boolean; question: string | null } | null>(null);
   const [refused, setRefused] = useState<{ refusal: Refusal | null } | null>(null);
+  // The question whose dialog is open, read when a resend's refusal lands: a
+  // dialog closed meanwhile leaves the refusal to the composer.
+  const openFromID = useRef<string | null>(null);
+  useEffect(() => {
+    openFromID.current = rewinding?.fromID ?? null;
+  }, [rewinding]);
   // One function for every row, so a streaming answer's frame redraws its row alone.
   const openRewind = useCallback((fromID: string, edit: boolean) => {
     setRewinding({ fromID, edit, question: null });
@@ -1789,7 +1795,15 @@ export function ChatTranscript({
     if (!rewind || !asking || !canRewind || unavailable !== null) return;
     setRefused(null);
     const switches = { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null };
-    const outcome = await resend(rewind.fromID, content, asking.pick, switches, rewind.edit);
+    const { fromID } = rewind;
+    const outcome = await resend(
+      fromID,
+      content,
+      asking.pick,
+      switches,
+      rewind.edit,
+      () => openFromID.current === fromID,
+    );
     // A held send is the outbox's now, behind Retry.
     if (outcome.status === 'refused') setRefused({ refusal: outcome.refusal });
     else setRewinding(null);

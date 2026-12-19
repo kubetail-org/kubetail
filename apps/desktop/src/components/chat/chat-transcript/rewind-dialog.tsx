@@ -73,12 +73,13 @@ export function RewindDialog({ rewind, unavailable, refused = null, onConfirm, o
           it is deleted from every window, and the background tasks those turns started are stopped. What their commands
           ran, the files they wrote and the changes they made to the cluster stay done.
         </DialogDescription>
-        {unavailable && <p className="text-sm text-muted-foreground">{unavailable}</p>}
-        {!unavailable && refused?.refusal && (
+        {/* Drawn whatever holds Send now: it says what to change to send again. */}
+        {refused?.refusal && (
           <p className="text-sm text-destructive">
-            <RefusalLine refusal={refused.refusal} openChat />
+            <RefusalLine refusal={refused.refusal} openChat rewind />
           </p>
         )}
+        {unavailable && <p className="text-sm text-muted-foreground">{unavailable}</p>}
         {!unavailable && refused && !refused.refusal && (
           <p className="text-sm text-muted-foreground">
             It was not sent: the chat changed meanwhile. Check it and send again.

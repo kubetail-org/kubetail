@@ -64,6 +64,9 @@ const renderOutbox = (
 
 /** The switches as a chat that has not started shows them: sandboxed, with no network. */
 const OFF: Switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
+// Whether a resend's dialog is open as its refusal lands.
+const NOT_SHOWN = () => false;
+const SHOWN = () => true;
 
 /** A view of the chat with nothing on screen. */
 const SNAPSHOT: LogsViewSnapshotInput = {
@@ -1169,7 +1172,7 @@ describe('a send', () => {
     act(() => result.current.setNetworkThisTurn(true));
 
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
     });
 
     expect(sendMock).toHaveBeenCalledWith({
@@ -1194,7 +1197,7 @@ describe('a send', () => {
     sendMock.mockResolvedValue(resent());
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
     });
 
     act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }], null));
@@ -1208,7 +1211,7 @@ describe('a send', () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
     });
     expect(result.current.send).toMatchObject({ status: 'held', content: 'what is a node?', fromID: 'q1', edit: true });
 
@@ -1228,7 +1231,7 @@ describe('a send', () => {
     const refuseHeld = async () => {
       sendMock.mockResolvedValue(dropped());
       await act(async () => {
-        await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+        await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
       });
       sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
       await act(async () => {
@@ -1251,7 +1254,7 @@ describe('a send', () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, false);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, false, NOT_SHOWN);
     });
     expect(result.current.send).toMatchObject({ status: 'held', edit: false });
 
@@ -1268,7 +1271,7 @@ describe('a send', () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
     });
     expect(result.current.draft).toBe('');
   });
@@ -1283,7 +1286,7 @@ describe('a send', () => {
     act(() => result.current.setDraft('a follow-up'));
     sendMock.mockResolvedValue(dropped());
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, edit);
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, edit, NOT_SHOWN);
     });
 
     act(() => result.current.moveDraft(null));
@@ -1407,7 +1410,7 @@ describe('a send', () => {
     const outcomes: unknown[] = [];
     const resend = () =>
       act(async () => {
-        outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF, true));
+        outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF, true, SHOWN));
       });
     await resend();
     expect(result.current.refusal).toBeNull();
@@ -1427,6 +1430,18 @@ describe('a send', () => {
     sendMock.mockResolvedValue(resent());
     await resend();
     expect(outcomes.at(-1)).toEqual({ status: 'accepted', created: null });
+  });
+
+  // A dialog closed before the refusal landed draws nothing, so the composer does.
+  it('keeps a refusal on the entry when its dialog closed before it landed', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+    const { result } = renderOutbox();
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
+    });
+    expect(outcome).toEqual({ status: 'refused', refusal: { kind: 'model-unavailable', model: seeded.model } });
+    expect(result.current.refusal).toEqual({ kind: 'model-unavailable', model: seeded.model });
   });
 
   it('refuses to work outside its provider', () => {
