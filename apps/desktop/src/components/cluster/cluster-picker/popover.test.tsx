@@ -180,6 +180,16 @@ describe('ClusterPicker', () => {
     expect(screen.getByRole('button', { name: 'Manage clusters…' })).toBeInTheDocument();
   });
 
+  it('says the clusters could not be loaded when refused before they arrive, its footer still there', async () => {
+    serveContexts([], { phase: 'failed' });
+    await openPicker();
+
+    expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Connecting…')).not.toBeInTheDocument();
+    expect(screen.queryByText('No kubeconfig')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Manage clusters…' })).toBeInTheDocument();
+  });
+
   // The footer is how a user with no kubeconfig reaches the dialog's orphaned caches.
   it('says there is no kubeconfig once connected with none, its footer still there', async () => {
     serveContexts([], { phase: 'live' });

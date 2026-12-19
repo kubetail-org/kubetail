@@ -37,6 +37,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { EVERY } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
 import { type AppDialogProps, useDialog } from '@/lib/dialog';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { incidentOf, useIncidents } from '@/lib/incidents';
 import {
   countUnread,
@@ -114,7 +115,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
     clusterLoading:
       selected?.clusterID != null &&
       (clustersPhase !== 'live' || (selectedCluster === undefined && !clusterAbsent(selected.clusterID))),
-    clustersFailed: clustersPhase === 'failed',
+    clustersFailed: snapshotState(clustersPhase) === 'failed',
     reachable,
     newChatIdle,
   });

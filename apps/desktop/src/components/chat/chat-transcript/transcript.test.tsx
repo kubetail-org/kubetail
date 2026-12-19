@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionMode } from '@/gql/graphql';
 import type { ChatClusterRequest, ChatMessage, ChatSandboxAction, ChatToolCall } from '@/lib/chats';
 import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { FetchQuery } from '@/lib/log-viewer';
 import { fakeLogWindows } from '@/test-utils';
 
@@ -158,7 +159,7 @@ const grown = () =>
 const draw = (
   messages: ChatMessage[],
   props: {
-    phase?: 'connecting' | 'live' | 'reconnecting';
+    phase?: SubscriptionPhase;
     approveArmMs?: number;
     sandboxAvailable?: boolean;
     sandboxDisabled?: boolean;
@@ -554,6 +555,13 @@ describe('ChatTranscript', () => {
     draw([], { phase: 'connecting' });
     expect(screen.queryByText('No messages yet.')).not.toBeInTheDocument();
     expect(screen.getByText('Loading messages…')).toBeInTheDocument();
+  });
+
+  it('says the messages could not be loaded when refused before any arrive', () => {
+    draw([], { phase: 'failed' });
+    expect(screen.getByText('The messages could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading messages…')).not.toBeInTheDocument();
+    expect(screen.queryByText('No messages yet.')).not.toBeInTheDocument();
   });
 
   it('keeps waiting while other props change before the snapshot', () => {
@@ -1368,7 +1376,7 @@ describe('ChatTranscript', () => {
     // A reconnect replays the snapshot from nothing: until its Bookmark, a missing
     // question is one it has yet to reach.
     it('keeps the edit through a snapshot replay, and sends nothing until it lands', async () => {
-      const transcript = (messages: ChatMessage[], phase: 'connecting' | 'live') =>
+      const transcript = (messages: ChatMessage[], phase: SubscriptionPhase) =>
         wrap(
           <ChatTranscript
             messages={messages}
@@ -1394,6 +1402,33 @@ describe('ChatTranscript', () => {
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       await confirm('Send');
       expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }));
+    });
+
+    it('says the messages could not be loaded when the replay is refused, keeping the edit', async () => {
+      const view = draw(turns);
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+
+      view.rerender(
+        wrap(
+          <ChatTranscript
+            messages={[]}
+            phase="failed"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+            permissionMode={null}
+          />,
+        ),
+      );
+      const dialog = screen.getByRole('dialog');
+      expect(within(dialog).getByText('The messages could not be loaded.')).toBeInTheDocument();
+      expect(within(dialog).queryByText('Waiting for the chat to load.')).not.toBeInTheDocument();
+      expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
+      await confirm('Send');
+      expect(sendMock).not.toHaveBeenCalled();
     });
 
     // Another window can delete the question while the dialog is open.

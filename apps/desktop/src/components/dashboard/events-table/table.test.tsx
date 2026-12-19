@@ -88,6 +88,13 @@ describe('EventsTable', () => {
       expect(screen.getByText(/Loading events/i)).toBeInTheDocument();
     });
 
+    it('says the events could not be loaded when refused before any arrive', () => {
+      render(<Page events={[]} active phase="failed" />);
+      expect(screen.getByText('The events could not be loaded.')).toBeInTheDocument();
+      expect(screen.queryByText(/Loading events/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+    });
+
     it('shows an empty state on a connected empty snapshot', () => {
       render(<Page {...live()} />);
       expect(screen.getByText('No events.')).toBeInTheDocument();

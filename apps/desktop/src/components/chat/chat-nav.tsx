@@ -47,7 +47,7 @@ import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf, chatTitleOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
 import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { ChatDeleteDialog } from './chat-delete-dialog';
@@ -153,7 +153,7 @@ type ChatNavProps = {
 export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   const { chats: all, phase } = useChats();
   // The URL's cluster ID, before its record arrives: the rows are only filtered on it.
-  const { scopeID, known } = useActiveCluster();
+  const { scopeID, known, phase: clustersPhase } = useActiveCluster();
   const [renaming, setRenaming] = useState<string | null>(null);
   // An id, not the chat: the confirm names the chat as the watch has it now.
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -177,6 +177,9 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   // cluster and no cluster alike. Both watches hold through a reconnect, so an open rename
   // or confirm rides either out, and a window moved to another cluster re-filters at once.
   const connecting = !hasSnapshot(phase) || !known;
+  let failure: string | undefined;
+  if (snapshotState(phase) === 'failed') failure = 'The chats could not be loaded.';
+  else if (!known && snapshotState(clustersPhase) === 'failed') failure = 'The clusters could not be loaded.';
   const inScope = (chat: Chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scopeID;
   const chats = all.filter(inScope);
   const needle = query.trim().toLowerCase();
@@ -283,8 +286,8 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
 
       {connecting &&
         chats.length === 0 &&
-        (phase === 'failed' ? (
-          <p className={NOTE}>The chats could not be loaded.</p>
+        (failure !== undefined ? (
+          <p className={NOTE}>{failure}</p>
         ) : (
           <Spinner size="sm" className="mt-2 self-center" />
         ))}

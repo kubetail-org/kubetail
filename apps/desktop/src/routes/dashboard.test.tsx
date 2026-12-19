@@ -427,6 +427,8 @@ describe('dashboard route', () => {
     emit({ kinds: [KIND], active: true, cacheID: 'cache-1', phase: 'reconnecting' });
     emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'failed' });
     expect(screen.queryByTestId('objects-table')).not.toBeInTheDocument();
+    expect(screen.getByText('The resources could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/loading resources/i)).not.toBeInTheDocument();
 
     // Its retry lists from nothing, and the page waits for it.
     emit({ kinds: [], active: true, cacheID: 'cache-1', phase: 'connecting' });

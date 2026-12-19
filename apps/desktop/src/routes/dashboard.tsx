@@ -41,6 +41,7 @@ import {
 import type { ServerKind } from '@/lib/dashboard-resources';
 import { useShowDashboardObject, useShowDashboardPage } from '@/lib/dashboard-view';
 import type { ShownObject, ShownPage } from '@/lib/dashboard-view';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { gvrKey } from '@/lib/gvr';
 import { useLogWindows } from '@/lib/log-windows';
@@ -88,10 +89,11 @@ function Dashboard() {
   const [held, setHeld] = useState<HeldKind>();
   if (serverKind && (held?.kind !== serverKind || held.cacheID !== cacheID || held.resource !== resolved)) {
     setHeld({ cacheID, resource: resolved, kind: serverKind });
-  } else if (held && phase === 'failed') {
+  } else if (held && snapshotState(phase) === 'failed') {
     setHeld(undefined);
   }
-  const holding = held && active && phase === 'connecting' && held.cacheID === cacheID && held.resource === resolved;
+  const holding =
+    held && active && snapshotState(phase) === 'loading' && held.cacheID === cacheID && held.resource === resolved;
   const kind = serverKind ?? (holding ? held.kind : undefined);
   // From the kind the page shows, so the label and the breadcrumb hold with it.
   // Without one, `kinds` was just searched for the id, so neither searches it again.
@@ -290,6 +292,7 @@ type MissingKindPageProps = { label: string; active: boolean; phase: Subscriptio
 function MissingKindPage({ label, active, phase }: MissingKindPageProps) {
   const name = label.toLowerCase();
   if (!active) return <Note>No synced cache for this cluster yet — {name} appear once syncing has started.</Note>;
+  if (snapshotState(phase) === 'failed') return <Note>The resources could not be loaded.</Note>;
   if (phase !== 'live') {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">

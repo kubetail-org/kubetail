@@ -16,6 +16,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 import { EventsCard } from './events';
 import { objectWith } from './testutil';
@@ -53,7 +54,7 @@ const WEB = objectWith({}, { uid: 'p2', name: 'web' });
 
 const PODS = { apiVersion: 'v1', resource: 'pods' };
 
-function show(events: ClusterCachedDataEvent[], phase: 'live' | 'connecting' = 'live', object = WEB, gvr = PODS) {
+function show(events: ClusterCachedDataEvent[], phase: SubscriptionPhase = 'live', object = WEB, gvr = PODS) {
   render(<EventsCard gvr={gvr} object={object} events={events} phase={phase} />);
 }
 
@@ -171,6 +172,13 @@ describe('EventsCard', () => {
   it('spins while the watch connects', () => {
     show([], 'connecting');
     expect(within(card()).getByText('Loading events…')).toBeInTheDocument();
+  });
+
+  it('says the events could not be loaded when refused before any arrive', () => {
+    show([], 'failed');
+    expect(within(card()).getByText('The events could not be loaded.')).toBeInTheDocument();
+    expect(within(card()).queryByText('Loading events…')).not.toBeInTheDocument();
+    expect(within(card()).queryByText('No events.')).not.toBeInTheDocument();
   });
 
   it('says when there are none', () => {

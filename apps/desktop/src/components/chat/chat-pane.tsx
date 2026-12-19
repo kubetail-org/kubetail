@@ -29,6 +29,7 @@ import { useAskAgainWhenLive } from '@/lib/ask-again-when-live';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useKubeConfig } from '@/lib/kube-config';
 import { useNetworkSwitch } from '@/lib/network-switch';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
@@ -208,10 +209,20 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
 
   // The list failed before it reached the chat. Any chat may have failed it, so the note
   // names the list.
-  if (!chat && listPhase === 'failed') {
+  if (!chat && snapshotState(listPhase) === 'failed') {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
         The chats could not be loaded.
+      </div>
+    );
+  }
+
+  // The window's cluster failed before it was known, so no chat draws: it may be
+  // another cluster's.
+  if (!windowKnown && snapshotState(clustersPhase) === 'failed') {
+    return (
+      <div className="flex flex-1 items-center justify-center text-sm text-muted-foreground">
+        The clusters could not be loaded.
       </div>
     );
   }

@@ -36,8 +36,14 @@ vi.mock('../error-bus', () => ({
 
 const { tauriSubscriptionExchange } = await import('./subscribe-exchange');
 const { collectionWatchReducer } = await import('./collection-watch');
-const { combinePhases, hasSnapshot, scheduleFlush, setSubscriptionFlushScheduler, useFoldedSubscription } =
-  await import('./use-folded-subscription');
+const {
+  combinePhases,
+  hasSnapshot,
+  scheduleFlush,
+  snapshotState,
+  setSubscriptionFlushScheduler,
+  useFoldedSubscription,
+} = await import('./use-folded-subscription');
 
 const TICK = gql`
   subscription Tick {
@@ -968,6 +974,15 @@ describe('hasSnapshot', () => {
     expect(hasSnapshot('failed')).toBe(false);
     expect(hasSnapshot('reconnecting')).toBe(true);
     expect(hasSnapshot('live')).toBe(true);
+  });
+});
+
+describe('snapshotState', () => {
+  it('tells a watch still loading from one refused before its first delivery', () => {
+    expect(snapshotState('connecting')).toBe('loading');
+    expect(snapshotState('failed')).toBe('failed');
+    expect(snapshotState('reconnecting')).toBe('held');
+    expect(snapshotState('live')).toBe('held');
   });
 });
 

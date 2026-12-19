@@ -17,7 +17,7 @@ import { Layers } from 'lucide-react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusterNamespaces } from '@/lib/cluster-namespaces';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -31,8 +31,8 @@ const ALL = '';
 export function NamespacePicker() {
   const { namespace, setNamespace } = useNamespaceScope();
   const { namespaces, active, phase } = useClusterNamespaces();
-  const loading = active && !hasSnapshot(phase);
-  const listed = active && !loading;
+  const state = active ? snapshotState(phase) : undefined;
+  const listed = state === 'held';
 
   const entries = (query: string): ScopeMenuEntry[] => {
     const q = query.trim().toLowerCase();
@@ -43,7 +43,8 @@ export function NamespacePicker() {
     if (namespace !== undefined && !namespaces.includes(namespace) && matches(namespace)) {
       shown.push({ type: 'option', id: namespace, label: namespace, note: listed ? 'Not found' : undefined });
     }
-    if (loading) shown.push({ type: 'label', key: 'loading', label: 'Loading namespaces…' });
+    if (state === 'loading') shown.push({ type: 'label', key: 'loading', label: 'Loading namespaces…' });
+    if (state === 'failed') shown.push({ type: 'label', key: 'failed', label: 'The namespaces could not be loaded.' });
     for (const name of namespaces) {
       if (matches(name)) shown.push({ type: 'option', id: name, label: name });
     }

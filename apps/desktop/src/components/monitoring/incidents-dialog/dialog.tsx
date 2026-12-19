@@ -26,6 +26,7 @@ import { useMemo, useState } from 'react';
 import { DialogClose, DialogTitle, PanelDialog } from '@/components/primitives/dialog';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { type AppDialogProps, useDialogHost } from '@/lib/dialog';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { incidentOf, useIncidents, useMonitorTargets } from '@/lib/incidents';
 
 import { MonitorTargetStatus } from '../target-status';
@@ -80,7 +81,7 @@ function IncidentsBody({ open }: { open: boolean }) {
     const alone = awaited ?? incidentOf(read, selectedID);
     const aloneTarget = alone && targetsByID.get(alone.targetID);
     let waiting = aloneTarget ? 'The other incidents are loading…' : 'Loading…';
-    if (phase === 'failed') waiting = 'The incidents could not be loaded.';
+    if (snapshotState(phase) === 'failed') waiting = 'The incidents could not be loaded.';
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4">
         <p className="text-sm text-muted-foreground">{waiting}</p>

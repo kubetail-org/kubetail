@@ -27,7 +27,7 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import { EVERY, useScope } from '@/lib/cluster-scope';
 import { displayName, useClusters } from '@/lib/clusters';
 import { useDialogHost } from '@/lib/dialog';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { type Memory, useMemories } from '@/lib/memories';
 import { useMemoryWrites } from '@/lib/memory-writes';
 
@@ -98,10 +98,22 @@ export function MemorySettings() {
     pending = <p className="text-xs text-muted-foreground">This cluster is no longer available.</p>;
   } else if (!watchID && clusters !== null) {
     pending = <p className="text-xs text-muted-foreground">Kubetail has not reached a cluster yet.</p>;
-  } else if (!unavailable && watchID && phase === 'failed') {
-    pending = <p className="text-xs text-muted-foreground">The memories could not be loaded.</p>;
-  } else if (unavailable || !watchID || !hasSnapshot(phase)) {
+  } else if ((unavailable || !watchID) && snapshotState(clustersPhase) === 'failed') {
+    // The memories watch waits on a cluster to name.
+    pending = <p className="text-xs text-muted-foreground">The clusters could not be loaded.</p>;
+  } else if (unavailable || !watchID) {
     pending = <Spinner />;
+  } else {
+    switch (snapshotState(phase)) {
+      case 'loading':
+        pending = <Spinner />;
+        break;
+      case 'failed':
+        pending = <p className="text-xs text-muted-foreground">The memories could not be loaded.</p>;
+        break;
+      case 'held':
+        break;
+    }
   }
 
   return (

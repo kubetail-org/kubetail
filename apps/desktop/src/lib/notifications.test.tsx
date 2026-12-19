@@ -51,12 +51,13 @@ vi.mock('@/lib/dialog', async (importOriginal) => ({
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useIncidents: (): IncidentsRead => {
-    let phase: IncidentsRead['phase'] = state.incidents === null ? 'connecting' : 'live';
-    if (state.clustersFailed) phase = 'failed';
+    const listPhase: IncidentsRead['phase'] = state.incidents === null ? 'connecting' : 'live';
+    const phase = state.clustersFailed ? 'failed' : listPhase;
     return {
       incidents: state.incidents,
       whole: !state.clustersFailed,
       phase,
+      listPhase,
       absent: (id) => state.incidents !== null && !state.undecided.has(id),
     };
   },

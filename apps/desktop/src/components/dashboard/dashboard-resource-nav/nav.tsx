@@ -26,7 +26,7 @@ import { SIDEBAR_CONTROL_CLASS } from '@/lib/control-style';
 import { PINNED_ICON, SECTION_ICON, useDashboardNav } from '@/lib/dashboard-nav';
 import { filterNav, groupCounts, PINNED, resolveDashboardResource } from '@/lib/dashboard-resources';
 import type { DashboardResource, NavGroup as Group, NavSection } from '@/lib/dashboard-resources';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 
 import { NavGroup } from './nav-group';
@@ -86,8 +86,21 @@ export function DashboardResourceNav() {
   // Only a live watch can be loading or reconnecting; a paused one (no synced cache)
   // leaves the curated kinds standing, which is not a fault.
   let status: string | null = null;
+  let failed = false;
   if (watchActive && phase === 'reconnecting') status = 'Reconnecting…';
-  else if (watchActive && !hasSnapshot(phase)) status = 'Loading resources…';
+  else if (watchActive) {
+    switch (snapshotState(phase)) {
+      case 'loading':
+        status = 'Loading resources…';
+        break;
+      case 'failed':
+        status = 'The resources could not be loaded.';
+        failed = true;
+        break;
+      case 'held':
+        break;
+    }
+  }
 
   return (
     <nav aria-label="Resources" className="flex flex-col gap-0.5">
@@ -146,7 +159,7 @@ export function DashboardResourceNav() {
       {/* Transport hint below the tree so it never shifts the resource rows. */}
       {status !== null && (
         <div className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-muted-foreground" data-testid="nav-status">
-          <Spinner size="xs" className="mr-0" />
+          {!failed && <Spinner size="xs" className="mr-0" />}
           {status}
         </div>
       )}

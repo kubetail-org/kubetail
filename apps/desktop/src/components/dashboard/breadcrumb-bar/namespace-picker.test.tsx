@@ -139,6 +139,15 @@ describe('NamespacePicker', () => {
     expect(options()).toEqual(['All namespaces', 'checkout']);
   });
 
+  it('says the namespaces could not be loaded when refused before they land', async () => {
+    setup({ namespace: 'checkout', namespaces: [], phase: 'failed' });
+    await openMenu();
+    expect(screen.getByText('The namespaces could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading namespaces…')).not.toBeInTheDocument();
+    // Not *Not found*: the list never landed.
+    expect(options()).toEqual(['All namespaces', 'checkout']);
+  });
+
   // The loading label and a namespace of the same name are siblings in one list.
   it('tells the loading label from a namespace named loading', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});

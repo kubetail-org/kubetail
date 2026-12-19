@@ -93,6 +93,13 @@ describe('ObjectsTable', () => {
     expect(screen.getByText(/Loading pod/i)).toBeInTheDocument();
   });
 
+  it('says the objects could not be loaded when refused before any arrive', () => {
+    render(<ObjectsTable {...PODS} objects={[]} active phase="failed" />);
+    expect(screen.getByText('The pod objects could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/Loading pod/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+  });
+
   it('shows an empty state on a connected empty snapshot', () => {
     render(<ObjectsTable {...PODS} {...live()} />);
     expect(screen.getByText('No pod objects.')).toBeInTheDocument();

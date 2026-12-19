@@ -22,6 +22,7 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { MonitorTargetStatus } from '@/components/monitoring/target-status';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useClusters } from '@/lib/clusters';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import {
   MAX_AUTOMATIC_TRIAGES_PER_HOUR,
@@ -43,13 +44,18 @@ const list = new Intl.ListFormat('en', { type: 'conjunction' });
 
 export function MonitoringSettings() {
   const targets = useMonitorTargets();
-  const { whole, phase } = useIncidents();
+  const { whole, phase, listPhase } = useIncidents();
   const signals = useMonitorSignals();
   const { changing, errors, set } = useMonitorTargetEnabledSet();
   const { clusters } = useClusters();
   const { setting: triageModel, live: triageModelLive } = useMonitoringTriageModel();
   // Nothing before the Bookmarks: a half-listed set must not read as the whole.
-  if (targets === null) return null;
+  if (targets === null) {
+    if (snapshotState(listPhase) === 'failed') {
+      return <p className="text-sm text-muted-foreground">The targets could not be loaded.</p>;
+    }
+    return null;
+  }
 
   const labels = [...signals.values()].map((s) => s.label);
   const watched = labels.length > 0 ? `: ${list.format(labels)}` : ' failures';
@@ -86,7 +92,7 @@ export function MonitoringSettings() {
 // targets are missing while no clusters snapshot is held.
 function emptyText(whole: boolean, phase: SubscriptionPhase): string {
   if (whole) return 'No targets to watch.';
-  return phase === 'failed' ? 'The clusters could not be loaded.' : 'Loading…';
+  return snapshotState(phase) === 'failed' ? 'The clusters could not be loaded.' : 'Loading…';
 }
 
 // The automatic triage setting as the watch holds it, and the way to turn it off. It

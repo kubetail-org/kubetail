@@ -27,6 +27,7 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { countLabel } from '@/lib/cluster-health';
 import { ClusterDefaultSetMutation, ClusterEnabledSetMutation } from '@/lib/cluster-mutations';
 import { type Cluster, displayName, useClusters } from '@/lib/clusters';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { defaultCluster, isSwitchable } from '@/lib/kube-config';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -46,7 +47,7 @@ export function ClustersReview() {
 
   if (clusters === null) {
     // Blank while loading: a half-listed fleet must not read as the whole.
-    if (phase !== 'failed') return null;
+    if (snapshotState(phase) !== 'failed') return null;
     return (
       <div data-testid="clusters-pill" role="alert" className={PILL_CLASS}>
         <CircleAlert aria-hidden className="size-4 text-destructive" />

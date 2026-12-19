@@ -73,14 +73,18 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
     const incidents =
       targetID === undefined ? state.incidents : (state.incidents?.filter((i) => i.targetID === targetID) ?? null);
     const held = state.reconnecting ? 'reconnecting' : 'live';
-    let phase: IncidentsRead['phase'] = incidents === null ? 'connecting' : held;
-    if (state.clustersFailed || state.watchFailed) phase = 'failed';
+    // The targets' and incidents' reads alone, as the provider's: a clusters failure is not theirs.
+    let listPhase: IncidentsRead['phase'] = incidents === null ? 'connecting' : held;
+    if (state.watchFailed) listPhase = 'failed';
+    let phase = listPhase;
+    if (state.clustersFailed) phase = 'failed';
     else if (!state.whole && phase === 'live') phase = 'connecting';
     // Per id, as the provider's: a verdict can land while the joined list is null.
     return {
       incidents,
       whole: state.whole,
       phase,
+      listPhase,
       absent: (id) => !state.reconnecting && !state.undecided.includes(id),
     };
   },

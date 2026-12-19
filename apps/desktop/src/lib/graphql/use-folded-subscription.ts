@@ -333,10 +333,27 @@ export function phaseOf<Data, Result>(
   return connected && !stale && delivered === 'whole' ? 'live' : 'reconnecting';
 }
 
+// What a view waiting on a watch draws: `loading` before the first delivery, `failed`
+// when it was refused before one, `held` once it is in hand. A view switches on it, so
+// it says a read failed rather than spin on it.
+export type SnapshotState = 'loading' | 'failed' | 'held';
+
+export function snapshotState(phase: SubscriptionPhase): SnapshotState {
+  switch (phase) {
+    case 'connecting':
+      return 'loading';
+    case 'failed':
+      return 'failed';
+    case 'reconnecting':
+    case 'live':
+      return 'held';
+  }
+}
+
 // Whether the first delivery is held. A consumer renders an empty state only then:
-// before it, empty means not known yet.
+// before it, empty means not known yet. Between loading and failed, ask `snapshotState`.
 export function hasSnapshot(phase: SubscriptionPhase): boolean {
-  return phase === 'live' || phase === 'reconnecting';
+  return snapshotState(phase) === 'held';
 }
 
 const PHASES: SubscriptionPhase[] = ['failed', 'connecting', 'reconnecting', 'live'];

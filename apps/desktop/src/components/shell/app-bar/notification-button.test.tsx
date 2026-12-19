@@ -71,6 +71,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => {
         incidents,
         whole: true,
         phase: incidents === null ? 'connecting' : 'live',
+        listPhase: incidents === null ? 'connecting' : 'live',
         absent: () => incidents !== null,
       };
     },
