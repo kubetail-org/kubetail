@@ -27,6 +27,7 @@ import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf } from '@/lib/chats';
 import { NONE_REMOVED } from '@/lib/dashboard-view';
 import type { DashboardSend, RemovedChips } from '@/lib/dashboard-view';
+import { showsOwnRefusals } from '@/lib/graphql/refusal';
 import type { ModelPick, ModelRef } from '@/lib/models';
 
 const ChatSendMutation = graphql(`
@@ -179,31 +180,27 @@ export type Refusal =
   | { kind: 'cluster-not-in-kubeconfig' }
   | { kind: 'no-model' };
 
-/** The refusal a send's error code is, given the pick the send named; null for one the composer draws no line for. */
+/** The refusal each send error code is, given the pick the send named. A code not here has no line of its own. */
+const REFUSALS: Record<string, (pick: ModelPick) => Refusal> = {
+  KUBETAIL_CHAT_CONTEXT_FULL: (pick) => ({ kind: 'context-full', model: pick.model }),
+  KUBETAIL_MODEL_UNAVAILABLE: (pick) => ({ kind: 'model-unavailable', model: pick.model }),
+  KUBETAIL_MODEL_EFFORT_UNAVAILABLE: (pick) => ({ kind: 'effort-unavailable', model: pick.model, effort: pick.effort }),
+  KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS: (pick) => ({ kind: 'provider-has-no-models', model: pick.model }),
+  KUBETAIL_CHAT_SANDBOX_CHANGED: () => ({ kind: 'sandbox-changed' }),
+  KUBETAIL_CHAT_NETWORK_CHANGED: () => ({ kind: 'network-changed' }),
+  KUBETAIL_CHAT_PERMISSION_MODE_CHANGED: () => ({ kind: 'permission-mode-changed' }),
+  KUBETAIL_CHAT_CLUSTER_DISABLED: () => ({ kind: 'cluster-disabled' }),
+  KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG: () => ({ kind: 'cluster-not-in-kubeconfig' }),
+};
+
+/** The refusal a send's error code is, given the pick the send named; null for one with no line of its own. */
 function refusalOf(code: unknown, pick: ModelPick): Refusal | null {
-  switch (code) {
-    case 'KUBETAIL_CHAT_CONTEXT_FULL':
-      return { kind: 'context-full', model: pick.model };
-    case 'KUBETAIL_MODEL_UNAVAILABLE':
-      return { kind: 'model-unavailable', model: pick.model };
-    case 'KUBETAIL_MODEL_EFFORT_UNAVAILABLE':
-      return { kind: 'effort-unavailable', model: pick.model, effort: pick.effort };
-    case 'KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS':
-      return { kind: 'provider-has-no-models', model: pick.model };
-    case 'KUBETAIL_CHAT_SANDBOX_CHANGED':
-      return { kind: 'sandbox-changed' };
-    case 'KUBETAIL_CHAT_NETWORK_CHANGED':
-      return { kind: 'network-changed' };
-    case 'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED':
-      return { kind: 'permission-mode-changed' };
-    case 'KUBETAIL_CHAT_CLUSTER_DISABLED':
-      return { kind: 'cluster-disabled' };
-    case 'KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG':
-      return { kind: 'cluster-not-in-kubeconfig' };
-    default:
-      return null;
-  }
+  return typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code](pick) : null;
 }
+
+// The composer or the dialog draws these refusals, so `FailedWriteNotice` leaves
+// them out; it still shows a send that never arrived and a refusal with no line.
+const SEND_CONTEXT = showsOwnRefusals(Object.keys(REFUSALS));
 
 /**
  * A Reload or Edit's dialog, open on the question `fromID`: the text it asks,
@@ -447,18 +444,24 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     };
     const { error, message } =
       chatID && fromID
-        ? await chatResend({ chatID, fromID, ...turn }).then((r) => ({ error: r.error, message: r.data?.chatResend }))
-        : await chatSend({
-            chatID,
-            mode: chatModeOf(mode),
-            clusterID: cluster,
-            networkThisTurn: thisTurn === 'network',
-            sandboxDisabledThisTurn: thisTurn === 'outside',
-            snapshot,
-            permissionMode: switches.permissionMode,
-            dashboard: dashboard?.input ?? null,
-            ...turn,
-          }).then((r) => ({ error: r.error, message: r.data?.chatSend }));
+        ? await chatResend({ chatID, fromID, ...turn }, SEND_CONTEXT).then((r) => ({
+            error: r.error,
+            message: r.data?.chatResend,
+          }))
+        : await chatSend(
+            {
+              chatID,
+              mode: chatModeOf(mode),
+              clusterID: cluster,
+              networkThisTurn: thisTurn === 'network',
+              sandboxDisabledThisTurn: thisTurn === 'outside',
+              snapshot,
+              permissionMode: switches.permissionMode,
+              dashboard: dashboard?.input ?? null,
+              ...turn,
+            },
+            SEND_CONTEXT,
+          ).then((r) => ({ error: r.error, message: r.data?.chatSend }));
 
     const code = error?.graphQLErrors[0]?.extensions?.code;
     // Committed-but-lost looks exactly like never-arrived. Keeping the id lets

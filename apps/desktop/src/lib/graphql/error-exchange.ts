@@ -15,7 +15,7 @@
 import { mapExchange } from 'urql';
 
 import { reportError, type AppErrorSource } from '../error-bus';
-import { failedWriteOf } from './refusal';
+import { drawsOwnError, failedWriteOf } from './refusal';
 
 // Forwards operation errors (network or GraphQL) to the global error bus.
 // Pure observer — never transforms results.
@@ -25,7 +25,7 @@ export const errorReportExchange = mapExchange({
     // Prefer the network message — "Local-Server unreachable" beats "an error occurred."
     const message = error.networkError?.message ?? error.message;
     const failedWrite =
-      operation.kind === 'mutation' && operation.context.showsOwnError !== true ? failedWriteOf(error) : undefined;
+      operation.kind === 'mutation' && !drawsOwnError(error, operation.context) ? failedWriteOf(error) : undefined;
     reportError({ source, message, cause: error, failedWrite });
   },
 });

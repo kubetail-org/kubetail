@@ -207,23 +207,26 @@ describe('a send', () => {
     act(() => result.current.setDraft('hello'));
     await submit(result);
 
-    expect(sendMock).toHaveBeenCalledWith({
-      chatID: null,
-      mode: 'Dashboard',
-      clusterID: '1',
-      sandboxDisabled: false,
-      networkEnabled: false,
-      networkThisTurn: false,
-      sandboxDisabledThisTurn: false,
-      providerID: seeded.model.providerID,
-      modelID: seeded.model.id,
-      effort: seeded.effort,
-      requestID: expect.any(String),
-      content: 'hello',
-      snapshot: null,
-      permissionMode: null,
-      dashboard: null,
-    });
+    expect(sendMock).toHaveBeenCalledWith(
+      {
+        chatID: null,
+        mode: 'Dashboard',
+        clusterID: '1',
+        sandboxDisabled: false,
+        networkEnabled: false,
+        networkThisTurn: false,
+        sandboxDisabledThisTurn: false,
+        providerID: seeded.model.providerID,
+        modelID: seeded.model.id,
+        effort: seeded.effort,
+        requestID: expect.any(String),
+        content: 'hello',
+        snapshot: null,
+        permissionMode: null,
+        dashboard: null,
+      },
+      expect.anything(),
+    );
   });
 
   // Local-Server refuses a send whose switch differs from the chat's, so the send
@@ -403,6 +406,30 @@ describe('a send', () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_CONFLICT'));
     await submit(result);
     expect(result.current.refusal).toBeNull();
+  });
+
+  // The composer and the dialog draw exactly these, so the banner leaves them out
+  // and still shows a send that never arrived and a refusal with no line.
+  it('names the refusals it draws in the context of a send and a resend', async () => {
+    const drawn = new Set([
+      'KUBETAIL_CHAT_CONTEXT_FULL',
+      'KUBETAIL_MODEL_UNAVAILABLE',
+      'KUBETAIL_MODEL_EFFORT_UNAVAILABLE',
+      'KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS',
+      'KUBETAIL_CHAT_SANDBOX_CHANGED',
+      'KUBETAIL_CHAT_NETWORK_CHANGED',
+      'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED',
+      'KUBETAIL_CHAT_CLUSTER_DISABLED',
+      'KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG',
+    ]);
+    const sending = renderOutbox().result;
+    act(() => sending.current.setDraft('hello'));
+    await submit(sending);
+    sendMock.mockResolvedValue(resent());
+    await resendFrom(renderOutbox().result, false);
+
+    expect(sendMock).toHaveBeenCalledTimes(2);
+    for (const [, context] of sendMock.mock.calls) expect(context).toEqual({ ownRefusals: drawn });
   });
 
   it('keeps a refusal for a changed switch on the entry', async () => {
@@ -1058,23 +1085,26 @@ describe('a send', () => {
       await result.current.askAgain('what is a pod?', seeded, OFF);
     });
 
-    expect(sendMock).toHaveBeenCalledWith({
-      chatID: 'c1',
-      mode: 'Chat',
-      clusterID: '1',
-      sandboxDisabled: false,
-      networkEnabled: false,
-      networkThisTurn: false,
-      sandboxDisabledThisTurn: false,
-      providerID: seeded.model.providerID,
-      modelID: seeded.model.id,
-      effort: seeded.effort,
-      requestID: expect.any(String),
-      content: 'what is a pod?',
-      snapshot: null,
-      permissionMode: null,
-      dashboard: null,
-    });
+    expect(sendMock).toHaveBeenCalledWith(
+      {
+        chatID: 'c1',
+        mode: 'Chat',
+        clusterID: '1',
+        sandboxDisabled: false,
+        networkEnabled: false,
+        networkThisTurn: false,
+        sandboxDisabledThisTurn: false,
+        providerID: seeded.model.providerID,
+        modelID: seeded.model.id,
+        effort: seeded.effort,
+        requestID: expect.any(String),
+        content: 'what is a pod?',
+        snapshot: null,
+        permissionMode: null,
+        dashboard: null,
+      },
+      expect.anything(),
+    );
     // What submit sends is the draft; what this sends came off the failed row, so
     // clearing would take a follow-up the user typed and never sent.
     expect(result.current.draft).toBe('a follow-up I have not sent');
@@ -1178,17 +1208,20 @@ describe('a send', () => {
 
     await resendFrom(result, true);
 
-    expect(sendMock).toHaveBeenCalledWith({
-      chatID: 'c1',
-      fromID: 'q1',
-      sandboxDisabled: false,
-      networkEnabled: false,
-      providerID: seeded.model.providerID,
-      modelID: seeded.model.id,
-      effort: seeded.effort,
-      requestID: expect.any(String),
-      content: 'what is a node?',
-    });
+    expect(sendMock).toHaveBeenCalledWith(
+      {
+        chatID: 'c1',
+        fromID: 'q1',
+        sandboxDisabled: false,
+        networkEnabled: false,
+        providerID: seeded.model.providerID,
+        modelID: seeded.model.id,
+        effort: seeded.effort,
+        requestID: expect.any(String),
+        content: 'what is a node?',
+      },
+      expect.anything(),
+    );
     expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3', commitRevision: 3 });
     expect(result.current.draft).toBe('a follow-up I have not sent');
     expect(result.current.networkThisTurn).toBe(true);
@@ -1260,7 +1293,7 @@ describe('a send', () => {
       await result.current.resend(seeded, OFF);
     });
 
-    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'what is a pod?' }));
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'what is a pod?' }), expect.anything());
     expect(result.current.rewind).toEqual({
       fromID: 'q1',
       edit: true,
@@ -1325,7 +1358,7 @@ describe('a send', () => {
       await sending;
     });
     expect(result.current.rewind).toMatchObject({ text: 'pods in B', refused: { refusal: {} } });
-    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'pods in A' }));
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'pods in A' }), expect.anything());
   });
 
   // An Edit in flight with its dialog closed, a first send or a Retry, is held by

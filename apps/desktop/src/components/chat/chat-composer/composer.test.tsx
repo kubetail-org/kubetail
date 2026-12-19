@@ -1724,7 +1724,10 @@ describe('ChatComposer, the permission mode', () => {
     renderComposer({ sandboxAvailable: true, permissionMode: 'ReadOnly' });
     type('hello');
     await click('Send');
-    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ chatID: 'c1', permissionMode: 'ReadOnly' }));
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ chatID: 'c1', permissionMode: 'ReadOnly' }),
+      expect.anything(),
+    );
   });
 
   it('holds Send until the list delivers the mode', () => {
@@ -1758,7 +1761,10 @@ describe('ChatComposer, the permission mode', () => {
 
     type('hello');
     await click('Send');
-    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }));
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }),
+      expect.anything(),
+    );
   });
 
   // The Local Server refuses a create looser than the cluster, which can have
@@ -1776,7 +1782,10 @@ describe('ChatComposer, the permission mode', () => {
     expect(modeButton()).toHaveTextContent('Read-only');
     type('hello');
     await click('Send');
-    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }));
+    expect(sendMock).toHaveBeenCalledWith(
+      expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }),
+      expect.anything(),
+    );
   });
 
   it("holds a new chat's send with a pick until its cluster's mode is known", async () => {
@@ -1860,7 +1869,10 @@ describe('ChatComposer, the permission mode', () => {
       view.rerender({ chatID: null, sandboxAvailable, replaced: true });
       expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
       await click('Send');
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }));
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ chatID: null, permissionMode: 'ReadOnly' }),
+        expect.anything(),
+      );
     },
   );
 
