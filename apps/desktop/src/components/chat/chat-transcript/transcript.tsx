@@ -1690,7 +1690,7 @@ export function ChatTranscript({
   footer,
 }: ChatTranscriptProps) {
   const { models, live: catalogLive } = useModels();
-  const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
+  const { send, askAgain, resend, forgetRefusedEdit } = useChatOutbox(mode, chatID, clusterID);
   // A turn starts only on a cluster ready on a live list: a held row says what it was.
   const { ready } = useActiveCluster();
   // The question Reload or Edit is asking about, while its dialog is open. Its
@@ -1849,7 +1849,10 @@ export function ChatTranscript({
         unavailable={unavailable}
         refused={refused}
         onConfirm={(content) => void confirmRewind(content)}
-        onClose={() => setRewinding(null)}
+        onClose={() => {
+          setRewinding(null);
+          forgetRefusedEdit();
+        }}
       />
     </div>
   );

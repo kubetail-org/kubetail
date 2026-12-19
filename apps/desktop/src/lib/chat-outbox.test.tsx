@@ -1177,11 +1177,11 @@ describe('a send', () => {
     expect(result.current.draft).toBe(moved);
   });
 
-  // A held Edit's Retry in flight still holds the only copy of the edit; a first
-  // Edit's dialog holds its own.
+  // A deletion unmounts the Edit's dialog, so the outbox holds the only copy of an
+  // Edit in flight, first or retried.
   it.each([
     ['a held Edit’s Retry', true, 'a follow-up\n\nwhat is a node?'],
-    ['a first Edit', false, 'a follow-up'],
+    ['a first Edit', false, 'a follow-up\n\nwhat is a node?'],
   ])('moves what %s in flight holds with the draft', async (_, retrying, moved) => {
     const { result, rerender } = renderOutbox();
     act(() => result.current.setDraft('a follow-up'));
@@ -1208,6 +1208,82 @@ describe('a send', () => {
     });
     rerender(['chat', null, '1', seeded]);
     expect(result.current.draft).toBe(moved);
+  });
+
+  // The deletion can refuse the first resend before the user presses Start a new
+  // one: its dialog is gone, and the edit with it but for the entry's copy.
+  it('moves a first Edit refused before the move', async () => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.setDraft('a follow-up'));
+    sendMock.mockResolvedValue(refused('KUBETAIL_NOT_FOUND'));
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+    });
+    expect(result.current.draft).toBe('a follow-up');
+
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe('a follow-up\n\nwhat is a node?');
+  });
+
+  // The edit is gone once its dialog closes, or once another resend starts the
+  // dialog's edit over; a Reload carries nothing the user typed.
+  it.each([
+    ['its dialog closed', true, true, 'a follow-up'],
+    ['a Reload', false, false, 'a follow-up'],
+  ])('moves no refused edit after %s', async (_, edit, forget, moved) => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.setDraft('a follow-up'));
+    sendMock.mockResolvedValue(refused('KUBETAIL_NOT_FOUND'));
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, edit);
+    });
+    if (forget) act(() => result.current.forgetRefusedEdit());
+
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe(moved);
+  });
+
+  it('keeps only the latest refused edit of a dialog', async () => {
+    const { result, rerender } = renderOutbox();
+    sendMock.mockResolvedValue(refused('KUBETAIL_NOT_FOUND'));
+    await act(async () => {
+      await result.current.resend('q1', 'what is a node?', seeded, OFF, true);
+    });
+    await act(async () => {
+      await result.current.resend('q1', 'what is a pod?', seeded, OFF, true);
+    });
+
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe('what is a pod?');
+  });
+
+  // A window whose cluster was removed falls back to the default before the user
+  // presses Start a new one; the draft still waits on the cluster it was typed on.
+  it.each([
+    ['typed', async (outbox: ReturnType<typeof useChatOutbox>) => act(() => outbox.setDraft('a follow-up'))],
+    [
+      'an Edit held',
+      async (outbox: ReturnType<typeof useChatOutbox>) => {
+        sendMock.mockResolvedValue(dropped());
+        await act(async () => {
+          await outbox.resend('q1', 'a follow-up', seeded, OFF, true);
+        });
+      },
+    ],
+  ])('moves a draft %s on its cluster there, wherever the window is now', async (_, write) => {
+    const { result, rerender } = renderOutbox('c1', 'chat', '2');
+    await write(result.current);
+
+    rerender(['chat', 'c1', '1', seeded]);
+    act(() => result.current.moveDraft(null));
+
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe('');
+    rerender(['chat', null, '2', seeded]);
+    expect(result.current.draft).toBe('a follow-up');
   });
 
   // Another chat deleted in this window hands its draft on while the new chat's

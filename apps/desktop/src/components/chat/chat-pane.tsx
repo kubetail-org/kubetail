@@ -190,17 +190,17 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
       clustersPhase === 'live' &&
       (clusterID !== undefined || standing === 'none-selected' || standing === 'no-clusters');
     const leave = () => {
-      // The draft was typed as deliberately as any; it goes where the window goes.
+      // The draft was typed as deliberately as any; it goes to its own cluster's new chat.
       moveDraft(null);
       onGone();
     };
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2">
         <p className="text-sm text-muted-foreground">This chat was deleted.</p>
-        {/* The draft moves to the new chat of the cluster the window names, held record or not,
-            or stays in hand where the window has none to name. A list not read whole has yet to
-            say which, and a replay may yet delete the held record, so it waits on a live list; the
-            draft stays readable in a box that takes no text. */}
+        {/* The draft moves to the new chat of the cluster it was typed on, whichever the window
+            is on now. The button waits, as the new chat it leaves for does, for a live list that
+            names the window's cluster or says it has none; the draft stays readable meanwhile in
+            a box that takes no text. */}
         <button type="button" className="text-sm underline" disabled={!canLeave} onClick={leave}>
           Start a new one
         </button>

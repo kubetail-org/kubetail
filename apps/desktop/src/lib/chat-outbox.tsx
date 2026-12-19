@@ -126,7 +126,7 @@ export type ThisTurn = 'network' | 'outside' | null;
  */
 export type Send =
   | { status: 'idle' }
-  /** `edit` is whether this is a held Edit's Retry, whose text no dialog holds. */
+  /** `edit` is whether the user typed a resend's text, which the outbox alone may hold. */
   | { status: 'sending'; requestID: string; content: string; dashboard: DashboardSend | null; edit: boolean }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
@@ -181,10 +181,15 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * the pick for a chat not yet started, which rides its first send and goes with it.
  * `focus` asks the chat's box for focus, from text joined onto its draft before
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
- * out, kept with the draft so they outlive the composer.
+ * out, kept with the draft so they outlive the composer. `clusterID` is the cluster
+ * the entry's text was written on: a chat's, which a deleted chat no longer names.
+ * `refusedEdit` is an Edit whose first resend was refused, which its dialog holds
+ * until it closes, unless a deletion unmounts it first.
  */
 type Entry = {
   draft: string;
+  clusterID: string | null;
+  refusedEdit: string | null;
   send: Send;
   pick: ModelPick | null;
   permissionMode: PermissionModePick | null;
@@ -196,6 +201,8 @@ type Entry = {
 
 const EMPTY: Entry = {
   draft: '',
+  clusterID: null,
+  refusedEdit: null,
   send: IDLE,
   pick: null,
   permissionMode: null,
@@ -237,14 +244,14 @@ function unsent(draft: string, content: string): string {
 }
 
 /**
- * What an entry has typed: its draft, then a held Edit's text, which no dialog holds
- * any longer, whether it waits on Retry or its Retry is in flight.
+ * What an entry has typed: its draft, then an Edit's text in flight, held or refused.
+ * A deleted chat's dialog is gone, so the entry holds the only copy.
  */
-const typedOf = (entry: Entry) =>
-  joined(
-    entry.draft,
-    (entry.send.status === 'held' || entry.send.status === 'sending') && entry.send.edit ? entry.send.content : '',
-  );
+const typedOf = (entry: Entry) => {
+  const { send } = entry;
+  const edit = (send.status === 'sending' || send.status === 'held') && send.edit ? send.content : '';
+  return joined(joined(entry.draft, edit), entry.refusedEdit ?? '');
+};
 
 type ChatOutboxContextValue = {
   entries: Entries;
@@ -358,7 +365,13 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       fromID,
       edit,
     };
-    patch({ send: { status: 'sending', requestID, content, dashboard, edit: edit && retrying }, refusal: null });
+    // A resend starts its dialog's edit over.
+    patch({
+      send: { status: 'sending', requestID, content, dashboard, edit },
+      refusal: null,
+      clusterID: cluster,
+      ...(fromID ? { refusedEdit: null } : {}),
+    });
     const turn = {
       sandboxDisabled: switches.sandboxDisabled,
       networkEnabled: switches.networkEnabled,
@@ -400,12 +413,14 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       else if (code === 'KUBETAIL_CHAT_SANDBOX_CHANGED') refusal = { kind: 'sandbox-changed' };
       else if (code === 'KUBETAIL_CHAT_NETWORK_CHANGED') refusal = { kind: 'network-changed' };
       else if (code === 'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED') refusal = { kind: 'permission-mode-changed' };
-      // A first resend's dialog still holds the edit. A held one's closed, so its
-      // text joins the draft, where the user will look.
+      // A first resend's dialog still holds the edit, and the entry keeps a copy in
+      // case a deletion unmounts it. A held one's closed, so its text joins the
+      // draft, where the user will look.
       land((current) => ({
         send: IDLE,
         refusal,
         ...(edit && retrying ? { draft: joined(current.draft, content) } : {}),
+        ...(edit && !retrying ? { refusedEdit: content } : {}),
       }));
       return REFUSED;
     }
@@ -460,7 +475,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     pick,
     networkThisTurn: thisTurn === 'network',
     sandboxDisabledThisTurn: thisTurn === 'outside',
-    setDraft: (draft: string) => patch({ draft }),
+    setDraft: (draft: string) => patch(clusterID ? { draft, clusterID } : { draft }),
     /** Whether text joined from outside waits for the box to take focus. */
     focusRequested: entry.focus,
     /** The box took focus. */
@@ -555,10 +570,13 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       if (answered || readPastCommit) patch({ send: IDLE });
     },
     discard: () => patch({ send: IDLE }),
+    /** The dialog that held a refused Edit closed, and the edit with it. */
+    forgetRefusedEdit: () => patch({ refusedEdit: null }),
     /**
-     * Hands this chat's draft and a held Edit's text, with the dashboard chips they
-     * left out, to another, or to the one not yet started on `clusterID`, joined onto
-     * whatever is waiting there, and drops the entry with whatever it has in flight.
+     * Hands this chat's draft and an Edit's text, with the dashboard chips they left
+     * out, to another, or to the one not yet started on the cluster they were written
+     * on, joined onto whatever is waiting there, and drops the entry with whatever it
+     * has in flight. The window may have moved to another cluster since.
      */
     moveDraft: (toChatID: string | null) =>
       setEntries((current) => {
@@ -567,7 +585,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         // Copied and deleted: the React compiler skips a hook that destructures a computed key.
         const rest = { ...current };
         delete rest[key];
-        const to = outboxKey(mode, toChatID, clusterID);
+        const to = outboxKey(mode, toChatID, from.clusterID ?? clusterID);
         const text = typedOf(from);
         // The chips go with the text they were left out of; with none, a draft waiting
         // there keeps the chips its user left on it.

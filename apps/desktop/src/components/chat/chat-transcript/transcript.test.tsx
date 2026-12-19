@@ -1364,6 +1364,50 @@ describe('ChatTranscript', () => {
       expect(screen.getByTestId('draft')).toHaveTextContent('');
     });
 
+    // The outbox keeps a refused Edit for a deletion that unmounts its dialog; a
+    // Cancel closes the edit, and the copy goes with it.
+    it.each([
+      ['open', false, 'and a pod?'],
+      ['cancelled', true, ''],
+    ])('moves a refused edit on with a deleted chat while its dialog is %s', async (_, cancel, moved) => {
+      function Notice() {
+        const { moveDraft } = useChatOutbox('chat', 'c1', '1');
+        const { draft } = useChatOutbox('chat', null, '1');
+        return (
+          <>
+            <button type="button" onClick={() => moveDraft(null)}>
+              Start a new one
+            </button>
+            <output data-testid="moved">{draft}</output>
+          </>
+        );
+      }
+      sendMock.mockResolvedValue({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
+      render(
+        wrap(
+          <ChatTranscript
+            messages={[...turns]}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxDisabled={false}
+            networkEnabled={false}
+            permissionMode={null}
+            footer={<Notice />}
+          />,
+        ),
+      );
+      fireEvent.click(edits()[1]);
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'and a pod?' } });
+      await confirm('Send');
+      if (cancel) fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+
+      // An open dialog is modal, and hides the notice from the accessibility tree.
+      fireEvent.click(screen.getByRole('button', { name: 'Start a new one', hidden: true }));
+      expect(screen.getByTestId('moved').textContent).toBe(moved);
+    });
+
     // A reconnect replays the snapshot from nothing: until its Bookmark, a missing
     // question is one it has yet to reach.
     it('keeps the edit through a snapshot replay, and sends nothing until it lands', async () => {

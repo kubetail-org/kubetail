@@ -718,28 +718,28 @@ describe('ChatPane', () => {
     expect(draftBox()).toHaveValue('half a question');
   });
 
-  // The window keeps its cluster by id, so the draft waits on the cluster it was
-  // typed on, and another cluster's new chat never shows it.
+  // A window whose cluster is removed falls back to the default, and the chat goes
+  // with it; the draft still waits on the cluster it was typed on.
   it('moves a deleted chat’s draft to the new chat on the cluster it was typed on', async () => {
     useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
     const panes = renderPanes();
     panes.open('c1', { chats: [chat('c1', '2')] });
     await userEvent.type(draftBox(), 'half a question');
 
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     panes.open('c1', { chats: [], messages: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
 
     panes.fresh();
-    expect(draftBox()).toHaveValue('half a question');
-
-    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
-    panes.fresh();
     expect(draftBox()).toHaveValue('');
+    useActiveClusterMock.mockReturnValue({ clusterID: '2', known: true, phase: 'live' });
+    panes.fresh();
+    expect(draftBox()).toHaveValue('half a question');
   });
 
-  // The clusters watch names no cluster through a reconnect, and a draft moved then
-  // would wait under none, out of the box the window's cluster reads.
-  it('holds Start a new one until the window has a cluster, then moves the draft to it', async () => {
+  // The clusters watch names no cluster through a reconnect, and the new chat the
+  // button leaves for would have none to open on.
+  it('holds Start a new one until the window has a cluster, then moves the draft', async () => {
     const panes = renderPanes();
     panes.open('c1');
     await userEvent.type(draftBox(), 'half a question');
@@ -768,8 +768,9 @@ describe('ChatPane', () => {
     expect(screen.getByRole('button', { name: 'Start a new one' })).toBeDisabled();
   });
 
-  // A window with no cluster has no new chat to start, but the text is still the user's to copy.
-  it('leaves a deleted chat with its draft in hand when the window has no cluster', async () => {
+  // A window with no cluster has no new chat to start: the draft waits on its own
+  // cluster's, for when the window is back there.
+  it('leaves a deleted chat’s draft on its cluster when the window has none', async () => {
     const panes = renderPanes();
     panes.open('c1');
     await userEvent.type(draftBox(), 'half a question');
@@ -784,12 +785,16 @@ describe('ChatPane', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
     expect(onGone).toHaveBeenCalled();
     panes.fresh();
+    expect(draftBox()).toHaveValue('');
+
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
+    panes.fresh();
     expect(draftBox()).toHaveValue('half a question');
   });
 
-  // The draft goes to the param's cluster, which a held record or none at all still names.
+  // The param names the window's cluster, with a held record or none at all.
   it.each(['connecting', 'disabled', 'gone', 'unreadable'])(
-    'moves the draft to the param’s cluster at %s',
+    'offers Start a new one on the param’s cluster at %s',
     async (standing) => {
       const panes = renderPanes();
       panes.open('c1');

@@ -3,6 +3,7 @@ title: Key a new chat's outbox entry by cluster
 date: 2026-12-17
 scope: frontend
 status: Accepted
+amended_by: [Move a deleted chat's draft to the cluster it was typed on](2026-12-19-move-a-deleted-chats-draft-to-the-cluster-it-was-typed-on.md)
 ---
 
 # Key a new chat's outbox entry by cluster
