@@ -38,8 +38,8 @@ const { RefusalLine } = await import('./refusal-line');
 const opus = { providerID: 'anthropic', id: 'claude-opus-5' };
 const IN_DIALOG = 'To ask on another model, copy the message and send it from the composer.';
 const IN_COMPOSER = 'To ask on another model, copy the question and send it.';
-const line = (refusal: Refusal, askedAgain?: 'in-dialog' | 'in-composer') =>
-  render(<RefusalLine refusal={refusal} openChat askedAgain={askedAgain} />).container.textContent;
+const line = (refusal: Refusal, sentBy?: 'rewind' | 'ask-again') =>
+  render(<RefusalLine refusal={refusal} openChat sentBy={sentBy} />).container.textContent;
 
 describe('RefusalLine', () => {
   // A row's question is asked again on its answer's model alone: another is the composer's.
@@ -76,21 +76,24 @@ describe('RefusalLine', () => {
     ],
   ])('says how to ask on another model after %s', (_, refusal, draft, again) => {
     expect(line(refusal)).toBe(draft);
-    expect(line(refusal, 'in-dialog')).toBe(again.replace('REMEDY', IN_DIALOG));
-    expect(line(refusal, 'in-composer')).toBe(
-      `The question was not asked again. ${again.replace('REMEDY', IN_COMPOSER)}`,
-    );
+    expect(line(refusal, 'rewind')).toBe(again.replace('REMEDY', IN_DIALOG));
+    expect(line(refusal, 'ask-again')).toBe(`Ask again was not sent. ${again.replace('REMEDY', IN_COMPOSER)}`);
   });
 
-  // Above a draft, the line must not read as an instruction to send the draft.
-  it('says a question asked again from a row was not sent', () => {
-    expect(line({ kind: 'sandbox-changed' }, 'in-composer')).toBe(
-      "The question was not asked again. This chat's sandbox switch changed. Check it, then send again.",
-    );
+  // Above a draft, Ask again's line must not read as an instruction to send the draft.
+  it.each<[Refusal, string]>([
+    [{ kind: 'sandbox-changed' }, "This chat's sandbox switch changed. Check it, then"],
+    [{ kind: 'network-changed' }, "This chat's network switch changed. Check it, then"],
+    [{ kind: 'permission-mode-changed' }, "This chat's permission mode changed. Check it, then"],
+    [{ kind: 'cluster-disabled' }, "This chat's cluster is disabled. Enable it, then"],
+  ])('sends %o back to its own button', (refusal, said) => {
+    expect(line(refusal)).toBe(`${said} send again.`);
+    expect(line(refusal, 'rewind')).toBe(`${said} send again.`);
+    expect(line(refusal, 'ask-again')).toBe(`Ask again was not sent. ${said} press Ask again.`);
   });
 
   it('names a model the catalog lacks by its id', () => {
-    expect(line({ kind: 'model-unavailable', model: { providerID: 'fake', id: 'fake' } }, 'in-dialog')).toBe(
+    expect(line({ kind: 'model-unavailable', model: { providerID: 'fake', id: 'fake' } }, 'rewind')).toBe(
       `fake is not available. ${IN_DIALOG}`,
     );
   });

@@ -15,17 +15,14 @@
 // Asks before Reload or Edit asks the chat again from a question: the server
 // deletes the question and everything after it, in every window, and stops the
 // background tasks of the deleted turns; what they ran stays done. Open while
-// `rewind` is set.
+// `rewind` is set; the chat's outbox entry holds it, the edit included.
 import { Button } from '@kubetail/ui/elements/button';
 import { useState } from 'react';
 
 import { RefusalLine } from '@/components/chat/refusal-line';
 import { Dialog, DialogDescription } from '@/components/primitives/dialog';
 import { Textarea } from '@/components/primitives/text-entry';
-import type { Refusal } from '@/lib/chat-outbox';
-
-/** A question to ask the chat again from: as it was, or edited first. */
-export type Rewind = { fromID: string; question: string; edit: boolean };
+import type { Rewind } from '@/lib/chat-outbox';
 
 type RewindDialogProps = {
   rewind: Rewind | null;
@@ -34,26 +31,19 @@ type RewindDialogProps = {
    * can start a turn while the dialog is open, so it stays open, edit and all.
    */
   unavailable: string | null;
-  /**
-   * The last send of this edit was refused, which changed nothing, with why
-   * where there is a line for it.
-   */
-  refused?: { refusal: Refusal | null } | null;
-  /** Called with what to ask: the question, or the text the user edited it to. */
-  onConfirm: (content: string) => void;
+  /** Called with an Edit's text as the user types it. */
+  onEdit: (text: string) => void;
+  onConfirm: () => void;
   onClose: () => void;
 };
 
-export function RewindDialog({ rewind, unavailable, refused = null, onConfirm, onClose }: RewindDialogProps) {
+export function RewindDialog({ rewind, unavailable, onEdit, onConfirm, onClose }: RewindDialogProps) {
   // The rewind last asked about: the dialog fades out after `rewind` clears, still drawing it.
   const [shown, setShown] = useState(rewind);
-  const [draft, setDraft] = useState(rewind?.question ?? '');
-  if (rewind && rewind !== shown) {
-    setShown(rewind);
-    setDraft(rewind.question);
-  }
+  if (rewind && rewind !== shown) setShown(rewind);
   const edit = shown?.edit ?? false;
-  const content = edit ? draft.trim() : (shown?.question ?? '');
+  const text = shown?.text ?? '';
+  const refused = shown?.refused ?? null;
 
   return (
     <Dialog open={!!rewind} onOpenChange={(open) => !open && onClose()} title={edit ? 'Edit message' : 'Ask again?'}>
@@ -62,8 +52,8 @@ export function RewindDialog({ rewind, unavailable, refused = null, onConfirm, o
           <Textarea
             prose
             aria-label="Message"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            value={text}
+            onChange={(e) => onEdit(e.target.value)}
             className="min-h-20 text-sm md:text-sm"
             autoFocus
           />
@@ -73,24 +63,23 @@ export function RewindDialog({ rewind, unavailable, refused = null, onConfirm, o
           it is deleted from every window, and the background tasks those turns started are stopped. What their commands
           ran, the files they wrote and the changes they made to the cluster stay done.
         </DialogDescription>
-        {/* Drawn whatever holds Send now: it says what to change to send again. */}
-        {refused?.refusal && (
+        {/* Drawn whatever holds Send now: it says the last send did not change the chat. */}
+        {refused && (
           <p className="text-sm text-destructive">
-            <RefusalLine refusal={refused.refusal} openChat askedAgain="in-dialog" />
+            {refused.refusal ? (
+              <RefusalLine refusal={refused.refusal} openChat sentBy="rewind" />
+            ) : (
+              'It was not sent: the chat changed meanwhile. Check it and send again.'
+            )}
           </p>
         )}
         {unavailable && <p className="text-sm text-muted-foreground">{unavailable}</p>}
-        {!unavailable && refused && !refused.refusal && (
-          <p className="text-sm text-muted-foreground">
-            It was not sent: the chat changed meanwhile. Check it and send again.
-          </p>
-        )}
       </div>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel
         </Button>
-        <Button type="button" disabled={content === '' || unavailable !== null} onClick={() => onConfirm(content)}>
+        <Button type="button" disabled={text.trim() === '' || unavailable !== null} onClick={onConfirm}>
           {edit ? 'Send' : 'Ask again'}
         </Button>
       </div>

@@ -41,7 +41,6 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
 import { useChatOutbox } from '@/lib/chat-outbox';
-import type { Refusal } from '@/lib/chat-outbox';
 import {
   actionKindLabel,
   approvalAnchor,
@@ -1692,26 +1691,31 @@ export function ChatTranscript({
   footer,
 }: ChatTranscriptProps) {
   const { models } = useModels();
-  const { send, askAgain, resend } = useChatOutbox(mode, chatID, clusterID);
+  const {
+    send,
+    askAgain,
+    rewind,
+    openRewind: openRewindOn,
+    setRewindText,
+    closeRewind,
+    resend,
+  } = useChatOutbox(mode, chatID, clusterID);
   // A turn starts only on a cluster ready on a live list: a held row says what it was.
   const { ready } = useActiveCluster();
-  // The question Reload or Edit is asking about, while its dialog is open. Its
-  // text is taken once, so a snapshot that has yet to deliver it again leaves the
-  // edit alone. `refused` is a send Local-Server turned down, with why where there
-  // is a line for it: nothing changed, and the dialog keeps the edit to send again.
-  const [rewinding, setRewinding] = useState<{ fromID: string; edit: boolean; question: string | null } | null>(null);
-  const [refused, setRefused] = useState<{ refusal: Refusal | null } | null>(null);
-  // The question whose dialog is open, read when a resend's refusal lands: a
-  // dialog closed meanwhile leaves the refusal to the composer.
-  const openFromID = useRef<string | null>(null);
+  const { questions, fromIDs } = useMemo(() => rewindsOf(messages), [messages]);
+  // Read at a press, so one function serves every row and a streaming answer's
+  // frame redraws its row alone.
+  const questionsAtPress = useRef(questions);
   useEffect(() => {
-    openFromID.current = rewinding?.fromID ?? null;
-  }, [rewinding]);
-  // One function for every row, so a streaming answer's frame redraws its row alone.
-  const openRewind = useCallback((fromID: string, edit: boolean) => {
-    setRewinding({ fromID, edit, question: null });
-    setRefused(null);
-  }, []);
+    questionsAtPress.current = questions;
+  }, [questions]);
+  const openRewind = useCallback(
+    (fromID: string, edit: boolean) => {
+      const asked = questionsAtPress.current.get(fromID);
+      if (asked) openRewindOn(fromID, edit, asked.text);
+    },
+    [openRewindOn],
+  );
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end, sampled as they scroll. Starts true so opening
   // a chat lands at the bottom.
@@ -1769,44 +1773,24 @@ export function ChatTranscript({
       ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode })
       : undefined;
 
-  // Reload and Edit also wait for no turn running: one turn per chat. The dialog
-  // closes when its question leaves the transcript, which another window can
-  // delete; only a delivered snapshot can say so, since before it a question
-  // missing is one the snapshot has yet to reach.
-  const { questions, fromIDs } = useMemo(() => rewindsOf(messages), [messages]);
+  // Reload and Edit also wait for no turn running: one turn per chat.
   const canRewind = canResend && !(last && inFlight(last.status));
-  const asking = rewinding ? questions.get(rewinding.fromID) : undefined;
-  if (rewinding && phase === 'live' && !asking) setRewinding(null);
-  else if (rewinding && rewinding.question === null && asking) setRewinding({ ...rewinding, question: asking.text });
-  // The same object while the dialog is open: a new one starts its edit over.
-  const rewind = useMemo(
-    () => (rewinding && rewinding.question !== null ? { ...rewinding, question: rewinding.question } : null),
-    [rewinding],
-  );
+  const asking = rewind ? questions.get(rewind.fromID) : undefined;
   // The dialog waits out what keeps it from sending, a press included, and keeps
-  // the edit: a snapshot loading, a turn another window started.
+  // the edit: a snapshot loading, a turn another window started, its question
+  // deleted by another window. Only a delivered snapshot can say the question
+  // went: before it, one missing is one the snapshot has yet to reach. Its own
+  // send deletes it too, so the send in flight is said first.
   const state = snapshotState(phase);
   let unavailable: string | null = null;
   if (state === 'failed') unavailable = 'The messages could not be loaded.';
   else if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
   else if (!ready) unavailable = 'Waiting for this cluster.';
   else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';
-  const confirmRewind = async (content: string) => {
-    if (!rewind || !asking || !canRewind || unavailable !== null) return;
-    setRefused(null);
-    const switches = { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null };
-    const { fromID } = rewind;
-    const outcome = await resend(
-      fromID,
-      content,
-      asking.pick,
-      switches,
-      rewind.edit,
-      () => openFromID.current === fromID,
-    );
-    // A held send is the outbox's now, behind Retry.
-    if (outcome.status === 'refused') setRefused({ refusal: outcome.refusal });
-    else setRewinding(null);
+  else if (rewind && !asking) unavailable = 'This message is no longer in the chat.';
+  const confirmRewind = () => {
+    if (!asking || !canRewind || unavailable !== null) return;
+    void resend(asking.pick, { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null });
   };
 
   let body;
@@ -1862,9 +1846,9 @@ export function ChatTranscript({
       <RewindDialog
         rewind={rewind}
         unavailable={unavailable}
-        refused={refused}
-        onConfirm={(content) => void confirmRewind(content)}
-        onClose={() => setRewinding(null)}
+        onEdit={setRewindText}
+        onConfirm={confirmRewind}
+        onClose={closeRewind}
       />
     </div>
   );

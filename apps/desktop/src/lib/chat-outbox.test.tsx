@@ -46,6 +46,14 @@ type Pick = ModelPick;
 /** What the composer seeds an entry with: the chat's last answer, or the catalog's first model. */
 const seeded: Pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
 
+// Opens a Reload or Edit's dialog on q1, as the transcript does, and sends it.
+const resendFrom = async (result: { current: ReturnType<typeof useChatOutbox> }, edit: boolean) => {
+  act(() => result.current.openRewind('q1', edit, 'what is a node?'));
+  await act(async () => {
+    await result.current.resend(seeded, OFF);
+  });
+};
+
 // Rerender with another chat, or another cluster, to read what that entry does; the
 // provider stays.
 const renderOutbox = (
@@ -64,9 +72,6 @@ const renderOutbox = (
 
 /** The switches as a chat that has not started shows them: sandboxed, with no network. */
 const OFF: Switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
-// Whether a resend's dialog is open as its refusal lands.
-const NOT_SHOWN = () => false;
-const SHOWN = () => true;
 
 /** A view of the chat with nothing on screen. */
 const SNAPSHOT: LogsViewSnapshotInput = {
@@ -1171,9 +1176,7 @@ describe('a send', () => {
     act(() => result.current.setDraft('a follow-up I have not sent'));
     act(() => result.current.setNetworkThisTurn(true));
 
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
-    });
+    await resendFrom(result, true);
 
     expect(sendMock).toHaveBeenCalledWith({
       chatID: 'c1',
@@ -1196,9 +1199,7 @@ describe('a send', () => {
   it('settles a resend on its answer, not on a deleted row past its place', async () => {
     sendMock.mockResolvedValue(resent());
     const { result } = renderOutbox();
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
-    });
+    await resendFrom(result, true);
 
     act(() => result.current.settle([{ id: 'm1' }, { id: 'm2' }], null));
     expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3', commitRevision: 3 });
@@ -1210,9 +1211,7 @@ describe('a send', () => {
   it('retries a held resend as the same resend', async () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
-    });
+    await resendFrom(result, true);
     expect(result.current.send).toMatchObject({ status: 'held', content: 'what is a node?', fromID: 'q1', edit: true });
 
     sendMock.mockResolvedValue(resent());
@@ -1224,74 +1223,125 @@ describe('a send', () => {
     expect(result.current.send).toEqual({ status: 'awaiting', id: 'm3', commitRevision: 3 });
   });
 
-  // A held resend's dialog closed when it was held, so a refused Retry hands its
-  // edit to the draft, where the user will look.
-  it('joins the edit of a held resend whose Retry is refused onto the draft', async () => {
+  // A held resend's dialog closed when it was held, so a refused Retry opens it
+  // again, with what it sent and why, and leaves the draft alone.
+  it.each([
+    ['an Edit', true],
+    ['a Reload', false],
+  ])("opens the dialog again on %s's refused Retry", async (_, edit) => {
     const { result } = renderOutbox();
-    const refuseHeld = async () => {
-      sendMock.mockResolvedValue(dropped());
-      await act(async () => {
-        await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
-      });
-      sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
-      await act(async () => {
-        await result.current.retry();
-      });
-    };
-
-    await refuseHeld();
-    expect(result.current.send).toEqual({ status: 'idle' });
-    expect(result.current.refusal).toEqual({ kind: 'sandbox-changed' });
-    expect(result.current.draft).toBe('what is a node?');
-
     act(() => result.current.setDraft('a follow-up'));
-    await refuseHeld();
-    expect(result.current.draft).toBe('a follow-up\n\nwhat is a node?');
-  });
-
-  // A Reload sends the question as it was: the user typed nothing to keep.
-  it('leaves the draft alone when a held Reload is refused', async () => {
     sendMock.mockResolvedValue(dropped());
-    const { result } = renderOutbox();
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, false, NOT_SHOWN);
-    });
-    expect(result.current.send).toMatchObject({ status: 'held', edit: false });
+    await resendFrom(result, edit);
+    expect(result.current.rewind).toBeNull();
 
     sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
     await act(async () => {
       await result.current.retry();
     });
     expect(result.current.send).toEqual({ status: 'idle' });
-    expect(result.current.draft).toBe('');
+    expect(result.current.rewind).toEqual({
+      fromID: 'q1',
+      edit,
+      text: 'what is a node?',
+      refused: { refusal: { kind: 'sandbox-changed' } },
+    });
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.draft).toBe('a follow-up');
   });
 
-  // A first resend's dialog still holds its edit.
-  it('leaves the draft alone when a resend is refused at once', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
+  // The dialog draws why, and the composer says nothing.
+  it('keeps a refused resend in its dialog, with why', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+    const { result } = renderOutbox();
+    act(() => result.current.openRewind('q1', true, 'what is a node?'));
+    act(() => result.current.setRewindText('  what is a pod?  '));
+    await act(async () => {
+      await result.current.resend(seeded, OFF);
+    });
+
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: 'what is a pod?' }));
+    expect(result.current.rewind).toEqual({
+      fromID: 'q1',
+      edit: true,
+      text: 'what is a pod?',
+      refused: { refusal: { kind: 'model-unavailable', model: seeded.model } },
+    });
+    expect(result.current.refusal).toBeNull();
+    expect(result.current.draft).toBe('');
+
+    // A conflict has no line of its own, and is still a refusal.
+    sendMock.mockResolvedValue(refused('KUBETAIL_CONFLICT'));
+    await act(async () => {
+      await result.current.resend(seeded, OFF);
+    });
+    expect(result.current.rewind?.refused).toEqual({ refusal: null });
+  });
+
+  // A dialog closed while its send was out opens again on the refusal, so neither
+  // the edit nor the reason is lost.
+  it('opens the dialog again when a refusal lands after it closed', async () => {
+    let refuse!: (r: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((resolve) => {
+        refuse = resolve;
+      }),
+    );
+    const { result } = renderOutbox();
+    act(() => result.current.openRewind('q1', true, 'what is a node?'));
+    let sending!: Promise<void>;
+    act(() => {
+      sending = result.current.resend(seeded, OFF);
+    });
+    expect(result.current.send).toMatchObject({ status: 'sending' });
+    act(() => result.current.closeRewind());
+    expect(result.current.rewind).toBeNull();
+
+    await act(async () => {
+      refuse(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      await sending;
+    });
+    expect(result.current.rewind).toMatchObject({ fromID: 'q1', text: 'what is a node?', refused: { refusal: {} } });
+  });
+
+  it('closes the dialog on an accepted resend, and sends nothing without one open or while busy', async () => {
+    sendMock.mockResolvedValue(resent());
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
+      await result.current.resend(seeded, OFF);
     });
-    expect(result.current.draft).toBe('');
+    expect(sendMock).not.toHaveBeenCalled();
+
+    await resendFrom(result, true);
+    expect(result.current.rewind).toBeNull();
+    expect(sendMock).toHaveBeenCalledTimes(1);
+
+    await resendFrom(result, true);
+    expect(sendMock).toHaveBeenCalledTimes(1);
   });
 
-  // The pane hands a deleted chat's draft on; a held Edit's text is as much the
-  // user's, while a Reload holds nothing they typed.
+  // The pane hands a deleted chat's draft on; an Edit's text, held or in its
+  // dialog, is as much the user's, while a Reload holds nothing they typed. The
+  // dialog goes with the chat, refusal and all.
   it.each([
-    ['an Edit', true, 'a follow-up\n\nwhat is a node?'],
-    ['a Reload', false, 'a follow-up'],
-  ])('moves what %s held with the draft', async (_, edit, moved) => {
+    ['a held Edit', true, true, 'a follow-up\n\nwhat is a node?'],
+    ['a held Reload', false, true, 'a follow-up'],
+    ['an open Edit', true, false, 'a follow-up\n\nwhat is a node?'],
+    ['an open Reload', false, false, 'a follow-up'],
+  ])('moves what %s held with the draft', async (_, edit, held, moved) => {
     const { result, rerender } = renderOutbox();
     act(() => result.current.setDraft('a follow-up'));
-    sendMock.mockResolvedValue(dropped());
-    await act(async () => {
-      await result.current.resend('q1', 'what is a node?', seeded, OFF, edit, NOT_SHOWN);
-    });
+    if (held) {
+      sendMock.mockResolvedValue(dropped());
+      await resendFrom(result, edit);
+    } else {
+      act(() => result.current.openRewind('q1', edit, 'what is a node?'));
+    }
 
     act(() => result.current.moveDraft(null));
     rerender(['chat', null, '1', seeded]);
     expect(result.current.draft).toBe(moved);
+    expect(result.current.rewind).toBeNull();
   });
 
   // Another chat deleted in this window hands its draft on while the new chat's
@@ -1402,62 +1452,20 @@ describe('a send', () => {
     expect(result.current.newChat.draft).toBe('hello');
   });
 
-  // A resend's caller holds the edit and draws why, so it is told how the resend
-  // went, and the composer is told nothing.
-  it('tells the caller why a resend was refused, sends nothing while busy, and says how each went', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
-    const { result } = renderOutbox();
-    const outcomes: unknown[] = [];
-    const resend = () =>
-      act(async () => {
-        outcomes.push(await result.current.resend('q1', 'what is a node?', seeded, OFF, true, SHOWN));
-      });
-    await resend();
-    expect(result.current.refusal).toBeNull();
-    expect(result.current.send).toEqual({ status: 'idle' });
-
-    sendMock.mockResolvedValue(dropped());
-    await resend();
-    await resend();
-    expect(sendMock).toHaveBeenCalledTimes(2);
-    expect(outcomes).toEqual([
-      { status: 'refused', refusal: { kind: 'model-unavailable', model: seeded.model } },
-      { status: 'held' },
-      { status: 'refused', refusal: null },
-    ]);
-
-    act(() => result.current.discard());
-    sendMock.mockResolvedValue(resent());
-    await resend();
-    expect(outcomes.at(-1)).toEqual({ status: 'accepted', created: null });
-  });
-
-  // A dialog closed before the refusal landed draws nothing, so the composer does.
-  it('keeps a refusal on the entry when its dialog closed before it landed', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
-    const { result } = renderOutbox();
-    let outcome: unknown;
-    await act(async () => {
-      outcome = await result.current.resend('q1', 'what is a node?', seeded, OFF, true, NOT_SHOWN);
-    });
-    expect(outcome).toEqual({ status: 'refused', refusal: { kind: 'model-unavailable', model: seeded.model } });
-    expect(result.current.refusal).toEqual({ kind: 'model-unavailable', model: seeded.model });
-  });
-
-  // The composer words a refused question from a row apart from a refused draft.
-  it('says whether the refused send was the draft', async () => {
+  // The composer words a refused Ask again apart from a refused draft.
+  it("says whether the refused send was Ask again's", async () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
     const { result } = renderOutbox();
     await act(async () => {
       await result.current.askAgain('what is a pod?', seeded, OFF);
     });
-    expect(result.current.refusedQuestion).toBe(true);
+    expect(result.current.refusedAskAgain).toBe(true);
 
     act(() => result.current.setDraft('hello'));
     await act(async () => {
       await result.current.submit(OFF);
     });
-    expect(result.current.refusedQuestion).toBe(false);
+    expect(result.current.refusedAskAgain).toBe(false);
   });
 
   it('refuses to work outside its provider', () => {

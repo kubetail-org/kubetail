@@ -197,7 +197,7 @@ export function ChatComposer({
     draft,
     send,
     refusal,
-    refusedQuestion,
+    refusedAskAgain,
     pick,
     sandboxDisabledThisTurn,
     permissionMode: newChatMode,
@@ -428,7 +428,7 @@ export function ChatComposer({
     >
       {refusal && (
         <p className="text-xs text-destructive">
-          <RefusalLine refusal={refusal} openChat={openChat} askedAgain={refusedQuestion ? 'in-composer' : undefined} />
+          <RefusalLine refusal={refusal} openChat={openChat} sentBy={refusedAskAgain ? 'ask-again' : undefined} />
         </p>
       )}
       {/* A pick for a new chat waits on its cluster's mode, so Send does too, wherever the sandbox stands. */}

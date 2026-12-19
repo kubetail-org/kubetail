@@ -25,33 +25,34 @@ type RefusalLineProps = {
   refusal: Refusal;
   openChat: boolean;
   /**
-   * Where a row's question asked again draws its refusal: Ask again, Reload and
-   * Edit ask on the model its answer ran on, so another model is the composer's.
-   * A Reload or Edit's dialog closes on an edit it drops; in the composer the
-   * draft is not the question, and the line must not read as sending it.
+   * A question asked again from a row, by a Reload or Edit's dialog or by Ask
+   * again, on the model its answer ran on: another model is the composer's. Ask
+   * again's line sits above a draft it did not send, so it says what failed and
+   * names Ask again, not Send.
    */
-  askedAgain?: 'in-dialog' | 'in-composer';
+  sentBy?: 'rewind' | 'ask-again';
 };
 
 const ON_ANOTHER = {
-  'in-dialog': 'To ask on another model, copy the message and send it from the composer.',
-  'in-composer': 'To ask on another model, copy the question and send it.',
+  rewind: 'To ask on another model, copy the message and send it from the composer.',
+  'ask-again': 'To ask on another model, copy the question and send it.',
 };
 
 export function RefusalLine(props: RefusalLineProps) {
-  return props.askedAgain === 'in-composer' ? (
+  return props.sentBy === 'ask-again' ? (
     <>
-      The question was not asked again. <Line {...props} />
+      Ask again was not sent. <Line {...props} />
     </>
   ) : (
     <Line {...props} />
   );
 }
 
-function Line({ refusal, openChat, askedAgain }: RefusalLineProps) {
+function Line({ refusal, openChat, sentBy }: RefusalLineProps) {
   const { models } = useModels();
-  const onAnother = askedAgain && ON_ANOTHER[askedAgain];
   const modelName = (ref: ModelRef) => <VisibleText text={modelOf(models, ref)?.label ?? ref.id} />;
+  const onAnother = sentBy && ON_ANOTHER[sentBy];
+  const again = sentBy === 'ask-again' ? 'then press Ask again.' : 'then send again.';
   const cluster = openChat ? "This chat's cluster" : 'This cluster';
   switch (refusal.kind) {
     case 'context-full':
@@ -93,14 +94,14 @@ function Line({ refusal, openChat, askedAgain }: RefusalLineProps) {
     }
     case 'sandbox-changed':
       return openChat
-        ? "This chat's sandbox switch changed. Check it, then send again."
-        : 'The sandbox default for new chats changed. Check it, then send again.';
+        ? `This chat's sandbox switch changed. Check it, ${again}`
+        : `The sandbox default for new chats changed. Check it, ${again}`;
     case 'network-changed':
-      return "This chat's network switch changed. Check it, then send again.";
+      return `This chat's network switch changed. Check it, ${again}`;
     case 'permission-mode-changed':
-      return "This chat's permission mode changed. Check it, then send again.";
+      return `This chat's permission mode changed. Check it, ${again}`;
     case 'cluster-disabled':
-      return `${cluster} is disabled. Enable it, then send again.`;
+      return `${cluster} is disabled. Enable it, ${again}`;
     case 'cluster-not-in-kubeconfig':
       return `${cluster} isn't in your kubeconfig.`;
     case 'no-model':

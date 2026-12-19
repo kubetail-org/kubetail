@@ -34,17 +34,25 @@ that cannot run a turn: `KUBETAIL_CHAT_CLUSTER_DISABLED` and
 - The outbox lands each code as a `Refusal` carrying what the send named (`refusalOf`), and
   `RefusalLine` draws one line for it. `no-model` is the webview's own: a press with no pick once
   the catalog has answered empty.
-- **The composer and Ask again draw the refusal in the composer.** A Reload or Edit draws it in
-  `RewindDialog`, which keeps the edit, while the dialog is open as it lands; else the composer
-  does. Each asks on the model its answer ran on, so its line says another model is the
-  composer's. In the composer, the line says the question was not asked again, so it is not read
-  as an instruction to send the draft.
+- **The composer and Ask again draw the refusal in the composer.** Ask again's line says Ask
+  again was not sent and names Ask again, not Send, so it is not read as an instruction to send
+  the draft above it.
+- **A Reload or Edit draws it in `RewindDialog`, whose state is the chat's outbox entry**: the
+  question, the edit and the last refusal, or that it was refused with no line of its own. A
+  refusal opens the dialog again with what it sent, whether the dialog was closed, the send
+  held behind Retry, or the transcript unmounted meanwhile. Accepted or held, the send closes
+  it. A chat deleted with the dialog open hands an Edit's text to the new chat's draft, and the
+  refusal goes with the deleted chat.
+- Ask again, Reload and Edit ask on the model their answer ran on, so a model refusal's line
+  says another model is the composer's.
 - **A draft runs on the model drawn beside it.** Its first text pins the seed
   (`pickFromSeed`), an emptied draft drops it, and only the user moves a pick.
 - `ModelPicker` offers *Reset effort* for an effort the model does not offer.
 
-Send, Ask again, Reload and Edit wait only on what a send echoes. No pick is checked against the
-catalog.
+No pick is checked against the catalog. Send waits only on what a send echoes. Ask again, Reload
+and Edit also wait for a delivered transcript and the window's cluster `ready`, as every
+transcript action does: a press on a cluster that cannot run is a round trip only from the
+composer.
 
 ## Alternatives considered
 
@@ -53,6 +61,9 @@ catalog.
   would still disagree. The server decides at the transaction; the webview cannot.
 - **Keep the transcript's check, since its model cannot be changed there.** The buttons went grey
   with no reason, and a catalog that lagged the server disabled them for a model that still ran.
+- **Keep the dialog's state in the transcript, and route a refusal to the composer when the
+  dialog is gone.** Which of the two owned a refusal turned on when the dialog closed or the
+  transcript unmounted, and each case lost the edit or the reason.
 - **Move a pick the catalog lacks to the seed.** It sent a model the user had not chosen, at
   another cost, without asking.
 - **Map the refusals onto `KUBETAIL_VALIDATION_ERROR` with a message.** The webview would match
@@ -60,8 +71,9 @@ catalog.
 
 ## Consequences
 
-- A press on a cluster or a model that cannot run is a round trip, and the user reads the
-  server's reason. What was sent stays, and the next send clears the line.
+- A press on a model that cannot run is a round trip, and the user reads the server's reason.
+  What was sent stays, and the next send clears the line.
+- A dialog the user closed opens again when its refusal lands.
 - A new refusal of a send needs a code in `graph/errors`, a row in `chatRefusals`, a `Refusal`
   kind and a line in `RefusalLine`. `TestTheChatRefusalTableIsPinned` counts the rows.
 - `catalogRuns` is read by `ModelPicker` alone, to offer *Reset effort*.
