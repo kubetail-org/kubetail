@@ -16,10 +16,11 @@
 import { createRoute } from '@tanstack/react-router';
 
 import { LogsWindow } from '@/components/logs/log-window';
+import { LOGS_WINDOW_PATH } from '@/lib/log-windows';
 import { Route as logsRoute } from '@/routes/_logs';
 
 export const Route = createRoute({
   getParentRoute: () => logsRoute,
-  path: '/logs',
+  path: LOGS_WINDOW_PATH,
   component: LogsWindow,
 });

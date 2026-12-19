@@ -1069,6 +1069,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount(action(), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      fireEvent.click(within(slot).getByRole('button', { name: 'Search' }));
       expect(within(slot).getByRole('textbox', { name: 'Grep' })).toHaveAttribute('placeholder', 'Search');
       expect(within(slot).getByRole('button', { name: 'Jump to the start' })).toBeInTheDocument();
     });
@@ -1083,6 +1084,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount(action(), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      fireEvent.click(within(slot).getByRole('button', { name: 'Search' }));
       const box = within(slot).getByRole('textbox', { name: 'Grep' });
       fireEvent.change(box, { target: { value: '(a' } });
       fireEvent.keyDown(box, { key: 'Enter' });
@@ -1163,6 +1165,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount(action(), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      fireEvent.click(within(slot).getByRole('button', { name: 'Search' }));
       fireEvent.change(within(slot).getByRole('textbox', { name: 'Grep' }), { target: { value: 'panic' } });
       expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('No search applied');
     });

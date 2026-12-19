@@ -12,19 +12,21 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A log window's title bar: the cluster's name and the view's sources, around the viewer's
-// toolbar, which the viewer portals into the bar's slot. The slot is `display: contents`, so
-// its parts are items of the bar's row and `order` places them: the jump and the playback
-// pill before the title, the grep box and the View popover after it. The sources open a
-// popover with what the view reads. It has no menu, omnibox or history. macOS keeps its
-// traffic lights, which `window_manager.rs` centres in this bar's 40px; the frameless
-// platforms get `WindowControls` and no `AppMenu`, so `Ctrl+N`/`Ctrl+Q` do nothing here.
+// A log window's title bar: the viewer's toolbar, which the viewer portals into the bar's
+// slot, with its playback controls at the left and its grep box and View popover at the right
+// end, and the view's sources after the controls. The slot is `display: contents`, so the parts are the grid's
+// items. The sources open a popover with the cluster and what the view reads; the native
+// title names the cluster too. It has no menu, omnibox or history. macOS keeps its traffic
+// lights, which `window_manager.rs` centres in this bar's 40px; the frameless platforms get
+// `WindowControls` and no `AppMenu`, so `Ctrl+N`/`Ctrl+Q` do nothing here.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
+import { Separator } from '@kubetail/ui/elements/separator';
 import { cn } from '@kubetail/ui/lib/utils';
+import { ScrollText } from 'lucide-react';
 
 import { LogsViewDetails } from '@/components/logs/log-panel';
-import { TrafficLightGutter } from '@/components/primitives/traffic-light-gutter';
+import { TRAFFIC_LIGHT_GUTTER } from '@/components/primitives/traffic-light-gutter';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { WindowControls } from '@/components/primitives/window-controls';
 import { displayName } from '@/lib/clusters';
@@ -61,22 +63,29 @@ export function LogsWindowBar({ cluster, action, name, toolbarSlotRef }: LogsWin
       ref={listenForDragPresses}
       data-testid="logs-window-bar"
       data-tauri-drag-region="deep"
-      className={cn('flex h-10 shrink-0 transform-gpu items-center bg-app-bar', mac ? 'pr-2' : 'pl-2')}
+      // The title's column takes the room the others leave, so it gives way first. On macOS the
+      // bar itself starts past the traffic lights, so a title with no toolbar clears them too.
+      className={cn(
+        'grid h-10 shrink-0 transform-gpu grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center bg-app-bar',
+        mac ? 'pr-2' : 'pl-2',
+      )}
+      style={mac ? { paddingLeft: TRAFFIC_LIGHT_GUTTER } : undefined}
     >
-      {mac && <TrafficLightGutter />}
       <div ref={toolbarSlotRef} data-testid="logs-window-toolbar" className="contents" />
-      <div className="order-3 flex min-w-0 flex-1 items-center gap-1 pl-3 text-sm">
-        {cluster && (
-          <span data-testid="logs-window-cluster" className="min-w-0 truncate font-medium text-foreground">
-            <VisibleText text={displayName(cluster)} />
-          </span>
+      <div
+        data-testid="logs-window-title"
+        className="col-start-2 row-start-1 flex min-w-0 items-center pr-3 pl-2 text-sm"
+      >
+        {(action !== undefined || name !== undefined || cluster !== undefined) && (
+          <Separator orientation="vertical" className="mr-1.5 h-4 self-center!" />
         )}
         {action && first && (
           <Popover>
             <PopoverTrigger
               render={<Button variant="ghost" size="sm" className="h-7 min-w-0 shrink px-1.5 font-normal" />}
             >
-              <span data-testid="logs-window-sources" className="truncate text-muted-foreground">
+              <ScrollText aria-hidden className="text-muted-foreground" />
+              <span data-testid="logs-window-sources" className="truncate font-medium text-foreground">
                 <VisibleText text={first.name} />
                 {sources.length > 1 && ` and ${sources.length - 1} more`}
               </span>
@@ -86,18 +95,38 @@ export function LogsWindowBar({ cluster, action, name, toolbarSlotRef }: LogsWin
               data-testid="logs-window-details"
               className="max-h-(--available-height) w-auto max-w-120 overflow-y-auto"
             >
+              {cluster && (
+                <p
+                  data-testid="logs-window-cluster"
+                  className="mb-1 text-xs font-medium wrap-break-word text-foreground"
+                >
+                  <VisibleText text={displayName(cluster)} />
+                </p>
+              )}
               <LogsViewDetails action={action} wrap />
             </PopoverContent>
           </Popover>
         )}
-        {!action && name !== undefined && (
-          <span data-testid="logs-window-sources" className="min-w-0 truncate px-1.5 text-muted-foreground">
-            <VisibleText text={name} />
-          </span>
+        {/* With no popover to name it, the cluster is drawn here: it tells this window from another
+            cluster's with a source of one name, and stays when the view is gone. */}
+        {!action && (name !== undefined || cluster !== undefined) && (
+          <div className="flex min-w-0 items-center gap-1.5 px-1.5">
+            <ScrollText aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+            {name !== undefined && (
+              <span data-testid="logs-window-sources" className="min-w-0 truncate font-medium text-foreground">
+                <VisibleText text={name} />
+              </span>
+            )}
+            {cluster && (
+              <span data-testid="logs-window-cluster" className="min-w-0 truncate text-muted-foreground">
+                <VisibleText text={displayName(cluster)} />
+              </span>
+            )}
+          </div>
         )}
       </div>
       {!mac && (
-        <div className="order-last ml-2 flex self-stretch">
+        <div className="col-start-4 ml-2 flex self-stretch">
           <WindowControls />
         </div>
       )}

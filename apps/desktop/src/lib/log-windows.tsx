@@ -84,6 +84,9 @@ type LogWindowsContextValue = {
   shownWindowOf: (chatId: string) => { window: LogWindow<CallSource>; viewport: LogViewportHandle } | null;
 };
 
+/** The path the host loads into every log window (`window_manager.rs`'s spec for `logs-N`). */
+export const LOGS_WINDOW_PATH = '/logs';
+
 export const LogWindowsContext = createContext<LogWindowsContextValue | null>(null);
 
 export function LogWindowsProvider({ children }: { children: ReactNode }) {

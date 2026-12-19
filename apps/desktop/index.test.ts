@@ -19,6 +19,17 @@ import { describe, expect, it } from 'vitest';
 const html = readFileSync('index.html', 'utf8');
 
 describe('index.html boot mark', () => {
+  // Before index.css applies, the body's default margin would make the page scroll.
+  it('clips the page and drops the body margin before the bundle’s CSS applies', () => {
+    expect(html).toMatch(/\bhtml \{\s*overflow: clip;\s*\}/);
+    expect(html).toMatch(/\bbody \{\s*margin: 0;\s*\}/);
+  });
+
+  // ReadyGate's `pb-20` over its `p-6` lifts its mark the same 28px.
+  it('lifts the mark 28px above the middle, as ReadyGate does', () => {
+    expect(html).toMatch(/#root:has\(> \.boot-mark\) \{[^}]*box-sizing: border-box;[^}]*padding-bottom: 56px;/);
+  });
+
   it('drags the window from a strip as tall as the 56px app bar', () => {
     expect(html).toMatch(/\.boot-drag \{[^}]*height: 56px;/);
   });
@@ -30,6 +41,15 @@ describe('index.html boot mark', () => {
         '<img class="light-only" src="/src/assets/icons/mark-light.svg" width="80" height="80" alt="" />' +
         '<img class="dark-only" src="/src/assets/icons/mark-dark.svg" width="80" height="80" alt="" /></div></div>',
     );
+  });
+
+  // A log window's one loading screen is its page's, so the boot copy draws no mark there.
+  it('draws no mark in a log window', () => {
+    const toggle = "classList.toggle('logs-window', location.pathname === '/logs')";
+    expect(html).toContain(toggle);
+    // Before the scheme probe's try, so a throwing matchMedia still sets it.
+    expect(html.indexOf(toggle)).toBeLessThan(html.indexOf('try {'));
+    expect(html).toMatch(/\.logs-window \.boot-mark \{\s*display: none;\s*\}/);
   });
 });
 

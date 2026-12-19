@@ -11,6 +11,9 @@
       // host-injected window.__KUBETAIL_DESKTOP_SETTINGS__. Absent/unset falls back to "system".
       // See docs/adr/2026-08-09-first-paint-theming.md
       (function () {
+        // A log window (src/lib/log-windows.tsx's LOGS_WINDOW_PATH) starts blank, not with the
+        // mark. Outside the try, so a failed scheme probe still sets it.
+        document.documentElement.classList.toggle('logs-window', location.pathname === '/logs');
         try {
           var pref = (window.__KUBETAIL_DESKTOP_SETTINGS__ || {}).colorSchemePreference;
           var dark = pref === 'dark' || (pref !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -26,9 +29,21 @@
          Shape matches AppMark at 80px (size-20), centred the way ReadyGate
          centres it — at 100svh, since --app-min-h arrives with the CSS. React's
          first commit replaces it. */
+      /* index.css's reset and clip, which dev injects only once the bundle runs:
+         without them the body's default margin overflows #root's 100svh, so the
+         page scrolls and the mark sits low. */
+      html {
+        overflow: clip;
+      }
+      body {
+        margin: 0;
+      }
+      /* The 56px bottom padding lifts the mark 28px: centred exactly, it reads low. */
       #root:has(> .boot-mark) {
+        box-sizing: border-box;
         display: flex;
         min-height: 100svh;
+        padding-bottom: 56px;
         align-items: center;
         justify-content: center;
       }
@@ -47,6 +62,10 @@
       }
       .dark .boot-mark .dark-only {
         display: block;
+      }
+      /* A log window draws nothing until its page's own Loading. */
+      .logs-window .boot-mark {
+        display: none;
       }
       /* ReadyGate's drag strip, so the window drags before the bundle paints. */
       .boot-drag {

@@ -14,19 +14,22 @@
 
 // The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
 // box, and a View popover for the columns and wrap. The pin has no button: scrolling pins and unpins.
-// The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's bar,
-// which sets the parts' places by `order` around its title.
+// The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's
+// three-column bar: the playback controls in the first column, the grep box and View at the
+// end of the last.
 import { Button } from '@kubetail/ui/elements/button';
 import { Checkbox } from '@kubetail/ui/elements/checkbox';
 import { Label } from '@kubetail/ui/elements/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { cn } from '@kubetail/ui/lib/utils';
 import { Columns3, Pause, Play, Search, SkipBack, SkipForward } from 'lucide-react';
-import { useId, useState } from 'react';
-import type { ChangeEvent, KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import type { ChangeEvent, ComponentProps, KeyboardEvent, ReactNode } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
+import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
+import { isMacOS } from '@/lib/platform';
 
 import { COLUMNS, type Column } from './columns';
 import { JumpToTime } from './jump-to-time';
@@ -56,11 +59,15 @@ export type LogViewerToolbarProps = {
   onGrepDraftChange?: (draft: string) => void;
 };
 
+// A button on the log window's bar: round, and washed as the app bar's are, since the
+// library's hover fill is close to the bar's own tint.
+const BAR_BUTTON_CLASS = cn('rounded-full', APP_BAR_HOVER_CLASS);
+
 /** The columns the user picks: every one but the message, which is always on. */
 const PICKABLE = COLUMNS.filter((col) => col !== 'Message');
 
 // The draft stays as typed after a refusal, so the user can fix it. In the bar the box is a
-// rounded search field that opts out of the drag region, and the caller draws the refusal.
+// rounded search field (`BarSearch`), and the caller draws the refusal.
 function GrepBox({
   layout,
   grep,
@@ -93,17 +100,7 @@ function GrepBox({
       ev.key === 'Enter' && !ev.nativeEvent.isComposing && onSubmit(draft),
   };
   if (layout === 'bar') {
-    return (
-      <div className="relative order-4 ml-auto flex items-center">
-        <Search aria-hidden className="pointer-events-none absolute left-3 size-3.5 text-muted-foreground" />
-        <Input
-          {...input}
-          data-tauri-drag-region="false"
-          placeholder="Search"
-          className="h-7 w-50 rounded-full bg-background pl-8 font-mono text-xs"
-        />
-      </div>
-    );
+    return <BarSearch input={input} holds={draft !== '' || grep !== '' || invalid} />;
   }
   return (
     <>
@@ -114,6 +111,98 @@ function GrepBox({
         </p>
       )}
     </>
+  );
+}
+
+// Folded to a magnifying glass while it holds nothing (no draft, no grep in effect, no
+// refusal), so the glass alone always means the logs are unfiltered. ⌘F, Ctrl+F off macOS,
+// opens and focuses it; Escape or a press away folds it while it holds nothing, Escape
+// handing focus to the glass, since the box it was in is gone. A press on
+// the title bar starts a window drag, which takes no focus, so the box never blurs: the
+// press itself folds it. The bar is one per window, so both listen on the window.
+function BarSearch({ input, holds }: { input: ComponentProps<'input'>; holds: boolean }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLInputElement | null>(null);
+  const focusOnMount = useRef(false);
+  const focusGlass = useRef(false);
+
+  useEffect(() => {
+    const onKeyDown = (ev: globalThis.KeyboardEvent) => {
+      const modifier = isMacOS() ? ev.metaKey : ev.ctrlKey;
+      if (ev.key.toLowerCase() !== 'f' || !modifier || ev.altKey || ev.shiftKey) return;
+      ev.preventDefault();
+      if (box.current) {
+        box.current.focus();
+      } else {
+        focusOnMount.current = true;
+        setOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (!open || holds) return;
+    const onPointerDown = (ev: PointerEvent) => {
+      if (!box.current?.contains(ev.target as Node)) setOpen(false);
+    };
+    // Capture, so a press a handler stops still folds it.
+    window.addEventListener('pointerdown', onPointerDown, true);
+    return () => window.removeEventListener('pointerdown', onPointerDown, true);
+  }, [open, holds]);
+
+  const takeBox = (el: HTMLInputElement | null) => {
+    box.current = el;
+    if (el && focusOnMount.current) {
+      focusOnMount.current = false;
+      el.focus();
+    }
+  };
+
+  if (!open && !holds) {
+    return (
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={BAR_BUTTON_CLASS}
+        ref={(el: HTMLButtonElement | null) => {
+          if (el && focusGlass.current) {
+            focusGlass.current = false;
+            el.focus();
+          }
+        }}
+        aria-label="Search"
+        aria-keyshortcuts={isMacOS() ? 'Meta+F' : 'Control+F'}
+        onClick={() => {
+          focusOnMount.current = true;
+          setOpen(true);
+        }}
+      >
+        <Search aria-hidden />
+      </Button>
+    );
+  }
+  return (
+    // The border is the wrapper's, drawn as the playback pill's is. It grows leftward from the
+    // glass's width as it appears, into the title's room.
+    <div className="flex h-7.5 w-50 items-center overflow-hidden rounded-full border bg-background transition-[width] duration-150 focus-within:border-ring has-aria-invalid:border-destructive starting:w-7.5">
+      <Input
+        {...input}
+        ref={takeBox}
+        data-tauri-drag-region="false"
+        placeholder="Search"
+        className="size-full rounded-full border-0 bg-transparent px-3 font-mono text-xs dark:bg-transparent"
+        onBlur={() => !holds && setOpen(false)}
+        onKeyDown={(ev) => {
+          input.onKeyDown?.(ev);
+          if (ev.key === 'Escape' && !holds) {
+            focusGlass.current = true;
+            setOpen(false);
+          }
+        }}
+      />
+    </div>
   );
 }
 
@@ -158,16 +247,26 @@ export function LogViewerToolbar({
   };
   const bar = layout === 'bar';
 
-  const jump = <JumpToTime disabled={loading} onJump={onJumpTo} />;
+  const jump = <JumpToTime className={bar ? BAR_BUTTON_CLASS : undefined} disabled={loading} onJump={onJumpTo} />;
+  // On the playback pill's own fill the library's hover reads; it only needs the pill's shape.
+  const pillButton = bar ? 'rounded-full' : undefined;
   const playback = (
     <>
-      <Button variant="ghost" size="icon-sm" aria-label="Jump to the start" disabled={loading} onClick={onStart}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={pillButton}
+        aria-label="Jump to the start"
+        disabled={loading}
+        onClick={onStart}
+      >
         <SkipBack aria-hidden />
       </Button>
       {paused ? (
         <Button
           variant="ghost"
           size="icon-sm"
+          className={pillButton}
           aria-label="Play"
           disabled={loading}
           onClick={() => onPausedChange(false)}
@@ -178,6 +277,7 @@ export function LogViewerToolbar({
         <Button
           variant="ghost"
           size="icon-sm"
+          className={pillButton}
           aria-label="Pause"
           disabled={loading}
           onClick={() => onPausedChange(true)}
@@ -185,7 +285,14 @@ export function LogViewerToolbar({
           <Pause aria-hidden />
         </Button>
       )}
-      <Button variant="ghost" size="icon-sm" aria-label="Jump to the end" disabled={loading} onClick={onEnd}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={pillButton}
+        aria-label="Jump to the end"
+        disabled={loading}
+        onClick={onEnd}
+      >
         <SkipForward aria-hidden />
       </Button>
     </>
@@ -203,7 +310,9 @@ export function LogViewerToolbar({
   const view = (
     <Popover>
       <PopoverTrigger
-        render={<Button variant="ghost" size="icon-sm" className={bar ? undefined : 'ml-auto'} disabled={loading} />}
+        render={
+          <Button variant="ghost" size="icon-sm" className={bar ? BAR_BUTTON_CLASS : 'ml-auto'} disabled={loading} />
+        }
         aria-label="View"
       >
         <Columns3 aria-hidden />
@@ -222,10 +331,14 @@ export function LogViewerToolbar({
   if (bar) {
     return (
       <>
-        <BarPart className="order-1">{jump}</BarPart>
-        <BarPart className="order-2 ml-1.5 h-7.5 rounded-full border bg-background px-0.5">{playback}</BarPart>
-        {grepBox}
-        <BarPart className="order-5 ml-1">{view}</BarPart>
+        <BarPart className="col-start-1 row-start-1">
+          {jump}
+          <BarPart className="ml-1.5 h-7.5 rounded-full border bg-background px-0.5">{playback}</BarPart>
+        </BarPart>
+        <BarPart className="col-start-3 row-start-1 justify-self-end gap-1">
+          {grepBox}
+          {view}
+        </BarPart>
       </>
     );
   }

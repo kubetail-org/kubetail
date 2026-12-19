@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -65,11 +65,25 @@ afterEach(() => {
 });
 
 describe('LogsWindowBar', () => {
-  it("draws the cluster's name and the first source's, with no dot", () => {
+  // The native title names the cluster, so the bar keeps its room for the sources.
+  it("draws the first source's name, and the cluster's only in the sources' popover", async () => {
+    const user = userEvent.setup();
     render(<LogsWindowBar cluster={clusterRecord({ context: 'prod' })} action={action([source('worker')])} />);
-    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent(/^worker$/);
+    expect(screen.queryByTestId('logs-window-cluster')).not.toBeInTheDocument();
     expect(screen.queryByTestId('cluster-dot')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'worker' }));
+    expect(await screen.findByTestId('logs-window-cluster')).toHaveTextContent(/^prod$/);
+  });
+
+  it('names the sources after the controls, behind a logs icon', () => {
+    render(<LogsWindowBar cluster={undefined} action={action([source('worker')])} />);
+    const trigger = screen.getByRole('button', { name: 'worker' });
+    expect(trigger.parentElement).toBe(screen.getByTestId('logs-window-title'));
+    expect(trigger.previousElementSibling).toHaveAttribute('data-orientation', 'vertical');
+    expect(screen.getByTestId('logs-window-title')).toHaveClass('col-start-2', 'pl-2');
+    expect(trigger.querySelector('svg.lucide-scroll-text')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('counts the sources past the first', () => {
@@ -77,11 +91,15 @@ describe('LogsWindowBar', () => {
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent('worker and 2 more');
   });
 
-  it('spells an invisible character in a source or the cluster out', () => {
+  it('spells an invisible character in a source or the cluster out', async () => {
+    const user = userEvent.setup();
     render(
       <LogsWindowBar cluster={clusterRecord({ context: 'pr\u202Eod' })} action={action([source('web\u202E-0')])} />,
     );
-    expect(screen.getAllByTitle('An invisible character')).toHaveLength(2);
+    expect(within(screen.getByTestId('logs-window-sources')).getAllByTitle('An invisible character')).toHaveLength(1);
+    await user.click(screen.getByTestId('logs-window-sources'));
+    const cluster = await screen.findByTestId('logs-window-cluster');
+    expect(within(cluster).getAllByTitle('An invisible character')).toHaveLength(1);
   });
 
   it('draws no name for a cluster the map lacks, and no sources with no view', () => {
@@ -90,18 +108,35 @@ describe('LogsWindowBar', () => {
     expect(screen.queryByTestId('logs-window-sources')).not.toBeInTheDocument();
   });
 
-  it('hands over a slot whose parts are items of its row', () => {
+  it('hands over a slot whose parts are items of its grid', () => {
     const toolbarSlotRef = vi.fn();
     render(<LogsWindowBar cluster={undefined} action={undefined} toolbarSlotRef={toolbarSlotRef} />);
     const slot = screen.getByTestId('logs-window-toolbar');
     expect(toolbarSlotRef).toHaveBeenCalledWith(slot);
+    const bar = screen.getByTestId('logs-window-bar');
+    expect(bar).toHaveClass('grid', 'grid-cols-[auto_minmax(0,1fr)_auto_auto]');
     expect(slot).toHaveClass('contents');
-    expect(slot.parentElement).toBe(screen.getByTestId('logs-window-bar'));
+    expect(slot.parentElement).toBe(bar);
+    expect(slot.nextElementSibling).toBe(screen.getByTestId('logs-window-title'));
+  });
+
+  // With no popover to name it, an object's cluster is drawn beside its name.
+  it('names the cluster beside an object with no log view', () => {
+    render(<LogsWindowBar cluster={clusterRecord({ context: 'pr\u202Eod' })} action={undefined} name="node-1" />);
+    expect(screen.getByTestId('logs-window-sources')).toHaveTextContent('node-1');
+    expect(within(screen.getByTestId('logs-window-cluster')).getAllByTitle('An invisible character')).toHaveLength(1);
+  });
+
+  // A call's view gone from its chat leaves the window its cluster alone.
+  it('names the cluster with no view and no object', () => {
+    render(<LogsWindowBar cluster={clusterRecord({ context: 'prod' })} action={undefined} />);
+    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
+    expect(screen.queryByTestId('logs-window-sources')).not.toBeInTheDocument();
   });
 
   it('clicks the pressed element when the press drags the window', () => {
-    render(<LogsWindowBar cluster={clusterRecord({ context: 'prod' })} action={action([source('worker')])} />);
-    const title = screen.getByTestId('logs-window-cluster');
+    render(<LogsWindowBar cluster={undefined} action={undefined} name="node-1" />);
+    const title = screen.getByTestId('logs-window-sources');
     const onClick = vi.fn();
     title.addEventListener('click', onClick);
     fireEvent.pointerDown(title, { button: 0 });
@@ -119,13 +154,6 @@ describe('LogsWindowBar', () => {
     expect(details).toHaveTextContent('Deployment web in prod, previous instance');
     expect(details).toHaveTextContent('Deployment web in staging');
     expect(details).toHaveTextContent('node: node-a');
-  });
-
-  it('truncates a long cluster name rather than pushing the toolbar', () => {
-    render(
-      <LogsWindowBar cluster={clusterRecord({ context: 'arn:aws:eks:us-east-1:1:cluster/prod' })} action={undefined} />,
-    );
-    expect(screen.getByTestId('logs-window-cluster')).toHaveClass('min-w-0', 'truncate');
   });
 
   it("closes the toolbar's popover on a drag from the padding of a part a sibling portals in", async () => {
@@ -158,13 +186,8 @@ describe('LogsWindowBar', () => {
     await waitFor(() => expect(screen.queryByText('Popup body')).not.toBeInTheDocument());
   });
 
-  it('lets the sources shrink and truncate beside a long cluster name', () => {
-    render(
-      <LogsWindowBar
-        cluster={clusterRecord({ context: 'arn:aws:eks:us-east-1:1:cluster/prod' })}
-        action={action([source('a-very-long-deployment-name')])}
-      />,
-    );
+  it('lets the sources shrink and truncate rather than push the toolbar', () => {
+    render(<LogsWindowBar cluster={undefined} action={action([source('a-very-long-deployment-name')])} />);
     expect(screen.getByRole('button', { name: 'a-very-long-deployment-name' })).toHaveClass('min-w-0', 'shrink');
     expect(screen.getByTestId('logs-window-sources')).toHaveClass('truncate');
   });
@@ -198,13 +221,14 @@ describe('LogsWindowBar', () => {
   it('draws the caption buttons and no menu off macOS', () => {
     render(<LogsWindowBar cluster={undefined} action={undefined} />);
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
-    expect(screen.queryByTestId('traffic-light-gutter')).not.toBeInTheDocument();
+    expect(screen.getByTestId('logs-window-bar').style.paddingLeft).toBe('');
   });
 
   it('leaves the traffic lights their gutter on macOS, with no caption buttons', () => {
     setUserAgent(MAC_USER_AGENT);
-    render(<LogsWindowBar cluster={undefined} action={undefined} />);
-    expect(screen.getByTestId('traffic-light-gutter')).toBeInTheDocument();
+    // On the bar itself, so a title with no toolbar beside it clears them too.
+    render(<LogsWindowBar cluster={undefined} action={undefined} name="web-0" />);
+    expect(screen.getByTestId('logs-window-bar').style.paddingLeft).toBe('88px');
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
   });
 });

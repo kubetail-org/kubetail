@@ -39,10 +39,24 @@ describe('ReadyGate', () => {
     expect(screen.getByRole('status')).toHaveAttribute('aria-busy', 'true');
     // 80px, matching index.html's static .boot-mark.
     expect(screen.getByTestId('app-mark')).toHaveClass('size-20');
+    // Lifted 28px, as index.html's copy is.
+    expect(screen.getByRole('status')).toHaveClass('p-6', 'pb-20');
     expect(screen.getByTestId('drag-strip')).toHaveAttribute('data-tauri-drag-region', 'deep');
     // The app bar's height, so the window drags from the same band before it mounts.
     expect(screen.getByTestId('drag-strip')).toHaveClass('h-14');
     expect(screen.queryByText('the app')).not.toBeInTheDocument();
+  });
+
+  it('draws nothing but its drag strip where it is told to draw no mark', () => {
+    invokeMock.mockReturnValue(new Promise(() => {}));
+    render(
+      <ReadyGate mark={false}>
+        <p>the app</p>
+      </ReadyGate>,
+    );
+    expect(screen.queryByTestId('app-mark')).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Starting…');
+    expect(screen.getByTestId('drag-strip')).toBeInTheDocument();
   });
 
   it('renders its children, and no mark, once the host is ready', async () => {

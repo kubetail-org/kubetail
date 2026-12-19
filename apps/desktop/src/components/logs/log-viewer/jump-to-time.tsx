@@ -218,7 +218,15 @@ function AbsoluteTimeForm({ onApply }: { onApply: (at: Date) => void }) {
   );
 }
 
-export function JumpToTime({ disabled, onJump }: { disabled: boolean; onJump: (at: Date) => void }) {
+export function JumpToTime({
+  className,
+  disabled,
+  onJump,
+}: {
+  className?: string;
+  disabled: boolean;
+  onJump: (at: Date) => void;
+}) {
   const [open, setOpen] = useState(false);
   const jump = (at: Date) => {
     setOpen(false);
@@ -228,7 +236,7 @@ export function JumpToTime({ disabled, onJump }: { disabled: boolean; onJump: (a
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={<Button variant="ghost" size="icon-sm" disabled={disabled} />}
+        render={<Button variant="ghost" size="icon-sm" className={className} disabled={disabled} />}
         aria-label="Jump to a time"
       >
         <History aria-hidden />

@@ -4,7 +4,7 @@ The app bar, both sidebars, the window frame and its controls, the startup and o
 
 ## Startup
 
-**`ReadyGate` draws `AppMark`** at 80px, centred, in every state, with a 56px `data-tauri-drag-region` strip over its top edge so the window drags before the app bar mounts. `index.html` carries a static copy of the mark and the strip inside `#root`, so first paint and React's first commit show the same thing in the same place — keep them matching. The icons come from `src-icons/` (`apps/desktop/CLAUDE.md`).
+**`ReadyGate` draws `AppMark`** at 80px, centred, in every state (none in a log window, as in `index.html`), with a 56px `data-tauri-drag-region` strip over its top edge so the window drags before the app bar mounts. `index.html` carries a static copy of the mark and the strip inside `#root`, so first paint and React's first commit show the same thing in the same place — keep them matching. The icons come from `src-icons/` (`apps/desktop/CLAUDE.md`).
 
 **`OnboardingGate`** (`onboarding/`) wraps `AppLayout` in `_app.tsx`, so log windows never show it. It draws the onboarding screen until the host's `onboardingCompleted` (`src/lib/desktop-settings.ts`) is `true`, which *Set up later* and *Done* write, and follows the settings broadcast, so any window finishing it reveals this one. A failed write still reveals the app, with a retry notice, until any window's save lands. A tile is connected while the catalog serves one of its providers that is not `Restoring` (a sign-in-only one regardless), and checking while its credentials are: a provider's `Restoring` covers its sign-in too. The clusters pill writes through `cluster-mutations.ts`, as Settings does. **A key is typed only into Settings' `ProviderSetupForm`**, the webview's one secret box.
 
