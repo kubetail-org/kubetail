@@ -18,7 +18,7 @@
 // its caller, which is whether the window should follow a chat it created.
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextPopover } from '@/components/chat/context-popover';
@@ -36,7 +36,7 @@ import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { useDashboardContext } from '@/lib/dashboard-view';
 import { useDialog } from '@/lib/dialog';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
@@ -359,9 +359,24 @@ export function ChatComposer({
     chatMode !== undefined &&
     draft.trim() !== '';
   // A new chat's draft waits under its cluster, so with none the box takes no text;
-  // said only once the clusters watch has answered.
-  let placeholder = openChat ? 'Reply' : 'How can I help?';
-  if (unfiled && hasSnapshot(phase)) placeholder = 'Pick a cluster to start a chat';
+  // why is said once the clusters watch has answered or was refused.
+  let unfiledReason: string | undefined;
+  if (unfiled) {
+    switch (snapshotState(phase)) {
+      case 'loading':
+        break;
+      case 'failed':
+        unfiledReason = 'The clusters could not be loaded.';
+        break;
+      case 'held':
+        unfiledReason = 'Pick a cluster to start a chat';
+        break;
+    }
+  }
+  const placeholder = unfiledReason ?? (openChat ? 'Reply' : 'How can I help?');
+  // A draft carried in by "Start a new one" hides the placeholder, so the reason is said beside the box.
+  const reasonID = useId();
+  const reasonShown = unfiledReason !== undefined && draft !== '';
 
   const follow = async (outcome: Promise<Created | null>) => {
     const created = await outcome;
@@ -480,6 +495,11 @@ export function ChatComposer({
           )}
         </p>
       )}
+      {reasonShown && (
+        <p id={reasonID} className="text-xs text-muted-foreground">
+          {unfiledReason}
+        </p>
+      )}
       {onShowWaiting && (
         <p className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>An agent is waiting on you.</span>
@@ -520,6 +540,10 @@ export function ChatComposer({
             // What is in flight is what the box shows, so it must not change under it.
             readOnly={send.status === 'sending' || send.status === 'held' || unfiled}
             placeholder={placeholder}
+            // A name of its own, so a placeholder that says why the box takes no text is not
+            // read again from the line that describes it.
+            aria-label="Message"
+            aria-describedby={reasonShown ? reasonID : undefined}
             rows={1}
             className={`max-h-60 w-full resize-none bg-transparent px-3.5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 text-base/5' : 'min-h-21 pt-3.5 pb-1 text-sm/5'}`}
             onChange={(e) => setDraft(e.target.value)}
