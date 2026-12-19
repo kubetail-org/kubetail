@@ -151,7 +151,7 @@ type ChatNavProps = {
 };
 
 export function ChatNav({ mode, focusFallback }: ChatNavProps) {
-  const { chats: all, phase } = useChats();
+  const { chats: all, unread, phase } = useChats();
   // The URL's cluster ID, before its record arrives: the rows are only filtered on it.
   const { scopeID, known } = useActiveCluster();
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -177,7 +177,15 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
   // cluster and no cluster alike. Both watches hold through a reconnect, so an open rename
   // or confirm rides either out, and a window moved to another cluster re-filters at once.
   const connecting = !hasSnapshot(phase) || !known;
-  const chats = all.filter((chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scopeID);
+  const inScope = (chat: Chat) => chat.mode === chatModeOf(mode) && chat.clusterID === scopeID;
+  const chats = all.filter(inScope);
+  // Whether the list read every chat it could show: an unread chat with no row may be this
+  // scope's. A held one keeps its mode and cluster, fixed at creation, but may have been
+  // renamed since, so one in this scope may match a search its old title misses.
+  const scopeRead = [...unread].every((id) => {
+    const held = all.find((chat) => chat.id === id);
+    return held !== undefined && !inScope(held);
+  });
   const needle = query.trim().toLowerCase();
   // A title matches as stored or as the row spells it, so text copied off a row finds it.
   const matches = (title: string) =>
@@ -278,12 +286,17 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
         </div>
       ))}
 
-      {chats.length > 0 && shown.length === 0 && <p className={NOTE}>No chats match.</p>}
+      {scopeRead && chats.length > 0 && shown.length === 0 && <p className={NOTE}>No chats match.</p>}
 
       {connecting && chats.length === 0 && <Spinner size="sm" className="mt-2 self-center" />}
 
+      {/* A chat the list could not read may be this scope's, and may match the search, so
+          the list claims neither none nor no match. */}
+      {!connecting && shown.length === 0 && !scopeRead && <p className={NOTE}>Some chats cannot be read right now.</p>}
+
       {/* On `/chat`, the New chat row stands in for the empty state. */}
       {!connecting &&
+        scopeRead &&
         chats.length === 0 &&
         (onDashboard ? <p className={NOTE}>No chats yet.</p> : !newChatShown && <NoChats />)}
 

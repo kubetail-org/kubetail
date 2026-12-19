@@ -25,7 +25,7 @@ import { clusterRecord } from '@/test-utils';
 // instructions, urql's mutation hook and the clear.
 const { state, watched, instructions, instructionsChanged, saveMock, clearMock } = vi.hoisted(() => ({
   state: { clusters: null as Cluster[] | null, contexts: [] as string[], activeID: undefined as string | undefined },
-  watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], phase: 'live' },
+  watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], everyRowRead: true, phase: 'live' },
   instructions: {} as Record<string, string>,
   instructionsChanged: new Set<() => void>(),
   saveMock: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: s
 vi.mock('@/lib/memories', () => ({
   useMemories: (clusterID: string | undefined) => {
     watched.ids.push(clusterID);
-    return { memories: watched.memories, phase: watched.phase };
+    return { memories: watched.memories, everyRowRead: watched.everyRowRead, phase: watched.phase };
   },
 }));
 // A store, as urql's cache is: the React compiler memoizes the box's parent, so
@@ -112,6 +112,7 @@ beforeEach(() => {
   state.contexts = ['prod', 'dev'];
   watched.ids = [];
   watched.memories = [];
+  watched.everyRowRead = true;
   watched.phase = 'live';
   host.settingsClusterId = null;
   saveMock.mockResolvedValue({ data: { memorySave: { id: 'm9' } } });
@@ -518,6 +519,38 @@ describe('MemorySettings', () => {
       );
     });
 
+    it('gives no count while the list names a memory it could not read', async () => {
+      watched.memories = MEMORIES;
+      watched.everyRowRead = false;
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+      await pick(user, 'prod');
+
+      const confirm = await openConfirm(user);
+      expect(confirm).toHaveAccessibleDescription(
+        "This deletes its custom instructions and its memories. Other clusters aren't affected.",
+      );
+    });
+
+    it('claims no memories while the list names one it could not read', async () => {
+      watched.everyRowRead = false;
+      render(<MemorySettings />);
+      expect(await screen.findByText('Some memories cannot be read right now.')).toBeInTheDocument();
+      expect(screen.queryByText('No memories yet.')).toBeNull();
+    });
+
+    it("gives no count for every cluster's while the list names a memory it could not read", async () => {
+      watched.memories = MEMORIES;
+      watched.everyRowRead = false;
+      const user = userEvent.setup();
+      render(<MemorySettings />);
+
+      const confirm = await openConfirm(user);
+      expect(confirm).toHaveAccessibleDescription(
+        "This deletes the custom instructions and the memories for every cluster. Each cluster's own are kept.",
+      );
+    });
+
     it('spells out invisible characters in the name', async () => {
       state.clusters = [cluster('prod', { name: 'prod\u202e' })];
       const user = userEvent.setup();
@@ -555,6 +588,23 @@ describe('MemorySettings', () => {
       render(<MemorySettings />);
       expect(screen.getByRole('button', { name: 'Clear memory' })).toBeDisabled();
     });
+
+    it.each(['reconnecting', 'failed'])(
+      'gives no count once the memories are %s under an open confirm',
+      async (phase) => {
+        watched.memories = MEMORIES;
+        const user = userEvent.setup();
+        const { rerender } = render(<MemorySettings />);
+        const confirm = await openConfirm(user);
+
+        watched.memories = [];
+        watched.phase = phase;
+        rerender(<MemorySettings />);
+        expect(confirm).toHaveAccessibleDescription(
+          "This deletes the custom instructions and the memories for every cluster. Each cluster's own are kept.",
+        );
+      },
+    );
 
     it('holds Clear while the memories reconnect under an open confirm', async () => {
       const user = userEvent.setup();

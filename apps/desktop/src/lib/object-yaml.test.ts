@@ -63,9 +63,16 @@ describe('objectYaml', () => {
 describe('useObjectYaml', () => {
   const POD = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u1', namespace: 'shop', name: 'web-1' };
   const row = (phase: string, uid = 'u1') => ({ uid, name: 'web-1', rawJSON: { status: { phase } } });
-  // `lineage` null is a watch that holds no list.
-  const watch = (objects: unknown[], phase = 'live', lineage: number | null = 1, active = true) =>
-    useObjectsMock.mockReturnValue({ objects, active, phase, lineage: lineage ?? undefined });
+  // `lineage` null is a watch that holds no list. A live watch lacking an object says it is
+  // absent, as one that holds a row for every object it names does.
+  const watch = (objects: { uid: string }[], phase = 'live', lineage: number | null = 1, active = true) =>
+    useObjectsMock.mockReturnValue({
+      objects,
+      absent: (uid: string) => phase === 'live' && !objects.some((o) => o.uid === uid),
+      active,
+      phase,
+      lineage: lineage ?? undefined,
+    });
   const RUNNING = 'status:\n  phase: Running\n';
 
   it('watches the object’s kind on a connection of its own', () => {
@@ -135,6 +142,15 @@ describe('useObjectYaml', () => {
     expect(result.current).toEqual({ state: 'missing', yaml: undefined });
   });
 
+  it('waits while the live watch names the object but could not read it', () => {
+    useObjectsMock.mockReturnValue({ objects: [], absent: () => false, active: true, phase: 'live', lineage: 1 });
+    const { result, rerender } = renderHook(() => useObjectYaml(POD));
+    expect(result.current).toEqual({ state: 'loading', yaml: undefined });
+    watch([row('Running')]);
+    rerender();
+    expect(result.current).toEqual({ state: 'live', yaml: RUNNING });
+  });
+
   it('says there is no cache without an active one', () => {
     watch([row('Running')], 'live', 1, false);
     const { result } = renderHook(() => useObjectYaml(POD));
@@ -144,14 +160,14 @@ describe('useObjectYaml', () => {
 
 describe('useObjectYaml over the real watch', () => {
   const POD = { apiVersion: 'v1', resource: 'pods', kind: 'Pod', uid: 'u1', namespace: 'shop', name: 'web-1' };
-  const frame = (type: string, object: unknown) =>
+  const frame = (type: string, object: unknown, id = (object as { uid: string } | null)?.uid ?? null) =>
     JSON.stringify({
       type: 'next',
       payload: {
         data: {
           clusterCachedDataObjectCollectionWatch: {
             type,
-            id: (object as { uid: string } | null)?.uid ?? null,
+            id,
             cacheID: 'c1',
             apiVersion: 'v1',
             resource: 'pods',
@@ -174,7 +190,8 @@ describe('useObjectYaml over the real watch', () => {
     vi.useRealTimers();
   });
 
-  it('shows no refused body when the refusal and a whole retry land in one batch', async () => {
+  // The hook over the real watch, once its first channel is open.
+  async function mount() {
     flushSubscriptionsSynchronously();
     vi.useFakeTimers();
     channels.length = 0;
@@ -186,6 +203,11 @@ describe('useObjectYaml over the real watch', () => {
     const { result } = renderHook(() => useObjectYaml(POD), { wrapper });
 
     await vi.waitFor(() => expect(channels).toHaveLength(1));
+    return result;
+  }
+
+  it('shows no refused body when the refusal and a whole retry land in one batch', async () => {
+    const result = await mount();
     await act(async () => [OPEN, ADDED, BOOKMARK].forEach(emit));
     expect(result.current).toEqual({ state: 'live', yaml: 'previous: true\n' });
 
@@ -204,5 +226,15 @@ describe('useObjectYaml over the real watch', () => {
       [OPEN, BOOKMARK].forEach(emit);
     });
     expect(result.current).toEqual({ state: 'missing', yaml: undefined });
+  });
+
+  it('waits on an object the snapshot names but could not read', async () => {
+    const result = await mount();
+    await act(async () => [OPEN, frame('Added', null, 'u1'), BOOKMARK].forEach(emit));
+    expect(result.current).toEqual({ state: 'loading', yaml: undefined });
+    await act(async () =>
+      emit(frame('Modified', { ...POD, creationTimestamp: '', rawJSON: { now: true }, status: null })),
+    );
+    expect(result.current).toEqual({ state: 'live', yaml: 'now: true\n' });
   });
 });

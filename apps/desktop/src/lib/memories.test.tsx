@@ -120,4 +120,24 @@ describe('useMemories', () => {
     push({ type: 'Deleted', memory: memory('1', 'renamed', 'c1') });
     expect(render('c1').result.current.memories).toEqual([]);
   });
+
+  it('says the list did not read every memory while it names one it could not read', () => {
+    render('c1');
+    push(
+      { type: 'Added', memory: memory('1', 'pages', 'c1') },
+      { type: 'Added', id: '2', memory: null },
+      { type: 'Bookmark', memory: null },
+    );
+    const { memories, everyRowRead } = render('c1').result.current;
+    expect(memories.map((m) => m.id)).toEqual(['1']);
+    expect(everyRowRead).toBe(false);
+
+    push({ type: 'Modified', memory: memory('2', 'more', 'c1') });
+    expect(render('c1').result.current.everyRowRead).toBe(true);
+
+    // A held row's scope may be stale: a move it could not read leaves the old one.
+    push({ type: 'Modified', id: '2', memory: null });
+    expect(render('c1').result.current.memories.map((m) => m.id)).toEqual(['2', '1']);
+    expect(render('c1').result.current.everyRowRead).toBe(false);
+  });
 });

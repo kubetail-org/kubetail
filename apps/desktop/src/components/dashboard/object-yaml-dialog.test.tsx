@@ -43,7 +43,8 @@ const row = (phase: string, uid = 'u1') => ({
 // `lineage` null is a watch that holds no list.
 const watch = (objects: unknown[], phase = 'live', lineage: number | null = 1, active = true) =>
   act(() => {
-    store.watched = { objects, active, phase, lineage: lineage ?? undefined };
+    // A live watch lacking the object says it is absent.
+    store.watched = { objects, absent: () => phase === 'live', active, phase, lineage: lineage ?? undefined };
     store.listeners.forEach((listener) => listener());
   });
 

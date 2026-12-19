@@ -37,8 +37,9 @@ export function objectYaml(body: unknown): string {
 
 // What `useObjectYaml` has for an object: the state of its watch, and the last body seen as
 // YAML, held through a reconnect and once the object is gone. `loading` and `reconnecting`
-// are a watch that is not live, without a body and with one; `missing` and `deleted` are a
-// live watch that lacks the object, likewise. `failed` is a refused watch, which holds no body.
+// are a watch that cannot yet say the object is gone, without a body and with one; `missing`
+// and `deleted` are a live watch that lacks the object, likewise. `failed` is a refused
+// watch, which holds no body.
 export type ObjectYaml = {
   state: 'no-cache' | 'loading' | 'reconnecting' | 'failed' | 'live' | 'missing' | 'deleted';
   yaml: string | undefined;
@@ -48,7 +49,7 @@ export type ObjectYaml = {
 // hold the same watch, and a second shared consumer would never see the snapshot. The
 // caller keys it on the object's uid, so it never holds another object's body.
 export function useObjectYaml(object: ObjectRef): ObjectYaml {
-  const { objects, active, phase, lineage } = useClusterCachedDataObjects(object, { unshared: true });
+  const { objects, absent, active, phase, lineage } = useClusterCachedDataObjects(object, { unshared: true });
   const current = objects.find((o) => o.uid === object.uid);
   // The body shows held only in the lineage that supplied it, so a deletion is shown only for
   // an object the same fold supplied and then removed. A refused replay and another cache's
@@ -60,7 +61,7 @@ export function useObjectYaml(object: ObjectRef): ObjectYaml {
 
   if (!active) return { state: 'no-cache', yaml: undefined };
   if (phase === 'failed') return { state: 'failed', yaml: undefined };
-  if (phase !== 'live') return { state: yaml === undefined ? 'loading' : 'reconnecting', yaml };
-  if (current) return { state: 'live', yaml };
-  return { state: yaml === undefined ? 'missing' : 'deleted', yaml };
+  if (current && phase === 'live') return { state: 'live', yaml };
+  if (absent(object.uid)) return { state: yaml === undefined ? 'missing' : 'deleted', yaml };
+  return { state: yaml === undefined ? 'loading' : 'reconnecting', yaml };
 }

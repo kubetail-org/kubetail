@@ -63,11 +63,16 @@ export function MemorySettings() {
 
   // Every cluster's memories ride on any cluster's watch.
   const watchID = cluster?.id ?? activeID ?? clusters?.[0]?.id;
-  const { memories, phase } = useMemories(watchID);
+  const { memories, everyRowRead, phase } = useMemories(watchID);
   const scopeMemories = memories.filter((m) => m.clusterID === clusterID);
-  const count = `${scopeMemories.length} ${scopeMemories.length === 1 ? 'memory' : 'memories'}`;
   // A reconnecting watch's count may be stale: the clear deletes the rows as they are now.
   const live = phase === 'live';
+  // The count is given only from a live list that read every memory: an unread one may be
+  // this scope's, and a list not live may hold too few or none.
+  const count =
+    live && everyRowRead
+      ? `${scopeMemories.length} ${scopeMemories.length === 1 ? 'memory' : 'memories'}`
+      : `${cluster ? 'its' : 'the'} memories`;
 
   // The confirm closes once its scope is gone, so a vanished cluster's clear
   // never falls through to every cluster's.
@@ -123,6 +128,7 @@ export function MemorySettings() {
           scope={name ?? 'every cluster'}
           clusterID={clusterID}
           memories={scopeMemories}
+          everyRowRead={everyRowRead}
           pending={pending}
         />
       )}
@@ -160,11 +166,13 @@ function ScopeMemory({
   scope,
   clusterID,
   memories,
+  everyRowRead,
   pending,
 }: {
   scope: string;
   clusterID: string | null;
   memories: Memory[];
+  everyRowRead: boolean;
   pending: ReactNode;
 }) {
   const { save, remove } = useMemoryWrites();
@@ -190,6 +198,7 @@ function ScopeMemory({
           <MemoryList
             scope={scope}
             memories={memories}
+            everyRowRead={everyRowRead}
             adding={adding}
             onSave={(memory, name, body) => save({ id: memory?.id ?? null, clusterID, name, body })}
             onAddDone={() => setAdding(false)}
