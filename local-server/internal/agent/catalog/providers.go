@@ -175,16 +175,17 @@ var claudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // newAnthropicProvider is the Messages API provider: the current Claude lineup in
 // picker order. Every id was verified against GET /v1/models/{id} before it was
-// written, since no test can catch a wrong one. Each default effort is the API's
-// own for that model.
+// written, since no test can catch a wrong one. A new chat starts on Sonnet, and
+// every model at medium effort.
 func newAnthropicProvider() llm.Provider {
 	return llm.Provider{
 		ID: "anthropic", Label: "Anthropic", Dialect: llm.DialectMessages,
-		BaseURL: "https://api.anthropic.com",
+		BaseURL:      "https://api.anthropic.com",
+		DefaultModel: "claude-sonnet-5-5",
 		Catalog: []llm.Model{
-			{ID: "claude-fable-5-1", Label: "Claude Fable 5.1", Efforts: claudeEfforts, DefaultEffort: "high", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks},
+			{ID: "claude-fable-5-1", Label: "Claude Fable 5.1", Efforts: claudeEfforts, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks},
 			{ID: "claude-opus-5-5", Label: "Claude Opus 5.5", Efforts: claudeEfforts, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks},
-			{ID: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", Efforts: claudeEfforts, DefaultEffort: "high", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks},
+			{ID: "claude-sonnet-5-5", Label: "Claude Sonnet 5.5", Efforts: claudeEfforts, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks},
 			{ID: "claude-haiku-5-5", Label: "Claude Haiku 5.5", Efforts: claudeEfforts, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks},
 		},
 	}
@@ -199,11 +200,13 @@ var (
 
 // newOpenAIProvider is the Responses API provider: the current GPT lineup in
 // picker order, `gpt-5.6` being the alias that routes to Sol. Ids and efforts
-// verified.
+// verified. A new chat starts on Terra, the lineup's third, as Anthropic's does
+// on Sonnet.
 func newOpenAIProvider() llm.Provider {
 	return llm.Provider{
 		ID: "openai", Label: "OpenAI", Dialect: llm.DialectResponses,
-		BaseURL: "https://api.openai.com/v1",
+		BaseURL:      "https://api.openai.com/v1",
+		DefaultModel: "gpt-5.6-terra",
 		Catalog: []llm.Model{
 			{ID: "gpt-6-astra", Label: "GPT-6 Astra", Efforts: astraEfforts, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_050_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "gpt-5.6", Label: "GPT-5.6 Sol", Efforts: gptEfforts, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_050_000, Tools: true, Cache: llm.CacheAuto},
@@ -217,15 +220,17 @@ func newOpenAIProvider() llm.Provider {
 var geminiEfforts = []string{"low", "medium", "high"}
 
 // newGeminiProvider is Google's OpenAI-compatible endpoint, the lineup its
-// models page lists. Ids and efforts verified; what the endpoint shows of the
-// thinking is not, since no key has been held here. Every model caches
-// implicitly; whether this endpoint reports a hit is UNVERIFIED.
+// models page lists, a new chat starting on Flash at medium. Ids and efforts
+// verified; what the endpoint shows of the thinking is not, since no key has
+// been held here. Every model caches implicitly; whether this endpoint reports
+// a hit is UNVERIFIED.
 func newGeminiProvider() llm.Provider {
 	return llm.Provider{
 		ID: "gemini", Label: "Gemini", Dialect: llm.DialectChatCompletions,
-		BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
+		BaseURL:      "https://generativelanguage.googleapis.com/v1beta/openai",
+		DefaultModel: "gemini-3.8-flash",
 		Catalog: []llm.Model{
-			{ID: "gemini-3.1-pro-preview", Label: "Gemini 3.1 Pro", Efforts: geminiEfforts, DefaultEffort: "high", MaxOutputTokens: 65_536, ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
+			{ID: "gemini-3.1-pro-preview", Label: "Gemini 3.1 Pro", Efforts: geminiEfforts, DefaultEffort: "medium", MaxOutputTokens: 65_536, ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 			{ID: "gemini-3.8-flash", Label: "Gemini 3.8 Flash", Efforts: geminiEfforts, DefaultEffort: "medium", MaxOutputTokens: 65_536, ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 			{ID: "gemini-3.5-flash-lite", Label: "Gemini 3.5 Flash-Lite", Efforts: []string{"minimal", "low", "medium", "high"}, DefaultEffort: "medium", MaxOutputTokens: 65_536, ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 		},
@@ -254,11 +259,13 @@ func newGroqProvider() llm.Provider {
 }
 
 // newMistralProvider is Mistral's own endpoint: its three chat models, each by
-// the `-latest` alias it keeps across releases. Ids UNVERIFIED.
+// the `-latest` alias it keeps across releases, a new chat starting on Medium.
+// Ids UNVERIFIED.
 func newMistralProvider() llm.Provider {
 	return llm.Provider{
 		ID: "mistral", Label: "Mistral", Dialect: llm.DialectChatCompletions,
-		BaseURL: "https://api.mistral.ai/v1",
+		BaseURL:      "https://api.mistral.ai/v1",
+		DefaultModel: "mistral-medium-latest",
 		Catalog: []llm.Model{
 			{ID: "mistral-large-latest", Label: "Mistral Large", Tools: true, Cache: llm.CacheAuto},
 			{ID: "mistral-medium-latest", Label: "Mistral Medium", Tools: true, Cache: llm.CacheAuto},
@@ -282,17 +289,18 @@ func newDeepSeekProvider() llm.Provider {
 	}
 }
 
-// newXAIProvider is xAI's own endpoint. No model states an output cap, so the
-// vendor's own default applies. Ids and efforts verified; what xAI shows of the
-// thinking is not, since no key has been held here.
+// newXAIProvider is xAI's own endpoint, every model starting at medium. No model
+// states an output cap, so the vendor's own default applies. Ids and efforts
+// verified; what xAI shows of the thinking is not, since no key has been held
+// here.
 func newXAIProvider() llm.Provider {
 	return llm.Provider{
 		ID: "xai", Label: "xAI", Dialect: llm.DialectChatCompletions,
 		BaseURL: "https://api.x.ai/v1",
 		Catalog: []llm.Model{
-			{ID: "grok-4.6", Label: "Grok 4.6", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "high", ContextWindow: 500_000, Tools: true, Cache: llm.CacheAuto},
-			{ID: "grok-4.5", Label: "Grok 4.5", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "high", ContextWindow: 500_000, Tools: true, Cache: llm.CacheAuto},
-			{ID: "grok-4.3", Label: "Grok 4.3", Efforts: []string{"none", "low", "medium", "high"}, DefaultEffort: "high", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
+			{ID: "grok-4.6", Label: "Grok 4.6", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "medium", ContextWindow: 500_000, Tools: true, Cache: llm.CacheAuto},
+			{ID: "grok-4.5", Label: "Grok 4.5", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", ContextWindow: 500_000, Tools: true, Cache: llm.CacheAuto},
+			{ID: "grok-4.3", Label: "Grok 4.3", Efforts: []string{"none", "low", "medium", "high"}, DefaultEffort: "medium", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 		},
 		// xAI caches per server, and this header keeps a conversation on one.
 		AffinityRoute: llm.AffinityRoute{Header: "x-grok-conv-id"},
@@ -368,7 +376,7 @@ func newOpenCodeGoProvider() llm.Provider {
 			{ID: "deepseek-v4-pro", Label: "DeepSeek V4 Pro", Efforts: []string{"high", "max"}, DefaultEffort: "high", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "glm-5.2", Label: "GLM-5.2", Efforts: []string{"high", "max"}, DefaultEffort: "high", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "glm-5.3", Label: "GLM-5.3", Efforts: []string{"low", "high", "max"}, DefaultEffort: "high", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
-			{ID: "grok-4.7", Label: "Grok 4.7", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "high", MaxOutputTokens: writtenCap, ContextWindow: 500_000, Tools: true, Cache: llm.CacheAuto, Dialect: llm.DialectResponses},
+			{ID: "grok-4.7", Label: "Grok 4.7", Efforts: []string{"low", "medium", "high", "xhigh"}, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 500_000, Tools: true, Cache: llm.CacheAuto, Dialect: llm.DialectResponses},
 			{ID: "glm-5.3-flash", Label: "GLM-5.3-Flash", Efforts: []string{"low", "high", "max"}, DefaultEffort: "high", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "gpt-5.6-luna", Label: "GPT-5.6 Luna", Efforts: []string{"none", "low", "medium", "high", "xhigh", "max"}, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_050_000, Tools: true, Cache: llm.CacheAuto, Dialect: llm.DialectResponses},
 			{ID: "gpt-6-luna", Label: "GPT-6 Luna", Efforts: []string{"none", "low", "medium", "high", "xhigh", "max"}, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_050_000, Tools: true, Cache: llm.CacheAuto, Dialect: llm.DialectResponses},
@@ -380,14 +388,14 @@ func newOpenCodeGoProvider() llm.Provider {
 			{ID: "mimo-v2.6-flash", Label: "MiMo-V2.6-Flash", ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 			{ID: "mimo-v2.6-pro", Label: "MiMo-V2.6-Pro", ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 			{ID: "minimax-m3", Label: "MiniMax M3", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks, Dialect: llm.DialectMessages, BaseURL: openCodeGoMessages},
-			{ID: "minimax-m3.1-flash", Label: "MiniMax M3.1 Flash", Efforts: []string{"low", "medium", "high", "xhigh", "max"}, DefaultEffort: "high", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
+			{ID: "minimax-m3.1-flash", Label: "MiniMax M3.1 Flash", Efforts: []string{"low", "medium", "high", "xhigh", "max"}, DefaultEffort: "medium", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "longcat-2.0", Label: "LongCat-2.0", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "step-5-preview", Label: "Step 5 Preview", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheAuto},
 			{ID: "qwen3.8-max", Label: "Qwen3.8 Max", Efforts: []string{"low", "medium", "xhigh"}, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks, Dialect: llm.DialectMessages, BaseURL: openCodeGoMessages},
 			{ID: "qwen3.8-flash", Label: "Qwen3.8 Flash", Efforts: []string{"low", "medium", "xhigh"}, DefaultEffort: "medium", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks, Dialect: llm.DialectMessages, BaseURL: openCodeGoMessages},
 			{ID: "qwen3.7-plus", Label: "Qwen3.7 Plus", MaxOutputTokens: writtenCap, ContextWindow: 1_000_000, Tools: true, Cache: llm.CacheMarks, Dialect: llm.DialectMessages, BaseURL: openCodeGoMessages},
 			{ID: "kimi-k3.1-pro", Label: "Kimi K3.1 Pro", Efforts: []string{"low", "high", "max"}, DefaultEffort: "high", ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
-			{ID: "gemini-4-argon", Label: "Gemini 4 Argon", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "high", ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
+			{ID: "gemini-4-argon", Label: "Gemini 4 Argon", Efforts: []string{"low", "medium", "high"}, DefaultEffort: "medium", ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 			{ID: "hy4", Label: "Hy4", Efforts: []string{"none", "high"}, DefaultEffort: "high", ContextWindow: 1_048_576, Tools: true, Cache: llm.CacheAuto},
 		},
 		// Console routes a conversation by this id and reuses its prompt cache.

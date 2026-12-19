@@ -103,7 +103,7 @@ type Documents = {
     "\n  mutation MemorySave($input: MemorySaveInput!) {\n    memorySave(input: $input) {\n      id\n    }\n  }\n": typeof types.MemorySaveDocument,
     "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n": typeof types.MemoryDeleteDocument,
     "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n": typeof types.MemoryClearDocument,
-    "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": typeof types.ModelsStateWatchDocument,
+    "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n      isDefault\n    }\n  }\n": typeof types.ModelsStateWatchDocument,
     "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n      revision\n    }\n  }\n": typeof types.ChatNetworkEnabledSetDocument,
     "\n  subscription NotificationCollectionWatch {\n    notificationCollectionWatch {\n      type\n      id\n      notification {\n        id\n        category\n        eventType\n        severity\n        title\n        body\n        clusterID\n        destination {\n          __typename\n          ... on NotificationIncidentDestination {\n            incidentID\n          }\n        }\n        occurredAt\n        createdAt\n        readAt\n      }\n    }\n  }\n": typeof types.NotificationCollectionWatchDocument,
     "\n  mutation NotificationMarkRead($id: NotificationID!) {\n    notificationMarkRead(id: $id) {\n      id\n      readAt\n    }\n  }\n": typeof types.NotificationMarkReadDocument,
@@ -236,7 +236,7 @@ const documents: Documents = {
     "\n  mutation MemorySave($input: MemorySaveInput!) {\n    memorySave(input: $input) {\n      id\n    }\n  }\n": types.MemorySaveDocument,
     "\n  mutation MemoryDelete($id: MemoryID!) {\n    memoryDelete(id: $id)\n  }\n": types.MemoryDeleteDocument,
     "\n  mutation MemoryClear($clusterID: ClusterID) {\n    memoryClear(clusterID: $clusterID)\n  }\n": types.MemoryClearDocument,
-    "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n": types.ModelsStateWatchDocument,
+    "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n      isDefault\n    }\n  }\n": types.ModelsStateWatchDocument,
     "\n  mutation ChatNetworkEnabledSet($id: ChatID!, $enabled: Boolean!) {\n    chatNetworkEnabledSet(id: $id, enabled: $enabled) {\n      id\n      networkEnabled\n      revision\n    }\n  }\n": types.ChatNetworkEnabledSetDocument,
     "\n  subscription NotificationCollectionWatch {\n    notificationCollectionWatch {\n      type\n      id\n      notification {\n        id\n        category\n        eventType\n        severity\n        title\n        body\n        clusterID\n        destination {\n          __typename\n          ... on NotificationIncidentDestination {\n            incidentID\n          }\n        }\n        occurredAt\n        createdAt\n        readAt\n      }\n    }\n  }\n": types.NotificationCollectionWatchDocument,
     "\n  mutation NotificationMarkRead($id: NotificationID!) {\n    notificationMarkRead(id: $id) {\n      id\n      readAt\n    }\n  }\n": types.NotificationMarkReadDocument,
@@ -653,7 +653,7 @@ export function graphql(source: "\n  mutation MemoryClear($clusterID: ClusterID)
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n"): (typeof documents)["\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n    }\n  }\n"];
+export function graphql(source: "\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n      isDefault\n    }\n  }\n"): (typeof documents)["\n  subscription ModelsStateWatch {\n    modelsStateWatch {\n      provider {\n        id\n        label\n      }\n      id\n      label\n      efforts\n      defaultEffort\n      isDefault\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

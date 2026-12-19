@@ -34,7 +34,14 @@ function credential(c: Partial<ModelProviderCredentialState> = {}): ModelProvide
 }
 
 function model(id: string, label: string): Model {
-  return { provider: { id, label }, id: `${id}-model`, label: 'A model', efforts: [], defaultEffort: '' };
+  return {
+    provider: { id, label },
+    id: `${id}-model`,
+    label: 'A model',
+    efforts: [],
+    defaultEffort: '',
+    isDefault: false,
+  };
 }
 
 describe('isConnector', () => {

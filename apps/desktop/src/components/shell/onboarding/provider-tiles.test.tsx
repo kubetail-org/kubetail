@@ -91,6 +91,7 @@ function model(providerID: string): Model {
     label: 'A model',
     efforts: [],
     defaultEffort: '',
+    isDefault: false,
   };
 }
 

@@ -345,6 +345,7 @@ func modelsOf(providers []llm.Provider) []*model.Model {
 		for _, m := range p.Catalog {
 			out = append(out, &model.Model{
 				Provider: provider, ID: m.ID, Label: m.Label, Efforts: m.Efforts, DefaultEffort: m.DefaultEffort,
+				IsDefault: m.ID == p.DefaultModel,
 			})
 		}
 	}

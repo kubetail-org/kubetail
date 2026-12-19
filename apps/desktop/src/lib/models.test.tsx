@@ -47,6 +47,7 @@ const opus: Model = {
   label: 'Opus 5',
   efforts: ['low', 'high'],
   defaultEffort: 'high',
+  isDefault: false,
 };
 const fake: Model = {
   provider: { id: 'fake', label: 'Fake' },
@@ -54,6 +55,7 @@ const fake: Model = {
   label: 'Fake model',
   efforts: [],
   defaultEffort: '',
+  isDefault: false,
 };
 
 beforeEach(() => {
@@ -146,17 +148,40 @@ describe('seedPick', () => {
     });
   });
 
-  it("starts on the catalog's first model when there is no answer to follow", () => {
+  it("starts on the first provider's first model when it names no default", () => {
     expect(seedPick([opus, fake], null)).toEqual({
       model: { providerID: 'anthropic', id: 'claude-opus-5' },
       effort: 'high',
     });
   });
 
+  it("starts on the first provider's default, at its default effort, when there is no answer", () => {
+    const sonnet: Model = { ...opus, id: 'claude-sonnet-5', defaultEffort: 'low', isDefault: true };
+    expect(seedPick([opus, sonnet, fake], null)).toEqual({
+      model: { providerID: 'anthropic', id: 'claude-sonnet-5' },
+      effort: 'low',
+    });
+  });
+
+  // Another provider's default is no reason to leave the first provider.
+  it("ignores a later provider's default", () => {
+    expect(seedPick([opus, { ...fake, isDefault: true }], null)?.model).toEqual({
+      providerID: 'anthropic',
+      id: 'claude-opus-5',
+    });
+  });
+
+  it("keeps the chat's last answer over the default", () => {
+    const sonnet: Model = { ...opus, id: 'claude-sonnet-5', isDefault: true };
+    expect(seedPick([opus, sonnet], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'low' })?.model.id).toBe(
+      'claude-opus-5',
+    );
+  });
+
   // The levels are the provider's own words, so the same name on another model is
   // not the same level — and inheriting it would quietly change what a turn costs.
   it("takes the fallback model's own default when the answer's model is gone", () => {
-    const cheap = { ...opus, id: 'claude-sonnet-5', defaultEffort: 'low' };
+    const cheap = { ...opus, id: 'claude-sonnet-5', defaultEffort: 'low', isDefault: false };
     expect(seedPick([cheap, fake], { providerID: 'anthropic', id: 'claude-opus-5', effort: 'high' })).toEqual({
       model: { providerID: 'anthropic', id: 'claude-sonnet-5' },
       effort: 'low',

@@ -1146,6 +1146,8 @@ type Model {
   efforts: [String!]!
   "The level a picker starts on. Empty when `efforts` is."
   defaultEffort: String!
+  "Whether a new chat on this model's provider starts on it. At most one of a provider's models is; with none, a new chat starts on the provider's first."
+  isDefault: Boolean!
 }
 
 # --- Model provider credentials ---

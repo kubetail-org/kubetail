@@ -66,6 +66,7 @@ const model = (providerID: string, id: string): Model => ({
   label: id,
   efforts: ['low', 'high'],
   defaultEffort: 'low',
+  isDefault: false,
 });
 
 const target = monitorTargetRecord();
@@ -136,7 +137,10 @@ describe('IncidentTriageSection', () => {
     const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     await pickGPT();
 
-    state.models = [model('anthropic', 'claude'), { ...model('openai', 'gpt'), efforts: [], defaultEffort: '' }];
+    state.models = [
+      model('anthropic', 'claude'),
+      { ...model('openai', 'gpt'), efforts: [], defaultEffort: '', isDefault: false },
+    ];
     view.rerender(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     await userEvent.click(screen.getByRole('button', { name: 'Triage with AI' }));
     expect(triage).toHaveBeenLastCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: 'low' }, false);

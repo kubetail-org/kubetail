@@ -261,6 +261,8 @@ type Model struct {
 	Efforts []string `json:"efforts"`
 	// The level a picker starts on. Empty when `efforts` is.
 	DefaultEffort string `json:"defaultEffort"`
+	// Whether a new chat on this model's provider starts on it. At most one of a provider's models is; with none, a new chat starts on the provider's first.
+	IsDefault bool `json:"isDefault"`
 }
 
 // A provider Local-Server can send a turn to.

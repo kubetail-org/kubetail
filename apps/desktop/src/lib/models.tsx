@@ -33,6 +33,7 @@ const ModelsStateWatchDocument = graphql(`
       label
       efforts
       defaultEffort
+      isDefault
     }
   }
 `);
@@ -83,11 +84,11 @@ export function useModels(): Catalog {
 export type ModelPick = { model: ModelRef; effort: string };
 
 /**
- * What a chat's composer starts on: the chat's last answer, or the catalog's first
- * model when there is none or the catalog no longer offers it. A last answer whose
- * provider lists nothing now (the ChatGPT plan, disconnected) is kept, unavailable,
- * so the chat never moves to another provider unasked. Undefined for an empty
- * catalog, which is nothing to pick from.
+ * What a chat's composer starts on: the chat's last answer, or the first provider's
+ * default model when there is none or the catalog no longer offers it. A last answer
+ * whose provider lists nothing now (the ChatGPT plan, disconnected) is kept,
+ * unavailable, so the chat never moves to another provider unasked. Undefined for an
+ * empty catalog, which is nothing to pick from.
  */
 export function seedPick(models: Model[], lastAnswer: (ModelRef & { effort: string }) | null): ModelPick | undefined {
   if (models.length === 0) return undefined;
@@ -98,10 +99,16 @@ export function seedPick(models: Model[], lastAnswer: (ModelRef & { effort: stri
   // level is not the same level, and carrying it over would quietly change what a
   // turn costs.
   const answered = modelOf(models, lastAnswer);
-  const model = answered ?? models[0];
+  const model = answered ?? firstProvidersDefault(models);
   const effort =
     answered && model.efforts.includes(lastAnswer?.effort ?? '') ? lastAnswer!.effort : model.defaultEffort;
   return { model: { providerID: model.provider.id, id: model.id }, effort };
+}
+
+// The first provider's model marked its default, else its first.
+function firstProvidersDefault(models: Model[]): Model {
+  const providerID = models[0].provider.id;
+  return models.find((m) => m.provider.id === providerID && m.isDefault) ?? models[0];
 }
 
 /** The catalog's entry for a ref, or null when it no longer offers it. */

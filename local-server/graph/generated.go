@@ -864,6 +864,7 @@ type ComplexityRoot struct {
 		DefaultEffort func(childComplexity int) int
 		Efforts       func(childComplexity int) int
 		ID            func(childComplexity int) int
+		IsDefault     func(childComplexity int) int
 		Label         func(childComplexity int) int
 		Provider      func(childComplexity int) int
 	}
@@ -4694,6 +4695,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Model.ID(childComplexity), true
+	case "Model.isDefault":
+		if e.ComplexityRoot.Model.IsDefault == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Model.IsDefault(childComplexity), true
 	case "Model.label":
 		if e.ComplexityRoot.Model.Label == nil {
 			break
@@ -8820,6 +8827,8 @@ func (ec *executionContext) childFields_Model(ctx context.Context, field graphql
 		return ec.fieldContext_Model_efforts(ctx, field)
 	case "defaultEffort":
 		return ec.fieldContext_Model_defaultEffort(ctx, field)
+	case "isDefault":
+		return ec.fieldContext_Model_isDefault(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type Model", field.Name)
 }
@@ -23823,6 +23832,29 @@ func (ec *executionContext) _Model_defaultEffort(ctx context.Context, field grap
 }
 func (ec *executionContext) fieldContext_Model_defaultEffort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("Model", field, false, false, "String")
+}
+
+func (ec *executionContext) _Model_isDefault(ctx context.Context, field graphql.CollectedField, obj *model.Model) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Model_isDefault(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.IsDefault, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Model_isDefault(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Model", field, false, false, "Boolean")
 }
 
 func (ec *executionContext) _ModelProvider_id(ctx context.Context, field graphql.CollectedField, obj *model.ModelProvider) (ret graphql.Marshaler) {
@@ -41149,6 +41181,11 @@ func (ec *executionContext) _Model(ctx context.Context, sel ast.SelectionSet, ob
 			}
 		case "defaultEffort":
 			out.Values[i] = ec._Model_defaultEffort(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "isDefault":
+			out.Values[i] = ec._Model_isDefault(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

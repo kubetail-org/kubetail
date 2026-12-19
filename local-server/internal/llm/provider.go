@@ -38,6 +38,9 @@ type Provider struct {
 	Signer Signer
 	// Catalog is the models this provider offers, in picker order.
 	Catalog []Model
+	// DefaultModel is the id of the model a new chat starts on. Empty, or an id
+	// Catalog lacks, starts it on Catalog's first.
+	DefaultModel string
 	// Extra is this provider's own request parameters, each keyed by its JSON path
 	// into the body: a vendor's own knob is a line of data on its entry, never a
 	// branch in a dialect.

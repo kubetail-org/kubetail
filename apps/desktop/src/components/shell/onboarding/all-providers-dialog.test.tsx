@@ -49,7 +49,14 @@ const CREDENTIALS: ModelProviderCredentialState[] = [
 ];
 
 function model(providerID: string): Model {
-  return { provider: { id: providerID, label: providerID }, id: 'm', label: 'M', efforts: [], defaultEffort: '' };
+  return {
+    provider: { id: providerID, label: providerID },
+    id: 'm',
+    label: 'M',
+    efforts: [],
+    defaultEffort: '',
+    isDefault: false,
+  };
 }
 
 function show(credentials = CREDENTIALS, models: Model[] = [], checking = (_ids: string[]) => false) {
