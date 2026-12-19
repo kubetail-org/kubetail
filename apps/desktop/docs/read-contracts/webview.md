@@ -78,7 +78,8 @@ request: a change of variables or a pause holds nothing, and `reopen()` keeps it
   that can say so: `isAuthoritative(state, phase)` for a lookup by anything but the id,
   `isAbsent(state, phase, id)` for one by id. `useClusters()` answers
   `authoritative` and `absent(id)`, `useIncidents()` answers `absent(id)`, and
-  `useActiveCluster()` answers `known`.
+  `useActiveCluster()` answers `known`. A caller reads an answer when it renders: an
+  absence that comes and goes between two renders was never read, and cancels nothing.
 
 → [ADR: hold a watch's last result at the fold](../adr/2026-12-18-hold-a-watchs-last-result-at-the-fold.md)
 

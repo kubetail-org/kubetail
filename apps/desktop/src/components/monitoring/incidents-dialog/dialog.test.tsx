@@ -515,6 +515,22 @@ describe('IncidentsDialog', () => {
     expect(screen.getByText('Select an incident to see its occurrences.')).toBeInTheDocument();
   });
 
+  it('selects a pressed incident the live lists lack and then bring in the same batch', async () => {
+    const { rerenderOn } = await openIncidentsDialog('i-prod');
+    update({ reconnecting: true });
+    rerenderOn('i-new');
+    await act(async () => {});
+
+    const fresh = incidentRecord({ id: 'i-new', targetID: 't-dev', subjectLabel: 'Deployment default/jobs' });
+    act(() => {
+      update({ reconnecting: false });
+      update({ incidents: [onProd, onDev, fresh] });
+    });
+    expect(filter()).toHaveTextContent('dev');
+    expect(screen.getByRole('button', { name: /default\/jobs/, pressed: true })).toBeInTheDocument();
+    expect(markIncidentRead).toHaveBeenCalledWith('i-new');
+  });
+
   it('waits on an incident the live lists lack while its row is unread, and selects it when the row arrives', async () => {
     state.unread = ['i-unread'];
     await openIncidentsDialog('i-unread');
