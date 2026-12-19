@@ -66,7 +66,7 @@ describe('useClusterCachedDataOverviewStateWatch', () => {
     Object.assign(activeCluster, { clusterID: undefined, cacheID: undefined, active: false });
     const { result } = renderHook(() => useClusterCachedDataOverviewStateWatch(''));
     expect(lastArgs).toMatchObject({ variables: { id: '', cacheID: '' }, pause: true });
-    expect(result.current).toBeUndefined();
+    expect(result.current.overview).toBeUndefined();
   });
 
   it('gives each value whole, the latest replacing the last', () => {
@@ -74,17 +74,19 @@ describe('useClusterCachedDataOverviewStateWatch', () => {
     push(value({ warningCount: 1 }));
     push(value({ warningCount: 2 }));
     rerender();
-    expect(result.current).toMatchObject({ exists: true, warningCount: 2 });
+    expect(result.current.overview).toMatchObject({ exists: true, warningCount: 2 });
   });
 
   it('says whether the value is the live reading or one held through a replay', () => {
     const { result, rerender } = renderHook(() => useClusterCachedDataOverviewStateWatch(''));
     push(value());
     rerender();
-    expect(result.current?.live).toBe(true);
+    expect(result.current.overview?.live).toBe(true);
+    expect(result.current.phase).toBe('live');
     livePhase = 'reconnecting';
     rerender();
-    expect(result.current).toMatchObject({ exists: true, live: false });
+    expect(result.current.overview).toMatchObject({ exists: true, live: false });
+    expect(result.current.phase).toBe('reconnecting');
   });
 
   // A straggler from the subscription before a cache swap or a namespace switch.
@@ -94,12 +96,12 @@ describe('useClusterCachedDataOverviewStateWatch', () => {
     });
     push(value({ namespace: '' }));
     rerender({ ns: 'shop' });
-    expect(result.current).toBeUndefined();
+    expect(result.current.overview).toBeUndefined();
     push(value({ cacheID: 'c0', namespace: 'shop' }));
     rerender({ ns: 'shop' });
-    expect(result.current).toBeUndefined();
+    expect(result.current.overview).toBeUndefined();
     push(value({ namespace: 'shop' }));
     rerender({ ns: 'shop' });
-    expect(result.current).toMatchObject({ namespace: 'shop' });
+    expect(result.current.overview).toMatchObject({ namespace: 'shop' });
   });
 });

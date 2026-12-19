@@ -22,13 +22,16 @@ import { useEffect, useMemo } from 'react';
 
 import { useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { isSwitchable, switchStanding, useKubeConfig } from '@/lib/kube-config';
 
 // What the window waits on, or that it is ready. Each view switches on it, so no state
-// waits without saying so.
+// waits without saying so. `failed` is `connecting` once the clusters read was refused
+// before its first delivery: it keeps reconnecting, but a view says it failed.
 export type ClusterStanding =
   | 'connecting'
+  | 'failed'
   | 'ready'
   | 'disabled'
   | 'not-from-kubeconfig'
@@ -81,6 +84,7 @@ export function useActiveCluster(): ActiveCluster {
     else standing = clusters.some(isSwitchable) ? 'none-selected' : 'no-clusters';
   } else if (cluster) standing = switchStanding(cluster);
   else standing = absent(id) ? 'gone' : 'connecting';
+  if (standing === 'connecting' && snapshotState(phase) === 'failed') standing = 'failed';
 
   const clusterID = cluster?.id;
   const cacheID = cluster?.activeCache?.id;

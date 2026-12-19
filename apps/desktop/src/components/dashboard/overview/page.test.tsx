@@ -28,7 +28,7 @@ const POD_REF = vi.hoisted(() => ({
 }));
 
 const { overview, cluster } = vi.hoisted(() => {
-  const current: Overview = { active: true, syncing: false, live: true };
+  const current: Overview = { active: true, syncing: false, live: true, failed: false };
   const active: { clusterID: string | undefined } = { clusterID: 'c1' };
   return { overview: { current }, cluster: active };
 });
@@ -67,8 +67,8 @@ const { OverviewPage } = await import('./page');
 
 const propsOf = (testId: string) => JSON.parse(screen.getByTestId(testId).textContent ?? '{}');
 
-const LIVE: Overview = { active: true, syncing: false, live: true };
-const RECONNECTING: Overview = { active: false, syncing: false, live: false };
+const LIVE: Overview = { active: true, syncing: false, live: true, failed: false };
+const RECONNECTING: Overview = { active: false, syncing: false, live: false, failed: false };
 
 // Draws the page, and returns a step to the next overview and cluster the window is on.
 function renderThrough(first: [Overview, string | undefined]) {
@@ -97,6 +97,7 @@ describe('OverviewPage', () => {
       active: true,
       syncing: false,
       live: true,
+      failed: false,
       nodes: { ready: 1, total: 1 },
       pods,
       problems: { count: 3, rows: [] },
@@ -112,7 +113,7 @@ describe('OverviewPage', () => {
   });
 
   it('draws every section while their data loads', () => {
-    overview.current = { active: true, syncing: false, live: true };
+    overview.current = { active: true, syncing: false, live: true, failed: false };
     render(<OverviewPage />);
     expect(propsOf('needs-attention')).toEqual({ syncing: false });
     expect(screen.getByTestId('recent-warnings')).toBeInTheDocument();
@@ -123,6 +124,7 @@ describe('OverviewPage', () => {
       active: true,
       syncing: true,
       live: true,
+      failed: false,
       pods: { running: 0, failing: 0, pending: 0, total: 0 },
       problems: { count: 0, rows: [] },
     };
@@ -135,10 +137,18 @@ describe('OverviewPage', () => {
   });
 
   it('says the cluster has no synced cache yet', () => {
-    overview.current = { active: false, syncing: false, live: true };
+    overview.current = { active: false, syncing: false, live: true, failed: false };
     render(<OverviewPage />);
     expect(screen.getByText(/no synced cache for this cluster yet/i)).toBeInTheDocument();
     expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
+  });
+
+  it('says the overview could not be loaded when its watch was refused, not spin', () => {
+    overview.current = { active: true, syncing: false, live: false, failed: true };
+    render(<OverviewPage />);
+    expect(screen.getByText('The overview could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('needs-attention')).not.toBeInTheDocument();
   });
 
   it('opens a problem pod’s YAML in a dialog, and closes it', () => {

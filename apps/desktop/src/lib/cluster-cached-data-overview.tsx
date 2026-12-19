@@ -21,6 +21,7 @@ import type { ClusterCachedDataOverviewStateWatchSubscription } from '@/gql/grap
 import { useActiveCluster } from '@/lib/active-cluster';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 
 const ClusterCachedDataOverviewStateWatchDocument = graphql(`
   subscription ClusterCachedDataOverviewStateWatch($id: ClusterID!, $cacheID: ObjectID!, $namespace: String!) {
@@ -77,12 +78,14 @@ export type ClusterCachedDataOverview =
 
 // The active cache's overview in `namespace`, '' for every namespace, and whether it is the
 // current reading rather than the last one held through a replay: undefined until its first
-// value, and while the cluster has no active cache. The subscription is shared, which holds while
-// its readers never mount together: the Overview page and /chat's glance are different routes. A
-// reader that can mount beside another, late, would miss the snapshot and needs a provider.
-export function useClusterCachedDataOverviewStateWatch(
-  namespace: string,
-): (ClusterCachedDataOverview & { live: boolean }) | undefined {
+// value, and while the cluster has no active cache. `phase` is the watch's, so a reader tells a
+// slow first value from a refused one. The subscription is shared, which holds while its readers
+// never mount together: the Overview page and /chat's glance are different routes. A reader that
+// can mount beside another, late, would miss the snapshot and needs a provider.
+export function useClusterCachedDataOverviewStateWatch(namespace: string): {
+  overview: (ClusterCachedDataOverview & { live: boolean }) | undefined;
+  phase: SubscriptionPhase;
+} {
   const { clusterID, cacheID, active } = useActiveCluster();
   const { data, phase } = useFoldedSubscription<
     ClusterCachedDataOverviewStateWatchSubscription,
@@ -98,5 +101,6 @@ export function useClusterCachedDataOverviewStateWatch(
   const live = phase === 'live';
   // A value read for another pair is a straggler from the subscription before a switch.
   const current = active && data && data.cacheID === cacheID && data.namespace === namespace ? data : undefined;
-  return useMemo(() => current && { ...current, live }, [current, live]);
+  const overview = useMemo(() => current && { ...current, live }, [current, live]);
+  return { overview, phase };
 }

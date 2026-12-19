@@ -415,6 +415,14 @@ describe('ContextOmnibox', () => {
     expect(screen.getByRole('button', { name: 'Cluster: connecting' })).toHaveTextContent('Connecting…');
   });
 
+  it('says the clusters could not be loaded when refused before they arrive, not spin', () => {
+    serveContexts([], { phase: 'failed', standing: 'failed', context: '' });
+    render(<ContextOmnibox />);
+    expect(trigger()).toHaveAccessibleName('Cluster: the clusters could not be loaded');
+    expect(trigger()).toHaveTextContent('Clusters could not be loaded');
+    expect(within(trigger()).queryByText('Connecting…')).not.toBeInTheDocument();
+  });
+
   // About 22px is left for the words at the window's 600px minimum: the spinner and the
   // bare icon say it, and the button's name keeps the words.
   it.each([

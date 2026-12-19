@@ -13,7 +13,8 @@
 // limitations under the License.
 
 // Dashboard → Overview: the tiles, then *Needs attention*, then the namespaces beside the
-// recent warnings. Every number is `useOverview`'s; the sections wait for its first value.
+// recent warnings. Every number is `useOverview`'s; the sections wait for its first value,
+// and a note says when it was refused.
 // A problem pod's YAML dialog is the page's, so it stays open while a reconnect hides the
 // sections.
 import { useState } from 'react';
@@ -30,7 +31,7 @@ import { RecentWarnings } from './recent-warnings';
 import { Tiles } from './tiles';
 
 export function OverviewPage() {
-  const { active, syncing, live, nodes, pods, problems, namespaces, warnings } = useOverview();
+  const { active, syncing, live, failed, nodes, pods, problems, namespaces, warnings } = useOverview();
   // The pod whose YAML shows, bound to the cluster it was opened in: in another, its watch
   // would call it gone or show a namesake. An undefined ID is no cluster resolved yet.
   const { clusterID } = useActiveCluster();
@@ -43,6 +44,14 @@ export function OverviewPage() {
         <p className="text-sm text-muted-foreground">
           No synced cache for this cluster yet — the overview appears once syncing has started.
         </p>
+        {yamlDialog}
+      </>
+    );
+  }
+  if (failed) {
+    return (
+      <>
+        <p className="text-sm text-muted-foreground">The overview could not be loaded.</p>
         {yamlDialog}
       </>
     );
