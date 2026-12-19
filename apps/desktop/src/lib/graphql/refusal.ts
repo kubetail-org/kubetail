@@ -44,3 +44,18 @@ export function failedWriteOf(error: CombinedError): string | undefined {
 
 /** A mutation's context when its view draws every refusal: `FailedWriteNotice` then leaves it out. */
 export const SHOWS_OWN_ERROR = { showsOwnError: true } as const satisfies Partial<OperationContext>;
+
+/**
+ * A mutation's context when its view draws the refusals with these codes alone:
+ * `FailedWriteNotice` leaves those out and shows every other failure.
+ */
+export const showsOwnRefusals = (codes: Iterable<string>) =>
+  ({ ownRefusals: new Set(codes) }) satisfies Partial<OperationContext>;
+
+/** Whether the view that sent a mutation draws its failure `error` itself, by `SHOWS_OWN_ERROR` or `showsOwnRefusals`. */
+export function drawsOwnError(error: CombinedError, context: Partial<OperationContext>): boolean {
+  if (context.showsOwnError === true) return true;
+  const code = error.graphQLErrors[0]?.extensions?.code;
+  const own: unknown = context.ownRefusals;
+  return !error.networkError && typeof code === 'string' && own instanceof Set && own.has(code);
+}

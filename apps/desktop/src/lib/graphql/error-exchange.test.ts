@@ -16,7 +16,7 @@ import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { onError, type AppError } from '@/lib/error-bus';
-import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+import { SHOWS_OWN_ERROR, showsOwnRefusals } from '@/lib/graphql/refusal';
 
 // Mocks ---------------------------------------------------------------
 
@@ -86,6 +86,22 @@ describe('errorReportExchange', () => {
     report(refused('refused'), { kind: 'mutation', context: SHOWS_OWN_ERROR });
     expect(reported).toHaveLength(1);
     expect(reported[0].failedWrite).toBeUndefined();
+  });
+
+  it('leaves out a refusal whose code the view draws, and shows any other failure', () => {
+    const context = showsOwnRefusals(['KUBETAIL_CONFLICT']);
+    report(refused('drawn'), { kind: 'mutation', context });
+    expect(reported[0].failedWrite).toBeUndefined();
+
+    const other = new CombinedError({ graphQLErrors: [{ message: 'Other', extensions: { code: 'KUBETAIL_OTHER' } }] });
+    report(other, { kind: 'mutation', context });
+    expect(reported[1].failedWrite).toBe('Other');
+
+    report(unreachable('gone'), { kind: 'mutation', context });
+    expect(reported[2].failedWrite).toBe('Local-Server could not be reached.');
+
+    report(new CombinedError({ graphQLErrors: [{ message: 'uncoded' }] }), { kind: 'mutation', context });
+    expect(reported[3].failedWrite).toBe('Kubetail could not make that change.');
   });
 
   it.each(['query', 'subscription'])('leaves out a failed %s, which its view draws', (kind) => {

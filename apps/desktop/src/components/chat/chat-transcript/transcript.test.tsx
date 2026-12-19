@@ -1031,17 +1031,20 @@ describe('ChatTranscript', () => {
 
       await confirm('Ask again');
 
-      expect(sendMock).toHaveBeenCalledWith({
-        chatID: 'c1',
-        fromID: 'q2',
-        sandboxDisabled: true,
-        networkEnabled: false,
-        providerID: 'fake',
-        modelID: 'fake',
-        effort: 'high',
-        requestID: expect.any(String),
-        content: 'and a node?',
-      });
+      expect(sendMock).toHaveBeenCalledWith(
+        {
+          chatID: 'c1',
+          fromID: 'q2',
+          sandboxDisabled: true,
+          networkEnabled: false,
+          providerID: 'fake',
+          modelID: 'fake',
+          effort: 'high',
+          requestID: expect.any(String),
+          content: 'and a node?',
+        },
+        expect.anything(),
+      );
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
@@ -1051,6 +1054,7 @@ describe('ChatTranscript', () => {
       await confirm('Ask again');
       expect(sendMock).toHaveBeenCalledWith(
         expect.objectContaining({ fromID: 'q1', content: 'what is a pod?', effort: 'low' }),
+        expect.anything(),
       );
     });
 
@@ -1063,6 +1067,7 @@ describe('ChatTranscript', () => {
       await confirm('Send');
       expect(sendMock).toHaveBeenCalledWith(
         expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?' }),
+        expect.anything(),
       );
     });
 
@@ -1154,6 +1159,7 @@ describe('ChatTranscript', () => {
       await confirm('Send');
       expect(sendMock).toHaveBeenCalledWith(
         expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', sandboxDisabled: false }),
+        expect.anything(),
       );
       expect(sendMock.mock.calls[0][0]).not.toHaveProperty('permissionMode');
     });
@@ -1215,7 +1221,10 @@ describe('ChatTranscript', () => {
       view.rerender(transcript(turns[3]));
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       await confirm('Send');
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }));
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }),
+        expect.anything(),
+      );
       expect(screen.queryByRole('dialog')).toBeNull();
     });
 
@@ -1230,6 +1239,7 @@ describe('ChatTranscript', () => {
       await confirm('Ask again');
       expect(sendMock).toHaveBeenCalledWith(
         expect.objectContaining({ fromID: 'q1', providerID: 'fake', modelID: 'fake', effort: 'low' }),
+        expect.anything(),
       );
     });
 
@@ -1449,7 +1459,10 @@ describe('ChatTranscript', () => {
       view.rerender(transcript([...turns], 'live'));
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       await confirm('Send');
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }));
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q2', content: 'and a pod?' }),
+        expect.anything(),
+      );
     });
 
     it('says the messages could not be loaded when the replay is refused, keeping the edit', async () => {
@@ -1528,6 +1541,7 @@ describe('ChatTranscript', () => {
           effort: 'low',
           sandboxDisabled: false,
         }),
+        expect.anything(),
       );
     });
 
@@ -1536,7 +1550,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ sandboxDisabled: true }));
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ sandboxDisabled: true }), expect.anything());
     });
 
     it('asks again with the network switch the chat has', async () => {
@@ -1544,7 +1558,10 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ networkEnabled: true, networkThisTurn: false }));
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ networkEnabled: true, networkThisTurn: false }),
+        expect.anything(),
+      );
     });
 
     it('asks again with the permission mode the chat has', async () => {
@@ -1552,7 +1569,7 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'ReadOnly' }));
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'ReadOnly' }), expect.anything());
     });
 
     it('is not offered before the cluster is ready', () => {
@@ -1597,7 +1614,7 @@ describe('ChatTranscript', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
 
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: '' }));
+      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ content: '' }), expect.anything());
     });
 
     it('is not offered on an answer that did not fail', () => {
@@ -1613,7 +1630,10 @@ describe('ChatTranscript', () => {
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ providerID: 'fake', modelID: 'fake' }));
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ providerID: 'fake', modelID: 'fake' }),
+        expect.anything(),
+      );
     });
   });
 
