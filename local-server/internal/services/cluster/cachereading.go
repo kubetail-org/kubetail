@@ -29,6 +29,18 @@ var (
 	ErrSyncing = errors.New("cluster: the cache is syncing")
 )
 
+// UntrustedCacheError is ErrSyncing with the reason the cache's health gives for
+// withholding its rows: Connecting while it starts, or a cache-wide failure.
+type UntrustedCacheError struct {
+	Reason string
+}
+
+func (e *UntrustedCacheError) Error() string {
+	return ErrSyncing.Error() + " (" + e.Reason + ")"
+}
+
+func (e *UntrustedCacheError) Unwrap() error { return ErrSyncing }
+
 // CacheReading runs Local-Server's own statements over one snapshot of one cache inside
 // one reading of its cluster, each answer cut at the reading's row and byte bounds.
 type CacheReading struct {
@@ -62,7 +74,7 @@ func ReadActiveCache(ctx context.Context, svc Service, id ClusterID, serverUID s
 			return ErrNoCache
 		}
 		if !health.Trusted() {
-			return ErrSyncing
+			return &UntrustedCacheError{Reason: health.Reason}
 		}
 		ok, err = svc.CachedData().ReadOwn(ctx, id, active.Cache.ID, func(query OwnQuery) error {
 			return read(CacheReading{query, maxRows, maxBytes, health}, active)

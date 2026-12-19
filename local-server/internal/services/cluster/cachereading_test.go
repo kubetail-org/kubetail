@@ -146,6 +146,26 @@ func TestReadActiveCacheRefusesWhatHasNoTrustedRows(t *testing.T) {
 	}
 }
 
+// An untrusted cache's ErrSyncing carries the reason its health gives, so a
+// caller can tell a cache still starting from one a cache-wide failure blocks.
+func TestReadActiveCacheCarriesTheUntrustedReason(t *testing.T) {
+	t.Parallel()
+
+	svc := watchingService()
+	svc.health.Reason = "StoreFailed"
+
+	err := ReadActiveCache(t.Context(), svc, "7", "", 10, 20, func(CacheReading, ActiveCluster) error {
+		t.Error("an untrusted cache was read")
+		return nil
+	})
+
+	require.ErrorIs(t, err, ErrSyncing)
+	untrusted, ok := errors.AsType[*UntrustedCacheError](err)
+	require.True(t, ok, err)
+	assert.Equal(t, "StoreFailed", untrusted.Reason)
+	assert.Equal(t, "cluster: the cache is syncing (StoreFailed)", err.Error())
+}
+
 // A reading pinned to a server is ErrIdentityMismatch, with nothing of the cache
 // read, when the record names another: before the cache is missed, its health
 // read or its rows withheld. An identity that moves under it is the same.

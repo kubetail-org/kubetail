@@ -124,8 +124,9 @@ func TestAChangeToTheClustersIsANotice(t *testing.T) {
 }
 
 // A cluster disabled, awaiting deletion or with its sync off fails its reading
-// with disabled; one gone or with no trusted cache with not_ready; a failed read
-// of the record or the cache is its error.
+// with disabled; one gone or with no trusted cache with not_ready, but one whose
+// cache a cache-wide failure holds untrusted with unavailable; a failed read of
+// the record or the cache is its error.
 func TestAReadingRefusesWhatItCannotJudge(t *testing.T) {
 	marked := time.Now()
 	failed := errors.New("unreadable")
@@ -140,6 +141,8 @@ func TestAReadingRefusesWhatItCannotJudge(t *testing.T) {
 		"gone":             {change: func(f *fakeService) { f.clusters = nil }, code: monitor.CodeNotReady},
 		"no cache":         {change: func(f *fakeService) { f.readErr = cluster.ErrNoCache }, code: monitor.CodeNotReady},
 		"syncing":          {change: func(f *fakeService) { f.health = cluster.ClusterCacheHealth{Reason: "Connecting"} }, code: monitor.CodeNotReady},
+		"store failed":     {change: func(f *fakeService) { f.health = cluster.ClusterCacheHealth{Reason: "StoreFailed"} }, code: monitor.CodeUnavailable},
+		"discovery failed": {change: func(f *fakeService) { f.readErr = &cluster.UntrustedCacheError{Reason: "DiscoveryFailed"} }, code: monitor.CodeUnavailable},
 		"an unread record": {change: func(f *fakeService) { f.getErr = failed }, err: failed},
 		"an unread cache":  {change: func(f *fakeService) { f.readErr = failed }, err: failed},
 	} {
