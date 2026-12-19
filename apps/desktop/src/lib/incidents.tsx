@@ -288,6 +288,8 @@ type IncidentsContextValue = {
   incidents: Incident[] | null;
   // The three reads' phases, combined: `failed` once one of them has failed before its snapshot.
   phase: SubscriptionPhase;
+  // The targets' and incidents' reads alone: what `targets` waits on.
+  listPhase: SubscriptionPhase;
   // Whether the incident `id` names is not kept. An incident shows only with its target
   // and its cluster, so it is gone once any of the three is.
   absent: (id: string) => boolean;
@@ -313,7 +315,8 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
 
   const targetMap = targetWatch.data?.snapshotComplete ? targetWatch.data.items : undefined;
   const incidentMap = incidentWatch.data?.snapshotComplete ? incidentWatch.data.items : undefined;
-  const phase = combinePhases(targetWatch.phase, incidentWatch.phase, clustersPhase);
+  const listPhase = combinePhases(targetWatch.phase, incidentWatch.phase);
+  const phase = combinePhases(listPhase, clustersPhase);
 
   // Asked of each id alone: only its own incident, target and cluster speak for it.
   const { data: incidentList, phase: incidentPhase } = incidentWatch;
@@ -354,8 +357,16 @@ export function IncidentsProvider({ children }: { children: React.ReactNode }) {
 
   // The targets wait for the incidents: a target drawn before them would read as having none.
   const value = useMemo(
-    () => ({ targets: incidents ? targets : null, whole: clusters !== null, incidents, phase, absent, signals }),
-    [targets, clusters, incidents, phase, absent, signals],
+    () => ({
+      targets: incidents ? targets : null,
+      whole: clusters !== null,
+      incidents,
+      phase,
+      listPhase,
+      absent,
+      signals,
+    }),
+    [targets, clusters, incidents, phase, listPhase, absent, signals],
   );
   // Held here, not in the Settings tab or the dialog that sends them, so a request in
   // flight and its refusal outlive what drew them.
@@ -398,6 +409,8 @@ export type IncidentsRead = {
    * from one still loading: while `incidents` is null, or while it is not `whole`.
    */
   phase: SubscriptionPhase;
+  /** The targets' and incidents' reads alone, without the clusters list's: what `incidents` being null waits on. */
+  listPhase: SubscriptionPhase;
   /** Whether the incident `id` names is not kept. */
   absent: (id: string) => boolean;
 };
@@ -416,12 +429,15 @@ export function incidentOf(
 
 /** The incidents, and the phase of the reads behind them. */
 export function useIncidents(targetID?: string): IncidentsRead {
-  const { incidents, whole, phase, absent } = useIncidentsContext();
+  const { incidents, whole, phase, listPhase, absent } = useIncidentsContext();
   const filtered = useMemo(
     () => (targetID === undefined ? incidents : (incidents?.filter((i) => i.targetID === targetID) ?? null)),
     [incidents, targetID],
   );
-  return useMemo(() => ({ incidents: filtered, whole, phase, absent }), [filtered, whole, phase, absent]);
+  return useMemo(
+    () => ({ incidents: filtered, whole, phase, listPhase, absent }),
+    [filtered, whole, phase, listPhase, absent],
+  );
 }
 
 /** Every signal this build can find, by name; empty until the list answers. */

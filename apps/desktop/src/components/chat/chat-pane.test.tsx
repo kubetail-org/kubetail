@@ -677,6 +677,19 @@ describe('ChatPane', () => {
     expect(screen.queryByTestId('composer')).not.toBeInTheDocument();
   });
 
+  it('says the clusters could not be loaded before the list reaches the chat, until a live list deletes it', () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'failed' });
+    const { open } = renderPanes();
+    open('c1', { chats: [], listPhase: 'reconnecting' });
+    expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading the chat…')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('transcript')).not.toBeInTheDocument();
+
+    open('c1', { chats: [] });
+    expect(screen.getByText('This chat was deleted.')).toBeInTheDocument();
+    expect(screen.queryByText('The clusters could not be loaded.')).not.toBeInTheDocument();
+  });
+
   // A disabled cluster, or one the kubeconfig no longer declares: the picker does not
   // offer it, so the window would follow the chat to a cluster it cannot use.
   it('offers no way back to a cluster the picker does not offer', () => {

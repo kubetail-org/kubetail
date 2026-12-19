@@ -267,15 +267,18 @@ describe('IncidentsProvider', () => {
     setError('MonitorTargetCollectionWatch', 'target store unreadable');
     rerender();
     expect(result.current.phase).toBe('failed');
+    expect(result.current.listPhase).toBe('failed');
 
     setError('MonitorTargetCollectionWatch', undefined);
     rerender();
     expect(result.current.phase).toBe('connecting');
 
+    // The clusters list's failure is not the targets' own.
     state.clusters = null;
     state.clustersPhase = 'failed';
     rerender();
     expect(result.current.phase).toBe('failed');
+    expect(result.current.listPhase).toBe('connecting');
   });
 
   it("leaves out a cluster's target once its cluster leaves the list, and lists a target with no cluster always", () => {

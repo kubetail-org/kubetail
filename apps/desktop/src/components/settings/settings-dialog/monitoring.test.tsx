@@ -30,6 +30,7 @@ const { state, set, turnOff } = vi.hoisted(() => ({
     // Whether the targets are whole, and the phase of the reads behind them.
     whole: boolean;
     phase: SubscriptionPhase;
+    listPhase: SubscriptionPhase;
     setting: MonitoringTriageModel | null | undefined;
     settingLive: boolean;
     offError: string | null;
@@ -40,7 +41,13 @@ const { state, set, turnOff } = vi.hoisted(() => ({
 vi.mock('@/lib/incidents', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/incidents')>()),
   useMonitorTargets: () => state.targets,
-  useIncidents: () => ({ incidents: [], whole: state.whole, phase: state.phase, absent: () => false }),
+  useIncidents: () => ({
+    incidents: [],
+    whole: state.whole,
+    phase: state.phase,
+    listPhase: state.listPhase,
+    absent: () => false,
+  }),
   useMonitorSignals: () => state.signals,
   useMonitorTargetEnabledSet: () => ({ ...state.switch, set }),
   useMonitoringTriageModel: () => ({ setting: state.setting, live: state.settingLive }),
@@ -88,6 +95,7 @@ beforeEach(() => {
   state.clusters = [];
   state.whole = true;
   state.phase = 'live';
+  state.listPhase = 'live';
   state.setting = null;
   state.settingLive = true;
   state.offError = null;
@@ -152,11 +160,21 @@ describe('MonitoringSettings', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('says the targets could not be loaded when a read is refused before they land', () => {
+  it('says the targets could not be loaded when their read is refused before they land', () => {
     state.targets = null;
     state.phase = 'failed';
+    state.listPhase = 'failed';
     render(<MonitoringSettings />);
     expect(screen.getByText('The targets could not be loaded.')).toBeInTheDocument();
+  });
+
+  // Targets with no cluster can still land, so a clusters failure says nothing of them.
+  it('waits for the targets when only the clusters read is refused', () => {
+    state.targets = null;
+    state.phase = 'failed';
+    state.listPhase = 'connecting';
+    const { container } = render(<MonitoringSettings />);
+    expect(container).toBeEmptyDOMElement();
   });
 
   it('says what is watched, by each signal label in order, and when', () => {

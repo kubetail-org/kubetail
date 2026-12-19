@@ -38,6 +38,7 @@ vi.mock('@/lib/incidents', () => ({
     incidents: reads.incidents,
     whole: true,
     phase: reads.incidents === null ? 'connecting' : 'live',
+    listPhase: reads.incidents === null ? 'connecting' : 'live',
     absent: () => reads.incidents !== null,
   }),
 }));

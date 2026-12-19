@@ -81,6 +81,7 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
       incidents,
       whole: state.whole,
       phase,
+      listPhase: phase,
       absent: (id) => !state.reconnecting && !state.undecided.includes(id),
     };
   },

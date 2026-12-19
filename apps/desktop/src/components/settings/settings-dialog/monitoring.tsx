@@ -44,14 +44,14 @@ const list = new Intl.ListFormat('en', { type: 'conjunction' });
 
 export function MonitoringSettings() {
   const targets = useMonitorTargets();
-  const { whole, phase } = useIncidents();
+  const { whole, phase, listPhase } = useIncidents();
   const signals = useMonitorSignals();
   const { changing, errors, set } = useMonitorTargetEnabledSet();
   const { clusters } = useClusters();
   const { setting: triageModel, live: triageModelLive } = useMonitoringTriageModel();
   // Nothing before the Bookmarks: a half-listed set must not read as the whole.
   if (targets === null) {
-    if (snapshotState(phase) === 'failed') {
+    if (snapshotState(listPhase) === 'failed') {
       return <p className="text-sm text-muted-foreground">The targets could not be loaded.</p>;
     }
     return null;
