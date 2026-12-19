@@ -122,6 +122,24 @@ describe('RewindDialog', () => {
     ).toBeInTheDocument();
   });
 
+  // A model refusal says to copy the message, which the dialog holds after its row goes.
+  it("shows a Reload's question beside a refusal that says to copy it", () => {
+    render(
+      <Harness
+        initial={{
+          ...RELOAD,
+          refused: { refusal: { kind: 'model-unavailable', model: { providerID: 'fake', id: 'fake' } } },
+        }}
+      />,
+    );
+    expect(screen.getByText('what is a pod?').tagName).toBe('BLOCKQUOTE');
+    expect(
+      screen.getByText(
+        'fake is not available. To ask on another model, copy the message and send it from the composer.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('closes on Escape', () => {
     render(<Harness initial={RELOAD} />);
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });

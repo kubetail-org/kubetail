@@ -637,7 +637,7 @@ describe('a send', () => {
     expect(sendMock.mock.calls[1][0].dashboard).toBe(DASHBOARD.input);
 
     await act(async () => {
-      await result.current.askAgain("what's wrong with it?", seeded, OFF);
+      await result.current.askAgain("what's wrong with it?", seeded, OFF, 'f1');
     });
     expect(sendMock.mock.calls[2][0].dashboard).toBeNull();
   });
@@ -1035,7 +1035,7 @@ describe('a send', () => {
     expect(result.current.send).toEqual({ status: 'idle' });
 
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
     expect(sendMock).toHaveBeenCalledTimes(2);
   });
@@ -1082,7 +1082,7 @@ describe('a send', () => {
     act(() => result.current.setDraft('a follow-up I have not sent'));
 
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
 
     expect(sendMock).toHaveBeenCalledWith(
@@ -1121,12 +1121,12 @@ describe('a send', () => {
     const pick: Pick = seeded;
 
     act(() => {
-      void result.current.askAgain('what is a pod?', pick, OFF);
+      void result.current.askAgain('what is a pod?', pick, OFF, 'f1');
     });
     expect(result.current.send.status).toBe('sending');
 
     await act(async () => {
-      await result.current.askAgain('what is a pod?', pick, OFF);
+      await result.current.askAgain('what is a pod?', pick, OFF, 'f1');
     });
     expect(sendMock).toHaveBeenCalledTimes(1);
 
@@ -1142,7 +1142,7 @@ describe('a send', () => {
     act(() => result.current.setNetworkThisTurn(true));
 
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
 
     expect(sendMock.mock.calls[0][0]).toMatchObject({ networkThisTurn: false });
@@ -1158,7 +1158,7 @@ describe('a send', () => {
 
     let created: unknown;
     await act(async () => {
-      created = await result.current.askAgain('what is a pod?', seeded, OFF);
+      created = await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
     expect(created).toEqual({ chatID: 'c9', clusterID: '1' });
     expect(result.current.draft).toBe('a follow-up');
@@ -1170,7 +1170,7 @@ describe('a send', () => {
     act(() => result.current.setSandboxDisabledThisTurn(true));
 
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
 
     expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabledThisTurn: false });
@@ -1184,7 +1184,7 @@ describe('a send', () => {
     const { result } = renderOutbox();
 
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
     act(() => result.current.setDraft('a follow-up I have not sent'));
     expect(result.current.send).toMatchObject({ status: 'held', content: 'what is a pod?' });
@@ -1195,6 +1195,22 @@ describe('a send', () => {
     });
 
     expect(result.current.draft).toBe('a follow-up I have not sent');
+  });
+
+  // A held Ask again's retry refused is still Ask again's, for the same row.
+  it('remembers the failed answer of a held ask again refused on retry', async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox();
+    await act(async () => {
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
+    });
+
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_NETWORK_CHANGED'));
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.refusal).toEqual({ kind: 'network-changed' });
+    expect(result.current.refusedAskAgain).toEqual({ failedID: 'f1', question: 'what is a pod?' });
   });
 
   // Reload and Edit ask the chat again from a question: a fresh send under a new
@@ -1549,19 +1565,19 @@ describe('a send', () => {
   });
 
   // The composer words a refused Ask again apart from a refused draft.
-  it("says whether the refused send was Ask again's", async () => {
+  it('says which failed answer a refused Ask again was for', async () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
-    expect(result.current.refusedAskAgain).toBe(true);
+    expect(result.current.refusedAskAgain).toEqual({ failedID: 'f1', question: 'what is a pod?' });
 
     act(() => result.current.setDraft('hello'));
     await act(async () => {
       await result.current.submit(OFF);
     });
-    expect(result.current.refusedAskAgain).toBe(false);
+    expect(result.current.refusedAskAgain).toBeNull();
   });
 
   // A refusal with no line of its own still says Ask again went nowhere, until the next send.
@@ -1569,17 +1585,17 @@ describe('a send', () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_CONFLICT'));
     const { result } = renderOutbox();
     await act(async () => {
-      await result.current.askAgain('what is a pod?', seeded, OFF);
+      await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
     expect(result.current.refusal).toBeNull();
-    expect(result.current.refusedAskAgain).toBe(true);
+    expect(result.current.refusedAskAgain).toEqual({ failedID: 'f1', question: 'what is a pod?' });
 
     sendMock.mockReturnValue(new Promise(() => {}));
     act(() => result.current.setDraft('hello'));
     act(() => {
       void result.current.submit(OFF);
     });
-    expect(result.current.refusedAskAgain).toBe(false);
+    expect(result.current.refusedAskAgain).toBeNull();
   });
 
   it('refuses to work outside its provider', () => {

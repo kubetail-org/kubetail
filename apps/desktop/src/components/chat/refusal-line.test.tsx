@@ -37,9 +37,10 @@ const { RefusalLine } = await import('./refusal-line');
 
 const opus = { providerID: 'anthropic', id: 'claude-opus-5' };
 const IN_DIALOG = 'To ask on another model, copy the message and send it from the composer.';
-const IN_COMPOSER = 'To ask on another model, copy the question and send it.';
-const line = (refusal: Refusal, sentBy?: 'rewind' | 'ask-again') =>
-  render(<RefusalLine refusal={refusal} openChat sentBy={sentBy} />).container.textContent;
+const IN_COMPOSER = 'To ask on another model, copy the question below and send it.';
+const line = (refusal: Refusal, sentBy?: 'rewind' | 'ask-again', askAgainOffered?: boolean) =>
+  render(<RefusalLine refusal={refusal} openChat sentBy={sentBy} askAgainOffered={askAgainOffered} />).container
+    .textContent;
 
 describe('RefusalLine', () => {
   // A row's question is asked again on its answer's model alone: another is the composer's.
@@ -80,16 +81,18 @@ describe('RefusalLine', () => {
     expect(line(refusal, 'ask-again')).toBe(`Ask again was not sent. ${again.replace('REMEDY', IN_COMPOSER)}`);
   });
 
-  // Above a draft, Ask again's line must not read as an instruction to send the draft.
+  // Above a draft, Ask again's line must not read as an instruction to send the draft,
+  // nor name an Ask again that would send something else.
   it.each<[Refusal, string]>([
-    [{ kind: 'sandbox-changed' }, "This chat's sandbox switch changed. Check it, then"],
-    [{ kind: 'network-changed' }, "This chat's network switch changed. Check it, then"],
-    [{ kind: 'permission-mode-changed' }, "This chat's permission mode changed. Check it, then"],
-    [{ kind: 'cluster-disabled' }, "This chat's cluster is disabled. Enable it, then"],
+    [{ kind: 'sandbox-changed' }, "This chat's sandbox switch changed. Check it"],
+    [{ kind: 'network-changed' }, "This chat's network switch changed. Check it"],
+    [{ kind: 'permission-mode-changed' }, "This chat's permission mode changed. Check it"],
+    [{ kind: 'cluster-disabled' }, "This chat's cluster is disabled. Enable it"],
   ])('sends %o back to its own button', (refusal, said) => {
-    expect(line(refusal)).toBe(`${said} send again.`);
-    expect(line(refusal, 'rewind')).toBe(`${said} send again.`);
-    expect(line(refusal, 'ask-again')).toBe(`Ask again was not sent. ${said} press Ask again.`);
+    expect(line(refusal)).toBe(`${said}, then send again.`);
+    expect(line(refusal, 'rewind')).toBe(`${said}, then send again.`);
+    expect(line(refusal, 'ask-again', true)).toBe(`Ask again was not sent. ${said}, then press Ask again.`);
+    expect(line(refusal, 'ask-again', false)).toBe(`Ask again was not sent. ${said}.`);
   });
 
   it('names a model the catalog lacks by its id', () => {

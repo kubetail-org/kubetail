@@ -40,7 +40,7 @@ import type { ApprovalDecision, ApprovalDuration, PermissionMode } from '@/gql/g
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
-import { useChatOutbox } from '@/lib/chat-outbox';
+import { AskAgainOfferedContext, useChatOutbox } from '@/lib/chat-outbox';
 import {
   actionKindLabel,
   approvalAnchor,
@@ -1630,6 +1630,24 @@ function PlanFailure({ limit }: { limit: boolean }) {
 // `ChatTranscript` passes must therefore keep its identity from frame to frame.
 const MessageRow = memo(Message);
 
+// What the Ask again drawn would send, which the composer checks a refused Ask
+// again's line against; null for none drawn.
+function AskAgainOffer({
+  failedID,
+  question,
+  children,
+}: {
+  failedID: string | null;
+  question: string | null;
+  children: ReactNode;
+}) {
+  const offered = useMemo(
+    () => (failedID !== null && question !== null ? { failedID, question } : null),
+    [failedID, question],
+  );
+  return <AskAgainOfferedContext.Provider value={offered}>{children}</AskAgainOfferedContext.Provider>;
+}
+
 // The question a failed answer followed, which Ask again sends afresh; null when
 // that message was notices alone, since then there is nothing to ask.
 function questionBefore(messages: ChatMessage[], index: number): string | null {
@@ -1772,7 +1790,7 @@ export function ChatTranscript({
   // left the catalog is the server's to refuse, and the composer draws why.
   const onAskAgain =
     failed && question !== null && canAsk
-      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode })
+      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode }, last.id)
       : undefined;
 
   // Reload and Edit also wait for no turn running: one turn per chat.
@@ -1844,7 +1862,13 @@ export function ChatTranscript({
       <div className={`flex w-full grow flex-col ${COLUMN[mode]}`}>
         {/* Capped, so the answer keeps a readable line length. */}
         <div className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">{body}</div>
-        {footer && <div className={`sticky bottom-0 ${FOOTER[mode]}`}>{footer}</div>}
+        {footer && (
+          <div className={`sticky bottom-0 ${FOOTER[mode]}`}>
+            <AskAgainOffer failedID={onAskAgain ? last!.id : null} question={question}>
+              {footer}
+            </AskAgainOffer>
+          </div>
+        )}
       </div>
       <RewindDialog
         rewind={rewind}

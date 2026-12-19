@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useContext } from 'react';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -94,7 +95,7 @@ vi.mock('@/lib/logs-client', () => ({
   }),
 }));
 
-const { ChatOutboxProvider, useChatOutbox } = await import('@/lib/chat-outbox');
+const { AskAgainOfferedContext, ChatOutboxProvider, useChatOutbox } = await import('@/lib/chat-outbox');
 const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { RightSidebarProvider } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
@@ -1596,6 +1597,20 @@ describe('ChatTranscript', () => {
     it('is not offered while the sandbox switch is in flight', () => {
       draw(failed, { sandboxAvailable: false, switching: true });
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+    });
+
+    // The composer names Ask again in a refusal's line only while it would send the same.
+    it('tells its footer what its Ask again would send, and nothing while it waits', () => {
+      function Offered() {
+        const offered = useContext(AskAgainOfferedContext);
+        return <span data-testid="offered">{offered ? `${offered.failedID}: ${offered.question}` : 'none'}</span>;
+      }
+      const { unmount } = draw(failed, { footer: <Offered /> });
+      expect(screen.getByTestId('offered')).toHaveTextContent('m2: what is a pod?');
+      unmount();
+
+      draw(failed, { sandboxAvailable: false, switching: true, footer: <Offered /> });
+      expect(screen.getByTestId('offered')).toHaveTextContent('none');
     });
 
     // A fresh send lands at the end, so an answer to a question mid-transcript would
