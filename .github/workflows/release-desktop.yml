@@ -351,9 +351,14 @@ jobs:
       # Tauri signs the .app inside-out (embedded Local-Server + frameworks →
       # app → .dmg), notarizes the .dmg with the ASC key, and staples it.
       # The APPLE_* env vars below are what its bundler looks for.
+      #
+      # Under CI=true the bundler skips the Finder script that lays out the
+      # .dmg window (icon size, app beside the Applications link);
+      # TAURI_BUNDLER_DMG_IGNORE_CI runs it anyway.
       - name: Build, sign & notarize bundle (darwin universal)
         working-directory: ./apps/desktop
         env:
+          TAURI_BUNDLER_DMG_IGNORE_CI: "true"
           APPLE_CERTIFICATE: ${{ secrets.APPLE_DEVELOPER_CERT_P12_B64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEVELOPER_CERT_P12_PASSWORD }}
           APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_DEVELOPER_CERT_IDENTITY }}
