@@ -46,6 +46,7 @@ import {
   OPENROUTER_ID,
   useConnectors,
 } from '@/lib/connectors';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import {
   CHECKING_KEYCHAIN,
   type ModelProviderCredentialState,
@@ -56,11 +57,17 @@ import { Intro } from './group';
 import { keyFailureText } from './providers';
 
 export function ConnectorsSettings() {
-  const { connectors, snapshotComplete, live: connectorsLive } = useConnectors();
+  const { connectors, snapshotComplete, live: connectorsLive, phase } = useConnectors();
   const keys = useProviderCredentials();
   const confirm = useFirstConnectionConfirm(connectors.find((c) => c.chatgpt)?.chatgpt?.connection);
   const plannedHeadingID = useId();
   // OpenRouter's signed-out detail names the key that signs, so it waits for the credentials too.
+  if (!snapshotComplete && snapshotState(phase) === 'failed') {
+    return <p className="text-sm text-muted-foreground">The connectors could not be loaded.</p>;
+  }
+  if (!keys.snapshotComplete && snapshotState(keys.phase) === 'failed') {
+    return <p className="text-sm text-muted-foreground">The provider keys could not be loaded.</p>;
+  }
   if (!snapshotComplete || !keys.snapshotComplete) return null;
   const openRouterKey = keys.credentials.find((c) => c.id === OPENROUTER_ID);
   // An action acts on the account as it is now: a held row may show one another window

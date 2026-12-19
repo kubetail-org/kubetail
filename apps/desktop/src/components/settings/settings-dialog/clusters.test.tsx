@@ -21,7 +21,7 @@ import type { Cluster } from '@/lib/clusters';
 import { clusterRecord } from '@/test-utils';
 
 const { state, mutations, useClusterCacheStatsStateWatch } = vi.hoisted(() => ({
-  state: { clusters: null } as { clusters: Cluster[] | null },
+  state: { clusters: null, failed: false } as { clusters: Cluster[] | null; failed: boolean },
   mutations: {} as Record<string, Mock<(variables: unknown) => Promise<unknown>>>,
   useClusterCacheStatsStateWatch: vi.fn(),
 }));
@@ -36,7 +36,10 @@ vi.mock('urql', () => ({
 vi.mock('@/gql', () => ({ graphql: (source: string) => /(?:query|mutation|subscription) (\w+)/.exec(source)![1] }));
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' }),
+  useClusters: () => {
+    if (state.failed) return { clusters: null, phase: 'failed' };
+    return { clusters: state.clusters, phase: state.clusters === null ? 'connecting' : 'live' };
+  },
 }));
 vi.mock('@/lib/cluster-diagnostics', () => ({ useClusterCacheStatsStateWatch }));
 
@@ -98,6 +101,7 @@ const ON_DISK: CacheStats = {
 };
 
 beforeEach(() => {
+  state.failed = false;
   vi.clearAllMocks();
   state.clusters = null;
   useClusterCacheStatsStateWatch.mockReturnValue(ON_DISK);
@@ -109,6 +113,12 @@ describe('ClustersSettings', () => {
   it('draws nothing before the clusters Bookmark', () => {
     const { container } = render(<ClustersSettings />);
     expect(container).toBeEmptyDOMElement();
+  });
+
+  it('says the clusters could not be loaded when they are refused before the Bookmark', () => {
+    state.failed = true;
+    render(<ClustersSettings />);
+    expect(screen.getByText('The clusters could not be loaded.')).toBeInTheDocument();
   });
 
   it('lists present clusters under Kubeconfig and the rest under Archived', () => {

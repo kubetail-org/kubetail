@@ -29,6 +29,7 @@ import type {
   OpenRouterActions,
   OpenRouterConnection,
 } from '@/lib/connectors';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { ModelProviderCredentialState, ModelProviderCredentialSource } from '@/lib/provider-credentials';
 
 const { state } = vi.hoisted(() => {
@@ -36,8 +37,10 @@ const { state } = vi.hoisted(() => {
     connectors: Connector[];
     snapshotComplete: boolean;
     live: boolean;
+    phase: SubscriptionPhase;
     keysLoaded: boolean;
     keysLive: boolean;
+    keysPhase: SubscriptionPhase;
     openRouterSource: ModelProviderCredentialSource;
     openRouterFailure: ModelProviderCredentialState['failure'];
     openRouterEnabled: boolean;
@@ -45,8 +48,10 @@ const { state } = vi.hoisted(() => {
     connectors: [],
     snapshotComplete: true,
     live: true,
+    phase: 'live',
     keysLoaded: true,
     keysLive: true,
+    keysPhase: 'live',
     openRouterSource: 'None',
     openRouterFailure: null,
     openRouterEnabled: true,
@@ -55,13 +60,19 @@ const { state } = vi.hoisted(() => {
 });
 vi.mock('@/lib/connectors', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/connectors')>()),
-  useConnectors: () => ({ connectors: state.connectors, snapshotComplete: state.snapshotComplete, live: state.live }),
+  useConnectors: () => ({
+    connectors: state.connectors,
+    snapshotComplete: state.snapshotComplete,
+    live: state.live,
+    phase: state.phase,
+  }),
 }));
 vi.mock('@/lib/provider-credentials', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/provider-credentials')>()),
   useProviderCredentials: () => ({
     snapshotComplete: state.keysLoaded,
     live: state.keysLive,
+    phase: state.keysPhase,
     credentials: [
       {
         id: 'openrouter',
@@ -84,8 +95,10 @@ beforeEach(() => {
   state.connectors = [connector('GitHub', true), connector('Google', false)];
   state.snapshotComplete = true;
   state.live = true;
+  state.phase = 'live';
   state.keysLoaded = true;
   state.keysLive = true;
+  state.keysPhase = 'live';
   state.openRouterSource = 'None';
   state.openRouterFailure = null;
   state.openRouterEnabled = true;
@@ -94,6 +107,23 @@ beforeEach(() => {
 });
 
 describe('ConnectorsSettings', () => {
+  it('says the connectors could not be loaded when a watch is refused before its first frame', () => {
+    state.snapshotComplete = false;
+    state.live = false;
+    state.phase = 'failed';
+    render(<ConnectorsSettings />);
+    expect(screen.getByText('The connectors could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
+
+  it('says the provider keys could not be loaded when their watch is refused before its first frame', () => {
+    state.keysLoaded = false;
+    state.keysLive = false;
+    state.keysPhase = 'failed';
+    render(<ConnectorsSettings />);
+    expect(screen.getByText('The provider keys could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).toBeNull();
+  });
   it('lists the available services by name over their detail, under its lede', () => {
     state.connectors = [
       connector('GitHub', true),
@@ -186,6 +216,8 @@ describe('the ChatGPT row', () => {
 
   it('draws nothing before the watch answers', () => {
     state.snapshotComplete = false;
+    state.live = false;
+    state.phase = 'connecting';
     const { container } = render(<ConnectorsSettings />);
     expect(container).toBeEmptyDOMElement();
   });
@@ -504,6 +536,8 @@ describe('the OpenRouter row', () => {
 
   it('draws nothing before the credentials load, so the detail never flips', () => {
     state.keysLoaded = false;
+    state.keysLive = false;
+    state.keysPhase = 'connecting';
     state.openRouterSource = 'SavedKey';
     state.connectors = [openRouter({ phase: 'SignedOut' })];
     const { container } = render(<ConnectorsSettings />);

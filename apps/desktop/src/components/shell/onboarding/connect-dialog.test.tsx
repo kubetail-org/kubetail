@@ -91,6 +91,7 @@ function keys(saveKey = vi.fn((_id: string, _key: string) => Promise.resolve<Sav
   return {
     snapshotComplete: true,
     live: true,
+    phase: 'live',
     credentials: [
       credential('anthropic', 'Anthropic'),
       credential('gemini', 'Gemini'),

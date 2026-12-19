@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatGPTConnection, Connector, Connectors } from '@/lib/connectors';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { Catalog, Model } from '@/lib/models';
 import type { ModelProviderCredentialState, ProviderCredentials } from '@/lib/provider-credentials';
 
@@ -94,7 +95,12 @@ function model(providerID: string): Model {
 }
 
 function serve(providerIDs: string[], snapshotComplete = true) {
-  catalog.current = { models: providerIDs.map(model), snapshotComplete, live: snapshotComplete };
+  catalog.current = {
+    models: providerIDs.map(model),
+    snapshotComplete,
+    live: snapshotComplete,
+    phase: snapshotComplete ? 'live' : 'connecting',
+  };
 }
 
 function credentials(
@@ -102,9 +108,12 @@ function credentials(
   snapshotComplete = true,
   live = snapshotComplete,
 ) {
+  let phase: SubscriptionPhase = 'connecting';
+  if (snapshotComplete) phase = live ? 'live' : 'reconnecting';
   keys.current = {
     snapshotComplete,
     live,
+    phase,
     credentials: Object.entries(sources).map(([id, source]) => ({
       id,
       label: id,
@@ -128,6 +137,7 @@ function signIns(phases: Record<'chatgpt' | 'google' | 'openrouter', string>, li
   connectors.current = {
     snapshotComplete: true,
     live,
+    phase: live ? 'live' : 'reconnecting',
     connectors: [
       { id: 'chatgpt', name: 'ChatGPT', detail: '', connected: false, chatgpt: entry(phases.chatgpt) },
       { id: 'google', name: 'Google', detail: '', connected: false, google: entry(phases.google) },
@@ -395,12 +405,12 @@ describe('ProviderTiles', () => {
 
   it('confirms the ChatGPT plan once a sign-in sent here connects', async () => {
     const user = userEvent.setup();
-    connectors.current = { snapshotComplete: true, live: true, connectors: [chatgpt('SignedOut')] };
+    connectors.current = { snapshotComplete: true, live: true, phase: 'live', connectors: [chatgpt('SignedOut')] };
     const { rerender } = render(<ProviderTiles />);
     await user.click(tile('ChatGPT'));
     await user.click(screen.getByRole('button', { name: 'Send ChatGPT' }));
 
-    connectors.current = { snapshotComplete: true, live: true, connectors: [chatgpt('Connected')] };
+    connectors.current = { snapshotComplete: true, live: true, phase: 'live', connectors: [chatgpt('Connected')] };
     rerender(<ProviderTiles />);
 
     expect(await screen.findByRole('dialog', { name: "You're using your ChatGPT plan" })).toBeInTheDocument();

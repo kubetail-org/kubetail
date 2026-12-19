@@ -30,6 +30,7 @@ import { type ReactNode, useState } from 'react';
 import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { ProviderSetupForm } from '@/components/settings/provider-setup-form';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { type Catalog, useModels } from '@/lib/models';
 import {
   CHECKING_KEYCHAIN,
@@ -54,7 +55,7 @@ export function ProvidersSettings() {
 }
 
 function ProviderList({
-  catalog: { models, snapshotComplete },
+  catalog: { models, snapshotComplete, phase },
   keys,
 }: {
   catalog: Catalog;
@@ -65,7 +66,13 @@ function ProviderList({
   // from each render's list, so an open dialog follows the state watch.
   const [targetID, setTargetID] = useState<string | null>(null);
   const [open, setOpen] = useState<RowDialog | null>(null);
-  // Nothing before both first frames: until then every row would read as not set up.
+  // No rows before both first frames, or every row would read as not set up; a refused read says so.
+  if (!snapshotComplete && snapshotState(phase) === 'failed') {
+    return <p className="text-sm text-muted-foreground">The models could not be loaded.</p>;
+  }
+  if (!keys.snapshotComplete && snapshotState(keys.phase) === 'failed') {
+    return <p className="text-sm text-muted-foreground">The provider keys could not be loaded.</p>;
+  }
   if (!snapshotComplete || !keys.snapshotComplete) return null;
   const providers = providersFrom(models, keys.credentials);
   const target = providers.find((p) => p.id === targetID);

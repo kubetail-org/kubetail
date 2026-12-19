@@ -498,6 +498,8 @@ export type NotificationSettingsControl = {
   settings: NotificationSettings | undefined;
   /** Whether `settings` is current: a value held through a replay may miss a write since. */
   live: boolean;
+  /** Tells a watch still loading from one refused before its first frame. */
+  phase: SubscriptionPhase;
   osEnabled: Send<boolean>;
   retentionDays: Send<number>;
 };
@@ -516,5 +518,5 @@ export function useNotificationSettings(): NotificationSettingsControl {
   const [, sendRetentionDays] = useMutationShowingOwnError(NotificationRetentionDaysSetDocument);
   const osEnabled = useSend(useCallback((enabled: boolean) => sendOSEnabled({ enabled }), [sendOSEnabled]));
   const retentionDays = useSend(useCallback((days: number) => sendRetentionDays({ days }), [sendRetentionDays]));
-  return { settings: data, live: phase === 'live', osEnabled, retentionDays };
+  return { settings: data, live: phase === 'live', phase, osEnabled, retentionDays };
 }

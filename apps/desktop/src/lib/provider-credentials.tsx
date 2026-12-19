@@ -23,7 +23,7 @@ import { graphql } from '@/gql';
 import type { ModelProviderCredentialSource, ModelProviderCredentialsStateWatchSubscription } from '@/gql/graphql';
 import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { type SubscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 
 export type { ModelProviderCredentialSource };
 
@@ -42,6 +42,8 @@ export type ProviderCredentials = {
   snapshotComplete: boolean;
   // `credentials` is current, not held through a reconnect: a save or an Enable waits on it.
   live: boolean;
+  // Tells a watch still loading from one refused before its first frame.
+  phase: SubscriptionPhase;
   saveKey: (providerID: string, key: string) => Promise<SaveKeyResult>;
   // True once the saved key is gone.
   deleteKey: (providerID: string) => Promise<boolean>;
@@ -138,6 +140,7 @@ export function useProviderCredentials(): ProviderCredentials {
       credentials: data ?? NO_CREDENTIALS,
       snapshotComplete: data !== undefined,
       live: phase === 'live',
+      phase,
       saveKey,
       deleteKey,
       setEnabled,

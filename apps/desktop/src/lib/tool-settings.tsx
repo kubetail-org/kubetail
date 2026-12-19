@@ -21,7 +21,7 @@ import { graphql } from '@/gql';
 import type { ToolSettingsStateWatchSubscription } from '@/gql/graphql';
 import { refusalOf } from '@/lib/graphql/refusal';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
-import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
+import { type SubscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 
 const ToolSettingsStateWatchDocument = graphql(`
@@ -53,6 +53,8 @@ export type ToolSettings = {
   tools: ToolSetting[] | undefined;
   /** Whether `tools` is current, not held through a reconnect: a switch acts on it only then. */
   live: boolean;
+  /** Tells a watch still loading from one refused before its first frame. */
+  phase: SubscriptionPhase;
   /** The tools whose setting is in flight, by name. */
   changing: ReadonlySet<string>;
   /** The last refused change's message, until the next one starts. */
@@ -86,5 +88,5 @@ export function useToolSettings(): ToolSettings {
     [setMutation],
   );
 
-  return { tools: data, live: phase === 'live', changing, error, set };
+  return { tools: data, live: phase === 'live', phase, changing, error, set };
 }

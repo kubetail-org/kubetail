@@ -22,6 +22,7 @@ import { useState } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useNotificationSettings } from '@/lib/notifications';
 import { useOSNotificationPermission } from '@/lib/os-notification-permission';
 
@@ -30,10 +31,15 @@ import { Intro } from './group';
 export function NotificationsSettings() {
   // A reconnect holds the settings, so the retention draft outlives it; a refused replay
   // drops them. A held value may miss a write since, so the writes wait for `live`.
-  const { settings, live, osEnabled, retentionDays } = useNotificationSettings();
+  const { settings, live, phase, osEnabled, retentionDays } = useNotificationSettings();
   // Undefined until the host answers, which draws no line.
   const permission = useOSNotificationPermission();
-  if (!settings) return null;
+  if (!settings) {
+    if (snapshotState(phase) === 'failed') {
+      return <p className="text-sm text-muted-foreground">The notification settings could not be loaded.</p>;
+    }
+    return null;
+  }
   return (
     <Intro lede="The bell and the inbox keep each notification until it is read, then for as many days as set here. They hold at most 1,000: past that, the oldest read notification goes first, then the oldest unread. Nothing marks one read but you.">
       {permission === 'Denied' && (
