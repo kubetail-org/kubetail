@@ -23,12 +23,6 @@ import { spell } from '@/lib/visible-text';
 
 import { ModelPicker } from './model-picker';
 
-const { openDialog } = vi.hoisted(() => ({ openDialog: vi.fn() }));
-vi.mock('@/lib/dialog', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/dialog')>()),
-  useDialogHost: () => ({ openDialog }),
-}));
-
 const fake: Model = {
   provider: { id: 'fake', label: 'Fake' },
   id: 'fake',
@@ -67,9 +61,25 @@ const llama: Model = {
 };
 
 // The picker holds no pick of its own, so the harness keeps it as the outbox would.
-function Harness({ models, initial }: { models: Model[]; initial?: ModelPick }) {
+function Harness({
+  models,
+  initial,
+  onManageProviders = () => {},
+}: {
+  models: Model[];
+  initial?: ModelPick;
+  onManageProviders?: () => void;
+}) {
   const [pick, setPick] = useState<ModelPick>(initial ?? { model: { providerID: 'fake', id: 'fake' }, effort: 'high' });
-  return <ModelPicker models={models} pick={pick} picked={modelOf(models, pick.model)} onPick={setPick} />;
+  return (
+    <ModelPicker
+      models={models}
+      pick={pick}
+      picked={modelOf(models, pick.model)}
+      onPick={setPick}
+      onManageProviders={onManageProviders}
+    />
+  );
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -385,23 +395,23 @@ describe('ModelPicker', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
-  it('opens Settings on the Providers tab from Manage providers, and closes', async () => {
+  it('calls onManageProviders from Manage providers, and closes', async () => {
     const user = userEvent.setup();
-    openDialog.mockClear();
-    render(<Harness models={[fake, plain]} />);
+    const onManageProviders = vi.fn();
+    render(<Harness models={[fake, plain]} onManageProviders={onManageProviders} />);
     const menu = await open(user);
     await user.click(within(menu).getByRole('menuitem', { name: 'Manage providers' }));
-    expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
+    expect(onManageProviders).toHaveBeenCalledTimes(1);
     await waitClosed();
   });
 
-  it('opens Settings from Manage providers when no model is available', async () => {
+  it('calls onManageProviders when no model is available', async () => {
     const user = userEvent.setup();
-    openDialog.mockClear();
-    render(<Harness models={[]} />);
+    const onManageProviders = vi.fn();
+    render(<Harness models={[]} onManageProviders={onManageProviders} />);
     const menu = await open(user);
     await user.click(within(menu).getByRole('menuitem', { name: 'Manage providers' }));
-    expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
+    expect(onManageProviders).toHaveBeenCalledTimes(1);
   });
 
   // jsdom has no layout, so this pins the shape: the popup is capped at the room on

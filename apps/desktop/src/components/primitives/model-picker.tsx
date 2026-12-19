@@ -29,7 +29,6 @@ import { Check, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { useDialogHost } from '@/lib/dialog';
 import { type Model, type ModelPick, catalogRuns, providersOf, shortLabel } from '@/lib/models';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -97,12 +96,12 @@ type ModelPickerProps = {
   /** The catalog's entry for `pick`, or null while its provider lists nothing. */
   picked: Model | null;
   onPick: (next: ModelPick) => void;
+  onManageProviders: () => void;
 };
 
-export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) {
+export function ModelPicker({ models, pick, picked, onPick, onManageProviders }: ModelPickerProps) {
   // The provider browsed, apart from the pick: browsing another provider changes
   // nothing until a model is picked there.
-  const dialogHost = useDialogHost();
   const providers = providersOf(models);
   const pickedProviderID = picked?.provider.id ?? providers[0]?.id;
   const [browsedID, setBrowsedID] = useState(pickedProviderID);
@@ -287,7 +286,8 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
         <footer className="flex items-center border-t bg-muted px-3 py-2">
           <Menu.Item
             closeOnClick
-            onClick={() => dialogHost?.openDialog('settings', 'Providers')}
+            onClick={onManageProviders}
+            nativeButton
             render={
               <Button
                 type="button"

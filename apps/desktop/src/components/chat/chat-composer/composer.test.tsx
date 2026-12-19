@@ -24,20 +24,21 @@ import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { expectProseText, fakeLogWindows } from '@/test-utils';
 
-// One seam: urql's hooks. The outbox is the real one, since what the composer draws
-// is its entry, and so is the catalog it picks from.
-const { sendMock, cancelMock, catalog, reexecute, clusterMode, settingsReadError, retrySettings } = vi.hoisted(() => {
-  const mode: { current: string | undefined } = { current: 'Manual' };
-  return {
-    clusterMode: mode,
-    settingsReadError: { current: null as string | null },
-    retrySettings: vi.fn(),
-    sendMock: vi.fn(),
-    cancelMock: vi.fn(),
-    reexecute: vi.fn(),
-    catalog: { current: {} },
-  };
-});
+// The outbox is the real one, since what the composer draws is its entry.
+const { sendMock, cancelMock, catalog, reexecute, clusterMode, settingsReadError, retrySettings, openDialog } =
+  vi.hoisted(() => {
+    const mode: { current: string | undefined } = { current: 'Manual' };
+    return {
+      openDialog: vi.fn(),
+      clusterMode: mode,
+      settingsReadError: { current: null as string | null },
+      retrySettings: vi.fn(),
+      sendMock: vi.fn(),
+      cancelMock: vi.fn(),
+      reexecute: vi.fn(),
+      catalog: { current: {} },
+    };
+  });
 
 vi.mock('urql', () => ({
   useMutation: (doc: { kind?: string }) => [{}, doc.kind === 'cancel' ? cancelMock : sendMock],
@@ -78,6 +79,10 @@ vi.mock('@/lib/models', async (importOriginal) => ({
     };
     return { models: data?.models ?? [], snapshotComplete: data !== undefined, live: data !== undefined && live };
   },
+}));
+vi.mock('@/lib/dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/dialog')>()),
+  useDialog: () => ({ openDialog }),
 }));
 vi.mock('@/gql', () => ({
   graphql: (source: string) => ({ kind: source.includes('chatCancel') ? 'cancel' : 'send' }),
@@ -1206,6 +1211,15 @@ describe('ChatComposer', () => {
     sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_EFFORT_UNAVAILABLE'));
     await click('Send');
     expect(screen.getByText('Plain model now needs an effort.')).toBeInTheDocument();
+  });
+
+  it("opens Settings on the Providers tab from the picker's Manage providers", async () => {
+    catalog.current = { fetching: false, data: { models: [fake] } };
+    const user = userEvent.setup();
+    renderComposer();
+    const menu = await openPicker(user);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Manage providers' }));
+    expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
   });
 
   // The draft runs on the model drawn beside it, whatever the catalog does after.
