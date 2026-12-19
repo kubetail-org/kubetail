@@ -15,13 +15,19 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Model, ModelPick } from '@/lib/models';
 import { modelOf } from '@/lib/models';
 import { spell } from '@/lib/visible-text';
 
 import { ModelPicker } from './model-picker';
+
+const { openDialog } = vi.hoisted(() => ({ openDialog: vi.fn() }));
+vi.mock('@/lib/dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/dialog')>()),
+  useDialogHost: () => ({ openDialog }),
+}));
 
 const fake: Model = {
   provider: { id: 'fake', label: 'Fake' },
@@ -379,11 +385,23 @@ describe('ModelPicker', () => {
     expect(screen.getByRole('menu')).toBeInTheDocument();
   });
 
-  it('holds Manage providers in its footer', async () => {
+  it('opens Settings on the Providers tab from Manage providers, and closes', async () => {
     const user = userEvent.setup();
+    openDialog.mockClear();
     render(<Harness models={[fake, plain]} />);
     const menu = await open(user);
-    expect(within(menu).getByRole('button', { name: 'Manage providers' })).toBeInTheDocument();
+    await user.click(within(menu).getByRole('menuitem', { name: 'Manage providers' }));
+    expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
+    await waitClosed();
+  });
+
+  it('opens Settings from Manage providers when no model is available', async () => {
+    const user = userEvent.setup();
+    openDialog.mockClear();
+    render(<Harness models={[]} />);
+    const menu = await open(user);
+    await user.click(within(menu).getByRole('menuitem', { name: 'Manage providers' }));
+    expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
   });
 
   // jsdom has no layout, so this pins the shape: the popup is capped at the room on

@@ -29,6 +29,7 @@ import { Check, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
+import { useDialogHost } from '@/lib/dialog';
 import { type Model, type ModelPick, catalogRuns, providersOf, shortLabel } from '@/lib/models';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -101,6 +102,7 @@ type ModelPickerProps = {
 export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) {
   // The provider browsed, apart from the pick: browsing another provider changes
   // nothing until a model is picked there.
+  const dialogHost = useDialogHost();
   const providers = providersOf(models);
   const pickedProviderID = picked?.provider.id ?? providers[0]?.id;
   const [browsedID, setBrowsedID] = useState(pickedProviderID);
@@ -282,11 +284,21 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
             </>
           )}
         </div>
-        {/* Nothing manages providers yet, so the link leads nowhere. */}
         <footer className="flex items-center border-t bg-muted px-3 py-2">
-          <Button type="button" variant="link" size="xs" className="h-auto px-0 text-xs font-medium text-foreground">
+          <Menu.Item
+            closeOnClick
+            onClick={() => dialogHost?.openDialog('settings', 'Providers')}
+            render={
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto px-0 text-xs font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            }
+          >
             Manage providers
-          </Button>
+          </Menu.Item>
         </footer>
       </DropdownMenuContent>
     </DropdownMenu>
