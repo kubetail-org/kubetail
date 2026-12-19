@@ -21,7 +21,7 @@ local-server/internal/services/logs/CLAUDE.md: 13312
 local-server/internal/services/providercredentials/CLAUDE.md: 3840
 local-server/internal/services/settings/CLAUDE.md: 8192
 local-server/internal/tools/CLAUDE.md: 26112
-apps/desktop/src-tauri/CLAUDE.md: 25600
+apps/desktop/src-tauri/CLAUDE.md: 25700
 apps/desktop/src-tauri/linux/CLAUDE.md: 7936
 apps/desktop/src-tauri/src/updater/CLAUDE.md: 3968
 apps/desktop/src/CLAUDE.md: 25216

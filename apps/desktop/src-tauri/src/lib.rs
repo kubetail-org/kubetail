@@ -40,6 +40,8 @@ mod paths;
 mod quit;
 mod services;
 mod state;
+#[cfg(target_os = "macos")]
+mod traffic_lights;
 mod tray;
 // Public for `examples/check_update_manifest.rs`, which checks the live
 // manifest with the app's own code.
