@@ -34,6 +34,7 @@ import { chatModeOf, inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { useDashboardContext } from '@/lib/dashboard-view';
+import { useDialog } from '@/lib/dialog';
 import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
@@ -179,6 +180,7 @@ export function ChatComposer({
   oneLine = false,
 }: ChatComposerProps) {
   const { models, snapshotComplete } = useModels();
+  const { openDialog } = useDialog();
   // Seeded only once both things it depends on have answered: before the messages
   // watch's Bookmark the last answer is whichever row arrived first, and before the
   // catalog's first snapshot there is no first model.
@@ -531,7 +533,15 @@ export function ChatComposer({
             {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
           <div className="ml-auto flex min-w-0 items-center gap-1">
-            {pick && !unfiled && <ModelPicker models={models} pick={pick} picked={picked} onPick={setPick} />}
+            {pick && !unfiled && (
+              <ModelPicker
+                models={models}
+                pick={pick}
+                picked={picked}
+                onPick={setPick}
+                onManageProviders={() => openDialog('settings', 'Providers')}
+              />
+            )}
             {/* Modes decide only what sandboxed commands send, as Settings › Permissions says. */}
             {inSandbox && !unfiled && (
               <ModePopover

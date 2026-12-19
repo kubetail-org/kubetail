@@ -51,6 +51,7 @@ export function IncidentTriageSection({ incident, target }: { incident: Incident
 
 function TriageAction({ incident, target }: { incident: Incident; target: MonitorTarget }) {
   const { models, snapshotComplete } = useModels();
+  const { openDialog } = useDialog();
   const sandbox = useSandbox();
   const { sending, errors, triage } = useIncidentTriage();
   const { setting, live: settingLive } = useMonitoringTriageModel();
@@ -93,7 +94,15 @@ function TriageAction({ incident, target }: { incident: Incident; target: Monito
         >
           {underWay ? 'Triage under way…' : 'Triage with AI'}
         </Button>
-        {pick && <ModelPicker models={models} pick={pick} picked={picked} onPick={setChosen} />}
+        {pick && (
+          <ModelPicker
+            models={models}
+            pick={pick}
+            picked={picked}
+            onPick={setChosen}
+            onManageProviders={() => openDialog('settings', 'Providers')}
+          />
+        )}
       </div>
       {pick && setting !== undefined && (
         <AlwaysTriage on={alreadyOn} checked={always} onCheck={(v) => setAlwaysFor(v ? pick : null)} />

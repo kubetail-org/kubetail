@@ -147,6 +147,13 @@ describe('IncidentTriageSection', () => {
     expect(triage).toHaveBeenLastCalledWith('i1', { model: { providerID: 'openai', id: 'gpt' }, effort: '' }, false);
   });
 
+  it("opens Settings on the Providers tab from the picker's Manage providers", async () => {
+    render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
+    await userEvent.click(screen.getByRole('button', { name: /^Model:/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Manage providers' }));
+    expect(openDialog).toHaveBeenCalledWith('settings', 'Providers');
+  });
+
   it('keeps a pick the catalog emptied under, sends it, and draws the refusal', async () => {
     const view = render(<IncidentTriageSection incident={incidentRecord()} target={target} />);
     await pickGPT();

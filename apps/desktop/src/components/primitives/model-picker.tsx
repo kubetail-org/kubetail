@@ -96,9 +96,10 @@ type ModelPickerProps = {
   /** The catalog's entry for `pick`, or null while its provider lists nothing. */
   picked: Model | null;
   onPick: (next: ModelPick) => void;
+  onManageProviders: () => void;
 };
 
-export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) {
+export function ModelPicker({ models, pick, picked, onPick, onManageProviders }: ModelPickerProps) {
   // The provider browsed, apart from the pick: browsing another provider changes
   // nothing until a model is picked there.
   const providers = providersOf(models);
@@ -282,11 +283,22 @@ export function ModelPicker({ models, pick, picked, onPick }: ModelPickerProps) 
             </>
           )}
         </div>
-        {/* Nothing manages providers yet, so the link leads nowhere. */}
         <footer className="flex items-center border-t bg-muted px-3 py-2">
-          <Button type="button" variant="link" size="xs" className="h-auto px-0 text-xs font-medium text-foreground">
+          <Menu.Item
+            closeOnClick
+            onClick={onManageProviders}
+            nativeButton
+            render={
+              <Button
+                type="button"
+                variant="link"
+                size="xs"
+                className="h-auto px-0 text-xs font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            }
+          >
             Manage providers
-          </Button>
+          </Menu.Item>
         </footer>
       </DropdownMenuContent>
     </DropdownMenu>
