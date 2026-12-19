@@ -28,8 +28,12 @@ import (
 // never downloads the objects behind them.
 
 // overviewRowLimit is how many rows each of the overview's lists holds, so the value's size is
-// fixed whatever the cluster holds.
-const overviewRowLimit = 3
+// fixed whatever the cluster holds. The problem pods hold problemPodLimit, the rows a new chat's
+// glance lists.
+const (
+	overviewRowLimit = 3
+	problemPodLimit  = 5
+)
 
 // Overview is one reading of the dashboard overview, for one namespace or every one.
 type Overview struct {
@@ -192,7 +196,7 @@ func readOverviewPodCounts(ctx context.Context, st stmts, namespace string, o *O
 }
 
 func readOverviewProblemPods(ctx context.Context, st stmts, namespace string, o *Overview) error {
-	rows, err := st.Query(ctx, inNamespace(namespace, stmtOverviewProblemPods, stmtOverviewProblemPodsIn), namespace, overviewRowLimit)
+	rows, err := st.Query(ctx, inNamespace(namespace, stmtOverviewProblemPods, stmtOverviewProblemPodsIn), namespace, problemPodLimit)
 	if err != nil {
 		return err
 	}

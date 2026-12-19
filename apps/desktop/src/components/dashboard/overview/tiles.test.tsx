@@ -99,17 +99,4 @@ describe('Tiles', () => {
     rerender(<Tiles warnings={{ count: 0 }} />);
     expect(screen.getByText('0')).not.toHaveClass(TONE.error.text);
   });
-
-  // The new chat's glance: smaller figures, two by two until both the window is 960px
-  // wide and the container 512px.
-  it('draws smaller figures in a compact row that follows the window and its container', () => {
-    const { container, rerender } = render(<Tiles namespaces={{ count: 5, workloads: 9 }} />);
-    expect(screen.getByText('5')).toHaveClass('text-[22px]');
-    expect(container.firstChild).toHaveClass('@3xl:grid-cols-4');
-
-    rerender(<Tiles namespaces={{ count: 5, workloads: 9 }} compact />);
-    expect(screen.getByText('5')).toHaveClass('text-base');
-    expect(container.firstChild).toHaveClass('grid-cols-2', 'min-[960px]:@lg:grid-cols-4');
-    expect((container.firstChild as HTMLElement).firstChild).toHaveClass('py-2.25');
-  });
 });

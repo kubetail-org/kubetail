@@ -196,7 +196,7 @@ func TestTheOverviewListsTheProblemPodsFailingFirstThenTheLongestStanding(t *tes
 	for _, p := range overviewOf(t, s, "").ProblemPods {
 		names = append(names, p.Name)
 	}
-	assert.Equal(t, []string{"dated", "older", "newer"}, names, "three rows, the pending one past them")
+	assert.Equal(t, []string{"dated", "older", "newer", "pending"}, names, "the pending one past the failing ones")
 }
 
 func TestTheProblemPodsKeptAreTheSameOnEveryRead(t *testing.T) {
@@ -210,13 +210,15 @@ func TestTheProblemPodsKeptAreTheSameOnEveryRead(t *testing.T) {
 		overviewPod(t, "ops", "z", since),
 		overviewPod(t, "shop", "a", since),
 		overviewPod(t, "web", "a", since),
+		overviewPod(t, "web", "c", since),
+		overviewPod(t, "web", "b", since),
 	)
 
 	var kept []string
 	for _, p := range overviewOf(t, s, "").ProblemPods {
 		kept = append(kept, p.Namespace+"/"+p.Name)
 	}
-	assert.Equal(t, []string{"ops/z", "shop/a", "shop/b"}, kept)
+	assert.Equal(t, []string{"ops/z", "shop/a", "shop/b", "web/a", "web/b"}, kept)
 }
 
 func TestAProblemPodCarriesItsStatusAndSince(t *testing.T) {
@@ -482,8 +484,8 @@ func TestTheOverviewIsServedByIndexes(t *testing.T) {
 		{"nodes", stmtOverviewNodes, nil, "objects_kind_seq (api_version=? AND kind=?)", false},
 		{"pod counts", stmtOverviewPodCounts, nil, "COVERING INDEX objects_kind_verdict", false},
 		{"pod counts in a namespace", stmtOverviewPodCountsIn, []any{"shop"}, "COVERING INDEX objects_kind_verdict (api_version=? AND kind=? AND status_verdict=? AND namespace=?)", false},
-		{"problem pods", stmtOverviewProblemPods, []any{"", overviewRowLimit}, "objects_kind_verdict", false},
-		{"problem pods in a namespace", stmtOverviewProblemPodsIn, []any{"shop", overviewRowLimit}, "objects_kind_verdict (api_version=? AND kind=? AND status_verdict=? AND namespace=?)", false},
+		{"problem pods", stmtOverviewProblemPods, []any{"", problemPodLimit}, "objects_kind_verdict", false},
+		{"problem pods in a namespace", stmtOverviewProblemPodsIn, []any{"shop", problemPodLimit}, "objects_kind_verdict (api_version=? AND kind=? AND status_verdict=? AND namespace=?)", false},
 		{"namespaces", stmtOverviewNamespaces, nil, "COVERING INDEX objects_kind_namespace_name", false},
 		{"one namespace", stmtOverviewNamespacesIn, []any{"shop"}, "objects_kind_namespace_name (api_version=? AND kind=? AND namespace=? AND name=?)", false},
 		{"warning count", stmtOverviewWarningCount, []any{0}, "COVERING INDEX events_warning (last_seen_at>?)", false},
@@ -606,7 +608,7 @@ func BenchmarkGetOverviewByNamespace(b *testing.B) {
 						Failing: pods / 20 / inScope, Pending: pods / 20 / inScope}, o.Pods)
 					require.Equal(b, pods*7/10/inScope, o.WorkloadCount)
 					require.Equal(b, pods/2/inScope, o.WarningCount)
-					require.Len(b, o.ProblemPods, overviewRowLimit)
+					require.Len(b, o.ProblemPods, problemPodLimit)
 					require.Len(b, o.Warnings, overviewRowLimit)
 					b.ResetTimer()
 					for b.Loop() {

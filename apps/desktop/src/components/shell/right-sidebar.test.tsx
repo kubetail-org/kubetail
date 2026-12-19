@@ -201,7 +201,7 @@ describe('RightSidebar', () => {
     renderPanel();
     clickToggle();
     layOut();
-    expect(panelWidth()).toBe('400px');
+    expect(panelWidth()).toBe('240px');
 
     // The panel ends at the window's right edge, so its width is what is left of
     // the window from the pointer.
@@ -237,13 +237,14 @@ describe('RightSidebar', () => {
 
   // Shrunk by the row to the room it has, a stored 400px is the user's for a wider window.
   it('keeps the stored width on a press the room holds back', () => {
+    localStorage.setItem('kubetail:right-sidebar-width:chat', '400');
     renderPanel();
     clickToggle();
     // A 600px row: room for 1000 − 400 − the 300px floor.
     layOut({ pageLeft: 400 });
     vi.spyOn(panel()!, 'getBoundingClientRect').mockReturnValue(new DOMRect(700, 0, 300, 0));
     fireEvent.keyDown(handle(), { key: 'ArrowLeft' });
-    expect(localStorage.getItem('kubetail:right-sidebar-width:chat')).toBeNull();
+    expect(localStorage.getItem('kubetail:right-sidebar-width:chat')).toBe('400');
     expect(panelWidth()).toBe('400px');
   });
 
@@ -284,6 +285,7 @@ describe('RightSidebar', () => {
   // Shrunk by the row to the room it has, a stored 400px is the user's for a wider window.
   it('keeps the stored width on a drag outward the room holds back', () => {
     Object.defineProperty(window, 'innerWidth', { value: 600, configurable: true });
+    localStorage.setItem('kubetail:right-sidebar-width:chat', '400');
     renderPanel();
     clickToggle();
     layOut();
@@ -292,7 +294,7 @@ describe('RightSidebar', () => {
     fireEvent.pointerDown(handle());
     fireEvent.pointerMove(window, { clientX: 0 });
     expect(panelWidth()).toBe('400px');
-    expect(localStorage.getItem('kubetail:right-sidebar-width:chat')).toBeNull();
+    expect(localStorage.getItem('kubetail:right-sidebar-width:chat')).toBe('400');
   });
 
   it('gives way to the page on a narrow window, down to its minimum', () => {
@@ -314,6 +316,15 @@ describe('RightSidebar', () => {
     renderPanel({ mode: 'dashboard' });
     clickToggle();
     expect(panelWidth()).toBe('1600px');
+  });
+
+  it.each<[AppMode, string]>([
+    ['chat', '240px'],
+    ['dashboard', '320px'],
+  ])('in %s mode, opens at %s', (mode, width) => {
+    renderPanel({ mode });
+    clickToggle();
+    expect(panelWidth()).toBe(width);
   });
 
   it('keeps its width per mode, since the two hold different things', () => {

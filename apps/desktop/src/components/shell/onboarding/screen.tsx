@@ -15,7 +15,7 @@
 // The first-launch welcome: the window's whole content, with no app bar. A top band
 // to drag the window by, holding the color scheme (and the caption buttons off
 // macOS), the hero, the provider tiles and the clusters pill in a centred column,
-// and a footer with *Skip for now* and *Get started*, which waits for a provider.
+// and a footer with *Set up later* and *Done*, which waits for a provider.
 // Both buttons finish onboarding. Off macOS it registers the app's shortcuts, as
 // the app bar's menu does once the app shows.
 import { Button } from '@kubetail/ui/elements/button';
@@ -69,21 +69,20 @@ export function OnboardingScreen({ onFinish }: { onFinish: () => void }) {
               <h2 id="onboarding-providers" className="text-[13px] font-medium text-popover-foreground">
                 Configure model providers
               </h2>
-              <p className="text-xs text-muted-foreground">Dashboard works without AI</p>
+              <p className="text-xs text-muted-foreground">Optional for browsing the dashboard</p>
             </div>
             <ProviderTiles />
           </section>
           <ClustersReview />
         </div>
       </div>
-      <div className="flex h-16 shrink-0 items-center justify-between px-6 py-4">
-        <p className="text-xs text-muted-foreground">Change in Settings later</p>
+      <div className="flex h-16 shrink-0 items-center justify-end px-6 py-4">
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="sm" onClick={onFinish}>
-            Skip for now
+            Set up later
           </Button>
           <Button size="sm" disabled={!catalogLive || models.length === 0} onClick={onFinish}>
-            Get started
+            Done
           </Button>
         </div>
       </div>

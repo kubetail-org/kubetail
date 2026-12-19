@@ -84,7 +84,7 @@ struct WindowSpec {
 
 const APP_WINDOW: WindowSpec = WindowSpec {
     path: "index.html",
-    size: (1200.0, 760.0),
+    size: (1080.0, 700.0),
     is_kind: is_app_label,
     bar_height: APP_BAR_HEIGHT,
 };
@@ -1352,7 +1352,7 @@ mod tests {
 
         assert_eq!(
             wm.placement(app.handle(), None, &APP_WINDOW),
-            Some(frame(360.0, 160.0, 1200.0, 760.0))
+            Some(frame(420.0, 190.0, 1080.0, 700.0))
         );
         wm.new_window(app.handle()).unwrap();
         assert!(app.get_webview_window("window-1").is_some());
@@ -1629,7 +1629,7 @@ mod tests {
 
         assert_eq!(
             wm.placement(app.handle(), Some("logs-1"), &APP_WINDOW),
-            Some(frame(28.0, 28.0, 1200.0, 760.0))
+            Some(frame(28.0, 28.0, 1080.0, 700.0))
         );
     }
 
@@ -2248,24 +2248,25 @@ mod tests {
     fn a_large_screen_gets_the_default_size() {
         assert_eq!(
             fit_size(APP_WINDOW.size, (0.0, 0.0, 2560.0, 1415.0)),
-            (1200.0, 760.0)
+            (1080.0, 700.0)
         );
     }
 
     /// A 13.6" MacBook Air at its default 1470x956, less the menu bar and a
-    /// visible Dock: the width keeps the default and the height is capped.
+    /// visible Dock, has room for the default size.
     #[test]
-    fn a_macbook_air_keeps_the_default_width() {
-        let (width, height) = fit_size(APP_WINDOW.size, (0.0, 37.0, 1470.0, 845.0));
-        assert_eq!(width, 1200.0);
-        assert!((height - 718.25).abs() < 1e-9, "{height}");
+    fn a_macbook_air_gets_the_default_size() {
+        assert_eq!(
+            fit_size(APP_WINDOW.size, (0.0, 37.0, 1470.0, 845.0)),
+            (1080.0, 700.0)
+        );
     }
 
     #[test]
     fn a_small_screen_gets_a_share_of_its_work_area() {
         // A 1366x768 laptop less a 40px taskbar.
         let (width, height) = fit_size(APP_WINDOW.size, (0.0, 0.0, 1366.0, 728.0));
-        assert!((width - 1161.1).abs() < 1e-9, "{width}");
+        assert_eq!(width, 1080.0);
         assert!((height - 618.8).abs() < 1e-9, "{height}");
     }
 
@@ -2358,10 +2359,10 @@ mod tests {
     /// The default, centered on [`on_one_monitor`]'s: what the main window
     /// opens at with nothing saved, or nothing it can restore.
     const CENTERED: Frame = Frame {
-        x: 360.0,
-        y: 160.0,
-        width: 1200.0,
-        height: 760.0,
+        x: 420.0,
+        y: 190.0,
+        width: 1080.0,
+        height: 700.0,
     };
 
     #[test]
