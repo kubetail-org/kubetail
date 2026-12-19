@@ -129,6 +129,30 @@ func TestSubscriptionThatFailsToOpenEndsMarkedFailed(t *testing.T) {
 	assert.Equal(t, "complete", got[1].event)
 }
 
+// A cached-data watch whose store will not open fails at the open, so the client reads a
+// failed open rather than a stream to reconnect.
+func TestACachedDataWatchWhoseStoreWillNotOpenEndsMarkedFailedOnOpen(t *testing.T) {
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: errClusterService{err: errors.New("open cache 101: permission denied")},
+		Auth:       newFakeAuth(oauth.Identity{}),
+	}))
+	t.Cleanup(srv.Close)
+
+	for _, query := range []string{
+		`subscription { clusterCachedDataKindCollectionWatch(id: "1", cacheID: "101") { type } }`,
+		`subscription { clusterCachedDataEventCollectionWatch(id: "1", cacheID: "101") { type } }`,
+		`subscription { clusterCachedDataObjectCollectionWatch(id: "1", cacheID: "101", apiVersion: "v1", resource: "pods") { type } }`,
+		`subscription { clusterCachedDataObjectStateWatch(id: "1", cacheID: "101", apiVersion: "v1", resource: "pods", uid: "uid-1") { uid } }`,
+	} {
+		resp := openSSESubscription(t, srv.URL, "", query)
+		got := collectSSE(t, sseEvents(t, resp))
+		resp.Body.Close()
+		require.Len(t, got, 2, query)
+		assert.Contains(t, got[0].data, `"subscriptionFailed":"open"`, query)
+		assert.Contains(t, got[0].data, "permission denied", query)
+	}
+}
+
 // A coded failure is still a failure: a monitor that is stopping answers
 // service-unavailable, and the incidents list must read it as failed, not loading.
 func TestWatchThatFailsToOpenWithACodeEndsMarkedFailed(t *testing.T) {

@@ -183,7 +183,7 @@ func (f *watchFixture) startWithChanges(ctx context.Context, debounce, retry tim
 }
 
 func (f *watchFixture) run(ctx context.Context, debounce, retry time.Duration, changes changesRead[row]) *Stream[frame] {
-	return runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+	s, err := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
 		changes:  changes,
 		stores:   f.m,
 		cacheID:  1,
@@ -197,6 +197,8 @@ func (f *watchFixture) run(ctx context.Context, debounce, retry time.Duration, c
 		},
 		bookmark: frame{Type: CollectionWatchFrameBookmark},
 	})
+	require.NoError(f.t, err)
+	return s
 }
 
 // recvFrame takes the next frame, bounded by the failsafe.
@@ -341,8 +343,8 @@ func (b brokenStores) Removed(cacheID int64) bool { return b.m.Removed(cacheID) 
 
 func (b brokenStores) Clears(cacheID int64) uint64 { return b.m.Clears(cacheID) }
 
-// A store that will not open is a broken source, and the watch has to say so. Reading it as
-// "no file yet" would leave the stream parked on ListenForCacheOpenChanges — which only fires when a file is
+// A store that will not open is a broken source, and the watch's method has to say so, so a
+// client reads it as a failed open, not a stream to reconnect. Reading it as "no file yet" would leave the stream parked on ListenForCacheOpenChanges — which only fires when a file is
 // CREATED, so a cache whose file is already there would wait for a signal that never comes.
 func TestCacheWatchReportsAStoreThatWillNotOpen(t *testing.T) {
 	t.Parallel()
@@ -351,7 +353,7 @@ func TestCacheWatchReportsAStoreThatWillNotOpen(t *testing.T) {
 	f := newWatchFixture(t)
 	boom := errors.New("database disk image is malformed")
 
-	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+	s, err := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
 		stores:   brokenStores{m: f.m, err: boom},
 		cacheID:  1,
 		debounce: time.Millisecond,
@@ -364,8 +366,97 @@ func TestCacheWatchReportsAStoreThatWillNotOpen(t *testing.T) {
 		bookmark: frame{Type: CollectionWatchFrameBookmark},
 	})
 
-	testutil.WaitClosed(t, s.Frames, "the stream to end")
-	assert.ErrorIs(t, s.Err(), boom, "a broken store read as an empty one")
+	assert.ErrorIs(t, err, boom, "a broken store read as an empty one")
+	assert.Nil(t, s)
+}
+
+// A cache that went away before the watch bound ends it clean, with no frames: the client
+// reconnects into whatever replaced it.
+func TestCacheWatchEndsCleanlyWhenTheCacheIsGoneAtTheOpen(t *testing.T) {
+	t.Parallel()
+
+	f := newWatchFixture(t)
+	s, err := runCachedDataWatch(t.Context(), cachedDataWatchSpec[row, frame]{
+		stores:   brokenStores{m: f.m, err: kubestore.ErrRemoved},
+		cacheID:  1,
+		debounce: time.Millisecond,
+		retry:    time.Millisecond,
+		key:      func(r row) string { return r.UID },
+		read:     f.read,
+		frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r row) frame {
+			return frame{Type: t, Row: &r}
+		},
+		bookmark: frame{Type: CollectionWatchFrameBookmark},
+	})
+	require.NoError(t, err)
+
+	select {
+	case _, sent := <-s.Frames:
+		assert.False(t, sent, "a frame from a cache that is gone")
+	case <-time.After(testutil.Timeout):
+		t.Fatal("the stream did not end")
+	}
+	assert.NoError(t, s.Err())
+}
+
+// clearOnOpenStores clears the cache as a watch first binds, then answers err, or the
+// replacement file when err is nil.
+type clearOnOpenStores struct {
+	*kubestore.Manager
+	err error
+}
+
+func (c clearOnOpenStores) OpenExisting(ctx context.Context, cacheID int64) (*kubestore.Store, bool, error) {
+	if err := c.Clear(cacheID); err != nil {
+		return nil, false, err
+	}
+	if c.err != nil {
+		return nil, false, c.err
+	}
+	return c.Manager.OpenExisting(ctx, cacheID)
+}
+
+// A clear during the watch's first bind ends it clean, with no frames, whatever the
+// replacement file answers: the clear's is the ending, and the reconnect reads the new file.
+// A failed open here would stop a client that gives up on one.
+func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedAsItOpens(t *testing.T) {
+	t.Parallel()
+
+	for name, err := range map[string]error{
+		"the replacement will not open": errors.New("file is not a database"),
+		"the replacement opens":         nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newWatchFixture(t)
+			f.open()
+			f.store.Release()
+
+			s, err := runCachedDataWatch(t.Context(), cachedDataWatchSpec[row, frame]{
+				stores:   clearOnOpenStores{Manager: f.m, err: err},
+				cacheID:  1,
+				debounce: time.Millisecond,
+				retry:    time.Millisecond,
+				key:      func(r row) string { return r.UID },
+				read:     f.read,
+				frame: func(_ context.Context, _ *kubestore.Store, t CollectionWatchFrameType, r row) frame {
+					return frame{Type: t, Row: &r}
+				},
+				bookmark: frame{Type: CollectionWatchFrameBookmark},
+			})
+			require.NoError(t, err)
+
+			select {
+			case _, sent := <-s.Frames:
+				assert.False(t, sent, "a frame from a cache cleared as the watch opened")
+			case <-time.After(testutil.Timeout):
+				t.Fatal("the stream did not end")
+			}
+			assert.NoError(t, s.Err())
+			assert.Eventually(t, func() bool { return !cacheIsOpen(f.m, 1) }, testutil.Timeout, time.Millisecond,
+				"the watch kept its claim on the replacement")
+		})
+	}
 }
 
 // The loop's claim is its own to give back: it holds the cache's file open while it reads,
@@ -499,7 +590,7 @@ func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedBeforeItListens(t *testing.T)
 
 	ctx := t.Context()
 	f := newWatchFixture(t)
-	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+	s, err := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
 		stores:   &clearOnListenStores{Manager: f.m, err: errors.New("file is not a database")},
 		cacheID:  1,
 		debounce: time.Millisecond,
@@ -511,6 +602,7 @@ func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedBeforeItListens(t *testing.T)
 		},
 		bookmark: frame{Type: CollectionWatchFrameBookmark},
 	})
+	require.NoError(t, err)
 
 	assert.Equal(t, CollectionWatchFrameBookmark, recvFrame(t, s).Type)
 	testutil.WaitClosed(t, s.Frames, "the stream to end")
@@ -951,7 +1043,7 @@ func TestCacheWatchEndsCleanlyWhenTheCacheGoesBeforeItSubscribes(t *testing.T) {
 	f.open()
 	require.NoError(t, f.m.Remove(1))
 
-	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+	s, err := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
 		stores:   goneStores{m: f.m, store: f.store},
 		cacheID:  1,
 		debounce: time.Millisecond,
@@ -963,6 +1055,7 @@ func TestCacheWatchEndsCleanlyWhenTheCacheGoesBeforeItSubscribes(t *testing.T) {
 		},
 		bookmark: frame{Type: CollectionWatchFrameBookmark},
 	})
+	require.NoError(t, err)
 
 	testutil.WaitClosed(t, s.Frames, "the stream to end")
 	assert.NoError(t, s.Err(), "a cache that went away was reported as a watch failure")
@@ -977,7 +1070,7 @@ func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedBeforeItsSnapshot(t *testing.
 	f := newWatchFixture(t)
 	f.open()
 
-	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+	s, err := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
 		stores:   f.m,
 		cacheID:  1,
 		debounce: time.Millisecond,
@@ -995,6 +1088,7 @@ func TestCacheWatchEndsCleanlyWhenTheCacheIsClearedBeforeItsSnapshot(t *testing.
 		},
 		bookmark: frame{Type: CollectionWatchFrameBookmark},
 	})
+	require.NoError(t, err)
 
 	// Not even a bookmark: an empty snapshot would be the fresh file's, not the claimed one's.
 	select {
@@ -1063,7 +1157,7 @@ func TestCacheWatchReportsAStoreThatBreaksWhileItWaits(t *testing.T) {
 	f := newWatchFixture(t)
 	boom := errors.New("database disk image is malformed")
 
-	s := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
+	s, err := runCachedDataWatch(ctx, cachedDataWatchSpec[row, frame]{
 		stores:   &lateBreakStores{m: f.m, err: boom},
 		cacheID:  1,
 		debounce: time.Millisecond,
@@ -1075,6 +1169,7 @@ func TestCacheWatchReportsAStoreThatBreaksWhileItWaits(t *testing.T) {
 		},
 		bookmark: frame{Type: CollectionWatchFrameBookmark},
 	})
+	require.NoError(t, err)
 
 	assert.Equal(t, CollectionWatchFrameBookmark, recvFrame(t, s).Type)
 	testutil.WaitClosed(t, s.Frames, "the stream to end")

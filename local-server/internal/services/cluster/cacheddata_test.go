@@ -685,7 +685,8 @@ func TestWatchObjectStateEndsCleanlyOnAReadAClearCutShort(t *testing.T) {
 			return kubestore.ObjectRow{}, kubestore.ObjectBody{}, false, errors.New("read object body uid-1: unexpected EOF")
 		},
 	}
-	stream := NewStream(t.Context(), w.run)
+	stream, err := w.watch(t.Context())
+	require.NoError(t, err)
 	testutil.WaitClosed(t, stream.Frames, "the stream to end")
 	assert.NoError(t, stream.Err())
 }
@@ -719,7 +720,8 @@ func TestWatchObjectStateWaitsForTheCachesFile(t *testing.T) {
 	start := func(t *testing.T, read func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error)) (*kubestore.Manager, *Stream[ClusterCachedDataObjectState]) {
 		m := kubestore.NewManager(t.TempDir(), kubestore.Retention{})
 		t.Cleanup(func() { assert.NoError(t, m.Close()) })
-		stream := NewStream(t.Context(), newObjectStateWatch(m, read).run)
+		stream, err := newObjectStateWatch(m, read).watch(t.Context())
+		require.NoError(t, err)
 		assert.Nil(t, testutil.Recv(t, stream.Frames, "the absent value").Object)
 		return m, stream
 	}
@@ -764,9 +766,10 @@ func TestWatchObjectStateEndsCleanlyOnAClear(t *testing.T) {
 	store, err := m.OpenOrCreate(1)
 	require.NoError(t, err)
 	store.Release()
-	stream := NewStream(t.Context(), newObjectStateWatch(m, func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
+	stream, err := newObjectStateWatch(m, func() (kubestore.ObjectRow, kubestore.ObjectBody, bool, error) {
 		return kubestore.ObjectRow{UID: "uid-1"}, kubestore.ObjectBody{}, true, nil
-	}).run)
+	}).watch(t.Context())
+	require.NoError(t, err)
 	require.NotNil(t, testutil.Recv(t, stream.Frames, "the object").Object)
 
 	require.NoError(t, m.Clear(1))
@@ -836,19 +839,62 @@ func TestWatchObjectStateReportsAnObjectItCannotReadWhole(t *testing.T) {
 	})
 }
 
-// A store that will not open ends the stream with its error, as the objects watch does.
-func TestWatchObjectStateReportsAStoreThatWillNotOpen(t *testing.T) {
+// A store that will not open fails each watch's method, before any stream: the subscribe
+// failed, and a client must not read it as a stream to reconnect.
+func TestCachedDataWatchesReportAStoreThatWillNotOpen(t *testing.T) {
+	t.Parallel()
+
+	watches := map[string]func(ctx context.Context, d CachedData, clusterID ClusterID, cacheID ClusterCacheID) error{
+		"kinds": func(ctx context.Context, d CachedData, clusterID ClusterID, cacheID ClusterCacheID) error {
+			_, err := d.WatchKindCollection(ctx, clusterID, cacheID, "")
+			return err
+		},
+		"objects": func(ctx context.Context, d CachedData, clusterID ClusterID, cacheID ClusterCacheID) error {
+			_, err := d.WatchObjectCollection(ctx, clusterID, cacheID, "v1", "pods")
+			return err
+		},
+		"objects by namespaces": func(ctx context.Context, d CachedData, clusterID ClusterID, cacheID ClusterCacheID) error {
+			_, err := d.WatchObjectCollectionByNamespaces(ctx, clusterID, cacheID, "v1", "pods", []string{"prod"})
+			return err
+		},
+		"events": func(ctx context.Context, d CachedData, clusterID ClusterID, cacheID ClusterCacheID) error {
+			_, err := d.WatchEventCollection(ctx, clusterID, cacheID)
+			return err
+		},
+		"object state": func(ctx context.Context, d CachedData, clusterID ClusterID, cacheID ClusterCacheID) error {
+			_, err := d.WatchObjectState(ctx, clusterID, cacheID, "v1", "pods", "uid-1")
+			return err
+		},
+	}
+	for name, watch := range watches {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDataFixture(t)
+			boom := errors.New("permission denied")
+			kubestoreFake(f.d).err = boom
+
+			assert.ErrorIs(t, watch(t.Context(), f.data(), f.clusterID, f.cacheID), boom)
+		})
+	}
+}
+
+// An object state watch of a cache that went away before it bound ends clean, with no value.
+func TestWatchObjectStateEndsCleanlyWhenTheCacheIsGoneAtTheOpen(t *testing.T) {
 	t.Parallel()
 
 	f := newDataFixture(t)
-	boom := errors.New("permission denied")
-	kubestoreFake(f.d).err = boom
+	kubestoreFake(f.d).err = kubestore.ErrRemoved
 
 	stream, err := f.data().WatchObjectState(t.Context(), f.clusterID, f.cacheID, "v1", "pods", "uid-1")
 	require.NoError(t, err)
 
-	testutil.WaitClosed(t, stream.Frames, "the stream to end")
-	assert.ErrorIs(t, stream.Err(), boom)
+	select {
+	case _, sent := <-stream.Frames:
+		assert.False(t, sent, "a value from a cache that is gone")
+	case <-time.After(testutil.Timeout):
+		t.Fatal("the stream did not end")
+	}
+	assert.NoError(t, stream.Err())
 }
 
 // A guard on the split's cost: the diff read and the body fetch are two queries against a

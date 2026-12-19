@@ -294,7 +294,7 @@ func (a cachedDataAPI) readKinds(ctx context.Context, clusterID ClusterID, cache
 	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	switch {
 	case err != nil && !cacheGone(err):
-		return nil, fmt.Errorf("open cache %d: %w", cacheID, err)
+		return nil, err
 	case err != nil, !ok:
 		// Gone under us, or no file at all — never synced. Empty, not an error.
 		return nil, nil
@@ -338,7 +338,7 @@ func (a cachedDataAPI) WatchKindCollection(ctx context.Context, clusterID Cluste
 			return ClusterCachedDataKindCollectionWatchFrame{Type: t, Kind: &kind, CacheID: cacheID, Namespace: namespace}
 		},
 		bookmark: bookmark,
-	}), nil
+	})
 }
 
 func (a cachedDataAPI) WatchOverviewStateByNamespace(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, namespace string) (*Stream[ClusterCachedDataOverview], error) {
@@ -368,7 +368,7 @@ func (a cachedDataAPI) ListObjects(ctx context.Context, clusterID ClusterID, cac
 	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	switch {
 	case err != nil && !cacheGone(err):
-		return nil, false, fmt.Errorf("open cache %d: %w", cacheID, err)
+		return nil, false, err
 	case err != nil, !ok:
 		// Gone under us, or no file at all. Reported, not answered empty: a reader
 		// that wants a count must not read zero off a cache that is not there.
@@ -418,7 +418,7 @@ func (a cachedDataAPI) WatchObjectCollection(ctx context.Context, clusterID Clus
 			}
 		},
 		bookmark: bookmark,
-	}), nil
+	})
 }
 
 func (a cachedDataAPI) WatchObjectCollectionByNamespaces(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, apiVersion, resource string, namespaces []string) (*Stream[ClusterCachedDataObjectCollectionWatchFrame], error) {
@@ -459,7 +459,7 @@ func (a cachedDataAPI) WatchObjectCollectionByNamespaces(ctx context.Context, cl
 			}
 		},
 		bookmark: bookmark,
-	}), nil
+	})
 }
 
 func (a cachedDataAPI) WatchObjectState(ctx context.Context, clusterID ClusterID, cacheID ClusterCacheID, apiVersion, resource, uid string) (*Stream[ClusterCachedDataObjectState], error) {
@@ -483,7 +483,7 @@ func (a cachedDataAPI) WatchObjectState(ctx context.Context, clusterID ClusterID
 			return s.GetObject(ctx, apiVersion, resource, uid)
 		},
 	}
-	return NewStream(ctx, w.run), nil
+	return w.watch(ctx)
 }
 
 // objectStateWatch follows one cached object as a state watch. Each value is one whole read of
@@ -499,15 +499,32 @@ type objectStateWatch struct {
 	read func(ctx context.Context, s *kubestore.Store, apiVersion, resource, uid string) (kubestore.ObjectRow, kubestore.ObjectBody, bool, error)
 }
 
-func (w objectStateWatch) run(ctx context.Context, out chan<- ClusterCachedDataObjectState) error {
-	// Its kind's writes move the object, and the catalog's move what its plural names.
-	busKeys := []string{kubestore.ObjectsKey(w.absent.APIVersion, w.absent.Resource), kubestore.KindCatalogKey}
+// watch binds the store before it returns the stream, so a store that will not open is its
+// error, as it is runCachedDataWatch's.
+func (w objectStateWatch) watch(ctx context.Context) (*Stream[ClusterCachedDataObjectState], error) {
 	// Counted before the bind, so a clear while there is no file ends the watch.
 	clears := w.stores.Clears(w.cacheID)
-	store, sub, err := bind(ctx, w.stores, w.cacheID, busKeys...)
+	store, sub, gone, err := bindForWatch(ctx, w.stores, w.cacheID, clears, w.busKeys()...)
 	if err != nil {
-		return watchEnd(err)
+		return nil, err
 	}
+	if gone {
+		return endedStream[ClusterCachedDataObjectState](ctx), nil
+	}
+	return NewStream(ctx, func(ctx context.Context, out chan<- ClusterCachedDataObjectState) error {
+		return w.run(ctx, out, clears, store, sub)
+	}), nil
+}
+
+// busKeys are the keys whose writes move the object: its kind's, and the catalog's, which
+// move what its plural names.
+func (w objectStateWatch) busKeys() []string {
+	return []string{kubestore.ObjectsKey(w.absent.APIVersion, w.absent.Resource), kubestore.KindCatalogKey}
+}
+
+// run follows the object from what watch bound: a nil store is a cache with no file yet.
+func (w objectStateWatch) run(ctx context.Context, out chan<- ClusterCachedDataObjectState, clears uint64, store *kubestore.Store, sub kubestore.ChangeNotifications) error {
+	var err error
 	defer func() {
 		if store != nil {
 			store.Release()
@@ -549,7 +566,7 @@ func (w objectStateWatch) run(ctx context.Context, out chan<- ClusterCachedDataO
 		return err
 	}
 	if store == nil {
-		if store, sub, err = awaitOpen(ctx, w.stores, w.cacheID, clears, busKeys...); err != nil || store == nil {
+		if store, sub, err = awaitOpen(ctx, w.stores, w.cacheID, clears, w.busKeys()...); err != nil || store == nil {
 			return watchEnd(err)
 		}
 		if ok, err := send(); !ok {
@@ -610,7 +627,7 @@ func (a cachedDataAPI) WatchEventCollection(ctx context.Context, clusterID Clust
 			return ClusterCachedDataEventCollectionWatchFrame{Type: t, Event: &ev, CacheID: cacheID}
 		},
 		bookmark: bookmark,
-	}), nil
+	})
 }
 
 // emptyStream is the answer for a scope that can never be filled: the Bookmark, then the
@@ -823,7 +840,7 @@ func (a cachedDataAPI) openQueried(ctx context.Context, clusterID ClusterID, cac
 	store, ok, err := a.s.kubestoreMgr.OpenExisting(ctx, int64(cacheID))
 	switch {
 	case err != nil && !cacheGone(err):
-		return nil, false, fmt.Errorf("open cache %d: %w", cacheID, err)
+		return nil, false, err
 	case err != nil, !ok:
 		return nil, false, nil
 	}

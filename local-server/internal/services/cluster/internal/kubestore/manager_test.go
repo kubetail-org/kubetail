@@ -1478,6 +1478,23 @@ func TestOpenExistingKeepsItsContextsErrorBesideAFailedOpen(t *testing.T) {
 	assert.ErrorIs(t, err, context.Canceled)
 }
 
+// A file that will not open names its cache, once: a reader passes the error on as it is.
+func TestOpenExistingNamesTheCacheOfAFileThatWillNotOpen(t *testing.T) {
+	t.Parallel()
+
+	errOpen := errors.New("file is not a database")
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "1.g0.db"), nil, 0o600))
+	m := newManagerWithOptions(dir, withOpenFile(func(*Manager, int64, uint64) (*file, error) {
+		return nil, errOpen
+	}))
+
+	_, _, err := m.OpenExisting(t.Context(), 1)
+
+	assert.ErrorIs(t, err, errOpen)
+	assert.Equal(t, "open cache 1: file is not a database", err.Error())
+}
+
 // A stat that fails for a reason other than absence is a fault, not an absent cache:
 // answering "no such cache" would have the caller create one where it cannot.
 func TestOpenExistingReportsAPathItCannotStat(t *testing.T) {

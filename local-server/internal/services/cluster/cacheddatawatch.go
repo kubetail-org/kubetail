@@ -95,18 +95,29 @@ type cachedDataWatchSpec[T comparable, F any] struct {
 // a watch failure, which is an error toast per open watch and a suppressed backoff reset.
 // The reconnect re-snapshots against the new file, so the silence costs nothing. Err is
 // for a read that is actually broken.
-func runCachedDataWatch[T comparable, F any](ctx context.Context, spec cachedDataWatchSpec[T, F]) *Stream[F] {
-	return NewStream(ctx, spec.pump)
-}
-
-func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F) error {
+//
+// The store is bound before the stream starts, so a store that will not open is the
+// method's error. A cache with no file yet still returns the stream, which waits for it.
+func runCachedDataWatch[T comparable, F any](ctx context.Context, spec cachedDataWatchSpec[T, F]) (*Stream[F], error) {
 	// Counted before the bind, so a clear that comes while there is no file ends the watch
 	// rather than carrying it onto the replacement file without a new snapshot.
-	clears := w.stores.Clears(w.cacheID)
-	store, sub, err := bind(ctx, w.stores, w.cacheID, w.busKeys...)
+	clears := spec.stores.Clears(spec.cacheID)
+	store, sub, gone, err := bindForWatch(ctx, spec.stores, spec.cacheID, clears, spec.busKeys...)
 	if err != nil {
-		return watchEnd(err)
+		return nil, err
 	}
+	if gone {
+		return endedStream[F](ctx), nil
+	}
+	return NewStream(ctx, func(ctx context.Context, out chan<- F) error {
+		return spec.pump(ctx, out, clears, store, sub)
+	}), nil
+}
+
+// pump runs the watch from what runCachedDataWatch bound: a nil store is a cache with no
+// file yet.
+func (w cachedDataWatchSpec[T, F]) pump(ctx context.Context, out chan<- F, clears uint64, store *kubestore.Store, sub kubestore.ChangeNotifications) error {
+	var err error
 	// The claim keeps the cache's file open while this watch reads it, and the receiver is
 	// registered on that file's bus — both are ours to give back, whichever way the loop
 	// ends. Closed over the variables, since awaitOpen replaces them.
@@ -336,6 +347,27 @@ func bind(ctx context.Context, stores cachedDataWatchStores, cacheID int64, busK
 	// A clear between the two calls hands back a subscription that has already ended, which
 	// the read loop meets as any other clear.
 	return store, store.ListenForChanges(busKeys...), nil
+}
+
+// bindForWatch is bindUncleared for a watch that has not yet returned its stream. A clear
+// since clears, or a cache that went away, answers gone, and the watch ends clean, as a
+// reconnect into whatever replaced it; any other failure is the error the watch's method
+// returns.
+func bindForWatch(ctx context.Context, stores cachedDataWatchStores, cacheID int64, clears uint64, busKeys ...string) (store *kubestore.Store, sub kubestore.ChangeNotifications, gone bool, err error) {
+	store, sub, cleared, err := bindUncleared(ctx, stores, cacheID, clears, busKeys...)
+	switch {
+	case cleared, cacheGone(err):
+		return nil, nil, true, nil
+	case err != nil:
+		return nil, nil, false, err
+	}
+	return store, sub, false, nil
+}
+
+// endedStream is a watch of a cache that went away before it began: no frames, and a
+// clean end.
+func endedStream[F any](ctx context.Context) *Stream[F] {
+	return NewStream(ctx, func(context.Context, chan<- F) error { return nil })
 }
 
 // bindUncleared is bind for a reader that counted the cache's clears, as clears, before it:
