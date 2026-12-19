@@ -24,22 +24,23 @@ import type { ReactNode } from 'react';
 import { useActiveCluster } from '@/lib/active-cluster';
 import { chatModeOf, useChats } from '@/lib/chats';
 import type { Chat } from '@/lib/chats';
-import { hasSnapshot } from '@/lib/graphql/use-folded-subscription';
+import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { storageKey } from '@/lib/storage-key';
 
 export const DASHBOARD_CHAT_TABS_STORAGE_KEY = storageKey('dashboard-chat-tabs');
 
 export type DashboardChatTab = { chat: Chat };
 
-export type ActiveAbsence = 'loading' | 'deleted' | 'elsewhere';
+export type ActiveAbsence = 'loading' | 'failed' | 'deleted' | 'elsewhere';
 
 type DashboardChatTabsContextValue = {
   tabs: DashboardChatTab[];
   active: string | undefined;
   /** The active chat while its tab would draw it: a dashboard chat of the window's cluster. */
   activeChat: Chat | undefined;
-  /** Why an active id has no `activeChat`: the list has yet to deliver it, it was deleted,
-   * or it is another cluster's or mode's. */
+  /** Why an active id has no `activeChat`: the list has yet to deliver it, the read that
+   * would was refused before its first delivery, it was deleted, or it is another
+   * cluster's or mode's. */
   activeAbsence: ActiveAbsence | undefined;
   open: (id: string) => void;
   /** The active chat's pane found it deleted, which the set's own list can lag behind. */
@@ -68,7 +69,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   // `known` is false before the window's cluster can be named: until then every chat
   // looks like another cluster's. A window on no cluster has every chat in another. The
   // URL names the cluster before its record arrives, and the tabs only filter on it.
-  const { scopeID, known: scoped } = useActiveCluster();
+  const { scopeID, known: scoped, phase: clustersPhase } = useActiveCluster();
 
   const [ids, setIDs] = useState(readStoredIDs);
   // The `chat` param as last seen. A tab is added when the param moves to a chat, not
@@ -140,10 +141,17 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
     // longer waits was found deleted: by its pane, or by the list after holding it. A list
     // with no snapshot, a refused replay's, says nothing of it.
     const foundDeleted = (id: string) => !awaiting.has(id) && (reported === id || hasSnapshot(phase));
+    // A read the chat waits on, refused before its first delivery, says nothing of the
+    // chat: not that it is gone, nor whose it is. Which read failed is the pane's to say:
+    // its chats watch is its own, and can fail where this one delivered.
+    const readFailed =
+      (!listedChat && snapshotState(phase) === 'failed') || (!scoped && snapshotState(clustersPhase) === 'failed');
     let activeAbsence: ActiveAbsence | undefined;
     if (active !== undefined && !activeChat) {
-      if (listedChat) activeAbsence = scoped ? 'elsewhere' : 'loading';
-      else activeAbsence = foundDeleted(active) ? 'deleted' : 'loading';
+      if (listedChat && scoped) activeAbsence = 'elsewhere';
+      else if (!listedChat && foundDeleted(active)) activeAbsence = 'deleted';
+      else if (readFailed) activeAbsence = 'failed';
+      else activeAbsence = 'loading';
     }
     const markDeleted = (id: string) => {
       setAwaiting((prev) => (prev.has(id) ? new Set([...prev].filter((other) => other !== id)) : prev));
@@ -159,7 +167,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
       close,
       newChat: () => select(undefined),
     };
-  }, [ids, known, phase, scopeID, scoped, active, awaiting, reported, navigate]);
+  }, [ids, known, phase, scopeID, scoped, clustersPhase, active, awaiting, reported, navigate]);
 
   return <DashboardChatTabsContext.Provider value={value}>{children}</DashboardChatTabsContext.Provider>;
 }

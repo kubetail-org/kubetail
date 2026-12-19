@@ -268,13 +268,23 @@ describe('useDashboardChatTabs', () => {
   });
 
   // A refused replay drops the list: it no longer says the chat exists, nor that it is gone.
-  it('says the active chat is loading, not deleted, while a refused replay holds no list', async () => {
+  it('says the read failed, not that the chat is deleted, while a refused replay holds no list', async () => {
     await renderWithRouter(buildTree(), '/dashboard?chat=c1');
     expect(absence()).toBe('(none)');
 
     setChats([], 'failed');
     await press('close-c3');
-    expect(absence()).toBe('loading');
+    expect(absence()).toBe('failed');
+  });
+
+  it('says the chats read failed when it is refused before the Bookmark, and loads once it answers', async () => {
+    setChats([], 'failed');
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('failed');
+
+    setChats([chat('c1')]);
+    await press('close-c3');
+    expect(absence()).toBe('(none)');
   });
 
   // The URL names a chat deleted while the window was closed.
@@ -295,7 +305,7 @@ describe('useDashboardChatTabs', () => {
   it('takes the pane’s word on a deletion before its own list answers', async () => {
     setChats([], 'failed');
     await renderWithRouter(buildTree(), '/dashboard?chat=gone');
-    expect(absence()).toBe('loading');
+    expect(absence()).toBe('failed');
 
     await press('deleted-gone');
     expect(absence()).toBe('deleted');
@@ -524,6 +534,24 @@ describe('useDashboardChatTabs', () => {
     useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'live' });
     await press('close-c3');
     expect(absence()).toBe('(none)');
+  });
+
+  // The chat is listed, but no cluster can be named to say whether it is the window's.
+  it('says the clusters read failed for a listed chat when it is refused before the Bookmark', async () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'failed' });
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('failed');
+    expect(screen.getByTestId('active-chat-a').textContent).toBe('(none)');
+  });
+
+  it('says the read failed for a chat the chats read has yet to deliver once the clusters read fails', async () => {
+    setChats([], 'connecting');
+    useActiveClusterMock.mockReturnValue({ clusterID: undefined, known: false, phase: 'failed' });
+    await renderWithRouter(buildTree(), '/dashboard?chat=c1');
+    expect(absence()).toBe('failed');
+
+    await press('deleted-c1');
+    expect(absence()).toBe('deleted');
   });
 
   // Its kube context removed, with no default: the pane says the chat is another cluster's.

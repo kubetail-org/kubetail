@@ -157,6 +157,20 @@ describe('ChatTabs', () => {
     expect(tab('Deleted chat')).toHaveAttribute('aria-selected', 'true');
   });
 
+  // A read refused before its first delivery: the tab names the read, and calls the chat
+  // neither deleted nor anything the list may hold of another cluster.
+  // A read refused before its first delivery: the tab calls the chat neither deleted nor
+  // anything the list may hold of another cluster.
+  it('says the active chat could not be loaded when its read fails', async () => {
+    tabsState.tabs = [chat('c1')];
+    tabsState.active = 'c9';
+    tabsState.activeAbsence = 'failed';
+    render(<ChatTabs />);
+    expect(tab('Could not load')).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'Close Could not load' }));
+    expect(tabsState.close).toHaveBeenCalledWith('c9');
+  });
+
   it('ties the selected tab, and it alone, to the chat’s panel', () => {
     tabsState.tabs = [chat('c1'), chat('c2')];
     tabsState.active = 'c2';

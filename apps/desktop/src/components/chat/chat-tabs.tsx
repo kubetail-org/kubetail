@@ -153,13 +153,16 @@ function ChatHistory() {
 }
 
 // What a tab with no chat reads: only the active one can lack its chat. Another cluster's
-// chat reads as no chat in particular; its pane says so.
+// chat reads as no chat in particular, and a failed read names no read; its pane says
+// which.
 function untitledOf(absence: ActiveAbsence | undefined): string {
   switch (absence) {
     case undefined:
       return 'New chat';
     case 'loading':
       return 'Loading…';
+    case 'failed':
+      return 'Could not load';
     case 'deleted':
       return 'Deleted chat';
     case 'elsewhere':

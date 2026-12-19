@@ -221,6 +221,7 @@ function Harness({ replaced = false, offered = null, ...props }: HarnessProps) {
             {/* The entry the composer writes into, which the transcript's Ask again reads. */}
             <SendStatus chatID={props.chatID ?? 'c1'} />
             <AppendDraft />
+            <MoveDraft />
             <RowActions />
           </ChatOutboxProvider>
         </LogWindowsContext.Provider>
@@ -235,6 +236,16 @@ function AppendDraft() {
   return (
     <button type="button" onClick={() => append('chat', '1', 'About Pod shop/web-1: ')}>
       Append draft
+    </button>
+  );
+}
+
+// The deleted-chat notice's "Start a new one" from chat c1, in a window with no cluster.
+function MoveDraft() {
+  const { moveDraft } = useChatOutbox('chat', 'c1');
+  return (
+    <button type="button" onClick={() => moveDraft(null)}>
+      Move draft
     </button>
   );
 }
@@ -705,6 +716,32 @@ describe('ChatComposer', () => {
     expect(picker()).toBeInTheDocument();
   });
 
+  // The placeholder is hidden behind a draft, so why the box takes no text is said beside it.
+  it('says why a new chat takes no text beside a draft carried into it', () => {
+    const view = renderComposer();
+    type('kept');
+    fireEvent.click(button('Move draft'));
+    view.rerender({ chatID: null, clusterID: undefined, phase: 'connecting' });
+    expect(screen.getByRole('textbox')).toHaveValue('kept');
+    expect(screen.getByRole('textbox')).not.toHaveAttribute('aria-describedby');
+
+    view.rerender({ chatID: null, clusterID: undefined, phase: 'live' });
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('Pick a cluster to start a chat');
+    expect(screen.getByRole('textbox')).toHaveAccessibleName('Message');
+
+    view.rerender({ chatID: null, clusterID: undefined, phase: 'failed' });
+    expect(screen.getByRole('textbox')).toHaveAccessibleDescription('The clusters could not be loaded.');
+    expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
+  });
+
+  it('says the clusters could not be loaded when they are refused before the Bookmark', () => {
+    renderComposer({ chatID: null, clusterID: undefined, phase: 'failed' });
+    expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'The clusters could not be loaded.');
+    expect(screen.queryByText('The clusters could not be loaded.')).toBeNull();
+    expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
+    expect(button('Send')).toBeDisabled();
+  });
+
   // The placeholders that say why nothing can be sent keep their place over the prompt.
   it('says how it can help while no other placeholder applies', () => {
     const view = renderComposer({ chatID: null });
@@ -712,6 +749,8 @@ describe('ChatComposer', () => {
 
     view.rerender({ clusterID: undefined });
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Pick a cluster to start a chat');
+    // An empty box says it once, in its placeholder.
+    expect(screen.queryByText('Pick a cluster to start a chat')).toBeNull();
   });
 
   it('draws a new chat’s box one line high when asked, with the add-context button before the text', () => {
