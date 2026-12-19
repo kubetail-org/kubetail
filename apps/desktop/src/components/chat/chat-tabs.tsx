@@ -163,7 +163,7 @@ function untitledOf(absence: ActiveAbsence | undefined): string {
     case 'deleted':
       return 'Deleted chat';
     case 'elsewhere':
-    case 'unread':
+    case 'unresolved':
       return 'Chat';
   }
 }

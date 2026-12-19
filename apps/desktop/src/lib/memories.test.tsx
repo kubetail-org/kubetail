@@ -128,16 +128,16 @@ describe('useMemories', () => {
       { type: 'Added', id: '2', memory: null },
       { type: 'Bookmark', memory: null },
     );
-    const { memories, everyRowRead } = render('c1').result.current;
+    const { memories, allResolved } = render('c1').result.current;
     expect(memories.map((m) => m.id)).toEqual(['1']);
-    expect(everyRowRead).toBe(false);
+    expect(allResolved).toBe(false);
 
     push({ type: 'Modified', memory: memory('2', 'more', 'c1') });
-    expect(render('c1').result.current.everyRowRead).toBe(true);
+    expect(render('c1').result.current.allResolved).toBe(true);
 
     // A held row's scope may be stale: a move it could not read leaves the old one.
     push({ type: 'Modified', id: '2', memory: null });
     expect(render('c1').result.current.memories.map((m) => m.id)).toEqual(['2', '1']);
-    expect(render('c1').result.current.everyRowRead).toBe(false);
+    expect(render('c1').result.current.allResolved).toBe(false);
   });
 });

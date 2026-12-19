@@ -65,7 +65,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
   const { marking, errors, markRead } = useNotificationMarkRead();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [picked, setPicked] = useState(EVERY);
-  const { clusters, phase: clustersPhase, absent: clusterAbsent, unread: clusterUnread } = useClusters();
+  const { clusters, phase: clustersPhase, absent: clusterAbsent, unresolved: clusterUnresolved } = useClusters();
   const clusterNames = useMemo(() => new Map(clusters?.map((c) => [c.id, displayName(c)])), [clusters]);
   // Investigate hands focus to the new chat's box, so the close returns none to the bell.
   // A reopen during the exit animation returns it again.
@@ -115,7 +115,7 @@ export function NotificationsDialog({ open, onOpenChange }: AppDialogProps) {
     clusterLoading:
       selected?.clusterID != null &&
       (clustersPhase !== 'live' ||
-        clusterUnread(selected.clusterID) ||
+        clusterUnresolved(selected.clusterID) ||
         (selectedCluster === undefined && !clusterAbsent(selected.clusterID))),
     clustersFailed: clustersPhase === 'failed',
     reachable,

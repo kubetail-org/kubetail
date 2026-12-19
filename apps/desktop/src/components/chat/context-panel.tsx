@@ -76,8 +76,8 @@ export function ContextPanel() {
   // the window still reads: its report lands a commit after the window's cluster moves.
   const drawnIn = useRoutedChatCluster(chatId);
   // The window's cluster is known once its record is held, or once a settled list says it
-  // has none. An undefined `clusterID` is otherwise no answer yet: the URL's ID may be unread
-  // or still on its way, and Memory would open on every cluster in its place.
+  // has none. An undefined `clusterID` is otherwise no answer yet: the URL's ID may be
+  // unresolved or still on its way, and Memory would open on every cluster in its place.
   const resolved = clusterID !== undefined || standing === 'none-selected' || standing === 'no-clusters';
   const inScope = resolved && (chatId === undefined || (drawnIn !== null && drawnIn === clusterID));
   // Settings › Memory on this cluster, whose instructions and memories the count includes.

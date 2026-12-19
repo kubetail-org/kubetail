@@ -38,8 +38,8 @@ const { state, markRead, markAllRead, releaseDetails, openDialog, investigate } 
     clusters: null as Cluster[] | null,
     // The clusters' phase while `clusters` holds a list; live when unset.
     clustersPhase: undefined as SubscriptionPhase | undefined,
-    // The ids a live clusters list names but could not read.
-    unreadClusterIDs: [] as string[],
+    // The ids a live clusters list names unresolved.
+    unresolvedClusterIDs: [] as string[],
     // The clusters the window can switch to, by id.
     reachable: [] as string[],
     // The cluster the dialog asked to investigate on.
@@ -77,13 +77,13 @@ vi.mock('@/lib/incidents', async (importOriginal) => ({
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
   useClusters: () => {
-    const unread = (id: string) => state.unreadClusterIDs.includes(id);
-    if (state.clustersFailed) return { clusters: null, phase: 'failed', absent: () => false, unread };
-    const { clusters, unreadClusterIDs } = state;
+    const unresolved = (id: string) => state.unresolvedClusterIDs.includes(id);
+    if (state.clustersFailed) return { clusters: null, phase: 'failed', absent: () => false, unresolved };
+    const { clusters, unresolvedClusterIDs } = state;
     const phase = clusters === null ? 'connecting' : (state.clustersPhase ?? 'live');
     const absent = (id: string) =>
-      phase === 'live' && !clusters?.some((c) => c.id === id) && !unreadClusterIDs.includes(id);
-    return { clusters, phase, absent, unread };
+      phase === 'live' && !clusters?.some((c) => c.id === id) && !unresolvedClusterIDs.includes(id);
+    return { clusters, phase, absent, unresolved };
   },
 }));
 // The router and the outbox are the hook's own test's; the draft is the real one.
@@ -157,7 +157,7 @@ beforeEach(() => {
   state.details = null;
   state.clusters = null;
   state.clustersPhase = undefined;
-  state.unreadClusterIDs = [];
+  state.unresolvedClusterIDs = [];
   state.reachable = ['id-prod'];
   state.newChatIdle = true;
   state.clustersFailed = false;
@@ -513,9 +513,9 @@ describe('NotificationsDialog', () => {
     expect(button()).not.toHaveAttribute('aria-disabled');
   });
 
-  it('holds Investigate in chat for a cluster a live list names but could not read', async () => {
+  it('holds Investigate in chat for an unresolved cluster', async () => {
     state.clusters = [];
-    state.unreadClusterIDs = ['id-prod'];
+    state.unresolvedClusterIDs = ['id-prod'];
     state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
     renderDialog();
     await userEvent.click(row('On prod'));
@@ -524,7 +524,7 @@ describe('NotificationsDialog', () => {
     expect(button).toHaveAccessibleDescription('Loading its cluster…');
   });
 
-  // An unreadable frame keeps the cluster's last row, which may say a context since disabled.
+  // An unresolved frame keeps the cluster's last row, which may say a context since disabled.
   it('holds Investigate in chat while its cluster’s kept row is stale, and appends nothing', async () => {
     state.clusters = [clusterRecord({ context: 'prod' })];
     state.notifications = [notificationRecord({ id: 'n', title: 'On prod', clusterID: 'id-prod' })];
@@ -533,7 +533,7 @@ describe('NotificationsDialog', () => {
     const button = () => within(pane()!).getByRole('button', { name: 'Investigate in chat' });
     expect(button()).not.toHaveAttribute('aria-disabled');
 
-    state.unreadClusterIDs = ['id-prod'];
+    state.unresolvedClusterIDs = ['id-prod'];
     rerender(dialogElement());
     expect(button()).toHaveAttribute('aria-disabled', 'true');
     expect(button()).toHaveAccessibleDescription('Loading its cluster…');
@@ -541,7 +541,7 @@ describe('NotificationsDialog', () => {
     expect(investigate).not.toHaveBeenCalled();
     expect(onOpenChange).not.toHaveBeenCalled();
 
-    state.unreadClusterIDs = [];
+    state.unresolvedClusterIDs = [];
     rerender(dialogElement());
     expect(button()).not.toHaveAttribute('aria-disabled');
   });

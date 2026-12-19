@@ -127,7 +127,7 @@ describe('useKubeConfig', () => {
 
   // A stale row of the default can say it is not the default, and would hand the window
   // to the current context for good.
-  it('chooses no default while a row is unread', async () => {
+  it('chooses no default while a cluster is unresolved', async () => {
     const defaultID = () => JSON.parse(screen.getByTestId('probe').textContent ?? '').defaultClusterID;
     renderProvider();
     await flush();
@@ -147,8 +147,8 @@ describe('useKubeConfig', () => {
     expect(defaultID()).toBe('');
   });
 
-  // A held row whose current one is unread may no longer be switchable; Settings keeps it.
-  it('leaves an unread row out of the switchable contexts, keeping it in contexts', async () => {
+  // A held row whose cluster is unresolved may no longer be switchable; Settings keeps it.
+  it('leaves an unresolved cluster out of the switchable contexts, keeping it in contexts', async () => {
     const ids = (key: 'contexts' | 'switchable') =>
       (JSON.parse(screen.getByTestId('probe').textContent ?? '')[key] as { clusterID: string }[]).map(
         (c) => c.clusterID,

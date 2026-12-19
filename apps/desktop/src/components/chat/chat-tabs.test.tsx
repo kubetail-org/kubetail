@@ -172,10 +172,10 @@ describe('ChatTabs', () => {
     expect(tab('New chat')).toHaveAttribute('aria-controls', PANEL_ID);
   });
 
-  it('names an active chat its list could not read as no chat in particular', () => {
+  it('names an unresolved active chat as no chat in particular', () => {
     tabsState.tabs = [chat('c1')];
     tabsState.active = 'c7';
-    tabsState.activeAbsence = 'unread';
+    tabsState.activeAbsence = 'unresolved';
     render(<ChatTabs />);
     expect(tab('Chat')).toHaveAttribute('aria-selected', 'true');
   });

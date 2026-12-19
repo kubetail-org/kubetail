@@ -166,7 +166,7 @@ function Row({ memory, onEdit, onDelete }: { memory: Memory; onEdit: () => void;
 export function MemoryList({
   scope,
   memories,
-  everyRowRead,
+  allResolved,
   adding,
   onSave,
   onAddDone,
@@ -175,8 +175,8 @@ export function MemoryList({
   // Where the memories live, as the delete confirm names it.
   scope: string;
   memories: Memory[];
-  // Whether the list read every memory it names: one it could not read may be this scope's.
-  everyRowRead: boolean;
+  // Whether every memory the list names resolved: an unresolved one may be this scope's.
+  allResolved: boolean;
   // Whether the new-memory editor is open.
   adding: boolean;
   // Resolves to why Local-Server refused, or null once saved; no memory adds one.
@@ -216,7 +216,7 @@ export function MemoryList({
   if (memories.length === 0 && !adding) {
     return (
       <p className="text-xs text-muted-foreground">
-        {everyRowRead ? 'No memories yet.' : 'Some memories cannot be read right now.'}
+        {allResolved ? 'No memories yet.' : 'Some memories cannot be read right now.'}
       </p>
     );
   }

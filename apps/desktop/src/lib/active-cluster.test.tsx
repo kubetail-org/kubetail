@@ -142,8 +142,8 @@ function listClusters(rows: ClusterRow[]) {
   pushClusters(channelFor, rows);
 }
 
-// A change to the cluster `id` whose item could not be read.
-function pushUnread(id: string, type = 'Modified') {
+// A change to the cluster `id` whose item did not resolve.
+function pushUnresolved(id: string, type = 'Modified') {
   send({ type: 'next', payload: { data: { clusterCollectionWatch: { type, id, cluster: null } } } });
 }
 
@@ -276,7 +276,7 @@ describe('useActiveCluster', () => {
     const { router } = await renderWithRouter(buildTree(), '/chat');
     await act(async () => {
       listClusters([{ id: 'c', name: 'prod', current: true }]);
-      pushUnread('b', 'Added');
+      pushUnresolved('b', 'Added');
     });
     expect(resolved()).toEqual({ scopeID: null, clusterID: null, standing: 'unsettled', ready: false, known: false });
     expect(search(router).cluster).toBeUndefined();
@@ -286,7 +286,7 @@ describe('useActiveCluster', () => {
     expect(resolved()).toMatchObject({ clusterID: 'c', standing: 'ready' });
   });
 
-  it('waits on a default whose current row is unreadable', async () => {
+  it('waits on a default whose cluster is unresolved', async () => {
     const { router } = await renderWithRouter(buildTree(), '/chat');
     const entries = router.history.length;
     await act(async () => {
@@ -311,7 +311,7 @@ describe('useActiveCluster', () => {
         },
       });
       pushCollectionWatchBookmark(channelFor, 'clusterCollectionWatch', 'cluster');
-      pushUnread('b');
+      pushUnresolved('b');
     });
     expect(search(router).cluster).toBeUndefined();
     expect(resolved()).toMatchObject({ standing: 'unsettled' });
@@ -328,7 +328,7 @@ describe('useActiveCluster', () => {
     const entries = router.history.length;
     await act(async () => {
       listClusters([{ id: 'c', name: 'c', current: true }]);
-      pushUnread('b', 'Added');
+      pushUnresolved('b', 'Added');
     });
     expect(resolved()).toMatchObject({ scopeID: 'a', clusterID: null, standing: 'gone' });
     expect(search(router).cluster).toBe('a');
@@ -363,7 +363,7 @@ describe('useActiveCluster', () => {
     const { router } = await renderWithRouter(buildTree(), '/chat?cluster=a');
     await act(async () => {
       listClusters([{ id: 'a', name: 'prod' }]);
-      pushUnread('a');
+      pushUnresolved('a');
     });
     expect(resolved()).toMatchObject({ clusterID: 'a', standing: 'unreadable', ready: false });
     expect(search(router).cluster).toBe('a');
@@ -373,7 +373,7 @@ describe('useActiveCluster', () => {
     const { router } = await renderWithRouter(buildTree(), '/chat?cluster=a');
     await act(async () => {
       listClusters([{ id: 'b', name: 'b', current: true }]);
-      pushUnread('a', 'Added');
+      pushUnresolved('a', 'Added');
     });
     expect(resolved()).toMatchObject({ scopeID: 'a', clusterID: null, standing: 'unreadable' });
     expect(search(router).cluster).toBe('a');
@@ -409,12 +409,12 @@ describe('useActiveCluster', () => {
     expect(resolved()).toMatchObject({ standing: 'connecting', known: false });
   });
 
-  it('reads a record unread before a reconnect as unreadable through its replay', async () => {
+  it('reads a record unresolved before a reconnect as unreadable through its replay', async () => {
     vi.useFakeTimers();
     await renderWithRouter(buildTree(), '/chat?cluster=a');
     await act(async () => {
       listClusters([{ id: 'a', name: 'prod' }]);
-      pushUnread('a');
+      pushUnresolved('a');
     });
     await reconnectClusters();
     expect(resolved()).toMatchObject({ standing: 'unreadable', ready: false });
@@ -506,7 +506,7 @@ describe('useActiveCluster', () => {
     await renderWithRouter(buildTree(), '/chat');
     await act(async () => {
       listClusters([{ id: 'b', name: 'b' }]);
-      pushUnread('b');
+      pushUnresolved('b');
     });
     expect(resolved()).toMatchObject({ scopeID: null, known: false });
   });

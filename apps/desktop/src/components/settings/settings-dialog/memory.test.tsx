@@ -25,7 +25,7 @@ import { clusterRecord } from '@/test-utils';
 // instructions, urql's mutation hook and the clear.
 const { state, watched, instructions, instructionsChanged, saveMock, clearMock } = vi.hoisted(() => ({
   state: { clusters: null as Cluster[] | null, contexts: [] as string[], activeID: undefined as string | undefined },
-  watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], everyRowRead: true, phase: 'live' },
+  watched: { ids: [] as (string | undefined)[], memories: [] as unknown[], allResolved: true, phase: 'live' },
   instructions: {} as Record<string, string>,
   instructionsChanged: new Set<() => void>(),
   saveMock: vi.fn(),
@@ -45,7 +45,7 @@ vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: s
 vi.mock('@/lib/memories', () => ({
   useMemories: (clusterID: string | undefined) => {
     watched.ids.push(clusterID);
-    return { memories: watched.memories, everyRowRead: watched.everyRowRead, phase: watched.phase };
+    return { memories: watched.memories, allResolved: watched.allResolved, phase: watched.phase };
   },
 }));
 // A store, as urql's cache is: the React compiler memoizes the box's parent, so
@@ -112,7 +112,7 @@ beforeEach(() => {
   state.contexts = ['prod', 'dev'];
   watched.ids = [];
   watched.memories = [];
-  watched.everyRowRead = true;
+  watched.allResolved = true;
   watched.phase = 'live';
   host.settingsClusterId = null;
   saveMock.mockResolvedValue({ data: { memorySave: { id: 'm9' } } });
@@ -521,7 +521,7 @@ describe('MemorySettings', () => {
 
     it('gives no count while the list names a memory it could not read', async () => {
       watched.memories = MEMORIES;
-      watched.everyRowRead = false;
+      watched.allResolved = false;
       const user = userEvent.setup();
       render(<MemorySettings />);
       await pick(user, 'prod');
@@ -533,7 +533,7 @@ describe('MemorySettings', () => {
     });
 
     it('claims no memories while the list names one it could not read', async () => {
-      watched.everyRowRead = false;
+      watched.allResolved = false;
       render(<MemorySettings />);
       expect(await screen.findByText('Some memories cannot be read right now.')).toBeInTheDocument();
       expect(screen.queryByText('No memories yet.')).toBeNull();
@@ -541,7 +541,7 @@ describe('MemorySettings', () => {
 
     it("gives no count for every cluster's while the list names a memory it could not read", async () => {
       watched.memories = MEMORIES;
-      watched.everyRowRead = false;
+      watched.allResolved = false;
       const user = userEvent.setup();
       render(<MemorySettings />);
 

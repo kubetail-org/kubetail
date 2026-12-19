@@ -4189,11 +4189,11 @@ describe('ChatTranscript', () => {
     it('offers Deny alone for a write it cannot read', () => {
       draw([waitingOn([clusterWrite({ action: null, method: '', path: '', body: '', contentType: '' })])]);
       // With no action, nothing says whose request it is.
-      const unread = screen.getByRole('group', { name: 'Request awaiting approval' });
-      expect(unread).toHaveTextContent("This request can't be shown.");
+      const approval = screen.getByRole('group', { name: 'Request awaiting approval' });
+      expect(approval).toHaveTextContent("This request can't be shown.");
       expect(document.body).toHaveTextContent('wc -l ~/.kube/config');
       expect(
-        within(unread)
+        within(approval)
           .getAllByRole('button')
           .map((b) => b.textContent),
       ).toEqual(['Deny']);

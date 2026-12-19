@@ -30,7 +30,13 @@ import type {
   ClusterCacheCollectionWatchSubscription,
   ClusterCacheHealthKeyedStateWatchSubscription,
 } from '@/gql/graphql';
-import { collectionWatchReducer, isAbsent, isAuthoritative, isSettled, isUnread } from '@/lib/graphql/collection-watch';
+import {
+  collectionWatchReducer,
+  isAbsent,
+  isAuthoritative,
+  isSettled,
+  isUnresolved,
+} from '@/lib/graphql/collection-watch';
 import type { Keyed } from '@/lib/graphql/collection-watch';
 import { keyedStateWatchReducer } from '@/lib/graphql/keyed-state-watch';
 import { useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
@@ -154,9 +160,9 @@ type ClustersContextValue = {
   authoritative: boolean;
   // Whether the cluster `id` names does not exist (`isAbsent`); one awaiting deletion is gone.
   absent: (id: string) => boolean;
-  // Whether the list names `id` but could not read its current row (`isUnread`). A stale
-  // row may still be held for it.
-  unread: (id: string) => boolean;
+  // Whether the list names `id` but its latest frame's cluster did not resolve
+  // (`isUnresolved`). A stale row may still be held for it.
+  unresolved: (id: string) => boolean;
   // Whether every row on show is current (`isSettled`). A default is chosen only from one.
   settled: boolean;
 };
@@ -241,11 +247,11 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
 
   const authoritative = isAuthoritative(clusterState, phase);
   const absent = useCallback((id: string) => isAbsent(clusterState, phase, id), [clusterState, phase]);
-  const unread = useCallback((id: string) => isUnread(clusterState, id), [clusterState]);
+  const unresolved = useCallback((id: string) => isUnresolved(clusterState, id), [clusterState]);
   const settled = isSettled(clusterState, phase);
   const value = useMemo<ClustersContextValue>(
-    () => ({ clusters, phase, authoritative, absent, unread, settled }),
-    [clusters, phase, authoritative, absent, unread, settled],
+    () => ({ clusters, phase, authoritative, absent, unresolved, settled }),
+    [clusters, phase, authoritative, absent, unresolved, settled],
   );
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }

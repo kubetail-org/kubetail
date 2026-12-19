@@ -466,8 +466,9 @@ const reduceChatMessages = collectionWatchReducer(
 
 type ChatList = {
   chats: Chat[];
-  /** The ids the list names but could not read: chats that exist, though `chats` lacks them. */
-  unread: ReadonlySet<string>;
+  /** The ids of chats that exist but whose latest frame's chat did not resolve. `chats` holds
+   * the last row of each that had one, and lacks the rest. */
+  unresolved: ReadonlySet<string>;
   phase: SubscriptionPhase;
 };
 
@@ -491,7 +492,7 @@ export function useChats(): ChatList {
     [items],
   );
 
-  return { chats, unread: data?.unread ?? NONE, phase };
+  return { chats, unresolved: data?.unresolved ?? NONE, phase };
 }
 
 /**

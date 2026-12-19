@@ -74,7 +74,7 @@ vi.mock('@/lib/logs-view', () => ({ useLogsView: () => ({ clear: clearView }) })
 // The lookups over the records are the real ones.
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: records.current, unread: () => false }),
+  useClusters: () => ({ clusters: records.current, unresolved: () => false }),
 }));
 
 // The picker navigates itself rather than going through `setCluster`, so

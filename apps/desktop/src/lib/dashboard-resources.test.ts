@@ -363,12 +363,12 @@ describe('navPlaceOf', () => {
   });
 
   it('never reads the catalog for a pinned page', () => {
-    const unread = new Proxy([] as ServerKind[], {
+    const neverRead = new Proxy([] as ServerKind[], {
       get: () => {
         throw new Error('read the catalog');
       },
     });
-    expect(navPlaceOf(unread, 'overview')).toBeUndefined();
-    expect(navPlaceOf(unread, 'events')).toBeUndefined();
+    expect(navPlaceOf(neverRead, 'overview')).toBeUndefined();
+    expect(navPlaceOf(neverRead, 'events')).toBeUndefined();
   });
 });

@@ -31,7 +31,7 @@ export const DASHBOARD_CHAT_TABS_STORAGE_KEY = storageKey('dashboard-chat-tabs')
 
 export type DashboardChatTab = { chat: Chat };
 
-export type ActiveAbsence = 'loading' | 'deleted' | 'elsewhere' | 'unread';
+export type ActiveAbsence = 'loading' | 'deleted' | 'elsewhere' | 'unresolved';
 
 type DashboardChatTabsContextValue = {
   tabs: DashboardChatTab[];
@@ -64,7 +64,7 @@ function readStoredIDs(): string[] {
 export function DashboardChatTabsProvider({ children }: { children: ReactNode }) {
   const { chat: active } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { chats, unread, phase } = useChats();
+  const { chats, unresolved, phase } = useChats();
   // `known` is false before the window's cluster can be named: until then every chat
   // looks like another cluster's. A window on no cluster has every chat in another. The
   // URL names the cluster before its record arrives, and the tabs only filter on it.
@@ -85,8 +85,8 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
   const [reported, setReported] = useState<string | undefined>(undefined);
 
   const known = useMemo(() => new Map(chats.map((chat) => [chat.id, chat])), [chats]);
-  // A chat the list names but could not read exists, though it draws no tab.
-  const named = (id: string) => known.has(id) || unread.has(id);
+  // An unresolved chat exists, though without a held row it draws no tab.
+  const named = (id: string) => known.has(id) || unresolved.has(id);
 
   let next = ids;
   let nextAwaiting = awaiting;
@@ -145,7 +145,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
     let activeAbsence: ActiveAbsence | undefined;
     if (active !== undefined && !activeChat) {
       if (listedChat) activeAbsence = scoped ? 'elsewhere' : 'loading';
-      else if (unread.has(active)) activeAbsence = 'unread';
+      else if (unresolved.has(active)) activeAbsence = 'unresolved';
       else activeAbsence = foundDeleted(active) ? 'deleted' : 'loading';
     }
     const markDeleted = (id: string) => {
@@ -162,7 +162,7 @@ export function DashboardChatTabsProvider({ children }: { children: ReactNode })
       close,
       newChat: () => select(undefined),
     };
-  }, [ids, known, unread, phase, scopeID, scoped, active, awaiting, reported, navigate]);
+  }, [ids, known, unresolved, phase, scopeID, scoped, active, awaiting, reported, navigate]);
 
   return <DashboardChatTabsContext.Provider value={value}>{children}</DashboardChatTabsContext.Provider>;
 }
