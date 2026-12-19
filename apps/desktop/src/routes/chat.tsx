@@ -14,8 +14,9 @@
 
 // A chat that has not started. Nothing is written until the first send, which
 // creates the chat and moves the window to its route — so a stray visit leaves no
-// empty row in the sidebar. Under the composer, a glance at the cluster, whose Ask
-// joins a question onto the draft, keeping what was typed, and sends nothing.
+// empty row in the sidebar. Under the composer, as wide as it, a glance at what in
+// the cluster needs attention, whose Ask joins a question onto the draft, keeping what
+// was typed, and sends nothing.
 import { createRoute, useNavigate } from '@tanstack/react-router';
 
 import { CenteredColumn } from '@/components/chat/centered-column';
@@ -41,13 +42,14 @@ function Chat() {
 
   return (
     // The page scrolls as a whole when it is taller than the window.
-    <div className="flex-1 overflow-y-auto">
+    <div className="flex flex-1 flex-col overflow-y-auto">
       <CenteredColumn>
         <NewChatPane
           mode="chat"
           stacked
           empty={
-            <h1 className="text-center text-[28px]/9.5 font-normal text-foreground">Ask your cluster anything.</h1>
+            // 40px above the box, against the stack's 32px under it.
+            <h1 className="mb-2 text-center text-[28px]/9.5 font-normal text-foreground">Ask your cluster anything.</h1>
           }
           below={
             // The outbox asks for the box, which takes focus once it holds the question.

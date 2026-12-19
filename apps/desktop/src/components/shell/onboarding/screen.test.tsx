@@ -45,10 +45,11 @@ const ANTHROPIC: Model = {
   label: 'Claude Opus 5.5',
   efforts: [],
   defaultEffort: '',
+  isDefault: false,
 };
 
-const skip = () => screen.getByRole('button', { name: 'Skip for now' });
-const getStarted = () => screen.getByRole('button', { name: 'Get started' });
+const setUpLater = () => screen.getByRole('button', { name: 'Set up later' });
+const done = () => screen.getByRole('button', { name: 'Done' });
 
 beforeEach(() => {
   catalog.current = { models: [], snapshotComplete: true, live: true, phase: 'live' };
@@ -65,9 +66,8 @@ describe('OnboardingScreen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Welcome to Kubetail' })).toBeInTheDocument();
     expect(screen.getByTestId('app-mark')).toHaveClass('size-13');
     const providers = screen.getByRole('region', { name: 'Configure model providers' });
-    expect(within(providers).getByText('Dashboard works without AI')).toBeInTheDocument();
+    expect(within(providers).getByText('Optional for browsing the dashboard')).toBeInTheDocument();
     expect(within(providers).getByTestId('provider-tiles')).toBeInTheDocument();
-    expect(screen.getByText('Change in Settings later')).toBeInTheDocument();
   });
 
   it('draws the clusters pill under the provider tiles', () => {
@@ -104,7 +104,7 @@ describe('OnboardingScreen', () => {
     fireEvent.pointerDown(band, { button: 0 });
     expect(pressed).toHaveBeenCalledOnce();
     expect(band).toContainElement(screen.getByTestId('color-scheme-menu'));
-    expect(band).not.toContainElement(skip());
+    expect(band).not.toContainElement(setUpLater());
   });
 
   it('reserves the traffic lights on macOS and draws no caption buttons', () => {
@@ -135,34 +135,34 @@ describe('OnboardingScreen', () => {
     expect(useAppShortcuts).toHaveBeenLastCalledWith(true);
   });
 
-  it('finishes from Skip for now, just before Get started, while nothing is connected', () => {
+  it('finishes from Set up later, just before Done, while nothing is connected', () => {
     const onFinish = vi.fn();
     render(<OnboardingScreen onFinish={onFinish} />);
-    expect(getStarted()).toBeDisabled();
-    expect(skip().nextElementSibling).toBe(getStarted());
-    fireEvent.click(skip());
+    expect(done()).toBeDisabled();
+    expect(setUpLater().nextElementSibling).toBe(done());
+    fireEvent.click(setUpLater());
     expect(onFinish).toHaveBeenCalledOnce();
   });
 
-  it('enables Get started once the catalog serves a provider', () => {
+  it('enables Done once the catalog serves a provider', () => {
     const onFinish = vi.fn();
     const { rerender } = render(<OnboardingScreen onFinish={onFinish} />);
-    expect(getStarted()).toBeDisabled();
+    expect(done()).toBeDisabled();
 
     catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true, phase: 'live' };
     rerender(<OnboardingScreen onFinish={onFinish} />);
-    expect(getStarted()).toBeEnabled();
-    fireEvent.click(getStarted());
+    expect(done()).toBeEnabled();
+    fireEvent.click(done());
     expect(onFinish).toHaveBeenCalledOnce();
   });
 
-  it('holds Get started while the catalog is held through a reconnect', () => {
+  it('holds Done while the catalog is held through a reconnect', () => {
     catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: false, phase: 'reconnecting' };
     const { rerender } = render(<OnboardingScreen onFinish={vi.fn()} />);
-    expect(getStarted()).toBeDisabled();
+    expect(done()).toBeDisabled();
 
     catalog.current = { models: [ANTHROPIC], snapshotComplete: true, live: true, phase: 'live' };
     rerender(<OnboardingScreen onFinish={vi.fn()} />);
-    expect(getStarted()).toBeEnabled();
+    expect(done()).toBeEnabled();
   });
 });

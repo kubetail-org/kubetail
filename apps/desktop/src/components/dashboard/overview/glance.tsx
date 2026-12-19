@@ -12,22 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A new chat's look at its cluster, under the composer: the cluster's name, with the
-// namespace scope the counts are under, and a way to its Overview, the Overview's tiles, and a compact *Needs attention* whose Ask hands the
-// caller a question for the draft. Nothing at all without a synced cache.
+// A new chat's look at its cluster, under the composer: the *Needs attention* pill, whose rows
+// hand the caller a question for the draft. Nothing at all without a synced cache.
 import { Link } from '@tanstack/react-router';
 
 import { whyDraft } from '@/components/dashboard/ask-about-object';
-import { SyncingIcon } from '@/components/primitives/syncing-icon';
-import { VisibleText } from '@/components/primitives/visible-text';
-import { useActiveCluster } from '@/lib/active-cluster';
-import { displayName } from '@/lib/clusters';
 import { useNamespaceScope } from '@/lib/namespace-scope';
 import { useOverview } from '@/lib/overview';
-import { visibleTitle } from '@/lib/visible-text';
 
-import { CompactNeedsAttention } from './needs-attention';
-import { Tiles } from './tiles';
+import { AttentionPill } from './attention-pill';
 
 type OverviewGlanceProps = {
   /** A row's Ask, with the question to put in the draft. It sends nothing. */
@@ -37,59 +30,50 @@ type OverviewGlanceProps = {
 };
 
 export function OverviewGlance({ onAsk, canAsk }: OverviewGlanceProps) {
-  const { cluster } = useActiveCluster();
   const { namespace } = useNamespaceScope();
-  const { active, syncing, live, failed, nodes, pods, problems, namespaces, warnings } = useOverview();
+  const { active, syncing, failed, pods, problems } = useOverview();
   if (!active) return null;
+  if (failed) {
+    return (
+      <p className="flex items-center justify-center gap-3 text-xs text-muted-foreground">
+        The overview could not be loaded.
+        <Link
+          to="/dashboard"
+          search={(prev) => ({ ...prev, resource: 'overview' })}
+          className="hover:text-foreground hover:underline"
+        >
+          Open Overview
+        </Link>
+      </p>
+    );
+  }
+  // Until the first reading the pill's place is kept, so the composer above it does not move when
+  // it lands.
+  if (pods === undefined) return <div aria-hidden className="h-7" />;
+  // A cache can be paused, disconnected or behind, so an empty reading claims no all-clear: the
+  // pill names only problems the cache saw. A replay holding an empty reading has no problems
+  // section, and keeps the link.
+  if (problems === undefined || problems.count === 0) {
+    return (
+      <p className="flex h-7 items-center justify-center text-xs text-muted-foreground">
+        <Link
+          to="/dashboard"
+          search={(prev) => ({ ...prev, resource: 'overview' })}
+          className="hover:text-foreground hover:underline"
+        >
+          Open Overview
+        </Link>
+      </p>
+    );
+  }
   return (
-    // A container, so the compact tiles reflow by the column's width too.
-    <div className="@container mt-2.5 flex flex-col gap-5">
-      <div className="flex flex-col gap-2">
-        <div className="flex h-5 items-center justify-between gap-3 px-1 text-xs text-muted-foreground">
-          {/* The namespace keeps up to half the row, so a long cluster name never hides the scope. */}
-          <div className="flex min-w-0 items-center gap-1">
-            {cluster && (
-              <span className="min-w-0 truncate" title={visibleTitle(displayName(cluster))}>
-                <VisibleText text={displayName(cluster)} />
-              </span>
-            )}
-            {namespace !== undefined && (
-              <span className="max-w-1/2 shrink-0 truncate" title={visibleTitle(namespace)}>
-                {'· '}
-                <VisibleText text={namespace} />
-              </span>
-            )}
-          </div>
-          <Link
-            to="/dashboard"
-            search={(prev) => ({ ...prev, resource: 'overview' })}
-            className="shrink-0 hover:text-foreground hover:underline"
-          >
-            Open Overview
-          </Link>
-        </div>
-        <hr className="border-border" />
-        {/* As on the Overview page: until the cache catches up, no count is final. */}
-        {syncing && (
-          <p className="flex items-center gap-1.5 px-1 text-xs/4.5 text-muted-foreground">
-            <SyncingIcon className="size-3" />
-            Still syncing — counts may be incomplete.
-          </p>
-        )}
-      </div>
-      {failed ? (
-        <p className="px-1 text-xs text-muted-foreground">The overview could not be loaded.</p>
-      ) : (
-        <>
-          <Tiles nodes={nodes} pods={pods} namespaces={namespaces} warnings={warnings} live={live} compact />
-          <CompactNeedsAttention
-            problems={problems}
-            syncing={syncing}
-            canAsk={canAsk}
-            onAsk={(pod) => onAsk(whyDraft(pod))}
-          />
-        </>
-      )}
-    </div>
+    <AttentionPill
+      problems={problems}
+      pods={pods}
+      syncing={syncing}
+      canAsk={canAsk}
+      onAsk={(pod) => onAsk(whyDraft(pod))}
+      namespace={namespace}
+    />
   );
 }

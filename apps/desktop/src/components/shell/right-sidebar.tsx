@@ -35,11 +35,12 @@ import { useRightSidebar } from '@/lib/right-sidebar';
 
 // Drag-resize bounds (px), per mode like the width itself: the two panels hold different
 // things. No fixed maximum: a drag stops where the page reaches its floor, and a stored
-// width wider than the window has room for shrinks to fit. `initial` is wide enough for a
-// transcript to read on first open.
+// width wider than the window has room for shrinks to fit. `initial` leaves the page most
+// of a first-open window: chat mode's log view opens at its minimum, and the dashboard's
+// chat wide enough to draw the composer's settings row whole.
 const WIDTH: Record<AppMode, WidthBounds> = {
-  chat: { min: 240, max: Infinity, initial: 400 },
-  dashboard: { min: 240, max: Infinity, initial: 400 },
+  chat: { min: 240, max: Infinity, initial: 240 },
+  dashboard: { min: 240, max: Infinity, initial: 320 },
 };
 
 // The page's floor, as `min(PAGE_MIN_WIDTH px, 50%)` of the content row: enough for the

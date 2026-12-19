@@ -12,11 +12,12 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Overview, ProblemPod } from '@/lib/overview';
 
+import type { AttentionPillProps } from './attention-pill';
 import { renderOnDashboard } from './testutil';
 
 const { overview } = vi.hoisted(() => {
@@ -24,24 +25,18 @@ const { overview } = vi.hoisted(() => {
   return { overview: { current } };
 });
 vi.mock('@/lib/overview', () => ({ useOverview: () => overview.current }));
-vi.mock('@/lib/active-cluster', () => ({
-  useActiveCluster: () => ({ cluster: { id: 'c1', spec: { name: 'prod\u200b', source: {} } } }),
-}));
-// Each section is covered by its own suite; this one checks what each is handed.
-vi.mock('./tiles', () => ({ Tiles: (props: object) => <div data-testid="tiles">{JSON.stringify(props)}</div> }));
-const { needsAttention } = vi.hoisted(() => ({
-  needsAttention: { props: null as null | { onAsk: (pod: ProblemPod) => void } },
-}));
-vi.mock('./needs-attention', () => ({
-  CompactNeedsAttention: (props: { onAsk: (pod: ProblemPod) => void }) => {
-    needsAttention.props = props;
-    return <div data-testid="needs-attention">{JSON.stringify(props)}</div>;
+// The pill is covered by its own suite; this one checks what it is handed.
+const { pill } = vi.hoisted(() => ({ pill: { props: null as null | AttentionPillProps } }));
+vi.mock('./attention-pill', () => ({
+  AttentionPill: (props: AttentionPillProps) => {
+    pill.props = props;
+    return <span data-testid="pill">{JSON.stringify(props)}</span>;
   },
 }));
 
 const { OverviewGlance } = await import('./glance');
 
-const propsOf = (testId: string) => JSON.parse(screen.getByTestId(testId).textContent ?? '{}');
+const pillProps = () => JSON.parse(screen.getByTestId('pill').textContent ?? '{}');
 const onAsk = vi.fn();
 
 const POD: ProblemPod = {
@@ -55,91 +50,90 @@ const POD: ProblemPod = {
   sinceSeen: false,
 };
 
+const LANDED: Overview = {
+  active: true,
+  syncing: false,
+  live: true,
+
+  failed: false,
+  pods: { running: 1, failing: 1, pending: 0, total: 2 },
+  problems: { count: 1, rows: [POD] },
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
-  needsAttention.props = null;
+  pill.props = null;
 });
 
 describe('OverviewGlance', () => {
-  it('names the cluster, spelled out, and hands the compact sections their part', async () => {
-    const pods = { running: 1, failing: 1, pending: 0, total: 2 };
-    overview.current = {
-      active: true,
-      syncing: true,
-      live: true,
-      failed: false,
-      nodes: { ready: 1, total: 1 },
-      pods,
-      problems: { count: 1, rows: [POD] },
-    };
+  // A cache can be paused, disconnected or behind, so an empty reading claims no all-clear.
+  it('links to the Overview in place of the pill for a reading with no problems', async () => {
+    overview.current = { ...LANDED, problems: { count: 0, rows: [] } };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    expect(screen.getByRole('link', { name: 'Open Overview' }).parentElement).toHaveTextContent(
-      'prod\\u{200B}Open Overview',
-    );
-    expect(propsOf('tiles')).toEqual({ nodes: { ready: 1, total: 1 }, pods, live: true, compact: true });
-    expect(propsOf('needs-attention')).toMatchObject({ problems: { count: 1 }, syncing: true, canAsk: true });
+    expect(screen.queryByTestId('pill')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Overview' })).toHaveAttribute('href', '/dashboard?resource=overview');
   });
 
-  // The counts are the namespace scope's, so a quiet namespace must not read as a quiet cluster.
-  it('names the namespace scope beside the cluster, keeping it room of its own', async () => {
-    overview.current = { active: true, syncing: false, live: true, failed: false };
-    await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />, '/dashboard?namespace=shop');
-    expect(screen.getByTitle('shop')).toHaveClass('shrink-0', 'max-w-1/2');
-    expect(screen.getByTitle('prod\\u{200B}')).toHaveClass('min-w-0', 'truncate');
-    expect(screen.getByRole('link', { name: 'Open Overview' }).parentElement).toHaveTextContent(
-      'prod\\u{200B}· shopOpen Overview',
-    );
-  });
-
-  it('hands the rows whether the draft takes a question now', async () => {
-    overview.current = { active: true, syncing: false, live: true, failed: false };
+  it('hands the pill the counts, the rows and whether the cache syncs', async () => {
+    overview.current = { ...LANDED, syncing: true };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk={false} />);
-    expect(propsOf('needs-attention')).toMatchObject({ canAsk: false });
+    expect(pillProps()).toMatchObject({
+      problems: { count: 1 },
+      pods: { failing: 1, pending: 0 },
+      syncing: true,
+      canAsk: false,
+    });
   });
 
-  it('says its counts may be short while the cache catches up, and only then', async () => {
-    overview.current = { active: true, syncing: true, live: true, failed: false };
-    const view = await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    expect(
-      within(screen.getByText('Still syncing — counts may be incomplete.')).getByTestId('syncing-icon'),
-    ).toBeVisible();
+  // The count is the namespace scope's, so a quiet namespace must not read as a quiet cluster.
+  it('hands the pill the namespace scope its counts are under', async () => {
+    overview.current = LANDED;
+    const view = await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />, '/dashboard?namespace=shop');
+    expect(pillProps()).toMatchObject({ namespace: 'shop' });
     view.unmount();
 
-    overview.current = { active: true, syncing: false, live: true, failed: false };
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    expect(screen.queryByText(/Still syncing/)).not.toBeInTheDocument();
+    expect(pillProps()).not.toHaveProperty('namespace');
   });
 
   it('hands the caller a question about the pod a row asks about', async () => {
-    overview.current = { active: true, syncing: false, live: true, failed: false, problems: { count: 1, rows: [POD] } };
+    overview.current = LANDED;
     await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    needsAttention.props!.onAsk(POD);
+    pill.props!.onAsk(POD);
     expect(onAsk).toHaveBeenCalledExactlyOnceWith('Why is pod web-1 in shop CrashLoopBackOff?');
   });
 
-  it('opens the dashboard’s Overview, keeping the window’s scope', async () => {
+  // A held or missing reading claims nothing, and the composer above does not move when it lands.
+  // A held empty reading has pods but no problems section: the link makes no claim, so it stays.
+  it('keeps the Overview link through a replay of an empty reading', async () => {
+    overview.current = { ...LANDED, live: false, problems: undefined };
+    await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
+    expect(screen.getByRole('link', { name: 'Open Overview' })).toBeInTheDocument();
+  });
+
+  it('keeps the pill’s place until the first reading', async () => {
     overview.current = { active: true, syncing: false, live: true, failed: false };
+    const { container } = await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
+    expect(screen.queryByTestId('pill')).not.toBeInTheDocument();
+    expect(container.querySelector('.h-7')).toBeInTheDocument();
+  });
+
+  it('says the overview could not be loaded when its watch was refused, and opens it', async () => {
+    overview.current = { active: true, syncing: false, live: false, failed: true };
     const { router } = await renderOnDashboard(
       <OverviewGlance onAsk={onAsk} canAsk />,
       '/dashboard?cluster=c-prod&resource=pods',
     );
+    expect(screen.getByText('The overview could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByTestId('pill')).not.toBeInTheDocument();
     act(() => screen.getByRole('link', { name: 'Open Overview' }).click());
     await waitFor(() => expect(router.state.location.search).toEqual({ cluster: 'c-prod', resource: 'overview' }));
   });
 
-  it('says the overview could not be loaded when its watch was refused, not spin', async () => {
-    overview.current = { active: true, syncing: false, live: false, failed: true };
-    await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    expect(screen.getByText('The overview could not be loaded.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Overview' })).toBeInTheDocument();
-    expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('needs-attention')).not.toBeInTheDocument();
-  });
-
   it('draws nothing without a synced cache', async () => {
-    overview.current = { active: false, syncing: false, live: true, failed: false };
-    await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
-    expect(screen.queryByTestId('tiles')).not.toBeInTheDocument();
-    expect(screen.queryByText('Open Overview')).not.toBeInTheDocument();
+    overview.current = { ...LANDED, active: false };
+    const { container } = await renderOnDashboard(<OverviewGlance onAsk={onAsk} canAsk />);
+    expect(screen.queryByTestId('pill')).not.toBeInTheDocument();
+    expect(container.querySelector('.h-7')).not.toBeInTheDocument();
   });
 });

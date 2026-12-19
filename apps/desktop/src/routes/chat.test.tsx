@@ -118,7 +118,7 @@ describe('chat route', () => {
     expect(paneProps.current).toMatchObject({ mode: 'chat' });
   });
 
-  it('stacks the headline, the composer and the glance from the top', async () => {
+  it('stacks the headline, the composer and the glance', async () => {
     await render();
     expect(paneProps.current).toMatchObject({ stacked: true });
     draw(paneProps.current!.empty as ReactNode);

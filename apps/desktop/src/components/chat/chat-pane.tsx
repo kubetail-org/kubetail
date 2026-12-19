@@ -43,8 +43,8 @@ type NewChatPaneProps = {
   /** What fills the space above the composer. */
   empty: ReactNode;
   /**
-   * Draw `empty`, the composer and `below` as one stack from the top, which the
-   * caller scrolls as a whole.
+   * Draw `empty`, the composer and `below` as one stack, centred a little above
+   * the middle of a flex column, which the caller scrolls as a whole.
    */
   stacked?: boolean;
   /** What a stacked pane draws under the composer. */
@@ -87,7 +87,9 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
 
   if (stacked) {
     return (
-      <div className="flex flex-col gap-5 pt-7.5 pb-4">
+      // `my-auto`, not `justify-center`: a stack taller than the window starts at the
+      // scroll origin rather than above it. `pb-14` lifts it above the middle.
+      <div className="my-auto flex flex-col gap-8 pb-14">
         {empty}
         {composer}
         {below}
