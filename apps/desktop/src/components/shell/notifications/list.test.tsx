@@ -33,7 +33,7 @@ const onProd = notificationRecord({ id: 'on-prod', title: 'On prod', clusterID: 
 const onDev = notificationRecord({ id: 'on-dev', title: 'On dev', clusterID: 'c-dev' });
 
 const list = (props: Partial<NotificationListProps> = {}) => (
-  <NotificationList notifications={[plain, readOne]} variant="inbox" onPress={onPress} {...props} />
+  <NotificationList notifications={[plain, readOne]} phase="live" variant="inbox" onPress={onPress} {...props} />
 );
 const row = (title: string) => screen.getByRole('button', { name: new RegExp(title) });
 const many = (count: number, extra: Partial<Notification> = {}) =>
@@ -47,9 +47,15 @@ beforeEach(() => {
 
 describe('NotificationList', () => {
   it('draws as loading before the notifications land, never as empty', () => {
-    render(list({ notifications: null }));
+    render(list({ notifications: null, phase: 'connecting' }));
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByText('No notifications')).not.toBeInTheDocument();
+  });
+
+  it('says the notifications could not be loaded when their read is refused before they land', () => {
+    render(list({ notifications: null, phase: 'failed' }));
+    expect(screen.getByText('The notifications could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
   });
 
   it('says No notifications with none', () => {

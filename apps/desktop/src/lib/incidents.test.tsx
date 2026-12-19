@@ -430,11 +430,11 @@ describe('useIncidentOccurrenceEventFeed', () => {
       occurrenceFrame({ id: 'o2', seq: 2, startedAt: '2026-11-01T00:00:00Z' }),
     );
     rerender();
-    expect(result.current.snapshotComplete).toBe(false);
+    expect(result.current.phase).toBe('connecting');
 
     pushOccurrences(occurrenceBookmark('i1'));
     rerender();
-    expect(result.current.snapshotComplete).toBe(true);
+    expect(result.current.phase).toBe('live');
     expect(result.current.occurrences.map((o) => o.seq)).toEqual([2, 1]);
 
     pushOccurrences(occurrenceFrame({ id: 'o2', seq: 2, endedAt: '2026-11-02T00:00:00Z', endReason: 'Resolved' }));
@@ -449,16 +449,23 @@ describe('useIncidentOccurrenceEventFeed', () => {
     pushOccurrences(occurrenceFrame({ id: 'o1', incidentID: 'i1' }), occurrenceBookmark('i1'));
     rerender({ id: 'i2' });
     expect(result.current.occurrences).toEqual([]);
-    expect(result.current.snapshotComplete).toBe(false);
+    expect(result.current.phase).toBe('connecting');
 
     pushOccurrences(occurrenceFrame({ id: 'o9', incidentID: 'i1' }), occurrenceBookmark('i1'));
     rerender({ id: 'i2' });
     expect(result.current.occurrences).toEqual([]);
-    expect(result.current.snapshotComplete).toBe(false);
+    expect(result.current.phase).toBe('connecting');
 
     pushOccurrences(occurrenceBookmark('i2'));
     rerender({ id: 'i2' });
-    expect(result.current.snapshotComplete).toBe(true);
+    expect(result.current.phase).toBe('live');
+  });
+
+  it('fails when its feed is refused before its Bookmark', () => {
+    const { result, rerender } = renderHook(() => useIncidentOccurrenceEventFeed('i1'));
+    folds.get('IncidentOccurrenceEventFeed')!.error = new CombinedError({ networkError: new Error('refused') });
+    rerender();
+    expect(result.current.phase).toBe('failed');
   });
 
   it('keeps the newest 100', () => {

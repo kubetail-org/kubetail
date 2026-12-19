@@ -15,6 +15,8 @@
 // One incident: the facts its row shows, its subject's attributes, its triage, and
 // its occurrences from the feed, which is subscribed while the detail is mounted.
 // Drawn while the dialog is open, it marks read each notification that leads to it.
+import { snapshotState } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { humanDuration } from '@/lib/human-duration';
 import { END_REASON_TEXT, MAX_OCCURRENCES, useIncidentOccurrenceEventFeed } from '@/lib/incidents';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
@@ -34,7 +36,7 @@ export function IncidentDetail({
   // False while the dialog closes through its exit animation: nothing is marked read then.
   open: boolean;
 }) {
-  const { occurrences, snapshotComplete } = useIncidentOccurrenceEventFeed(incident.id);
+  const { occurrences, phase } = useIncidentOccurrenceEventFeed(incident.id);
   return (
     <section aria-label="Incident" className="flex flex-col gap-4 text-sm">
       {open && <MarkNotificationsRead incidentID={incident.id} />}
@@ -45,25 +47,42 @@ export function IncidentDetail({
       <IncidentTriageSection incident={incident} target={target} />
       <div className="flex flex-col gap-2">
         <h4 className="text-xs font-medium text-muted-foreground">Occurrences</h4>
-        {snapshotComplete ? (
-          <>
-            {incident.occurrenceCount > MAX_OCCURRENCES && (
-              <p className="text-xs text-muted-foreground">
-                Showing the newest {MAX_OCCURRENCES} of {incident.occurrenceCount} occurrences.
-              </p>
-            )}
-            <ul aria-label="Occurrences" className="flex flex-col gap-2">
-              {occurrences.map((occurrence) => (
-                <Occurrence key={occurrence.id} occurrence={occurrence} />
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="text-xs text-muted-foreground">Loading occurrences…</p>
-        )}
+        <Occurrences incident={incident} occurrences={occurrences} phase={phase} />
       </div>
     </section>
   );
+}
+
+function Occurrences({
+  incident,
+  occurrences,
+  phase,
+}: {
+  incident: Incident;
+  occurrences: IncidentOccurrence[];
+  phase: SubscriptionPhase;
+}) {
+  switch (snapshotState(phase)) {
+    case 'loading':
+      return <p className="text-xs text-muted-foreground">Loading occurrences…</p>;
+    case 'failed':
+      return <p className="text-xs text-muted-foreground">The occurrences could not be loaded.</p>;
+    case 'held':
+      return (
+        <>
+          {incident.occurrenceCount > MAX_OCCURRENCES && (
+            <p className="text-xs text-muted-foreground">
+              Showing the newest {MAX_OCCURRENCES} of {incident.occurrenceCount} occurrences.
+            </p>
+          )}
+          <ul aria-label="Occurrences" className="flex flex-col gap-2">
+            {occurrences.map((occurrence) => (
+              <Occurrence key={occurrence.id} occurrence={occurrence} />
+            ))}
+          </ul>
+        </>
+      );
+  }
 }
 
 function MarkNotificationsRead({ incidentID }: { incidentID: string }) {

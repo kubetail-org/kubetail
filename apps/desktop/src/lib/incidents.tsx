@@ -43,7 +43,7 @@ import { eventFeedReducer } from '@/lib/graphql/event-feed';
 import type { EventFeedHistory } from '@/lib/graphql/event-feed';
 import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { combinePhases, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
-import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
+import type { SubscriptionPhase, SubscriptionReducer } from '@/lib/graphql/use-folded-subscription';
 import { useKeyedSend } from '@/lib/graphql/use-keyed-send';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useSend } from '@/lib/graphql/use-send';
@@ -456,6 +456,20 @@ const reduceOccurrences = eventFeedReducer(
   },
 );
 
+// Folds the frames for `incidentID` alone, onto its own history.
+function reduceIncidentOccurrences(
+  incidentID: string | undefined,
+): SubscriptionReducer<IncidentOccurrenceEventFeedSubscription, OccurrenceHistory> {
+  const reduce = (prev: OccurrenceHistory | undefined, frames: IncidentOccurrenceEventFeedSubscription[]) => {
+    const ownHistory = prev?.incidentID === incidentID ? prev : undefined;
+    const ownFrames = frames
+      .map(({ incidentOccurrenceEventFeed }) => incidentOccurrenceEventFeed)
+      .filter((frame) => frame.incidentID === incidentID);
+    return { ...reduceOccurrences(ownHistory, ownFrames), incidentID };
+  };
+  return Object.assign(reduce, { delivery: reduceOccurrences.delivery });
+}
+
 const NO_OCCURRENCES: IncidentOccurrence[] = [];
 
 /**
@@ -465,26 +479,24 @@ const NO_OCCURRENCES: IncidentOccurrence[] = [];
  */
 export function useIncidentOccurrenceEventFeed(incidentID: string | undefined): {
   occurrences: IncidentOccurrence[];
-  snapshotComplete: boolean;
+  phase: SubscriptionPhase;
 } {
-  const { data } = useFoldedSubscription(
+  const { data, phase } = useFoldedSubscription(
     {
       query: IncidentOccurrenceEventFeedDocument,
       variables: { incidentID: incidentID ?? '' },
       pause: incidentID === undefined,
     },
-    (prev: OccurrenceHistory | undefined, frames: IncidentOccurrenceEventFeedSubscription[]) => {
-      const ownHistory = prev?.incidentID === incidentID ? prev : undefined;
-      const ownFrames = frames
-        .map(({ incidentOccurrenceEventFeed }) => incidentOccurrenceEventFeed)
-        .filter((frame) => frame.incidentID === incidentID);
-      return { ...reduceOccurrences(ownHistory, ownFrames), incidentID };
-    },
+    useMemo(() => reduceIncidentOccurrences(incidentID), [incidentID]),
     { unshared: true },
   );
   // The accumulator still holds the last incident's history for the render the id flips in.
+  // Its phase is the last incident's too, so this one's is connecting, or failed.
   const history = data?.incidentID === incidentID ? data : undefined;
-  return { occurrences: history?.events ?? NO_OCCURRENCES, snapshotComplete: history?.snapshotComplete ?? false };
+  return {
+    occurrences: history?.events ?? NO_OCCURRENCES,
+    phase: history || phase === 'failed' ? phase : 'connecting',
+  };
 }
 
 export type MonitorTargetEnabledSet = {
