@@ -2,7 +2,7 @@
 title: A send is refused by the server, and the composer draws why
 date: 2026-12-19
 scope: cross-cutting
-status: Accepted
+status: Superseded by [a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why](2026-12-19-a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why.md)
 ---
 
 # A send is refused by the server, and the composer draws why
