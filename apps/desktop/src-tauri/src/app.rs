@@ -382,6 +382,12 @@ pub fn run() {
                 AppMonitors(app.handle().clone()),
                 Some(window_state::path(&folders)),
             );
+            #[cfg(target_os = "macos")]
+            let state = {
+                let mut state = state;
+                state.window_manager.hold_traffic_lights();
+                state
+            };
 
             // Create the main window. All windows are built in code
             // (`tauri.conf.json` declares none); `build_window` owns chrome and

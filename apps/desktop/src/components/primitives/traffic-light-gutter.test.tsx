@@ -18,10 +18,10 @@ import { describe, expect, it } from 'vitest';
 import { TrafficLightGutter } from './traffic-light-gutter';
 
 describe('TrafficLightGutter', () => {
-  it('reserves 76px for the lights, hidden from assistive tech', () => {
+  it('reserves 88px for the lights, hidden from assistive tech', () => {
     render(<TrafficLightGutter />);
     const gutter = screen.getByTestId('traffic-light-gutter');
-    expect(gutter.style.width).toBe('76px');
+    expect(gutter.style.width).toBe('88px');
     expect(gutter).toHaveAttribute('aria-hidden', 'true');
     expect(gutter).toHaveClass('shrink-0');
   });

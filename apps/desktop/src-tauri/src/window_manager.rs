@@ -522,6 +522,12 @@ pub struct WindowManager {
     /// Where the frames are kept across launches ([`window_state::path`]).
     /// `None` keeps them for this session only.
     state_path: Option<PathBuf>,
+
+    /// Whether each window holds its traffic lights in its bar
+    /// ([`Self::hold_traffic_lights`]). Off under the mock runtime, whose
+    /// windows have no AppKit window to reach.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    holds_traffic_lights: bool,
 }
 
 impl WindowManager {
@@ -542,6 +548,7 @@ impl WindowManager {
             log_groups: Mutex::new(LogGroups::default()),
             save_lock: Mutex::new(()),
             state_path,
+            holds_traffic_lights: false,
         }
     }
 
@@ -551,6 +558,15 @@ impl WindowManager {
             warn_on_error(window.hide(), "failed to hide a window on quit");
         }
     }
+
+    /// Holds each window's macOS traffic lights in its bar, which tao's inset
+    /// alone does not ([`crate::traffic_lights`]). Only the real app calls it.
+    // coverage:ignore-start only the real app calls it; the tests run the mock runtime
+    #[cfg(target_os = "macos")]
+    pub fn hold_traffic_lights(&mut self) {
+        self.holds_traffic_lights = true;
+    }
+    // coverage:ignore-stop
 
     /// Create a fresh window with a unique label (`window-1`, `window-2`, …) —
     /// never reuses an existing one. Opens nothing once a quit has begun.
@@ -1138,6 +1154,21 @@ impl WindowManager {
         }
 
         let window = builder.build()?;
+
+        // coverage:ignore-start only the real app holds the lights; the mock has no AppKit window
+        #[cfg(target_os = "macos")]
+        if self.holds_traffic_lights {
+            let (x, y) = traffic_light_position(spec.bar_height);
+            let built = window.clone();
+            window.run_on_main_thread(move || {
+                if let Ok(ns_window) = built.ns_window() {
+                    // SAFETY: tao's NSWindow, alive while `built` is, on the main thread.
+                    let ns_window = unsafe { &*ns_window.cast::<objc2_app_kit::NSWindow>() };
+                    crate::traffic_lights::hold_inset(ns_window, x, y);
+                }
+            })?;
+        }
+        // coverage:ignore-stop
 
         // Anchor the next cascade step (for paths with no focused window).
         *self.last_built.lock().unwrap_or_else(|p| p.into_inner()) = Some(label.to_string());
