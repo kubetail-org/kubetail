@@ -14,9 +14,9 @@
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { expectCodeText } from '@/test-utils';
+import { MAC_USER_AGENT, NON_MAC_USER_AGENT, expectCodeText, restoreUserAgent, setUserAgent } from '@/test-utils';
 
 import type { Column } from './columns';
 import { LogViewerToolbar, type LogViewerToolbarProps } from './toolbar';
@@ -163,19 +163,42 @@ describe('LogViewerToolbar', () => {
   describe('in the bar layout', () => {
     const box = () => screen.getByRole('textbox', { name: 'Grep' });
 
-    it('places the jump and the playback pill before the title, and the grep box and View after it', () => {
+    it("draws the bar's buttons round, washed as the app bar's are where they sit on the bar", () => {
+      renderToolbar({ layout: 'bar', grep: '' });
+      for (const name of ['Jump to a time', 'Search', 'View']) {
+        expect(button(name)).toHaveClass('rounded-full', 'hover:bg-app-bar-hover');
+      }
+      for (const name of ['Jump to the start', 'Pause', 'Jump to the end']) {
+        expect(button(name)).toHaveClass('rounded-full');
+        expect(button(name)).not.toHaveClass('hover:bg-app-bar-hover');
+      }
+    });
+
+    it("leaves the panel's buttons as the library draws them", () => {
+      renderToolbar();
+      expect(button('Jump to a time')).not.toHaveClass('rounded-full');
+      expect(button('Pause')).not.toHaveClass('rounded-full');
+    });
+
+    it('groups the jump and the playback pill in the first column, and the grep box and View at the end', () => {
       renderToolbar({ layout: 'bar' });
-      expect(button('Jump to a time').parentElement).toHaveClass('order-1');
-      expect(button('Pause').parentElement).toHaveClass('order-2', 'rounded-full', 'border');
+      expect(button('Pause').parentElement).toHaveClass('rounded-full', 'border');
       expect(button('Jump to the start').parentElement).toBe(button('Pause').parentElement);
       expect(button('Jump to the end').parentElement).toBe(button('Pause').parentElement);
-      expect(box().parentElement).toHaveClass('order-4', 'ml-auto');
-      expect(button('View').parentElement).toHaveClass('order-5');
+      const controls = button('Jump to a time').parentElement!;
+      expect(controls).toHaveClass('col-start-1');
+      expect([...controls.children]).toEqual([button('Jump to a time'), button('Pause').parentElement]);
+      const end = button('View').parentElement!;
+      expect(end).toHaveClass('col-start-3', 'justify-self-end');
+      expect([...end.children]).toEqual([box().parentElement, button('View')]);
     });
 
     it('draws a search box that opts out of the drag region', () => {
       renderToolbar({ layout: 'bar' });
       expect(box()).toHaveAttribute('placeholder', 'Search');
+      // Its border is drawn as the playback pill's, around a borderless box.
+      expect(box().parentElement).toHaveClass('h-7.5', 'rounded-full', 'border', 'bg-background');
+      expect(box()).toHaveClass('border-0', 'bg-transparent');
       expect(box()).toHaveAttribute('data-tauri-drag-region', 'false');
       expectCodeText(box());
     });
@@ -186,6 +209,110 @@ describe('LogViewerToolbar', () => {
       expect(screen.getAllByText('bad pattern')).toHaveLength(1);
       expect(box()).toHaveAttribute('aria-invalid', 'true');
       expect(box()).toHaveAccessibleDescription('bad pattern');
+    });
+
+    describe('with nothing to hold', () => {
+      const glass = () => screen.getByRole('button', { name: 'Search' });
+      afterEach(restoreUserAgent);
+
+      it('folds to a magnifying glass before View', () => {
+        renderToolbar({ layout: 'bar', grep: '' });
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(glass().nextElementSibling).toBe(button('View'));
+      });
+
+      it('opens on a press, focused, and folds again on a click away while empty', async () => {
+        const user = userEvent.setup();
+        renderToolbar({ layout: 'bar', grep: '' });
+        await user.click(glass());
+        expect(box()).toHaveFocus();
+        await user.click(document.body);
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+      });
+
+      it('folds on a press that takes no focus, such as one that drags the window', () => {
+        renderToolbar({ layout: 'bar', grep: '' });
+        fireEvent.click(glass());
+        const bar = document.createElement('div');
+        document.body.append(bar);
+        fireEvent.pointerDown(bar);
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        bar.remove();
+      });
+
+      it('stays open on a press in the box', () => {
+        renderToolbar({ layout: 'bar', grep: '' });
+        fireEvent.click(glass());
+        fireEvent.pointerDown(box());
+        expect(box()).toBeInTheDocument();
+      });
+
+      it('folds on Escape while empty, and stays open while it holds a draft', async () => {
+        const user = userEvent.setup();
+        renderToolbar({ layout: 'bar', grep: '' });
+        await user.click(glass());
+        await user.type(box(), 'panic{Escape}');
+        expect(box()).toHaveValue('panic');
+        await user.click(document.body);
+        expect(box()).toBeInTheDocument();
+
+        await user.clear(box());
+        await user.keyboard('{Escape}');
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(glass()).toHaveFocus();
+      });
+
+      it('leaves focus where a press away puts it', async () => {
+        const user = userEvent.setup();
+        renderToolbar({ layout: 'bar', grep: '' });
+        await user.click(glass());
+        await user.click(button('Pause'));
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(glass()).not.toHaveFocus();
+      });
+
+      it.each([
+        ['macOS', MAC_USER_AGENT, { metaKey: true }],
+        ['other platforms', NON_MAC_USER_AGENT, { ctrlKey: true }],
+      ])('opens and focuses on its shortcut on %s', (_, agent, modifier) => {
+        setUserAgent(agent);
+        renderToolbar({ layout: 'bar', grep: '' });
+        const pressed = fireEvent.keyDown(window, { key: 'f', ...modifier });
+        expect(pressed).toBe(false);
+        expect(box()).toHaveFocus();
+      });
+
+      it('focuses the box its shortcut finds already open', () => {
+        setUserAgent(MAC_USER_AGENT);
+        renderToolbar({ layout: 'bar', grep: 'error' });
+        expect(box()).not.toHaveFocus();
+        fireEvent.keyDown(window, { key: 'f', metaKey: true });
+        expect(box()).toHaveFocus();
+      });
+
+      it('folds when Tab leaves it empty', async () => {
+        const user = userEvent.setup();
+        renderToolbar({ layout: 'bar', grep: '' });
+        await user.click(glass());
+        await user.tab();
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+      });
+
+      it('leaves the find shortcut of the other platform alone', () => {
+        setUserAgent(MAC_USER_AGENT);
+        renderToolbar({ layout: 'bar', grep: '' });
+        fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
+        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+      });
+    });
+
+    it('stays open while a grep is in effect, the glass alone meaning no filter', async () => {
+      const user = userEvent.setup();
+      renderToolbar({ layout: 'bar', grep: 'error' });
+      await user.clear(box());
+      await user.click(document.body);
+      expect(box()).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
     });
   });
 });

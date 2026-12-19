@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { CSPProvider } from '@base-ui/react/csp-provider';
-import { createRootRoute, Outlet } from '@tanstack/react-router';
+import { createRootRoute, Outlet, useRouterState } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
 import { Provider as UrqlProvider } from 'urql';
 
@@ -26,6 +26,7 @@ import { AuthProvider } from '@/lib/auth';
 import { ClustersProvider } from '@/lib/clusters';
 import { createGraphqlClient } from '@/lib/graphql/client';
 import { KubeConfigProvider } from '@/lib/kube-config';
+import { LOGS_WINDOW_PATH } from '@/lib/log-windows';
 import { ModelsProvider } from '@/lib/models';
 import { ThemeProvider } from '@/lib/theme';
 
@@ -69,12 +70,14 @@ export function NotFound() {
 // `CSPProvider` keeps Base UI from rendering a `<style>` element, which the
 // production CSP refuses; `index.css` holds the rule it would carry.
 function RootComponent() {
+  // A log window's one loading screen is its page's; the app's windows start with the mark.
+  const logsWindow = useRouterState({ select: (state) => state.location.pathname === LOGS_WINDOW_PATH });
   return (
     <CSPProvider disableStyleElements>
       <WindowFrame>
         <ThemeProvider>
           <ErrorBoundary>
-            <ReadyGate>
+            <ReadyGate mark={!logsWindow}>
               <UrqlProvider value={gqlClient}>
                 <AuthProvider>
                   <ClustersProvider>

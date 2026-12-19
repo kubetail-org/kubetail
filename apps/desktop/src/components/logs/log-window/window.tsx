@@ -24,6 +24,7 @@ import type { ReactNode } from 'react';
 
 import { LogViewer } from '@/components/logs/log-viewer';
 import type { LogFeed } from '@/components/logs/log-viewer';
+import { Loading } from '@/components/primitives/loading';
 import { chatTitleOf, useChatMessages, useChats } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { reportHostError } from '@/lib/error-bus';
@@ -94,7 +95,9 @@ export function LogsWindow() {
           </Button>
         </Notice>
       ) : (
-        <Notice>Loading…</Notice>
+        <Notice>
+          <Loading />
+        </Notice>
       )}
     </>
   );
@@ -155,7 +158,11 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
       );
       break;
     case 'loading':
-      body = <Notice>Loading…</Notice>;
+      body = (
+        <Notice>
+          <Loading />
+        </Notice>
+      );
       break;
     case 'failed':
       body = <Notice>This log view could not be read.</Notice>;

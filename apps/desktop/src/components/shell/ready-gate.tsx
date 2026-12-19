@@ -16,7 +16,8 @@
 // accepting connections) — otherwise the first GraphQL call silently absorbs the
 // bind-wait and failures become stuck spinners instead of an explicit retry.
 // Every state draws the mark where index.html's static copy stood, so the mount
-// replaces one with the other and nothing moves.
+// replaces one with the other and nothing moves. A log window draws no mark, as
+// index.html's copy draws none there: its page's own `Loading` is its one loading screen.
 //
 // The app bar, the window's only title bar, mounts behind the gate, so the gate
 // draws its own drag strip. It overlays the top of the screen rather than taking
@@ -39,7 +40,7 @@ async function devHold(hold: string | undefined) {
 
 type State = { status: 'pending' } | { status: 'ready' } | { status: 'error'; message: string };
 
-export function ReadyGate({ children }: { children: React.ReactNode }) {
+export function ReadyGate({ children, mark = true }: { children: React.ReactNode; mark?: boolean }) {
   const [state, setState] = useState<State>({ status: 'pending' });
   const [attempt, setAttempt] = useState(0);
 
@@ -74,11 +75,12 @@ export function ReadyGate({ children }: { children: React.ReactNode }) {
       role="status"
       aria-live="polite"
       aria-busy={state.status === 'pending'}
-      className="relative flex min-h-(--app-min-h) flex-col items-center justify-center gap-3 bg-background p-6 text-sm"
+      // `pb-20` lifts the mark 28px above the middle, as index.html's copy: centred exactly, it reads low.
+      className="relative flex min-h-(--app-min-h) flex-col items-center justify-center gap-3 bg-background p-6 pb-20 text-sm"
     >
       {/* The app bar's 56px, so the macOS traffic lights sit in it */}
       <div data-testid="drag-strip" data-tauri-drag-region="deep" className="absolute inset-x-0 top-0 h-14" />
-      <AppMark size={80} />
+      {mark && <AppMark size={80} />}
       {state.status === 'pending' ? (
         <span className="sr-only">Starting…</span>
       ) : (

@@ -15,7 +15,7 @@
 // An open object in full, in the column beside the list: a header that stays put over the
 // kind's cards, which scroll.
 import { Button } from '@kubetail/ui/elements/button';
-import { ExternalLink } from 'lucide-react';
+import { ScrollText } from 'lucide-react';
 
 import { ActionsMenu } from '@/components/dashboard/actions-menu';
 import { Age, timestampMs } from '@/components/dashboard/age';
@@ -182,8 +182,8 @@ function Actions({
           disabled={disabled.includes('logs')}
           onClick={() => onAction('logs', object)}
         >
+          <ScrollText aria-hidden />
           Logs
-          <ExternalLink className="size-3.5" aria-hidden />
         </Button>
       )}
       <ActionsMenu

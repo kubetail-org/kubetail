@@ -385,7 +385,6 @@ describe('LogsWindow', () => {
     expect(viewer).toHaveAttribute('data-cluster', prod.id);
     expect(viewer).toHaveAttribute('data-grep', 'error');
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent('web');
   });
 
@@ -460,7 +459,7 @@ describe('LogsWindow across a reconnect', () => {
     reconnect();
     expect(screen.queryByText('Loading…')).not.toBeInTheDocument();
     expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
-    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
+    expect(screen.getByTestId('logs-window-sources')).toHaveTextContent('web');
     expect(screen.getByRole('button', { name: 'Why is web down' })).toBeInTheDocument();
 
     publish(() => live());
@@ -750,14 +749,13 @@ describe('LogsWindow on an object', () => {
     state.clusters = { clusters: [prod], phase: 'live' };
   });
 
-  it('tails the object on its cluster, naming it and the cluster in the bar, with no chat in the footer', async () => {
+  it('tails the object on its cluster, naming it in the bar, with no chat in the footer', async () => {
     render(<LogsWindow />);
     const viewer = await screen.findByTestId('log-viewer');
     expect(viewer).toHaveAttribute('data-cluster', prod.id);
     expect(viewer).toHaveAttribute('data-grep', '');
     expect(viewer).toHaveAttribute('data-uid', 'u1');
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-    expect(screen.getByTestId('logs-window-cluster')).toHaveTextContent('prod');
     expect(screen.getByTestId('logs-window-sources')).toHaveTextContent('web-0');
     expect(screen.queryByText('From chat:')).not.toBeInTheDocument();
   });
