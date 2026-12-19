@@ -28,7 +28,7 @@ import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 // A pinned page's icon, by its id; a kind has none of its own.
 export const PINNED_ICON: Partial<Record<DashboardResource, LucideIcon>> = { overview: Compass, events: List };
 
-// A section's icon, which its kinds wear in the breadcrumb bar.
+// A section's icon, which its heading wears in the resource nav.
 export const SECTION_ICON: Record<NavSection['id'], LucideIcon> = { cluster: Globe, namespace: Layers };
 
 // While paused (`active` false), `phase`'s `connected` is meaninglessly false — a
