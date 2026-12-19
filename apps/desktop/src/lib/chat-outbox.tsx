@@ -183,7 +183,8 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
  * out, kept with the draft so they outlive the composer. `clusterID` is an open
  * chat's cluster, kept for when the chat is deleted and the list no longer names it.
- * `editing` mirrors the open Edit dialog's text, which a deletion unmounts.
+ * `editing` mirrors an Edit dialog's text, which a deletion unmounts: a dialog the
+ * user closed, or whose first send was accepted or held, clears it.
  */
 type Entry = {
   draft: string;
@@ -394,8 +395,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     // Retry ask again under it, and Local-Server answers a repeat by its key. A
     // retry refused as a conflict can be racing its own first attempt, which may
     // yet commit: it stays held, and the next Retry finds that attempt's answer.
+    // An Edit's first send holds its text once its dialog closes on the outcome.
+    const sentEdit = edit && !retrying ? { editing: null } : {};
     if (error?.networkError || (retrying && code === 'KUBETAIL_CONFLICT')) {
-      land(() => ({ send: held }));
+      land(() => ({ send: held, ...sentEdit }));
       return { status: 'held' };
     }
     if (!message) {
@@ -425,6 +428,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       // message on screen is still the one from before this send.
       land((current) => ({
         ...sent(current),
+        ...sentEdit,
         send: { status: 'awaiting', id: message.id, commitRevision: message.commitRevision },
       }));
       return { status: 'accepted', created: null };
@@ -561,7 +565,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       if (answered || readPastCommit) patch({ send: IDLE });
     },
     discard: () => patch({ send: IDLE }),
-    /** Mirrors the open Edit dialog's text, or null once the dialog closes. */
+    /** Mirrors an Edit dialog's text as the user types it, or null once they close it. */
     setEditing: (editing: string | null) =>
       setEntries((current) =>
         (current[key]?.editing ?? null) === editing

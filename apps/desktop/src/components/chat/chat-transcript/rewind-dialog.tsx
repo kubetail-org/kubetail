@@ -34,14 +34,27 @@ type RewindDialogProps = {
   unavailable: string | null;
   /** The last send of this edit was refused, which changed nothing. */
   refused?: boolean;
+  /**
+   * A send is in flight. The edit holds still, so what it sent is all of it: the
+   * outcome closes the dialog, and the outbox keeps only what was sent.
+   */
+  sending?: boolean;
   /** Called with what to ask: the question, or the text the user edited it to. */
   onConfirm: (content: string) => void;
-  /** Called with the edit's text as the user types it. */
+  /** Called with the edit's text as the user types it, while the dialog is open. */
   onEdit?: (text: string) => void;
   onClose: () => void;
 };
 
-export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, onEdit, onClose }: RewindDialogProps) {
+export function RewindDialog({
+  rewind,
+  unavailable,
+  refused = false,
+  sending = false,
+  onConfirm,
+  onEdit,
+  onClose,
+}: RewindDialogProps) {
   // The rewind last asked about: the dialog fades out after `rewind` clears, still drawing it.
   const [shown, setShown] = useState(rewind);
   const [draft, setDraft] = useState(rewind?.question ?? '');
@@ -60,9 +73,11 @@ export function RewindDialog({ rewind, unavailable, refused = false, onConfirm, 
             prose
             aria-label="Message"
             value={draft}
+            readOnly={sending}
             onChange={(e) => {
               setDraft(e.target.value);
-              onEdit?.(e.target.value);
+              // A dialog fading out still draws the edit the user closed.
+              if (rewind) onEdit?.(e.target.value);
             }}
             className="min-h-20 text-sm md:text-sm"
             autoFocus

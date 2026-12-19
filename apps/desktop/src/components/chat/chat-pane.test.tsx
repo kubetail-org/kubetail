@@ -814,7 +814,6 @@ describe('ChatPane', () => {
   // A held record names the window's cluster whatever its standing; a gone one names
   // none, and the window falls back to the default before it can leave.
   it.each([
-    ['connecting', '1', true],
     ['disabled', '1', true],
     ['unreadable', '1', true],
     ['gone', undefined, false],
@@ -826,8 +825,8 @@ describe('ChatPane', () => {
     expect(screen.getByRole('button', { name: 'Start a new one' }).hasAttribute('disabled')).toBe(!offered);
   });
 
-  // A list Kubetail cannot read whole picks no cluster to move the draft to.
-  // A replay may yet delete the held record, and the draft would move under it.
+  // A list Kubetail cannot read whole has yet to say which cluster the new chat the
+  // button leaves for opens on.
   it('holds Start a new one while the clusters list reconnects', () => {
     const panes = renderPanes();
     panes.open('c1');

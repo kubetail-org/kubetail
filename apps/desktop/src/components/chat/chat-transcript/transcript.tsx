@@ -1704,11 +1704,6 @@ export function ChatTranscript({
     setRewinding({ fromID, edit, question: null });
     setRefused(false);
   }, []);
-  // The outbox mirrors an open Edit's text for a deletion, which unmounts the dialog
-  // and leaves the mirror; any other close drops the edit, and the mirror with it.
-  useEffect(() => {
-    if (!rewinding) setEditing(null);
-  }, [rewinding, setEditing]);
   const scroller = useRef<HTMLDivElement>(null);
   // Whether the reader is at the end, sampled as they scroll. Starts true so opening
   // a chat lands at the bottom.
@@ -1854,8 +1849,12 @@ export function ChatTranscript({
         unavailable={unavailable}
         refused={refused}
         onConfirm={(content) => void confirmRewind(content)}
+        sending={send.status === 'sending'}
         onEdit={setEditing}
-        onClose={() => setRewinding(null)}
+        onClose={() => {
+          setRewinding(null);
+          setEditing(null);
+        }}
       />
     </div>
   );

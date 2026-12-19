@@ -1365,7 +1365,7 @@ describe('ChatTranscript', () => {
     });
 
     // A deletion replaces the transcript with its notice, unmounting the dialog; the
-    // outbox's mirror of the edit is what the notice moves on. Any other close drops it.
+    // outbox's mirror of the edit is what the notice moves on. The user's close drops it.
     describe('when the chat is deleted', () => {
       function Notice() {
         const { moveDraft } = useChatOutbox('chat', 'c1', '1');
@@ -1420,14 +1420,41 @@ describe('ChatTranscript', () => {
         expect(deleteAndMove(view)).toBe('and a namespace?');
       });
 
-      it('moves the edit typed while its send is in flight', async () => {
+      // The outcome closes the dialog: an edit revised meanwhile would go with it.
+      it('holds the edit still while its send is in flight', async () => {
+        render(transcript);
+        fireEvent.click(edits()[1]);
+        type('and a pod?');
+        const settle = pending();
+        await confirm('Send');
+        expect(screen.getByRole('textbox', { name: 'Message' })).toHaveAttribute('readonly');
+
+        await settle({ error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CONFLICT' } }] } });
+        expect(screen.getByRole('textbox', { name: 'Message' })).not.toHaveAttribute('readonly');
+      });
+
+      // The deletion can unmount the dialog before its send settles; held, the send
+      // keeps the edit, and the mirror lets it go.
+      it('moves an edit whose send was held after the deletion once', async () => {
         const view = render(transcript);
         fireEvent.click(edits()[1]);
         type('and a pod?');
-        pending();
+        const settle = pending();
         await confirm('Send');
-        type('and a namespace?');
-        expect(deleteAndMove(view)).toBe('and a namespace?');
+
+        view.rerender(wrap(<Notice />));
+        await settle({ error: { networkError: new Error('server unreachable'), graphQLErrors: [] } });
+        fireEvent.click(screen.getByRole('button', { name: 'Start a new one' }));
+        expect(screen.getByTestId('moved').textContent).toBe('and a pod?');
+      });
+
+      it('moves nothing of an edit whose send was accepted', async () => {
+        const view = render(transcript);
+        fireEvent.click(edits()[1]);
+        type('and a pod?');
+        await confirm('Send');
+        expect(screen.queryByRole('dialog')).toBeNull();
+        expect(deleteAndMove(view)).toBe('');
       });
 
       it('moves nothing of an edit cancelled before its send was refused', async () => {
@@ -1441,7 +1468,8 @@ describe('ChatTranscript', () => {
         expect(deleteAndMove(view)).toBe('');
       });
 
-      it('moves nothing of an edit whose question another window deleted', () => {
+      // A deletion's watches can deliver the question's removal before the chat's.
+      it('moves an edit whose question left the transcript first', () => {
         const view = render(transcript);
         fireEvent.click(edits()[1]);
         type('and a pod?');
@@ -1460,7 +1488,7 @@ describe('ChatTranscript', () => {
           ),
         );
         expect(screen.queryByRole('dialog')).toBeNull();
-        expect(deleteAndMove(view)).toBe('');
+        expect(deleteAndMove(view)).toBe('and a pod?');
       });
     });
 
