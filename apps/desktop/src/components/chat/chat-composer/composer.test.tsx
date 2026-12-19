@@ -1275,6 +1275,25 @@ describe('ChatComposer', () => {
       expect(box()).toHaveAttribute('placeholder', 'How can I help?');
     });
 
+    // A question asked again from a row is not the draft, which the line must not send.
+    it("says a row's question was not asked again, and leaves the draft alone", async () => {
+      renderComposer();
+      type('a follow-up');
+      sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      await click('Resend');
+
+      expect(
+        screen.getByText(
+          'The question was not asked again. Fake model is not available. To ask on another model, copy the question and send it.',
+        ),
+      ).toBeInTheDocument();
+      expect(box()).toHaveValue('a follow-up');
+
+      sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+      await click('Send');
+      expect(screen.getByText('Fake model is not available. Pick another model, then send again.')).toBeInTheDocument();
+    });
+
     it('names a provider the catalog no longer holds by its id', async () => {
       catalog.current = { fetching: false, data: { models: [opus, fake] } };
       const view = renderComposer();

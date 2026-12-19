@@ -215,7 +215,9 @@ type PermissionModePick = { clusterID: string; mode: PermissionMode };
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
  * out, kept with the draft so they outlive the composer. `pickFromSeed` is whether
  * the pick is the seed a draft pinned, which lasts as long as the draft, rather
- * than the user's, which lasts.
+ * than the user's, which lasts. `refusedQuestion` is whether the refused send
+ * asked a row's question again, Ask again's or a closed dialog's resend, rather
+ * than the draft, which the composer's line must not send in its place.
  */
 type Entry = {
   draft: string;
@@ -224,6 +226,7 @@ type Entry = {
   pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
   refusal: Refusal | null;
+  refusedQuestion: boolean;
   thisTurn: ThisTurn;
   focus: boolean;
   removedChips: RemovedChips;
@@ -236,6 +239,7 @@ const EMPTY: Entry = {
   pickFromSeed: false,
   permissionMode: null,
   refusal: null,
+  refusedQuestion: false,
   thisTurn: null,
   focus: false,
   removedChips: NONE_REMOVED,
@@ -449,6 +453,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       land((current) => ({
         send: IDLE,
         refusal: presents() ? null : refusal,
+        refusedQuestion: !own,
         ...(edit && retrying ? { draft: joined(current.draft, content) } : {}),
       }));
       return { status: 'refused', refusal };
@@ -514,6 +519,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     draft: entry.draft,
     send: entry.send,
     refusal: entry.refusal,
+    refusedQuestion: entry.refusedQuestion,
     pick,
     networkThisTurn: thisTurn === 'network',
     sandboxDisabledThisTurn: thisTurn === 'outside',
@@ -553,7 +559,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     ) => {
       if (!clusterID) return Promise.resolve(null);
       if (!pick) {
-        patch({ refusal: { kind: 'no-model' } });
+        patch({ refusal: { kind: 'no-model' }, refusedQuestion: false });
         return Promise.resolve(null);
       }
       return run(crypto.randomUUID(), entry.draft, clusterID, pick, switches, entry.thisTurn, snapshot, dashboard).then(

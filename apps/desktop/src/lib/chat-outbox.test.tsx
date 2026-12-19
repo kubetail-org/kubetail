@@ -1444,6 +1444,22 @@ describe('a send', () => {
     expect(result.current.refusal).toEqual({ kind: 'model-unavailable', model: seeded.model });
   });
 
+  // The composer words a refused question from a row apart from a refused draft.
+  it('says whether the refused send was the draft', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_MODEL_UNAVAILABLE'));
+    const { result } = renderOutbox();
+    await act(async () => {
+      await result.current.askAgain('what is a pod?', seeded, OFF);
+    });
+    expect(result.current.refusedQuestion).toBe(true);
+
+    act(() => result.current.setDraft('hello'));
+    await act(async () => {
+      await result.current.submit(OFF);
+    });
+    expect(result.current.refusedQuestion).toBe(false);
+  });
+
   it('refuses to work outside its provider', () => {
     expect(() => renderHook(() => useChatOutbox('chat', 'c1', '1'))).toThrow(/ChatOutboxProvider/);
     expect(() => renderHook(() => useAppendChatDraft())).toThrow(/ChatOutboxProvider/);

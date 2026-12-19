@@ -76,7 +76,7 @@ export function RewindDialog({ rewind, unavailable, refused = null, onConfirm, o
         {/* Drawn whatever holds Send now: it says what to change to send again. */}
         {refused?.refusal && (
           <p className="text-sm text-destructive">
-            <RefusalLine refusal={refused.refusal} openChat rewind />
+            <RefusalLine refusal={refused.refusal} openChat askedAgain="in-dialog" />
           </p>
         )}
         {unavailable && <p className="text-sm text-muted-foreground">{unavailable}</p>}

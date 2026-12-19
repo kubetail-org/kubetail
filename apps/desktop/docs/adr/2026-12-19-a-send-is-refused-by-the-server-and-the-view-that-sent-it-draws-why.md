@@ -36,8 +36,9 @@ that cannot run a turn: `KUBETAIL_CHAT_CLUSTER_DISABLED` and
   the catalog has answered empty.
 - **The composer and Ask again draw the refusal in the composer.** A Reload or Edit draws it in
   `RewindDialog`, which keeps the edit, while the dialog is open as it lands; else the composer
-  does. The dialog's line says another model is the composer's: a rewind always asks on the model
-  its answer ran on.
+  does. Each asks on the model its answer ran on, so its line says another model is the
+  composer's. In the composer, the line says the question was not asked again, so it is not read
+  as an instruction to send the draft.
 - **A draft runs on the model drawn beside it.** Its first text pins the seed
   (`pickFromSeed`), an emptied draft drops it, and only the user moves a pick.
 - `ModelPicker` offers *Reset effort* for an effort the model does not offer.

@@ -25,16 +25,32 @@ type RefusalLineProps = {
   refusal: Refusal;
   openChat: boolean;
   /**
-   * Drawn by a Reload or Edit, which always asks on the model its answer ran on:
-   * another model is the composer's, and closing the dialog drops an edit.
+   * Where a row's question asked again draws its refusal: Ask again, Reload and
+   * Edit ask on the model its answer ran on, so another model is the composer's.
+   * A Reload or Edit's dialog closes on an edit it drops; in the composer the
+   * draft is not the question, and the line must not read as sending it.
    */
-  rewind?: boolean;
+  askedAgain?: 'in-dialog' | 'in-composer';
 };
 
-const REWIND_ON_ANOTHER = 'To ask on another model, copy the message and send it from the composer.';
+const ON_ANOTHER = {
+  'in-dialog': 'To ask on another model, copy the message and send it from the composer.',
+  'in-composer': 'To ask on another model, copy the question and send it.',
+};
 
-export function RefusalLine({ refusal, openChat, rewind = false }: RefusalLineProps) {
+export function RefusalLine(props: RefusalLineProps) {
+  return props.askedAgain === 'in-composer' ? (
+    <>
+      The question was not asked again. <Line {...props} />
+    </>
+  ) : (
+    <Line {...props} />
+  );
+}
+
+function Line({ refusal, openChat, askedAgain }: RefusalLineProps) {
   const { models } = useModels();
+  const onAnother = askedAgain && ON_ANOTHER[askedAgain];
   const modelName = (ref: ModelRef) => <VisibleText text={modelOf(models, ref)?.label ?? ref.id} />;
   const cluster = openChat ? "This chat's cluster" : 'This cluster';
   switch (refusal.kind) {
@@ -42,14 +58,13 @@ export function RefusalLine({ refusal, openChat, rewind = false }: RefusalLinePr
       return (
         <>
           This chat is longer than {modelName(refusal.model)} can read.{' '}
-          {rewind ? REWIND_ON_ANOTHER : 'Pick a model that reads more, or start a new chat.'}
+          {onAnother || 'Pick a model that reads more, or start a new chat.'}
         </>
       );
     case 'model-unavailable':
       return (
         <>
-          {modelName(refusal.model)} is not available.{' '}
-          {rewind ? REWIND_ON_ANOTHER : 'Pick another model, then send again.'}
+          {modelName(refusal.model)} is not available. {onAnother || 'Pick another model, then send again.'}
         </>
       );
     // In the composer the line says what the server refused and no more: the
@@ -64,7 +79,7 @@ export function RefusalLine({ refusal, openChat, rewind = false }: RefusalLinePr
               {modelName(refusal.model)} does not offer the effort <VisibleText text={refusal.effort} />.
             </>
           )}
-          {rewind && <> {REWIND_ON_ANOTHER}</>}
+          {onAnother && <> {onAnother}</>}
         </>
       );
     case 'provider-has-no-models': {
@@ -72,7 +87,7 @@ export function RefusalLine({ refusal, openChat, rewind = false }: RefusalLinePr
       return (
         <>
           <VisibleText text={provider?.label ?? refusal.model.providerID} /> has no models available right now. Check it
-          in Settings{rewind ? `. ${REWIND_ON_ANOTHER}` : ', or pick another model.'}
+          in Settings{onAnother ? `. ${onAnother}` : ', or pick another model.'}
         </>
       );
     }

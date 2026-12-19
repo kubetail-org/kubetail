@@ -36,51 +36,62 @@ vi.mock('@/lib/models', async (importOriginal) => ({
 const { RefusalLine } = await import('./refusal-line');
 
 const opus = { providerID: 'anthropic', id: 'claude-opus-5' };
-const ANOTHER = 'To ask on another model, copy the message and send it from the composer.';
-const line = (refusal: Refusal, rewind?: boolean) =>
-  render(<RefusalLine refusal={refusal} openChat rewind={rewind} />).container.textContent;
+const IN_DIALOG = 'To ask on another model, copy the message and send it from the composer.';
+const IN_COMPOSER = 'To ask on another model, copy the question and send it.';
+const line = (refusal: Refusal, askedAgain?: 'in-dialog' | 'in-composer') =>
+  render(<RefusalLine refusal={refusal} openChat askedAgain={askedAgain} />).container.textContent;
 
 describe('RefusalLine', () => {
-  // A Reload or Edit asks on its answer's model alone: another is the composer's.
+  // A row's question is asked again on its answer's model alone: another is the composer's.
   it.each<[string, Refusal, string, string]>([
     [
       'a full chat',
       { kind: 'context-full', model: opus },
       'This chat is longer than Opus 5 can read. Pick a model that reads more, or start a new chat.',
-      `This chat is longer than Opus 5 can read. ${ANOTHER}`,
+      'This chat is longer than Opus 5 can read. REMEDY',
     ],
     [
       'a model that left',
       { kind: 'model-unavailable', model: opus },
       'Opus 5 is not available. Pick another model, then send again.',
-      `Opus 5 is not available. ${ANOTHER}`,
+      'Opus 5 is not available. REMEDY',
     ],
     [
       'an effort the model dropped',
       { kind: 'effort-unavailable', model: opus, effort: 'max' },
       'Opus 5 does not offer the effort max.',
-      `Opus 5 does not offer the effort max. ${ANOTHER}`,
+      'Opus 5 does not offer the effort max. REMEDY',
     ],
     [
       'a model that now needs an effort',
       { kind: 'effort-unavailable', model: opus, effort: '' },
       'Opus 5 now needs an effort.',
-      `Opus 5 now needs an effort. ${ANOTHER}`,
+      'Opus 5 now needs an effort. REMEDY',
     ],
     [
       'a provider with no models',
       { kind: 'provider-has-no-models', model: opus },
       'Anthropic has no models available right now. Check it in Settings, or pick another model.',
-      `Anthropic has no models available right now. Check it in Settings. ${ANOTHER}`,
+      'Anthropic has no models available right now. Check it in Settings. REMEDY',
     ],
-  ])('says how to ask on another model after %s', (_, refusal, composer, rewind) => {
-    expect(line(refusal)).toBe(composer);
-    expect(line(refusal, true)).toBe(rewind);
+  ])('says how to ask on another model after %s', (_, refusal, draft, again) => {
+    expect(line(refusal)).toBe(draft);
+    expect(line(refusal, 'in-dialog')).toBe(again.replace('REMEDY', IN_DIALOG));
+    expect(line(refusal, 'in-composer')).toBe(
+      `The question was not asked again. ${again.replace('REMEDY', IN_COMPOSER)}`,
+    );
+  });
+
+  // Above a draft, the line must not read as an instruction to send the draft.
+  it('says a question asked again from a row was not sent', () => {
+    expect(line({ kind: 'sandbox-changed' }, 'in-composer')).toBe(
+      "The question was not asked again. This chat's sandbox switch changed. Check it, then send again.",
+    );
   });
 
   it('names a model the catalog lacks by its id', () => {
-    expect(line({ kind: 'model-unavailable', model: { providerID: 'fake', id: 'fake' } }, true)).toBe(
-      `fake is not available. ${ANOTHER}`,
+    expect(line({ kind: 'model-unavailable', model: { providerID: 'fake', id: 'fake' } }, 'in-dialog')).toBe(
+      `fake is not available. ${IN_DIALOG}`,
     );
   });
 });
