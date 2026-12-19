@@ -148,12 +148,16 @@ describe('ThemeProvider', () => {
     expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
 
-  it('keeps a saved choice whose broadcast never arrives', async () => {
+  it('keeps a saved choice whose broadcast never arrives, and reports nothing', async () => {
     mockMatchMedia(false);
     const writes = heldWrites();
+    const errors: unknown[] = [];
+    const unsubscribe = onError((e) => errors.push(e));
     renderProvider();
     act(() => screen.getByText('dark').click());
     await act(async () => writes[0].resolve());
+    unsubscribe();
+    expect(errors).toEqual([]);
     expect(shown()).toBe('dark');
     emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'light' });
     expect(shown()).toBe('light');
@@ -165,10 +169,22 @@ describe('ThemeProvider', () => {
     renderProvider();
     act(() => screen.getByText('dark').click());
     emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'dark' });
-    await act(async () => writes[0].resolve());
     expect(shown()).toBe('dark');
+    // Another window saves Light before this window's write returns.
     emitEvent('desktop-settings-updated', { schemaVersion: 1, colorSchemePreference: 'light' });
+    await act(async () => writes[0].resolve());
     expect(shown()).toBe('light');
+  });
+
+  it('lets only the latest choice settle, even when an earlier one had its value', async () => {
+    mockMatchMedia(false);
+    const writes = heldWrites();
+    renderProvider();
+    act(() => screen.getByText('dark').click());
+    act(() => screen.getByText('light').click());
+    act(() => screen.getByText('dark').click());
+    await act(async () => writes[0].reject(new Error('disk full')));
+    expect(shown()).toBe('dark');
   });
 
   it('does not let an earlier refused choice undo a later one', async () => {

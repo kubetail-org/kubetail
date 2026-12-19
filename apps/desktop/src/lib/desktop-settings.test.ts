@@ -84,7 +84,7 @@ describe('updateDesktopSettings', () => {
     await expect(updateDesktopSettings({ colorSchemePreference: 'light' })).resolves.toBe(true);
   });
 
-  it('resolves false for a failed write, which costs durability and not the session', async () => {
+  it('resolves false when the host did not write the file', async () => {
     invokeMock.mockReset();
     invokeMock.mockRejectedValue(new Error('no host'));
     await expect(updateDesktopSettings({ colorSchemePreference: 'light' })).resolves.toBe(false);

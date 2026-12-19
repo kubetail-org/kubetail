@@ -61,7 +61,9 @@ export function applyPreference(preference: ColorSchemePreference): void {
 }
 
 // `saved` is the host's file as last heard; `pending` is this window's choice
-// until the host saves or refuses it. A window shows `pending ?? saved`.
+// until the host saves or refuses it. A window shows `pending ?? saved`. It
+// relies on the host's broadcasts for order: a broadcast the host fails to send
+// can leave a window, this one included, off the file until the next.
 type SchemeState = {
   saved: ColorSchemePreference;
   pending: ColorSchemePreference | null;
