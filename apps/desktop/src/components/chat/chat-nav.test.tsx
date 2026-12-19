@@ -351,6 +351,16 @@ describe('ChatNav', () => {
     expect(screen.queryByRole('link', { name: 'First chat' })).not.toBeInTheDocument();
   });
 
+  it.each(['chat', 'dashboard'] as const)(
+    'says the chats could not be loaded when the list is refused before any arrive, in %s mode',
+    (mode) => {
+      renderNav([], 'failed', mode);
+      expect(screen.getByText('The chats could not be loaded.')).toBeInTheDocument();
+      expect(screen.queryByText('Loading...')).not.toBeInTheDocument();
+      expect(screen.queryByText(/No chats yet/)).not.toBeInTheDocument();
+    },
+  );
+
   // The spinner gates on the unfiltered phase; the empty text on what is left after
   // the filter, so a mode with none of its own says so even when the other has some.
   it('says there are no chats when only the other mode has any', () => {

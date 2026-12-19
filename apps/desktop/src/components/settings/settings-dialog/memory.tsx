@@ -98,6 +98,8 @@ export function MemorySettings() {
     pending = <p className="text-xs text-muted-foreground">This cluster is no longer available.</p>;
   } else if (!watchID && clusters !== null) {
     pending = <p className="text-xs text-muted-foreground">Kubetail has not reached a cluster yet.</p>;
+  } else if (!unavailable && watchID && phase === 'failed') {
+    pending = <p className="text-xs text-muted-foreground">The memories could not be loaded.</p>;
   } else if (unavailable || !watchID || !hasSnapshot(phase)) {
     pending = <Spinner />;
   }

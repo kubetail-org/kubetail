@@ -281,7 +281,13 @@ export function ChatNav({ mode, focusFallback }: ChatNavProps) {
 
       {chats.length > 0 && shown.length === 0 && <p className={NOTE}>No chats match.</p>}
 
-      {connecting && chats.length === 0 && <Spinner size="sm" className="mt-2 self-center" />}
+      {connecting &&
+        chats.length === 0 &&
+        (phase === 'failed' ? (
+          <p className={NOTE}>The chats could not be loaded.</p>
+        ) : (
+          <Spinner size="sm" className="mt-2 self-center" />
+        ))}
 
       {/* On `/chat`, the New chat row stands in for the empty state. */}
       {!connecting &&
