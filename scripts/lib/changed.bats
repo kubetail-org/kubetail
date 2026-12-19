@@ -346,6 +346,15 @@ scripts() {
   [ "$output" = $'scripts/lib/signing.bats\nscripts/release.bats' ]
 }
 
+@test "bats_scope skips a deleted tracked test when scanning a changed .bash helper" {
+  scripts lib/shared.bash \
+    consumer.bats='. "$(dirname "$BATS_TEST_FILENAME")/lib/shared.bash"' deleted.bats install.sh
+  rm "$repo/scripts/deleted.bats"
+  changed bats_scope scripts/lib/shared.bash
+  [ "$status" -eq 0 ]
+  [ "$output" = "scripts/consumer.bats" ]
+}
+
 @test "bats_scope succeeds when no bats file sources a changed .bash helper" {
   scripts lib/shared.bash install.bats
   changed bats_scope scripts/lib/shared.bash

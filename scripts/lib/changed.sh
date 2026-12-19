@@ -159,8 +159,14 @@ desktop_host_reached() {
 
 # bats_helper_scope <path>: bats files that source a shared .bash helper.
 bats_helper_scope() {
+  local f
   # shellcheck disable=SC2016 # Match literal shell syntax in Bats source lines.
   git ls-files -z 'scripts/*.bats' |
+    while IFS= read -r -d '' f; do
+      if [ -e "$f" ] || [ -L "$f" ]; then
+        printf '%s\0' "$f"
+      fi
+    done |
     xargs -0 awk -v helper="$1" '
       sub(/^[[:space:]]*\.[[:space:]]+"\$\(dirname "\$BATS_TEST_FILENAME"\)\//, "") {
         dir = FILENAME
