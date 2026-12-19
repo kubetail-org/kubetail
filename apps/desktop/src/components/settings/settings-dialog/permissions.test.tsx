@@ -210,10 +210,8 @@ describe('PermissionSettings', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     const card = screen.getByRole('group', { name: 'Default mode' });
-    expect(card).toHaveTextContent(
-      'Reads run. Changes and showing Secret data ask you first, unless a rule allows them.',
-    );
-    expect(card).not.toHaveTextContent('Every change to the cluster is refused.');
+    expect(card).toHaveTextContent('By default, a chat asks before each change.');
+    expect(card).not.toHaveTextContent('Changes are refused.');
     expect(
       within(screen.getByRole('tablist', { name: 'Default mode' }))
         .getAllByRole('tab')
@@ -249,9 +247,8 @@ describe('PermissionSettings', () => {
     expect(auto).not.toHaveAttribute('aria-disabled', 'true');
     expect(auto).not.toHaveAccessibleDescription();
     expect(screen.getByRole('tab', { name: 'Custom' })).toHaveAccessibleDescription('Coming soon');
-    expect(screen.getByRole('group', { name: 'Default mode' })).toHaveTextContent(
-      'Changes run and Secret data is shown without asking, except what always asks.',
-    );
+    // Auto has no description yet.
+    expect(screen.getByRole('group', { name: 'Default mode' })).not.toHaveTextContent('without asking');
     expect(mutateMock).not.toHaveBeenCalled();
     await user.click(screen.getByRole('tab', { name: 'Manual' }));
     expect(mutateMock).toHaveBeenCalledWith('permissionDefaultModeSet', { target: 'Kubernetes', mode: 'Manual' });

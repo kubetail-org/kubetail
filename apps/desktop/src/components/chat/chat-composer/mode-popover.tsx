@@ -29,6 +29,8 @@ import { displayName, useClusters } from '@/lib/clusters';
 import { looser, MODES, stricter } from '@/lib/permission-modes';
 import { usePermissionModes } from '@/lib/permission-settings';
 
+import { SettingsLink } from './settings-link';
+
 const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
 
 type ClusterMode = {
@@ -66,9 +68,18 @@ type ModePopoverProps = {
   /** A set or a send is in flight, or a held send's mode is drawn: nothing here changes it. */
   disabled?: boolean;
   onPick: (mode: PermissionMode) => void;
+  /** Opens Settings › Permissions. */
+  onOpenSettings: () => void;
 };
 
-export function ModePopover({ clusterID, clusterMode, mode, disabled = false, onPick }: ModePopoverProps) {
+export function ModePopover({
+  clusterID,
+  clusterMode,
+  mode,
+  disabled = false,
+  onPick,
+  onOpenSettings,
+}: ModePopoverProps) {
   const [open, setOpen] = useState(false);
   const { clusters } = useClusters();
   const cluster = clusters?.find((c) => c.id === clusterID);
@@ -90,7 +101,7 @@ export function ModePopover({ clusterID, clusterMode, mode, disabled = false, on
             type="button"
             variant="ghost"
             size="sm"
-            className="shrink-0 pr-1.75 pl-1.5 text-sm font-normal text-muted-foreground"
+            className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
             aria-label={`Permission mode: ${labelOf(shown)}`}
           />
         }
@@ -98,13 +109,9 @@ export function ModePopover({ clusterID, clusterMode, mode, disabled = false, on
       >
         {labelOf(shown)}
       </PopoverTrigger>
-      <PopoverContent align="end" side="top" sideOffset={8} className="flex w-80 flex-col gap-2">
-        <p className="text-sm font-medium">Permission mode</p>
-        <p className="text-xs text-muted-foreground">
-          For this chat only. {name ?? 'Its cluster'} allows up to {labelOf(clusterMode)}; Settings › Permissions
-          changes it.
-        </p>
-        <ul className="flex flex-col gap-0.5">
+      <PopoverContent align="end" side="top" sideOffset={8} className="flex w-80 flex-col p-0">
+        <p className="px-4 pt-3.5 pb-2 text-sm font-medium">Permission mode</p>
+        <ul className="flex flex-col gap-0.5 px-2 pb-2">
           {MODES.map(({ value, label, line, disabled: comingSoon }) => {
             const notAllowed = !comingSoon && looser(value, clusterMode);
             const picked = value === shown;
@@ -125,15 +132,63 @@ export function ModePopover({ clusterID, clusterMode, mode, disabled = false, on
                       {label}
                       {comingSoon && <span className="text-xs font-normal text-muted-foreground">Coming soon</span>}
                     </span>
-                    <span className="text-xs text-muted-foreground">
-                      {notAllowed ? <>Not allowed on {name ?? 'its cluster'}.</> : line}
-                    </span>
+                    {(notAllowed || line) && (
+                      <span className="text-xs text-muted-foreground">
+                        {notAllowed ? <>Not allowed on {name ?? 'its cluster'}.</> : line}
+                      </span>
+                    )}
                   </span>
                 </button>
               </li>
             );
           })}
         </ul>
+        <SettingsLink
+          pane="Permissions"
+          onClick={() => {
+            setOpen(false);
+            onOpenSettings();
+          }}
+        />
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// The mode button while the chat runs outside the sandbox. No mode reaches what
+// a command sends there, so none is picked: every command asks before it runs.
+export function OutsideModePopover({ onOpenSettings }: { onOpenSettings: () => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
+            aria-label="Permission mode: Manual"
+          />
+        }
+      >
+        Manual
+      </PopoverTrigger>
+      <PopoverContent align="end" side="top" sideOffset={8} className="flex w-80 flex-col p-0">
+        <div className="flex flex-col gap-1 px-4 pt-3.5 pb-3">
+          <p className="text-sm font-medium">Permission mode</p>
+          <p className="text-xs text-muted-foreground">
+            Outside the sandbox, every command asks you first, reads included, then runs as you. Turn the sandbox on to
+            pick a mode.
+          </p>
+        </div>
+        <SettingsLink
+          pane="Permissions"
+          onClick={() => {
+            setOpen(false);
+            onOpenSettings();
+          }}
+        />
       </PopoverContent>
     </Popover>
   );

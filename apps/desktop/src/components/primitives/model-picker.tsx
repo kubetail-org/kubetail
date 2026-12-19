@@ -25,9 +25,11 @@ import {
   DropdownMenuSubContent,
   DropdownMenuTrigger,
 } from '@kubetail/ui/elements/dropdown-menu';
+import { cn } from '@kubetail/ui/lib/utils';
 import { Check, ChevronRight } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 
+import { ProviderIcon } from '@/components/primitives/provider-icon';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { type Model, type ModelPick, catalogRuns, providersOf, shortLabel } from '@/lib/models';
 import { visibleTitle } from '@/lib/visible-text';
@@ -67,24 +69,6 @@ function RowCheck() {
 
 const RowChevron = () => <ChevronRight className="size-3.5 shrink-0 text-foreground" aria-hidden />;
 
-// The provider's mark: its initial, on its brand colour where there is one.
-const PROVIDER_MARKS: Record<string, string> = {
-  anthropic: 'bg-[#d97757] text-neutral-900',
-  gemini: 'bg-[#4c8bf5] text-white',
-  openai: 'bg-foreground text-background',
-};
-
-function ProviderMark({ id, label }: { id: string; label: string }) {
-  return (
-    <span
-      aria-hidden
-      className={`flex size-4 shrink-0 items-center justify-center rounded-sm text-xs leading-none font-semibold ${PROVIDER_MARKS[id] ?? 'bg-muted text-muted-foreground'}`}
-    >
-      {label.charAt(0)}
-    </span>
-  );
-}
-
 // A model's value in the radio group: the id alone is not one, two providers being
 // free to name a model the same.
 const keyOf = (providerID: string, id: string) => `${providerID}/${id}`;
@@ -97,9 +81,21 @@ type ModelPickerProps = {
   picked: Model | null;
   onPick: (next: ModelPick) => void;
   onManageProviders: () => void;
+  /** Classes for the trigger, such as its padding beside a neighbouring control. */
+  className?: string;
+  /** The effort's classes, to hide it where the button's place is narrow. */
+  effortClassName?: string;
 };
 
-export function ModelPicker({ models, pick, picked, onPick, onManageProviders }: ModelPickerProps) {
+export function ModelPicker({
+  models,
+  pick,
+  picked,
+  onPick,
+  onManageProviders,
+  className,
+  effortClassName,
+}: ModelPickerProps) {
   // The provider browsed, apart from the pick: browsing another provider changes
   // nothing until a model is picked there.
   const providers = providersOf(models);
@@ -134,7 +130,7 @@ export function ModelPicker({ models, pick, picked, onPick, onManageProviders }:
 
   const providerRow = browsed && (
     <>
-      <ProviderMark id={browsed.id} label={browsed.label} />
+      <ProviderIcon id={browsed.id} label={browsed.label} />
       <span className="min-w-0 flex-1 truncate">
         <VisibleText text={browsed.label} />
       </span>
@@ -149,18 +145,18 @@ export function ModelPicker({ models, pick, picked, onPick, onManageProviders }:
             type="button"
             variant="ghost"
             size="sm"
-            className="min-w-0 shrink gap-1.5 px-1.5 text-sm font-normal text-muted-foreground"
+            className={cn('min-w-0 shrink gap-1 px-1.5 text-sm font-normal text-muted-foreground', className)}
           />
         }
         aria-label={name}
       >
         {picked ? (
           <>
-            <ProviderMark id={picked.provider.id} label={picked.provider.label} />
+            <ProviderIcon id={picked.provider.id} label={picked.provider.label} />
             <span className="truncate">
               <VisibleText text={label} />
             </span>
-            {hasEffort && <span className="shrink-0 capitalize">{pick.effort}</span>}
+            {hasEffort && <span className={cn('shrink-0 capitalize', effortClassName)}>{pick.effort}</span>}
           </>
         ) : (
           <>
@@ -193,7 +189,7 @@ export function ModelPicker({ models, pick, picked, onPick, onManageProviders }:
               <RowSubmenu>
                 <DropdownMenuRadioGroup aria-label="Provider" value={browsed.id} onValueChange={setBrowsedID}>
                   {providers.map((p) => (
-                    // Typeahead would read the mark's initial ahead of the name.
+                    // Typeahead would read a badge's initial ahead of the name.
                     <Menu.RadioItem
                       key={p.id}
                       value={p.id}
@@ -201,7 +197,7 @@ export function ModelPicker({ models, pick, picked, onPick, onManageProviders }:
                       closeOnClick={false}
                       className={ROW}
                     >
-                      <ProviderMark id={p.id} label={p.label} />
+                      <ProviderIcon id={p.id} label={p.label} />
                       <span className="min-w-0 truncate">
                         <VisibleText text={p.label} />
                       </span>
@@ -228,12 +224,13 @@ export function ModelPicker({ models, pick, picked, onPick, onManageProviders }:
               .filter((m) => m.provider.id === browsed?.id)
               .map((m) => (
                 // The label keeps typeahead on a renamed model's new name: Base UI reads
-                // an item's text once, and a rename keeps the row mounted.
+                // an item's text once, and a rename keeps the row mounted. A pick keeps the
+                // menu open, so the effort it reset is shown and can be set.
                 <Menu.RadioItem
                   key={m.id}
                   value={keyOf(m.provider.id, m.id)}
                   label={visibleTitle(shortLabel(m))}
-                  closeOnClick
+                  closeOnClick={false}
                   className={ROW}
                 >
                   <span className="min-w-0 truncate">

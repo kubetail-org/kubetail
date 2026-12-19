@@ -28,11 +28,15 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   useClusters: () => ({ clusters: [{ ...clusterRecord({ context: 'prod' }), id: '1' }] }),
 }));
 
-const { ModePopover, useClusterMode } = await import('./mode-popover');
+const { ModePopover, OutsideModePopover, useClusterMode } = await import('./mode-popover');
+
+const onOpenSettings = vi.fn();
 
 // The popover with its cluster's mode read as the composer reads it.
-function Harness(props: Omit<Parameters<typeof ModePopover>[0], 'clusterMode'>) {
-  return <ModePopover {...props} clusterMode={useClusterMode(props.clusterID).clusterMode} />;
+function Harness(props: Omit<Parameters<typeof ModePopover>[0], 'clusterMode' | 'onOpenSettings'>) {
+  return (
+    <ModePopover {...props} clusterMode={useClusterMode(props.clusterID).clusterMode} onOpenSettings={onOpenSettings} />
+  );
 }
 
 const clusterAt = (mode: PermissionMode, defaultMode: PermissionMode = 'Manual') => {
@@ -86,17 +90,13 @@ describe('ModePopover', () => {
     expect(screen.queryByRole('button')).toBeNull();
   });
 
-  it('says what the cluster allows, and checks the mode in effect', async () => {
+  it('says what each mode does, and checks the mode in effect', async () => {
     const user = userEvent.setup();
     render(<Harness clusterID="1" mode={null} onPick={onPick} />);
     await open(user);
-    expect(screen.getByText(/^For this chat only\./)).toHaveTextContent(
-      'For this chat only. prod allows up to Manual; Settings › Permissions changes it.',
-    );
     expect(row(/^Manual/)).toHaveAttribute('aria-pressed', 'true');
-    expect(row(/^Manual/)).toHaveTextContent(
-      'Reads run. Changes and showing Secret data ask you first, unless a rule allows them.',
-    );
+    expect(row(/^Manual/)).toHaveTextContent('By default, a chat asks before each change.');
+    expect(row(/^Read-only/)).toHaveTextContent('Changes are refused.');
     expect(row(/^Read-only/)).toHaveAttribute('aria-pressed', 'false');
   });
 
@@ -147,7 +147,7 @@ describe('ModePopover', () => {
     expect(row(/^Manual/)).toBeDisabled();
     expect(row(/^Manual/)).toHaveTextContent('Not allowed on prod.');
     expect(row(/^Auto/)).toBeDisabled();
-    expect(row(/^Auto/)).toHaveTextContent('Coming soon');
+    expect(row(/^Auto/)).toHaveTextContent(/^AutoComing soon$/);
   });
 
   it('speaks of its cluster while the clusters list lacks it', async () => {
@@ -155,10 +155,17 @@ describe('ModePopover', () => {
     clusterAt('Manual', 'ReadOnly');
     render(<Harness clusterID="2" mode={null} onPick={onPick} />);
     await open(user);
-    expect(screen.getByText(/^For this chat only\./)).toHaveTextContent(
-      'For this chat only. Its cluster allows up to Read-only; Settings › Permissions changes it.',
-    );
     expect(row(/^Manual/)).toHaveTextContent('Not allowed on its cluster.');
+  });
+
+  it('opens Settings › Permissions, closing itself', async () => {
+    const user = userEvent.setup();
+    render(<Harness clusterID="1" mode={null} onPick={onPick} />);
+    await open(user);
+    await user.click(screen.getByRole('button', { name: 'Open Settings › Permissions' }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    expect(onPick).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText('Permission mode')).toBeNull());
   });
 
   it('keeps Auto disabled on a cluster that allows it', async () => {
@@ -173,5 +180,17 @@ describe('ModePopover', () => {
   it('is disabled while a set is in flight', () => {
     render(<Harness clusterID="1" mode={null} disabled onPick={onPick} />);
     expect(trigger()).toBeDisabled();
+  });
+});
+
+describe('OutsideModePopover', () => {
+  it('says every command asks, and opens Settings › Permissions, closing itself', async () => {
+    const user = userEvent.setup();
+    render(<OutsideModePopover onOpenSettings={onOpenSettings} />);
+    await user.click(screen.getByRole('button', { name: 'Permission mode: Manual' }));
+    expect(await screen.findByText(/every command asks you first, reads included/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open Settings › Permissions' }));
+    expect(onOpenSettings).toHaveBeenCalledOnce();
+    await waitFor(() => expect(screen.queryByText('Permission mode')).toBeNull());
   });
 });

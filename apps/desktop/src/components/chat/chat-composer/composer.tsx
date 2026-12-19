@@ -48,7 +48,7 @@ import { useRightSidebar } from '@/lib/right-sidebar';
 
 import { ContextChips } from './context-chips';
 import { ChatGrants } from './grants';
-import { ModePopover, useClusterMode } from './mode-popover';
+import { ModePopover, OutsideModePopover, useClusterMode } from './mode-popover';
 import { NetworkSwitch } from './network-switch';
 import { SandboxPopover } from './sandbox-popover';
 
@@ -430,7 +430,8 @@ export function ChatComposer({
         </Button>
       </>
     );
-  } else {
+  } else if (draft.trim() !== '') {
+    // Only once there is something to send; drawn disabled, it says the send must wait.
     action = (
       <Button type="submit" size="icon" aria-label="Send" className={ROUND_ACTION} disabled={!canSend}>
         <ArrowUp aria-hidden />
@@ -521,12 +522,15 @@ export function ChatComposer({
       )}
       <div className="flex flex-col gap-1">
         {/* A new chat's box is tall with Send under the text, unless asked for one line; an open chat's is one line with Send beside it.
-            Tall, it is 123px empty: an 84px text area over a 37px toolbar. */}
+            Tall, it is 154px empty: a 104px text area over a 48px toolbar, Send 12px in from its corner and + 2px from its two edges.
+            The +, the placeholder and the sandbox icon start on one line, 16px in, and the mode ends 16px in. */}
+        {/* No focus border: the box is the page's one input, and its caret says it has focus. */}
         <div
-          className={`flex rounded-[10px] border bg-background focus-within:border-ring dark:bg-card ${compact ? 'items-end shadow-sm' : 'flex-col shadow-[0_8px_24px_rgb(0_0_0/0.08),0_1px_3px_rgb(0_0_0/0.06)]'}`}
+          className={`flex rounded-[10px] border bg-background dark:bg-card ${compact ? 'items-end shadow-sm' : 'flex-col shadow-[0_8px_24px_rgb(0_0_0/0.08),0_1px_3px_rgb(0_0_0/0.06)]'}`}
         >
           {compact && (
-            <div className="shrink-0 p-1.5">
+            // No right padding: the text starts 12px past the + icon.
+            <div className="shrink-0 py-1.5 pl-1.5">
               <ContextPopover />
             </div>
           )}
@@ -542,7 +546,7 @@ export function ChatComposer({
             aria-label="Message"
             aria-describedby={reasonShown ? reasonID : undefined}
             rows={1}
-            className={`max-h-60 w-full resize-none bg-transparent px-3.5 field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 text-base/5' : 'min-h-21 pt-3.5 pb-1 text-sm/5'}`}
+            className={`max-h-60 w-full resize-none bg-transparent field-sizing-content placeholder:text-muted-foreground focus:outline-none ${compact ? 'min-h-12 py-3.5 pr-3.5 pl-0.5 text-base/5' : 'min-h-26 px-3.5 pt-3.5 pb-1 text-sm/5'}`}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               // Enter while an IME is composing confirms the character, not the message.
@@ -595,9 +599,12 @@ export function ChatComposer({
             )}
             {chatID !== null && <ChatGrants chatID={chatID} />}
           </div>
-          <div className="ml-auto flex min-w-0 items-center gap-1">
+          {/* The model, its effort and the mode, 8px apart, each hover box padded evenly. */}
+          <div className="ml-auto flex min-w-0 items-center">
             {pick && !unfiled && (
               <ModelPicker
+                className="px-1"
+                effortClassName="@max-[18rem]/settings:hidden"
                 models={models}
                 pick={pick}
                 picked={picked}
@@ -605,7 +612,11 @@ export function ChatComposer({
                 onManageProviders={() => openDialog('settings', 'Providers')}
               />
             )}
-            {/* Modes decide only what sandboxed commands send, as Settings › Permissions says. */}
+            {/* Modes decide only what sandboxed commands send, as Settings › Permissions says;
+                outside, every command asks, which reads as Manual. */}
+            {shownSandboxDisabled === true && !unfiled && (
+              <OutsideModePopover onOpenSettings={() => openDialog('settings', 'Permissions')} />
+            )}
             {inSandbox && !unfiled && (
               <ModePopover
                 clusterID={send.status === 'held' ? send.clusterID : clusterID}
@@ -615,6 +626,7 @@ export function ChatComposer({
                 // cleared by its answer, so the menu waits for it.
                 disabled={send.status === 'held' || send.status === 'sending' || (openChat && switching)}
                 onPick={openChat ? onSwitchPermissionMode : setNewChatMode}
+                onOpenSettings={() => openDialog('settings', 'Permissions')}
               />
             )}
           </div>

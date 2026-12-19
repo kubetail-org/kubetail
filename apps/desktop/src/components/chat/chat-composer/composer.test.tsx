@@ -292,6 +292,7 @@ function renderComposer(props: HarnessProps = {}) {
 // An open chat's box, or a new chat's.
 const box = () => screen.getByPlaceholderText(/^(Reply|How can I help\?)$/);
 const button = (name: string) => screen.getByRole('button', { name });
+const noSend = () => expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
 
 const type = (text: string) => fireEvent.change(box(), { target: { value: text } });
 
@@ -557,10 +558,25 @@ describe('ChatComposer', () => {
     expect(sendMock).not.toHaveBeenCalled();
   });
 
-  it('does not send an empty message', async () => {
+  // Send is drawn once there is something to send, and Enter sends nothing until then.
+  it('draws no Send until the draft has text, and does not send an empty message', async () => {
     renderComposer();
+    noSend();
     type('   ');
-    expect(button('Send')).toBeDisabled();
+    noSend();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(screen.getByTestId('send-status')).toHaveTextContent('idle');
+
+    type('hello');
+    expect(button('Send')).toBeEnabled();
+  });
+
+  // In one line, the empty toolbar would leave a gap at the end of the box.
+  it('draws no toolbar beside a one-line box until there is something to send', () => {
+    renderComposer({ chatID: 'c1' });
+    expect(box().nextElementSibling).toBeNull();
+    type('hello');
+    expect(box().nextElementSibling).toContainElement(button('Send'));
   });
 
   it('sends on Enter and inserts a newline on Shift+Enter', async () => {
@@ -711,7 +727,7 @@ describe('ChatComposer', () => {
     const empty = screen.getByPlaceholderText('Pick a cluster to start a chat');
     expect(empty).toHaveAttribute('readonly');
     expect(screen.queryByRole('button', { name: /^Model:/ })).not.toBeInTheDocument();
-    expect(button('Send')).toBeDisabled();
+    noSend();
 
     view.rerender({ clusterID: '1', phase: 'live' });
     expect(box()).not.toHaveAttribute('readonly');
@@ -741,7 +757,7 @@ describe('ChatComposer', () => {
     expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'The clusters could not be loaded.');
     expect(screen.queryByText('The clusters could not be loaded.')).toBeNull();
     expect(screen.getByRole('textbox')).toHaveAttribute('readonly');
-    expect(button('Send')).toBeDisabled();
+    noSend();
   });
 
   // The placeholders that say why nothing can be sent keep their place over the prompt.
@@ -1104,7 +1120,8 @@ describe('ChatComposer', () => {
     const view = renderComposer();
     type('hello');
     await click('Send');
-    expect(button('Send')).toBeDisabled();
+    // The accepted send emptied the box.
+    noSend();
 
     // A row past the answer's place is not the answer: after a resend it can be
     // one the resend deleted, still on screen.
@@ -1828,6 +1845,24 @@ describe('ChatComposer, the permission mode', () => {
     expect(modeButton()).toBeNull();
   });
 
+  // Each settings popup links to the Settings pane that holds its default.
+  it.each([
+    ['the sandbox', { sandboxAvailable: true }, /sandbox/i, 'Sandbox'],
+    ['the mode', { sandboxAvailable: true }, /^Permission mode:/, 'Permissions'],
+    [
+      'the mode outside the sandbox',
+      { sandboxAvailable: true, sandboxDisabled: true },
+      /^Permission mode:/,
+      'Permissions',
+    ],
+  ] as const)("opens Settings from %s's popup", async (_, props, trigger, pane) => {
+    const user = userEvent.setup();
+    renderComposer(props);
+    await user.click(screen.getByRole('button', { name: trigger }));
+    await user.click(await screen.findByRole('button', { name: `Open Settings › ${pane}` }));
+    expect(openDialog).toHaveBeenCalledExactlyOnceWith('settings', pane);
+  });
+
   it("sends the chat's mode as the list watch has it", async () => {
     renderComposer({ sandboxAvailable: true, permissionMode: 'ReadOnly' });
     type('hello');
@@ -1917,18 +1952,24 @@ describe('ChatComposer, the permission mode', () => {
     expect(modeButton()).toBeDisabled();
   });
 
-  // Modes decide only what sandboxed commands send.
-  it('hides the mode while the chat or the message runs outside the sandbox', async () => {
+  // No mode reaches a command outside the sandbox: every one asks, which reads as Manual.
+  it('draws Manual, with no modes to pick, while the chat runs outside the sandbox', async () => {
     const user = userEvent.setup();
-    const view = renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
-    expect(modeButton()).toBeNull();
+    const view = renderComposer({ sandboxAvailable: true, sandboxDisabled: true, permissionMode: 'ReadOnly' });
+    expect(modeButton()).toHaveTextContent('Manual');
+    await user.click(modeButton()!);
+    expect(await screen.findByText(/every command asks you first, reads included/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Read-only/ })).toBeNull();
+    await user.keyboard('{Escape}');
 
-    view.rerender({ sandboxAvailable: true, sandboxDisabled: false });
-    expect(modeButton()).not.toBeNull();
+    view.rerender({ sandboxAvailable: true, sandboxDisabled: false, permissionMode: 'ReadOnly' });
+    expect(modeButton()).toHaveTextContent('Read-only');
+
+    // A new chat switched outside, too.
+    view.rerender({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
     await user.click(screen.getByRole('button', { name: /sandbox/i }));
-    await user.click(await screen.findByRole('button', { name: 'Run this message outside the sandbox' }));
-    await user.click(screen.getByRole('button', { name: 'Run outside for this message' }));
-    expect(modeButton()).toBeNull();
+    await switchOutside(user);
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Manual'));
   });
 
   // A resend names no mode: Local-Server decides each action under the chat's
