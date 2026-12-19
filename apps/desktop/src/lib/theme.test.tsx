@@ -163,7 +163,7 @@ describe('ThemeProvider', () => {
     expect(shown()).toBe('light');
   });
 
-  it('settles a choice by its own broadcast, before or after its write returns', async () => {
+  it("settles a choice by its own broadcast, then follows a later window's choice", async () => {
     mockMatchMedia(false);
     const writes = heldWrites();
     renderProvider();

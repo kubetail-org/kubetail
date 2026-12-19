@@ -457,7 +457,10 @@ mod tests {
     /// A webview takes a failed command to mean its setting was not saved.
     #[test]
     fn a_written_file_is_answered_even_when_its_broadcast_fails() {
-        let file = DesktopSettings::default();
+        let file = DesktopSettings {
+            color_scheme_preference: Some(desktop_settings::ColorSchemePreference::Dark),
+            ..DesktopSettings::default()
+        };
         let answer = saved_file(file.clone(), Err(tauri::Error::WebviewNotFound));
         assert_eq!(answer, file);
     }
