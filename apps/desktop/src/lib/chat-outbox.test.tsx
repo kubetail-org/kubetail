@@ -1355,6 +1355,18 @@ describe('a send', () => {
     expect(result.current.draft).toBe('a follow-up\n\nwhat is a node?');
   });
 
+  // Typing reaches only an open dialog: with none, the entry is left as it was.
+  it('changes no text with no dialog open', () => {
+    const { result } = renderOutbox();
+    act(() => result.current.setRewindText('stray'));
+    expect(result.current.rewind).toBeNull();
+
+    act(() => result.current.setDraft('hello'));
+    act(() => result.current.setRewindText('stray'));
+    expect(result.current.rewind).toBeNull();
+    expect(result.current.draft).toBe('hello');
+  });
+
   it('closes the dialog on an accepted resend, and sends nothing without one open or while busy', async () => {
     sendMock.mockResolvedValue(resent());
     const { result } = renderOutbox();

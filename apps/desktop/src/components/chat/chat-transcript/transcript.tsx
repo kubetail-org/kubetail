@@ -1713,6 +1713,7 @@ export function ChatTranscript({
   const openRewind = useCallback(
     (fromID: string, edit: boolean) => {
       const asked = questionsAtPress.current.get(fromID);
+      /* v8 ignore next -- a row offers Reload and Edit only for a question in the map, synced before paint */
       if (asked) openRewindOn(fromID, edit, asked.text);
     },
     [openRewindOn],
@@ -1790,6 +1791,7 @@ export function ChatTranscript({
   else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';
   else if (rewind && !asking) unavailable = 'This message is no longer in the chat.';
   const confirmRewind = () => {
+    /* v8 ignore next -- Send is disabled while `unavailable` is set, which every case here sets */
     if (!asking || !canRewind || unavailable !== null) return;
     void resend(asking.pick, { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null });
   };
