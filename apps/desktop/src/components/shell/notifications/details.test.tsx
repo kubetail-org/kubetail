@@ -78,12 +78,12 @@ describe('NotificationDetails', () => {
   });
 
   it.each([
-    { severity: 'Critical', variant: 'destructive', mark: 'text-destructive' },
-    { severity: 'Warning', variant: 'warning', mark: 'text-warning' },
-    { severity: 'Info', variant: 'secondary', mark: 'bg-secondary' },
-  ] as const)('draws a $severity badge on its $variant variant', ({ severity, mark }) => {
+    { severity: 'Critical', variant: 'destructive' },
+    { severity: 'Warning', variant: 'warning' },
+    { severity: 'Info', variant: 'secondary' },
+  ] as const)('draws a $severity badge on its $variant variant', ({ severity, variant }) => {
     render(details(notificationRecord({ severity })));
-    expect(screen.getByText(severity)).toHaveClass(mark);
+    expect(screen.getByText(severity)).toHaveAttribute('data-variant', variant);
   });
 
   it('marks it read again once another notification is drawn', () => {
