@@ -225,8 +225,9 @@ type Service interface {
 	// and every message after it, with their runs, once the tasks those runs
 	// started have stopped, and files content in their place as Send does.
 	// Refused while a turn is in flight. A repeat of requestID returns the first
-	// attempt's message and deletes nothing.
-	Resend(ctx context.Context, chatID ChatID, from MessageID, switches SendSwitches, providerID, modelID, effort, requestID, content string) (ChatMessage, error)
+	// attempt's message and deletes nothing. attachments are what the new
+	// question attaches: a Reload's are its question's, an Edit's none.
+	Resend(ctx context.Context, chatID ChatID, from MessageID, switches SendSwitches, providerID, modelID, effort, requestID, content string, attachments []Attachment) (ChatMessage, error)
 	// Cancel stops the in-flight turn, keeping the partial answer. A no-op when
 	// nothing is running.
 	Cancel(ctx context.Context, chatID ChatID) error

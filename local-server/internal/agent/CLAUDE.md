@@ -323,8 +323,8 @@ block**, where the query reads it.
   server, or the reading is dropped. What it cannot say of leaves the object's uid alone and marks
   the part `cut`, never refused. Cluster text and the namespace go through `logline.ForModel`;
   the filter is only cut.
-- **Attachments are paths**, a send's alone: the model `Read`s a file, and a folder grants
-  nothing.
+- **Attachments are paths**, a send's and a resend's: the model `Read`s a file, and a folder
+  grants nothing.
 
 → [ADR: the cluster card rides the user message](../../docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md),
 [ADR: the cluster card carries no counts](../../docs/adr/2026-09-14-the-cluster-card-carries-no-counts.md),

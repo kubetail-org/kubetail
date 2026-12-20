@@ -45,7 +45,7 @@ type rewindHold struct {
 // tasks of the runs it deletes, then deletes them and files the new turn in one
 // transaction. The key is looked up under the hold, before every other check,
 // so no attempt under it can commit between the lookup and the stops.
-func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, switches SendSwitches, providerID, modelID, effort, requestID, content string) (ChatMessage, error) {
+func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, switches SendSwitches, providerID, modelID, effort, requestID, content string, attachments []Attachment) (ChatMessage, error) {
 	if err := s.enter(); err != nil {
 		return ChatMessage{}, err
 	}
@@ -76,14 +76,14 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	if prior, retried, err := s.replay(ctx, requestID); err != nil || retried {
 		return prior, err
 	}
-	if hold.target, err = s.checkResend(ctx, chatID, switches, providerID, modelID, effort, content); err != nil {
+	if hold.target, err = s.checkResend(ctx, chatID, switches, providerID, modelID, effort, content, attachments); err != nil {
 		return ChatMessage{}, err
 	}
 
 	if hold.seq, err = questionSeq(ctx, s.store.Stmts(), chatID, from); err != nil {
 		return ChatMessage{}, err
 	}
-	if err := s.checkRoom(ctx, chatID, hold.seq, hold.target); err != nil {
+	if err := s.checkRoom(ctx, chatID, hold.seq, hold.target, attachmentTokens(attachments)); err != nil {
 		return ChatMessage{}, err
 	}
 	runs, err := tailRuns(ctx, s.store.Stmts(), chatID, hold.seq)
@@ -108,19 +108,23 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 	// The mode is a create's alone, and this chat exists. The seq holds until the
 	// transaction: only a turn or a resend adds or deletes a message, and the
 	// guard holds both off; a delete of the chat fails the transaction's check.
-	return s.send(ctx, &chatID, ModeChat, "", switches, providerID, modelID, effort, requestID, content, SendContext{}, hold)
+	return s.send(ctx, &chatID, ModeChat, "", switches, providerID, modelID, effort, requestID, content, SendContext{Attachments: attachments}, hold)
 }
 
 // checkResend refuses, before any task is stopped, what send would refuse for
-// what the resend names: an empty question, a model the catalog cannot run, a
-// chat that is gone, whose cluster is gone, disabled or not in the kubeconfig,
+// what the resend names: an empty question, attachments it cannot carry, a
+// model the catalog cannot run, a chat that is gone, whose cluster is gone,
+// disabled or not in the kubeconfig,
 // or whose switches the sender saw the other way. It answers the model's
 // target. The resend is admitted here: a stopped task cannot be started again,
 // so a model or a cluster that changes after this refuses it no more. The
 // transaction checks the rest again.
-func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendSwitches, providerID, modelID, effort, content string) (llm.Target, error) {
+func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendSwitches, providerID, modelID, effort, content string, attachments []Attachment) (llm.Target, error) {
 	if strings.TrimSpace(content) == "" {
 		return llm.Target{}, ErrBadRequest
+	}
+	if err := checkAttachments(attachments); err != nil {
+		return llm.Target{}, err
 	}
 	target, err := s.llmSvc.Resolve(providerID, modelID, effort)
 	if err != nil {
@@ -147,14 +151,15 @@ func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendS
 }
 
 // checkRoom refuses, before any task is stopped, a resend whose target could not
-// read the messages it keeps, those before seq: send's roomFor, which the
-// transaction runs again once the tail has gone.
-func (s *service) checkRoom(ctx context.Context, chatID ChatID, seq int64, target llm.Target) error {
+// read the messages it keeps, those before seq, and the attached tokens its
+// question's attachments add: send's roomFor, which the transaction runs again
+// once the tail has gone.
+func (s *service) checkRoom(ctx context.Context, chatID ChatID, seq int64, target llm.Target, attached int) error {
 	off, err := disabledTools(ctx, s.store.Stmts())
 	if err != nil {
 		return err
 	}
-	return roomFor(ctx, s.store.Stmts(), chatID, seq, target, s.boxFor(target, off), 0)
+	return roomFor(ctx, s.store.Stmts(), chatID, seq, target, s.boxFor(target, off), attached)
 }
 
 // guardRewind marks the chat as being rewound and answers the hold, refusing a
