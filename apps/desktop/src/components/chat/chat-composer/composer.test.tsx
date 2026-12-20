@@ -1870,6 +1870,27 @@ describe('ChatComposer, the permission mode', () => {
     expect(modeButton()).toBeNull();
   });
 
+  // The modes watch reconnects with no data: a placeholder naming no mode keeps
+  // the button's place after the model picker until it is live again.
+  it("holds the mode's place, naming none, while its watch reconnects", () => {
+    const view = renderComposer({ sandboxAvailable: true });
+    const row = picker().parentElement!;
+    expect(modeButton()!.parentElement).toBe(row);
+
+    clusterMode.current = undefined;
+    view.rerender({ sandboxAvailable: true });
+    const placeholder = screen.getByRole('button', { name: 'Permission mode' });
+    expect(modeButton()).toBeNull();
+    expect(placeholder).toBeDisabled();
+    expect(placeholder).toHaveTextContent(/^$/);
+    expect(placeholder.parentElement).toBe(row);
+    expect(row.lastElementChild).toBe(placeholder);
+
+    clusterMode.current = 'Manual';
+    view.rerender({ sandboxAvailable: true });
+    expect(modeButton()).toHaveTextContent(/^Manual$/);
+  });
+
   // Each settings popup links to the Settings pane that holds its default.
   it.each([
     ['the sandbox', { sandboxAvailable: true }, /sandbox/i, 'Sandbox'],

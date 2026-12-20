@@ -33,6 +33,26 @@ import { SettingsLink } from './settings-link';
 
 const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
 
+// The button's label, as wide as the widest mode's whichever it names, or none,
+// so the button keeps its place while the mode changes or cannot be read. The
+// reserved labels are drawn by CSS from `data-label` alone: no text of theirs
+// reaches the DOM or a screen reader.
+function ModeLabel({ mode }: { mode?: PermissionMode }) {
+  return (
+    <span className="grid justify-items-end">
+      {MODES.map(({ value, label }) => (
+        <span
+          key={value}
+          aria-hidden
+          data-label={label}
+          className="invisible col-start-1 row-start-1 before:content-[attr(data-label)]"
+        />
+      ))}
+      {mode !== undefined && <span className="col-start-1 row-start-1">{labelOf(mode)}</span>}
+    </span>
+  );
+}
+
 type ClusterMode = {
   /**
    * The mode Settings › Permissions gives the cluster: undefined until the
@@ -83,7 +103,22 @@ export function ModePopover({
   const [open, setOpen] = useState(false);
   const { clusters } = useClusters();
   const cluster = clusters?.find((c) => c.id === clusterID);
-  if (clusterMode === undefined || mode === undefined) return null;
+  // Until both modes are known, and while either watch reconnects, a disabled
+  // button names no mode in its place, so the model picker beside it stays put.
+  if (clusterMode === undefined || mode === undefined) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
+        aria-label="Permission mode"
+        disabled
+      >
+        <ModeLabel />
+      </Button>
+    );
+  }
   const shown = mode === null ? clusterMode : stricter(mode, clusterMode);
   const name = cluster && <VisibleText text={displayName(cluster)} />;
   // The ticked row is the mode in effect, so a click on it changes nothing: on
@@ -107,7 +142,7 @@ export function ModePopover({
         }
         disabled={disabled}
       >
-        {labelOf(shown)}
+        <ModeLabel mode={shown} />
       </PopoverTrigger>
       <PopoverContent align="end" side="top" sideOffset={8} className="flex w-80 flex-col p-0">
         <p className="px-4 pt-3.5 pb-2 text-sm font-medium">Permission mode</p>

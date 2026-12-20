@@ -17,6 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PermissionMode } from '@/gql/graphql';
+import { MODES } from '@/lib/permission-modes';
 import { clusterRecord } from '@/test-utils';
 
 // The cluster's mode, as Settings › Permissions gives it: an entry of its own
@@ -46,7 +47,15 @@ const clusterAt = (mode: PermissionMode, defaultMode: PermissionMode = 'Manual')
 };
 
 const onPick = vi.fn();
-const trigger = () => screen.getByRole('button', { name: /^Permission mode:/ });
+const trigger = Object.assign(() => screen.getByRole('button', { name: /^Permission mode:/ }), {
+  // The trigger's look, which the placeholder shares.
+  classes: ['shrink-0', 'px-1', 'text-sm', 'font-normal', 'text-muted-foreground'],
+});
+// The placeholder drawn while no mode can be named.
+const placeholder = () => screen.getByRole('button', { name: 'Permission mode' });
+// The labels whose widths a button reserves, drawn by no text of their own.
+const reservedLabels = (el: HTMLElement) =>
+  [...el.querySelectorAll<HTMLElement>('[data-label]')].map((s) => s.dataset.label);
 const row = (name: RegExp) => screen.getByRole('button', { name });
 
 async function open(user: ReturnType<typeof userEvent.setup>) {
@@ -81,13 +90,38 @@ describe('ModePopover', () => {
     expect(trigger()).toHaveTextContent('Read-only');
   });
 
-  it('draws nothing until both modes are known', () => {
+  it('names no mode until both modes are known', () => {
     usePermissionModesMock.mockReturnValue({ targets: undefined });
     const view = render(<Harness clusterID="1" mode={null} onPick={onPick} />);
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Permission mode:/ })).toBeNull();
+    expect(placeholder()).toBeDisabled();
     clusterAt('Manual');
     view.rerender(<Harness clusterID="1" mode={undefined} onPick={onPick} />);
-    expect(screen.queryByRole('button')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Permission mode:/ })).toBeNull();
+    expect(placeholder()).toBeDisabled();
+  });
+
+  // The watch folds with hold: false (#2496), so a reconnect leaves no mode to
+  // draw. A disabled placeholder holds the button's width meanwhile, so the
+  // model picker beside it stays put; jsdom has no layout, so the width is
+  // pinned as the labels both reserve.
+  it('keeps its place, naming no mode, while the modes watch reconnects', () => {
+    const view = render(<Harness clusterID="1" mode={null} onPick={onPick} />);
+    expect(trigger()).toHaveTextContent(/^Manual$/);
+    expect(reservedLabels(trigger())).toEqual(MODES.map((m) => m.label));
+
+    usePermissionModesMock.mockReturnValue({ targets: undefined, readError: null });
+    view.rerender(<Harness clusterID="1" mode={null} onPick={onPick} />);
+    expect(screen.queryByRole('button', { name: /^Permission mode:/ })).toBeNull();
+    expect(placeholder()).toBeDisabled();
+    expect(placeholder()).toHaveTextContent(/^$/);
+    expect(placeholder()).toHaveClass(...trigger.classes);
+    expect(reservedLabels(placeholder())).toEqual(MODES.map((m) => m.label));
+
+    clusterAt('ReadOnly');
+    view.rerender(<Harness clusterID="1" mode={null} onPick={onPick} />);
+    expect(trigger()).toHaveTextContent(/^Read-only$/);
+    expect(screen.queryByRole('button', { name: 'Permission mode' })).toBeNull();
   });
 
   it('says what each mode does, and checks the mode in effect', async () => {
