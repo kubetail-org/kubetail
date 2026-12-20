@@ -15,14 +15,17 @@
 // Asks before Reload or Edit asks the chat again from a question: the server
 // deletes the question and everything after it, in every window, and stops the
 // background tasks of the deleted turns; what they ran stays done. Open while
-// `rewind` is set; the chat's outbox entry holds it, the edit included.
+// `rewind` is set; the chat's outbox entry holds it, the edit included. A Reload
+// attaches its question's files and folders again, by path, so it lists them. An
+// Edit sends none.
 import { Button } from '@kubetail/ui/elements/button';
 import { useState } from 'react';
 
 import { RefusalLine } from '@/components/chat/refusal-line';
 import { Dialog, DialogDescription } from '@/components/primitives/dialog';
 import { Textarea } from '@/components/primitives/text-entry';
-import type { Rewind } from '@/lib/chat-outbox';
+import { VisibleText } from '@/components/primitives/visible-text';
+import type { Attachment, Rewind } from '@/lib/chat-outbox';
 
 type RewindDialogProps = {
   rewind: Rewind | null;
@@ -31,13 +34,15 @@ type RewindDialogProps = {
    * can start a turn while the dialog is open, so it stays open, edit and all.
    */
   unavailable: string | null;
+  /** The files and folders the question attached: a Reload attaches them again. */
+  attachments: readonly Attachment[];
   /** Called with an Edit's text as the user types it. */
   onEdit: (text: string) => void;
   onConfirm: () => void;
   onClose: () => void;
 };
 
-export function RewindDialog({ rewind, unavailable, onEdit, onConfirm, onClose }: RewindDialogProps) {
+export function RewindDialog({ rewind, unavailable, attachments, onEdit, onConfirm, onClose }: RewindDialogProps) {
   // The rewind last asked about: the dialog fades out after `rewind` clears, still drawing it.
   const [shown, setShown] = useState(rewind);
   if (rewind && rewind !== shown) setShown(rewind);
@@ -63,6 +68,24 @@ export function RewindDialog({ rewind, unavailable, onEdit, onConfirm, onClose }
           <blockquote className="max-h-40 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
             {text}
           </blockquote>
+        )}
+        {!edit && attachments.length > 0 && (
+          <div className="flex flex-col gap-1 text-sm">
+            <p>Asked again with:</p>
+            <ul aria-label="Attached again" className="flex flex-col gap-1">
+              {attachments.map(({ kind, path }) => (
+                <li key={path}>
+                  <span className="text-muted-foreground">{kind === 'Folder' ? 'Folder ' : 'File '}</span>
+                  <span className="font-mono break-all whitespace-pre-wrap">
+                    <VisibleText text={path} trailing="end" />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {edit && attachments.length > 0 && (
+          <p className="text-sm text-muted-foreground">Your edit is sent without this message&apos;s attachments.</p>
         )}
         <DialogDescription>
           {edit ? 'Your edit replaces this message.' : 'This message is asked again in its place.'} Every message after

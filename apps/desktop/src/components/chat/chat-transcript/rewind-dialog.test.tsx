@@ -16,7 +16,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Rewind } from '@/lib/chat-outbox';
+import type { Attachment, Rewind } from '@/lib/chat-outbox';
 
 import { RewindDialog } from './rewind-dialog';
 
@@ -34,12 +34,21 @@ const EDIT: Rewind = { ...RELOAD, edit: true };
 const button = (name: string) => screen.getByRole('button', { name });
 
 // The dialog as the transcript draws it: the outbox entry holds the edit.
-function Harness({ initial, unavailable = null }: { initial: Rewind | null; unavailable?: string | null }) {
+function Harness({
+  initial,
+  unavailable = null,
+  attachments = [],
+}: {
+  initial: Rewind | null;
+  unavailable?: string | null;
+  attachments?: Attachment[];
+}) {
   const [rewind, setRewind] = useState(initial);
   return (
     <RewindDialog
       rewind={rewind}
       unavailable={unavailable}
+      attachments={attachments}
       onEdit={(text) => setRewind((current) => current && { ...current, text })}
       onConfirm={() => onConfirm(rewind?.text)}
       onClose={onClose}
@@ -50,6 +59,11 @@ function Harness({ initial, unavailable = null }: { initial: Rewind | null; unav
 beforeEach(() => {
   vi.clearAllMocks();
 });
+
+const ATTACHED: Attachment[] = [
+  { kind: 'File', path: '/tmp/app\u202e.log' },
+  { kind: 'Folder', path: '/Users/me' },
+];
 
 describe('RewindDialog', () => {
   it('stays closed with nothing to ask again', () => {
@@ -151,5 +165,27 @@ describe('RewindDialog', () => {
     fireEvent.click(button('Cancel'));
     expect(onClose).toHaveBeenCalled();
     expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  // A Reload attaches its question's files and folders again, by path: each is
+  // the user's pick, drawn as text, and the dialog promises no access.
+  it('lists what a Reload attaches again', () => {
+    render(<Harness initial={RELOAD} attachments={ATTACHED} />);
+    const items = screen.getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['File /tmp/app\\u{202E}.log', 'Folder /Users/me']);
+    expect(items[0].querySelector('mark')?.textContent).toBe('\\u{202E}');
+    fireEvent.click(button('Ask again'));
+    expect(onConfirm).toHaveBeenCalledWith('what is a pod?');
+  });
+
+  it('says an Edit sends without the attachments, and lists none', () => {
+    render(<Harness initial={EDIT} attachments={ATTACHED} />);
+    expect(screen.getByText("Your edit is sent without this message's attachments.")).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Attached again' })).toBeNull();
+  });
+
+  it('says nothing of attachments for a question with none', () => {
+    render(<Harness initial={EDIT} />);
+    expect(screen.queryByText(/attachments/)).toBeNull();
   });
 });

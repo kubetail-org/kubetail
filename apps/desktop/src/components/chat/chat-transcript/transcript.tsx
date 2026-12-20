@@ -40,10 +40,11 @@ import type { ApprovalDecision, ApprovalDuration, PermissionMode } from '@/gql/g
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { chatGrantsContext } from '@/lib/chat-grants';
-import { AskAgainOfferedContext, useChatOutbox } from '@/lib/chat-outbox';
+import { AskAgainOfferedContext, NO_ATTACHMENTS, useChatOutbox } from '@/lib/chat-outbox';
 import {
   actionKindLabel,
   approvalAnchor,
+  attachmentsOf,
   grantOffered,
   inFlight,
   isWaitingAction,
@@ -1699,8 +1700,11 @@ function pickOf(answer: ChatMessage): ModelPick | null {
     : null;
 }
 
-/** A question Reload and Edit can ask the chat again from: its text, and what its answer ran on. */
-type Question = { text: string; pick: ModelPick };
+/**
+ * A question Reload and Edit can ask the chat again from: its text, what its
+ * answer ran on, and its content, whose attachments a Reload attaches again.
+ */
+type Question = { text: string; pick: ModelPick; content: ChatMessage['content'] };
 
 // Each question that can be asked again, by id, and the question each message's
 // Reload and Edit ask again from. A question is asked again on what its answer
@@ -1709,16 +1713,18 @@ type Question = { text: string; pick: ModelPick };
 function rewindsOf(messages: ChatMessage[]): { questions: Map<string, Question>; fromIDs: Map<string, string> } {
   const questions = new Map<string, Question>();
   const fromIDs = new Map<string, string>();
-  let asked: { id: string; text: string } | null = null;
+  let asked: { id: string; text: string; content: ChatMessage['content'] } | null = null;
   for (const message of messages) {
     if (message.role === 'User') {
       const text = textOf(message.content);
-      asked = text === '' ? null : { id: message.id, text };
+      asked = text === '' ? null : { id: message.id, text, content: message.content };
       if (asked) fromIDs.set(message.id, asked.id);
     } else if (asked) {
       fromIDs.set(message.id, asked.id);
       const pick = pickOf(message);
-      if (pick && !questions.has(asked.id)) questions.set(asked.id, { text: asked.text, pick });
+      if (pick && !questions.has(asked.id)) {
+        questions.set(asked.id, { text: asked.text, pick, content: asked.content });
+      }
     }
   }
   return { questions, fromIDs };
@@ -1826,6 +1832,12 @@ export function ChatTranscript({
   // Reload and Edit also wait for no turn running: one turn per chat.
   const canRewind = canResend && !(last && inFlight(last.status));
   const asking = rewind ? questions.get(rewind.fromID) : undefined;
+  // Read once per question, not per streaming frame: a settled message keeps its content's identity.
+  const askingContent = asking?.content;
+  const askingAttachments = useMemo(
+    () => (askingContent === undefined ? NO_ATTACHMENTS : attachmentsOf(askingContent)),
+    [askingContent],
+  );
   // The dialog waits out what keeps it from sending, a press included, and keeps
   // the edit: a snapshot loading, a turn another window started, its question
   // deleted by another window. Only a delivered snapshot can say the question
@@ -1841,7 +1853,11 @@ export function ChatTranscript({
   const confirmRewind = () => {
     /* v8 ignore next -- Send is disabled while `unavailable` is set, which every case here sets */
     if (!asking || !canRewind || unavailable !== null) return;
-    void resend(asking.pick, { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null });
+    void resend(
+      asking.pick,
+      { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null },
+      askingAttachments,
+    );
   };
 
   let body;
@@ -1903,6 +1919,7 @@ export function ChatTranscript({
       <RewindDialog
         rewind={rewind}
         unavailable={unavailable}
+        attachments={askingAttachments}
         onEdit={setRewindText}
         onConfirm={confirmRewind}
         onClose={closeRewind}

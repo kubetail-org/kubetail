@@ -1085,6 +1085,7 @@ describe('ChatTranscript', () => {
           effort: 'high',
           requestID: expect.any(String),
           content: 'and a node?',
+          attachments: null,
         },
         expect.anything(),
       );
@@ -1108,10 +1109,66 @@ describe('ChatTranscript', () => {
         target: { value: 'what is a deployment?' },
       });
       await confirm('Send');
+      // An Edit is a new question: it attaches none of the old one's.
       expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?' }),
+        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', attachments: null }),
         expect.anything(),
       );
+    });
+
+    describe('of a question with attachments', () => {
+      const attached = [
+        msg({
+          id: 'q1',
+          seq: 1,
+          role: 'User',
+          content: [
+            {
+              type: 'context',
+              text: '## Attachments\n\n```json\n{"files":["/tmp/a.log"],"folders":["/Users/me"]}\n```',
+            },
+            { type: 'text', text: 'what is a pod?' },
+          ],
+        }),
+        msg({ id: 'a1', seq: 2, content: [{ type: 'text', text: 'a group of containers' }] }),
+      ];
+
+      // What a Reload attaches again is read off the question, and sent by path.
+      it('lists what a Reload attaches again and sends it', async () => {
+        draw(attached, { sandboxAvailable: true });
+        fireEvent.click(reloads()[1]);
+        const list = within(screen.getByRole('dialog')).getByRole('list', { name: 'Attached again' });
+        expect(
+          within(list)
+            .getAllByRole('listitem')
+            .map((li) => li.textContent),
+        ).toEqual(['File /tmp/a.log', 'Folder /Users/me']);
+
+        await confirm('Ask again');
+        expect(sendMock).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            fromID: 'q1',
+            attachments: [
+              { kind: 'File', path: '/tmp/a.log' },
+              { kind: 'Folder', path: '/Users/me' },
+            ],
+          }),
+          expect.anything(),
+        );
+      });
+
+      // An Edit is a new question: it attaches none of the old one's.
+      it('says an Edit sends without the attachments, and sends none', async () => {
+        draw(attached, { sandboxAvailable: true });
+        fireEvent.click(edits()[0]);
+        expect(screen.getByText("Your edit is sent without this message's attachments.")).toBeInTheDocument();
+
+        await confirm('Send');
+        expect(sendMock).toHaveBeenLastCalledWith(
+          expect.objectContaining({ fromID: 'q1', attachments: null }),
+          expect.anything(),
+        );
+      });
     });
 
     // A held row says what the cluster was: no turn starts on it.
