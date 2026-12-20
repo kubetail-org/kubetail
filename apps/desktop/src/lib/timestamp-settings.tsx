@@ -14,16 +14,7 @@
 
 // The timestamp settings, which Local-Server keeps, held once for the window so every time
 // drawn reads one value. See docs/read-contracts/README.md, *State watch*.
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 
 import { graphql } from '@/gql';
 import type { TimestampFormat, TimestampSettingsStateWatchSubscription } from '@/gql/graphql';
@@ -169,13 +160,6 @@ const TimestampSettingsContext = createContext<TimestampSettingsWatch>({
   systemTimezone: 'UTC',
 });
 
-// The engine's zone, read again when the window takes focus: the fallback until the first frame,
-// and while Local-Server names no zone this engine knows.
-function subscribeToFocus(onChange: () => void) {
-  window.addEventListener('focus', onChange);
-  return () => window.removeEventListener('focus', onChange);
-}
-
 /** Holds the window's one watch of the timestamp settings. */
 export function TimestampSettingsProvider({ children }: { children: ReactNode }) {
   const { data, phase } = useFoldedSubscription({ query: TimestampSettingsStateWatchDocument }, reduceSettings);
@@ -185,7 +169,9 @@ export function TimestampSettingsProvider({ children }: { children: ReactNode })
   useEffect(() => {
     if (data) writeCachedSettings(data);
   }, [data]);
-  const engineTimezone = useSyncExternalStore(subscribeToFocus, systemTimezone);
+  // The engine's zone, read once: the fallback until the first frame, and while Local-Server names
+  // no zone this engine knows.
+  const [engineTimezone] = useState(systemTimezone);
   const system = resolveSystemTimezone(data?.systemTimezone, engineTimezone);
   const { timezone, format, precision } = styleOf(data ?? cached, system);
   // Every frame is a new object, and a new style redraws every row and measures the Timestamp
