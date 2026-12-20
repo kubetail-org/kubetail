@@ -33,7 +33,7 @@ function items(line: LogLine, col: Column) {
     return (
       <>
         <ContextMenuItem onClick={() => copyToClipboard(getPlainAttribute(line, col))}>Copy timestamp</ContextMenuItem>
-        {/* The drawn time leaves out today's date; this is the whole of it. */}
+        {/* The drawn time stops at milliseconds; this is the wire's value, every fraction digit. */}
         <ContextMenuItem onClick={() => copyToClipboard(line.timestamp)}>Copy as RFC 3339</ContextMenuItem>
       </>
     );

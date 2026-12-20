@@ -25,6 +25,7 @@ describe('the library’s index', () => {
       'containerKey',
       'createCoreStore',
       'lineTime',
+      'lineTimestamp',
       'previousNanosecond',
       'resumeOf',
       'useCoreFields',

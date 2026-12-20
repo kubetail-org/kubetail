@@ -30,7 +30,7 @@ import {
 } from 'react';
 
 import { copyToClipboard } from '@/lib/clipboard';
-import { lineTime } from '@/lib/log-viewer';
+import { lineTime, lineTimestamp } from '@/lib/log-viewer';
 import type { CoreRows, LogLine } from '@/lib/log-viewer';
 
 import { COLUMNS, type Column } from './columns';
@@ -60,7 +60,7 @@ function selectableColumnOf(value: string | undefined): Column | null {
 export function getPlainAttribute(line: LogLine, col: Column): string {
   switch (col) {
     case 'Timestamp':
-      return lineTime(line.timestamp);
+      return lineTimestamp(line.timestamp);
     case 'Dot':
       return '';
     case 'Pod':
