@@ -16,9 +16,14 @@
 import type { ReactNode } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import type { TimestampFormat } from '@/gql/graphql';
 import { formatTimestamp, hasPrecision, isKnownTimezone } from '@/lib/timestamp-format';
-import { SYSTEM_TIMEZONE, useTimestampSettingsControl, useTimestampStyle } from '@/lib/timestamp-settings';
+import {
+  SYSTEM_TIMEZONE,
+  TIMESTAMP_FORMATS,
+  TIMESTAMP_PRECISIONS,
+  useTimestampSettingsControl,
+  useTimestampStyle,
+} from '@/lib/timestamp-settings';
 
 import { ColorSchemePicker } from './color-scheme-picker';
 import { Select } from './field';
@@ -27,21 +32,6 @@ import { TimezonePicker } from './timezone-picker';
 
 // The instant each format's option is shown at, written in the zone chosen.
 const SAMPLE = '2026-12-20T09:38:01.442123456Z';
-
-const FORMATS: { value: TimestampFormat; label: string }[] = [
-  { value: 'ISO_8601', label: 'ISO 8601' },
-  { value: 'RFC_3339', label: 'RFC 3339' },
-  { value: 'UNIX', label: 'Unix seconds' },
-  { value: 'UNIX_MILLIS', label: 'Unix milliseconds' },
-  { value: 'LOCALE', label: 'System locale' },
-];
-
-const PRECISIONS = [
-  { value: '0', label: 'Seconds (0)' },
-  { value: '3', label: 'Milliseconds (3)' },
-  { value: '6', label: 'Microseconds (6)' },
-  { value: '9', label: 'Nanoseconds (9)' },
-];
 
 // A row of a group's card: its label and note, then its control. The row stacks while the
 // card is too narrow for the text beside the control, as at the window's minimum width.
@@ -99,7 +89,7 @@ function TimeSettings() {
             className="w-72"
             disabled={unread || format.sending}
             value={style.format}
-            options={FORMATS.map(({ value, label }) => ({
+            options={TIMESTAMP_FORMATS.map(({ value, label }) => ({
               value,
               label: `${label}: ${formatTimestamp(SAMPLE, { ...style, format: value })}`,
               // The sample is a time Kubetail writes: the locale's direction marks are punctuation.
@@ -114,7 +104,7 @@ function TimeSettings() {
             className="w-72"
             disabled={unread || precision.sending || !hasPrecision(style.format)}
             value={String(style.precision)}
-            options={PRECISIONS}
+            options={TIMESTAMP_PRECISIONS}
             onChange={(next) => void precision.run(Number(next))}
           />
         </Row>

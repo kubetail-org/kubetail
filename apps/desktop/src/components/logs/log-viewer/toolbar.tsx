@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
-// box, and a View popover for the columns, their order, and wrap. The pin has no button: scrolling pins and unpins.
+// box, and a View popover for the columns, their order, how times are written, and wrap. The pin has no button: scrolling pins and unpins.
 // The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's
 // three-column bar: the playback controls in the first column, the grep box and View at the
 // end of the last.
@@ -32,9 +32,11 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
 import { runsAsGrep, smartCaseGrep, smartCaseText } from '@/lib/smart-case';
+import type { TimestampChoicesControl } from '@/lib/timestamp-settings';
 
 import type { ColumnChoices, PickableColumn } from './columns';
 import { JumpToTime } from './jump-to-time';
+import { TimestampOptions } from './timestamp-options';
 
 export type LogViewerToolbarProps = {
   /** `panel` by default. */
@@ -44,6 +46,7 @@ export type LogViewerToolbarProps = {
   loading: boolean;
   paused: boolean;
   columnChoices: ColumnChoices;
+  timestamps: TimestampChoicesControl;
   wrap: boolean;
   /** The grep in effect; it seeds the box, as its smart-case text. */
   grep: string;
@@ -229,6 +232,7 @@ export function LogViewerToolbar({
   loading,
   paused,
   columnChoices,
+  timestamps,
   wrap,
   grep,
   grepError,
@@ -319,13 +323,14 @@ export function LogViewerToolbar({
       >
         <Columns3 aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex max-h-(--available-height) w-auto flex-col gap-2">
+      <PopoverContent align="end" className="flex max-h-(--available-height) w-64 flex-col gap-2">
         <p className="text-xs font-medium text-muted-foreground">Columns</p>
         <ColumnList
           columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}
           onToggle={toggle}
           onReorder={reorder}
         />
+        <TimestampOptions {...timestamps} />
         <p className="mt-1 text-xs font-medium text-muted-foreground">Options</p>
         <Option label="Wrap" checked={wrap} onChange={onWrapChange} />
       </PopoverContent>

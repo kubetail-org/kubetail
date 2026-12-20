@@ -13,12 +13,13 @@
 // limitations under the License.
 
 import { act, renderHook } from '@testing-library/react';
-import { type ReactNode, useReducer } from 'react';
+import { type ReactNode, useReducer, useState } from 'react';
 import { CombinedError } from 'urql';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import { DEFAULT_TIMESTAMP_STYLE } from '@/lib/timestamp-format';
+import type { TimestampChoices } from '@/lib/timestamp-settings';
 
 // Stand in for useFoldedSubscription: one watch, its frames folded through its reducer.
 type Fold = { reduce: (prev: unknown, frames: unknown[]) => unknown; acc: unknown; redraw: () => void };
@@ -52,6 +53,7 @@ const {
   readCachedSettings,
   resolveSystemTimezone,
   styleOf,
+  useTimestampChoices,
   useTimestampSettingsControl,
   useTimestampStyle,
 } = await import('./timestamp-settings');
@@ -276,6 +278,66 @@ describe('the cached settings', () => {
     localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 }));
     const { result } = renderHook(() => useTimestampSettingsControl(), { wrapper });
     expect(result.current.settings).toBeUndefined();
+  });
+});
+
+describe('useTimestampChoices', () => {
+  const saved = { timezone: 'Asia/Tokyo', format: 'ISO_8601', precision: 3 };
+  const render = () =>
+    renderHook(
+      () => {
+        const [choices, setChoices] = useState<TimestampChoices>({});
+        return { view: useTimestampChoices(choices, setChoices), app: useTimestampStyle() };
+      },
+      { wrapper },
+    ).result;
+
+  it('writes the view’s times in the choices, for the view alone, and saves nothing', () => {
+    const result = render();
+    push(saved);
+    expect(result.current.view).toMatchObject({ settings: saved, style: saved, changed: false });
+
+    act(() => result.current.view.choose({ timezone: 'Europe/Paris' }));
+    act(() => result.current.view.choose({ format: 'RFC_3339' }));
+    act(() => result.current.view.choose({ precision: 0 }));
+    expect(result.current.view.style).toEqual({ timezone: 'Europe/Paris', format: 'RFC_3339', precision: 0 });
+    expect(result.current.view.changed).toBe(true);
+    expect(result.current.app).toEqual(saved);
+    for (const send of sends.values()) expect(send).not.toHaveBeenCalled();
+  });
+
+  it('goes back to the saved settings on a reset', () => {
+    const result = render();
+    push(saved);
+    act(() => result.current.view.choose({ timezone: 'UTC', format: 'UNIX', precision: 9 }));
+    act(() => result.current.view.reset());
+    expect(result.current.view).toMatchObject({ settings: saved, style: saved, changed: false });
+  });
+
+  it('writes System in the machine’s zone', () => {
+    const result = render();
+    push(saved);
+    act(() => result.current.view.choose({ timezone: 'system' }));
+    expect(result.current.view.settings.timezone).toBe('system');
+    expect(result.current.view.style.timezone).toBe('Europe/Istanbul');
+  });
+
+  it('follows a saved setting that changes, where the view chose none', () => {
+    const result = render();
+    push(saved);
+    act(() => result.current.view.choose({ timezone: 'UTC' }));
+    push({ timezone: 'Europe/Paris', format: 'RFC_3339', precision: 6 });
+    expect(result.current.view.style).toEqual({ timezone: 'UTC', format: 'RFC_3339', precision: 6 });
+  });
+
+  it('follows the saved setting again once its value is picked', () => {
+    const result = render();
+    push(saved);
+    act(() => result.current.view.choose({ timezone: 'UTC' }));
+    act(() => result.current.view.choose({ timezone: 'Asia/Tokyo' }));
+    expect(result.current.view.changed).toBe(false);
+    push({ ...saved, timezone: 'Europe/Paris' });
+    expect(result.current.view.style.timezone).toBe('Europe/Paris');
   });
 });
 

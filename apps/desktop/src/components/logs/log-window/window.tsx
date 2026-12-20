@@ -35,6 +35,7 @@ import { callStatus, callWindowState, chatStatus, clusterStatus } from '@/lib/lo
 import type { CallSource, LogWindowSource, ObjectSource } from '@/lib/log-windows';
 import { objectLogsAction } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
+import type { TimestampChoices } from '@/lib/timestamp-settings';
 
 import { LogsWindowBar } from './bar';
 import { LogsWindowFooter } from './footer';
@@ -114,10 +115,11 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   );
   const view = state.kind === 'view' ? state.view : null;
 
-  // The viewport and the grep applied here outlive the viewer, which a notice unmounts,
+  // The viewport, and the grep and timestamp choices made here, outlive the viewer, which a notice unmounts,
   // so the push keeps the grep and a viewer mounted again continues the revisions.
   const [viewport] = useState(createLogViewportHandle);
   const [applied, setApplied] = useState<string | null>(null);
+  const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
   // The grep in effect: applied here, else the open's, else the action's.
   const chosen = applied ?? answer.grep;
   const grep = chosen ?? view?.action.grep ?? null;
@@ -150,6 +152,8 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
           grep={chosen ?? state.view.action.grep}
           viewport={viewport}
           onGrepApplied={setApplied}
+          timestampChoices={timestampChoices}
+          onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
           onFeed={setFeed}
           chatTitle={state.chatTitle}
@@ -194,6 +198,7 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
   const cluster = clusters?.find((c) => c.id === answer.clusterId);
   const [viewport] = useState(createLogViewportHandle);
   const [applied, setApplied] = useState<string | null>(null);
+  const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
   const action = objectLogsAction(answer);
@@ -208,6 +213,8 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
           grep={applied ?? ''}
           viewport={viewport}
           onGrepApplied={setApplied}
+          timestampChoices={timestampChoices}
+          onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
           onFeed={setFeed}
           clusterName={cluster ? displayName(cluster) : ''}
@@ -226,6 +233,8 @@ function View({
   grep,
   viewport,
   onGrepApplied,
+  timestampChoices,
+  onTimestampChoicesChange,
   toolbarSlot,
   onFeed,
   chatTitle,
@@ -238,6 +247,8 @@ function View({
   grep: string;
   viewport: LogViewportHandle;
   onGrepApplied: (grep: string) => void;
+  timestampChoices: TimestampChoices;
+  onTimestampChoicesChange: (choices: TimestampChoices) => void;
   toolbarSlot: HTMLElement | null;
   onFeed: (feed: LogFeed) => void;
   /** The chat's title, empty for none; undefined in an object's window, which has no chat. */
@@ -269,6 +280,8 @@ function View({
         pinToEnd={view.action.pinToEnd}
         viewport={viewport}
         onGrepApplied={onGrepApplied}
+        timestampChoices={timestampChoices}
+        onTimestampChoicesChange={onTimestampChoicesChange}
         toolbarSlot={toolbarSlot}
         onFeed={onFeed}
       />

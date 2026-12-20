@@ -91,17 +91,20 @@ describe('useLogsView', () => {
     expect(result.current.logs.viewport).toBe(viewport);
   });
 
-  it('keeps the user’s grep while its call stays focused, and drops it for another call', () => {
+  it('keeps the user’s grep and timestamp choices while its call stays focused, and drops them for another call', () => {
     const { result } = renderBoth();
     act(() => result.current.logs.set(view));
     act(() => result.current.logs.setGrep('panic'));
+    act(() => result.current.logs.setTimestampChoices({ precision: 0 }));
     expect(result.current.logs.view?.grep).toBe('panic');
 
     act(() => result.current.logs.set(view));
     expect(result.current.logs.view?.grep).toBe('panic');
+    expect(result.current.logs.view?.timestampChoices).toEqual({ precision: 0 });
 
     act(() => result.current.logs.set({ ...view, callId: 'call-2' }));
     expect(result.current.logs.view?.grep).toBeUndefined();
+    expect(result.current.logs.view?.timestampChoices).toBeUndefined();
   });
 
   it('needs its provider', () => {

@@ -17,8 +17,9 @@
 // beside the right sidebar's state. It is chrome, not what the window
 // is looking at, so it is out of the URL and not persisted: a new window opens with
 // none. `set` also opens the right sidebar, since a view set with the panel closed is
-// a view nobody sees. The grep the user applies from the viewer's toolbar is held here,
-// not in the panel, so it outlives the panel's unmount while the sidebar is collapsed.
+// a view nobody sees. The grep and the timestamp settings the user picks in the viewer's
+// toolbar are held here, not in the panel, so they outlive the panel's unmount while the
+// sidebar is collapsed.
 // `viewport` is where the viewer writes what is on screen, one per window, which the
 // composer pulls at send.
 import { createContext, useContext, useMemo, useState } from 'react';
@@ -30,6 +31,7 @@ import { createLogViewportHandle } from '@/lib/log-viewport';
 import { logsSourceKind } from '@/lib/object-actions';
 import type { ObjectRef } from '@/lib/object-actions';
 import { useRightSidebar } from '@/lib/right-sidebar';
+import type { TimestampChoices } from '@/lib/timestamp-settings';
 
 export type LogsViewAction = NonNullable<NonNullable<ChatToolCall['action']>['logsView']>;
 
@@ -48,6 +50,8 @@ export type LogsView = {
   action: LogsViewAction;
   /** The grep the user applied over the action's; unset until they do. */
   grep?: string;
+  /** The timestamp settings the user chose for this view; unset until they do. */
+  timestampChoices?: TimestampChoices;
 };
 
 /**
@@ -87,9 +91,10 @@ export function objectLogsAction(
 
 type LogsViewContextValue = {
   view: LogsView | null;
-  /** Focuses a view, keeping the user's grep when it is the call already focused. */
+  /** Focuses a view, keeping the user's grep and timestamp choices when it is the call already focused. */
   set: (view: LogsView) => void;
   setGrep: (grep: string) => void;
+  setTimestampChoices: (choices: TimestampChoices) => void;
   clear: () => void;
   viewport: LogViewportHandle;
 };
@@ -104,10 +109,13 @@ export function LogsViewProvider({ children }: { children: ReactNode }) {
     () => ({
       view,
       set: (next) => {
-        setView((last) => (last?.callId === next.callId ? { ...next, grep: last.grep } : next));
+        setView((last) =>
+          last?.callId === next.callId ? { ...next, grep: last.grep, timestampChoices: last.timestampChoices } : next,
+        );
         show();
       },
       setGrep: (grep) => setView((last) => last && { ...last, grep }),
+      setTimestampChoices: (timestampChoices) => setView((last) => last && { ...last, timestampChoices }),
       clear: () => setView(null),
       viewport,
     }),

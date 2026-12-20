@@ -23,7 +23,13 @@ import { type SubscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { type Send, useSend } from '@/lib/graphql/use-send';
 import { storageKey } from '@/lib/storage-key';
-import { DEFAULT_TIMESTAMP_STYLE, isKnownTimezone, systemTimezone, type TimestampStyle } from '@/lib/timestamp-format';
+import {
+  DEFAULT_TIMESTAMP_STYLE,
+  isKnownTimezone,
+  systemTimezone,
+  timezoneOffset,
+  type TimestampStyle,
+} from '@/lib/timestamp-format';
 
 const TimestampSettingsStateWatchDocument = graphql(`
   subscription TimestampSettingsStateWatch {
@@ -78,6 +84,53 @@ export const isPlaceTimezone = (timezone: string) =>
   /^(Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)(\/[A-Za-z0-9_+-]+)+$/.test(
     timezone,
   );
+
+export const TIMESTAMP_FORMATS: { value: TimestampFormat; label: string }[] = [
+  { value: 'ISO_8601', label: 'ISO 8601' },
+  { value: 'RFC_3339', label: 'RFC 3339' },
+  { value: 'UNIX', label: 'Unix seconds' },
+  { value: 'UNIX_MILLIS', label: 'Unix milliseconds' },
+  { value: 'LOCALE', label: 'System locale' },
+];
+
+export const TIMESTAMP_PRECISIONS = [
+  { value: '0', label: 'Seconds (0)' },
+  { value: '3', label: 'Milliseconds (3)' },
+  { value: '6', label: 'Microseconds (6)' },
+  { value: '9', label: 'Nanoseconds (9)' },
+];
+
+export type TimezoneOption = { value: string; label: string };
+
+function timezoneOptions(now: Date, system: string): TimezoneOption[] {
+  const named = (zone: string) => `${zone} (${timezoneOffset(zone, now)})`;
+  return [
+    { value: SYSTEM_TIMEZONE, label: `System: ${named(system)}` },
+    { value: 'UTC', label: 'UTC' },
+    ...Intl.supportedValuesOf('timeZone')
+      .filter(isPlaceTimezone)
+      .map((zone) => ({ value: zone, label: named(zone) })),
+  ];
+}
+
+/**
+ * The `timezone` settings to pick from: System, UTC, then every place this engine knows, each
+ * with its offset now. A `current` zone the engine does not list is added by its name.
+ */
+export function useTimezoneOptions(current: string | undefined, system: string): TimezoneOption[] {
+  // The offsets are now's, read again when the machine's zone moves and when the window takes
+  // focus, so they follow daylight saving.
+  const [now, setNow] = useState(() => new Date());
+  const options = useMemo(() => timezoneOptions(now, system), [now, system]);
+  useEffect(() => {
+    const read = () => setNow(new Date());
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, [system]);
+  if (current === undefined || options.some((o) => o.value === current)) return options;
+  return [...options, { value: current, label: current }];
+}
 
 type TimestampSettingsWatch = {
   /** The settings as Local-Server holds them; undefined until the first frame. */
@@ -160,6 +213,17 @@ const TimestampSettingsContext = createContext<TimestampSettingsWatch>({
   systemTimezone: 'UTC',
 });
 
+// What the style is made from, for a view that writes over a part of it.
+const TimestampSourceContext = createContext<{ saved: TimestampStyleSettings; system: string }>({
+  saved: DEFAULT_TIMESTAMP_STYLE,
+  system: 'UTC',
+});
+
+/** Writes every time under it in `style`. */
+export function TimestampStyleProvider({ style, children }: { style: TimestampStyle; children: ReactNode }) {
+  return <TimestampStyleContext.Provider value={style}>{children}</TimestampStyleContext.Provider>;
+}
+
 /** Holds the window's one watch of the timestamp settings. */
 export function TimestampSettingsProvider({ children }: { children: ReactNode }) {
   const { data, phase } = useFoldedSubscription({ query: TimestampSettingsStateWatchDocument }, reduceSettings);
@@ -173,14 +237,18 @@ export function TimestampSettingsProvider({ children }: { children: ReactNode })
   // no zone this engine knows.
   const [engineTimezone] = useState(systemTimezone);
   const system = resolveSystemTimezone(data?.systemTimezone, engineTimezone);
-  const { timezone, format, precision } = styleOf(data ?? cached, system);
+  const saved = data ?? cached ?? DEFAULT_TIMESTAMP_STYLE;
+  const { timezone, format, precision } = styleOf(saved, system);
   // Every frame is a new object, and a new style redraws every row and measures the Timestamp
   // column again: the style is a new object only when a value moved.
   const style = useMemo(() => ({ timezone, format, precision }), [timezone, format, precision]);
   const watch = useMemo(() => ({ settings: data, phase, systemTimezone: system }), [data, phase, system]);
+  const source = useMemo(() => ({ saved, system }), [saved, system]);
   return (
     <TimestampSettingsContext.Provider value={watch}>
-      <TimestampStyleContext.Provider value={style}>{children}</TimestampStyleContext.Provider>
+      <TimestampSourceContext.Provider value={source}>
+        <TimestampStyleProvider style={style}>{children}</TimestampStyleProvider>
+      </TimestampSourceContext.Provider>
     </TimestampSettingsContext.Provider>
   );
 }
@@ -188,6 +256,45 @@ export function TimestampSettingsProvider({ children }: { children: ReactNode })
 /** The style every absolute time is written in. A new style is a new object. */
 export function useTimestampStyle(): TimestampStyle {
   return useContext(TimestampStyleContext);
+}
+
+/** The timestamp settings a view writes over for itself; what it leaves out follows the saved ones. */
+export type TimestampChoices = Partial<Pick<TimestampSettings, 'timezone' | 'format' | 'precision'>>;
+
+export type TimestampChoicesControl = {
+  /** The saved settings under the view's choices. */
+  settings: Required<TimestampChoices>;
+  /** The machine's zone, as a `system` choice writes times in it. */
+  systemTimezone: string;
+  /** Whether a choice differs from its saved setting. */
+  changed: boolean;
+  choose: (choice: TimestampChoices) => void;
+  reset: () => void;
+};
+
+/** A view's own timestamp settings, and the style they write its times in. Nothing is saved. */
+export function useTimestampChoices(
+  choices: TimestampChoices,
+  onChange: (choices: TimestampChoices) => void,
+): TimestampChoicesControl & { style: TimestampStyle } {
+  const { saved, system } = useContext(TimestampSourceContext);
+  // A choice that matches its saved setting is none, so it follows that setting again.
+  const differing = ({ timezone, format, precision }: TimestampChoices): TimestampChoices => ({
+    ...(timezone !== undefined && timezone !== saved.timezone && { timezone }),
+    ...(format !== undefined && format !== saved.format && { format }),
+    ...(precision !== undefined && precision !== saved.precision && { precision }),
+  });
+  const settings = { ...saved, ...choices };
+  const { timezone, format, precision } = styleOf(settings, system);
+  const style = useMemo(() => ({ timezone, format, precision }), [timezone, format, precision]);
+  return {
+    settings,
+    systemTimezone: system,
+    style,
+    changed: Object.keys(differing(choices)).length > 0,
+    choose: (choice) => onChange(differing({ ...choices, ...choice })),
+    reset: () => onChange({}),
+  };
 }
 
 export type TimestampSettingsControl = TimestampSettingsWatch & {

@@ -33,6 +33,13 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
     loading: false,
     paused: false,
     columnChoices: DEFAULT_CHOICES,
+    timestamps: {
+      systemTimezone: 'UTC',
+      settings: { timezone: 'UTC', format: 'ISO_8601', precision: 3 },
+      changed: false,
+      choose: vi.fn(),
+      reset: vi.fn(),
+    },
     wrap: false,
     grep: '(?i)error',
     grepError: null,
@@ -172,6 +179,14 @@ describe('LogViewerToolbar', () => {
       order: ['Pod', 'Timestamp', 'Dot', ...PICKABLE_COLUMNS.slice(3)],
       shown: DEFAULT_CHOICES.shown,
     });
+  });
+
+  it('writes the timestamps between the columns and the options', async () => {
+    renderToolbar();
+    await userEvent.click(button('View'));
+    expect(button('View').ownerDocument.body).toHaveTextContent(
+      /Columns.*Timestamp.*UTC.*ISO 8601.*Milliseconds.*Options/,
+    );
   });
 
   it('toggles wrap', async () => {
