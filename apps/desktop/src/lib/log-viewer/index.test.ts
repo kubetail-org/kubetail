@@ -24,8 +24,6 @@ describe('the library’s index', () => {
       'compareTimestamps',
       'containerKey',
       'createCoreStore',
-      'lineTime',
-      'lineTimestamp',
       'previousNanosecond',
       'resumeOf',
       'useCoreFields',

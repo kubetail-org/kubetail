@@ -29,6 +29,7 @@ import { KubeConfigProvider } from '@/lib/kube-config';
 import { LOGS_WINDOW_PATH } from '@/lib/log-windows';
 import { ModelsProvider } from '@/lib/models';
 import { ThemeProvider } from '@/lib/theme';
+import { TimestampSettingsProvider } from '@/lib/timestamp-settings';
 
 const TanStackRouterDevtools =
   import.meta.env.VITE_ROUTER_DEVTOOLS === 'true'
@@ -79,18 +80,21 @@ function RootComponent() {
           <ErrorBoundary>
             <ReadyGate mark={!logsWindow}>
               <UrqlProvider value={gqlClient}>
-                <AuthProvider>
-                  <ClustersProvider>
-                    <ModelsProvider>
-                      <KubeConfigProvider>
-                        <Outlet />
-                        <Suspense>
-                          <TanStackRouterDevtools />
-                        </Suspense>
-                      </KubeConfigProvider>
-                    </ModelsProvider>
-                  </ClustersProvider>
-                </AuthProvider>
+                {/* Above every read that carries a time; a time drawn before its first frame is in the defaults. */}
+                <TimestampSettingsProvider>
+                  <AuthProvider>
+                    <ClustersProvider>
+                      <ModelsProvider>
+                        <KubeConfigProvider>
+                          <Outlet />
+                          <Suspense>
+                            <TanStackRouterDevtools />
+                          </Suspense>
+                        </KubeConfigProvider>
+                      </ModelsProvider>
+                    </ClustersProvider>
+                  </AuthProvider>
+                </TimestampSettingsProvider>
               </UrqlProvider>
             </ReadyGate>
           </ErrorBoundary>

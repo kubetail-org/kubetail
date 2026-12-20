@@ -14,7 +14,9 @@
 
 // The log viewer's column widths, measured off the cells drawn. Rows are positioned apart, so
 // each is its own grid; every cell carries its column's width as `minWidth`, which is what
-// lines the rows up. Widths only grow, and the mount's key resets them with the view.
+// lines the rows up. Widths only grow, and the mount's key resets them with the view. A new
+// `resetKey` is a change that draws `resetColumns` anew without a new view: their widths and
+// the row's start again, and every other column keeps the width its offscreen cells gave it.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { Column } from './columns';
@@ -30,14 +32,18 @@ export const POS_MIN_PX = 48;
 
 const initialWidths = (): Map<WidthKey, number> => new Map([['Pos', POS_MIN_PX]]);
 
-export function useMeasureWidths() {
+export function useMeasureWidths(resetKey: unknown, resetColumns: readonly WidthKey[]) {
   const [widths, setWidths] = useState(initialWidths);
   const [rowWidth, setRowWidth] = useState(0);
+  // Each element is measured once per generation. A new generation is a new `measureCell` and
+  // `measureRow`, which React calls again on every element mounted.
+  const [generation, setGeneration] = useState(0);
 
   const pending = useRef({ widths: initialWidths(), rowWidth: 0 });
   const dirty = useRef({ widths: false, rowWidth: false });
-  const measured = useRef(new WeakSet<Element>());
+  const measured = useRef(new WeakMap<Element, number>());
   const frame = useRef<number | null>(null);
+  const drawnKey = useRef(resetKey);
 
   // One publish per frame, and a new map only when a width moved: a new map re-renders every
   // row memoized over it.
@@ -61,12 +67,25 @@ export function useMeasureWidths() {
     };
   }, [flush]);
 
+  // Published with the new generation, in one render: a row measured again under its old
+  // `minWidth` would keep the old width.
+  useEffect(() => {
+    if (drawnKey.current === resetKey) return;
+    drawnKey.current = resetKey;
+    for (const col of resetColumns) pending.current.widths.delete(col);
+    pending.current.rowWidth = 0;
+    dirty.current = { widths: false, rowWidth: false };
+    setWidths(new Map(pending.current.widths));
+    setRowWidth(0);
+    setGeneration((g) => g + 1);
+  }, [resetKey, resetColumns]);
+
   // A cell is measured by its content, never by itself: its own width is its track and its
   // `minWidth`, so it would report the clamp, or grow on every render.
   const measureCell = useCallback(
     (el: HTMLElement | null) => {
-      if (!el || measured.current.has(el)) return;
-      measured.current.add(el);
+      if (!el || measured.current.get(el) === generation) return;
+      measured.current.set(el, generation);
       const content = el.firstElementChild;
       const col = el.dataset.col as WidthKey | undefined;
       if (!content || !col) return;
@@ -76,19 +95,19 @@ export function useMeasureWidths() {
       dirty.current.widths = true;
       flush();
     },
-    [flush],
+    [flush, generation],
   );
 
   const measureRow = useCallback(
     (el: HTMLElement | null) => {
-      if (!el || measured.current.has(el)) return;
-      measured.current.add(el);
+      if (!el || measured.current.get(el) === generation) return;
+      measured.current.set(el, generation);
       if (el.scrollWidth <= pending.current.rowWidth) return;
       pending.current.rowWidth = el.scrollWidth;
       dirty.current.rowWidth = true;
       flush();
     },
-    [flush],
+    [flush, generation],
   );
 
   return { widths, rowWidth, measureCell, measureRow };

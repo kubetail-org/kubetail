@@ -451,6 +451,15 @@ describe('IncidentsDialog', () => {
     expect(detail).toHaveTextContent('Showing the newest 100 of 140 occurrences.');
   });
 
+  it('spells out an occurrence start it cannot read', async () => {
+    state.occurrences = [occurrenceRecord({ startedAt: 'soon\u202e' })];
+    renderDialog('i-prod');
+    const detail = await screen.findByRole('region', { name: 'Incident' });
+    expect(within(within(detail).getByRole('list', { name: 'Occurrences' })).getByRole('listitem')).toHaveTextContent(
+      'soon\\u{202E}',
+    );
+  });
+
   it('says how long an ended occurrence lasted when it carries no end reason', async () => {
     state.occurrences = [occurrenceRecord({ endedAt: '2026-11-01T00:02:00Z', endReason: null })];
     renderDialog('i-prod');

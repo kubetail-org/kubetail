@@ -24,34 +24,44 @@ import type { ReactElement } from 'react';
 
 import { copyToClipboard } from '@/lib/clipboard';
 import type { LogLine } from '@/lib/log-viewer';
+import type { TimestampStyle } from '@/lib/timestamp-format';
 
 import type { Column } from './columns';
 import { getPlainAttribute } from './selection';
 
-function items(line: LogLine, col: Column) {
+function items(line: LogLine, col: Column, timestampStyle: TimestampStyle) {
+  const copy = () => copyToClipboard(getPlainAttribute(line, col, timestampStyle));
   if (col === 'Timestamp') {
     return (
       <>
-        <ContextMenuItem onClick={() => copyToClipboard(getPlainAttribute(line, col))}>Copy timestamp</ContextMenuItem>
-        {/* The drawn time stops at milliseconds; this is the wire's value, every fraction digit. */}
+        <ContextMenuItem onClick={copy}>Copy timestamp</ContextMenuItem>
+        {/* The drawn time is the settings'; this is the wire's value, every fraction digit. */}
         <ContextMenuItem onClick={() => copyToClipboard(line.timestamp)}>Copy as RFC 3339</ContextMenuItem>
       </>
     );
   }
   if (col === 'Message') {
-    return (
-      <ContextMenuItem onClick={() => copyToClipboard(getPlainAttribute(line, col))}>Copy message</ContextMenuItem>
-    );
+    return <ContextMenuItem onClick={copy}>Copy message</ContextMenuItem>;
   }
-  return <ContextMenuItem onClick={() => copyToClipboard(getPlainAttribute(line, col))}>Copy</ContextMenuItem>;
+  return <ContextMenuItem onClick={copy}>Copy</ContextMenuItem>;
 }
 
-export function CellContextMenu({ col, line, children }: { col: Column; line: LogLine; children: ReactElement }) {
+export function CellContextMenu({
+  col,
+  line,
+  timestampStyle,
+  children,
+}: {
+  col: Column;
+  line: LogLine;
+  timestampStyle: TimestampStyle;
+  children: ReactElement;
+}) {
   if (col === 'Dot') return children;
   return (
     <ContextMenu>
       <ContextMenuTrigger render={children} />
-      <ContextMenuContent>{items(line, col)}</ContextMenuContent>
+      <ContextMenuContent>{items(line, col, timestampStyle)}</ContextMenuContent>
     </ContextMenu>
   );
 }

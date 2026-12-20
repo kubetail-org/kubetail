@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { ChatToolCall } from '@/lib/chats';
 import { RightSidebarProvider, useRightSidebar } from '@/lib/right-sidebar';
 
-import { anchorLine, LogsViewProvider, objectLogsAction, useLogsView, viewOfCall } from './logs-view';
+import { LogsViewProvider, objectLogsAction, useLogsView, viewOfCall } from './logs-view';
 import type { LogsView } from './logs-view';
 
 const view: LogsView = {
@@ -161,14 +161,5 @@ describe('objectLogsAction', () => {
 
   it('is undefined for a kind no log view reads', () => {
     expect(objectLogsAction({ ...pod, resource: 'nodes' })).toBeUndefined();
-  });
-});
-
-describe('anchorLine', () => {
-  it('names each edge and the moment as stamped', () => {
-    expect(anchorLine({ kind: 'Head', at: null })).toBe('from the start');
-    expect(anchorLine({ kind: 'Tail', at: null })).toBe('at the newest line');
-    expect(anchorLine({ kind: 'At', at: '2026-10-08T14:02:00Z' })).toBe('from 2026-10-08T14:02:00Z');
-    expect(anchorLine({ kind: 'At', at: null })).toBe('from ');
   });
 });

@@ -138,19 +138,26 @@ describe('LogsReadCard', () => {
   it('names what was read over which range, with the description', () => {
     const { container } = draw();
     expect(container).toHaveTextContent('Read: Deployment webapp in prod (app)');
-    expect(container).toHaveTextContent('from 2026-10-17T09:13:00Z, oldest first, matching /error/');
+    expect(container).toHaveTextContent('from 2026-10-17T09:13:00.000Z, oldest first, matching /error/');
     expect(container).toHaveTextContent('“Why checkout failed”');
   });
 
   it('draws the range’s two ends and a read of the newest', () => {
     const { container } = draw({ read: { ...action, since: null, until: '2026-10-17T09:15:00Z', pageFrom: 'Last' } });
-    expect(container).toHaveTextContent('up to 2026-10-17T09:15:00Z, the newest');
+    expect(container).toHaveTextContent('up to 2026-10-17T09:15:00.000Z, the newest');
+  });
+
+  it('spells out a range end it cannot read as a time', () => {
+    const { container } = draw({ read: { ...action, since: 'soon\u202e', until: 'late\u202e' } });
+    expect(container).toHaveTextContent('from soon\\u{202E}, up to late\\u{202E}');
   });
 
   it('draws the padding as the action holds it, and no end for a continuation', () => {
     const read = { ...action, before: { lines: 100, span: '' }, after: { lines: 0, span: 'PT5M' }, pageFrom: null };
     const { container } = draw({ read });
-    expect(container).toHaveTextContent('from 2026-10-17T09:13:00Z, 100 lines before, PT5M after, matching /error/');
+    expect(container).toHaveTextContent(
+      'from 2026-10-17T09:13:00.000Z, 100 lines before, PT5M after, matching /error/',
+    );
   });
 
   it('draws the first eight rows from the action alone, holes included, and requests nothing', () => {

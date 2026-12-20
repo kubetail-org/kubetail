@@ -1,0 +1,185 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+import { act, renderHook } from '@testing-library/react';
+import { type ReactNode, useReducer } from 'react';
+import { CombinedError } from 'urql';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
+import { DEFAULT_TIMESTAMP_STYLE } from '@/lib/timestamp-format';
+
+// Stand in for useFoldedSubscription: one watch, its frames folded through its reducer.
+type Fold = { reduce: (prev: unknown, frames: unknown[]) => unknown; acc: unknown; redraw: () => void };
+const { fold, sends, system } = vi.hoisted(() => ({
+  fold: { current: null as Fold | null },
+  sends: new Map<string, ReturnType<typeof vi.fn>>(),
+  system: { zone: 'Europe/Istanbul' },
+}));
+type Doc = { definitions: { name?: { value: string } }[] };
+const operationName = (query: Doc) => query.definitions[0].name!.value;
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
+  useFoldedSubscription: (_args: unknown, reduce: Fold['reduce']) => {
+    const [, redraw] = useReducer((n: number) => n + 1, 0);
+    fold.current = { reduce, acc: fold.current?.acc, redraw };
+    return { data: fold.current.acc, phase: fold.current.acc === undefined ? 'connecting' : 'live' };
+  },
+}));
+vi.mock('urql', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('urql')>()),
+  useMutation: (query: Doc) => [{}, sends.get(operationName(query))],
+}));
+vi.mock('@/lib/timestamp-format', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timestamp-format')>()),
+  systemTimezone: () => system.zone,
+}));
+
+const { TimestampSettingsProvider, isPlaceTimezone, styleOf, useTimestampSettingsControl, useTimestampStyle } =
+  await import('./timestamp-settings');
+
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <TimestampSettingsProvider>{children}</TimestampSettingsProvider>
+);
+
+function push(frame: unknown) {
+  act(() => {
+    fold.current!.acc = fold.current!.reduce(fold.current!.acc, [{ timestampSettingsStateWatch: frame }]);
+    fold.current!.redraw();
+  });
+}
+
+beforeEach(() => {
+  fold.current = null;
+  system.zone = 'Europe/Istanbul';
+  for (const name of ['TimezoneSet', 'TimestampFormatSet', 'TimestampPrecisionSet']) {
+    sends.set(name, vi.fn().mockResolvedValue({}));
+  }
+});
+
+describe('isPlaceTimezone', () => {
+  it('takes a place, as Local-Server does', () => {
+    for (const zone of [
+      'Europe/Paris',
+      'America/Argentina/Buenos_Aires',
+      'America/Port-au-Prince',
+      'Asia/Ho_Chi_Minh',
+    ]) {
+      expect(isPlaceTimezone(zone)).toBe(true);
+    }
+  });
+
+  it('refuses a fixed offset, a file of the zone database and another spelling of a path', () => {
+    for (const zone of [
+      'UTC',
+      'Etc/GMT-3',
+      'localtime',
+      'posix/Europe/Paris',
+      'Europe//Paris',
+      'Europe/./Paris',
+      'Europe',
+    ]) {
+      expect(isPlaceTimezone(zone)).toBe(false);
+    }
+  });
+});
+
+describe('styleOf', () => {
+  it('is the defaults before the first frame', () => {
+    expect(styleOf(undefined, 'Europe/Istanbul')).toBe(DEFAULT_TIMESTAMP_STYLE);
+  });
+
+  it('resolves system to the machine’s zone', () => {
+    expect(styleOf({ timezone: 'system', format: 'RFC_3339', precision: 6 }, 'Asia/Tokyo')).toEqual({
+      timezone: 'Asia/Tokyo',
+      format: 'RFC_3339',
+      precision: 6,
+    });
+  });
+
+  it('writes UTC for a zone this engine does not know', () => {
+    expect(styleOf({ timezone: 'Mars/Olympus_Mons', format: 'ISO_8601', precision: 6 }, 'Asia/Tokyo')).toEqual({
+      timezone: 'UTC',
+      format: 'ISO_8601',
+      precision: 6,
+    });
+  });
+});
+
+describe('useTimestampStyle', () => {
+  it('is the defaults outside the provider', () => {
+    const { result } = renderHook(() => useTimestampStyle());
+    expect(result.current).toBe(DEFAULT_TIMESTAMP_STYLE);
+  });
+
+  it('follows the watch, a new object for each new style', () => {
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    expect(result.current).toEqual(DEFAULT_TIMESTAMP_STYLE);
+    push({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 9 });
+    const tokyo = result.current;
+    expect(tokyo).toEqual({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 9 });
+    push({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 3 });
+    expect(result.current).not.toBe(tokyo);
+  });
+
+  it('keeps one object while a frame repeats the style', () => {
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    const first = result.current;
+    push({ timezone: 'UTC', format: 'ISO_8601', precision: 3 });
+    expect(result.current).toBe(first);
+    push({ timezone: 'UTC', format: 'ISO_8601', precision: 3 });
+    expect(result.current).toBe(first);
+  });
+
+  it('reads the machine’s zone again when the window takes focus', () => {
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    push({ timezone: 'system', format: 'ISO_8601', precision: 3 });
+    expect(result.current.timezone).toBe('Europe/Istanbul');
+    system.zone = 'America/New_York';
+    act(() => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(result.current.timezone).toBe('America/New_York');
+  });
+});
+
+describe('useTimestampSettingsControl', () => {
+  it('draws the saved settings, and sends each by its own mutation', async () => {
+    const { result } = renderHook(() => useTimestampSettingsControl(), { wrapper });
+    expect(result.current.settings).toBeUndefined();
+    expect(result.current.phase).toBe('connecting');
+    push({ timezone: 'system', format: 'ISO_8601', precision: 3 });
+    expect(result.current.settings).toEqual({ timezone: 'system', format: 'ISO_8601', precision: 3 });
+    expect(result.current.phase).toBe('live');
+
+    await act(() => result.current.timezone.run('Asia/Tokyo'));
+    expect(sends.get('TimezoneSet')).toHaveBeenCalledWith({ timezone: 'Asia/Tokyo' }, SHOWS_OWN_ERROR);
+    await act(() => result.current.format.run('LOCALE'));
+    expect(sends.get('TimestampFormatSet')).toHaveBeenCalledWith({ format: 'LOCALE' }, SHOWS_OWN_ERROR);
+    await act(() => result.current.precision.run(9));
+    expect(sends.get('TimestampPrecisionSet')).toHaveBeenCalledWith({ precision: 9 }, SHOWS_OWN_ERROR);
+  });
+
+  it('holds a refusal on its own send', async () => {
+    sends.get('TimezoneSet')!.mockResolvedValue({
+      error: new CombinedError({
+        graphQLErrors: [{ message: 'a time zone is an IANA name', extensions: { code: 'KUBETAIL_VALIDATION_ERROR' } }],
+      }),
+    });
+    const { result } = renderHook(() => useTimestampSettingsControl(), { wrapper });
+    await act(() => result.current.timezone.run('Nowhere'));
+    expect(result.current.timezone.error).toBe('a time zone is an IANA name');
+    expect(result.current.format.error).toBeNull();
+  });
+});

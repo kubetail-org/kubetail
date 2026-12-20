@@ -150,7 +150,7 @@ describe('LogsWatchCard', () => {
     const { container } = draw({ task: running });
     expect(container).toHaveTextContent('Watch: Deployment webapp in payments (app)');
     expect(container).toHaveTextContent(
-      'watching for /panic|Exception/ from 2026-10-18T13:45:00Z, up to 100 lines, until 2026-10-18T14:00:00Z',
+      'watching for /panic|Exception/ from 2026-10-18T13:45:00.000Z, up to 100 lines, until 2026-10-18T14:00:00.000Z',
     );
     expect(container).toHaveTextContent('“Panics in webapp”');
   });
@@ -160,7 +160,7 @@ describe('LogsWatchCard', () => {
       task: running,
       watch: { ...action, grep: '', since: action.resolvedAt, limit: 1 },
     });
-    expect(container).toHaveTextContent('watching for any line until 2026-10-18T14:00:00Z');
+    expect(container).toHaveTextContent('watching for any line until 2026-10-18T14:00:00.000Z');
     expect(container).not.toHaveTextContent('up to');
     const bytes = draw({ task: running, watch: { ...action, maxBytes: 4096 } });
     expect(bytes.container).toHaveTextContent('up to 100 lines or 4096 bytes');
@@ -247,11 +247,18 @@ describe('LogsWatchCard', () => {
     expect(screen.queryByRole('button', { name: 'View around this' })).not.toBeInTheDocument();
   });
 
+  it('spells out a watch window it cannot read as a time', () => {
+    const watch = { ...action, since: 'soon\u202e', until: 'late\u202e' };
+    const { container } = draw({ task: { ...running, status: 'Expired', endedBecause: '' }, watch });
+    expect(container).toHaveTextContent('from soon\\u{202E}, up to 100 lines, until late\\u{202E}');
+    expect(container).toHaveTextContent('nothing matched by late\\u{202E}');
+  });
+
   it('says an expired watch matched nothing by its end', () => {
     const { container } = draw({
       task: { ...running, status: 'Expired', endedBecause: 'its time ran out' },
     });
-    expect(container).toHaveTextContent('nothing matched by 2026-10-18T14:00:00Z');
+    expect(container).toHaveTextContent('nothing matched by 2026-10-18T14:00:00.000Z');
     expect(screen.queryByRole('button', { name: 'View around this' })).not.toBeInTheDocument();
   });
 
@@ -305,7 +312,7 @@ describe('LogsWatchCard', () => {
       </RightSidebarProvider>,
     );
     expect(container).toHaveTextContent(
-      'watching for /panic|Exception/ from 2026-10-18T13:45:00Z, up to 100 lines, until 2026-10-18T14:00:00Z',
+      'watching for /panic|Exception/ from 2026-10-18T13:45:00.000Z, up to 100 lines, until 2026-10-18T14:00:00.000Z',
     );
   });
 });

@@ -155,7 +155,7 @@ describe('LogsViewCard', () => {
     const { container } = draw();
     expect(container).toHaveTextContent('Logs: Deployment web');
     expect(container).toHaveTextContent('app in prod (app) and 1 more');
-    expect(container).toHaveTextContent('from 2026-10-08T14:02:00Z, pinned to the end, matching /error/');
+    expect(container).toHaveTextContent('from 2026-10-08T14:02:00.000Z, pinned to the end, matching /error/');
     expect(container).toHaveTextContent('“Tail the app”');
     expect(container).toHaveTextContent(call.output);
     expect(container.querySelector('mark')).not.toBeNull();

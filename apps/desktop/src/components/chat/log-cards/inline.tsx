@@ -20,11 +20,12 @@ import { cn } from '@kubetail/ui/lib/utils';
 
 import { AnsiText } from '@/components/logs/ansi-text';
 import { CutNotice, Dot, GapNotice, LOG_ROW_PX } from '@/components/logs/log-viewer';
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { INLINE_LINES, type InlineState } from '@/lib/inline-log-lines';
-import { lineTime } from '@/lib/log-viewer';
 import type { LogLine } from '@/lib/log-viewer';
 import type { LogsViewAction } from '@/lib/logs-view';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 const MORE = 'More lines may match — Expand to read on';
 const STOPPED = 'Stopped following';
@@ -77,6 +78,7 @@ export function GapRow({ line }: { line: LogLine }) {
 export type LineTag = 'before' | 'after' | null;
 
 export function LineRow({ line, oneStream, tag = null }: { line: LogLine; oneStream: boolean; tag?: LineTag }) {
+  const timestampStyle = useTimestampStyle();
   return (
     <div
       data-testid="logs-inline-row"
@@ -84,7 +86,9 @@ export function LineRow({ line, oneStream, tag = null }: { line: LogLine; oneStr
       style={{ height: LOG_ROW_PX }}
     >
       {tag !== null && <span className="shrink-0 italic">{tag}</span>}
-      <span className="shrink-0 text-muted-foreground tabular-nums">{lineTime(line.timestamp)}</span>
+      <span className="shrink-0 text-muted-foreground tabular-nums">
+        <AbsoluteTime timestamp={line.timestamp} style={timestampStyle} short />
+      </span>
       <Dot line={line} />
       {!oneStream && (
         <span data-testid="logs-inline-stream" className="shrink-0 text-muted-foreground">

@@ -18,11 +18,11 @@ import { Button } from '@kubetail/ui/elements/button';
 import { cn } from '@kubetail/ui/lib/utils';
 import { ExternalLink, X } from 'lucide-react';
 
+import { AnchorLine } from '@/components/logs/anchor-line';
 import { Names, SourceLine } from '@/components/logs/log-source-line';
 import { LogViewer } from '@/components/logs/log-viewer';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { LogViewportHandle } from '@/lib/log-viewport';
-import { anchorLine } from '@/lib/logs-view';
 import type { LogsView, LogsViewAction } from '@/lib/logs-view';
 
 // What the action reads beyond its first source's name: every source, the filters and
@@ -47,7 +47,7 @@ export function LogsViewDetails({ action, wrap = false }: { action: LogsViewActi
         </p>
       ))}
       <p className={detail}>
-        {anchorLine(anchor)}
+        <AnchorLine anchor={anchor} />
         {pinToEnd && ', pinned to the end'}
       </p>
     </>

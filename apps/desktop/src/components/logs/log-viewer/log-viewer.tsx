@@ -44,6 +44,7 @@ import { createLogsClient } from '@/lib/logs-client';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 import { runsAsGrep, smartCaseText } from '@/lib/smart-case';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 import { visibleSegments } from '@/lib/visible-text';
 
 import { type Column, useLogViewerColumns, visibleColumns } from './columns';
@@ -52,7 +53,7 @@ import { useMessageWidth } from './message-width';
 import { LOG_ROW_H, LOG_ROW_PX, LogViewerRow, estimateRowHeight, gridTemplate } from './row';
 import { hasMultipleSelectedCells, useSelection } from './selection';
 import { LogViewerToolbar } from './toolbar';
-import { useMeasureWidths } from './widths';
+import { useMeasureWidths, type WidthKey } from './widths';
 
 export type LogViewerProps = {
   /** The view's cluster, which the client reads. */
@@ -314,6 +315,9 @@ function Rows({
 /** What the viewer draws from the core's state; the visible range is the viewport's alone. */
 const VIEWER_FIELDS = ['loading', 'failed', 'ended', 'notices', 'following'] as const;
 
+// A new timestamp style draws this column anew, narrower or wider.
+const TIMESTAMP_COLUMN: WidthKey[] = ['Timestamp'];
+
 export function LogViewer({
   clusterId,
   query,
@@ -336,7 +340,7 @@ export function LogViewer({
   const [columnChoices, setColumnChoices] = useLogViewerColumns();
   const columns = useMemo(() => visibleColumns(columnChoices), [columnChoices]);
   const template = useMemo(() => gridTemplate(columns), [columns]);
-  const widths = useMeasureWidths();
+  const widths = useMeasureWidths(useTimestampStyle(), TIMESTAMP_COLUMN);
   const [wrap, persistWrap] = usePersistedFlag('log-viewer-wrap', false);
   // Chrome like the pin: a new view starts playing, which the mount's key gives for free.
   const [paused, setPaused] = useState(false);

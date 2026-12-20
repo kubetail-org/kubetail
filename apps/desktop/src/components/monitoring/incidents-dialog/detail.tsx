@@ -15,12 +15,14 @@
 // One incident: the facts its row shows, its subject's attributes, its triage, and
 // its occurrences from the feed, which is subscribed while the detail is mounted.
 // Drawn while the dialog is open, it marks read each notification that leads to it.
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { humanDuration } from '@/lib/human-duration';
 import { END_REASON_TEXT, MAX_OCCURRENCES, useIncidentOccurrenceEventFeed } from '@/lib/incidents';
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
 import { useMarkIncidentNotificationsRead } from '@/lib/notifications';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 import { Attributes } from './attributes';
 import { IncidentSummary } from './list';
@@ -92,11 +94,14 @@ function MarkNotificationsRead({ incidentID }: { incidentID: string }) {
 
 function Occurrence({ occurrence }: { occurrence: IncidentOccurrence }) {
   const { seq, startedAt, detail } = occurrence;
+  const timestampStyle = useTimestampStyle();
   return (
     <li className="flex flex-col gap-1 rounded-md border px-3 py-2">
       <span className="flex flex-wrap gap-x-2 text-xs">
         <span className="font-medium">#{seq}</span>
-        <span className="text-muted-foreground">{new Date(startedAt).toLocaleString()}</span>
+        <span className="text-muted-foreground">
+          <AbsoluteTime timestamp={startedAt} style={timestampStyle} />
+        </span>
         <span className="ml-auto">{occurrenceEnd(occurrence)}</span>
       </span>
       <Attributes attributes={detail} />

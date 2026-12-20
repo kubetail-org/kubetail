@@ -111,7 +111,7 @@ describe('LogsViewPanel', () => {
     expect(items[1]).toHaveTextContent(/, previous instance$/);
     expect(screen.getByText(/^node:/)).toHaveTextContent('node: node-a, node-b');
     expect(screen.getByText(/matching/)).toHaveTextContent('matching /error|warn/');
-    expect(screen.getByText(/^from /)).toHaveTextContent('from 2026-10-08T14:02:00Z');
+    expect(screen.getByText(/^from /)).toHaveTextContent('from 2026-10-08T14:02:00.000Z');
   });
 
   it('says where the view opens and whether it is pinned', () => {

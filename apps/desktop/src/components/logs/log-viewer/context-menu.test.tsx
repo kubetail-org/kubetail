@@ -16,6 +16,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogLine } from '@/lib/log-viewer';
+import { DEFAULT_TIMESTAMP_STYLE } from '@/lib/timestamp-format';
 
 import type { Column } from './columns';
 import { CellContextMenu } from './context-menu';
@@ -37,7 +38,7 @@ beforeEach(() => {
 
 function renderWithContextMenu(col: Column, line: LogLine = makeLine()) {
   render(
-    <CellContextMenu col={col} line={line}>
+    <CellContextMenu col={col} line={line} timestampStyle={DEFAULT_TIMESTAMP_STYLE}>
       <div>cell content</div>
     </CellContextMenu>,
   );

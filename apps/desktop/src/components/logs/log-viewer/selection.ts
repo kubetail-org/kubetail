@@ -30,8 +30,9 @@ import {
 } from 'react';
 
 import { copyToClipboard } from '@/lib/clipboard';
-import { lineTime, lineTimestamp } from '@/lib/log-viewer';
 import type { CoreRows, LogLine } from '@/lib/log-viewer';
+import { formatTimeOfDay, formatTimestamp, type TimestampStyle } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 import { COLUMNS, type Column } from './columns';
 
@@ -57,10 +58,10 @@ function selectableColumnOf(value: string | undefined): Column | null {
 }
 
 /** A cell's text as the cell draws it, unspelled and uncoloured: what a copy writes. */
-export function getPlainAttribute(line: LogLine, col: Column): string {
+export function getPlainAttribute(line: LogLine, col: Column, timestampStyle: TimestampStyle): string {
   switch (col) {
     case 'Timestamp':
-      return lineTimestamp(line.timestamp);
+      return formatTimestamp(line.timestamp, timestampStyle);
     case 'Dot':
       return '';
     case 'Pod':
@@ -82,10 +83,10 @@ export function getPlainAttribute(line: LogLine, col: Column): string {
   }
 }
 
-function formatRow(line: LogLine, columns: Column[], filter?: Set<Column>): string {
+function formatRow(line: LogLine, columns: Column[], timestampStyle: TimestampStyle, filter?: Set<Column>): string {
   return columns
     .filter((col) => col !== 'Dot' && (!filter || filter.has(col)))
-    .map((col) => getPlainAttribute(line, col))
+    .map((col) => getPlainAttribute(line, col, timestampStyle))
     .join('\t');
 }
 
@@ -95,17 +96,17 @@ export function streamName({ namespace, podName, containerName, previous }: LogL
 }
 
 /** A line's hole as its notice draws it, unspelled; null with none. */
-export function gapNotice(line: LogLine): string | null {
+export function gapNotice(line: LogLine, timestampStyle: TimestampStyle): string | null {
   if (!line.gap) return null;
-  return `Lines may be missing from ${streamName(line.stream)} between ${lineTime(line.gap.after)} and ${lineTime(line.gap.before)}: the cluster no longer holds them.`;
+  return `Lines may be missing from ${streamName(line.stream)} between ${formatTimeOfDay(line.gap.after, timestampStyle)} and ${formatTimeOfDay(line.gap.before, timestampStyle)}: the cluster no longer holds them.`;
 }
 
 // A row's copy writes its hole too, so a pasted log still shows it.
-export function formatRowsForCopy(lines: LogLine[], columns: Column[]): string {
+export function formatRowsForCopy(lines: LogLine[], columns: Column[], timestampStyle: TimestampStyle): string {
   return lines
     .map((line) => {
-      const notice = gapNotice(line);
-      const row = formatRow(line, columns);
+      const notice = gapNotice(line, timestampStyle);
+      const row = formatRow(line, columns, timestampStyle);
       return notice ? `[${notice}]\n${row}` : row;
     })
     .join('\n');
@@ -115,12 +116,13 @@ export function formatCellsForCopy(
   selectedCells: Map<number, Set<Column>>,
   columns: Column[],
   lineOfKey: (key: number) => LogLine | undefined,
+  timestampStyle: TimestampStyle,
 ): string {
   return [...selectedCells.keys()]
     .toSorted((a, b) => a - b)
     .map((rowKey) => {
       const line = lineOfKey(rowKey);
-      return line ? formatRow(line, columns, selectedCells.get(rowKey)) : '';
+      return line ? formatRow(line, columns, timestampStyle, selectedCells.get(rowKey)) : '';
     })
     .filter((text) => text !== '')
     .join('\n');
@@ -494,6 +496,7 @@ function useSelectionKeyboard(
   scroller: HTMLElement | null,
   columns: Column[],
 ) {
+  const timestampStyle = useTimestampStyle();
   const onKeyDown = useEffectEvent((e: KeyboardEvent) => {
     if (e.key === 'Escape') {
       // Something else (a context menu closing) already took it.
@@ -509,10 +512,10 @@ function useSelectionKeyboard(
       const keys = store.get('selectedKeys');
       if (cells.size > 0) {
         e.preventDefault();
-        void copyToClipboard(formatCellsForCopy(cells, columns, rows.lineOfKey));
+        void copyToClipboard(formatCellsForCopy(cells, columns, rows.lineOfKey, timestampStyle));
       } else if (keys.size > 0) {
         e.preventDefault();
-        void copyToClipboard(formatRowsForCopy(linesOf(keys, rows), columns));
+        void copyToClipboard(formatRowsForCopy(linesOf(keys, rows), columns, timestampStyle));
       }
       return;
     }

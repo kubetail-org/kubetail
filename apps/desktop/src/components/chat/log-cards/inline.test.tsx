@@ -180,11 +180,13 @@ describe('LineRow', () => {
   it('draws an untagged line as it is', () => {
     render(<LineRow line={line(1)} oneStream tag={null} />);
     expect(row()).not.toHaveClass('text-muted-foreground');
-    // The row draws local time, so the expected text follows the machine's zone.
-    const at = new Date(line(1).timestamp);
-    const pad = (n: number) => String(n).padStart(2, '0');
-    expect(row().firstElementChild).toHaveTextContent(
-      `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}`,
-    );
+    // The time of day in UTC, the default zone, with its offset.
+    const at = new Date(line(1).timestamp).toISOString();
+    expect(row().firstElementChild).toHaveTextContent(`${at.slice(11, 23)}Z`);
+  });
+
+  it("spells out a line's time it cannot read", () => {
+    render(<LineRow line={{ ...line(1), timestamp: 'soon\u202e' }} oneStream tag={null} />);
+    expect(row().firstElementChild).toHaveTextContent('soon\\u{202E}');
   });
 });

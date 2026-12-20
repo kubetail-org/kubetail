@@ -19,10 +19,12 @@
 // read's view the focused view, and Open in window moves it to a window, as a LogsView
 // card's buttons do, in chat mode alone.
 import { Button } from '@kubetail/ui/elements/button';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { ModelDescription } from '@/components/chat/model-description';
 import { SourceLine } from '@/components/logs/log-source-line';
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
 import type { ChatToolCall } from '@/lib/chats';
@@ -30,6 +32,7 @@ import { INLINE_LINES } from '@/lib/inline-log-lines';
 import { compareTimestamps, previousNanosecond } from '@/lib/log-viewer';
 import type { LogLine } from '@/lib/log-viewer';
 import type { LogsReadAction } from '@/lib/logs-view';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 import { descriptionLine } from '@/lib/visible-text';
 
 import { LogsViewButtons, useViewPlace } from './buttons';
@@ -66,16 +69,27 @@ function paddingWords({ lines, span }: Padding, side: 'before' | 'after'): strin
 const PAGE_FROM = { First: 'oldest first', Last: 'the newest' };
 
 // The range as the model's header names it, its padding, and which end of it was read.
-function rangeLine({ since, until, before, after, pageFrom }: LogsReadAction): string {
-  return [
-    since && `from ${since}`,
-    until && `up to ${until}`,
-    paddingWords(before, 'before'),
-    paddingWords(after, 'after'),
-    pageFrom && PAGE_FROM[pageFrom],
-  ]
-    .filter(Boolean)
-    .join(', ');
+function RangeLine({ action }: { action: LogsReadAction }) {
+  const { since, until, before, after, pageFrom } = action;
+  const timestampStyle = useTimestampStyle();
+  const time = (at: string) => <AbsoluteTime timestamp={at} style={timestampStyle} />;
+  const parts: [string, ReactNode][] = [];
+  if (since) parts.push(['since', <>from {time(since)}</>]);
+  if (until) parts.push(['until', <>up to {time(until)}</>]);
+  for (const [side, padding] of [
+    ['before', before],
+    ['after', after],
+  ] as const) {
+    const words = paddingWords(padding, side);
+    if (words) parts.push([side, words]);
+  }
+  if (pageFrom) parts.push(['pageFrom', PAGE_FROM[pageFrom]]);
+  return parts.map(([key, part], i) => (
+    <Fragment key={key}>
+      {i > 0 && ', '}
+      {part}
+    </Fragment>
+  ));
 }
 
 // Where the range ends, null with none: `until`, else, with padding after an open end, the
@@ -140,7 +154,7 @@ export function LogsReadCard({
             {more > 0 && ` and ${more} more`}
           </p>
           <p>
-            {rangeLine(action)}
+            <RangeLine action={action} />
             {action.grep !== '' && (
               <>
                 {', matching '}
