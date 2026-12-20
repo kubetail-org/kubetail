@@ -18,7 +18,7 @@ import { cn } from '@kubetail/ui/lib/utils';
 import { ChevronRight } from 'lucide-react';
 import { useMemo } from 'react';
 
-import { Age, timestampMs } from '@/components/dashboard/age';
+import { Age } from '@/components/dashboard/age';
 import { LIST_ROW } from '@/components/dashboard/row-size';
 import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
@@ -85,10 +85,7 @@ function listColumns({
                 </span>
               )}
             </span>
-            <Age
-              ms={timestampMs(o.creationTimestamp)}
-              className="shrink-0 text-xs text-muted-foreground tabular-nums"
-            />
+            <Age timestamp={o.creationTimestamp} className="shrink-0 text-xs text-muted-foreground tabular-nums" />
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
         );

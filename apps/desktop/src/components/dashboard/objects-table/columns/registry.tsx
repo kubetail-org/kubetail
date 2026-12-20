@@ -14,14 +14,13 @@
 
 // Which columns each kind's table draws: a hand-written entry, else the kind's own printer
 // columns.
-import ReactTimeAgo from 'react-timeago';
-
-import { ageSortValue } from '@/components/dashboard/age';
+import { Age, ageSortValue } from '@/components/dashboard/age';
 import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cached-data-objects';
 import type { PrinterColumn } from '@/lib/dashboard-resources';
 import { gvrKey } from '@/lib/gvr';
 import type { GVR } from '@/lib/gvr';
 import { readPath } from '@/lib/jsonpath';
+import { timestampMs } from '@/lib/timestamp-format';
 
 import { accessKinds } from './access';
 import { clusterKinds } from './cluster';
@@ -91,7 +90,7 @@ function descriptorColumn(d: PrinterColumn, key: string): ObjectColumn {
       const value = scalar(o);
       if (value === undefined) return undefined;
       if (numeric) return Number(value);
-      if (d.type === 'date') return ageSortValue(Date.parse(String(value)));
+      if (d.type === 'date') return ageSortValue(timestampMs(typeof value === 'string' ? value : undefined));
       return String(value);
     },
     descFirst: numeric,
@@ -99,8 +98,7 @@ function descriptorColumn(d: PrinterColumn, key: string): ObjectColumn {
       const value = scalar(o);
       if (value === undefined) return DASH;
       if (d.type === 'date') {
-        const ms = Date.parse(String(value));
-        return Number.isNaN(ms) ? DASH : <ReactTimeAgo date={ms} component="span" maxPeriod={60} />;
+        return <Age timestamp={typeof value === 'string' ? value : undefined} short={false} className="" />;
       }
       return <Text text={String(value)} />;
     },

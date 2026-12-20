@@ -13,7 +13,6 @@
 // limitations under the License.
 
 // A node's own cards: its Details and Capacity.
-import { timestampMs } from '@/components/dashboard/age';
 import { DetailCard } from '@/components/dashboard/detail-card';
 import { DetailRow } from '@/components/dashboard/detail-row';
 import { SeenRow } from '@/components/dashboard/seen-row';
@@ -39,7 +38,7 @@ export function NodeDetailsCard({ object }: { object: ClusterCachedDataObject })
         <TextRow label="Container runtime" text={info?.containerRuntimeVersion} />
         <TextRow label="Architecture" text={info?.architecture} />
         <TextRow label="Pod CIDR" text={b.spec?.podCIDR} mono />
-        <SeenRow label="Created" ms={timestampMs(object.creationTimestamp)} />
+        <SeenRow label="Created" timestamp={object.creationTimestamp} />
       </dl>
     </DetailCard>
   );

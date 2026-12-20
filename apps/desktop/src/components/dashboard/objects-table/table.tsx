@@ -23,7 +23,7 @@ import { Tabs, TabsList, TabsTrigger } from '@kubetail/ui/elements/tabs';
 import { cn } from '@kubetail/ui/lib/utils';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { Age, ageSortValue, timestampMs } from '@/components/dashboard/age';
+import { Age, ageSortValue } from '@/components/dashboard/age';
 import { ColumnPicker } from '@/components/dashboard/column-picker';
 import { IncidentMarker } from '@/components/dashboard/incident-marker';
 import { ListPane } from '@/components/dashboard/list-pane';
@@ -46,6 +46,7 @@ import type { ObjectIncidents } from '@/lib/object-incidents';
 import { ownerOf } from '@/lib/object-owner';
 import { sortRows } from '@/lib/sort-rows';
 import { arrange, useTableColumns } from '@/lib/table-columns';
+import { timestampMs } from '@/lib/timestamp-format';
 
 import { actionsColumn } from './actions';
 import { columnsForKind, statusForKind, verdictForKind } from './columns';
@@ -122,17 +123,13 @@ const NAME_COLUMN: VirtualColumn<ClusterCachedDataObject> = {
   },
 };
 
-function createdMs(o: ClusterCachedDataObject): number {
-  return timestampMs(o.creationTimestamp);
-}
-
 const AGE_COLUMN: VirtualColumn<ClusterCachedDataObject> = {
   key: 'age',
   header: 'Age',
   className: 'tabular-nums',
   width: 64,
-  sortValue: (o) => ageSortValue(createdMs(o)),
-  cell: (o) => <Age ms={createdMs(o)} />,
+  sortValue: (o) => ageSortValue(timestampMs(o.creationTimestamp)),
+  cell: (o) => <Age timestamp={o.creationTimestamp} />,
 };
 
 // The marker's button and the gap before it.

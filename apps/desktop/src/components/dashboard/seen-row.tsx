@@ -12,31 +12,35 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A detail row holding a moment and how long ago it was, ticking: 2026-07-20 10:04 · 2h ago.
+// A detail row holding a moment, in the window's timestamp style, and how long ago it was,
+// ticking: 2026-07-20T10:04:00.000Z · 2h ago.
 import { useState } from 'react';
 
 import { Age } from '@/components/dashboard/age';
 import { DetailRow } from '@/components/dashboard/detail-row';
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { humanDuration } from '@/lib/human-duration';
+import { formatTimeTitle, timestampMs } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
-const pad = (n: number) => String(n).padStart(2, '0');
-
-// A time as the user's clock reads it, to the minute: 2026-07-20 10:04.
-function localMinute(ms: number): string {
-  const d = new Date(ms);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-// A dash for a time that did not parse. A title cannot tick, so it reads the clock as the
-// pointer arrives.
-export function SeenRow({ label, ms }: { label: string; ms: number }) {
+// `timestamp` is the wire time. One that did not parse has no age, and is spelled out.
+export function SeenRow({ label, timestamp }: { label: string; timestamp: string | null | undefined }) {
+  const style = useTimestampStyle();
   const [hoveredAt, setHoveredAt] = useState<number>();
-  if (Number.isNaN(ms)) return <DetailRow label={label}>—</DetailRow>;
-  const at = localMinute(ms);
-  const title = hoveredAt === undefined ? at : `${at} · ${humanDuration(hoveredAt - ms)} ago`;
+  if (!timestamp) return <DetailRow label={label}>—</DetailRow>;
+  const ms = timestampMs(timestamp);
+  const readable = !Number.isNaN(ms);
+  const at = formatTimeTitle(timestamp, style);
+  const title = readable && hoveredAt !== undefined ? `${at} · ${humanDuration(hoveredAt - ms)} ago` : at;
   return (
     <DetailRow label={label} title={title} onPointerEnter={() => setHoveredAt(Date.now())}>
-      {at} · <Age ms={ms} className="" /> ago
+      <AbsoluteTime timestamp={timestamp} style={style} />
+      {readable && (
+        <>
+          {' · '}
+          <Age timestamp={timestamp} className="" /> ago
+        </>
+      )}
     </DetailRow>
   );
 }

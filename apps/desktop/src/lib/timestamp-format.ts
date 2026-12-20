@@ -15,6 +15,7 @@
 // Writes an absolute time as the timestamp settings say (`timestamp-settings.tsx`). Every
 // absolute time the app draws goes through here.
 import type { TimestampFormat } from '@/gql/graphql';
+import { visibleTitle } from '@/lib/visible-text';
 
 /** The settings a time is written by, its zone resolved to an IANA name. */
 export type TimestampStyle = {
@@ -117,12 +118,16 @@ export function timezoneOffset(timezone: string, at = new Date()): string {
 // so one zone's times are all one width.
 const isoOffset = (fields: Fields, timezone: string) => (timezone === 'UTC' ? 'Z' : fields.offset);
 
+// RFC 3339, the one form a time is read in, as kubectl reads a CRD's date column: its date, its
+// time of day, its fraction's digits and its offset.
+const RFC_3339 = /^(\d{4}-\d{2}-\d{2})[Tt ](\d{2}:\d{2}:\d{2})(?:\.(\d+))?([Zz]|[+-]\d{2}:\d{2})$/;
+
 // The fraction with its point, or nothing at precision 0. The wire carries up to nine digits,
 // and `Date` holds three, so the digits come from the text. Go trims trailing zeros, which the
 // padding puts back.
 function fractionOf(timestamp: string, precision: number): string {
   if (precision === 0) return '';
-  const digits = /T[\d:]+\.(\d+)/.exec(timestamp)?.[1] ?? '';
+  const digits = RFC_3339.exec(timestamp)?.[3] ?? '';
   return `.${digits.padEnd(9, '0').slice(0, precision)}`;
 }
 
@@ -144,15 +149,28 @@ function outsideLogTimes(at: Date, timestamp: string, precision: number): string
   return `${iso.slice(0, iso.lastIndexOf('.'))}${fractionOf(timestamp, precision)}Z`;
 }
 
-// How many fraction digits `Date` parses is the engine's choice, so it gets three.
-const parse = (timestamp: string) => new Date(timestamp.replace(/(\.\d{3})\d+/, '$1'));
+// `Date` is given the ECMAScript form of an RFC 3339 time, which every engine reads alike: what
+// else it reads, and how many fraction digits, is the engine's choice.
+function parse(timestamp: string): Date {
+  const match = RFC_3339.exec(timestamp);
+  if (!match) return new Date(Number.NaN);
+  const [, date, time, fraction = '', offset] = match;
+  const ms = fraction ? `.${fraction.slice(0, 3)}` : '';
+  return new Date(`${date}T${time}${ms}${offset.toUpperCase()}`);
+}
 
 /**
- * Whether `timestamp` is a time this engine reads. What `formatTimestamp` writes for one is
- * built from Intl's fields, `Date`'s own ISO text and the wire's ASCII digits, never the wire's
- * other text.
+ * Whether `timestamp` is an RFC 3339 time. What `formatTimestamp` writes for one is built from
+ * Intl's fields, `Date`'s own ISO text and the wire's ASCII digits, never the wire's other text.
  */
 export const isReadableTime = (timestamp: string) => !Number.isNaN(parse(timestamp).getTime());
+
+/**
+ * `timestamp`'s milliseconds since the epoch: NaN for no time or one `isReadableTime` refuses.
+ * A dashboard field is typed by assertion over a cluster object, so it may hold no string at all.
+ */
+export const timestampMs = (timestamp: string | null | undefined) =>
+  typeof timestamp === 'string' && timestamp !== '' ? parse(timestamp).getTime() : Number.NaN;
 
 /** `timestamp`, a wire time (RFC 3339), written in full as `style` says. */
 export function formatTimestamp(timestamp: string, style: TimestampStyle): string {
@@ -177,6 +195,14 @@ export function formatTimestamp(timestamp: string, style: TimestampStyle): strin
       return format === 'ISO_8601' ? `${date}T${time}${isoOffset(f, timezone)}` : `${date} ${time}${f.offset}`;
     }
   }
+}
+
+/**
+ * `timestamp` for a tooltip, which cannot hold `AbsoluteTime`: in full as `style` says, or,
+ * one this engine cannot read, the wire's own text spelled out.
+ */
+export function formatTimeTitle(timestamp: string, style: TimestampStyle): string {
+  return isReadableTime(timestamp) ? formatTimestamp(timestamp, style) : visibleTitle(timestamp);
 }
 
 /**

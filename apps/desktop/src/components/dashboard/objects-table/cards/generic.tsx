@@ -14,7 +14,7 @@
 
 // The cards every kind's detail draws: Details, Conditions and Labels, and the rows a kind's
 // own Details card shares.
-import { Age, timestampMs } from '@/components/dashboard/age';
+import { Age } from '@/components/dashboard/age';
 import { DetailCard } from '@/components/dashboard/detail-card';
 import { SeenRow } from '@/components/dashboard/seen-row';
 import { VisibleText } from '@/components/primitives/visible-text';
@@ -33,7 +33,7 @@ export function DetailsCard({ object, namespaced }: { object: ClusterCachedDataO
       <dl className="flex flex-col gap-2 p-3">
         {namespaced && <TextRow label="Namespace" text={object.namespace} />}
         <TextRow label="Controlled by" text={controllerOf(object.rawJSON)} mono />
-        <SeenRow label="Created" ms={timestampMs(object.creationTimestamp)} />
+        <SeenRow label="Created" timestamp={object.creationTimestamp} />
       </dl>
     </DetailCard>
   );
@@ -48,7 +48,7 @@ const CONDITION_COLUMNS: SmallColumn<ObjectCondition>[] = [
   {
     header: 'Changed',
     className: 'text-muted-foreground tabular-nums',
-    cell: (c) => <Age ms={timestampMs(c.lastTransitionTime)} className="" />,
+    cell: (c) => <Age timestamp={c.lastTransitionTime} className="" />,
   },
 ];
 

@@ -19,10 +19,13 @@ import type { TimestampFormat } from '@/gql/graphql';
 import {
   DEFAULT_TIMESTAMP_STYLE,
   formatTimeOfDay,
+  formatTimeTitle,
   formatTimestamp,
   isKnownTimezone,
+  isReadableTime,
   LOCALE_TIME,
   parseLocaleTime,
+  timestampMs,
   timezoneOffset,
   type TimestampStyle,
   wireTime,
@@ -72,6 +75,12 @@ describe('formatTimestamp', () => {
     expect(formatTimestamp(AT, style({ precision: 9 }))).toBe('2026-12-20T09:38:01.442123456Z');
   });
 
+  it('takes the fraction of a time parted by a lowercase t or a space', () => {
+    const rfc = style({ timezone: 'Asia/Tokyo', format: 'RFC_3339' });
+    expect(formatTimestamp('2026-12-20t09:38:01.442z', rfc)).toBe('2026-12-20 18:38:01.442+09:00');
+    expect(formatTimestamp('2026-12-20 09:38:01.442+00:00', rfc)).toBe('2026-12-20 18:38:01.442+09:00');
+  });
+
   it('pads a fraction Go trimmed, and a time with none', () => {
     expect(formatTimestamp('2026-12-20T09:38:01.4Z', style({ precision: 9 }))).toBe('2026-12-20T09:38:01.400000000Z');
     expect(formatTimestamp('2026-12-20T09:38:01Z', DEFAULT_TIMESTAMP_STYLE)).toBe('2026-12-20T09:38:01.000Z');
@@ -93,7 +102,6 @@ describe('formatTimestamp', () => {
       '1890-01-01T00:00:00.000Z',
     );
     expect(formatTimestamp('0000-03-01T00:00:00Z', DEFAULT_TIMESTAMP_STYLE)).toBe('0000-03-01T00:00:00.000Z');
-    expect(formatTimestamp('+010000-01-01T00:00:00Z', DEFAULT_TIMESTAMP_STYLE)).toBe('+010000-01-01T00:00:00.000Z');
     // Already 10000 in Tokyo.
     expect(formatTimestamp('9999-12-31T18:00:00Z', style({ format: 'RFC_3339', timezone: 'Asia/Tokyo' }))).toBe(
       '9999-12-31T18:00:00.000Z',
@@ -131,6 +139,46 @@ describe('formatTimestamp', () => {
 
   it('draws a time the engine cannot read as the wire wrote it', () => {
     expect(formatTimestamp('not a time', DEFAULT_TIMESTAMP_STYLE)).toBe('not a time');
+  });
+
+  // `Date` reads each of these, and once took a dotted year's digits or a month for a fraction.
+  it('reads RFC 3339 alone, whatever else the engine reads', () => {
+    for (const timestamp of [
+      '+010000-01-01T00:00:00Z',
+      '12.31.2026 12:00:00Z',
+      'Sun 2026.12.20 09:38:01.442Z',
+      '2026-12-20T09:38:01',
+      '2026-12-20',
+      '42',
+    ]) {
+      expect(isReadableTime(timestamp)).toBe(false);
+      expect(formatTimestamp(timestamp, DEFAULT_TIMESTAMP_STYLE)).toBe(timestamp);
+    }
+  });
+});
+
+describe('timestampMs', () => {
+  it('reads a time whatever its fraction, and NaN for none or one it cannot read', () => {
+    expect(timestampMs(AT)).toBe(Date.parse('2026-12-20T09:38:01.442Z'));
+    expect(timestampMs(null)).toBeNaN();
+    expect(timestampMs('')).toBeNaN();
+    expect(timestampMs('soon')).toBeNaN();
+  });
+
+  it('reads a field that holds no string as no time', () => {
+    for (const value of [0, 1766223481442, {}]) expect(timestampMs(value as unknown as string)).toBeNaN();
+  });
+});
+
+describe('formatTimeTitle', () => {
+  it('writes a time it reads in full as the style says', () => {
+    expect(formatTimeTitle(AT, style({ timezone: 'Asia/Tokyo', format: 'RFC_3339' }))).toBe(
+      '2026-12-20 18:38:01.442+09:00',
+    );
+  });
+
+  it('spells out a title time it cannot read', () => {
+    expect(formatTimeTitle('soon\u202e', DEFAULT_TIMESTAMP_STYLE)).toBe('soon\\u{202E}');
   });
 });
 

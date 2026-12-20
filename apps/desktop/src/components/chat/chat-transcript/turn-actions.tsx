@@ -18,7 +18,10 @@ import type { LucideIcon } from 'lucide-react';
 import ReactTimeAgo from 'react-timeago';
 
 import { CopyButton } from '@/components/primitives/copy-button';
+import { VisibleText } from '@/components/primitives/visible-text';
 import { SMALL_ICON_STROKE } from '@/lib/control-style';
+import { formatTimeTitle, timestampMs } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 // Shown while the turn, the `group/turn` around it, is hovered or holds focus.
 const ON_HOVER = 'opacity-0 group-focus-within/turn:opacity-100 group-hover/turn:opacity-100';
@@ -33,9 +36,12 @@ function TurnAction({ icon: Icon, label, onClick }: { icon: LucideIcon; label: s
 }
 
 function TimeAgo({ at, className = '' }: { at: string; className?: string }) {
+  const style = useTimestampStyle();
+  const ms = timestampMs(at);
   return (
     <span className={`text-xs text-muted-foreground ${className}`}>
-      <ReactTimeAgo date={at} />
+      {/* react-timeago draws nothing for a time it cannot read. */}
+      {Number.isNaN(ms) ? <VisibleText text={at} /> : <ReactTimeAgo date={ms} title={formatTimeTitle(at, style)} />}
     </span>
   );
 }

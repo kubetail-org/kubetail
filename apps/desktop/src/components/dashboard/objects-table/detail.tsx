@@ -18,7 +18,7 @@ import { Button } from '@kubetail/ui/elements/button';
 import { ScrollText } from 'lucide-react';
 
 import { ActionsMenu } from '@/components/dashboard/actions-menu';
-import { Age, timestampMs } from '@/components/dashboard/age';
+import { Age } from '@/components/dashboard/age';
 import { DetailPane } from '@/components/dashboard/detail-pane';
 import { IncidentMarker } from '@/components/dashboard/incident-marker';
 import { StatusPill } from '@/components/dashboard/status-pill';
@@ -32,6 +32,7 @@ import { HEADER_MENU_ITEMS, logsSourceKind } from '@/lib/object-actions';
 import type { ObjectAction } from '@/lib/object-actions';
 import type { ObjectIncidents } from '@/lib/object-incidents';
 import { ownerOf } from '@/lib/object-owner';
+import { timestampMs } from '@/lib/timestamp-format';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { ObjectCards } from './cards';
@@ -149,7 +150,7 @@ function Title({
           {!Number.isNaN(created) && (
             <>
               {' · created '}
-              <Age ms={created} className="" /> ago
+              <Age timestamp={object.creationTimestamp} className="" /> ago
             </>
           )}
         </p>

@@ -19,7 +19,7 @@ import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 
 import { EventDetail } from './detail';
 
-const NOW = new Date(2026, 6, 20, 10, 0, 0).getTime();
+const NOW = Date.parse('2026-07-20T10:00:00Z');
 
 function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent {
   return {
@@ -29,8 +29,8 @@ function evt(over: Partial<ClusterCachedDataEvent> = {}): ClusterCachedDataEvent
     reason: 'BackOff',
     message: 'Back-off restarting\nfailed container',
     count: 3,
-    firstSeen: new Date(2026, 6, 20, 9, 4).toISOString(),
-    lastSeen: new Date(2026, 6, 20, 9, 59, 48).toISOString(),
+    firstSeen: '2026-07-20T09:04:00Z',
+    lastSeen: '2026-07-20T09:59:48Z',
     involvedUID: '',
     involvedAPIGroup: '',
     involvedKind: 'Pod',
@@ -108,9 +108,9 @@ describe('EventDetail', () => {
     expect(detailValue('Object').querySelector('a')).toBeNull();
     expect(detailValue('Namespace')).toHaveTextContent('default');
     expect(detailValue('Count')).toHaveTextContent('3');
-    expect(detailValue('First seen')).toHaveTextContent('2026-07-20 09:04 · 56m ago');
-    expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20 09:04');
-    expect(detailValue('Last seen')).toHaveTextContent('2026-07-20 09:59 · 12s ago');
+    expect(detailValue('First seen')).toHaveTextContent('2026-07-20T09:04:00.000Z · 56m ago');
+    expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20T09:04:00.000Z');
+    expect(detailValue('Last seen')).toHaveTextContent('2026-07-20T09:59:48.000Z · 12s ago');
     expect(detailValue('Source')).toHaveTextContent('kubelet · kind-worker2');
     expect(detailValue('Source')).toHaveClass('font-mono', 'text-foreground');
     expect(detailValue('Last seen').parentElement!.nextElementSibling).toBe(detailValue('Source').parentElement);
@@ -157,14 +157,14 @@ describe('EventDetail', () => {
       reason: 'Pulled',
       message: 'm1',
       count: 1,
-      lastSeen: new Date(2026, 6, 20, 9, 0).toISOString(),
+      lastSeen: '2026-07-20T09:00:00Z',
     });
     const newer = evt({
       uid: 'newer',
       reason: 'Started',
       message: 'm2',
       count: 4,
-      lastSeen: new Date(2026, 6, 20, 9, 58).toISOString(),
+      lastSeen: '2026-07-20T09:58:00Z',
     });
     const elsewhere = [
       evt({ uid: 'kind', involvedKind: 'Deployment' }),
@@ -321,9 +321,9 @@ describe('EventDetail', () => {
 
   it('titles a time with its age as the pointer arrives', () => {
     show(evt());
-    expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20 09:04');
+    expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20T09:04:00.000Z');
     fireEvent.pointerEnter(detailValue('First seen'));
-    expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20 09:04 · 56m ago');
+    expect(detailValue('First seen')).toHaveAttribute('title', '2026-07-20T09:04:00.000Z · 56m ago');
   });
 
   it('closes on Escape from inside it, and on its X', () => {

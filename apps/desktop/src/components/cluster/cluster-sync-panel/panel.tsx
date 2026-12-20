@@ -24,6 +24,7 @@ import { useMutation } from 'urql';
 
 import { ClusterDot } from '@/components/cluster/cluster-dot';
 import { DataRateSparkline } from '@/components/cluster/data-rate-sparkline';
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { Countdown } from '@/components/primitives/countdown';
 import { Dialog } from '@/components/primitives/dialog';
 import { RelativeTime } from '@/components/primitives/relative-time';
@@ -74,6 +75,8 @@ import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { useFoldedSubscription, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { EVENTS_GVR, gvrKey } from '@/lib/gvr';
 import { humanDuration, humanMinutes } from '@/lib/human-duration';
+import { formatTimeTitle } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 // One kind's own switch. Pausing keeps the cached rows, which is the whole difference from
 // clusterCacheClear — the objects stay listed and readable while the watch is stopped.
@@ -406,6 +409,7 @@ function EventRunList({
   labelOf: (r: EventRun) => string;
   showDuration?: boolean;
 }) {
+  const style = useTimestampStyle();
   if (runs.length === 0) return null;
   return (
     <div className="space-y-1">
@@ -417,6 +421,7 @@ function EventRunList({
         } divide-y overflow-auto  rounded-md border text-xs`}
       >
         {runs.map((a) => {
+          const lastTitle = formatTimeTitle(a.lastAt, style);
           const firstMs = parseTimeOrNull(a.firstAt);
           const lastMs = parseTimeOrNull(a.lastAt);
           return (
@@ -429,9 +434,9 @@ function EventRunList({
               {/* End time; full window on hover. */}
               <span
                 className="whitespace-nowrap font-mono text-muted-foreground tabular-nums"
-                title={a.count > 1 ? `${a.firstAt} – ${a.lastAt}` : a.lastAt}
+                title={a.count > 1 ? `${formatTimeTitle(a.firstAt, style)} – ${lastTitle}` : lastTitle}
               >
-                {a.lastAt}
+                <AbsoluteTime timestamp={a.lastAt} style={style} />
               </span>
               <span className={`whitespace-nowrap ${a.ok ? TONE.ok.text : TONE.error.text}`}>
                 {a.count > 1 ? `${labelOf(a)} ×${a.count}` : labelOf(a)}

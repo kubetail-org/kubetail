@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // A pod's own cards: its Details, Containers and Resources.
-import { Age, timestampMs } from '@/components/dashboard/age';
+import { Age } from '@/components/dashboard/age';
 import { DetailCard } from '@/components/dashboard/detail-card';
 import { DetailRow } from '@/components/dashboard/detail-row';
 import { SeenRow } from '@/components/dashboard/seen-row';
@@ -47,7 +47,7 @@ function LastTermination({ body }: { body: PodBody }) {
           {' · '}
         </>
       )}
-      <Age ms={timestampMs(t.finishedAt)} className="" /> ago
+      <Age timestamp={t.finishedAt} className="" /> ago
     </DetailRow>
   );
 }
@@ -63,7 +63,7 @@ export function PodDetailsCard({ object }: { object: ClusterCachedDataObject }) 
         <TextRow label="Controlled by" text={controllerOf(object.rawJSON)} mono />
         <TextRow label="Node" text={b.spec?.nodeName} mono />
         <TextRow label="Pod IP" text={b.status?.podIP} mono />
-        <SeenRow label="Created" ms={timestampMs(object.creationTimestamp)} />
+        <SeenRow label="Created" timestamp={object.creationTimestamp} />
         <DetailRow label="Ready">{ready ? `${ready.ready}/${ready.total}` : '—'}</DetailRow>
         <DetailRow label="Restarts" className={restartsClass(restarts)}>
           {restarts ?? '—'}

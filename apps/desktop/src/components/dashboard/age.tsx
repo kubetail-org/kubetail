@@ -17,6 +17,9 @@
 import ReactTimeAgo from 'react-timeago';
 import type { Formatter } from 'react-timeago';
 
+import { formatTimeTitle, timestampMs } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
+
 const UNIT: Record<string, string> = {
   second: 's',
   minute: 'm',
@@ -28,19 +31,37 @@ const UNIT: Record<string, string> = {
 };
 const shortAge: Formatter = (value, unit) => `${value}${UNIT[unit]}`;
 
-// The time since `ms`, or a dash for a time that did not parse. Muted unless the caller
-// styles it.
-export function Age({ ms, className = 'text-xs text-muted-foreground' }: { ms: number; className?: string }) {
+// The time since `timestamp`, a wire time, titled with the time in the window's style; a dash
+// for no time, or for one that did not parse, titled with it spelled out. `short` words it as
+// kubectl does, otherwise as "5 minutes ago". Muted unless the caller styles it.
+export function Age({
+  timestamp,
+  short = true,
+  className = 'text-xs text-muted-foreground',
+}: {
+  timestamp: string | null | undefined;
+  short?: boolean;
+  className?: string;
+}) {
+  const style = useTimestampStyle();
+  if (typeof timestamp !== 'string' || timestamp === '') return <span className={className}>—</span>;
+  const ms = timestampMs(timestamp);
+  const title = formatTimeTitle(timestamp, style);
   return (
-    <span className={className}>
-      {Number.isNaN(ms) ? '—' : <ReactTimeAgo date={ms} component="span" formatter={shortAge} maxPeriod={60} />}
+    <span className={className} title={Number.isNaN(ms) ? title : undefined}>
+      {Number.isNaN(ms) ? (
+        '—'
+      ) : (
+        <ReactTimeAgo
+          date={ms}
+          title={title}
+          component="span"
+          formatter={short ? shortAge : undefined}
+          maxPeriod={60}
+        />
+      )}
     </span>
   );
-}
-
-// A timestamp off the wire in milliseconds: NaN when absent or unparsable, as `Age` expects.
-export function timestampMs(timestamp: string | null | undefined): number {
-  return timestamp ? Date.parse(timestamp) : Number.NaN;
 }
 
 // Youngest first.

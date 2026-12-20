@@ -23,7 +23,6 @@ import { LIST_ROW } from '@/components/dashboard/row-size';
 import { VirtualTable } from '@/components/dashboard/virtual-table';
 import type { VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { lastSeenMs } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { TONE } from '@/lib/cluster-health';
 import { visibleTitle } from '@/lib/visible-text';
@@ -70,7 +69,7 @@ function listColumns(openUid: string, onOpen: (uid: string) => void): VirtualCol
                 <VisibleText text={where} />
               </span>
             </span>
-            <Age ms={lastSeenMs(e)} className="shrink-0 text-xs text-muted-foreground tabular-nums" />
+            <Age timestamp={e.lastSeen} className="shrink-0 text-xs text-muted-foreground tabular-nums" />
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
           </button>
         );

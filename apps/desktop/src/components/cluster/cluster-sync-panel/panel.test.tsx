@@ -1163,6 +1163,38 @@ describe('ClusterSyncPanel', () => {
     expect(screen.getByText('SyncComplete')).toBeInTheDocument();
   });
 
+  it('writes a run’s times in the window’s style, and spells out one it cannot read', async () => {
+    const user = await openWith([{ uuid: 'u-sync', name: 'prod', enabled: true, present: true }]);
+    await user.click(await screen.findByRole('button', { name: /current/i }));
+    await act(async () => pushCachedKind('g-events', 'events', 'Watching'));
+    await act(async () => {
+      pushSyncEvent({
+        id: '2',
+        type: 'Warning',
+        reason: 'SyncDegraded',
+        message: 'unreadable',
+        count: 2,
+        firstAt: '2026-11-02T11:59:00Z',
+        lastAt: 'soon\u202e',
+      });
+      pushSyncEvent({
+        id: '1',
+        type: 'Normal',
+        reason: 'SyncComplete',
+        message: 'readable',
+        count: 1,
+        firstAt: '2026-11-02T11:58:00Z',
+        lastAt: '2026-11-02T11:58:00Z',
+      });
+    });
+
+    const readable = await screen.findByText('2026-11-02T11:58:00.000Z');
+    expect(readable).toHaveAttribute('title', '2026-11-02T11:58:00.000Z');
+    const unreadable = screen.getByText('soon').closest('span[title]');
+    expect(unreadable).toHaveTextContent('soon\\u{202E}');
+    expect(unreadable).toHaveAttribute('title', '2026-11-02T11:59:00.000Z – soon\\u{202E}');
+  });
+
   // A timeline with no runs yet is indistinguishable from one still arriving until the
   // bookmark lands, so the empty state waits for it. Without the gate a kind with a
   // long history reads "No sync events yet." until its first run arrives.

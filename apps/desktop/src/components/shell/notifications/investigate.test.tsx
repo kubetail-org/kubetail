@@ -87,6 +87,11 @@ describe('investigationDraft', () => {
     );
   });
 
+  it('spells out a start it cannot read as a time', () => {
+    const draft = investigationDraft(notificationRecord({ occurredAt: 'soon\u202e' }), undefined, null);
+    expect(draft.split('\n').at(-1)).toBe('Started: soon\\u{202E}');
+  });
+
   it('leaves out a cluster and a resource it lacks', () => {
     for (const incident of [undefined, null]) {
       expect(investigationDraft(notificationRecord(), undefined, incident)).toBe(
