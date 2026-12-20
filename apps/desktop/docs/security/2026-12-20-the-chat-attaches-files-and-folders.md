@@ -36,6 +36,11 @@ The living model is [security-model.md](../security-model.md) (MODEL-59, MODEL-6
 - **The composer says an attached folder gives no access**, and in the sandbox that Settings
   grants one. The grant form's field still starts empty
   (`says an attached folder gives the chat no access, and where to grant it in the sandbox`).
+- **A refusal names the path** with `KUBETAIL_CHAT_ATTACHMENT_REFUSED`, whose `path` extension
+  names the attachment and whose message says why, each rule a path breaks its own reason
+  (`TestCheckPathSaysWhy`). The composer draws both through `VisibleText`
+  (`TestChatSendNamesTheRefusedAttachment`,
+  `names a refused attachment and says why, spelling an invisible character`).
 - **An attachment rides its own message**, which always stores its context block. A later send, a
   notice turn and a subagent's brief carry none. A held send keeps its attachments for Retry. A
   moved draft carries its text alone. A Reload sends its question's paths again, checked before
@@ -43,7 +48,7 @@ The living model is [security-model.md](../security-model.md) (MODEL-59, MODEL-6
   `TestANoticeTurnDropsTheView`, `TestTheSubagentsBriefCarriesNoView`,
   `TestAResendAttachesWhatItNames`, `lists what a Reload attaches again and sends it`,
   `says an Edit sends without the attachments, and sends none`).
-- **A path is drawn as text.** Each chip and the Reload dialog spell an invisible
+- **A path is drawn as text.** Each chip, the Reload dialog and the refusal spell an invisible
   character and a trailing space, and a chip a newline at either end. Each marks a spelling apart and keeps every space, so two paths never
   look alike. The ×'s label spells every tab and newline, a trailing space and each space after
   the first in a run, since an accessible name collapses them (`draws each attachment by its path, spelling a reordering character, with a × that detaches

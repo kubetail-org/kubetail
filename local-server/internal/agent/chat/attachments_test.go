@@ -15,6 +15,7 @@
 package chat
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools/read"
 )
 
 // sendAttached sends text into chatID with atts, as a sender who read the
@@ -121,7 +123,7 @@ func TestAnAttachmentIsAPlainAbsolutePathOfOneLine(t *testing.T) {
 		home + sep + "a\tb.txt",
 	} {
 		_, err := sendAttached(t, s, nil, "1", "hi", Attachment{Kind: AttachmentFile, Path: path})
-		assert.ErrorIs(t, err, ErrBadRequest, path)
+		assert.Equal(t, &AttachmentRefusal{Path: path, Reason: read.CheckPath(path).Error()}, err, path)
 	}
 	assert.Zero(t, rowsIn(t, s.db, "chats"))
 }
@@ -225,7 +227,9 @@ func TestAResendAttachesWhatItNames(t *testing.T) {
 
 	asked = questions(t, s, first.ChatID)[0]
 	_, err = s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("3"), "what is in here?", []Attachment{{Kind: AttachmentFile, Path: "notes.txt"}})
-	assert.ErrorIs(t, err, ErrBadRequest)
+	refusal, ok := errors.AsType[*AttachmentRefusal](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, "notes.txt", refusal.Path)
 	assert.Equal(t, asked.ID, questions(t, s, first.ChatID)[0].ID, "nothing deleted")
 
 	edit, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("4"), "what else?", nil)

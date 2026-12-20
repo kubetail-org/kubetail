@@ -218,10 +218,17 @@ export type Refusal =
   | { kind: 'permission-mode-changed' }
   | { kind: 'cluster-disabled' }
   | { kind: 'cluster-not-in-kubeconfig' }
+  | { kind: 'attachment-refused'; path: string; reason: string }
   | { kind: 'no-model' };
 
-/** The refusal each send error code is, given the pick the send named. A code not here has no line of its own. */
-const REFUSALS: Record<string, (pick: ModelPick) => Refusal> = {
+/** A send's first GraphQL error, whose code picks the refusal and whose words a line can draw. */
+type SendError = { message: string; extensions?: { code?: unknown; path?: unknown } };
+
+/**
+ * The refusal each send error code is, given the pick the send named and the
+ * error. A code not here has no line of its own.
+ */
+const REFUSALS: Record<string, (pick: ModelPick, error: SendError) => Refusal> = {
   KUBETAIL_CHAT_CONTEXT_FULL: (pick) => ({ kind: 'context-full', model: pick.model }),
   KUBETAIL_MODEL_UNAVAILABLE: (pick) => ({ kind: 'model-unavailable', model: pick.model }),
   KUBETAIL_MODEL_EFFORT_UNAVAILABLE: (pick) => ({ kind: 'effort-unavailable', model: pick.model, effort: pick.effort }),
@@ -231,11 +238,20 @@ const REFUSALS: Record<string, (pick: ModelPick) => Refusal> = {
   KUBETAIL_CHAT_PERMISSION_MODE_CHANGED: () => ({ kind: 'permission-mode-changed' }),
   KUBETAIL_CHAT_CLUSTER_DISABLED: () => ({ kind: 'cluster-disabled' }),
   KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG: () => ({ kind: 'cluster-not-in-kubeconfig' }),
+  KUBETAIL_CHAT_ATTACHMENT_REFUSED: (_, error) => ({
+    kind: 'attachment-refused',
+    path: typeof error.extensions?.path === 'string' ? error.extensions.path : '',
+    reason: error.message,
+  }),
 };
 
-/** The refusal a send's error code is, given the pick the send named; null for one with no line of its own. */
-function refusalOf(code: unknown, pick: ModelPick): Refusal | null {
-  return typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code](pick) : null;
+/**
+ * The refusal a send's error is, given the pick the send named; null for one with
+ * no line of its own.
+ */
+function refusalOf(error: SendError | undefined, pick: ModelPick): Refusal | null {
+  const code = error?.extensions?.code;
+  return error && typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code](pick, error) : null;
 }
 
 // The composer or the dialog draws these refusals, so `FailedWriteNotice` leaves
@@ -531,7 +547,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             SEND_CONTEXT,
           ).then((r) => ({ error: r.error, message: r.data?.chatSend }));
 
-    const code = error?.graphQLErrors[0]?.extensions?.code;
+    const first = error?.graphQLErrors[0];
+    const code = first?.extensions?.code;
     // Committed-but-lost looks exactly like never-arrived. Keeping the id lets
     // Retry ask again under it, and Local-Server answers a repeat by its key. A
     // retry refused as a conflict can be racing its own first attempt, which may
@@ -545,7 +562,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       // Refused, so nothing committed: the draft stays and the next submit mints a
       // fresh id. A resend's dialog draws why: still open, with what the user has
       // typed since; else open again with what it sent.
-      const refusal = refusalOf(code, pick);
+      const refusal = refusalOf(first, pick);
       land((current) =>
         fromID
           ? {
@@ -668,12 +685,23 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         const attachments = [...byPath.values()];
         return { ...current, [key]: { ...waiting, attachments, dropped } };
       }),
-    /** Takes the attachment at `path` out of the draft's send. */
+    /**
+     * Takes the attachment at `path` out of the draft's send, and the refusal
+     * that named it, which asked for just that.
+     */
     detach: (path: string) =>
       setEntries((current) => {
         const waiting = current[key];
         if (!waiting?.attachments.some((a) => a.path === path)) return current;
-        return { ...current, [key]: { ...waiting, attachments: waiting.attachments.filter((a) => a.path !== path) } };
+        const named = waiting.refusal?.kind === 'attachment-refused' && waiting.refusal.path === path;
+        return {
+          ...current,
+          [key]: {
+            ...waiting,
+            attachments: waiting.attachments.filter((a) => a.path !== path),
+            ...(named ? { refusal: null } : {}),
+          },
+        };
       }),
     /**
      * The permission mode a chat not yet started is created with: the user's pick

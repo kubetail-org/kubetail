@@ -107,6 +107,24 @@ function Line({ refusal, openChat, sentBy, askAgainOffered = false }: RefusalLin
       return `${cluster} is disabled. Enable it${again}`;
     case 'cluster-not-in-kubeconfig':
       return `${cluster} isn't in your kubeconfig.`;
+    // The path is the user's pick and the reason Local-Server's words: both go
+    // through VisibleText. The path is drawn as its chip draws it: its spaces
+    // kept, its trailing ones and the newlines at its ends spelled, and a long
+    // one wrapped anywhere, since two paths can differ only there.
+    // From a row only a Reload attaches, and another names the same path: an Edit
+    // sends none.
+    case 'attachment-refused':
+      return (
+        <>
+          <span className="break-all whitespace-pre-wrap">
+            <VisibleText text={refusal.path} trailing="edges" />
+          </span>{' '}
+          cannot be attached: <VisibleText text={refusal.reason} />{' '}
+          {sentBy === 'rewind'
+            ? 'Edit the message instead: an edit sends without its attachments.'
+            : `Remove it${again}`}
+        </>
+      );
     case 'no-model':
       return NO_MODELS_TEXT;
   }

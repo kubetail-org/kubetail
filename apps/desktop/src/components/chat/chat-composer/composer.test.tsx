@@ -2151,6 +2151,26 @@ describe('attachments', () => {
     expect(button('Attach files or folders')).toBeDisabled();
   });
 
+  it('names a refused attachment and keeps it on the draft', async () => {
+    pickMock.mockResolvedValueOnce(picked(VALUES));
+    const reason = 'Kubetail attaches a full path of one line, with no . or .. in it.';
+    sendMock.mockResolvedValue({
+      error: {
+        graphQLErrors: [
+          { message: reason, extensions: { code: 'KUBETAIL_CHAT_ATTACHMENT_REFUSED', path: VALUES.path } },
+        ],
+      },
+    });
+    renderAttaching();
+    await attach('Files…');
+    type('why?');
+    await click('Send');
+    expect(await screen.findByText(/cannot be attached/)).toHaveTextContent(
+      `${VALUES.path} cannot be attached: ${reason} Remove it, then send again.`,
+    );
+    expect(screen.getByRole('button', { name: `Don't send ${VALUES.path}` })).toBeInTheDocument();
+  });
+
   it('says how many to remove past the limit, and holds Send until they go', async () => {
     const many = Array.from({ length: 12 }, (_, i) => ({ kind: 'File', path: `/home/me/f${i}.txt` }));
     pickMock.mockResolvedValueOnce(picked(...many));

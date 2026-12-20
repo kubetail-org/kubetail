@@ -81,9 +81,10 @@ stderr and never stops it. → [ADR: JSON logs rendered by the host](../apps/des
 [ADR: two processes, two log files](../apps/desktop/docs/adr/2026-09-08-two-processes-two-log-files.md).
 
 - `graph/` — resolver deps are non-nil; tests wire fakes. A domain refusal reaches the wire as
-  `KUBETAIL_VALIDATION_ERROR` through a mapper in `graph/util.go`. A chat's folder grant
-  mutation takes a non-null `chatID` and refuses an empty one (`requireChat`), and an always one
-  refuses an empty `clusterID` (`clusterPlace`): neither widens to every chat.
+  `KUBETAIL_VALIDATION_ERROR`, or a code of its own when the webview draws it, through a mapper
+  in `graph/util.go`. A chat's folder grant mutation takes a non-null `chatID` and refuses an
+  empty one (`requireChat`), and an always one refuses an empty `clusterID` (`clusterPlace`):
+  neither widens to every chat.
 - `proto/` — the gRPC contract with the host, compiled to Go in `grpc/` (committed, by `make
   generate-desktop`) and to Rust by the host's `build.rs`.
 - `grpc/` — committed protoc output, from `make generate-desktop`; it owns `IsGRPCRequest`.

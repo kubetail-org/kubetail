@@ -1820,6 +1820,25 @@ func TestChatSendHandsItsAttachmentsToTheService(t *testing.T) {
 	assert.Empty(t, send(""))
 }
 
+// A refused attachment reaches the client under its own code, from a send or a
+// resend, naming the path and saying why in the service's words.
+func TestChatSendNamesTheRefusedAttachment(t *testing.T) {
+	refusal := &chat.AttachmentRefusal{Path: "/home/me/.ssh/id_ed25519", Reason: "This file is never readable in the sandbox."}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: refusingChat{err: fmt.Errorf("read: %w", refusal)}}))
+	defer srv.Close()
+
+	for _, mutation := range []string{
+		`chatSend(mode: Chat, clusterID: \"1\", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
+		`chatResend(chatID: \"c\", fromID: \"u\", sandboxDisabled: false, networkEnabled: false, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
+	} {
+		raw := postGQL(t, srv.URL, `{"query":"mutation { `+mutation+` }"}`)
+
+		assert.Contains(t, string(raw), `"code":"KUBETAIL_CHAT_ATTACHMENT_REFUSED"`, mutation)
+		assert.Contains(t, string(raw), `"path":"/home/me/.ssh/id_ed25519"`, mutation)
+		assert.Contains(t, string(raw), `"message":"This file is never readable in the sandbox."`, mutation)
+	}
+}
+
 // A dashboard context on a chat-mode send is the service's refusal, which reaches
 // the client as a validation error.
 func TestChatSendRefusesADashboardContextOutsideDashboardMode(t *testing.T) {

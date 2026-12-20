@@ -36,22 +36,36 @@ type Attachment struct {
 	Path string
 }
 
+// AttachmentRefusal is an attachment a send cannot carry: Path as the send
+// named it, and why, in the user's words. The send is refused whole.
+type AttachmentRefusal struct {
+	Path   string
+	Reason string
+}
+
+func (r *AttachmentRefusal) Error() string { return r.Reason }
+
 // maxAttachments is how many files and folders one send names.
 const maxAttachments = 10
 
 // checkAttachments refuses, as ErrBadRequest, a list the webview never sends:
-// too many, an unknown kind, a path named twice, or a path Read would not take
-// as written.
+// too many, an unknown kind or a path named twice. A path Read would not take
+// as written is an *AttachmentRefusal.
 func checkAttachments(atts []Attachment) error {
 	if len(atts) > maxAttachments {
 		return ErrBadRequest
 	}
 	seen := map[string]bool{}
 	for _, a := range atts {
-		if a.Kind != AttachmentFile && a.Kind != AttachmentFolder || seen[a.Path] || read.CheckPath(a.Path) != nil {
+		if a.Kind != AttachmentFile && a.Kind != AttachmentFolder || seen[a.Path] {
 			return ErrBadRequest
 		}
 		seen[a.Path] = true
+	}
+	for _, a := range atts {
+		if err := read.CheckPath(a.Path); err != nil {
+			return &AttachmentRefusal{Path: a.Path, Reason: err.Error()}
+		}
 	}
 	return nil
 }
