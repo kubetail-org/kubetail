@@ -829,6 +829,7 @@ describe('ChatTranscript', () => {
     // The disclosure is a <details>; its open attribute is the state under test.
     const label = () => screen.getByText(/^(Working .*|Worked for .*)$/);
     const disclosure = () => label().closest('details')!;
+    const thinking = () => screen.getByTestId('thinking-summary');
     const redraw = (rerender: (ui: ReactNode) => void, messages: ChatMessage[]) =>
       rerender(wrap(<ChatTranscript messages={messages} phase="live" mode="chat" chatID="c1" clusterID="1" />));
     const thinkingOnly = (over: Partial<ChatMessage> = {}) =>
@@ -889,6 +890,47 @@ describe('ChatTranscript', () => {
     it('holds the summary as markdown', () => {
       draw([settled({ thinking: '**bold** thought' })]);
       expect(disclosure().querySelector('strong')).toHaveTextContent('bold');
+    });
+
+    // An aside, not the answer: smaller and muted, and capped so a long summary
+    // scrolls instead of pushing the transcript down.
+    it('draws the summary as a capped, scrolling aside', () => {
+      draw([settled()]);
+      expect(thinking()).toHaveClass('max-h-40', 'overflow-y-auto', 'pl-3', 'text-xs/5', 'text-muted-foreground');
+      expect(disclosure()).toContainElement(thinking());
+    });
+
+    it('follows the summary as it streams while the reader is at its end', () => {
+      const { rerender } = draw([thinkingOnly()]);
+      sizeScroller(thinking());
+
+      redraw(rerender, [thinkingOnly({ thinking: 'the pod question, longer' })]);
+      expect(thinking().scrollTop).toBe(1000);
+    });
+
+    it('leaves a reader who scrolled up the summary where they are', () => {
+      const { rerender } = draw([thinkingOnly()]);
+      const el = thinking();
+      sizeScroller(el);
+
+      // 500 from the end: past the 32px the pin allows.
+      el.scrollTop = 100;
+      fireEvent.scroll(el);
+      redraw(rerender, [thinkingOnly({ thinking: 'the pod question, longer' })]);
+      expect(el.scrollTop).toBe(100);
+    });
+
+    it('resumes following the summary once the reader scrolls back to its end', () => {
+      const { rerender } = draw([thinkingOnly()]);
+      const el = thinking();
+      sizeScroller(el);
+      el.scrollTop = 100;
+      fireEvent.scroll(el);
+
+      el.scrollTop = 580;
+      fireEvent.scroll(el);
+      redraw(rerender, [thinkingOnly({ thinking: 'the pod question, longer' })]);
+      expect(el.scrollTop).toBe(1000);
     });
 
     it('counts how long the turn has worked, then says how long it worked', async () => {
