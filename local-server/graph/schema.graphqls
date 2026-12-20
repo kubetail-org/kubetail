@@ -3039,6 +3039,8 @@ type TimestampSettings {
   format: TimestampFormat!
   "The fraction's digits, 0, 3, 6 or 9, for `ISO_8601`, `RFC_3339` and `UNIX`; 0 writes whole seconds. 3 by default."
   precision: Int!
+  "The IANA name of the machine's zone, as Local-Server reads it; empty when nothing on the machine names it. A change of it delivers the settings again."
+  systemTimezone: String!
 }
 
 # --- Root operations ---

@@ -25,6 +25,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/lifecycle"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlitemigrate"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/systemtimezone"
 )
 
 // lockDataDirectory makes the server's own subfolder of the data and cache
@@ -78,12 +79,18 @@ func (b *builder) openStorage(context.Context) error {
 	// over the sandbox has stopped its own.
 	rt.add("sandbox", lifecycle.CloseFunc(b.sandbox.Close))
 
+	// The machine's zone, which the timestamp settings carry. It starts
+	// before the settings listen to it, and closes its listeners after.
+	b.systemTimezone = systemtimezone.New()
+	rt.add("system time zone", b.systemTimezone)
+
 	// The settings are rows in app.db, so they open after it and
 	// close before it.
-	b.settingsStore, err = settings.Open(db)
+	b.settingsStore, err = settings.Open(db, settings.WithSystemTimezone(b.systemTimezone))
 	if err != nil {
 		return err
 	}
 	rt.add("settings", lifecycle.CloseFunc(b.settingsStore.Close))
+	rt.add("system time zone notices", lifecycle.StartFunc(b.settingsStore.StartSystemTimezoneWatch))
 	return nil
 }

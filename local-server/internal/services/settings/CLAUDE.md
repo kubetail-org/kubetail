@@ -102,6 +102,7 @@ notifies `appdb.KeyExecutables`.
 read is off everywhere but Settings, which answers the error. Nothing watches the switches.
 
 **The timestamp settings are `timestamps.timezone`, `timestamps.format` and
-`timestamps.precision`** (`timestamps.go`), for every cluster: how the webview writes an absolute
-time. A zone is `UTC`, `system`, or a place's IANA name (`timezoneName`) that `time.LoadLocation`
-knows, which `time/tzdata` backs where the machine has no zone database (Windows). A write notifies `appdb.KeyTimestampSettings`.
+`timestamps.precision`** (`timestamps.go`), for every cluster: how a time is written. A zone is `UTC`, `system`, or a place's IANA name (`timezoneName`) `time.LoadLocation` knows
+(`time/tzdata` backs Windows). Each read and write carries the machine's zone
+(`systemtimezone`), which `Location()` resolves `system` to. A write notifies
+`appdb.KeyTimestampSettings`, as does a change of that zone (`StartSystemTimezoneWatch`).

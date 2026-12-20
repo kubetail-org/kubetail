@@ -49,9 +49,9 @@ still holds the old one.
 
 This file holds the process, its directories, the layering, the socket, the security invariants,
 the small services and the conventions every package follows. The larger packages have their own:
-`internal/services/cluster`, `services/logs`, `services/settings`, `services/providercredentials`,
-`services/connectors/internal/oauthconn`, each connector under `services/connectors/`, `internal/llm`,
-`internal/run`, `internal/tools` and `internal/agent`.
+`internal/services/cluster`, `services/logs`, `services/settings`, `services/systemtimezone`,
+`services/providercredentials`, `services/connectors/internal/oauthconn`, each connector under
+`services/connectors/`, `internal/llm`, `internal/run`, `internal/tools` and `internal/agent`.
 
 ## Layout
 

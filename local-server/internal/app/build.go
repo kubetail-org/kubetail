@@ -20,6 +20,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/systemtimezone"
 )
 
 // builder is one build: the runtime it fills, and what a stage leaves for a
@@ -40,8 +41,9 @@ type builder struct {
 	userEnv userEnvSource
 	startup startupValues
 
-	settingsStore *settings.Store
-	keyring       oskeyring.Keyring
+	settingsStore  *settings.Store
+	systemTimezone *systemtimezone.Reader
+	keyring        oskeyring.Keyring
 }
 
 // build makes every service, a stage at a time, in order. A constructor

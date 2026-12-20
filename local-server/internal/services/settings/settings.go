@@ -25,6 +25,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/sqlstmt"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/systemtimezone"
 )
 
 // ChangeNotifications names a setting that changed, one notice per appdb key. Notices for
@@ -40,15 +41,38 @@ type Store struct {
 	db    *appdb.DB
 	stmts *sqlstmt.Set[stmtID]
 	now   func() time.Time
+	// systemTimezone reads the machine's zone.
+	systemTimezone SystemTimezoneReader
+}
+
+// SystemTimezoneReader reads the machine's zone: a *systemtimezone.Reader, or
+// a test's stand-in.
+type SystemTimezoneReader interface {
+	Zone() systemtimezone.Zone
+	ListenForChanges() (<-chan systemtimezone.Zone, func())
+}
+
+// Option configures a Store.
+type Option func(*Store)
+
+// WithSystemTimezone reads the machine's zone through r, for the timestamp
+// settings, and hears its changes once r is started. Without it, the store
+// reads the zone through a reader of its own, which hears none.
+func WithSystemTimezone(r SystemTimezoneReader) Option {
+	return func(s *Store) { s.systemTimezone = r }
 }
 
 // Open prepares the store's statements over db.
-func Open(db *appdb.DB) (*Store, error) {
+func Open(db *appdb.DB, opts ...Option) (*Store, error) {
 	st, err := sqlstmt.Prepare[stmtID](context.Background(), db.Write.DB, db.Read.DB, statements)
 	if err != nil {
 		return nil, fmt.Errorf("prepare settings statements: %w", err)
 	}
-	return &Store{db: db, stmts: st, now: time.Now}, nil
+	s := &Store{db: db, stmts: st, now: time.Now, systemTimezone: systemtimezone.New()}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 // Close closes the store's statements.
