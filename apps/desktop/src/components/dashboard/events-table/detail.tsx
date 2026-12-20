@@ -17,7 +17,7 @@
 import { cn } from '@kubetail/ui/lib/utils';
 import { useMemo } from 'react';
 
-import { Age, timestampMs } from '@/components/dashboard/age';
+import { Age } from '@/components/dashboard/age';
 import { DetailCard } from '@/components/dashboard/detail-card';
 import { DetailPane } from '@/components/dashboard/detail-pane';
 import { DetailRow } from '@/components/dashboard/detail-row';
@@ -96,7 +96,7 @@ function Title({ event }: { event: ClusterCachedDataEvent }) {
         {!Number.isNaN(lastSeen) && (
           <>
             {' · last seen '}
-            <Age ms={lastSeen} className="" /> ago
+            <Age timestamp={event.lastSeen} className="" /> ago
           </>
         )}
       </p>
@@ -129,8 +129,8 @@ function Details({ event }: { event: ClusterCachedDataEvent }) {
           <VisibleText text={event.involvedNamespace || '—'} />
         </DetailRow>
         <DetailRow label="Count">{event.count}</DetailRow>
-        <SeenRow label="First seen" ms={timestampMs(event.firstSeen)} />
-        <SeenRow label="Last seen" ms={lastSeenMs(event)} />
+        <SeenRow label="First seen" timestamp={event.firstSeen} />
+        <SeenRow label="Last seen" timestamp={event.lastSeen} />
         <DetailRow label="Source" title={visibleTitle(source)} className="font-mono text-foreground">
           <VisibleText text={source || '—'} />
         </DetailRow>
@@ -194,7 +194,7 @@ function OtherEvents({
                     <VisibleText text={e.message || '—'} />
                   </span>
                   <span className="text-muted-foreground tabular-nums">{countText(e.count)}</span>
-                  <Age ms={lastSeenMs(e)} className="text-foreground tabular-nums" />
+                  <Age timestamp={e.lastSeen} className="text-foreground tabular-nums" />
                 </button>
               </li>
             ))}

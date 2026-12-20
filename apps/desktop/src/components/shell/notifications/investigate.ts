@@ -37,7 +37,7 @@ export function investigationDraft(
     visibleTitle(notification.body),
     clusterName && `Cluster: ${visibleTitle(clusterName)}`,
     incident && `Resource: ${visibleTitle(incident.subjectLabel)}`,
-    `Started: ${notification.occurredAt}`,
+    `Started: ${visibleTitle(notification.occurredAt)}`,
   ]
     .filter(Boolean)
     .join('\n');

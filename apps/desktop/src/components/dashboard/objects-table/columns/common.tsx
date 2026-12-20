@@ -28,6 +28,7 @@ import type { ClusterCachedDataObject, StatusVerdict } from '@/lib/cluster-cache
 import { gvrKey } from '@/lib/gvr';
 import { humanDuration } from '@/lib/human-duration';
 import type { SortValue } from '@/lib/sort-rows';
+import { timestampMs } from '@/lib/timestamp-format';
 
 export type Status = { label: string; verdict: StatusVerdict };
 
@@ -252,14 +253,10 @@ export function ageColumn<T>(
   read: (b: T) => string | undefined,
   options?: ColumnOptions,
 ): KindColumn<T> {
-  const ms = (b: T) => {
-    const at = read(b);
-    return at ? Date.parse(at) : Number.NaN;
-  };
   return {
     ...figures(header, width, options),
-    sortValue: (b) => ageSortValue(ms(b)),
-    cell: (b) => <Age ms={ms(b)} />,
+    sortValue: (b) => ageSortValue(timestampMs(read(b))),
+    cell: (b) => <Age timestamp={read(b)} />,
   };
 }
 

@@ -27,6 +27,7 @@ import { useCacheCollectionWatch, joinProvenance } from '@/lib/graphql/use-cache
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { NODES_GVR, PODS_GVR, gvrKey } from '@/lib/gvr';
 import type { GVR } from '@/lib/gvr';
+import { timestampMs } from '@/lib/timestamp-format';
 
 const ClusterCachedDataEventCollectionWatchDocument = graphql(`
   subscription ClusterCachedDataEventCollectionWatch($id: ClusterID!, $cacheID: ObjectID!) {
@@ -149,7 +150,7 @@ export function countText(count: number): string {
 
 // When an event was last seen, in milliseconds: NaN when absent or unparsable.
 export function lastSeenMs(e: ClusterCachedDataEvent): number {
-  return e.lastSeen ? Date.parse(e.lastSeen) : Number.NaN;
+  return timestampMs(e.lastSeen);
 }
 
 // Newest first, an event never seen last.

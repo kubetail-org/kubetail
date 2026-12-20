@@ -24,7 +24,6 @@ import {
   countText,
   involvedObjectFor,
   isEventAbout,
-  lastSeenMs,
   lastSeenSortValue,
   staticPodUIDOf,
 } from '@/lib/cluster-cached-data-events';
@@ -63,7 +62,7 @@ const COLUMNS: SmallColumn<ClusterCachedDataEvent>[] = [
   {
     header: 'Last seen',
     className: 'text-muted-foreground tabular-nums',
-    cell: (e) => <Age ms={lastSeenMs(e)} className="" />,
+    cell: (e) => <Age timestamp={e.lastSeen} className="" />,
   },
 ];
 

@@ -15,9 +15,14 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SeenRow } from './seen-row';
+vi.mock('@/lib/timestamp-settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timestamp-settings')>()),
+  useTimestampStyle: () => ({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 3 }),
+}));
 
-const NOW = new Date(2026, 10, 22, 11, 14, 0).getTime();
+const { SeenRow } = await import('./seen-row');
+
+const NOW = Date.parse('2026-11-22T11:14:00Z');
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -25,29 +30,37 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-const show = (ms: number) =>
+const show = (timestamp: string | null) =>
   render(
     <dl>
-      <SeenRow label="Created" ms={ms} />
+      <SeenRow label="Created" timestamp={timestamp} />
     </dl>,
   );
 
+const value = () => screen.getByText('Created').nextElementSibling!;
+
 describe('SeenRow', () => {
-  it('draws the moment to the minute, and how long ago it was', () => {
-    show(new Date(2026, 10, 22, 9, 14).getTime());
-    expect(screen.getByText('Created').nextElementSibling).toHaveTextContent('2026-11-22 09:14 · 2h ago');
+  it('draws the moment in the window’s style, and how long ago it was', () => {
+    show('2026-11-22T09:14:00Z');
+    expect(value()).toHaveTextContent('2026-11-22 18:14:00.000+09:00 · 2h ago');
   });
 
   it('titles the moment with its age as the pointer arrives', () => {
-    show(new Date(2026, 10, 22, 9, 4).getTime());
-    const value = screen.getByText('Created').nextElementSibling!;
-    expect(value).toHaveAttribute('title', '2026-11-22 09:04');
-    fireEvent.pointerEnter(value);
-    expect(value).toHaveAttribute('title', '2026-11-22 09:04 · 130m ago');
+    show('2026-11-22T09:04:00Z');
+    expect(value()).toHaveAttribute('title', '2026-11-22 18:04:00.000+09:00');
+    fireEvent.pointerEnter(value());
+    expect(value()).toHaveAttribute('title', '2026-11-22 18:04:00.000+09:00 · 130m ago');
   });
 
-  it('dashes a moment that did not parse', () => {
-    show(Number.NaN);
-    expect(screen.getByText('Created').nextElementSibling).toHaveTextContent('—');
+  it('spells out a moment it cannot read, in its text and its title', () => {
+    show('soon\u202e');
+    expect(value()).toHaveTextContent('soon\\u{202E}');
+    expect(value()).not.toHaveTextContent('ago');
+    expect(value()).toHaveAttribute('title', 'soon\\u{202E}');
+  });
+
+  it('dashes a missing moment', () => {
+    show(null);
+    expect(value()).toHaveTextContent('—');
   });
 });

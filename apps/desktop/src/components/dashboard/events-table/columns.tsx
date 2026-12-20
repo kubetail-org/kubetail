@@ -17,7 +17,7 @@ import { Age } from '@/components/dashboard/age';
 import { TonePill } from '@/components/dashboard/status-pill';
 import type { TableSort, VirtualColumn } from '@/components/dashboard/virtual-table';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { countText, lastSeenMs, lastSeenSortValue } from '@/lib/cluster-cached-data-events';
+import { countText, lastSeenSortValue } from '@/lib/cluster-cached-data-events';
 import type { ClusterCachedDataEvent } from '@/lib/cluster-cached-data-events';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -47,7 +47,7 @@ const LAST_SEEN_COLUMN: EventColumn = {
   className: 'tabular-nums',
   width: 76,
   sortValue: lastSeenSortValue,
-  cell: (e) => <Age ms={lastSeenMs(e)} className="text-sm text-foreground" />,
+  cell: (e) => <Age timestamp={e.lastSeen} className="text-sm text-foreground" />,
 };
 
 // The involved object's name over its kind and namespace, as a kind page's Name cell draws a

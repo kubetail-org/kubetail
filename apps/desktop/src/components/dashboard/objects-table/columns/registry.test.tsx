@@ -13,13 +13,19 @@
 // limitations under the License.
 
 import { render } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ClusterCachedDataObject } from '@/lib/cluster-cached-data-objects';
 
 import type { ObjectColumn } from './common';
-import { columnsForKind, statusForKind, verdictForKind } from './registry';
 import { cellText, objectWith, objectWithStatus } from './testutil';
+
+vi.mock('@/lib/timestamp-settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timestamp-settings')>()),
+  useTimestampStyle: () => ({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 3 }),
+}));
+
+const { columnsForKind, statusForKind, verdictForKind } = await import('./registry');
 
 const widgetGVR = { apiVersion: 'example.com/v1', resource: 'widgets' };
 
@@ -117,6 +123,34 @@ describe('columnsForKind', () => {
     const started = new Date(Date.now() - 5 * 60_000).toISOString();
     expect(cellText(columns[0], objectWith({ status: { startedAt: started } }))).toMatch(/5 minutes ago/);
     expect(cellText(columns[0], objectWith({ status: { startedAt: 'soon' } }))).toBe('—');
+  });
+
+  it('titles a date with its time in the window’s style', () => {
+    const [column] = columnsForKind(widgetGVR, [
+      { name: 'Started', type: 'date', jsonPath: '.status.startedAt', priority: 0 },
+    ]);
+    const { container } = render(<>{column.cell(objectWith({ status: { startedAt: '2026-12-20T09:38:01Z' } }))}</>);
+    expect(container.querySelector('[title]')).toHaveAttribute('title', '2026-12-20 18:38:01.000+09:00');
+  });
+
+  it('titles a date it cannot read with the date spelled out', () => {
+    const [column] = columnsForKind(widgetGVR, [
+      { name: 'Started', type: 'date', jsonPath: '.status.startedAt', priority: 0 },
+    ]);
+    const { container } = render(<>{column.cell(objectWith({ status: { startedAt: 'soon\u202e' } }))}</>);
+    expect(container).toHaveTextContent('—');
+    expect(container.querySelector('[title]')).toHaveAttribute('title', 'soon\\u{202E}');
+  });
+
+  it('draws an untitled dash for a date that is no string, and sorts it as none', () => {
+    const [column] = columnsForKind(widgetGVR, [
+      { name: 'Started', type: 'date', jsonPath: '.status.startedAt', priority: 0 },
+    ]);
+    const o = objectWith({ status: { startedAt: 42 } });
+    const { container } = render(<>{column.cell(o)}</>);
+    expect(container).toHaveTextContent('—');
+    expect(container.querySelector('[title]')).toBeNull();
+    expect(column.sortValue?.(o)).toBeUndefined();
   });
 
   it('survives a partial body, which a Deleted row carries', () => {

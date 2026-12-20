@@ -15,7 +15,12 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { TurnActions } from './turn-actions';
+vi.mock('@/lib/timestamp-settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timestamp-settings')>()),
+  useTimestampStyle: () => ({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 3 }),
+}));
+
+const { TurnActions } = await import('./turn-actions');
 
 const HALF_HOUR_AGO = () => new Date(Date.now() - 30 * 60_000).toISOString();
 
@@ -82,6 +87,16 @@ describe('TurnActions', () => {
     expect(screen.queryAllByRole('button')).toEqual([]);
     expect(screen.queryByText('30 minutes ago')).toBeNull();
     expect(container.querySelector('.h-6')).not.toBeNull();
+  });
+
+  it('titles a turn’s time in the window’s style', () => {
+    render(<TurnActions mine text="why?" createdAt="2026-12-20T09:38:01.442Z" />);
+    expect(screen.getByTitle('2026-12-20 18:38:01.442+09:00')).toBeInTheDocument();
+  });
+
+  it('spells out a turn’s time it cannot read', () => {
+    const { container } = render(<TurnActions mine text="why?" createdAt={'soon\u202e'} />);
+    expect(container).toHaveTextContent('soon\\u{202E}');
   });
 
   it('disables Copy on a turn with no text', () => {
