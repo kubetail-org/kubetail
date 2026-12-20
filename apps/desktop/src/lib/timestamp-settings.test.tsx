@@ -46,8 +46,16 @@ vi.mock('@/lib/timestamp-format', async (importOriginal) => ({
   systemTimezone: () => system.zone,
 }));
 
-const { TimestampSettingsProvider, isPlaceTimezone, styleOf, useTimestampSettingsControl, useTimestampStyle } =
-  await import('./timestamp-settings');
+const {
+  TimestampSettingsProvider,
+  isPlaceTimezone,
+  readCachedSettings,
+  styleOf,
+  useTimestampSettingsControl,
+  useTimestampStyle,
+} = await import('./timestamp-settings');
+
+const CACHE_KEY = 'kubetail:timestamp-settings';
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <TimestampSettingsProvider>{children}</TimestampSettingsProvider>
@@ -63,6 +71,7 @@ function push(frame: unknown) {
 beforeEach(() => {
   fold.current = null;
   system.zone = 'Europe/Istanbul';
+  localStorage.clear();
   for (const name of ['TimezoneSet', 'TimestampFormatSet', 'TimestampPrecisionSet']) {
     sends.set(name, vi.fn().mockResolvedValue({}));
   }
@@ -151,6 +160,72 @@ describe('useTimestampStyle', () => {
       window.dispatchEvent(new Event('focus'));
     });
     expect(result.current.timezone).toBe('America/New_York');
+  });
+});
+
+describe('readCachedSettings', () => {
+  it('reads the settings a watch cached', () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone: 'system', format: 'LOCALE', precision: 0 }));
+    expect(readCachedSettings()).toEqual({ timezone: 'system', format: 'LOCALE', precision: 0 });
+  });
+
+  it('reads nothing for no value, or one this build cannot use', () => {
+    expect(readCachedSettings()).toBeUndefined();
+    for (const value of [
+      '{',
+      'null',
+      '"Asia/Tokyo"',
+      JSON.stringify({ timezone: 7, format: 'UNIX', precision: 3 }),
+      JSON.stringify({ timezone: 'Asia/Tokyo', format: 'STARDATE', precision: 3 }),
+      JSON.stringify({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 4 }),
+      JSON.stringify({ timezone: 'Asia/Tokyo', format: 'UNIX' }),
+    ]) {
+      localStorage.setItem(CACHE_KEY, value);
+      expect(readCachedSettings()).toBeUndefined();
+    }
+  });
+});
+
+describe('the cached settings', () => {
+  it('draw every time before the first frame, with no redraw when the frame agrees', () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 }));
+    const seen: unknown[] = [];
+    renderHook(
+      () => {
+        const style = useTimestampStyle();
+        seen.push(style);
+        return style;
+      },
+      { wrapper },
+    );
+    push({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 });
+    expect(seen[0]).toEqual({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 });
+    expect(new Set(seen).size).toBe(1);
+  });
+
+  it('give way to a frame, which is cached for the next window', () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 }));
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    push({ timezone: 'system', format: 'UNIX', precision: 9 });
+    expect(result.current).toEqual({ timezone: 'Europe/Istanbul', format: 'UNIX', precision: 9 });
+    expect(readCachedSettings()).toEqual({ timezone: 'system', format: 'UNIX', precision: 9 });
+  });
+
+  it('let a frame draw when the store is full', () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    push({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 9 });
+    expect(result.current).toEqual({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 9 });
+    setItem.mockRestore();
+    expect(readCachedSettings()).toBeUndefined();
+  });
+
+  it('are not the watch’s, which Settings draws', () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 }));
+    const { result } = renderHook(() => useTimestampSettingsControl(), { wrapper });
+    expect(result.current.settings).toBeUndefined();
   });
 });
 
