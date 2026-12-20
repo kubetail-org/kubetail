@@ -236,6 +236,10 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 # CFRunLoop from core-foundation) reports connectivity transitions.
 system-configuration = "0.8"
 core-foundation = "0.10"
+# The picker for the chat's attach control (`pick_attachments` in `app.rs`).
+# It selects files and folders at once, which Tauri's dialog plugin does not
+# offer.
+rfd = { version = "0.17.2", default-features = false }
 
 # The OS notifications on Windows and Linux (`os_notifications/`). It is granted to
 # no window: the host alone sends one.
@@ -257,8 +261,12 @@ libc = "0.2"
 # both on the system D-Bus bus. `default-features = false` + `tokio` integrates
 # zbus with the app's existing tokio runtime (drops its default async-io stack);
 # `proxy` provides the `#[zbus::proxy]` macro.
+# gtk: Linux's picker for the chat's attach control (`pick_attachments` in
+# `app.rs`), GTK's own file chooser, modal over the app's GTK window. Tauri
+# already links it at this version.
 [target.'cfg(target_os = "linux")'.dependencies]
 zbus = { version = "6", default-features = false, features = ["tokio", "proxy"] }
+gtk = "0.18"
 
 # Windows-only: force-terminate Local-Server by pid via TerminateProcess once
 # its CommandChild handle has been dropped (see server::lifecycle). Windows

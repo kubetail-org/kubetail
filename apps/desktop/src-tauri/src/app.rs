@@ -26,6 +26,7 @@ use tauri::{AppHandle, Manager, RunEvent, Runtime, WindowEvent};
 use tauri_plugin_shell::ShellExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+use crate::attachments::{AttachmentPick, Picked};
 use crate::paths::{Folders, Roots};
 use crate::services::server::ServerService;
 use crate::state::AppState;
@@ -75,6 +76,85 @@ pub fn open_release_page<R: Runtime>(app: AppHandle<R>) -> crate::error::Result<
     };
     app.opener().open_url(url, None::<&str>)?;
     Ok(())
+}
+// coverage:ignore-stop
+
+// coverage:ignore-start opens the OS picker, which needs a real window system
+/// Opens the OS picker over the calling window and answers what the user
+/// picked, each path with its kind, and a count of what no path names: none
+/// when they cancel, an error when the picker fails. On Windows it opens none.
+///
+/// Takes no path. Only the user's pick in the OS's own dialog names what the
+/// chat attaches; the page asks for a picker, never for a file. The dialog is
+/// built on the main thread, as AppKit and GTK require, and awaited off it.
+#[tauri::command]
+pub async fn pick_attachments<R: Runtime>(
+    window: tauri::Window<R>,
+    pick: AttachmentPick,
+) -> crate::error::Result<Picked> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::future::Future;
+        use std::pin::Pin;
+
+        type Handles = Pin<Box<dyn Future<Output = Option<Vec<rfd::FileHandle>>> + Send>>;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let dialog = rfd::AsyncFileDialog::new().set_parent(&window);
+        window.run_on_main_thread(move || {
+            let handles: Handles = match pick {
+                AttachmentPick::FilesAndFolders => Box::pin(dialog.pick_files_or_folders()),
+                AttachmentPick::Files => Box::pin(dialog.pick_files()),
+                AttachmentPick::Folder => {
+                    let folder = dialog.pick_folder();
+                    Box::pin(async move { folder.await.map(|f| vec![f]) })
+                }
+            };
+            std::thread::spawn(move || {
+                let handles = tauri::async_runtime::block_on(handles);
+                let chosen = handles.map(|hs| hs.iter().map(|h| h.path().to_path_buf()).collect());
+                let _ = tx.send(Ok(chosen));
+            });
+        })?;
+        crate::attachments::answer(rx).await
+    }
+    #[cfg(target_os = "linux")]
+    {
+        use gtk::prelude::*;
+        use std::cell::RefCell;
+
+        let (action, many) = crate::attachments::gtk_chooser(pick)?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        let parent = window.clone();
+        window.run_on_main_thread(move || {
+            let parent = match parent.gtk_window() {
+                Ok(parent) => parent,
+                Err(err) => {
+                    let _ = tx.send(Err(err.into()));
+                    return;
+                }
+            };
+            let dialog = gtk::FileChooserNative::new(None, Some(&parent), action, None, None);
+            dialog.set_modal(true);
+            dialog.set_select_multiple(many);
+            // The handler holds the dialog until it answers: GTK keeps no
+            // reference to a shown native dialog.
+            let pending = RefCell::new(Some((tx, dialog.clone())));
+            dialog.connect_response(move |dialog, response| {
+                let Some((tx, _dialog)) = pending.take() else {
+                    return;
+                };
+                let chosen = (response == gtk::ResponseType::Accept).then(|| dialog.filenames());
+                let _ = tx.send(Ok(chosen));
+            });
+            dialog.show();
+        })?;
+        crate::attachments::answer(rx).await
+    }
+    #[cfg(windows)]
+    {
+        let _ = (window, pick);
+        Ok(Picked::default())
+    }
 }
 // coverage:ignore-stop
 

@@ -48,6 +48,10 @@ pub enum AppError {
     #[error("cancelled")]
     Cancelled,
 
+    /// The OS picker went away without answering; a cancel is an answer.
+    #[error("the picker closed without an answer")]
+    PickerLost,
+
     /// A command was refused before it changed anything.
     #[error("refused: {0}")]
     Refused(&'static str),

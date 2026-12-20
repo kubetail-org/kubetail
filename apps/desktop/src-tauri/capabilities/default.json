@@ -31,6 +31,7 @@
     "allow-os-notification-press-take",
     "allow-update-offer-state-watch",
     "allow-install-update",
-    "allow-open-release-page"
+    "allow-open-release-page",
+    "allow-pick-attachments"
   ]
 }
