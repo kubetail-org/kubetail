@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // The toolbar's jump to a time (kubetail's `DateRangeDropdown`): a moment some minutes, hours,
-// days or weeks ago, or a timestamp typed in one of the formats logs print. The viewer draws
-// local time, so a timestamp with no offset is read as local time.
+// days or weeks ago, or a timestamp typed in one of the formats logs print or the Timestamp
+// column copies. A timestamp with no offset that the column does not write is read in the
+// machine's zone, as `Date` reads it.
 import { Alert, AlertDescription, AlertTitle } from '@kubetail/ui/elements/alert';
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
@@ -23,6 +24,8 @@ import { Clock, History } from 'lucide-react';
 import { Fragment, useState } from 'react';
 
 import { Input } from '@/components/primitives/text-entry';
+import { DEFAULT_TIMESTAMP_STYLE, parseLocaleTime, type TimestampStyle, wireTime } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 export type Unit = 'minutes' | 'hours' | 'days' | 'weeks';
 
@@ -45,6 +48,18 @@ export function ago(value: number, unit: Unit, from = new Date()): Date {
 
 const isValid = (d: Date) => !Number.isNaN(d.getTime());
 
+// The fraction of a time of day's seconds.
+const TIME_FRACTION = /\d{1,2}:\d{2}:\d{1,2}\.(\d+)/;
+
+// A Unix time in the unit the chosen format copies; with neither Unix format chosen, 13 digits
+// or more is milliseconds (2001 on), anything shorter seconds.
+function parseUnix(whole: string, fraction: string, style: TimestampStyle): string | undefined {
+  const millis = style.format === 'UNIX_MILLIS' || (style.format !== 'UNIX' && whole.length >= 13);
+  if (!millis) return wireTime(Number(whole) * 1000, fraction);
+  const ms = Number(whole);
+  return wireTime(ms, `${String(ms % 1000).padStart(3, '0')}${fraction}`);
+}
+
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
 // Apache's `02/Jan/2006:15:04:05 -0700`, the month a name or a number.
@@ -64,27 +79,51 @@ function parseClf(input: string): Date | undefined {
   return new Date(wall.getTime() - (sign === '+' ? offsetMs : -offsetMs));
 }
 
-/** A typed timestamp as a moment, or undefined when it reads as none. */
-export function parseTimestamp(input: string): Date | undefined {
+/**
+ * A typed timestamp as a wire time (RFC 3339, UTC) with every fraction digit it had, or
+ * undefined when it reads as none or has more than the wire's nine. `style` is the one the
+ * Timestamp column copies in; `locale`, the runner's by default, the one it writes `LOCALE` in.
+ */
+export function parseTimestamp(
+  input: string,
+  style: TimestampStyle = DEFAULT_TIMESTAMP_STYLE,
+  locale?: string,
+): string | undefined {
   const trimmed = input.trim();
   if (!trimmed) return undefined;
 
-  // A Unix time: 13 digits or more is milliseconds (2001 on), anything shorter seconds.
-  if (/^\d+$/.test(trimmed)) {
-    const n = Number(trimmed);
-    const d = new Date(trimmed.length >= 13 ? n : n * 1000);
-    return isValid(d) ? d : undefined;
+  const unix = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(trimmed);
+  if (unix) {
+    if (!unix[1]) return parseUnix(unix[2], unix[3] ?? '', style);
+    // With a Unix format chosen a signed number is a Unix time, which the column never writes
+    // signed; `Date` would read it as a year.
+    if (style.format === 'UNIX' || style.format === 'UNIX_MILLIS') return undefined;
+  }
+
+  // Text in the locale format is the chosen zone's wall clock: one that names no time there is
+  // refused, not handed to `Date` to read in the machine's zone.
+  if (style.format === 'LOCALE') {
+    const read = parseLocaleTime(trimmed, style.timezone, locale);
+    if (read !== undefined) return read ?? undefined;
   }
 
   // `Date` reads a date alone as UTC midnight, and WebKit refuses a space between the date and
-  // the time, so both are spelled as ISO with no offset, which `Date` reads as local time.
+  // the time, so both are spelled as ISO with no offset, which `Date` reads as local time. How
+  // many fraction digits `Date` reads is the engine's choice, so it gets three.
+  const typed = TIME_FRACTION.exec(trimmed)?.[1] ?? '';
   const iso = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
     ? `${trimmed}T00:00`
-    : trimmed.replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, '$1T');
+    : trimmed.replace(/^(\d{4}-\d{2}-\d{2}) (?=\d)/, '$1T').replace(/(\d{1,2}:\d{2}:\d{1,2}\.\d{3})\d+/, '$1');
   const native = new Date(iso);
-  if (isValid(native)) return native;
+  if (isValid(native)) {
+    // The typed digits are the time of day's only when they agree with what `Date` read: a
+    // comment `Date` skips can hold another time.
+    const ms = String(native.getUTCMilliseconds()).padStart(3, '0');
+    return wireTime(native.getTime(), typed.padEnd(3, '0').slice(0, 3) === ms ? typed : ms);
+  }
 
-  return parseClf(trimmed);
+  const clf = parseClf(trimmed);
+  return clf && wireTime(clf.getTime(), '');
 }
 
 const PRESETS: { label: string; unit: Unit; values: number[] }[] = [
@@ -164,12 +203,13 @@ function RelativeTimeForm({ onApply }: { onApply: (at: Date) => void }) {
   );
 }
 
-function AbsoluteTimeForm({ onApply }: { onApply: (at: Date) => void }) {
+function AbsoluteTimeForm({ onApply }: { onApply: (at: string) => void }) {
+  const style = useTimestampStyle();
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
 
   const apply = () => {
-    const at = parseTimestamp(input);
+    const at = parseTimestamp(input, style);
     if (!at) {
       setError('Unable to parse timestamp');
       return;
@@ -225,10 +265,11 @@ export function JumpToTime({
 }: {
   className?: string;
   disabled: boolean;
-  onJump: (at: Date) => void;
+  /** The moment picked, a wire time (RFC 3339). */
+  onJump: (at: string) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const jump = (at: Date) => {
+  const jump = (at: string) => {
     setOpen(false);
     onJump(at);
   };
@@ -244,7 +285,7 @@ export function JumpToTime({
       {/* Side by side where the window has room, stacked where it does not. */}
       <PopoverContent align="start" className="w-auto p-3">
         <div className="flex flex-col items-stretch gap-3 sm:flex-row">
-          <RelativeTimeForm onApply={jump} />
+          <RelativeTimeForm onApply={(at) => jump(at.toISOString())} />
           <AbsoluteTimeForm onApply={jump} />
         </div>
       </PopoverContent>

@@ -461,7 +461,7 @@ export function LogViewer({
       wrap={wrap}
       grep={grep}
       grepError={grepError}
-      onJumpTo={(at) => core.current?.jumpTo({ kind: 'At', at: at.toISOString() })}
+      onJumpTo={(at) => core.current?.jumpTo({ kind: 'At', at })}
       onStart={() => core.current?.jumpTo({ kind: 'Head', at: null })}
       onEnd={() => core.current?.jumpTo({ kind: 'Tail', at: null })}
       onPausedChange={onPausedChange}
