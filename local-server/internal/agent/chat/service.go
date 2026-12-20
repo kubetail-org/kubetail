@@ -199,12 +199,14 @@ type SendSwitches struct {
 	PermissionMode          permissions.Mode
 }
 
-// SendContext is what a send's question carries beside its text: Snapshot is
+// SendContext is what a send's question carries beside its text. Snapshot is
 // what the user's open log view showed and Dashboard what their dashboard
-// showed, each nil with none.
+// showed, each nil with none. Attachments are the files and folders the user
+// attached, which ride the question by path and grant nothing.
 type SendContext struct {
-	Snapshot  *Snapshot
-	Dashboard *DashboardContext
+	Snapshot    *Snapshot
+	Dashboard   *DashboardContext
+	Attachments []Attachment
 }
 
 // Service is what the GraphQL layer calls.
@@ -616,6 +618,9 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if snap != nil && (chatID == nil || snap.check() != nil) {
 		return ChatMessage{}, ErrBadRequest
 	}
+	if err := checkAttachments(sc.Attachments); err != nil {
+		return ChatMessage{}, err
+	}
 	// After the lookup: a replay is answered by its key whatever the machine
 	// offers now.
 	if switches.NetworkThisTurn && !s.sandboxState.NetworkAvailable {
@@ -761,11 +766,14 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if err != nil {
 			return err
 		}
-		// Before anything is written.
+		// Before anything is written. A chat not yet created has used nothing,
+		// and its question's attachments still have to fit.
+		var existing ChatID
 		if chatID != nil {
-			if err := roomFor(ctx, st, *chatID, wholeChat, target, s.boxFor(target, off)); err != nil {
-				return err
-			}
+			existing = *chatID
+		}
+		if err := roomFor(ctx, st, existing, wholeChat, target, s.boxFor(target, off), attachmentTokens(sc.Attachments)); err != nil {
+			return err
 		}
 		id, err := s.resolveChat(ctx, st, chatID, mode, clusterID, switches.SandboxDisabled, switches.PermissionMode, content, at)
 		if err != nil {
@@ -784,9 +792,10 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if logs != nil || dashboard != nil {
 			block = withView(block, logs, dashboard)
 		}
+		block = withAttachments(block, sc.Attachments)
 		question, err := questionBlocks(ctx, st, id, s.withSandbox(block, sandboxState{
 			outside: outside, networkEnabled: c.NetworkEnabled, networkThisTurn: switches.NetworkThisTurn, folders: folders, cloudTargetsOn: cloudOn,
-		}), content)
+		}), content, len(sc.Attachments) > 0)
 		if err != nil {
 			return err
 		}
@@ -850,14 +859,15 @@ func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID, 
 }
 
 // questionBlocks is the question as stored: the context block ahead of the text
-// when its text differs from the newest one in the chat's record, the text alone
+// when its text differs from the newest one in the chat's record or the question
+// attaches, since the Attachments section is its own message's; the text alone
 // when not. A new chat holds none, so its first question always carries one.
-func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text string) ([]llm.Block, error) {
+func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text string, attaches bool) ([]llm.Block, error) {
 	newest, err := newestContext(ctx, st, id)
 	if err != nil {
 		return nil, err
 	}
-	if contextText == newest {
+	if contextText == newest && !attaches {
 		return []llm.Block{llm.TextBlock(text)}, nil
 	}
 	return []llm.Block{llm.ContextBlock(contextText), llm.TextBlock(text)}, nil

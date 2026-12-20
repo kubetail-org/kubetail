@@ -494,7 +494,7 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, chat.SendSwitches{
 		SandboxDisabled:         sandboxDisabled,
 		NetworkEnabled:          networkEnabled,
@@ -502,8 +502,9 @@ func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID,
 		SandboxDisabledThisTurn: sandboxDisabledThisTurn,
 		PermissionMode:          valueOf(permissionMode),
 	}, providerID, modelID, effort, requestID, content, chat.SendContext{
-		Snapshot:  snapshotOf(snapshot),
-		Dashboard: dashboardOf(dashboard),
+		Snapshot:    snapshotOf(snapshot),
+		Dashboard:   dashboardOf(dashboard),
+		Attachments: attachmentsOf(attachments),
 	})
 	if err != nil {
 		return nil, chatErr(err)

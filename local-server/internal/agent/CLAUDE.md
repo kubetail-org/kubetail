@@ -301,11 +301,11 @@ refuses is `refused` with its reason, and one it now allows holds once. Neither 
 
 ### The context block
 
-**A question carries a context block when it has changed** (`questionBlocks` against
-`newestContext`): the cluster card, `## Memory`, `## Workspace`, `## View` when the send carries a
-snapshot or a dashboard, and `## Sandbox`, always last, whose `cloud` key names the build's cloud
-platforms whose switch is on. **A context block is always its message's first block**, where the
-query reads it.
+**A question carries a context block when it has changed or it attaches** (`questionBlocks`
+against `newestContext`): the cluster card, `## Memory`, `## Workspace`, `## View` when the send carries a
+snapshot or a dashboard, `## Attachments`, and `## Sandbox`, always last, whose `cloud` key names
+the build's cloud platforms whose switch is on. **A context block is always its message's first
+block**, where the query reads it.
 
 - The card and memories render before the transaction (`contextText`) for the chat's stored cluster,
   never the send's argument; the workspace, view and sandbox sections are appended inside it. An
@@ -323,6 +323,8 @@ query reads it.
   server, or the reading is dropped. What it cannot say of leaves the object's uid alone and marks
   the part `cut`, never refused. Cluster text and the namespace go through `logline.ForModel`;
   the filter is only cut.
+- **Attachments are paths**, a send's alone: the model `Read`s a file, and a folder grants
+  nothing.
 
 → [ADR: the cluster card rides the user message](../../docs/adr/2026-09-13-the-cluster-card-rides-the-user-message.md),
 [ADR: the cluster card carries no counts](../../docs/adr/2026-09-14-the-cluster-card-carries-no-counts.md),

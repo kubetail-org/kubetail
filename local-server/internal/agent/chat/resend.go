@@ -154,7 +154,7 @@ func (s *service) checkRoom(ctx context.Context, chatID ChatID, seq int64, targe
 	if err != nil {
 		return err
 	}
-	return roomFor(ctx, s.store.Stmts(), chatID, seq, target, s.boxFor(target, off))
+	return roomFor(ctx, s.store.Stmts(), chatID, seq, target, s.boxFor(target, off), 0)
 }
 
 // guardRewind marks the chat as being rewound and answers the hold, refusing a

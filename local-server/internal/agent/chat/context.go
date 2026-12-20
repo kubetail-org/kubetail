@@ -79,9 +79,10 @@ const wholeChat = math.MaxInt64
 // on that provider is a prefix of this one's and another provider's count does
 // not carry. A turn that overflowed on a later request was pushed over by its own
 // tool results, which the next request drops. box is what the turn would be
-// offered. Only the messages before seq before count: wholeChat, or where a
-// resend's tail begins.
-func roomFor(ctx context.Context, st stmts, chatID ChatID, before int64, target llm.Target, box tools.Box) error {
+// offered, and attached what its question's attachments add (attachmentTokens).
+// Only the messages before seq before count: wholeChat, or where a resend's tail
+// begins.
+func roomFor(ctx context.Context, st stmts, chatID ChatID, before int64, target llm.Target, box tools.Box, attached int) error {
 	run, ok, err := newestRun(ctx, st, chatID, before)
 	if err != nil {
 		return err
@@ -91,10 +92,13 @@ func roomFor(ctx context.Context, st stmts, chatID ChatID, before int64, target 
 		run.providerID == target.Provider.ID && run.modelID == target.Model.ID {
 		return ErrChatContextFull
 	}
+	// Whether the model has a ceiling to check is the model's alone: attachments
+	// that eat a ceiling whole leave it no room, not no limit.
 	ceiling := contextCeiling(target.Model, turnInputAllowance(box, MaxToolCalls))
 	if ceiling <= 0 {
 		return nil
 	}
+	ceiling -= int64(attached)
 	used, err := lastContextUse(ctx, st, chatID, before, target.Provider.ID)
 	if err != nil {
 		return err

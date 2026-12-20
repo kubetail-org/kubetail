@@ -421,6 +421,8 @@ func TestAFailedFolderCheckReadFailsTheRun(t *testing.T) {
 
 	_, err := s.sessionFor(c.ClusterID, c.ID, false, false).GrantedFolders(t.Context())
 	assert.Error(t, err)
+	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	assert.ErrorContains(t, err, "shell_path", "a turn does not start")
 }
 
 // A chat's session is the chat's, and a subagent's under it the subagent's:

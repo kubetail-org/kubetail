@@ -240,17 +240,25 @@ const viewHeading = "## View\n\n```json\n"
 
 // withoutView is block with its View section cut, for a turn with no screen
 // behind it: a notice turn, or a subagent's brief. Every other byte is kept.
-func withoutView(block string) string {
-	i := strings.Index(block, viewHeading)
-	if i < 0 || i > 0 && !strings.HasSuffix(block[:i], "\n\n") {
+func withoutView(block string) string { return withoutSection(block, viewHeading) }
+
+// sectionFence closes a section.
+const sectionFence = "\n```"
+
+// withoutSection is block with the section heading opens cut, every other
+// byte kept: block itself when it holds no such section, or one never closed.
+func withoutSection(block, heading string) string {
+	start := strings.Index(block, heading)
+	if start < 0 || start > 0 && !strings.HasSuffix(block[:start], "\n\n") {
 		return block
 	}
-	body := i + len(viewHeading)
-	end := strings.Index(block[body:], "\n```")
-	if end < 0 {
+	body := start + len(heading)
+	n := strings.Index(block[body:], sectionFence)
+	if n < 0 {
 		return block
 	}
-	before, after := block[:i], block[body+end+len("\n```"):]
+	end := body + n
+	before, after := block[:start], block[end+len(sectionFence):]
 	if after == "" {
 		return strings.TrimSuffix(before, "\n\n")
 	}

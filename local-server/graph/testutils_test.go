@@ -194,13 +194,14 @@ func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.M
 	return chat.ChatMessage{}, nil
 }
 
-// recordingChat hands each send's snapshot to snaps and its dashboard context to
-// dashboards, each when set, and answers an empty message. Like refusingChat, any
-// other call panics.
+// recordingChat hands each send's snapshot to snaps, its dashboard context to
+// dashboards and its attachments to attachments, each when set, and answers an
+// empty message. Like refusingChat, any other call panics.
 type recordingChat struct {
 	chat.Service
-	snaps      chan *chat.Snapshot
-	dashboards chan *chat.DashboardContext
+	snaps       chan *chat.Snapshot
+	dashboards  chan *chat.DashboardContext
+	attachments chan []chat.Attachment
 }
 
 func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _ chat.SendSwitches, _, _, _, _, _ string, sc chat.SendContext) (chat.ChatMessage, error) {
@@ -209,6 +210,9 @@ func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ ap
 	}
 	if c.dashboards != nil {
 		c.dashboards <- sc.Dashboard
+	}
+	if c.attachments != nil {
+		c.attachments <- sc.Attachments
 	}
 	return chat.ChatMessage{}, nil
 }

@@ -628,7 +628,7 @@ func TestAResendTheModelCannotReadStopsNoTask(t *testing.T) {
 	question := transcriptOf(t, s, first.ChatID)[2]
 	target, err := s.llmSvc.Resolve("fake", "fake", "")
 	require.NoError(t, err)
-	require.NoError(t, roomFor(t.Context(), s.store.Stmts(), first.ChatID, wholeChat, target, s.boxFor(target, nil)),
+	require.NoError(t, roomFor(t.Context(), s.store.Stmts(), first.ChatID, wholeChat, target, s.boxFor(target, nil), 0),
 		"the whole chat's newest count fits")
 
 	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "", reqID("3"), "again")

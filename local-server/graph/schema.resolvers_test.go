@@ -1797,6 +1797,25 @@ func TestChatSendHandsItsDashboardContextToTheService(t *testing.T) {
 	}
 }
 
+// chatSend hands the service the files and folders the user attached, each by
+// its kind, and none for a send with none.
+func TestChatSendHandsItsAttachmentsToTheService(t *testing.T) {
+	rec := recordingChat{attachments: make(chan []chat.Attachment, 1)}
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: rec}))
+	defer srv.Close()
+	send := func(attachments string) []chat.Attachment {
+		mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",
+			requestID: "`+appdb.NewID()+`", content: "what's this?"`+attachments+`) { id } }`)
+		return testutil.Recv(t, rec.attachments, "the send")
+	}
+
+	assert.Equal(t, []chat.Attachment{
+		{Kind: chat.AttachmentFile, Path: "/home/me/values.yaml"},
+		{Kind: chat.AttachmentFolder, Path: "/home/me/project"},
+	}, send(`, attachments: [{kind: File, path: "/home/me/values.yaml"}, {kind: Folder, path: "/home/me/project"}]`))
+	assert.Empty(t, send(""))
+}
+
 // A dashboard context on a chat-mode send is the service's refusal, which reaches
 // the client as a validation error.
 func TestChatSendRefusesADashboardContextOutsideDashboardMode(t *testing.T) {
