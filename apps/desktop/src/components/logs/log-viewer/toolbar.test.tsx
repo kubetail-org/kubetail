@@ -34,7 +34,7 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
     paused: false,
     columnChoices: DEFAULT_CHOICES,
     wrap: false,
-    grep: 'error',
+    grep: '(?i)error',
     grepError: null,
     onJumpTo: vi.fn(),
     onStart: vi.fn(),
@@ -191,7 +191,40 @@ describe('LogViewerToolbar', () => {
       await userEvent.type(box(), 'warn|fail');
       expect(props.onGrepChange).not.toHaveBeenCalled();
       await userEvent.type(box(), '{Enter}');
-      expect(props.onGrepChange).toHaveBeenCalledWith('warn|fail');
+      expect(props.onGrepChange).toHaveBeenCalledWith('(?i)warn|fail');
+    });
+
+    it.each([
+      ['(?i)panic', 'panic'],
+      ['panic', '(?-i)panic'],
+      ['Panic', 'Panic'],
+    ])('seeds the box with the grep %j as the text %j', (grep, text) => {
+      renderToolbar({ grep });
+      expect(box()).toHaveValue(text);
+    });
+
+    it.each([
+      ['error', '(?i)error'],
+      ['Error', 'Error'],
+      ['\\S+error', '(?i)\\S+error'],
+      ['(?-i)error', '(?-i)error'],
+    ])('submits the text %j as the grep %j', (text, grep) => {
+      const props = renderToolbar({ grep: '' });
+      fireEvent.change(box(), { target: { value: text } });
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(props.onGrepChange).toHaveBeenCalledWith(grep);
+    });
+
+    it('submits the grep in effect for text that runs as it', () => {
+      const props = renderToolbar({ grep: 'panic' });
+      expect(box()).toHaveValue('(?-i)panic');
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(props.onGrepChange).toHaveBeenCalledWith('panic');
+    });
+
+    it('says how it treats case', () => {
+      renderToolbar();
+      expect(box()).toHaveAttribute('title', 'Ignores case unless the text has a capital letter');
     });
 
     it('leaves Enter to an input method composing a character', () => {
@@ -199,7 +232,7 @@ describe('LogViewerToolbar', () => {
       fireEvent.keyDown(box(), { key: 'Enter', isComposing: true });
       expect(props.onGrepChange).not.toHaveBeenCalled();
       fireEvent.keyDown(box(), { key: 'Enter' });
-      expect(props.onGrepChange).toHaveBeenCalledWith('error');
+      expect(props.onGrepChange).toHaveBeenCalledWith('(?i)error');
     });
 
     it('submits an empty box as no grep', async () => {
@@ -261,6 +294,15 @@ describe('LogViewerToolbar', () => {
       expect(box()).toHaveClass('border-0', 'bg-transparent');
       expect(box()).toHaveAttribute('data-tauri-drag-region', 'false');
       expectCodeText(box());
+    });
+
+    it('seeds the box with smart-case text and submits it as a grep', () => {
+      const props = renderToolbar({ layout: 'bar', grep: 'panic' });
+      expect(box()).toHaveValue('(?-i)panic');
+      expect(box()).toHaveAttribute('title', 'Ignores case unless the text has a capital letter');
+      fireEvent.change(box(), { target: { value: 'error' } });
+      fireEvent.keyDown(box(), { key: 'Enter' });
+      expect(props.onGrepChange).toHaveBeenCalledWith('(?i)error');
     });
 
     it("leaves the refusal to the caller's line, which describes the box", () => {

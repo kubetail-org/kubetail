@@ -31,6 +31,7 @@ import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
+import { runsAsGrep, smartCaseGrep, smartCaseText } from '@/lib/smart-case';
 
 import type { ColumnChoices, PickableColumn } from './columns';
 import { JumpToTime } from './jump-to-time';
@@ -44,7 +45,7 @@ export type LogViewerToolbarProps = {
   paused: boolean;
   columnChoices: ColumnChoices;
   wrap: boolean;
-  /** The grep in effect; it seeds the box. */
+  /** The grep in effect; it seeds the box, as its smart-case text. */
   grep: string;
   /** Why the last submitted grep was refused, null while none is. */
   grepError: string | null;
@@ -54,7 +55,7 @@ export type LogViewerToolbarProps = {
   onPausedChange: (paused: boolean) => void;
   onColumnChoicesChange: (choices: ColumnChoices) => void;
   onWrapChange: (wrap: boolean) => void;
-  /** The box's text on Enter; empty clears the grep. */
+  /** The grep the box's text submits on Enter; empty clears the grep. */
   onGrepChange: (grep: string) => void;
   /** The box's text as typed. */
   onGrepDraftChange?: (draft: string) => void;
@@ -64,7 +65,8 @@ export type LogViewerToolbarProps = {
 // library's hover fill is close to the bar's own tint.
 const BAR_BUTTON_CLASS = cn('rounded-full', APP_BAR_HOVER_CLASS);
 
-// The draft stays as typed after a refusal, so the user can fix it. In the bar the box is a
+// The draft stays as typed after a refusal, so the user can fix it. The box is smart-case, so
+// its text is not the grep: `lib/smart-case` turns one into the other. In the bar the box is a
 // rounded search field (`BarSearch`), and the caller draws the refusal.
 function GrepBox({
   layout,
@@ -81,21 +83,24 @@ function GrepBox({
   onSubmit: (grep: string) => void;
   onDraftChange?: (draft: string) => void;
 }) {
-  const [draft, setDraft] = useState(grep);
+  const [draft, setDraft] = useState(() => smartCaseText(grep));
   const ownErrorId = useId();
   const errorId = callerErrorId ?? ownErrorId;
   const invalid = error !== null;
+  // Text that runs as the grep in effect submits that grep, so Enter on `(?-i)panic` over
+  // `panic` starts no new search.
+  const submit = () => onSubmit(runsAsGrep(draft, grep) ? grep : smartCaseGrep(draft));
   const input = {
     'aria-label': 'Grep',
     'aria-invalid': invalid,
     'aria-describedby': invalid ? errorId : undefined,
+    title: 'Ignores case unless the text has a capital letter',
     value: draft,
     onChange: (ev: ChangeEvent<HTMLInputElement>) => {
       setDraft(ev.target.value);
       onDraftChange?.(ev.target.value);
     },
-    onKeyDown: (ev: KeyboardEvent<HTMLInputElement>) =>
-      ev.key === 'Enter' && !ev.nativeEvent.isComposing && onSubmit(draft),
+    onKeyDown: (ev: KeyboardEvent<HTMLInputElement>) => ev.key === 'Enter' && !ev.nativeEvent.isComposing && submit(),
   };
   if (layout === 'bar') {
     return <BarSearch input={input} holds={draft !== '' || grep !== '' || invalid} />;

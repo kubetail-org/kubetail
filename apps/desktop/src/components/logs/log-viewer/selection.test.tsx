@@ -89,7 +89,7 @@ describe('formatRowsForCopy', () => {
 
   it('copies the columns in the order drawn', () => {
     const result = formatRowsForCopy([lines[0]], ['Pod', 'Timestamp', 'Message']);
-    expect(result).toBe(`my-pod-abc\t${lineTime(lines[0].timestamp)}\tline one`);
+    expect(result).toBe('my-pod-abc\t2024-06-15T10:30:01.000Z\tline one');
   });
 
   it('formats multiple rows separated by newlines', () => {
