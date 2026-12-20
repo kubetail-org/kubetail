@@ -100,3 +100,8 @@ notifies `appdb.KeyExecutables`.
 ([ADR](../../../docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)).
 `CloudPlatformSwitches` reads all four in one read; a value Kubetail cannot use is off. A failed
 read is off everywhere but Settings, which answers the error. Nothing watches the switches.
+
+**The timestamp settings are `timestamps.timezone`, `timestamps.format` and
+`timestamps.precision`** (`timestamps.go`), for every cluster: how the webview writes an absolute
+time. A zone is `UTC`, `system`, or a place's IANA name (`timezoneName`) that `time.LoadLocation`
+knows, which `time/tzdata` backs where the machine has no zone database (Windows). A write notifies `appdb.KeyTimestampSettings`.

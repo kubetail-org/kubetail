@@ -792,6 +792,21 @@ func (r *mutationResolver) NotificationRetentionDaysSet(ctx context.Context, day
 	return &s, nil
 }
 
+// TimezoneSet is the resolver for the timezoneSet field.
+func (r *mutationResolver) TimezoneSet(ctx context.Context, timezone string) (*settings.TimestampSettings, error) {
+	return timestampSettingsAnswer(r.Settings.SetTimezone(ctx, timezone))
+}
+
+// TimestampFormatSet is the resolver for the timestampFormatSet field.
+func (r *mutationResolver) TimestampFormatSet(ctx context.Context, format settings.TimestampFormat) (*settings.TimestampSettings, error) {
+	return timestampSettingsAnswer(r.Settings.SetTimestampFormat(ctx, format))
+}
+
+// TimestampPrecisionSet is the resolver for the timestampPrecisionSet field.
+func (r *mutationResolver) TimestampPrecisionSet(ctx context.Context, precision int) (*settings.TimestampSettings, error) {
+	return timestampSettingsAnswer(r.Settings.SetTimestampPrecision(ctx, int64(precision)))
+}
+
 // MemorySave is the resolver for the memorySave field: an update with an id, a
 // create without one.
 func (r *mutationResolver) MemorySave(ctx context.Context, input model.MemorySaveInput) (*memory.Memory, error) {
@@ -1499,6 +1514,42 @@ func (r *subscriptionResolver) NotificationSettingsStateWatch(ctx context.Contex
 		return nil, notificationErr(err)
 	}
 	return subscriptionStream(ctx, st.Frames, st.Err), nil
+}
+
+// TimestampSettingsStateWatch is the resolver for the timestampSettingsStateWatch field:
+// the settings, read once, then again after each write. A read that fails ends
+// the watch with its reason.
+func (r *subscriptionResolver) TimestampSettingsStateWatch(ctx context.Context) (<-chan *settings.TimestampSettings, error) {
+	// Subscribed before the first read, so a write between the two is not
+	// missed.
+	changes := r.Settings.ListenForTimestampSettingsChanges()
+	out := make(chan *settings.TimestampSettings)
+	go func() {
+		defer close(out)
+		defer changes.Close()
+		changesC := changes.Chan()
+		for {
+			ts, err := timestampSettingsAnswer(r.Settings.GetTimestampSettings(ctx))
+			if err != nil {
+				recordSubscriptionFailure(ctx, fmt.Errorf("read the timestamp settings: %w", err))
+				return
+			}
+			select {
+			case out <- ts:
+			case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case _, ok := <-changesC:
+				if !ok { // coverage:ignore only the database closing under a subscriber
+					return
+				}
+			}
+		}
+	}()
+	return out, nil
 }
 
 // MemoryCollectionWatch is the resolver for the memoryCollectionWatch field.

@@ -4121,6 +4121,83 @@ func TestSandboxDefaultReportsAStoreItCannotRead(t *testing.T) {
 	assert.NotEmpty(t, message)
 }
 
+// newTimestampSettingsServer is a server over a fresh app.db.
+func newTimestampSettingsServer(t *testing.T) (*httptest.Server, *settings.Store) {
+	t.Helper()
+	cfg, err := settings.Open(appdbtest.Open(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, cfg.Close()) })
+	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
+		ClusterSvc: newFakeClusterService(clusterFixtures()), Settings: settings.NewService(cfg, nil, nil, nil, ""),
+	}))
+	t.Cleanup(srv.Close)
+	return srv, cfg
+}
+
+// Each mutation writes its setting alone and answers all three, each format
+// under its own wire name.
+func TestTimestampSettingsMutationsAnswerTheSettings(t *testing.T) {
+	srv, cfg := newTimestampSettingsServer(t)
+
+	data := mutate(t, srv, `mutation { timezoneSet(timezone: "Europe/Istanbul") { timezone format precision } }`)
+	assert.Equal(t, map[string]any{"timezone": "Europe/Istanbul", "format": "ISO_8601", "precision": float64(3)}, data["timezoneSet"])
+	for wire, stored := range map[string]settings.TimestampFormat{
+		"ISO_8601":    settings.TimestampISO8601,
+		"RFC_3339":    settings.TimestampRFC3339,
+		"UNIX":        settings.TimestampUnix,
+		"UNIX_MILLIS": settings.TimestampUnixMillis,
+		"LOCALE":      settings.TimestampLocale,
+	} {
+		data = mutate(t, srv, `mutation { timestampFormatSet(format: `+wire+`) { format } }`)
+		assert.Equal(t, map[string]any{"format": wire}, data["timestampFormatSet"])
+		ts, err := cfg.GetTimestampSettings(t.Context())
+		require.NoError(t, err)
+		assert.Equal(t, stored, ts.Format)
+	}
+	data = mutate(t, srv, `mutation { timestampPrecisionSet(precision: 9) { timezone precision } }`)
+	assert.Equal(t, map[string]any{"timezone": "Europe/Istanbul", "precision": float64(9)}, data["timestampPrecisionSet"])
+}
+
+// A zone or a precision Kubetail cannot use is a validation error naming why.
+func TestTimestampSettingsMutationsRefuseWhatKubetailCannotUse(t *testing.T) {
+	srv, _ := newTimestampSettingsServer(t)
+	message, code := refusalOf(t, srv, `mutation { timezoneSet(timezone: "Mars/Olympus_Mons") { timezone } }`)
+	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
+	assert.Contains(t, message, "IANA")
+	_, code = refusalOf(t, srv, `mutation { timestampPrecisionSet(precision: 4) { precision } }`)
+	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
+	// A format outside the enum never reaches the resolver.
+	_, code = refusalOf(t, srv, `mutation { timestampFormatSet(format: RFC_1123) { format } }`)
+	assert.Equal(t, "GRAPHQL_VALIDATION_FAILED", code)
+}
+
+// The watch sends the settings on subscribe, then again after each write.
+func TestTimestampSettingsStateWatchFollowsEachWrite(t *testing.T) {
+	srv, _ := newTimestampSettingsServer(t)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { timestampSettingsStateWatch { timezone format precision } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	assert.Contains(t, nextSSE(t, events).data, `{"timezone":"UTC","format":"ISO_8601","precision":3}`)
+
+	mutate(t, srv, `mutation { timezoneSet(timezone: "system") { timezone } }`)
+	assert.Contains(t, nextSSE(t, events).data, `{"timezone":"system","format":"ISO_8601","precision":3}`)
+	mutate(t, srv, `mutation { timestampFormatSet(format: UNIX) { format } }`)
+	assert.Contains(t, nextSSE(t, events).data, `{"timezone":"system","format":"UNIX","precision":3}`)
+}
+
+// A store that cannot be read fails the watch with its reason and the
+// mutation with an error, never the defaults.
+func TestTimestampSettingsReportAStoreItCannotRead(t *testing.T) {
+	srv, cfg := newTimestampSettingsServer(t)
+	require.NoError(t, cfg.Close())
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { timestampSettingsStateWatch { timezone } }`)
+	defer resp.Body.Close()
+	assert.Contains(t, nextSSE(t, sseEvents(t, resp)).data, `"subscriptionFailed":"stream"`)
+	message, _ := refusalOf(t, srv, `mutation { timezoneSet(timezone: "UTC") { timezone } }`)
+	assert.NotEmpty(t, message)
+}
+
 // chatSend hands each switch to the chat service under its own name.
 func TestChatSendPassesEachSwitch(t *testing.T) {
 	switches := make(chan chat.SendSwitches, 4)
