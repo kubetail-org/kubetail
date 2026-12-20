@@ -1559,13 +1559,30 @@ func TestATailCancelledAsItOpensEndsClean(t *testing.T) {
 	assert.NoError(t, failsWith(t, stream))
 }
 
+func TestPreviousLogFillPropagatesCredentialFailure(t *testing.T) {
+	t.Parallel()
+	key := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	tr := &tracked{st: stream{key: key}, row: 1, recovering: true, filling: true}
+	f := &cursorTail{wanted: []logline.StreamKey{key}}
+	released := false
+	err := f.filledGap(t.Context(), fillDone{
+		tr: tr, row: tr.row, recovering: true,
+		out:     streamFill{err: &kubelet.StatusError{Code: http.StatusUnauthorized}},
+		release: func() { released = true },
+	})
+	require.Error(t, err)
+	assert.True(t, released)
+	assert.Nil(t, tr.missingAfter)
+}
+
 func TestRestartDuringBackoff(t *testing.T) {
 	t.Parallel()
-	for _, unavailable := range []bool{false, true} {
-		t.Run(map[bool]string{false: "previous", true: "unavailable"}[unavailable], func(t *testing.T) {
+	for _, scenario := range []string{"previous", "unavailable", "second restart", "unauthorized", "cache failure"} {
+		t.Run(scenario, func(t *testing.T) {
 			s := newLogServer()
 			f := webMirror(t)
-			svc, _ := serviceOver(t, f, s)
+			dir := t.TempDir()
+			svc, _ := serviceIn(t, f, s, dir, testRetention)
 			svc.retry, svc.retryCap = time.Hour, time.Hour
 			stream, _ := openTail(t, svc, f)
 			const key = "prod/web-1/app"
@@ -1580,14 +1597,36 @@ func TestRestartDuringBackoff(t *testing.T) {
 			}, testutil.Timeout, time.Millisecond)
 			s.Resume(key)
 			s.Add(key, logstest.Stamped(time.Hour+2*time.Second, "during backoff"))
-			if unavailable {
+			switch scenario {
+			case "unavailable", "unauthorized":
+				denial := logstest.Denial{Code: http.StatusNotFound, Message: "gone"}
+				if scenario == "unauthorized" {
+					denial = logstest.Denial{Code: http.StatusUnauthorized, Message: "unauthorized"}
+				}
 				s.Mu.Lock()
-				s.Refuse[key+"/previous"] = logstest.Denial{Code: http.StatusNotFound, Message: "gone"}
+				s.Refuse[key+"/previous"] = denial
 				s.Mu.Unlock()
+			case "cache failure":
+				breakFile(t, dir, f, `DROP TABLE chunks`)
 			}
 			restartWeb1(t, f, s, logstest.Stamped(time.Hour+3*time.Second, "after"))
+			if scenario == "second restart" {
+				body := webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"})
+				app := body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+				app["lastState"].(map[string]any)["terminated"].(map[string]any)["containerID"] = app["containerID"]
+				app["containerID"] = containerID("uid-web-1", "app", 2)
+				app["restartCount"] = int64(2)
+				f.store.Apply(t, body)
+			}
 			f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1")
-			if !unavailable {
+			switch scenario {
+			case "cache failure":
+				assert.ErrorContains(t, failsWith(t, stream), "no such table: chunks")
+				return
+			case "unauthorized":
+				assert.Equal(t, refusal.CodeUnauthorized, endedWith(t, stream).Code)
+				return
+			case "previous":
 				rec := recvLine(t, stream, "last old line")
 				require.Equal(t, "during backoff", rec.Message)
 				assert.Equal(t, containerID("uid-web-1", "app", 0), rec.ContainerID)
@@ -1595,8 +1634,9 @@ func TestRestartDuringBackoff(t *testing.T) {
 			}
 			rec := recvLine(t, stream, "new instance")
 			assert.Equal(t, "after", rec.Message)
-			assert.Equal(t, unavailable, rec.Gap != nil)
-			if unavailable {
+			if scenario == "previous" {
+				assert.Nil(t, rec.Gap)
+			} else {
 				require.NotNil(t, rec.Gap)
 				assert.Equal(t, first.Timestamp, rec.Gap.After)
 				assert.Equal(t, rec.Timestamp, rec.Gap.Before)
