@@ -1469,6 +1469,9 @@ func identifiedAs(t *testing.T, uid string) (*cluster, *fakeKubeconfig, *Service
 	cs := serveCluster(t)
 	cs.answer(kubeSystemPath, kubeSystemAs(uid))
 	cfg := serving(cs.Server, "prod", "key-1")
+	// Start's own wake could otherwise run the connection probe after a caller breaks the
+	// file, and its failure holds the UID probe behind it, so a caller's Wake never runs it.
+	cfg.startQuiet = true
 	s := New(cfg)
 	startService(t, s)
 	lease := s.Acquire("prod")
