@@ -73,4 +73,9 @@ describe('Select', () => {
     render(<Select aria-label="Pick" options={OPTIONS} />);
     expect(within(screen.getByRole('combobox')).getAllByRole('option')[1]).toHaveTextContent('prod\\u{202E}ue');
   });
+
+  it('draws a plain option as written', () => {
+    render(<Select aria-label="Pick" options={[{ value: 'a', label: '\u200f20/12/2026', plain: true }]} />);
+    expect(screen.getByRole('option').textContent).toBe('\u200f20/12/2026');
+  });
 });

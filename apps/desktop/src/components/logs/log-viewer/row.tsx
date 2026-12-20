@@ -23,9 +23,11 @@ import { stripAnsi } from 'fancy-ansi';
 import { type KeyboardEvent, type MouseEvent, memo, useMemo } from 'react';
 
 import { AnsiText } from '@/components/logs/ansi-text';
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
-import { lineTime } from '@/lib/log-viewer';
 import type { LogLine } from '@/lib/log-viewer';
+import type { TimestampStyle } from '@/lib/timestamp-format';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 import { type Column, dotColor } from './columns';
 import { CellContextMenu } from './context-menu';
@@ -93,14 +95,16 @@ export function Dot({ line }: { line: LogLine }) {
 // is no cell: selection passes over it, and a row's copy writes it (`gapNotice`). Outside a
 // grid, its column is ignored.
 export function GapNotice({ line, gap }: { line: LogLine; gap: NonNullable<LogLine['gap']> }) {
+  const timestampStyle = useTimestampStyle();
   return (
     <div
       data-testid="log-gap"
       className="cursor-default truncate px-2 text-muted-foreground italic select-none"
       style={{ gridColumn: '2 / -1' }}
     >
-      Lines may be missing from <VisibleText text={streamName(line.stream)} /> between {lineTime(gap.after)} and{' '}
-      {lineTime(gap.before)}: the cluster no longer holds them.
+      Lines may be missing from <VisibleText text={streamName(line.stream)} /> between{' '}
+      <AbsoluteTime timestamp={gap.after} style={timestampStyle} short /> and{' '}
+      <AbsoluteTime timestamp={gap.before} style={timestampStyle} short />: the cluster no longer holds them.
     </div>
   );
 }
@@ -170,7 +174,7 @@ export type LogViewerRowProps = {
   onCellMouseDown?: (key: number, col: Column, event: Press) => void;
 };
 
-function cellContent(line: LogLine, col: Column) {
+function cellContent(line: LogLine, col: Column, timestampStyle: TimestampStyle) {
   if (col === 'Dot') return <Dot line={line} />;
   if (col === 'Message') {
     return (
@@ -180,7 +184,8 @@ function cellContent(line: LogLine, col: Column) {
       </>
     );
   }
-  return <VisibleText text={getPlainAttribute(line, col)} />;
+  if (col === 'Timestamp') return <AbsoluteTime timestamp={line.timestamp} style={timestampStyle} />;
+  return <VisibleText text={getPlainAttribute(line, col, timestampStyle)} />;
 }
 
 export const LogViewerRow = memo(
@@ -208,6 +213,7 @@ export const LogViewerRow = memo(
     onCellMouseDown,
   }: LogViewerRowProps) => {
     const landed = rowKey === 0;
+    const timestampStyle = useTimestampStyle();
 
     // A prepend moves every row, and a move must not redraw a row's cells.
     const cells = useMemo(
@@ -221,7 +227,7 @@ export const LogViewerRow = memo(
           const dot = col === 'Dot';
           // What is measured is the content, so it is an inline-block of its own; the dot's already
           // is, and a wrapped message is not measured.
-          const content = cellContent(line, col);
+          const content = cellContent(line, col, timestampStyle);
           const cell = (
             // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- a cell with handlers is a `gridcell`; the dot has neither
             <div
@@ -245,12 +251,12 @@ export const LogViewerRow = memo(
           return dot ? (
             cell
           ) : (
-            <CellContextMenu key={col} col={col} line={line}>
+            <CellContextMenu key={col} col={col} line={line} timestampStyle={timestampStyle}>
               {cell}
             </CellContextMenu>
           );
         }),
-      [columns, line, wrap, widths, measureCell, rowKey, onCellMouseDown],
+      [columns, line, timestampStyle, wrap, widths, measureCell, rowKey, onCellMouseDown],
     );
 
     return (

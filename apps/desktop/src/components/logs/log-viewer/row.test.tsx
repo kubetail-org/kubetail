@@ -17,6 +17,7 @@ import { useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogLine } from '@/lib/log-viewer';
+import { DEFAULT_TIMESTAMP_STYLE, type TimestampStyle } from '@/lib/timestamp-format';
 
 import { type Column, DEFAULT_COLUMNS, dotColor } from './columns';
 import {
@@ -30,8 +31,26 @@ import {
   gridTemplate,
 } from './row';
 
-// Built in local time, since the gap notice draws local time.
-const local = (...parts: [number, number, number, number, number, number, number]) => new Date(...parts).toISOString();
+// The style the rows draw in, and a locale that marks its text's direction, as Arabic's does.
+const { timestampStyle } = vi.hoisted(() => ({ timestampStyle: { current: null as TimestampStyle | null } }));
+vi.mock('@/lib/timestamp-settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timestamp-settings')>()),
+  useTimestampStyle: () => timestampStyle.current ?? DEFAULT_TIMESTAMP_STYLE,
+}));
+vi.mock('@/lib/timestamp-format', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/timestamp-format')>();
+  return {
+    ...actual,
+    formatTimestamp: (timestamp: string, style: TimestampStyle) =>
+      style.format === 'LOCALE' && actual.isReadableTime(timestamp)
+        ? '\u200f15\u200f/10\u200f/2026, 09:05:03.123'
+        : actual.formatTimestamp(timestamp, style),
+  };
+});
+
+// Built in UTC, the zone the gap notice draws by default.
+const utc = (...parts: [number, number, number, number, number, number, number]) =>
+  new Date(Date.UTC(...parts)).toISOString();
 
 const line = (over: Partial<LogLine> = {}): LogLine => ({
   timestamp: '2026-10-15T09:05:03.123Z',
@@ -79,11 +98,12 @@ const cols = () => [...row().querySelectorAll<HTMLElement>('[data-col]')].map((e
 
 beforeEach(() => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date(2026, 9, 15, 12, 0, 0));
+  vi.setSystemTime(new Date(Date.UTC(2026, 9, 15, 12, 0, 0)));
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  timestampStyle.current = null;
 });
 
 describe('LogViewerRow', () => {
@@ -175,6 +195,18 @@ describe('LogViewerRow', () => {
     expect(cellOf('Timestamp')).toHaveTextContent('2026-10-15T03:59:59.005Z');
   });
 
+  it("draws the locale's direction marks as the punctuation they are", () => {
+    timestampStyle.current = { ...DEFAULT_TIMESTAMP_STYLE, format: 'LOCALE' };
+    render(<Row />);
+    expect(cellOf('Timestamp')!.textContent).toBe('\u200f15\u200f/10\u200f/2026, 09:05:03.123');
+    expect(cellOf('Timestamp')!.querySelector('mark')).toBeNull();
+  });
+
+  it('spells out a time it cannot read, as the wire wrote it', () => {
+    render(<Row of={line({ timestamp: 'soon\u202e' })} />);
+    expect(cellOf('Timestamp')).toHaveTextContent('soon\\u{202E}');
+  });
+
   it('draws the milliseconds of a time with nine fraction digits', () => {
     const nine = line().timestamp.replace(/Z$/, '456789Z');
     render(<Row of={line({ timestamp: nine })} />);
@@ -190,18 +222,30 @@ describe('LogViewerRow', () => {
   });
 
   it('draws a hole before the line as a notice over its cells, naming the stream and the hole', () => {
-    const gap = { after: local(2026, 9, 15, 9, 0, 0, 0), before: local(2026, 9, 15, 9, 5, 3, 123) };
+    const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: utc(2026, 9, 15, 9, 5, 3, 123) };
     render(<Row of={line({ gap })} />);
     expect(screen.getByTestId('log-gap')).toHaveTextContent(
-      'Lines may be missing from prod/webapp-7f9c/istio-proxy between 09:00:00.000 and 09:05:03.123: the cluster no longer holds them.',
+      'Lines may be missing from prod/webapp-7f9c/istio-proxy between 09:00:00.000Z and 09:05:03.123Z: the cluster no longer holds them.',
     );
     expect(screen.getByTestId('log-gap')).not.toHaveAttribute('role');
     expect(cols()).toEqual(['Pos', 'Timestamp', 'Dot', 'Message']);
     expect(row()).toHaveClass(LOG_GAP_ROW_H);
   });
 
+  it("spells out a hole's start it cannot read as a time", () => {
+    const gap = { after: 'soon\u202e', before: utc(2026, 9, 15, 9, 5, 3, 123) };
+    render(<Row of={line({ gap })} />);
+    expect(screen.getByTestId('log-gap')).toHaveTextContent('between soon\\u{202E} and 09:05:03.123Z');
+  });
+
+  it("spells out a hole's end it cannot read as a time", () => {
+    const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: 'soon\u202e' };
+    render(<Row of={line({ gap })} />);
+    expect(screen.getByTestId('log-gap')).toHaveTextContent('between 09:00:00.000Z and soon\\u{202E}:');
+  });
+
   it("names a previous instance's hole as the previous instance's", () => {
-    const gap = { after: local(2026, 9, 15, 9, 0, 0, 0), before: local(2026, 9, 15, 9, 5, 3, 123) };
+    const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: utc(2026, 9, 15, 9, 5, 3, 123) };
     const stream = { namespace: 'prod', podName: 'webapp-7f9c', containerName: 'istio-proxy', previous: true };
     render(<Row of={line({ gap, stream })} />);
     expect(screen.getByTestId('log-gap')).toHaveTextContent(
@@ -227,7 +271,7 @@ describe('LogViewerRow', () => {
   });
 
   it("spells out what cluster text could hide in a hole's notice", () => {
-    const gap = { after: local(2026, 9, 15, 9, 0, 0, 0), before: local(2026, 9, 15, 9, 5, 3, 123) };
+    const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: utc(2026, 9, 15, 9, 5, 3, 123) };
     render(<Row of={line({ gap, stream: { ...line().stream, podName: 'web\u202Eevil' } })} />);
     expect(screen.getByTestId('log-gap').querySelector('mark')).not.toBeNull();
   });
@@ -355,7 +399,7 @@ describe('LogViewerRow selection', () => {
 });
 
 describe('estimateRowHeight', () => {
-  const gap = { after: local(2026, 9, 15, 9, 0, 0, 0), before: local(2026, 9, 15, 9, 5, 3, 123) };
+  const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: utc(2026, 9, 15, 9, 5, 3, 123) };
 
   it('is one row with wrap off, and one more for a hole', () => {
     expect(estimateRowHeight(line({ message: 'x'.repeat(500) }))).toBe(LOG_ROW_PX);

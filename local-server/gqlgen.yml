@@ -979,6 +979,21 @@ models:
         value: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.GCP
       Azure:
         value: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.Azure
+  TimestampFormat:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampFormat
+    enum_values:
+      ISO_8601:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampISO8601
+      RFC_3339:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampRFC3339
+      UNIX:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampUnix
+      UNIX_MILLIS:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampUnixMillis
+      LOCALE:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampLocale
+  TimestampSettings:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.TimestampSettings
   PermissionMode:
     model: github.com/kubetail-org/kubetail/local-server/internal/run/permissions.Mode
     enum_values:

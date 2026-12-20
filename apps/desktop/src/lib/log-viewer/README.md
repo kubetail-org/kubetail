@@ -144,13 +144,6 @@ did and performs what the window answers.
   one, for a caller that reads its size or its sideways scroll. It is the DOM node and nothing
   else: the core still knows no columns.
 
-## The time
-
-`line-time.ts` reads a line's stamp two ways, each to the millisecond. `lineTimestamp` is ISO 8601
-in UTC, one width on every line: the viewer's Timestamp column and its copy. `lineTime` is local
-time, with the date before it for a line not from today: the gap notice and the transcript's
-inline lines, where only a short form fits.
-
 ## The fake
 
 `FakeClient` (`fake-client.ts`) is a `Client` over a log it invents, for the tests. It writes its history `spacingMs` apart (a

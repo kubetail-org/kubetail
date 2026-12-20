@@ -24,11 +24,13 @@ import type { ReactNode } from 'react';
 
 import { ModelDescription } from '@/components/chat/model-description';
 import { SourceLine } from '@/components/logs/log-source-line';
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
 import type { ChatToolCall } from '@/lib/chats';
 import { INLINE_LINES } from '@/lib/inline-log-lines';
 import type { LogsWatchAction, LogsWatchTask } from '@/lib/logs-view';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 import { descriptionLine } from '@/lib/visible-text';
 
 import { LogsViewButtons, useViewPlace } from './buttons';
@@ -45,7 +47,7 @@ function Waits({ action }: { action: LogsWatchAction }) {
     action.limit > 1 && `${action.limit} lines`,
     action.maxBytes !== DEFAULT_MAX_BYTES && `${action.maxBytes} bytes`,
   ].filter(Boolean);
-  const from = action.since !== action.resolvedAt ? ` from ${action.since}` : '';
+  const timestampStyle = useTimestampStyle();
   const upTo = limits.length > 0 ? `, up to ${limits.join(' or ')},` : '';
   return (
     <p>
@@ -57,7 +59,14 @@ function Waits({ action }: { action: LogsWatchAction }) {
           /<VisibleText text={action.grep} />/
         </span>
       )}
-      {`${from}${upTo} until ${action.until}`}
+      {action.since !== null && action.since !== action.resolvedAt && (
+        <>
+          {' from '}
+          <AbsoluteTime timestamp={action.since} style={timestampStyle} />
+        </>
+      )}
+      {`${upTo} until `}
+      <AbsoluteTime timestamp={action.until} style={timestampStyle} />
     </p>
   );
 }
@@ -66,12 +75,12 @@ function Waits({ action }: { action: LogsWatchAction }) {
 // matched watch draws its lines instead, and a call whose task has not arrived
 // has nothing to say. A failure's reason can carry the cluster's words, so it is
 // drawn as text.
-function stateOf(task: LogsWatchTask | null, until: string): ReactNode {
+function stateOf(task: LogsWatchTask | null, until: ReactNode): ReactNode {
   switch (task?.status) {
     case 'Running':
       return 'watching…';
     case 'Expired':
-      return `nothing matched by ${until}`;
+      return <>nothing matched by {until}</>;
     case 'Failed':
       return (
         <>
@@ -116,7 +125,9 @@ export function LogsWatchCard({
   const held = task?.matched ?? [];
   const lines = all ? held : held.slice(0, INLINE_LINES);
   const viewAround = task?.viewAround ?? null;
-  const state = held.length === 0 ? stateOf(task, action.until) : null;
+  const timestampStyle = useTimestampStyle();
+  const state =
+    held.length === 0 ? stateOf(task, <AbsoluteTime timestamp={action.until} style={timestampStyle} />) : null;
   return (
     <div className="mt-1 rounded-md border px-3 py-2">
       <div className="flex items-start gap-2">

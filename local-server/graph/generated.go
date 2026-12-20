@@ -1005,6 +1005,9 @@ type ComplexityRoot struct {
 		SandboxExecutablesProbe         func(childComplexity int) int
 		SandboxPathRefresh              func(childComplexity int) int
 		SandboxPathSet                  func(childComplexity int, value string) int
+		TimestampFormatSet              func(childComplexity int, format settings.TimestampFormat) int
+		TimestampPrecisionSet           func(childComplexity int, precision int) int
+		TimezoneSet                     func(childComplexity int, timezone string) int
 		ToolSettingSet                  func(childComplexity int, name string, enabled bool) int
 	}
 
@@ -1278,7 +1281,14 @@ type ComplexityRoot struct {
 		SandboxDefaultStateWatch               func(childComplexity int, clusterID *apimeta.ClusterID) int
 		SandboxExecutablesStateWatch           func(childComplexity int) int
 		SandboxReadsStateWatch                 func(childComplexity int) int
+		TimestampSettingsStateWatch            func(childComplexity int) int
 		ToolSettingsStateWatch                 func(childComplexity int) int
+	}
+
+	TimestampSettings struct {
+		Format    func(childComplexity int) int
+		Precision func(childComplexity int) int
+		Timezone  func(childComplexity int) int
 	}
 
 	ToolAction struct {
@@ -1489,6 +1499,9 @@ type MutationResolver interface {
 	NotificationMarkAllRead(ctx context.Context) (int, error)
 	NotificationOSEnabledSet(ctx context.Context, enabled bool) (*settings.NotificationSettings, error)
 	NotificationRetentionDaysSet(ctx context.Context, days int) (*settings.NotificationSettings, error)
+	TimezoneSet(ctx context.Context, timezone string) (*settings.TimestampSettings, error)
+	TimestampFormatSet(ctx context.Context, format settings.TimestampFormat) (*settings.TimestampSettings, error)
+	TimestampPrecisionSet(ctx context.Context, precision int) (*settings.TimestampSettings, error)
 	MemorySave(ctx context.Context, input model.MemorySaveInput) (*memory.Memory, error)
 	MemoryDelete(ctx context.Context, id memory.MemoryID) (bool, error)
 	MemoryClear(ctx context.Context, clusterID *apimeta.ClusterID) (bool, error)
@@ -1582,6 +1595,7 @@ type SubscriptionResolver interface {
 	MonitoringTriageModelStateWatch(ctx context.Context) (<-chan *monitor.TriageModel, error)
 	NotificationCollectionWatch(ctx context.Context) (<-chan *notifications.NotificationCollectionWatchFrame, error)
 	NotificationSettingsStateWatch(ctx context.Context) (<-chan *settings.NotificationSettings, error)
+	TimestampSettingsStateWatch(ctx context.Context) (<-chan *settings.TimestampSettings, error)
 	MemoryCollectionWatch(ctx context.Context, clusterID apimeta.ClusterID) (<-chan *memory.MemoryCollectionWatchFrame, error)
 	LogsTail(ctx context.Context, id apimeta.ClusterID, request model.LogsTailInput) (<-chan *model.LogsTailFrame, error)
 	PermissionSettingsStateWatch(ctx context.Context) (<-chan *model.PermissionSettings, error)
@@ -5663,6 +5677,39 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.SandboxPathSet(childComplexity, args["value"].(string)), true
+	case "Mutation.timestampFormatSet":
+		if e.ComplexityRoot.Mutation.TimestampFormatSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_timestampFormatSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.TimestampFormatSet(childComplexity, args["format"].(settings.TimestampFormat)), true
+	case "Mutation.timestampPrecisionSet":
+		if e.ComplexityRoot.Mutation.TimestampPrecisionSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_timestampPrecisionSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.TimestampPrecisionSet(childComplexity, args["precision"].(int)), true
+	case "Mutation.timezoneSet":
+		if e.ComplexityRoot.Mutation.TimezoneSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_timezoneSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.TimezoneSet(childComplexity, args["timezone"].(string)), true
 	case "Mutation.toolSettingSet":
 		if e.ComplexityRoot.Mutation.ToolSettingSet == nil {
 			break
@@ -6905,12 +6952,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.SandboxReadsStateWatch(childComplexity), true
+	case "Subscription.timestampSettingsStateWatch":
+		if e.ComplexityRoot.Subscription.TimestampSettingsStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.TimestampSettingsStateWatch(childComplexity), true
 	case "Subscription.toolSettingsStateWatch":
 		if e.ComplexityRoot.Subscription.ToolSettingsStateWatch == nil {
 			break
 		}
 
 		return e.ComplexityRoot.Subscription.ToolSettingsStateWatch(childComplexity), true
+
+	case "TimestampSettings.format":
+		if e.ComplexityRoot.TimestampSettings.Format == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimestampSettings.Format(childComplexity), true
+	case "TimestampSettings.precision":
+		if e.ComplexityRoot.TimestampSettings.Precision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimestampSettings.Precision(childComplexity), true
+	case "TimestampSettings.timezone":
+		if e.ComplexityRoot.TimestampSettings.Timezone == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimestampSettings.Timezone(childComplexity), true
 
 	case "ToolAction.command":
 		if e.ComplexityRoot.ToolAction.Command == nil {
@@ -9365,6 +9437,18 @@ func (ec *executionContext) childFields_SearchAction(ctx context.Context, field 
 	return nil, fmt.Errorf("no field named %q was found under type SearchAction", field.Name)
 }
 
+func (ec *executionContext) childFields_TimestampSettings(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "timezone":
+		return ec.fieldContext_TimestampSettings_timezone(ctx, field)
+	case "format":
+		return ec.fieldContext_TimestampSettings_format(ctx, field)
+	case "precision":
+		return ec.fieldContext_TimestampSettings_precision(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TimestampSettings", field.Name)
+}
+
 func (ec *executionContext) childFields_ToolAction(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "description":
@@ -10952,6 +11036,48 @@ func (ec *executionContext) field_Mutation_sandboxPathSet_args(ctx context.Conte
 		return nil, err
 	}
 	args["value"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_timestampFormatSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "format",
+		func(ctx context.Context, v any) (settings.TimestampFormat, error) {
+			return ec.unmarshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["format"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_timestampPrecisionSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "precision",
+		func(ctx context.Context, v any) (int, error) {
+			return ec.unmarshalNInt2int(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["precision"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_timezoneSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "timezone",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["timezone"] = arg0
 	return args, nil
 }
 
@@ -26439,6 +26565,138 @@ func (ec *executionContext) fieldContext_Mutation_notificationRetentionDaysSet(c
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_timezoneSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_timezoneSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().TimezoneSet(ctx, fc.Args["timezone"].(string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *settings.TimestampSettings) graphql.Marshaler {
+			return ec.marshalNTimestampSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_timezoneSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimestampSettings(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_timezoneSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_timestampFormatSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_timestampFormatSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().TimestampFormatSet(ctx, fc.Args["format"].(settings.TimestampFormat))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *settings.TimestampSettings) graphql.Marshaler {
+			return ec.marshalNTimestampSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_timestampFormatSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimestampSettings(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_timestampFormatSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_timestampPrecisionSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_timestampPrecisionSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().TimestampPrecisionSet(ctx, fc.Args["precision"].(int))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *settings.TimestampSettings) graphql.Marshaler {
+			return ec.marshalNTimestampSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_timestampPrecisionSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimestampSettings(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_timestampPrecisionSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_memorySave(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -32113,6 +32371,38 @@ func (ec *executionContext) fieldContext_Subscription_notificationSettingsStateW
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_timestampSettingsStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_timestampSettingsStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().TimestampSettingsStateWatch(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *settings.TimestampSettings) graphql.Marshaler {
+			return ec.marshalNTimestampSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_timestampSettingsStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TimestampSettings(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_memoryCollectionWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -32735,6 +33025,75 @@ func (ec *executionContext) fieldContext_Subscription_toolSettingsStateWatch(_ c
 		},
 	}
 	return fc, nil
+}
+
+func (ec *executionContext) _TimestampSettings_timezone(ctx context.Context, field graphql.CollectedField, obj *settings.TimestampSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimestampSettings_timezone(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Timezone, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimestampSettings_timezone(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimestampSettings", field, false, false, "String")
+}
+
+func (ec *executionContext) _TimestampSettings_format(ctx context.Context, field graphql.CollectedField, obj *settings.TimestampSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimestampSettings_format(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Format, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v settings.TimestampFormat) graphql.Marshaler {
+			return ec.marshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimestampSettings_format(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimestampSettings", field, false, false, "TimestampFormat")
+}
+
+func (ec *executionContext) _TimestampSettings_precision(ctx context.Context, field graphql.CollectedField, obj *settings.TimestampSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimestampSettings_precision(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Precision, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int64) graphql.Marshaler {
+			return ec.marshalNInt2int64(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimestampSettings_precision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimestampSettings", field, false, false, "Int")
 }
 
 func (ec *executionContext) _ToolAction_description(ctx context.Context, field graphql.CollectedField, obj *tools.Action) (ret graphql.Marshaler) {
@@ -41920,6 +42279,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "timezoneSet":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_timezoneSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "timestampFormatSet":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_timestampFormatSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "timestampPrecisionSet":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_timestampPrecisionSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "memorySave":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_memorySave(ctx, field)
@@ -43826,6 +44206,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_notificationCollectionWatch(ctx, fields[0])
 	case "notificationSettingsStateWatch":
 		return ec._Subscription_notificationSettingsStateWatch(ctx, fields[0])
+	case "timestampSettingsStateWatch":
+		return ec._Subscription_timestampSettingsStateWatch(ctx, fields[0])
 	case "memoryCollectionWatch":
 		return ec._Subscription_memoryCollectionWatch(ctx, fields[0])
 	case "logsTail":
@@ -43865,6 +44247,49 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 	default:
 		panic("unknown field " + strconv.Quote(fields[0].Name))
 	}
+}
+
+var timestampSettingsImplementors = []string{"TimestampSettings"}
+
+func (ec *executionContext) _TimestampSettings(ctx context.Context, sel ast.SelectionSet, obj *settings.TimestampSettings) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, timestampSettingsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TimestampSettings")
+		case "timezone":
+			out.Values[i] = ec._TimestampSettings_timezone(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "format":
+			out.Values[i] = ec._TimestampSettings_format(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "precision":
+			out.Values[i] = ec._TimestampSettings_precision(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
 }
 
 var toolActionImplementors = []string{"ToolAction"}
@@ -47198,6 +47623,46 @@ func (ec *executionContext) marshalNTime2timeᚐTime(ctx context.Context, sel as
 		graphql.AddInvalidNullFromMarshaler(ctx, "Time!")
 	}
 	return res
+}
+
+func (ec *executionContext) unmarshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat(ctx context.Context, v any) (settings.TimestampFormat, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat(ctx context.Context, sel ast.SelectionSet, v settings.TimestampFormat) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "TimestampFormat!")
+	}
+	return res
+}
+
+var (
+	unmarshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat = map[string]settings.TimestampFormat{
+		"ISO_8601":    settings.TimestampISO8601,
+		"RFC_3339":    settings.TimestampRFC3339,
+		"UNIX":        settings.TimestampUnix,
+		"UNIX_MILLIS": settings.TimestampUnixMillis,
+		"LOCALE":      settings.TimestampLocale,
+	}
+	marshalNTimestampFormat2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampFormat = map[settings.TimestampFormat]string{
+		settings.TimestampISO8601:    "ISO_8601",
+		settings.TimestampRFC3339:    "RFC_3339",
+		settings.TimestampUnix:       "UNIX",
+		settings.TimestampUnixMillis: "UNIX_MILLIS",
+		settings.TimestampLocale:     "LOCALE",
+	}
+)
+
+func (ec *executionContext) marshalNTimestampSettings2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋsettingsᚐTimestampSettings(ctx context.Context, sel ast.SelectionSet, v *settings.TimestampSettings) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "TimestampSettings!")
+		return graphql.Null
+	}
+	return ec._TimestampSettings(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNToolCall2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallᚄ(ctx context.Context, sel ast.SelectionSet, v []*chat.ToolCall) graphql.Marshaler {

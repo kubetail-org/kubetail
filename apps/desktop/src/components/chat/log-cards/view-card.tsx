@@ -22,13 +22,13 @@ import { useState } from 'react';
 import { useClient } from 'urql';
 
 import { ModelDescription } from '@/components/chat/model-description';
+import { AnchorLine } from '@/components/logs/anchor-line';
 import { SourceLine } from '@/components/logs/log-source-line';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
 import type { ChatToolCall } from '@/lib/chats';
 import { INLINE_LOADING, useInlineLogLines } from '@/lib/inline-log-lines';
 import { createLogsClient } from '@/lib/logs-client';
-import { anchorLine } from '@/lib/logs-view';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { descriptionLine } from '@/lib/visible-text';
 
@@ -81,7 +81,7 @@ export function LogsViewCard({
             {more > 0 && ` and ${more} more`}
           </p>
           <p>
-            {anchorLine(action.anchor)}
+            <AnchorLine anchor={action.anchor} />
             {action.pinToEnd && ', pinned to the end'}
             {action.grep !== '' && (
               <>

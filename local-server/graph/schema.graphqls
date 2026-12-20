@@ -3000,6 +3000,32 @@ type NotificationSettings {
   retentionDays: Int!
 }
 
+# --- Timestamps ---
+
+"How an absolute time is written."
+enum TimestampFormat {
+  "ISO 8601: `2026-12-20T09:38:01.442Z` in UTC, with a numeric offset in any other zone."
+  ISO_8601
+  "RFC 3339 with a space: `2026-12-20 09:38:01.442+00:00`, always with a numeric offset."
+  RFC_3339
+  "Unix seconds, with the fraction: `1797759481.442`."
+  UNIX
+  "Unix milliseconds: `1797759481442`."
+  UNIX_MILLIS
+  "The system locale's date and time, in 24-hour time."
+  LOCALE
+}
+
+"How the app writes an absolute time. Each setting has a mutation of its own, which writes it alone."
+type TimestampSettings {
+  "The zone: an IANA name, such as `Europe/Berlin`, or `system` for the machine's zone. `UTC` by default."
+  timezone: String!
+  "`ISO_8601` by default."
+  format: TimestampFormat!
+  "The fraction's digits, 0, 3, 6 or 9, for `ISO_8601`, `RFC_3339` and `UNIX`; 0 writes whole seconds. 3 by default."
+  precision: Int!
+}
+
 # --- Root operations ---
 # Every root field, grouped by the noun it belongs to.
 
@@ -3181,6 +3207,14 @@ type Mutation {
   notificationOSEnabledSet(enabled: Boolean!): NotificationSettings!
   "Set how many days a read notification is kept. Writes the days alone. Refused (KUBETAIL_VALIDATION_ERROR) for days outside 1 to 365. Returns the settings as `notificationSettingsStateWatch` then delivers them."
   notificationRetentionDaysSet(days: Int!): NotificationSettings!
+
+  # --- Timestamps ---
+  "Set the zone times are written in: `UTC`, `system` or the IANA name of a place, such as `Europe/Berlin`. Writes the zone alone. Refused (KUBETAIL_VALIDATION_ERROR) for any other value, a fixed offset (`Etc/GMT-3`) included. Returns the settings as `timestampSettingsStateWatch` then delivers them."
+  timezoneSet(timezone: String!): TimestampSettings!
+  "Set how times are written. Writes the format alone. A value outside the enum is refused by GraphQL's own validation (GRAPHQL_VALIDATION_FAILED). Returns the settings as `timestampSettingsStateWatch` then delivers them."
+  timestampFormatSet(format: TimestampFormat!): TimestampSettings!
+  "Set the fraction's digits. Writes the precision alone. Refused (KUBETAIL_VALIDATION_ERROR) for any but 0, 3, 6 or 9. Returns the settings as `timestampSettingsStateWatch` then delivers them."
+  timestampPrecisionSet(precision: Int!): TimestampSettings!
 
   # --- Memory ---
   "Create a memory, or rewrite one by `id`; a rewrite can rename it and move it between one cluster and every cluster. Written by the user. Refused `KUBETAIL_MEMORY_NAME_TAKEN` for a name the target scope holds, `KUBETAIL_MEMORY_FULL` for a scope with no room for the memory, `KUBETAIL_MEMORY_SECRET` for a credential, `KUBETAIL_VALIDATION_ERROR` for a memory out of shape, and `KUBETAIL_RECORD_NOT_FOUND` for an unknown id or a missing cluster."
@@ -3398,6 +3432,10 @@ type Subscription {
 
   "A state watch of the notification settings. Sent at once, then after each write."
   notificationSettingsStateWatch: NotificationSettings!
+
+  # --- Timestamps ---
+  "A state watch of the timestamp settings: the value on subscribe, then a fresh value after each write. A read that fails ends the watch with its reason."
+  timestampSettingsStateWatch: TimestampSettings!
 
   # --- Memory ---
   "A collection watch of what one cluster's chats see, keyed by `memory.id`: its own memories and every cluster's. A move between scopes arrives as `Added` or `Deleted` on each cluster it enters or leaves."

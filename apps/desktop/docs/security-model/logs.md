@@ -24,7 +24,7 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 | LOG-12 | A log line leaves Local-Server with no terminal control sequence but its SGR ones, cut at 16 KiB. | **Enforced** | Colour can hide text from the eye. |
 | LOG-13 | Grep matches a log line's text without its control sequences. | **Enforced** | — |
 | LOG-14 | The model reads no SGR. | **Enforced** | — |
-| LOG-15 | The viewer draws every cell as text, through `VisibleText`, and a hole's notice the same way. | **Enforced** | — |
+| LOG-15 | The viewer draws every cell as text, through `VisibleText`, and a hole's notice the same way. A log line's time, in the viewer and a log card's lines, a log card's or the log panel's header, and an incident's or notification's start are drawn by `AbsoluteTime`: one it reads is text Kubetail writes from Intl's fields, `Date`'s ISO text and the wire's ASCII digits, drawn as written; one it cannot read goes through `VisibleText`. | **Enforced** | — |
 | LOG-16 | The viewer draws a message's colours through `AnsiText`, which takes text and style objects from fancy-ansi's `toRuns` and builds or parses no HTML. | **Enforced** | Colour can hide text from the eye. |
 | LOG-17 | A selected log line reaches the model escaped, stripped, redacted and capped. | **Enforced** | Redaction is hygiene, never a boundary: the boundary is the user's selection. |
 | LOG-18 | A selected log line reaches the model only as this chat's view. | **Enforced** | — |
@@ -131,9 +131,13 @@ A log view in a window of its own is reviewed in [log windows](../security/2026-
 
 ### LOG-15
 
-- **Where:** `src/components/logs/log-viewer/row.tsx`
+- **Where:** `src/components/logs/log-viewer/row.tsx`, `src/components/primitives/absolute-time.tsx`
 - `draws markup in a line as its text`, `spells out what cluster text could hide` — the viewer draws every cell as text, through `VisibleText`.
-- `spells out what cluster text could hide in a hole's notice` — a hole's notice the same way.
+- `spells out what cluster text could hide in a hole's notice`, `spells out a hole's start it cannot read as a time`, `spells out a hole's end it cannot read as a time` — a hole's notice the same way, its times included.
+- `spells out a time it cannot read, as the wire wrote it`, `draws the locale's direction marks as the punctuation they are` — a time is drawn as written only when it was read.
+- `spells out a time it cannot read, in full or short`, `draws the locale form as written, its direction marks unmarked` — `AbsoluteTime`, which the viewer's cells and gap notice draw their times through.
+- `spells out a line's time it cannot read`, `spells out an occurrence start it cannot read`, `spells out a start time it cannot read` — a log card's line, an incident's occurrence and a notification's details draw theirs through it too.
+- `spells out an anchor time it cannot read`, `spells out a range end it cannot read as a time`, `spells out a watch window it cannot read as a time` — so do the log cards' and the log panel's headers.
 
 ### LOG-16
 

@@ -17,8 +17,8 @@ import type React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppError, onError } from '@/lib/error-bus';
-import { lineTime } from '@/lib/log-viewer';
 import type { LogLine } from '@/lib/log-viewer';
+import { DEFAULT_TIMESTAMP_STYLE as STYLE, formatTimeOfDay } from '@/lib/timestamp-format';
 
 import type { Column } from './columns';
 import {
@@ -47,11 +47,11 @@ describe('getPlainAttribute', () => {
   const line = makeLine();
 
   it('returns the timestamp as the cell draws it', () => {
-    expect(getPlainAttribute(line, 'Timestamp')).toBe('2024-06-15T10:30:01.123Z');
+    expect(getPlainAttribute(line, 'Timestamp', STYLE)).toBe('2024-06-15T10:30:01.123Z');
   });
 
   it('returns empty string for Dot', () => {
-    expect(getPlainAttribute(line, 'Dot')).toBe('');
+    expect(getPlainAttribute(line, 'Dot', STYLE)).toBe('');
   });
 
   it.each([
@@ -64,15 +64,17 @@ describe('getPlainAttribute', () => {
     ['Node', 'node-1'],
     ['Message', 'ERROR: something failed'],
   ] as const)('returns %s', (col, want) => {
-    expect(getPlainAttribute(line, col)).toBe(want);
+    expect(getPlainAttribute(line, col, STYLE)).toBe(want);
   });
 
   it('returns the message without its colours', () => {
-    expect(getPlainAttribute(makeLine({ message: '\x1b[31merror\x1b[0m: disk' }), 'Message')).toBe('error: disk');
+    expect(getPlainAttribute(makeLine({ message: '\x1b[31merror\x1b[0m: disk' }), 'Message', STYLE)).toBe(
+      'error: disk',
+    );
   });
 
   it('returns the message raw, invisible characters included', () => {
-    expect(getPlainAttribute(makeLine({ message: 'a​b' }), 'Message')).toBe('a​b');
+    expect(getPlainAttribute(makeLine({ message: 'a​b' }), 'Message', STYLE)).toBe('a​b');
   });
 });
 
@@ -83,36 +85,36 @@ describe('formatRowsForCopy', () => {
   ];
 
   it('formats single row with visible columns tab-separated', () => {
-    const result = formatRowsForCopy([lines[0]], ['Timestamp', 'Pod', 'Message']);
+    const result = formatRowsForCopy([lines[0]], ['Timestamp', 'Pod', 'Message'], STYLE);
     expect(result).toBe('2024-06-15T10:30:01.000Z\tmy-pod-abc\tline one');
   });
 
   it('copies the columns in the order drawn', () => {
-    const result = formatRowsForCopy([lines[0]], ['Pod', 'Timestamp', 'Message']);
+    const result = formatRowsForCopy([lines[0]], ['Pod', 'Timestamp', 'Message'], STYLE);
     expect(result).toBe('my-pod-abc\t2024-06-15T10:30:01.000Z\tline one');
   });
 
   it('formats multiple rows separated by newlines', () => {
-    expect(formatRowsForCopy(lines, ['Message'])).toBe('line one\nline two');
+    expect(formatRowsForCopy(lines, ['Message'], STYLE)).toBe('line one\nline two');
   });
 
   it("writes a line's hole in brackets above it, and a cell copy leaves it out", () => {
     const gap = { after: '2024-06-15T10:00:00.000Z', before: '2024-06-15T10:30:02.000Z' };
     const holed = [lines[0], { ...lines[1], gap }];
-    expect(formatRowsForCopy(holed, ['Message'])).toBe(
-      `line one\n[Lines may be missing from default/my-pod-abc/my-container between ${lineTime(gap.after)} and ${lineTime(gap.before)}: the cluster no longer holds them.]\nline two`,
+    expect(formatRowsForCopy(holed, ['Message'], STYLE)).toBe(
+      `line one\n[Lines may be missing from default/my-pod-abc/my-container between ${formatTimeOfDay(gap.after, STYLE)} and ${formatTimeOfDay(gap.before, STYLE)}: the cluster no longer holds them.]\nline two`,
     );
-    expect(formatCellsForCopy(new Map([[1, new Set(['Message' as const])]]), ['Message'], () => holed[1])).toBe(
+    expect(formatCellsForCopy(new Map([[1, new Set(['Message' as const])]]), ['Message'], () => holed[1], STYLE)).toBe(
       'line two',
     );
   });
 
   it('skips Dot column', () => {
-    expect(formatRowsForCopy([lines[0]], ['Dot', 'Message'])).toBe('line one');
+    expect(formatRowsForCopy([lines[0]], ['Dot', 'Message'], STYLE)).toBe('line one');
   });
 
   it('returns empty string for empty lines array', () => {
-    expect(formatRowsForCopy([], ['Message'])).toBe('');
+    expect(formatRowsForCopy([], ['Message'], STYLE)).toBe('');
   });
 });
 
@@ -127,12 +129,12 @@ describe('formatCellsForCopy', () => {
 
   it('formats a single selected cell', () => {
     const selectedCells = new Map([[0, new Set<Column>(['Message'])]]);
-    expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Message'], getLine)).toBe('line one');
+    expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Message'], getLine, STYLE)).toBe('line one');
   });
 
   it('formats multiple cells in the same row tab-separated', () => {
     const selectedCells = new Map([[0, new Set<Column>(['Timestamp', 'Message'])]]);
-    expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Message'], getLine)).toBe(
+    expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Message'], getLine, STYLE)).toBe(
       '2024-06-15T10:30:01.000Z\tline one',
     );
   });
@@ -142,17 +144,17 @@ describe('formatCellsForCopy', () => {
       [0, new Set<Column>(['Message'])],
       [1, new Set<Column>(['Message'])],
     ]);
-    expect(formatCellsForCopy(selectedCells, ['Message'], getLine)).toBe('line one\nline two');
+    expect(formatCellsForCopy(selectedCells, ['Message'], getLine, STYLE)).toBe('line one\nline two');
   });
 
   it('respects column order and skips unselected columns', () => {
     const selectedCells = new Map([[0, new Set<Column>(['Pod'])]]);
-    expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Pod', 'Message'], getLine)).toBe('my-pod-abc');
+    expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Pod', 'Message'], getLine, STYLE)).toBe('my-pod-abc');
   });
 
   it('skips Dot column', () => {
     const selectedCells = new Map([[0, new Set<Column>(['Dot', 'Message'])]]);
-    expect(formatCellsForCopy(selectedCells, ['Dot', 'Message'], getLine)).toBe('line one');
+    expect(formatCellsForCopy(selectedCells, ['Dot', 'Message'], getLine, STYLE)).toBe('line one');
   });
 
   it('skips rows where getLine returns undefined', () => {
@@ -160,7 +162,7 @@ describe('formatCellsForCopy', () => {
       [0, new Set<Column>(['Message'])],
       [99, new Set<Column>(['Message'])],
     ]);
-    expect(formatCellsForCopy(selectedCells, ['Message'], getLine)).toBe('line one');
+    expect(formatCellsForCopy(selectedCells, ['Message'], getLine, STYLE)).toBe('line one');
   });
 
   it('sorts rows by key ascending', () => {
@@ -168,11 +170,11 @@ describe('formatCellsForCopy', () => {
       [2, new Set<Column>(['Message'])],
       [0, new Set<Column>(['Message'])],
     ]);
-    expect(formatCellsForCopy(selectedCells, ['Message'], getLine)).toBe('line one\nline three');
+    expect(formatCellsForCopy(selectedCells, ['Message'], getLine, STYLE)).toBe('line one\nline three');
   });
 
   it('returns empty string for empty selection', () => {
-    expect(formatCellsForCopy(new Map(), ['Message'], getLine)).toBe('');
+    expect(formatCellsForCopy(new Map(), ['Message'], getLine, STYLE)).toBe('');
   });
 });
 

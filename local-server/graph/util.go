@@ -624,6 +624,18 @@ func sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxD
 	return &model.SandboxDefault{SandboxDisabled: d.Disabled, ClusterOverride: d.Own}, nil
 }
 
+// timestampSettingsAnswer is a read or a write of the timestamp settings: a
+// refused value as a validation error naming why.
+func timestampSettingsAnswer(ts settings.TimestampSettings, err error) (*settings.TimestampSettings, error) {
+	if refusal, ok := errors.AsType[settings.SettingRefusal](err); ok {
+		return nil, gqlerrors.NewValidationError("timestamp-settings", refusal.Reason.Error())
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &ts, nil
+}
+
 // emptyClusterID refuses a sandbox default's empty cluster id, which the store
 // reads as every cluster's scope: only a null one names that.
 func emptyClusterID() error {

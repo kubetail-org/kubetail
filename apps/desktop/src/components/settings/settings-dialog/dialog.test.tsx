@@ -59,6 +59,14 @@ vi.mock('@/lib/permission-settings', () => ({
     error: null,
   }),
 }));
+// The General pane's time settings: its own test covers them.
+vi.mock('@/lib/timestamp-settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timestamp-settings')>()),
+  useTimestampSettingsControl: () => {
+    const idle = { sending: false, error: null, run: async () => {} };
+    return { settings: undefined, phase: 'connecting', timezone: idle, format: idle, precision: idle };
+  },
+}));
 vi.mock('@/lib/sandbox-cloud-access', () => ({
   useSandboxCloudAccess: () => ({ platforms: [], readFailed: false }),
 }));

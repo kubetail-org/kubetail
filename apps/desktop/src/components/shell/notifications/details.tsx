@@ -24,6 +24,7 @@ import { cn } from '@kubetail/ui/lib/utils';
 import { useEffect, useId } from 'react';
 import type { ReactNode } from 'react';
 
+import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { RelativeTime } from '@/components/primitives/relative-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { NotificationSeverity } from '@/gql/graphql';
@@ -36,14 +37,13 @@ import {
   NOTIFICATION_SEVERITY_LABEL,
 } from '@/lib/notifications';
 import type { Notification } from '@/lib/notifications';
+import { useTimestampStyle } from '@/lib/timestamp-settings';
 
 const SEVERITY_VARIANT: Record<NotificationSeverity, 'destructive' | 'warning' | 'secondary'> = {
   Critical: 'destructive',
   Warning: 'warning',
   Info: 'secondary',
 };
-
-const STARTED_FORMAT: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' };
 
 const lastSeenAgo = (ms: number) => `${humanMinutes(ms)} ago`;
 
@@ -75,6 +75,7 @@ export function NotificationDetails({
   investigateHold: string | null;
   onInvestigate: () => void;
 }) {
+  const timestampStyle = useTimestampStyle();
   const unread = notification.readAt === null;
   useEffect(() => {
     if (unread) onMarkRead();
@@ -127,7 +128,9 @@ export function NotificationDetails({
           </Fact>
         )}
         <Fact label="Source">{NOTIFICATION_CATEGORY_LABEL[notification.category]}</Fact>
-        <Fact label="Started">{new Date(notification.occurredAt).toLocaleString(undefined, STARTED_FORMAT)}</Fact>
+        <Fact label="Started">
+          <AbsoluteTime timestamp={notification.occurredAt} style={timestampStyle} />
+        </Fact>
         {incident?.lastSeenAt && (
           <Fact label="Last seen">
             <RelativeTime ms={Date.parse(incident.lastSeenAt)} format={lastSeenAgo} />

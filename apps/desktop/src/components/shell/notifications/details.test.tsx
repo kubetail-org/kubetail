@@ -65,13 +65,16 @@ describe('NotificationDetails', () => {
     expect(screen.getByRole('heading', { name: 'Crash loop' }).parentElement).toHaveClass('wrap-anywhere');
     expect(fact('Cluster')).toHaveTextContent('prod');
     expect(fact('Source')).toHaveTextContent('Monitoring');
-    expect(fact('Started')).toHaveTextContent(
-      new Date('2026-11-01T00:00:00Z').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
-    );
+    expect(fact('Started')).toHaveTextContent('2026-11-01T00:00:00.000Z');
     expect(onMarkRead).toHaveBeenCalledTimes(1);
 
     rerender(details(notificationRecord({ body }), { marking: true }));
     expect(onMarkRead).toHaveBeenCalledTimes(1);
+  });
+
+  it('spells out a start time it cannot read', () => {
+    render(details(notificationRecord({ occurredAt: 'soon\u202e' })));
+    expect(fact('Started')).toHaveTextContent('soon\\u{202E}');
   });
 
   it.each([
