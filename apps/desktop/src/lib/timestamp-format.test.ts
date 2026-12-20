@@ -21,8 +21,11 @@ import {
   formatTimeOfDay,
   formatTimestamp,
   isKnownTimezone,
+  LOCALE_TIME,
+  parseLocaleTime,
   timezoneOffset,
   type TimestampStyle,
+  wireTime,
 } from './timestamp-format';
 
 const AT = '2026-12-20T09:38:01.442123456Z';
@@ -182,5 +185,96 @@ describe('isKnownTimezone', () => {
   it('knows an IANA zone, and not a made-up one', () => {
     expect(isKnownTimezone(ISTANBUL)).toBe(true);
     expect(isKnownTimezone('Mars/Olympus_Mons')).toBe(false);
+  });
+});
+
+describe('wireTime', () => {
+  it('writes the second that holds the moment, then the fraction given', () => {
+    expect(wireTime(Date.parse('2026-12-20T09:38:01.442Z'), '442987654')).toBe('2026-12-20T09:38:01.442987654Z');
+    expect(wireTime(Date.parse('1960-01-01T00:00:00.5Z'), '5')).toBe('1960-01-01T00:00:00.5Z');
+  });
+
+  it('writes no point with no fraction, and refuses more than nine digits', () => {
+    expect(wireTime(Date.parse('2026-12-20T09:38:01Z'), '')).toBe('2026-12-20T09:38:01Z');
+    expect(wireTime(0, '123456789')).toBe('1970-01-01T00:00:00.123456789Z');
+    expect(wireTime(0, '1234567891')).toBeUndefined();
+  });
+
+  it("refuses a moment outside the wire's four-digit years", () => {
+    expect(wireTime(Date.parse('+010000-01-01T00:00:00Z'), '')).toBeUndefined();
+    expect(wireTime(Date.parse('-000001-12-31T23:59:59Z'), '')).toBeUndefined();
+    expect(wireTime(Number.NaN, '')).toBeUndefined();
+  });
+
+  it('refuses the first instant, whose nanosecond before has a five-digit year', () => {
+    expect(wireTime(Date.parse('0000-01-01T00:00:00Z'), '')).toBeUndefined();
+    expect(wireTime(Date.parse('0000-01-01T00:00:00Z'), '000')).toBeUndefined();
+    expect(wireTime(Date.parse('0000-01-01T00:00:00Z'), '000000001')).toBe('0000-01-01T00:00:00.000000001Z');
+    expect(wireTime(Date.parse('0000-01-01T00:00:00.5Z'), '500')).toBe('0000-01-01T00:00:00.500Z');
+  });
+});
+
+describe('parseLocaleTime', () => {
+  const TOKYO = 'Asia/Tokyo'; // +09:00 all year
+
+  // The locale format in `locale` rather than the runner's.
+  const write = (locale: string, timezone: string, at: string) =>
+    new Intl.DateTimeFormat(locale, { ...LOCALE_TIME, timeZone: timezone }).format(new Date(at));
+
+  it('reads back what the locale format writes, in its zone', () => {
+    const copied = formatTimestamp(AT, style({ format: 'LOCALE', timezone: TOKYO }));
+    expect(parseLocaleTime(copied, TOKYO)).toBe('2026-12-20T09:38:01.442Z');
+  });
+
+  it.each([
+    ['en-US', '12/20/2026, 18:38:01.442'],
+    ['en-GB', '20/12/2026, 18:38:01.442'],
+    ['de-DE', '20.12.2026, 18:38:01,442'],
+    ['ja-JP', '2026/12/20 18:38:01.442'],
+    ['ar-EG', write('ar-EG', TOKYO, AT)],
+    ['en-US-u-nu-mathbold', '𝟏𝟐/𝟐𝟎/𝟐𝟎𝟐𝟔, 𝟏𝟖:𝟑𝟖:𝟎𝟏.𝟒𝟒𝟐'],
+    ['fa-IR', write('fa-IR', TOKYO, AT)],
+    ['th-TH', '20/12/2026 18:38:01.442'],
+  ])("reads %s's order, separators and digits", (locale, copied) => {
+    expect(write(locale, TOKYO, AT)).toBe(copied);
+    expect(parseLocaleTime(copied, TOKYO, locale)).toBe('2026-12-20T09:38:01.442Z');
+  });
+
+  it('reads a paste that lost its whitespace or direction marks', () => {
+    expect(parseLocaleTime('12/20/2026,18:38:01.442', TOKYO, 'en-US')).toBe('2026-12-20T09:38:01.442Z');
+    const arabic = write('ar-EG', TOKYO, AT).replaceAll(/[\u200e\u200f\u061c]/g, '');
+    expect(parseLocaleTime(arabic, TOKYO, 'ar-EG')).toBe('2026-12-20T09:38:01.442Z');
+  });
+
+  it("reads the wall clock at the zone's offset that day", () => {
+    // New York moved to summer time at 02:00 on 8 March 2026.
+    expect(parseLocaleTime('03/08/2026, 01:59:59.000', 'America/New_York', 'en-US')).toBe('2026-03-08T06:59:59.000Z');
+    expect(parseLocaleTime('03/08/2026, 03:00:00.000', 'America/New_York', 'en-US')).toBe('2026-03-08T07:00:00.000Z');
+  });
+
+  it('reads no time from the format naming a wall-clock time the zone skips, a day the month lacks, or a year it is not written for', () => {
+    expect(parseLocaleTime('03/08/2026, 02:30:00.000', 'America/New_York', 'en-US')).toBeNull();
+    expect(parseLocaleTime('02/31/2026, 12:00:00.000', TOKYO, 'en-US')).toBeNull();
+    expect(parseLocaleTime('01/01/1960, 12:00:00.000', TOKYO, 'en-US')).toBeNull();
+    expect(parseLocaleTime('12/20/2026, 18:38:01.1234567899', TOKYO, 'en-US')).toBeNull();
+  });
+
+  it('writes the Gregorian year in a locale whose own calendar is another', () => {
+    expect(write('fa-IR', TOKYO, AT)).toContain('۲۰۲۶');
+  });
+
+  it.each([
+    // New York repeats 01:00 to 02:00 on 1 November 2026, at 05:00Z and 06:00Z.
+    ['America/New_York', '2026-11-01T05:30:00.000Z', '2026-11-01T06:30:00.000Z'],
+    // Berlin repeats 02:00 to 03:00 on 25 October 2026, at 00:00Z and 01:00Z.
+    ['Europe/Berlin', '2026-10-25T00:30:00.000Z', '2026-10-25T01:30:00.000Z'],
+  ])('reads a wall-clock time %s repeats as its first occurrence', (timezone, first, second) => {
+    const copied = write('en-US', timezone, second);
+    expect(write('en-US', timezone, first)).toBe(copied);
+    expect(parseLocaleTime(copied, timezone, 'en-US')).toBe(first);
+  });
+
+  it('refuses text in another order', () => {
+    expect(parseLocaleTime('2026-12-20T18:38:01.442', TOKYO, 'en-US')).toBeUndefined();
   });
 });

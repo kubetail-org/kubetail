@@ -49,7 +49,7 @@ export type LogViewerToolbarProps = {
   grep: string;
   /** Why the last submitted grep was refused, null while none is. */
   grepError: string | null;
-  onJumpTo: (at: Date) => void;
+  onJumpTo: (at: string) => void;
   onStart: () => void;
   onEnd: () => void;
   onPausedChange: (paused: boolean) => void;

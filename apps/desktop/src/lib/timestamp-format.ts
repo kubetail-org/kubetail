@@ -79,7 +79,12 @@ function formatterCache(options: Intl.DateTimeFormatOptions, locale?: string) {
 }
 
 const fieldFormatter = formatterCache({ ...WALL_CLOCK, timeZoneName: 'longOffset' }, 'en-US');
-const localeFormatter = formatterCache({ ...WALL_CLOCK, fractionalSecondDigits: 3 });
+/**
+ * The locale format: the locale's order, separators and digits, on the Gregorian calendar,
+ * whose fields `parseLocaleTime` reads back to an instant.
+ */
+export const LOCALE_TIME = { ...WALL_CLOCK, fractionalSecondDigits: 3, calendar: 'gregory' } as const;
+const localeFormatter = formatterCache(LOCALE_TIME);
 
 // `longOffset` writes `GMT+03:00`, and a zero offset as `GMT+00:00` or, in an older ICU than the
 // tests run on, `GMT`.
@@ -191,4 +196,113 @@ export function formatTimeOfDay(timestamp: string, style: TimestampStyle, now = 
   const today = fieldsIn(now, timezone);
   const sameDay = f.year === today.year && f.month === today.month && f.day === today.day;
   return sameDay ? time : `${MONTHS[Number(f.month) - 1]} ${Number(f.day)} ${time}`;
+}
+
+// The wire's RFC 3339 has a four-digit year and nine fraction digits at most.
+const FIRST_WIRE_TIME = Date.parse('0000-01-01T00:00:00Z');
+const LAST_WIRE_TIME = Date.parse('9999-12-31T23:59:59Z');
+
+/**
+ * The wire time (RFC 3339, UTC) of the second that holds `ms`, followed by `fraction`'s digits,
+ * or undefined outside the wire's years or past its nine digits. `Date` holds three digits, so
+ * the fraction comes from the text that was read. The wire's first instant is refused: a fetch
+ * at a time also asks for the nanosecond before it.
+ */
+export function wireTime(ms: number, fraction: string): string | undefined {
+  const second = Math.floor(ms / 1000) * 1000;
+  if (!(second >= FIRST_WIRE_TIME && second <= LAST_WIRE_TIME) || fraction.length > 9) return undefined;
+  if (second === FIRST_WIRE_TIME && /^0*$/.test(fraction)) return undefined;
+  return `${new Date(second).toISOString().slice(0, 19)}${fraction ? `.${fraction}` : ''}Z`;
+}
+
+// What each of the locale format's parts reads.
+const LOCALE_FIELDS: Record<string, string> = {
+  year: '(\\d{4})',
+  month: '(\\d{1,2})',
+  day: '(\\d{1,2})',
+  hour: '(\\d{1,2})',
+  minute: '(\\d{2})',
+  second: '(\\d{2})',
+  fractionalSecond: '(\\d+)',
+};
+
+// Marks a right-to-left locale writes around its fields, which a paste may keep or drop.
+const BIDI_MARKS = /[\u200e\u200f\u061c]/g;
+
+const escapeRegExp = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The locale's literals, whitespace matching any run of it, a narrow no-break space included.
+const literalPattern = (text: string) => text.replaceAll(BIDI_MARKS, '').split(/\s+/).map(escapeRegExp).join('\\s*');
+
+// The locale's own digits as ASCII, for a locale that writes others.
+function asciiDigits(text: string, numberingSystem: string): string {
+  if (numberingSystem === 'latn') return text;
+  // By code point: a digit outside the Basic Multilingual Plane is two UTF-16 units.
+  const digits = [...new Intl.NumberFormat('en-US', { numberingSystem, useGrouping: false }).format(1234567890)];
+  return [...text].map((c) => (digits.includes(c) ? String((digits.indexOf(c) + 1) % 10) : c)).join('');
+}
+
+const pad = (n: string) => n.padStart(2, '0');
+
+const sameWallClock = (a: Fields, b: Omit<Fields, 'offset'>) =>
+  a.year === b.year &&
+  a.month === b.month &&
+  a.day === b.day &&
+  a.hour === b.hour &&
+  a.minute === b.minute &&
+  a.second === b.second;
+
+const msOfWallClock = (f: Omit<Fields, 'offset'>) =>
+  Date.UTC(Number(f.year), Number(f.month) - 1, Number(f.day), Number(f.hour), Number(f.minute), Number(f.second));
+
+// `timezone`'s offset from UTC at the whole second `ms`, in milliseconds.
+const offsetMsAt = (ms: number, timezone: string) => msOfWallClock(fieldsIn(new Date(ms), timezone)) - ms;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * A time `formatTimestamp` wrote in the `LOCALE` format, read in `timezone` and `locale`, the
+ * runner's by default, as a wire time. Undefined when the text is not in the locale format;
+ * null when it is but names no time the format writes: a day the month lacks, a wall-clock time
+ * `timezone` skips, a time outside the years the format is written for, or a fraction past the
+ * wire's nine digits. A wall-clock time
+ * `timezone` repeats, the format writing no offset, reads as its first occurrence.
+ */
+export function parseLocaleTime(text: string, timezone: string, locale?: string): string | null | undefined {
+  const formatter =
+    locale === undefined
+      ? localeFormatter(timezone)
+      : new Intl.DateTimeFormat(locale, { ...LOCALE_TIME, timeZone: timezone });
+  const { numberingSystem } = formatter.resolvedOptions();
+  const fields: string[] = [];
+  const pattern = formatter
+    .formatToParts(0)
+    .map((p) => {
+      if (!(p.type in LOCALE_FIELDS)) return literalPattern(p.value);
+      fields.push(p.type);
+      return LOCALE_FIELDS[p.type];
+    })
+    .join('');
+  const plain = asciiDigits(text.replaceAll(BIDI_MARKS, ''), numberingSystem);
+  const m = new RegExp(`^${pattern}$`).exec(plain);
+  if (!m) return undefined;
+  const read = Object.fromEntries(fields.map((type, i) => [type, m[i + 1]]));
+  const wall = {
+    year: read.year,
+    month: pad(read.month),
+    day: pad(read.day),
+    hour: pad(read.hour),
+    minute: read.minute,
+    second: read.second,
+  };
+  // The wall clock at the zone's offsets a day before and a day after, which differ only around
+  // a change of offset. Of the instants that show it, the earlier is the first occurrence.
+  const asUtc = msOfWallClock(wall);
+  const shown = [asUtc - offsetMsAt(asUtc - DAY_MS, timezone), asUtc - offsetMsAt(asUtc + DAY_MS, timezone)].filter(
+    (ms) => sameWallClock(fieldsIn(new Date(ms), timezone), wall),
+  );
+  if (shown.length === 0) return null;
+  const at = Math.min(...shown);
+  if (at < FIRST_LOG_TIME || at >= PAST_LAST_LOG_TIME) return null;
+  return wireTime(at, read.fractionalSecond) ?? null;
 }

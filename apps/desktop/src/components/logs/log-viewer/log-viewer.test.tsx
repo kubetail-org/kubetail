@@ -319,6 +319,18 @@ describe('LogViewer', { timeout: 30_000 }, () => {
     expect(viewport.get().pinnedToEnd).toBe(false);
   });
 
+  it('sends a time picked from the toolbar with every fraction digit typed', async () => {
+    const s = scripted();
+    mount();
+    await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to a time' }));
+    const input = screen.getByPlaceholderText('Timestamp');
+    fireEvent.change(input, { target: { value: '2026-12-20T18:38:01.442987654+09:00' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await frame();
+    expect(s.last().query).toEqual({ kind: 'At', at: '2026-12-20T09:38:01.442987654Z', limit: 300 });
+  });
+
   it('opens at a moment with that line marked as where it landed', async () => {
     const s = scripted();
     const at = line(30).timestamp;
