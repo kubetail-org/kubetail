@@ -76,10 +76,11 @@ function spellInvisible(text: string): Segment[] {
     );
 }
 
-// visibleTitle is text for a tooltip, which cannot mark a spelled character
-// apart: each invisible character is its spelling alone.
-export function visibleTitle(text: string): string {
-  return spellInvisible(text)
+// visibleTitle is text for a tooltip or a label, which cannot mark a spelled
+// character apart: each invisible character is its spelling alone, and with
+// trailing, as visibleSegments spells them.
+export function visibleTitle(text: string, trailing?: 'lines' | 'end' | 'edges'): string {
+  return visibleSegments(text, trailing)
     .map((segment) => segment.text)
     .join('');
 }

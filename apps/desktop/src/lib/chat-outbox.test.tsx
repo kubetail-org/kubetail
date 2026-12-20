@@ -18,7 +18,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogsViewSnapshotInput } from '@/gql/graphql';
 
-import type { Switches } from './chat-outbox';
+import type { Attachment, Switches } from './chat-outbox';
 import type { DashboardSend } from './dashboard-view';
 import type { ModelPick } from './models';
 
@@ -95,6 +95,10 @@ const DASHBOARD: DashboardSend = {
   view: { label: 'Pods · All namespaces' },
   object: { kind: 'Pod', name: 'web-1' },
 };
+
+/** What the user picked in the OS picker. */
+const VALUES: Attachment = { kind: 'File', path: '/home/me/values.yaml' };
+const CODE: Attachment = { kind: 'Folder', path: '/home/me/code' };
 
 const submit = (result: { current: ReturnType<typeof useChatOutbox> }) =>
   act(async () => {
@@ -224,6 +228,7 @@ describe('a send', () => {
         snapshot: null,
         permissionMode: null,
         dashboard: null,
+        attachments: null,
       },
       expect.anything(),
     );
@@ -640,6 +645,165 @@ describe('a send', () => {
       await result.current.askAgain("what's wrong with it?", seeded, OFF, 'f1');
     });
     expect(sendMock.mock.calls[2][0].dashboard).toBeNull();
+  });
+
+  it('attaches what the user picked to the draft, each path once, and detaches it', () => {
+    const { result, rerender } = renderOutbox();
+    act(() => result.current.attach([VALUES, CODE]));
+    act(() => result.current.attach([CODE]));
+    expect(result.current.attachments).toEqual([VALUES, CODE]);
+
+    // A path picked again is the kind the host read this time.
+    const replaced = { kind: 'Folder' as const, path: VALUES.path };
+    act(() => result.current.attach([VALUES, replaced]));
+    expect(result.current.attachments).toEqual([replaced, CODE]);
+    act(() => result.current.attach([VALUES]));
+
+    act(() => result.current.attach([{ kind: 'File', path: '/home/me/notes.md' }]));
+    act(() => result.current.detach(VALUES.path));
+    act(() => result.current.detach('/home/me/notes.md'));
+    expect(result.current.attachments).toEqual([CODE]);
+
+    rerender(['chat', 'c2', '1', seeded]);
+    expect(result.current.attachments).toEqual([]);
+  });
+
+  // The attachments are the draft's: the send that carries them takes them, and one
+  // attached while it was out stays for the next.
+  it('sends the draft with its attachments, and takes those it sent once accepted', async () => {
+    let resolve!: (value: unknown) => void;
+    sendMock.mockReturnValue(
+      new Promise((r) => {
+        resolve = r;
+      }),
+    );
+    const { result } = renderOutbox();
+    act(() => {
+      result.current.setDraft('what is in here?');
+      result.current.attach([VALUES, CODE]);
+    });
+    let done!: Promise<unknown>;
+    act(() => {
+      done = result.current.submit(OFF);
+    });
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([VALUES, CODE]);
+    expect(result.current.send).toMatchObject({ status: 'sending', attachments: [VALUES, CODE] });
+
+    const later: Attachment = { kind: 'File', path: '/home/me/later.md' };
+    act(() => result.current.attach([later]));
+    await act(async () => {
+      resolve(accepted());
+      await done;
+    });
+    expect(result.current.attachments).toEqual([later]);
+  });
+
+  it('keeps the attachments of a refused send on the draft', async () => {
+    sendMock.mockResolvedValue({
+      error: { graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_VALIDATION_ERROR' } }] },
+    });
+    const { result } = renderOutbox();
+    act(() => {
+      result.current.setDraft('why?');
+      result.current.attach([VALUES]);
+    });
+    await submit(result);
+
+    expect(result.current.attachments).toEqual([VALUES]);
+    expect(result.current.draft).toBe('why?');
+  });
+
+  it("keeps the attachments while held and retries with them; Ask again and a resend send none of the draft's", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox();
+    act(() => {
+      result.current.setDraft('what is in here?');
+      result.current.attach([CODE]);
+    });
+    await submit(result);
+    expect(result.current.send).toMatchObject({ status: 'held', attachments: [CODE] });
+
+    sendMock.mockResolvedValue(accepted());
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(sendMock.mock.calls[1][0].attachments).toEqual([CODE]);
+    expect(result.current.attachments).toEqual([]);
+
+    act(() => result.current.settle([{ id: 'm2' }], null));
+    act(() => result.current.attach([VALUES]));
+    await act(async () => {
+      await result.current.askAgain('what is in here?', seeded, OFF, 'f1');
+    });
+    expect(sendMock.mock.calls[2][0].attachments).toBeNull();
+    expect(result.current.attachments).toEqual([VALUES]);
+
+    act(() => result.current.settle([{ id: 'm2' }], null));
+    sendMock.mockResolvedValue(resent());
+    await resendFrom(result, false);
+    expect(sendMock.mock.calls[3][0].attachments).toBeUndefined();
+    expect(result.current.attachments).toEqual([VALUES]);
+  });
+
+  it("hands a created chat's draft no attachments it sent", async () => {
+    const { result, rerender } = renderOutbox(null);
+    act(() => {
+      result.current.setDraft('what is in here?');
+      result.current.attach([CODE]);
+    });
+    await submit(result);
+    expect(result.current.attachments).toEqual([]);
+    rerender(['chat', 'c1', '1', seeded]);
+    expect(result.current.attachments).toEqual([]);
+  });
+
+  // A moved draft is its text: the user picks again for the new chat.
+  it("leaves a deleted chat's attachments behind when its draft moves", () => {
+    const { result, rerender } = renderOutbox();
+    act(() => {
+      result.current.setDraft('why?');
+      result.current.attach([CODE]);
+    });
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.draft).toBe('why?');
+    expect(result.current.attachments).toEqual([]);
+  });
+
+  it("says how many a pick couldn't attach until the draft is sent, and a cancelled pick changes nothing", async () => {
+    const { result } = renderOutbox();
+    act(() => result.current.attach([], 0));
+    expect(result.current.dropped).toBe(0);
+    act(() => result.current.attach([VALUES], 2));
+    expect(result.current.dropped).toBe(2);
+    act(() => result.current.attach([], 0));
+    expect(result.current.dropped).toBe(0);
+    act(() => result.current.attach([], 1));
+    expect(result.current.dropped).toBe(1);
+
+    act(() => result.current.setDraft('what is in here?'));
+    await submit(result);
+    expect(result.current.dropped).toBe(0);
+  });
+
+  it('leaves the outbox as it is when there is nothing to detach', () => {
+    const { result } = renderOutbox();
+    const before = result.current.attachments;
+    act(() => result.current.detach(VALUES.path));
+    expect(result.current.attachments).toBe(before);
+    act(() => result.current.attach([CODE]));
+    const attached = result.current.attachments;
+    act(() => result.current.detach(VALUES.path));
+    expect(result.current.attachments).toBe(attached);
+  });
+
+  it('moves nothing from a chat whose draft has no text and attaches nothing', () => {
+    const { result, rerender } = renderOutbox(null);
+    act(() => result.current.attach([VALUES]));
+    rerender(['chat', 'c1', '1', seeded]);
+    act(() => result.current.moveDraft(null));
+    rerender(['chat', null, '1', seeded]);
+    expect(result.current.attachments).toEqual([VALUES]);
   });
 
   // Committed-but-lost is answered by the request id alone, so the retry goes back
@@ -1102,6 +1266,7 @@ describe('a send', () => {
         snapshot: null,
         permissionMode: null,
         dashboard: null,
+        attachments: null,
       },
       expect.anything(),
     );

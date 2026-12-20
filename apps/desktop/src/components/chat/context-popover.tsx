@@ -12,41 +12,35 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The add-context popup, which will list what a message can carry. The composer opens it
-// from its plus button; the Context panel from its Add link.
+// The add-context popup, which will list what a message can carry. The Context
+// panel opens it from its Add link.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
-import { Plus } from 'lucide-react';
 
-export function ContextPopover({ trigger = 'plus' }: { trigger?: 'plus' | 'link' }) {
-  const link = trigger === 'link';
+import { isWindows } from '@/lib/platform';
+
+export function ContextPopover() {
   return (
     <Popover>
       <PopoverTrigger
         render={
-          link ? (
-            <Button
-              type="button"
-              variant="link"
-              aria-label="Add context"
-              className="h-auto p-0 text-[13px] font-normal text-muted-foreground"
-            />
-          ) : (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Add context"
-              className="shrink-0 rounded-lg"
-            />
-          )
+          <Button
+            type="button"
+            variant="link"
+            aria-label="Add context"
+            className="h-auto p-0 text-[13px] font-normal text-muted-foreground"
+          />
         }
       >
-        {link ? 'Add' : <Plus aria-hidden />}
+        Add
       </PopoverTrigger>
-      <PopoverContent align={link ? 'end' : 'start'} sideOffset={8} className="w-72">
+      <PopoverContent align="end" sideOffset={8} className="w-72">
         <p className="text-sm font-medium">Add context</p>
-        <p className="text-sm text-muted-foreground">Context sources are coming soon.</p>
+        <p className="text-sm text-muted-foreground">
+          {!isWindows() &&
+            'Attach files and folders with the plus button in the message box. Other context sources are coming soon.'}
+          {isWindows() && 'Context sources are coming soon.'}
+        </p>
       </PopoverContent>
     </Popover>
   );

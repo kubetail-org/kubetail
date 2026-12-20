@@ -94,7 +94,7 @@ export function ContextPanel() {
         <h2 id={headingId} className="text-[13px] font-medium text-muted-foreground">
           Context
         </h2>
-        <ContextPopover trigger="link" />
+        <ContextPopover />
       </div>
       <ul className="-mx-2 flex flex-col gap-1">
         <Row icon={StickyNote} label="Instructions" onClick={openMemory} />

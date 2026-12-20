@@ -26,20 +26,34 @@ import type { LogsViewAction } from '@/lib/logs-view';
 import { expectProseText, fakeLogWindows } from '@/test-utils';
 
 // The outbox is the real one, since what the composer draws is its entry.
-const { sendMock, cancelMock, catalog, reexecute, clusterMode, settingsReadError, retrySettings, openDialog } =
-  vi.hoisted(() => {
-    const mode: { current: string | undefined } = { current: 'Manual' };
-    return {
-      openDialog: vi.fn(),
-      clusterMode: mode,
-      settingsReadError: { current: null as string | null },
-      retrySettings: vi.fn(),
-      sendMock: vi.fn(),
-      cancelMock: vi.fn(),
-      reexecute: vi.fn(),
-      catalog: { current: {} },
-    };
-  });
+const {
+  sendMock,
+  cancelMock,
+  catalog,
+  reexecute,
+  clusterMode,
+  settingsReadError,
+  retrySettings,
+  openDialog,
+  pickMock,
+  macOS,
+  windows,
+} = vi.hoisted(() => {
+  const mode: { current: string | undefined } = { current: 'Manual' };
+  return {
+    openDialog: vi.fn(),
+    pickMock: vi.fn(),
+    macOS: { current: false },
+    windows: { current: false },
+    clusterMode: mode,
+    settingsReadError: { current: null as string | null },
+    retrySettings: vi.fn(),
+    sendMock: vi.fn(),
+    cancelMock: vi.fn(),
+    reexecute: vi.fn(),
+    catalog: { current: {} },
+  };
+});
 
 vi.mock('urql', () => ({
   useMutation: (doc: { kind?: string }) => [{}, doc.kind === 'cancel' ? cancelMock : sendMock],
@@ -84,6 +98,14 @@ vi.mock('@/lib/models', async (importOriginal) => ({
 vi.mock('@/lib/dialog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/dialog')>()),
   useDialog: () => ({ openDialog }),
+}));
+// The OS picker, as the host answers it.
+vi.mock('@/lib/attachment-picker', () => ({ pickAttachments: pickMock }));
+// Whether the OS picker takes files and folders together, as macOS's does.
+vi.mock('@/lib/platform', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/platform')>()),
+  isMacOS: () => macOS.current,
+  isWindows: () => windows.current,
 }));
 vi.mock('@/gql', () => ({
   graphql: (source: string) => ({ kind: source.includes('chatCancel') ? 'cancel' : 'send' }),
@@ -380,6 +402,8 @@ beforeEach(() => {
   inWindow.current = null;
   clusterMode.current = 'Manual';
   settingsReadError.current = null;
+  macOS.current = false;
+  windows.current = false;
   catalog.current = answered;
   sendMock.mockResolvedValue(accepted());
   cancelMock.mockResolvedValue({ data: { chatCancel: true } });
@@ -388,11 +412,11 @@ beforeEach(() => {
 describe('ChatComposer', () => {
   const sandboxButton = () => screen.queryByRole('button', { name: /sandbox/i });
 
-  it('draws the add-context button on a new chat and an open one', () => {
+  it('draws the attach button on a new chat and an open one', () => {
     const view = renderComposer({ chatID: null });
-    expect(screen.getByRole('button', { name: 'Add context' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Attach files or folders' })).toBeInTheDocument();
     view.rerender({ chatID: 'c1' });
-    expect(screen.getByRole('button', { name: 'Add context' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Attach files or folders' })).toBeInTheDocument();
   });
 
   // A new chat's box is the page's centrepiece; an open chat's sits under the transcript.
@@ -771,22 +795,23 @@ describe('ChatComposer', () => {
     expect(screen.queryByText('Pick a cluster to start a chat')).toBeNull();
   });
 
-  it('draws a new chat’s box one line high when asked, with the add-context button before the text', () => {
+  it('draws a new chat’s box one line high when asked, with the attach button before the text', () => {
     const view = renderComposer({ chatID: null });
-    const addContextFirst = () =>
+    const attachFirst = () =>
       Boolean(
-        screen.getByRole('button', { name: 'Add context' }).compareDocumentPosition(screen.getByRole('textbox')) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
+        screen
+          .getByRole('button', { name: 'Attach files or folders' })
+          .compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING,
       );
-    expect(addContextFirst()).toBe(false);
+    expect(attachFirst()).toBe(false);
     // 154px empty: a 104px text area over a 48px toolbar, + 2px from the left and bottom edges.
     expect(screen.getByRole('textbox')).toHaveClass('min-h-26');
-    const plus = screen.getByRole('button', { name: 'Add context' }).parentElement!;
+    const plus = screen.getByRole('button', { name: 'Attach files or folders' }).parentElement!;
     expect(plus).toHaveClass('-mb-2.5', 'self-end');
     expect(plus.parentElement).toHaveClass('pb-3', 'pl-0.5');
 
     view.rerender({ oneLine: true });
-    expect(addContextFirst()).toBe(true);
+    expect(attachFirst()).toBe(true);
     expect(screen.getByRole('textbox')).toHaveClass('min-h-12');
   });
 
@@ -2040,6 +2065,183 @@ describe('ChatComposer, the permission mode', () => {
     await click('Send');
     expect(modeButton()).toBeDisabled();
     expect(modeButton()).toHaveTextContent('Read-only');
+  });
+});
+
+describe('attachments', () => {
+  const VALUES = { kind: 'File', path: '/home/me/values.yaml' };
+  const CODE = { kind: 'Folder', path: '/home/me/code' };
+  const HOME = { kind: 'Folder', path: '/home/me' };
+  // What the host answers a pick: the attachments, and how many it could not name.
+  const picked = (...attachments: { kind: string; path: string }[]) => ({ attachments, dropped: 0 });
+  const chips = () =>
+    within(screen.getByRole('list', { name: 'Sent with the message' }))
+      .getAllByRole('listitem')
+      .map((c) => c.textContent);
+
+  // Opens the picker as the user does: off the plus button on macOS, else off its menu.
+  const attach = async (item?: 'Files…' | 'Folder…') => {
+    const user = userEvent.setup();
+    await user.click(button('Attach files or folders'));
+    if (item) await user.click(await screen.findByRole('menuitem', { name: item }));
+  };
+  const renderAttaching = (props: HarnessProps = {}) => renderComposer({ sandboxAvailable: true, ...props });
+  const NO_ACCESS = 'An attached folder is sent as its path alone, and gives this chat no access to it.';
+
+  it('attaches only what the user picked, draws each as a chip, and sends its path alone', async () => {
+    pickMock.mockResolvedValueOnce(picked(VALUES));
+    renderAttaching({ chatID: null });
+    await attach('Files…');
+    expect(pickMock).toHaveBeenLastCalledWith('files');
+    await waitFor(() => expect(chips()).toEqual([VALUES.path]));
+
+    type('what is in here?');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([VALUES]);
+    expect(screen.queryByRole('list', { name: 'Sent with the message' })).toBeNull();
+  });
+
+  it('asks for a folder from the menu off macOS', async () => {
+    pickMock.mockResolvedValueOnce(picked());
+    renderAttaching();
+    await attach('Folder…');
+    expect(pickMock).toHaveBeenLastCalledWith('folder');
+  });
+
+  it('opens one picker for files and folders together on macOS', async () => {
+    macOS.current = true;
+    pickMock.mockResolvedValueOnce(picked(VALUES));
+    renderAttaching();
+    await attach();
+    expect(pickMock).toHaveBeenLastCalledWith('filesAndFolders');
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(chips()).toEqual([VALUES.path]));
+  });
+
+  it('attaches nothing when the user cancels the picker', async () => {
+    pickMock.mockResolvedValueOnce(picked());
+    renderAttaching();
+    await attach('Files…');
+    await waitFor(() => expect(pickMock).toHaveBeenCalledOnce());
+    expect(screen.queryByRole('list', { name: 'Sent with the message' })).toBeNull();
+  });
+
+  it('leaves out an attachment its × removes', async () => {
+    const NOTES = { kind: 'File', path: '/home/me/notes.md' };
+    pickMock.mockResolvedValueOnce(picked(VALUES, NOTES));
+    renderAttaching();
+    await attach('Files…');
+    fireEvent.click(await screen.findByRole('button', { name: `Don't send ${VALUES.path}` }));
+    expect(box()).toHaveFocus();
+    type('and here?');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([NOTES]);
+  });
+
+  it('draws a held send’s attachments with no ×, and offers no attaching until it settles', async () => {
+    pickMock.mockResolvedValueOnce(picked(VALUES));
+    sendMock.mockResolvedValue(dropped());
+    renderAttaching();
+    await attach('Files…');
+    type('what is in here?');
+    await click('Send');
+    expect(screen.getByTestId('send-status')).toHaveTextContent('held');
+    expect(screen.getByText(VALUES.path)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: `Don't send ${VALUES.path}` })).toBeNull();
+    expect(button('Attach files or folders')).toBeDisabled();
+  });
+
+  it('says how many to remove past the limit, and holds Send until they go', async () => {
+    const many = Array.from({ length: 12 }, (_, i) => ({ kind: 'File', path: `/home/me/f${i}.txt` }));
+    pickMock.mockResolvedValueOnce(picked(...many));
+    renderAttaching();
+    await attach('Files…');
+    expect(
+      await screen.findByText('A message carries at most 10 attachments. Remove 2 to send it.'),
+    ).toBeInTheDocument();
+    type('all of these?');
+    expect(button('Send')).toBeDisabled();
+
+    fireEvent.click(button(`Don't send ${many[0].path}`));
+    fireEvent.click(button(`Don't send ${many[1].path}`));
+    expect(screen.queryByText(/at most 10 attachments/)).toBeNull();
+    expect(button('Send')).toBeEnabled();
+  });
+
+  it('says a picked path the host could not name was not attached', async () => {
+    pickMock.mockResolvedValueOnce({ attachments: [VALUES], dropped: 2 });
+    renderAttaching();
+    await attach('Files…');
+    expect(
+      await screen.findByText("2 picked items weren't attached: Kubetail couldn't read them."),
+    ).toBeInTheDocument();
+    expect(screen.getByText(VALUES.path)).toBeInTheDocument();
+  });
+
+  // The note is the draft's: another cluster's new chat has its own, and a picker
+  // that answers after the switch fills the draft it was opened for.
+  it('says what a pick left out beside the draft it was picked into, wherever the picker answers', async () => {
+    pickMock.mockResolvedValueOnce({ attachments: [VALUES], dropped: 1 });
+    const view = renderAttaching({ chatID: null });
+    await attach('Files…');
+    const note = "1 picked item wasn't attached: Kubetail couldn't read it.";
+    expect(await screen.findByText(note)).toBeInTheDocument();
+
+    view.rerender({ clusterID: '2' });
+    expect(screen.queryByText(note)).toBeNull();
+    let answerPick!: (picked: unknown) => void;
+    pickMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerPick = resolve;
+      }),
+    );
+    await attach('Files…');
+    view.rerender({ clusterID: '1' });
+    await act(async () => answerPick({ attachments: [CODE], dropped: 2 }));
+    expect(chips()).toEqual([VALUES.path]);
+    expect(screen.getByText(note)).toBeInTheDocument();
+
+    view.rerender({ clusterID: '2' });
+    expect(chips()).toEqual([CODE.path]);
+    expect(screen.getByText("2 picked items weren't attached: Kubetail couldn't read them.")).toBeInTheDocument();
+    expect(screen.queryByText(note)).toBeNull();
+  });
+
+  it('opens no picker on Windows, and says why', async () => {
+    windows.current = true;
+    renderAttaching();
+    await attach();
+    expect(await screen.findByText('Attaching files and folders is not available on Windows.')).toBeInTheDocument();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(pickMock).not.toHaveBeenCalled();
+  });
+
+  // An attachment is a path, which the model reads through Read's request: it needs no sandbox.
+  it.each([
+    ['on a machine with no sandbox', { sandboxAvailable: false }],
+    ['before the machine has said whether it has one', { sandboxAvailable: undefined }],
+    ['in a chat outside the sandbox', { sandboxAvailable: true, sandboxDisabled: true }],
+  ])('attaches %s', async (_, props) => {
+    pickMock.mockResolvedValueOnce(picked(CODE));
+    renderComposer(props);
+    await attach('Folder…');
+    await waitFor(() => expect(chips()).toEqual([CODE.path]));
+    expect(screen.getByText(NO_ACCESS)).toBeInTheDocument();
+  });
+
+  // Attaching grants nothing: a send carries the folder's path, wide or not, and waits on no warning.
+  it('sends an attached folder as its path alone, with no grant', async () => {
+    pickMock.mockResolvedValueOnce(picked(VALUES, HOME));
+    renderAttaching();
+    await attach('Folder…');
+    await waitFor(() => expect(chips()).toEqual([VALUES.path, HOME.path]));
+    expect(screen.getByText(/gives this chat no access to it/)).toBeInTheDocument();
+
+    type('what is in here?');
+    await click('Send');
+    expect(sendMock).toHaveBeenCalledOnce();
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([VALUES, HOME]);
+    expect(sendMock.mock.calls[0][0]).not.toHaveProperty('access');
   });
 });
 
