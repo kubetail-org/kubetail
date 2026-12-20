@@ -30,6 +30,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
 const { phaseOf } = await import('@/lib/graphql/use-folded-subscription');
 const {
   actionKindLabel,
+  attachmentsOf,
   chatModeOf,
   chatTitleOf,
   chatTitleHasLineBreak,
@@ -973,5 +974,52 @@ describe('queryResultOf', () => {
     ['a row that is not an array', '{"columns":["a"],"rows":["x"]}'],
   ])('answers null for %s', (_, output) => {
     expect(queryResultOf(output)).toBeNull();
+  });
+});
+
+describe('attachmentsOf', () => {
+  // As Local-Server's withAttachments writes the section, after the card's own.
+  const section = (json: string) =>
+    `## Cluster\n\n\`\`\`json\n{}\n\`\`\`\n\n## Attachments\n\n\`\`\`json\n${json}\n\`\`\``;
+  const question = (text: string) => [
+    { type: 'context', text },
+    { type: 'text', text: 'why?' },
+  ];
+
+  it('reads the files, then the folders, of the context block that opens the question', () => {
+    expect(attachmentsOf(question(section('{"folders":["/srv/app"],"files":["/tmp/a.log","/tmp/b.log"]}')))).toEqual([
+      { kind: 'File', path: '/tmp/a.log' },
+      { kind: 'File', path: '/tmp/b.log' },
+      { kind: 'Folder', path: '/srv/app' },
+    ]);
+  });
+
+  it('reads a section that opens the block', () => {
+    expect(attachmentsOf(question('## Attachments\n\n```json\n{"folders":["/srv"]}\n```'))).toEqual([
+      { kind: 'Folder', path: '/srv' },
+    ]);
+  });
+
+  it.each([
+    ['content that is not a list', 'nope'],
+    ['no blocks', []],
+    ['a first block that is not an object', [null]],
+    ['a first block that is not context', [{ type: 'text', text: section('{"files":["/a"]}') }]],
+    [
+      'a context block that is not first',
+      [
+        { type: 'text', text: 'why?' },
+        { type: 'context', text: section('{"files":["/a"]}') },
+      ],
+    ],
+    ['a context block with no text', [{ type: 'context' }]],
+    ['no Attachments section', question('## Cluster\n\n```json\n{}\n```')],
+    ['a heading inside another section', question('x ## Attachments\n\n```json\n{"files":["/a"]}\n```')],
+    ['a body that is not JSON', question(section('{"files":'))],
+    ['a body that is not an object', question(section('null'))],
+    ['a path that is not text', question(section('{"files":["/a",1]}'))],
+    ['folders that are not a list', question(section('{"folders":"/a"}'))],
+  ])('reads none from %s', (_, content) => {
+    expect(attachmentsOf(content)).toEqual([]);
   });
 });

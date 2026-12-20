@@ -170,7 +170,7 @@ func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.Clu
 
 func (c refusingChat) Cancel(context.Context, chat.ChatID) error { return c.err }
 
-func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, chat.SendSwitches, string, string, string, string, string) (chat.ChatMessage, error) {
+func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, chat.SendSwitches, string, string, string, string, string, []chat.Attachment) (chat.ChatMessage, error) {
 	return chat.ChatMessage{}, c.err
 }
 
@@ -180,6 +180,7 @@ type resent struct {
 	from     chat.MessageID
 	switches chat.SendSwitches
 	content  string
+	attached []chat.Attachment
 }
 
 // resendingChat hands each resend to resends and answers an empty message. Any
@@ -189,8 +190,8 @@ type resendingChat struct {
 	resends chan resent
 }
 
-func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, switches chat.SendSwitches, _, _, _, _, content string) (chat.ChatMessage, error) {
-	c.resends <- resent{chatID: chatID, from: from, switches: switches, content: content}
+func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, switches chat.SendSwitches, _, _, _, _, content string, attached []chat.Attachment) (chat.ChatMessage, error) {
+	c.resends <- resent{chatID: chatID, from: from, switches: switches, content: content, attached: attached}
 	return chat.ChatMessage{}, nil
 }
 

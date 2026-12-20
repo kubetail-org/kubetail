@@ -1731,7 +1731,11 @@ func TestChatResendPassesItsArguments(t *testing.T) {
 		requestID: "`+appdb.NewID()+`", content: "hello?") { id } }`)
 
 	assert.Equal(t, resent{chatID: "c", from: "u", switches: chat.SendSwitches{SandboxDisabled: true}, content: "hello?"},
-		testutil.Recv(t, resends, "the resend"))
+		testutil.Recv(t, resends, "the resend"), "an Edit's, which names no attachments")
+
+	mutate(t, srv, `mutation { chatResend(chatID: "c", fromID: "u", sandboxDisabled: false, networkEnabled: false, providerID: "fake", modelID: "fake", effort: "high",
+		requestID: "`+appdb.NewID()+`", content: "hello?", attachments: [{kind: Folder, path: "/srv/code"}]) { id } }`)
+	assert.Equal(t, resent{chatID: "c", from: "u", content: "hello?", attached: []chat.Attachment{{Kind: chat.AttachmentFolder, Path: "/srv/code"}}}, testutil.Recv(t, resends, "a Reload's resend"))
 }
 
 // chatSend hands the service the snapshot it was sent, field by field, and nil

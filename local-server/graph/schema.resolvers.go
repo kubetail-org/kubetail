@@ -513,11 +513,11 @@ func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID,
 }
 
 // ChatResend is the resolver for the chatResend field.
-func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, providerID string, modelID string, effort string, requestID string, content string) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Resend(ctx, chatID, fromID, chat.SendSwitches{
 		SandboxDisabled: sandboxDisabled,
 		NetworkEnabled:  networkEnabled,
-	}, providerID, modelID, effort, requestID, content)
+	}, providerID, modelID, effort, requestID, content, attachmentsOf(attachments))
 	if err != nil {
 		return nil, chatErr(err)
 	}

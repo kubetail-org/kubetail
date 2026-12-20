@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
@@ -204,9 +205,9 @@ func TestANewChatItsAttachmentsOverflowIsRefusedAndWritesNothing(t *testing.T) {
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 }
 
-// A resend attaches nothing: the question it files in place of one that
-// attached carries no Attachments section.
-func TestAResendAttachesNothing(t *testing.T) {
+// A resend attaches what it names: a Reload its question's, an Edit none. One
+// it cannot carry is refused before anything is deleted.
+func TestAResendAttachesWhatItNames(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
@@ -216,9 +217,20 @@ func TestAResendAttachesNothing(t *testing.T) {
 	require.NoError(t, err)
 	asked := questions(t, s, first.ChatID)[0]
 
-	reload, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "what is in here?")
+	reload, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "what is in here?", []Attachment{code})
 	require.NoError(t, err)
 	awaitSettled(t, s, reload.ChatID, reload.ID)
+	assert.Equal(t, map[string]any{"folders": []any{code.Path}}, attachmentsSectionOf(t, s, first.ChatID))
+	assert.Zero(t, rowsIn(t, s.db, "folder_grants"))
+
+	asked = questions(t, s, first.ChatID)[0]
+	_, err = s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("3"), "what is in here?", []Attachment{{Kind: AttachmentFile, Path: "notes.txt"}})
+	assert.ErrorIs(t, err, ErrBadRequest)
+	assert.Equal(t, asked.ID, questions(t, s, first.ChatID)[0].ID, "nothing deleted")
+
+	edit, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("4"), "what else?", nil)
+	require.NoError(t, err)
+	awaitSettled(t, s, edit.ChatID, edit.ID)
 	assert.Nil(t, attachmentsSectionOf(t, s, first.ChatID))
 }
 
@@ -290,4 +302,31 @@ func TestASendItsAttachmentsOverflowIsRefusedAndWritesNothing(t *testing.T) {
 	assert.ErrorIs(t, err, ErrChatContextFull)
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
 	assert.Equal(t, 1, tableCount(t, s.db, "agent_runs"))
+}
+
+// A Reload that attaches its question's files again counts them before any
+// task is stopped: one they push past the model's ceiling is refused and
+// deletes nothing, though an Edit of the same question would fit.
+func TestAReloadItsAttachmentsOverflowStopsNoTask(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s, f, target := fullBut(t, tt)
+	first := converse(t, s, nil, "fake", "fake", "what is a pod?")
+	file := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "notes.txt")}
+	f.SetToolCalls(taskCall())
+	// On the model with no stated window, so the attachment fits this time.
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake-wide", "", reqID("2"), "start it", SendContext{Attachments: []Attachment{file}})
+	require.NoError(t, err)
+	ft := testutil.Recv(t, tt.ready, "the task to start")
+	awaitSettled(t, s, first.ChatID, sent.ID)
+	question := transcriptOf(t, s, first.ChatID)[2]
+	require.NoError(t, s.checkRoom(t.Context(), first.ChatID, question.Seq, target, 0), "an Edit fits")
+
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "", reqID("3"), "start it", []Attachment{file})
+
+	assert.ErrorIs(t, err, ErrChatContextFull)
+	assert.Empty(t, ft.stopsSeen())
+	assert.Len(t, transcriptOf(t, s, first.ChatID), 4)
+	ft.exit(0)
 }

@@ -19,6 +19,7 @@ import { useMemo } from 'react';
 
 import { graphql } from '@/gql';
 import type {
+  ChatAttachmentInput,
   ChatMessageCollectionWatchSubscription,
   ChatMode,
   ChatCollectionWatchSubscription,
@@ -562,6 +563,41 @@ export function textOf(content: unknown): string {
     }
   });
   return text;
+}
+
+// Opens the Attachments section of a question's context block, as Local-Server's
+// `withAttachments` writes it. JSON escapes every newline, so no path spells it.
+const ATTACHMENTS_HEADING = '## Attachments\n\n```json\n';
+
+const isPathList = (list: unknown): list is string[] => Array.isArray(list) && list.every((p) => typeof p === 'string');
+
+/**
+ * The files and folders a question attached, files first, which a Reload
+ * sends again: from the Attachments section of the context block that opens
+ * the message. None when it has none, or when the
+ * section does not read as Local-Server writes it. The paths are the user's
+ * picks, drawn as text.
+ */
+export function attachmentsOf(content: unknown): ChatAttachmentInput[] {
+  if (!Array.isArray(content) || typeof content[0] !== 'object' || content[0] === null) return [];
+  const { type, text } = content[0] as { type?: unknown; text?: unknown };
+  if (type !== 'context' || typeof text !== 'string') return [];
+  const i = text.indexOf(ATTACHMENTS_HEADING);
+  if (i < 0 || (i > 0 && !text.slice(0, i).endsWith('\n\n'))) return [];
+  const [body] = text.slice(i + ATTACHMENTS_HEADING.length).split('\n```', 1);
+  let section: unknown;
+  try {
+    section = JSON.parse(body);
+  } catch {
+    return [];
+  }
+  if (typeof section !== 'object' || section === null) return [];
+  const { files = [], folders = [] } = section as { files?: unknown; folders?: unknown };
+  if (!isPathList(files) || !isPathList(folders)) return [];
+  return [
+    ...files.map((path) => ({ kind: 'File' as const, path })),
+    ...folders.map((path) => ({ kind: 'Folder' as const, path })),
+  ];
 }
 
 /** A call's kind, spelled. Keyed by the generated union, so a new kind is a type error here. */

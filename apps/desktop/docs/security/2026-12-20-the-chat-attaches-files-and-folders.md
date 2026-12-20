@@ -38,11 +38,13 @@ The living model is [security-model.md](../security-model.md) (MODEL-59, MODEL-6
   (`says an attached folder gives the chat no access, and where to grant it in the sandbox`).
 - **An attachment rides its own message**, which always stores its context block. A later send, a
   notice turn and a subagent's brief carry none. A held send keeps its attachments for Retry. A
-  moved draft carries its text alone. Ask again and a resend, a Reload or an Edit, send none
-  (`TestARepeatedAttachmentRidesEachQuestion`, `TestANoticeTurnDropsTheView`,
-  `TestTheSubagentsBriefCarriesNoView`, `TestAResendAttachesNothing`).
-- **A path is drawn as text.** Each chip spells an invisible
-  character, a trailing space and a newline at either end, marks each spelling apart and keeps every space, so two paths never
+  moved draft carries its text alone. A Reload sends its question's paths again, checked before
+  anything is deleted; Ask again and an Edit send none (`TestARepeatedAttachmentRidesEachQuestion`,
+  `TestANoticeTurnDropsTheView`, `TestTheSubagentsBriefCarriesNoView`,
+  `TestAResendAttachesWhatItNames`, `lists what a Reload attaches again and sends it`,
+  `says an Edit sends without the attachments, and sends none`).
+- **A path is drawn as text.** Each chip and the Reload dialog spell an invisible
+  character and a trailing space, and a chip a newline at either end. Each marks a spelling apart and keeps every space, so two paths never
   look alike. The ×'s label spells every tab and newline, a trailing space and each space after
   the first in a run, since an accessible name collapses them (`draws each attachment by its path, spelling a reordering character, with a × that detaches
   it`, `keeps a path's spaces and spells its trailing ones, in the chip and the ×'s label`,
@@ -52,7 +54,7 @@ The living model is [security-model.md](../security-model.md) (MODEL-59, MODEL-6
 
 - **The path stays in the transcript.** Every later send carries it, to whichever provider that
   send names.
-- **A script in the webview could name any path** on a send. Local-Server cannot tell
+- **A script in the webview could name any path**, on a send or a resend. Local-Server cannot tell
   a picked path from one a script names. A path reads nothing and grants nothing by itself.
 - **A ×'s label cannot mark a spelling apart.** A path that holds a spelling literally, such as
   `\u{20}` in its name, can name its × as another path does, as every label drawn through

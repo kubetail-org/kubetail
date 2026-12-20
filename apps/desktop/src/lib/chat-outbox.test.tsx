@@ -47,10 +47,14 @@ type Pick = ModelPick;
 const seeded: Pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
 
 // Opens a Reload or Edit's dialog on q1, as the transcript does, and sends it.
-const resendFrom = async (result: { current: ReturnType<typeof useChatOutbox> }, edit: boolean) => {
+const resendFrom = async (
+  result: { current: ReturnType<typeof useChatOutbox> },
+  edit: boolean,
+  attachments?: Attachment[],
+) => {
   act(() => result.current.openRewind('q1', edit, 'what is a node?'));
   await act(async () => {
-    await result.current.resend(seeded, OFF);
+    await result.current.resend(seeded, OFF, attachments);
   });
 };
 
@@ -741,7 +745,7 @@ describe('a send', () => {
     act(() => result.current.settle([{ id: 'm2' }], null));
     sendMock.mockResolvedValue(resent());
     await resendFrom(result, false);
-    expect(sendMock.mock.calls[3][0].attachments).toBeUndefined();
+    expect(sendMock.mock.calls[3][0].attachments).toBeNull();
     expect(result.current.attachments).toEqual([VALUES]);
   });
 
@@ -1400,6 +1404,7 @@ describe('a send', () => {
         effort: seeded.effort,
         requestID: expect.any(String),
         content: 'what is a node?',
+        attachments: null,
       },
       expect.anything(),
     );
@@ -1420,6 +1425,20 @@ describe('a send', () => {
 
     act(() => result.current.settle([{ id: 'q3' }, { id: 'm3' }], null));
     expect(result.current.send).toEqual({ status: 'idle' });
+  });
+
+  // Retry names the question's attachments again, so the held send shows them; an Edit sends none.
+  it("sends a Reload its question's attachments, keeps them while held, and sends an Edit none", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const { result } = renderOutbox();
+    await resendFrom(result, false, [CODE, VALUES]);
+    expect(result.current.send).toMatchObject({ status: 'held', fromID: 'q1', attachments: [CODE, VALUES] });
+    expect(sendMock.mock.calls[0][0].attachments).toEqual([CODE, VALUES]);
+    act(() => result.current.discard());
+
+    await resendFrom(result, true, [CODE, VALUES]);
+    expect(result.current.send).toMatchObject({ status: 'held', edit: true, attachments: [] });
+    expect(sendMock.mock.calls[1][0].attachments).toBeNull();
   });
 
   it('retries a held resend as the same resend', async () => {

@@ -87,6 +87,7 @@ const ChatResendMutation = graphql(`
     $effort: String!
     $requestID: String!
     $content: String!
+    $attachments: [ChatAttachmentInput!]
   ) {
     chatResend(
       chatID: $chatID
@@ -98,6 +99,7 @@ const ChatResendMutation = graphql(`
       effort: $effort
       requestID: $requestID
       content: $content
+      attachments: $attachments
     ) {
       id
       chatID
@@ -137,8 +139,8 @@ export const MAX_ATTACHMENTS = 10;
 
 /**
  * What a send's question carries beside its text: the snapshot of the focused log
- * view, the dashboard context and the attachments. Ask again and a resend carry
- * none.
+ * view, the dashboard context and the attachments. Ask again and a resend carry none
+ * of the draft's: a Reload carries its question's attachments.
  */
 type Carried = {
   snapshot: LogsViewSnapshotInput | null;
@@ -506,6 +508,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       effort: pick.effort,
       requestID,
       content,
+      attachments: attachments.length > 0 ? attachments : null,
     };
     const { error, message } =
       chatID && fromID
@@ -523,7 +526,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
               snapshot,
               permissionMode: switches.permissionMode,
               dashboard: dashboard?.input ?? null,
-              attachments: attachments.length > 0 ? attachments : null,
               ...turn,
             },
             SEND_CONTEXT,
@@ -768,10 +770,11 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
      * and everything after it, and files the dialog's text in its place, as an
      * Edit typed it or as the question was. Like Ask again, it is a fresh send
      * under a new id that carries the pick it names, rides the entry's one send,
-     * and sends no toggle, snapshot, dashboard context or attachments. Accepted or
-     * held, it closes the dialog; refused, the dialog holds the text and why.
+     * and sends no toggle, snapshot or dashboard context. A Reload sends
+     * `attachments`, its question's; an Edit attaches none. Accepted or held, it
+     * closes the dialog; refused, the dialog holds the text and why.
      */
-    resend: async (ran: ModelPick, switches: Switches) => {
+    resend: async (ran: ModelPick, switches: Switches, attachments: Attachment[] = NO_ATTACHMENTS) => {
       const { rewind } = entry;
       if (!clusterID || !rewind || entry.send.status !== 'idle') return;
       const content = rewind.edit ? rewind.text.trim() : rewind.text;
@@ -782,7 +785,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         ran,
         switches,
         null,
-        NOTHING_CARRIED,
+        { ...NOTHING_CARRIED, attachments: rewind.edit ? NO_ATTACHMENTS : attachments },
         false,
         rewind.fromID,
         rewind.edit,
