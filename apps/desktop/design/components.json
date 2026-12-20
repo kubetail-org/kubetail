@@ -108,7 +108,7 @@
       "figma": {
         "node": "7:262",
         "name": "AppBar/Actions",
-        "hash": "78658143baeff80d"
+        "hash": "961e81949a007a17"
       },
       "code": [
         {
@@ -141,7 +141,7 @@
       "code": [
         {
           "path": "src/components/shell/context-omnibox/omnibox.tsx",
-          "blob": "50081d251e48aa348e63a4d9d4b6c0c48ca8c740"
+          "blob": "12507451b0893825739720c68ee605678034bc87"
         }
       ]
     },
@@ -164,7 +164,7 @@
       "figma": {
         "node": "22:203",
         "name": "AppBar",
-        "hash": "c5ebc0294f147824"
+        "hash": "66009214f317f2ac"
       },
       "code": [
         {
@@ -178,12 +178,12 @@
       "figma": {
         "node": "3060:14938",
         "name": "DashboardBreadcrumbBar",
-        "hash": "f8ba20c1e7abc2b4"
+        "hash": "8b03121f1a17f6ef"
       },
       "code": [
         {
           "path": "src/components/dashboard/breadcrumb-bar/bar.tsx",
-          "blob": "7e25a482aa77a4e81ad27156db8427dfc4eaac5d"
+          "blob": "d10980a986091d362ae15063355efebbea224051"
         }
       ]
     },
@@ -281,7 +281,7 @@
       "figma": {
         "node": "10:128",
         "name": "ObjectsTable/PodRow",
-        "hash": "9d82487e59a361b0"
+        "hash": "c9a53f854528bdae"
       },
       "code": [
         {
@@ -290,7 +290,7 @@
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "403dcb9b4c47735fc1d71d28e2bcde96216a9a84"
+          "blob": "3505ebee91569de15755c0573375342259d7b771"
         }
       ]
     },
@@ -304,11 +304,11 @@
       "code": [
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "403dcb9b4c47735fc1d71d28e2bcde96216a9a84"
+          "blob": "3505ebee91569de15755c0573375342259d7b771"
         },
         {
           "path": "src/components/dashboard/events-table/table.tsx",
-          "blob": "1df1a1a1b508f2808262b4197ad9e7ed5e1ca000"
+          "blob": "d9316656b4b37ac7c45be044b777b670d6542ebe"
         }
       ]
     },
@@ -345,7 +345,7 @@
       "figma": {
         "node": "3296:2267",
         "name": "DetailPane/Header",
-        "hash": "153494b06b7e88a7"
+        "hash": "b113187e25cde6bf"
       },
       "code": [
         {
@@ -355,12 +355,12 @@
         {
           "path": "src/components/dashboard/objects-table/detail.tsx",
           "symbol": "Title",
-          "blob": "30a4928eda56035e5faf8498515c8ce3493b5521"
+          "blob": "7be025ddf63119a34ce0b0955e70d2cb686a0477"
         },
         {
           "path": "src/components/dashboard/events-table/detail.tsx",
           "symbol": "Title",
-          "blob": "fd890f7d1e439b6b42a7840b26149af7f14dd4d0"
+          "blob": "2263e3aa5d373194066dcf9b24bba6f5b83ee611"
         }
       ]
     },
@@ -375,7 +375,7 @@
         {
           "path": "src/components/dashboard/objects-table/list.tsx",
           "symbol": "listColumns",
-          "blob": "f07911fb107cb191667d4b2f883bf04f4ab4094c"
+          "blob": "0236abc7446261e0e9ea88f6caf13456a0fe5414"
         }
       ]
     },
@@ -390,7 +390,7 @@
         {
           "path": "src/components/dashboard/objects-table/list.tsx",
           "symbol": "ObjectsList",
-          "blob": "f07911fb107cb191667d4b2f883bf04f4ab4094c"
+          "blob": "0236abc7446261e0e9ea88f6caf13456a0fe5414"
         }
       ]
     },
@@ -405,7 +405,7 @@
         {
           "path": "src/components/dashboard/events-table/list.tsx",
           "symbol": "listColumns",
-          "blob": "d6675611f8563143a71656b9b540b10031e0edab"
+          "blob": "88038c36cbba3b2a53bcf09b667a9f63bb018b8b"
         }
       ]
     },
@@ -420,7 +420,7 @@
         {
           "path": "src/components/dashboard/events-table/list.tsx",
           "symbol": "EventsList",
-          "blob": "d6675611f8563143a71656b9b540b10031e0edab"
+          "blob": "88038c36cbba3b2a53bcf09b667a9f63bb018b8b"
         }
       ]
     },
@@ -429,13 +429,13 @@
       "figma": {
         "node": "3297:2255",
         "name": "PodDetailsCard",
-        "hash": "0e8c67eaadc74456"
+        "hash": "c5bcc5b88cee3862"
       },
       "code": [
         {
           "path": "src/components/dashboard/objects-table/cards/pods.tsx",
           "symbol": "PodDetailsCard",
-          "blob": "c731db5fc085ccd301aa64033567478b0cdf99d0"
+          "blob": "fc3b0ee4250408759ec58c55d1feb3cd5f2c770d"
         }
       ]
     },
@@ -450,7 +450,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/pods.tsx",
           "symbol": "ContainersCard",
-          "blob": "c731db5fc085ccd301aa64033567478b0cdf99d0"
+          "blob": "fc3b0ee4250408759ec58c55d1feb3cd5f2c770d"
         },
         {
           "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
@@ -469,7 +469,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/pods.tsx",
           "symbol": "ResourcesCard",
-          "blob": "c731db5fc085ccd301aa64033567478b0cdf99d0"
+          "blob": "fc3b0ee4250408759ec58c55d1feb3cd5f2c770d"
         },
         {
           "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
@@ -488,7 +488,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/generic.tsx",
           "symbol": "ConditionsCard",
-          "blob": "e575fe34340dc1dfdc6cf8af09cf0c7cfd7dd82a"
+          "blob": "3de2cd7761e8236878247ee3efb677429b24210e"
         },
         {
           "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
@@ -506,7 +506,7 @@
       "code": [
         {
           "path": "src/components/dashboard/objects-table/cards/events.tsx",
-          "blob": "a97c415acdb07143ad64a27561cf9afdee76c277"
+          "blob": "9f1f3e590c99aae641f22e42caf4faad83357bbc"
         },
         {
           "path": "src/components/dashboard/objects-table/cards/small-table.tsx",
@@ -525,7 +525,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/generic.tsx",
           "symbol": "LabelsCard",
-          "blob": "e575fe34340dc1dfdc6cf8af09cf0c7cfd7dd82a"
+          "blob": "3de2cd7761e8236878247ee3efb677429b24210e"
         }
       ]
     },
@@ -534,13 +534,13 @@
       "figma": {
         "node": "3297:2497",
         "name": "NodeDetailsCard",
-        "hash": "8e037db95c636d13"
+        "hash": "6e8ea1e3155af635"
       },
       "code": [
         {
           "path": "src/components/dashboard/objects-table/cards/nodes.tsx",
           "symbol": "NodeDetailsCard",
-          "blob": "bd98de1b8502097acbcc2745361e97a09ee55b5a"
+          "blob": "380d9168028b27b2c0ca5129cbab91ed76185fa3"
         }
       ]
     },
@@ -555,7 +555,7 @@
         {
           "path": "src/components/dashboard/objects-table/cards/nodes.tsx",
           "symbol": "CapacityCard",
-          "blob": "bd98de1b8502097acbcc2745361e97a09ee55b5a"
+          "blob": "380d9168028b27b2c0ca5129cbab91ed76185fa3"
         }
       ]
     },
@@ -570,7 +570,7 @@
         {
           "path": "src/components/dashboard/events-table/detail.tsx",
           "symbol": "EventDetail",
-          "blob": "fd890f7d1e439b6b42a7840b26149af7f14dd4d0"
+          "blob": "2263e3aa5d373194066dcf9b24bba6f5b83ee611"
         }
       ]
     },
@@ -579,13 +579,13 @@
       "figma": {
         "node": "3297:2570",
         "name": "EventDetail/Details",
-        "hash": "55523af52ab89ec0"
+        "hash": "ec9066b4c03043de"
       },
       "code": [
         {
           "path": "src/components/dashboard/events-table/detail.tsx",
           "symbol": "Details",
-          "blob": "fd890f7d1e439b6b42a7840b26149af7f14dd4d0"
+          "blob": "2263e3aa5d373194066dcf9b24bba6f5b83ee611"
         }
       ]
     },
@@ -600,7 +600,7 @@
         {
           "path": "src/components/dashboard/events-table/detail.tsx",
           "symbol": "OtherEvents",
-          "blob": "fd890f7d1e439b6b42a7840b26149af7f14dd4d0"
+          "blob": "2263e3aa5d373194066dcf9b24bba6f5b83ee611"
         }
       ]
     },
@@ -632,7 +632,7 @@
       "figma": {
         "node": "3298:2607",
         "name": "ObjectsTable/NodeRow",
-        "hash": "ffc468a8bd8636a2"
+        "hash": "6118be46e56c9b84"
       },
       "code": [
         {
@@ -642,7 +642,7 @@
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "403dcb9b4c47735fc1d71d28e2bcde96216a9a84"
+          "blob": "3505ebee91569de15755c0573375342259d7b771"
         }
       ]
     },
@@ -664,7 +664,7 @@
         },
         {
           "path": "src/components/dashboard/events-table/columns.tsx",
-          "blob": "14f36a6721d543663bbf00239ad9173f44cd5ec7"
+          "blob": "e911112bd15947f531987b7b62c468ea8e6bc27f"
         }
       ]
     },
@@ -673,16 +673,16 @@
       "figma": {
         "node": "3298:2703",
         "name": "EventsTable/Row",
-        "hash": "921da60e65d864ce"
+        "hash": "c7a7227113b235ee"
       },
       "code": [
         {
           "path": "src/components/dashboard/events-table/columns.tsx",
-          "blob": "14f36a6721d543663bbf00239ad9173f44cd5ec7"
+          "blob": "e911112bd15947f531987b7b62c468ea8e6bc27f"
         },
         {
           "path": "src/components/dashboard/events-table/table.tsx",
-          "blob": "1df1a1a1b508f2808262b4197ad9e7ed5e1ca000"
+          "blob": "d9316656b4b37ac7c45be044b777b670d6542ebe"
         }
       ]
     },
@@ -696,7 +696,7 @@
       "code": [
         {
           "path": "src/components/dashboard/overview/tiles.tsx",
-          "blob": "adc6eb212ed0b2c7d27e00db86cbb4803416ba93"
+          "blob": "0de5ebbe6b2f14787c914e7487d4727e85126c66"
         }
       ]
     },
@@ -705,16 +705,16 @@
       "figma": {
         "node": "3978:4159",
         "name": "Overview/NeedsAttention",
-        "hash": "5f6cd38138ed28a3"
+        "hash": "64563bd1c7c3c9a1"
       },
       "code": [
         {
           "path": "src/components/dashboard/overview/needs-attention.tsx",
-          "blob": "8c099590a4095ce2e058d96946fd8b63ac64d0de"
+          "blob": "83305ece8eecd8b836596a07141119d7aebc6dc0"
         },
         {
           "path": "src/components/dashboard/overview/card.tsx",
-          "blob": "d004c6bfdeb30e4308892d06b2f4527e0897191b"
+          "blob": "683ee6ce70e68c248b6f4838fd1d5802087df59b"
         }
       ]
     },
@@ -732,7 +732,7 @@
         },
         {
           "path": "src/components/dashboard/overview/card.tsx",
-          "blob": "d004c6bfdeb30e4308892d06b2f4527e0897191b"
+          "blob": "683ee6ce70e68c248b6f4838fd1d5802087df59b"
         }
       ]
     },
@@ -750,7 +750,7 @@
         },
         {
           "path": "src/components/dashboard/overview/card.tsx",
-          "blob": "d004c6bfdeb30e4308892d06b2f4527e0897191b"
+          "blob": "683ee6ce70e68c248b6f4838fd1d5802087df59b"
         }
       ]
     },
@@ -759,12 +759,12 @@
       "figma": {
         "node": "3979:2911",
         "name": "OverviewGlance",
-        "hash": "8c448af230a44aa8"
+        "hash": "714422f907827bf5"
       },
       "code": [
         {
           "path": "src/components/dashboard/overview/glance.tsx",
-          "blob": "ac77cd0948f71cf3e4eb37d4f131687258ef505a"
+          "blob": "9776604f99eddf2f3b7d3d4a9638a3decba0e66c"
         }
       ],
       "notes": [
@@ -828,7 +828,7 @@
         {
           "path": "src/components/cluster/cluster-status/popover.tsx",
           "symbol": "PILL",
-          "blob": "7cbc016115f4e172beca44f28ad3019d746afa82"
+          "blob": "72d0e7a9f2bb8157beff29f6e5133905dbe9fa76"
         }
       ]
     },
@@ -843,7 +843,7 @@
         {
           "path": "src/components/cluster/cluster-status/popover.tsx",
           "symbol": "Verdict",
-          "blob": "7cbc016115f4e172beca44f28ad3019d746afa82"
+          "blob": "72d0e7a9f2bb8157beff29f6e5133905dbe9fa76"
         }
       ]
     },
@@ -858,7 +858,7 @@
         {
           "path": "src/components/cluster/cluster-status/popover.tsx",
           "symbol": "Stat",
-          "blob": "7cbc016115f4e172beca44f28ad3019d746afa82"
+          "blob": "72d0e7a9f2bb8157beff29f6e5133905dbe9fa76"
         }
       ]
     },
@@ -872,7 +872,7 @@
       "code": [
         {
           "path": "src/components/cluster/cluster-status/popover.tsx",
-          "blob": "7cbc016115f4e172beca44f28ad3019d746afa82"
+          "blob": "72d0e7a9f2bb8157beff29f6e5133905dbe9fa76"
         }
       ],
       "notes": [
@@ -892,7 +892,7 @@
       "code": [
         {
           "path": "src/components/cluster/cluster-picker/list.tsx",
-          "blob": "861bc88ae5c2ac733b72998b6ae28da1f623d0f7"
+          "blob": "07ab4a068dce6406f53415bf056c5bb0f8b31f08"
         }
       ],
       "notes": [
@@ -904,12 +904,12 @@
       "figma": {
         "node": "36:1666",
         "name": "ClusterPicker",
-        "hash": "57298d0f586edfbd"
+        "hash": "da3fec5aa08214a8"
       },
       "code": [
         {
           "path": "src/components/cluster/cluster-picker/popover.tsx",
-          "blob": "5031d574248818cdc82b54b233486003af3794f3"
+          "blob": "2b41ba0c9f0a16bdf642eea930a1e3fd80e36605"
         }
       ],
       "notes": [
@@ -968,7 +968,7 @@
       "code": [
         {
           "path": "src/components/chat/chat-nav.tsx",
-          "blob": "303febb640b333dc32d841af7d6b146c709ea24b"
+          "blob": "8f8a99d2c495e39fb360ed46bc34dc2933abff84"
         }
       ]
     },
@@ -977,7 +977,7 @@
       "figma": {
         "node": "3079:12448",
         "name": "ChatHeader",
-        "hash": "fc8e981f347de866"
+        "hash": "ef7cbff8da462e53"
       },
       "code": [
         {
@@ -996,7 +996,7 @@
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
-          "blob": "78bdc14249e42ad2fbfc0e1034758e20602df51f"
+          "blob": "87a06c0383a7b162b4a4c8909ff444019a1a80d7"
         }
       ]
     },
@@ -1011,7 +1011,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "ToolCalls",
-          "blob": "78bdc14249e42ad2fbfc0e1034758e20602df51f"
+          "blob": "87a06c0383a7b162b4a4c8909ff444019a1a80d7"
         },
         {
           "path": "src/components/chat/chat-transcript/kube-query.tsx",
@@ -1028,18 +1028,18 @@
       "figma": {
         "node": "2106:10949",
         "name": "Chat/UserTurn",
-        "hash": "442eec48ec1449dc"
+        "hash": "e86aa3f36c73bdea"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Message",
-          "blob": "78bdc14249e42ad2fbfc0e1034758e20602df51f"
+          "blob": "87a06c0383a7b162b4a4c8909ff444019a1a80d7"
         },
         {
           "path": "src/components/chat/chat-transcript/turn-actions.tsx",
           "symbol": "TurnActions",
-          "blob": "1ba46c1e009819c16d0a9fa0362d5d373ac6e5c9"
+          "blob": "19ac51ce050145186d95f187d5f87d5a195ef40a"
         }
       ]
     },
@@ -1054,12 +1054,12 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Message",
-          "blob": "78bdc14249e42ad2fbfc0e1034758e20602df51f"
+          "blob": "87a06c0383a7b162b4a4c8909ff444019a1a80d7"
         },
         {
           "path": "src/components/chat/chat-transcript/turn-actions.tsx",
           "symbol": "TurnActions",
-          "blob": "1ba46c1e009819c16d0a9fa0362d5d373ac6e5c9"
+          "blob": "19ac51ce050145186d95f187d5f87d5a195ef40a"
         }
       ]
     },
@@ -1083,13 +1083,13 @@
       "figma": {
         "node": "2150:420",
         "name": "Chat/Work",
-        "hash": "1fecf8518bb58488"
+        "hash": "4fc9f4be828791d6"
       },
       "code": [
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "Work",
-          "blob": "78bdc14249e42ad2fbfc0e1034758e20602df51f"
+          "blob": "87a06c0383a7b162b4a4c8909ff444019a1a80d7"
         }
       ]
     },
@@ -1104,7 +1104,7 @@
         {
           "path": "src/components/chat/chat-transcript/transcript.tsx",
           "symbol": "ApprovalRequest",
-          "blob": "78bdc14249e42ad2fbfc0e1034758e20602df51f"
+          "blob": "87a06c0383a7b162b4a4c8909ff444019a1a80d7"
         }
       ],
       "security": true
@@ -1119,7 +1119,7 @@
       "code": [
         {
           "path": "src/components/chat/log-cards/view-card.tsx",
-          "blob": "d37f8a7f6f0334f93c779b477c1eab98cb52510f"
+          "blob": "efe26ec4d7d286f73c07a989a8853d74d1b4a61d"
         }
       ],
       "security": true
@@ -1129,16 +1129,16 @@
       "figma": {
         "node": "20:224",
         "name": "ChatComposer",
-        "hash": "845d2f8100c042ee"
+        "hash": "4da3bae8ed8b067d"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/composer.tsx",
-          "blob": "f35aba0ec39c445f25bd7934bb027ae05296a546"
+          "blob": "fa9de5cc222d604c9d618b6cf442d28d3e247b5b"
         },
         {
           "path": "src/components/chat/context-popover.tsx",
-          "blob": "a9b9d8fa2cf4e5456ae923c3101aa6b21a769b52"
+          "blob": "0ab8f9fbdfb1473d7439239dea6d233109993609"
         }
       ]
     },
@@ -1147,13 +1147,13 @@
       "figma": {
         "node": "2030:2196",
         "name": "ModelPicker/ProviderMark",
-        "hash": "76e4c54404c2b7ce"
+        "hash": "5da21421359cca0b"
       },
       "code": [
         {
           "path": "src/components/primitives/provider-icon.tsx",
           "symbol": "ProviderIcon",
-          "blob": "6a4873520bcd8695cb978c21b6ba63ed8654116d"
+          "blob": "1fa5b768e2580f93531976143c795c0e20283e1e"
         }
       ],
       "notes": [
@@ -1171,7 +1171,7 @@
       "code": [
         {
           "path": "src/components/primitives/model-picker.tsx",
-          "blob": "6a4873520bcd8695cb978c21b6ba63ed8654116d"
+          "blob": "ccf8a4c123272e83661629a938515866302eca30"
         }
       ],
       "notes": [
@@ -1183,12 +1183,12 @@
       "figma": {
         "node": "2034:2328",
         "name": "ModelPicker/Menu",
-        "hash": "497df1322e1a141b"
+        "hash": "60a0a06111c14635"
       },
       "code": [
         {
           "path": "src/components/primitives/model-picker.tsx",
-          "blob": "6a4873520bcd8695cb978c21b6ba63ed8654116d"
+          "blob": "ccf8a4c123272e83661629a938515866302eca30"
         }
       ],
       "notes": [
@@ -1202,12 +1202,12 @@
       "figma": {
         "node": "3073:5543",
         "name": "SandboxPopover/Menu",
-        "hash": "953c39c214c18b9d"
+        "hash": "be8ae49850fdfc11"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
-          "blob": "6782f2a715c9cddc1c96578a777af7ada6081097"
+          "blob": "8af23f6d3d92081a4cfba21e791e2f74e8b81935"
         }
       ],
       "notes": [
@@ -1220,12 +1220,12 @@
       "figma": {
         "node": "2087:2455",
         "name": "ContextPopover",
-        "hash": "a35cfe80c28f6400"
+        "hash": "36c666861cb9d403"
       },
       "code": [
         {
           "path": "src/components/chat/context-popover.tsx",
-          "blob": "a9b9d8fa2cf4e5456ae923c3101aa6b21a769b52"
+          "blob": "0ab8f9fbdfb1473d7439239dea6d233109993609"
         }
       ],
       "notes": [
@@ -1237,12 +1237,12 @@
       "figma": {
         "node": "3973:2841",
         "name": "ModePopover",
-        "hash": "e2383dc6c5b64327"
+        "hash": "bf2f78b5a6385730"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/mode-popover.tsx",
-          "blob": "3d33ceb6f98d3ed4fa003f13e94b3732b2d84eea"
+          "blob": "842a2d583735590d02169129b0ecaf71b8bda3dd"
         }
       ],
       "notes": [
@@ -1254,13 +1254,13 @@
       "figma": {
         "node": "3973:3625",
         "name": "ContextChip",
-        "hash": "ba170c77959dbdeb"
+        "hash": "b83e7bc43c82684a"
       },
       "code": [
         {
           "path": "src/components/chat/context-chips.tsx",
           "symbol": "ContextChip",
-          "blob": "1642066bea1bcb9574b897db73cefa2c75b4f327"
+          "blob": "cf26d2a8f2830b9d0165336cfae0292593da15ac"
         }
       ],
       "notes": [
@@ -1272,12 +1272,12 @@
       "figma": {
         "node": "22:226",
         "name": "LogsWindowBar",
-        "hash": "e0393a3ebdcbc25e"
+        "hash": "5c3339873e4ac01f"
       },
       "code": [
         {
           "path": "src/components/logs/log-window/bar.tsx",
-          "blob": "f1221716837c94f2ca489bdb3b1c29f36bfa508e"
+          "blob": "6a31c001c6e251d3ad5b7cd0a0bbda539a1315b3"
         }
       ],
       "notes": [
@@ -1289,13 +1289,13 @@
       "figma": {
         "node": "3982:3209",
         "name": "LogsWindowFooter",
-        "hash": "ca5e6480c6818b87"
+        "hash": "ac3e9426deb1d869"
       },
       "code": [
         {
           "path": "src/components/logs/log-window/footer.tsx",
           "symbol": "LogsWindowFooter",
-          "blob": "680043310a666611f0c43b795a988f36f3a411c5"
+          "blob": "ec400c77807598b26ee2b3000962a9ccbccfa820"
         }
       ],
       "notes": [
@@ -1307,12 +1307,12 @@
       "figma": {
         "node": "18:522",
         "name": "LogsViewHeader",
-        "hash": "da7370d490e2dae2"
+        "hash": "4f926f100b25b06c"
       },
       "code": [
         {
           "path": "src/components/logs/log-panel.tsx",
-          "blob": "2156a2238c7703359854499cbc1620e95243ddad"
+          "blob": "611ba925efd3de7c84e67f870219f3eb26f0d908"
         }
       ]
     },
@@ -1321,12 +1321,12 @@
       "figma": {
         "node": "3982:3159",
         "name": "LogViewer/Toolbar",
-        "hash": "a7583adce294ac07"
+        "hash": "3aa85582482b40a4"
       },
       "code": [
         {
           "path": "src/components/logs/log-viewer/toolbar.tsx",
-          "blob": "c30b899cca4244c8e7baf17a32a392c1658c93d8"
+          "blob": "a2972240f953d1f87f939935b9a3cf8034fba08a"
         }
       ]
     },
@@ -1335,7 +1335,7 @@
       "figma": {
         "node": "18:566",
         "name": "LogViewer/Header",
-        "hash": "2aa1e77ce217039a"
+        "hash": "fd01b20a80d50bbe"
       },
       "code": [
         {
@@ -1349,12 +1349,12 @@
       "figma": {
         "node": "18:591",
         "name": "LogViewer/Row",
-        "hash": "c099367b858ab1d1"
+        "hash": "7035c17671e43c6a"
       },
       "code": [
         {
           "path": "src/components/logs/log-viewer/row.tsx",
-          "blob": "8d7b3cf3f4c62742b790a805d05facc1e6262615"
+          "blob": "ff83121a2a4bb5b0513777c6c62b348c6e3b9c7d"
         }
       ],
       "notes": [
@@ -1366,13 +1366,13 @@
       "figma": {
         "node": "18:592",
         "name": "LogViewer/GapNotice",
-        "hash": "1407e343690d3271"
+        "hash": "4916ce09eda2fc91"
       },
       "code": [
         {
           "path": "src/components/logs/log-viewer/row.tsx",
           "symbol": "GapNotice",
-          "blob": "8d7b3cf3f4c62742b790a805d05facc1e6262615"
+          "blob": "ff83121a2a4bb5b0513777c6c62b348c6e3b9c7d"
         }
       ]
     },
@@ -1398,7 +1398,7 @@
       "figma": {
         "node": "3048:2973",
         "name": "SettingsDialog",
-        "hash": "97cfaba147a272b9"
+        "hash": "648f579cfeb49cf8"
       },
       "code": [
         {
@@ -1407,39 +1407,39 @@
         },
         {
           "path": "src/components/settings/settings-dialog/sandbox.tsx",
-          "blob": "39a0b00997a6fa8f5bd198640ccc93525781e458"
+          "blob": "85a625d25bd33946269584803541d158f6304c97"
         },
         {
           "path": "src/components/settings/settings-dialog/clusters.tsx",
-          "blob": "5b245975166d1f0e9696d614ed503e2555aed452"
+          "blob": "b27de1d88d5bd93387a9087d1017a30d5645624c"
         },
         {
           "path": "src/components/settings/settings-dialog/permissions.tsx",
-          "blob": "cddf70ad8104779db289fadf6645aa5a17a21618"
+          "blob": "1a882b0cf5bce0c160d29872dff3eff60feb1083"
         },
         {
           "path": "src/components/settings/settings-dialog/memory.tsx",
-          "blob": "9a6692d5660f41925741c7f10cd4aede902b4d28"
+          "blob": "7c9eec44f59edc26ee6a357360ffc55959401f20"
         },
         {
           "path": "src/components/settings/settings-dialog/monitoring.tsx",
-          "blob": "f0481eed238a384446519e5e1e1eaf26a59a00f8"
+          "blob": "a3786b77fceaa5e7f2611e204c81af87b839eabc"
         },
         {
           "path": "src/components/settings/settings-dialog/tools.tsx",
-          "blob": "fde5c5cef69e56a3ae347ee0918cf72c0a79d038"
+          "blob": "9881aed1fd0df422d3359ce6096a708945f6b740"
         },
         {
           "path": "src/components/settings/settings-dialog/general.tsx",
-          "blob": "8c00fe2aaa21d574aab4fc468d36d1f9168873f5"
+          "blob": "ffdf325f66a429680d042d9648e94723f38738e7"
         },
         {
           "path": "src/components/settings/settings-dialog/connectors.tsx",
-          "blob": "02d7b4bc0fbf08299a5adc1ab0b7a63233b18068"
+          "blob": "641630ff7bf245534651dc35ead63f76bc17f97e"
         },
         {
           "path": "src/components/settings/settings-dialog/providers.tsx",
-          "blob": "77c0f4ad2f2ff8aa9cff2e960bdd707959b43b7c"
+          "blob": "5ba1703a76af3d997512810b2a7cd3c50062a4b7"
         },
         {
           "path": "src/components/settings/settings-dialog/environment.tsx",
@@ -1451,11 +1451,11 @@
         },
         {
           "path": "src/components/settings/settings-dialog/sandbox-new-chats.tsx",
-          "blob": "990cec852f63a7f739addf826fe8079c35f9b085"
+          "blob": "8175b8b4de039bbaea248a9347628ea9cb5091a4"
         },
         {
           "path": "src/components/settings/settings-dialog/sandbox-folders.tsx",
-          "blob": "01204d1495d2fd033c275dd881202794654cbb35"
+          "blob": "4268ef8e5fccc6719ccf9d739fde6a87bf0174d0"
         },
         {
           "path": "src/components/settings/settings-dialog/sandbox-environment.tsx",
@@ -1463,7 +1463,7 @@
         },
         {
           "path": "src/components/settings/settings-dialog/scope-picker.tsx",
-          "blob": "0d1dee13b52d667f6294fb7876c5ddf598cd57bd"
+          "blob": "b11fcfebdb759afa9c69226e070d164bcd98c522"
         }
       ],
       "security": true,
@@ -1498,12 +1498,12 @@
       "figma": {
         "node": "3447:2757",
         "name": "Notifications/Details",
-        "hash": "c7e288b9b1389968"
+        "hash": "cdc9eeab34daa9bd"
       },
       "code": [
         {
           "path": "src/components/shell/notifications/details.tsx",
-          "blob": "f45131d54f62420a025f58bea78590bb619c9f99"
+          "blob": "c9ba252dea96e44927360299398a6416868cd6c3"
         }
       ],
       "notes": [
@@ -1515,12 +1515,12 @@
       "figma": {
         "node": "3447:2812",
         "name": "Notifications/List",
-        "hash": "8fbbbe3a079c4e75"
+        "hash": "917bee709f5abfdb"
       },
       "code": [
         {
           "path": "src/components/shell/notifications/list.tsx",
-          "blob": "4663573c57ae31245af5857829a0a50e770e37d6"
+          "blob": "5c6de260492d40c6f2fdfe9592f3a61fdf900db0"
         }
       ]
     },
@@ -1529,12 +1529,12 @@
       "figma": {
         "node": "3448:2784",
         "name": "Notifications/Dialog",
-        "hash": "8007a88431258733"
+        "hash": "c012aad3d08b0126"
       },
       "code": [
         {
           "path": "src/components/shell/notifications/dialog.tsx",
-          "blob": "7cc5fc81ba0ca7c6bca402baf17585e418308f5b"
+          "blob": "a38f83890897488a1a9c196290a2df633a9cb607"
         }
       ]
     },
@@ -1543,12 +1543,12 @@
       "figma": {
         "node": "3449:2744",
         "name": "AppBar/NotificationButton",
-        "hash": "4d5c4f0253d23ede"
+        "hash": "7b6cb09d350e7086"
       },
       "code": [
         {
           "path": "src/components/shell/app-bar/notification-button.tsx",
-          "blob": "768694e4bafe256dfdcbabeb75e0960496fdb53c"
+          "blob": "cf056aef035945a0d0b10b6fcd63e48ee63d48ee"
         }
       ],
       "notes": [
@@ -1565,7 +1565,7 @@
       "code": [
         {
           "path": "src/components/shell/app-bar/notification-button.tsx",
-          "blob": "768694e4bafe256dfdcbabeb75e0960496fdb53c"
+          "blob": "cf056aef035945a0d0b10b6fcd63e48ee63d48ee"
         }
       ]
     },
@@ -1617,7 +1617,7 @@
         {
           "path": "src-tauri/src/app.rs",
           "symbol": "TRAY_ICON",
-          "blob": "f4e3dd2a61adcd75ef0fd79c0a9eec9fd28a004b"
+          "blob": "6e407f62bb203369f42525e9487e7ac35daff687"
         }
       ],
       "notes": [
@@ -1656,7 +1656,7 @@
         {
           "path": "src/components/shell/onboarding/provider-tiles.tsx",
           "symbol": "ProviderTile",
-          "blob": "e637bfc2624682964847c66974b65e8f297bd92b"
+          "blob": "3c15c24f5fc49735cf2fbd308596aea1f64acd4e"
         }
       ]
     },
@@ -1671,7 +1671,7 @@
         {
           "path": "src/components/shell/onboarding/clusters-review.tsx",
           "symbol": "ClustersReview",
-          "blob": "c09c8c61dd44d2a8ccb79c09ec6af07b3ab75c01"
+          "blob": "002b27f6a1167472b9ef7771e1d039fbcf5bc233"
         }
       ]
     },
@@ -1694,12 +1694,12 @@
       "figma": {
         "node": "3999:2979",
         "name": "ChatTabs",
-        "hash": "7e823eea11f9c95f"
+        "hash": "2efc9e6fe5dc6c5c"
       },
       "code": [
         {
           "path": "src/components/chat/chat-tabs.tsx",
-          "blob": "c85583f0fac7973741b934fee3fb12074fc2bb28"
+          "blob": "b72701afa2abbcd815353c9a64dcfc2fed407e0c"
         }
       ]
     },
@@ -1708,7 +1708,7 @@
       "figma": {
         "node": "3999:2995",
         "name": "DashboardChat",
-        "hash": "90fd052c93ac5e4f"
+        "hash": "d7c8adf6b85ce3c4"
       },
       "code": [
         {
@@ -1718,7 +1718,7 @@
         {
           "path": "src/components/chat/chat-pane.tsx",
           "symbol": "NewChatPane",
-          "blob": "bfb9e247d2af99401cc4dd84a29769a5fc4556d7"
+          "blob": "86146f25efc5275ab7c8d6100f51ec5176c2e74d"
         }
       ]
     }
@@ -1734,11 +1734,11 @@
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/__root.tsx",
-          "blob": "3e4f71b02ab1de4a0a7ab6d3ec96676a72553606"
+          "blob": "f93473ca8894bda8c456c5daa9e8fc3fe4fb7579"
         }
       ]
     },
@@ -1752,7 +1752,7 @@
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         }
       ],
       "notes": [
@@ -1769,7 +1769,7 @@
       "code": [
         {
           "path": "src/components/cluster/cluster-status/popover.tsx",
-          "blob": "7cbc016115f4e172beca44f28ad3019d746afa82"
+          "blob": "72d0e7a9f2bb8157beff29f6e5133905dbe9fa76"
         }
       ]
     },
@@ -1783,7 +1783,7 @@
       "code": [
         {
           "path": "src/components/cluster/cluster-picker/popover.tsx",
-          "blob": "5031d574248818cdc82b54b233486003af3794f3"
+          "blob": "2b41ba0c9f0a16bdf642eea930a1e3fd80e36605"
         }
       ]
     },
@@ -1806,20 +1806,20 @@
       "figma": {
         "node": "3300:13069",
         "name": "Dashboard / Overview",
-        "hash": "500629aa55b0b2de"
+        "hash": "eb4cf70874278e5b"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/dashboard.tsx",
-          "blob": "3eb532f17c5f8653a8cfa15a24aacbaab203bfe6"
+          "blob": "96fe3e7a74d230995312a2feae52821ddfac4c8e"
         },
         {
           "path": "src/components/dashboard/overview/page.tsx",
-          "blob": "465368328addd863b28317fdf4dfb0b1ef611bc6"
+          "blob": "99a897b4fd00729182afe0dc8dadac6d7d748e82"
         }
       ]
     },
@@ -1828,20 +1828,20 @@
       "figma": {
         "node": "3300:13070",
         "name": "Dashboard / Events",
-        "hash": "eb12e64bd968c074"
+        "hash": "7d407d402751d91e"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/dashboard.tsx",
-          "blob": "3eb532f17c5f8653a8cfa15a24aacbaab203bfe6"
+          "blob": "96fe3e7a74d230995312a2feae52821ddfac4c8e"
         },
         {
           "path": "src/components/dashboard/events-table/table.tsx",
-          "blob": "1df1a1a1b508f2808262b4197ad9e7ed5e1ca000"
+          "blob": "d9316656b4b37ac7c45be044b777b670d6542ebe"
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
@@ -1854,20 +1854,20 @@
       "figma": {
         "node": "3300:13071",
         "name": "Dashboard / Nodes",
-        "hash": "e185c30a0825514b"
+        "hash": "d87148999636150b"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/dashboard.tsx",
-          "blob": "3eb532f17c5f8653a8cfa15a24aacbaab203bfe6"
+          "blob": "96fe3e7a74d230995312a2feae52821ddfac4c8e"
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "403dcb9b4c47735fc1d71d28e2bcde96216a9a84"
+          "blob": "3505ebee91569de15755c0573375342259d7b771"
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
@@ -1880,20 +1880,20 @@
       "figma": {
         "node": "42:10242",
         "name": "Dashboard / Pods",
-        "hash": "4d108b4e5e6c6ae6"
+        "hash": "f2b0bd6a1d2d39e6"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/dashboard.tsx",
-          "blob": "3eb532f17c5f8653a8cfa15a24aacbaab203bfe6"
+          "blob": "96fe3e7a74d230995312a2feae52821ddfac4c8e"
         },
         {
           "path": "src/components/dashboard/objects-table/table.tsx",
-          "blob": "403dcb9b4c47735fc1d71d28e2bcde96216a9a84"
+          "blob": "3505ebee91569de15755c0573375342259d7b771"
         },
         {
           "path": "src/components/dashboard/list-pane.tsx",
@@ -1906,20 +1906,20 @@
       "figma": {
         "node": "42:10243",
         "name": "Chat / New",
-        "hash": "3b62024ea41a6776"
+        "hash": "17163dfc85d19b3c"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/chat.tsx",
-          "blob": "0ebcf15f960e4c194ab90d10491aafa1c07fae52"
+          "blob": "5570b09ceb98af0d6dde986a155b693c662cfd53"
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "bfb9e247d2af99401cc4dd84a29769a5fc4556d7"
+          "blob": "86146f25efc5275ab7c8d6100f51ec5176c2e74d"
         }
       ]
     },
@@ -1928,12 +1928,12 @@
       "figma": {
         "node": "42:10244",
         "name": "Chat / Open",
-        "hash": "a9c2f49c268a49cf"
+        "hash": "4c792641d20f4fa9"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/chat-id.tsx",
@@ -1941,7 +1941,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "bfb9e247d2af99401cc4dd84a29769a5fc4556d7"
+          "blob": "86146f25efc5275ab7c8d6100f51ec5176c2e74d"
         }
       ]
     },
@@ -1950,12 +1950,12 @@
       "figma": {
         "node": "2031:6729",
         "name": "Chat / Model picker open",
-        "hash": "30d0b88492047fa3"
+        "hash": "b10216e1fb199db3"
       },
       "code": [
         {
           "path": "src/components/primitives/model-picker.tsx",
-          "blob": "6a4873520bcd8695cb978c21b6ba63ed8654116d"
+          "blob": "ccf8a4c123272e83661629a938515866302eca30"
         }
       ]
     },
@@ -1964,12 +1964,12 @@
       "figma": {
         "node": "2050:7406",
         "name": "Chat / Sandbox open",
-        "hash": "1b77667ec24128d2"
+        "hash": "d780ce1b9451f540"
       },
       "code": [
         {
           "path": "src/components/chat/chat-composer/sandbox-popover.tsx",
-          "blob": "6782f2a715c9cddc1c96578a777af7ada6081097"
+          "blob": "8af23f6d3d92081a4cfba21e791e2f74e8b81935"
         }
       ]
     },
@@ -1992,7 +1992,7 @@
       "figma": {
         "node": "42:10245",
         "name": "Log window",
-        "hash": "077cc07516c308eb"
+        "hash": "502388b4ea7e45ff"
       },
       "code": [
         {
@@ -2001,7 +2001,7 @@
         },
         {
           "path": "src/components/logs/log-window/window.tsx",
-          "blob": "427405b209f63518e535f57fee18bef16af0c13f"
+          "blob": "1e7514b30ccac4620bc47edc72ff506ea4513ed0"
         }
       ]
     },
@@ -2010,12 +2010,12 @@
       "figma": {
         "node": "2178:6011",
         "name": "Chat / Working",
-        "hash": "a1c850a6b5c98ac9"
+        "hash": "0c8156f5f35d1271"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/chat-id.tsx",
@@ -2023,7 +2023,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "bfb9e247d2af99401cc4dd84a29769a5fc4556d7"
+          "blob": "86146f25efc5275ab7c8d6100f51ec5176c2e74d"
         }
       ]
     },
@@ -2032,12 +2032,12 @@
       "figma": {
         "node": "2178:5891",
         "name": "Chat / Waiting",
-        "hash": "9a743dc2c1bef5ec"
+        "hash": "aead03408e423a3e"
       },
       "code": [
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         },
         {
           "path": "src/routes/chat-id.tsx",
@@ -2045,7 +2045,7 @@
         },
         {
           "path": "src/components/chat/chat-pane.tsx",
-          "blob": "bfb9e247d2af99401cc4dd84a29769a5fc4556d7"
+          "blob": "86146f25efc5275ab7c8d6100f51ec5176c2e74d"
         }
       ]
     },
@@ -2080,7 +2080,7 @@
       "code": [
         {
           "path": "src/components/shell/app-bar/notification-button.tsx",
-          "blob": "768694e4bafe256dfdcbabeb75e0960496fdb53c"
+          "blob": "cf056aef035945a0d0b10b6fcd63e48ee63d48ee"
         }
       ]
     },
@@ -2124,12 +2124,12 @@
       "figma": {
         "node": "3995:18156",
         "name": "Startup",
-        "hash": "608ae45ac5094320"
+        "hash": "9ca9eb404477f0a8"
       },
       "code": [
         {
           "path": "src/components/shell/ready-gate.tsx",
-          "blob": "a6813d231681e4c05ae14fa3571632c76ec93dc7"
+          "blob": "e820ebcbbc4cc30acdef3414152e86d38cac8bb5"
         }
       ],
       "notes": [
@@ -2141,12 +2141,12 @@
       "figma": {
         "node": "3995:18174",
         "name": "Onboarding",
-        "hash": "5354d39873bbc46c"
+        "hash": "6b82887113022780"
       },
       "code": [
         {
           "path": "src/components/shell/onboarding/screen.tsx",
-          "blob": "876428be4c97186062d4e7ffbc67ee98aa705698"
+          "blob": "53aaedc9f585fa099ea206ac09405ed49105f5a0"
         },
         {
           "path": "src/components/shell/onboarding/gate.tsx",
@@ -2162,16 +2162,16 @@
       "figma": {
         "node": "3999:19985",
         "name": "Dashboard / Chat open",
-        "hash": "db61583e79fc35a6"
+        "hash": "e0e7b73f5f73a385"
       },
       "code": [
         {
           "path": "src/components/shell/right-sidebar.tsx",
-          "blob": "16aeaac0bc149b2c75fdee741c9048baee3868a7"
+          "blob": "73cdabf61ccb73c0745c275660bd307651650644"
         },
         {
           "path": "src/layouts/app-layout.tsx",
-          "blob": "5e04f66d85796d6d236043f7a28b64c161d6145a"
+          "blob": "881573ee180bc5cb3b99bc163a6a104fc89630b2"
         }
       ]
     }
