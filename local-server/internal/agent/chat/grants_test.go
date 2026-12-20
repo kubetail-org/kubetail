@@ -403,7 +403,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 
 	_, err := s.sessionFor(c.ClusterID, c.ID, false, false).GrantedFolders(t.Context())
 	assert.Error(t, err)
-	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorContains(t, err, "folder_grants", "a turn does not start")
 }
 
@@ -512,7 +512,7 @@ func TestASendOutsideTheSandboxReadsNoFolders(t *testing.T) {
 	_, err = s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.NoError(t, err)
 }
 

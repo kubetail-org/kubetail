@@ -164,7 +164,7 @@ type refusingChat struct {
 	err error
 }
 
-func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.ClusterID, chat.SendSwitches, string, string, string, string, string, *chat.Snapshot, *chat.DashboardContext) (chat.ChatMessage, error) {
+func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.ClusterID, chat.SendSwitches, string, string, string, string, string, chat.SendContext) (chat.ChatMessage, error) {
 	return chat.ChatMessage{}, c.err
 }
 
@@ -203,12 +203,12 @@ type recordingChat struct {
 	dashboards chan *chat.DashboardContext
 }
 
-func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _ chat.SendSwitches, _, _, _, _, _ string, snap *chat.Snapshot, dash *chat.DashboardContext) (chat.ChatMessage, error) {
+func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, _ chat.SendSwitches, _, _, _, _, _ string, sc chat.SendContext) (chat.ChatMessage, error) {
 	if c.snaps != nil {
-		c.snaps <- snap
+		c.snaps <- sc.Snapshot
 	}
 	if c.dashboards != nil {
-		c.dashboards <- dash
+		c.dashboards <- sc.Dashboard
 	}
 	return chat.ChatMessage{}, nil
 }
@@ -220,7 +220,7 @@ type switchesChat struct {
 	switches chan chat.SendSwitches
 }
 
-func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, _ *chat.Snapshot, _ *chat.DashboardContext) (chat.ChatMessage, error) {
+func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, _ chat.SendContext) (chat.ChatMessage, error) {
 	c.switches <- switches
 	return chat.ChatMessage{}, nil
 }

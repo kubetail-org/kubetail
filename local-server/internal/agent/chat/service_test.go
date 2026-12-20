@@ -246,7 +246,7 @@ func TestWorkArrivingAfterStopIsRefused(t *testing.T) {
 	require.NoError(t, stop(t.Context()))
 
 	assert.ErrorIs(t, s.Delete(t.Context(), c.ID), ErrStopping)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrStopping)
 	// The sweep is Delete per chat, so it is refused where a single delete is — and
 	// reports the first refusal rather than walking the rest.
@@ -324,7 +324,7 @@ func TestEveryEntryPointReportsAFailedStore(t *testing.T) {
 	assert.Error(t, err)
 	_, err = s.List(t.Context())
 	assert.Error(t, err)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.Error(t, err)
 }
 
@@ -897,7 +897,7 @@ func TestSendRejectsAKeyThatIsNotAUUID(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "not-a-uuid", "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "not-a-uuid", "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Zero(t, tableCount(t, s.db, "messages"))
 }
@@ -906,9 +906,9 @@ func TestSendRejectsAnEmptyRequestIDOrMessage(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "", "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "", "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  \n ", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  \n ", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Zero(t, tableCount(t, s.db, "messages"))
 }
@@ -917,7 +917,7 @@ func TestSendRejectsAModeThatIsNeitherConstant(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, Mode("panel"), "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, Mode("panel"), "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 }
@@ -960,11 +960,11 @@ func TestSendSetsTheModeOnlyWhenItCreatesTheChat(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first, err := s.Send(t.Context(), nil, ModeDashboard, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	first, err := s.Send(t.Context(), nil, ModeDashboard, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	require.NoError(t, err)
 
 	c, ok, err := s.Get(t.Context(), first.ChatID)
@@ -977,11 +977,11 @@ func TestSendSetsTheClusterOnlyWhenItCreatesTheChat(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "8", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "8", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	require.NoError(t, err)
 
 	c, ok, err := s.Get(t.Context(), first.ChatID)
@@ -995,7 +995,7 @@ func TestSendIntoAnUnknownChatIsChatGone(t *testing.T) {
 
 	s := newTestService(t)
 	id := ChatID(appdb.NewID())
-	_, err := s.Send(t.Context(), &id, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), &id, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrChatGone)
 	assert.Zero(t, tableCount(t, s.db, "messages"))
 }
@@ -1005,9 +1005,9 @@ func TestSendIntoAMarkedClusterIsClusterGone(t *testing.T) {
 
 	s := newTestService(t)
 	markCluster(t, s.db, "9")
-	_, err := s.Send(t.Context(), nil, ModeChat, "9", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "9", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterGone)
-	_, err = s.Send(t.Context(), nil, ModeChat, "no-such-cluster", SendSwitches{}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "no-such-cluster", SendSwitches{}, "fake", "fake", "high", reqID("2"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterGone)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 }
@@ -1021,9 +1021,9 @@ func TestSendOnADisabledClusterIsClusterDisabled(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	disableCluster(t, s.db, "1")
 
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterDisabled)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterDisabled, "a create")
 	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -1039,9 +1039,9 @@ func TestSendOnAClusterNotInTheKubeconfigIsRefused(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	s.clusterCards.(*stubClusterCards).leaveKubeconfig("1")
 
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig, "a create")
 	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -1057,7 +1057,7 @@ func TestASendWhoseClusterCannotBeReadIsRefused(t *testing.T) {
 	errRead := errors.New("read failed")
 	s.clusterCards.(*stubClusterCards).failKubeconfig(errRead)
 
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 
 	assert.ErrorIs(t, err, errRead)
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -1073,7 +1073,7 @@ func TestARetryOverlappingItsFirstAttemptIsRefusedUntilItIsFiled(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	cards := s.clusterCards.(*stubClusterCards)
 	sendSecond := func(modelID string) (ChatMessage, error) {
-		return s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", modelID, "high", reqID("2"), "and?", nil, nil)
+		return s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", modelID, "high", reqID("2"), "and?", SendContext{})
 	}
 	var overlapping error
 	armed := true
@@ -1105,7 +1105,7 @@ func TestARetryIsAnsweredAfterItsModelOrClusterCannotRun(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	retry := func(why string) {
 		t.Helper()
-		again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+		again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 		require.NoError(t, err, why)
 		assert.Equal(t, first.ID, again.ID, why)
 	}
@@ -1165,14 +1165,14 @@ func TestSendRefusesAModelTheCatalogCannotRun(t *testing.T) {
 		{"fake", "fake", "max"}:    llm.ErrBadEffort,
 		{"empty", "fake", ""}:      llm.ErrProviderHasNoModels,
 	} {
-		_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, ref[0], ref[1], ref[2], reqID("1"), "hi", nil, nil)
+		_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, ref[0], ref[1], ref[2], reqID("1"), "hi", SendContext{})
 		assert.ErrorIs(t, err, want, ref)
 		assert.NotErrorIs(t, err, ErrBadRequest, ref)
 	}
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 
 	first := send(t, s, nil, "1", "hi")
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "max", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "max", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 }
@@ -1197,7 +1197,7 @@ func TestAChatMovesAcrossDialects(t *testing.T) {
 	require.NoError(t, err)
 	settleSeededRun(t, s.db, turn.Run, RunSucceeded, now)
 
-	sent, err := s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "and nodes?", nil, nil)
+	sent, err := s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "and nodes?", SendContext{})
 	require.NoError(t, err)
 	got := awaitSettled(t, s, c.ID, sent.ID)
 
@@ -1226,7 +1226,7 @@ func TestASendWhoseRowsCannotBeWrittenReleasesItsTurn(t *testing.T) {
 		VALUES (?, ?, 0, 'user', '[]', ?, 0)`, appdb.NewID(), string(c.ID), reqID("1"))
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 
 	assert.Error(t, err)
 	assert.Nil(t, s.turnOf(c.ID))
@@ -1242,7 +1242,7 @@ func TestASecondSendIsRefusedWhileATurnIsInFlight(t *testing.T) {
 	fakeOf(s).SetGate(gate)
 	first := send(t, s, nil, "1", "hi")
 
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 
 	assert.ErrorIs(t, err, ErrTurnInFlight)
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -1371,7 +1371,7 @@ func TestARetryIgnoresItsOtherArguments(t *testing.T) {
 	awaitSettled(t, s, first.ChatID, first.ID)
 	other := ChatID(appdb.NewID())
 
-	again, err := s.Send(t.Context(), &other, ModeDashboard, "8", SendSwitches{}, "other", "other", "low", reqID("1"), "something else", nil, nil)
+	again, err := s.Send(t.Context(), &other, ModeDashboard, "8", SendSwitches{}, "other", "other", "low", reqID("1"), "something else", SendContext{})
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
@@ -1440,7 +1440,7 @@ func TestARetryAfterADeleteIsAFreshSend(t *testing.T) {
 	awaitSettled(t, s, first.ChatID, first.ID)
 	require.NoError(t, s.Delete(t.Context(), first.ChatID))
 
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrChatGone)
 
 	again := send(t, s, nil, "1", "hi")
@@ -1606,7 +1606,7 @@ func TestASendDuringADeleteIsRefused(t *testing.T) {
 	go func() { deleted <- s.Delete(t.Context(), msg.ChatID) }()
 	testutil.Wait(t, paused, "the delete to reach its write")
 
-	_, err := s.Send(t.Context(), &msg.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err := s.Send(t.Context(), &msg.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 
 	assert.ErrorIs(t, err, ErrChatGone)
 	close(resume)
@@ -1697,7 +1697,7 @@ func TestARetryRacingTheFirstAttemptIsAnsweredInsideTheTransaction(t *testing.T)
 	}
 	sent := make(chan ChatMessage, 1)
 	go func() {
-		msg, err := s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+		msg, err := s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 		assert.NoError(t, err)
 		sent <- msg
 	}()
@@ -1749,7 +1749,7 @@ func TestASendWhoseStoreFailsWritesNothingAndLeavesTheChatFree(t *testing.T) {
 				require.NoError(t, err)
 			}
 
-			_, err := s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", tc.snap, nil)
+			_, err := s.Send(t.Context(), &c.ID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{Snapshot: tc.snap})
 
 			assert.Error(t, err)
 			assert.NotErrorIs(t, err, ErrBadRequest)
@@ -2127,7 +2127,7 @@ func TestAModelThatTakesNoToolsIsOfferedNone(t *testing.T) {
 
 	s := startServiceWithTool(t, testTool{name: "echo"})
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake-no-tools", "", reqID("1"), "hi", nil, nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake-no-tools", "", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 
@@ -2283,7 +2283,7 @@ func TestAChatMovesWithinItsDialect(t *testing.T) {
 	first := send(t, s, nil, "1", "what is a pod?")
 	awaitSettled(t, s, first.ChatID, first.ID)
 
-	second, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake-2", "fake", "high", reqID("2"), "and a node?", nil, nil)
+	second, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake-2", "fake", "high", reqID("2"), "and a node?", SendContext{})
 	require.NoError(t, err)
 	got := awaitSettled(t, s, second.ChatID, second.ID)
 
@@ -2300,7 +2300,7 @@ func TestARetryWithNoContentIsStillTheSameSend(t *testing.T) {
 	fakeOf(s).SetGate(gate)
 	first := send(t, s, nil, "1", "what is a pod?")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  ", nil, nil)
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  ", SendContext{})
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
@@ -2315,12 +2315,12 @@ func TestASendIntoAMarkedClusterIsRefused(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	existing, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", nil, nil)
+	existing, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, existing.ChatID, existing.ID)
 	markCluster(t, s.db, "7")
 
-	_, err = s.Send(t.Context(), &existing.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "a follow-up", nil, nil)
+	_, err = s.Send(t.Context(), &existing.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "a follow-up", SendContext{})
 
 	assert.ErrorIs(t, err, ErrClusterGone)
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -2332,12 +2332,12 @@ func TestAReplayIsAnsweredAheadOfTheClusterCheck(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", nil, nil)
+	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 	markCluster(t, s.db, "7")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", nil, nil)
+	again, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", SendContext{})
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
@@ -2406,7 +2406,7 @@ func TestTwoSendsOnOneChatStartOneTurn(t *testing.T) {
 	for _, key := range []string{"1", "2"} {
 		wg.Go(func() {
 			<-start
-			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "question", nil, nil)
+			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "question", SendContext{})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
@@ -2793,7 +2793,7 @@ func TestANewChatStartsWhereItsSenderChose(t *testing.T) {
 	s.sandboxState = sandbox.State{Available: true}
 	seedClusters(t, s.db, "2")
 	setSandboxDefault(t, s, "1", true)
-	outside, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	outside, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, outside.ChatID, outside.ID)
 	inside := sendAndSettle(t, s, nil, "1", "2", "hi")
@@ -2813,7 +2813,7 @@ func TestACreateOutsideIsRefusedWithoutASandbox(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	list, err := s.List(t.Context())
 	require.NoError(t, err)
@@ -2897,11 +2897,11 @@ func TestASendThatSawTheOtherSwitchIsRefused(t *testing.T) {
 	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrChatSandboxChanged)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
 }
@@ -2917,7 +2917,7 @@ func TestAReplayIgnoresTheSwitch(t *testing.T) {
 	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
 }
@@ -2988,19 +2988,19 @@ func TestASendWithAStaleNetworkSwitchIsRefused(t *testing.T) {
 	_, err := s.SetNetworkEnabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrChatNetworkChanged)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID, "a replay ignores the switch")
 
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("4"), "hi", nil, nil)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("4"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrChatNetworkChanged, "a chat starts with no network")
 }
 
@@ -3015,17 +3015,17 @@ func TestChatSend_RefusesAStalePermissionMode(t *testing.T) {
 	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID, "a replay ignores the mode")
 
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("4"), "and?", nil, nil)
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("4"), "and?", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
 }
@@ -3039,13 +3039,13 @@ func TestASendThatCreatesAChatStartsItUnderItsMode(t *testing.T) {
 	s := newTestService(t)
 	ctx := t.Context()
 
-	_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAuto}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAuto}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at manual")
-	_, err = s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: "bogus"}, "fake", "fake", "high", reqID("2"), "hi", nil, nil)
+	_, err = s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: "bogus"}, "fake", "fake", "high", reqID("2"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
 
-	msg, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "hi", nil, nil)
+	msg, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	created, _, err := s.Get(ctx, msg.ChatID)
@@ -3115,7 +3115,7 @@ func TestNothingTurnsNetworkOnWhereItIsUnavailable(t *testing.T) {
 	_, err = s.SetNetworkEnabled(t.Context(), first.ChatID, false)
 	assert.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 }
@@ -3150,7 +3150,7 @@ func seedViewCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID string, s
 // sendWithView is a send into chatID carrying snap, on the fake's names.
 func sendWithView(t *testing.T, s *service, chatID *ChatID, key string, snap *Snapshot) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", snap, nil)
+	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap})
 }
 
 // A snapshot of this chat's view puts a View section in the question's context,
@@ -3247,7 +3247,7 @@ func TestTheViewSectionReSendsTheBlockWhenItChanges(t *testing.T) {
 // cluster 1, on the fake's names.
 func sendDashboard(t *testing.T, s *service, chatID *ChatID, mode Mode, key string, dash *DashboardContext) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, mode, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", nil, dash)
+	return s.Send(t.Context(), chatID, mode, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash})
 }
 
 // viewSectionOf is the View section context holds, decoded.
@@ -3327,7 +3327,7 @@ func TestTheDashboardSectionNamesOnlyWhatTheCacheHolds(t *testing.T) {
 		View:   &DashboardView{Page: DashboardPageKind, APIVersion: "apps.example.com/v1", Resource: "widgets", Namespace: "webview-ns", Status: DashboardStatusPaused, Filter: "webview-filter"},
 		Object: &DashboardObjectRef{APIVersion: "webview.example.com/v9", Resource: "webviewthings", UID: "0a1b"},
 	}
-	msg, err := s.Send(t.Context(), &first.ChatID, ModeDashboard, "8", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and this?", nil, dash)
+	msg, err := s.Send(t.Context(), &first.ChatID, ModeDashboard, "8", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and this?", SendContext{Dashboard: dash})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 
@@ -3376,7 +3376,7 @@ func TestALaterSendCarriesTheDashboardViewOnlyInItsQuestion(t *testing.T) {
 	first, err := sendDashboard(t, s, nil, ModeDashboard, "1", &DashboardContext{View: podsPage(), Object: aPod()})
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
-	second, err := s.Send(t.Context(), &first.ChatID, ModeDashboard, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and now?", nil, nil)
+	second, err := s.Send(t.Context(), &first.ChatID, ModeDashboard, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and now?", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, second.ChatID, second.ID)
 

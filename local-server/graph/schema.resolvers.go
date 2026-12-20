@@ -501,7 +501,10 @@ func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID,
 		NetworkThisTurn:         networkThisTurn,
 		SandboxDisabledThisTurn: sandboxDisabledThisTurn,
 		PermissionMode:          valueOf(permissionMode),
-	}, providerID, modelID, effort, requestID, content, snapshotOf(snapshot), dashboardOf(dashboard))
+	}, providerID, modelID, effort, requestID, content, chat.SendContext{
+		Snapshot:  snapshotOf(snapshot),
+		Dashboard: dashboardOf(dashboard),
+	})
 	if err != nil {
 		return nil, chatErr(err)
 	}

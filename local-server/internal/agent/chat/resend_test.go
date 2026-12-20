@@ -277,7 +277,7 @@ func checkDuringResend(t *testing.T, s *service, chatID ChatID, question Message
 	assert.Equal(t, 4, tableCount(t, s.db, "messages"), "the rows are there while the task's row is written")
 	err := s.registerTask(&task{id: newTaskID(), chatID: chatID, done: make(chan struct{})})
 	assert.ErrorIs(t, err, errRewinding, "a start during the resend")
-	_, err = s.Send(t.Context(), &chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "and?", nil, nil)
+	_, err = s.Send(t.Context(), &chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrTurnInFlight, "a send during the resend")
 	_, err = s.Resend(t.Context(), chatID, question, SendSwitches{}, "fake", "fake", "high", reqID("4"), "and?")
 	assert.ErrorIs(t, err, ErrTurnInFlight, "a second resend")
@@ -547,7 +547,7 @@ func TestARetryOfARewoundSendDoesNotRunAgain(t *testing.T) {
 	got := resend(t, s, chatID, question.ID, "3", "hello")
 	awaitSettled(t, s, chatID, got.ID)
 
-	_, err := s.Send(t.Context(), &chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", nil, nil)
+	_, err := s.Send(t.Context(), &chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrTurnRewound, "a send's retry")
 	_, err = s.Resend(t.Context(), chatID, got.ID, SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi")
 	assert.ErrorIs(t, err, ErrTurnRewound, "a resend's retry, looked up before its question")
@@ -581,7 +581,7 @@ func TestASendWhoseRewoundLookupFailsRunsNothing(t *testing.T) {
 
 	s := startServiceOn(t, swapped(map[stmtID]string{stmtSelectRewoundRequest: `SELECT 1, 2`}))
 
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", nil, nil)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 
 	assert.ErrorContains(t, err, "select rewound request")
 	assert.Equal(t, 0, tableCount(t, s.db, "messages"))
