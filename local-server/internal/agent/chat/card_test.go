@@ -50,11 +50,12 @@ func sendAndSettle(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.C
 	return msg
 }
 
-// blockTypes is the shape of a stored message's content.
+// blockTypes is the shape of a stored message's content, its time block left
+// out: every question carries one.
 func blockTypes(t *testing.T, msg ChatMessage) []llm.BlockType {
 	t.Helper()
 	var types []llm.BlockType
-	for _, b := range blocksOf(t, msg) {
+	for _, b := range withoutTimeBlocks(blocksOf(t, msg)) {
 		types = append(types, b.Type)
 	}
 	return types
@@ -171,7 +172,7 @@ func TestACardThatTimesOutIsUnavailable(t *testing.T) {
 
 	q := questions(t, s, msg.ChatID)
 	require.Len(t, q, 1)
-	assert.Equal(t, marshalBlocks([]llm.Block{llm.ContextBlock(s.withWorkspace(clustercard.Unavailable, msg.ChatID)), llm.TextBlock("one")}), q[0].Content)
+	assert.Equal(t, []llm.Block{llm.ContextBlock(s.withWorkspace(clustercard.Unavailable, msg.ChatID)), llm.TextBlock("one")}, withoutTimeBlocks(blocksOf(t, q[0])))
 }
 
 // A repeat of an accepted request is answered by its key before anything is read:
@@ -251,7 +252,7 @@ func TestTheWireReceivesTheCardAheadOfTheText(t *testing.T) {
 	chatID := first.ChatID
 	sendAndSettle(t, s, &chatID, "1", "2", "two")
 
-	msgs := fakeOf(s).LastRequest().Messages
+	msgs := withoutTime(fakeOf(s).LastRequest().Messages)
 	require.Len(t, msgs, 3)
 	assert.Equal(t, []llm.Block{llm.ContextBlock(s.withWorkspace("the card", chatID)), llm.TextBlock("one")}, msgs[0].Blocks)
 	assert.Equal(t, []llm.Block{llm.TextBlock("two")}, msgs[2].Blocks, "the turn that did not change it carries none")

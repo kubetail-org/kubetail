@@ -54,19 +54,19 @@ var (
 func TestContextCeilingLeavesRoomForTheAnswerAndTheTurn(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, (clustercard.Budget+2*(memory.ScopeBudget+memory.CustomInstructionsBudget)+workspaceShare+viewBudget)/bytesPerToken, contextTokens)
+	assert.Equal(t, (clustercard.Budget+2*(memory.ScopeBudget+memory.CustomInstructionsBudget)+workspaceShare+viewBudget+timeShare)/bytesPerToken, contextTokens)
 	base := contextTokens + questionTokens
 	results := MaxToolCalls * typicalResultBytes / bytesPerToken
 
 	assert.Equal(t, base, turnInputAllowance(emptyBox, MaxToolCalls))
 	assert.Equal(t, base+results, turnInputAllowance(runnerBox, MaxToolCalls), "a tool the server runs adds the call budget's results")
-	assert.Equal(t, 32_928, turnInputAllowance(runnerBox, MaxToolCalls))
-	assert.Equal(t, 42_928, turnInputAllowance(runnerAndBoth, MaxToolCalls))
+	assert.Equal(t, 33_056, turnInputAllowance(runnerBox, MaxToolCalls))
+	assert.Equal(t, 43_056, turnInputAllowance(runnerAndBoth, MaxToolCalls))
 
 	haiku := llm.Model{ID: "haiku", MaxOutputTokens: 64_000, ContextWindow: 200_000}
-	assert.Equal(t, int64(93_072), contextCeiling(haiku, turnInputAllowance(runnerAndBoth, MaxToolCalls)))
+	assert.Equal(t, int64(92_944), contextCeiling(haiku, turnInputAllowance(runnerAndBoth, MaxToolCalls)))
 	opus := llm.Model{ID: "opus", MaxOutputTokens: 64_000, ContextWindow: 1_000_000}
-	assert.Equal(t, int64(893_072), contextCeiling(opus, turnInputAllowance(runnerAndBoth, MaxToolCalls)))
+	assert.Equal(t, int64(892_944), contextCeiling(opus, turnInputAllowance(runnerAndBoth, MaxToolCalls)))
 
 	assert.Zero(t, contextCeiling(llm.Model{ID: "unstated", MaxOutputTokens: 64_000}, base), "a window of 0 has no ceiling")
 	uncapped := llm.Model{ID: "grok", ContextWindow: 500_000}

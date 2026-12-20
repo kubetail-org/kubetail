@@ -114,6 +114,9 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 	if !ok {
 		return MonitorResult{}, ErrServerChanged
 	}
+	// Before the transaction, which would hold the writer while it waits for a
+	// reader.
+	timeBlock := s.timeBlock(m.ctx)
 
 	err = s.store.InTx(m.ctx, func(st stmts) error {
 		// Inside the transaction, so a run and a cluster's mark are serialized
@@ -144,7 +147,7 @@ func (s *service) RunMonitor(ctx context.Context, clusterID apimeta.ClusterID, s
 
 	spec := loop.Turn{
 		Target: target, SystemPrompt: MonitorSystemPrompt(),
-		Messages:    []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, brief)}},
+		Messages:    []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, timeBlock, brief)}},
 		AffinityKey: string(run.ID),
 		Tools:       box,
 		Runtime: tools.Runtime{

@@ -232,8 +232,10 @@ var statements = []sqlstmt.Statement{
 	JOIN messages m ON m.run_id = r.id
 	WHERE u.request_key = ?`),
 	// The context block is always its question's first: that is where it is read.
+	// A block that opens with ?2, the Time section's heading, holds that alone.
 	stmtSelectNewestContext: sqlstmt.OnBoth(`SELECT json_extract(content_json, '$[0].text') FROM messages
-	WHERE chat_id = ? AND role = 'user' AND json_extract(content_json, '$[0].type') = 'context'
+	WHERE chat_id = ?1 AND role = 'user' AND json_extract(content_json, '$[0].type') = 'context'
+	AND instr(json_extract(content_json, '$[0].text'), ?2) != 1
 	ORDER BY seq DESC LIMIT 1`),
 	// A resend's: the question it asks again from, the runs it deletes, then the
 	// tail itself.

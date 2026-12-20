@@ -172,7 +172,7 @@ func TestTheSubagentsMessageIsTheNewestCardThenThePrompt(t *testing.T) {
 	assert.Equal(t, []llm.Message{{Role: "user", Blocks: []llm.Block{
 		llm.ContextBlock(s.withWorkspace("", msg.ChatID)),
 		llm.TextBlock("Count the pods."),
-	}}}, first.LastRequest().Messages, "the workspace, with no card")
+	}}}, withoutTime(first.LastRequest().Messages), "the workspace, with no card")
 
 	cards.set("## Cluster\n\n```json\n{\"cluster\":{\"context\":\"kind-dev\"}}\n```")
 	send(t, s, &msg.ChatID, "k2", "and now?")
@@ -187,7 +187,8 @@ func TestTheSubagentsMessageIsTheNewestCardThenThePrompt(t *testing.T) {
 	assert.Equal(t, []llm.Message{{Role: "user", Blocks: []llm.Block{
 		llm.ContextBlock(s.withWorkspace("## Cluster\n\n```json\n{\"cluster\":{\"context\":\"kind-prod\"}}\n```", msg.ChatID)),
 		llm.TextBlock("List the nodes."),
-	}}}, second.LastRequest().Messages)
+	}}}, withoutTime(second.LastRequest().Messages))
+	assert.Len(t, timeBlocksOf(second.LastRequest().Messages[0].Blocks), 1, "and the time")
 }
 
 // The subagent is offered every tool the parent is but Agent and Memory, the
@@ -1742,7 +1743,7 @@ func TestTheSubagentsBriefCarriesNoView(t *testing.T) {
 	assert.Equal(t, []llm.Message{{Role: "user", Blocks: []llm.Block{
 		llm.ContextBlock(withoutQuestionSections(parent)),
 		llm.TextBlock("Read the lines."),
-	}}}, sub.LastRequest().Messages)
+	}}}, withoutTime(sub.LastRequest().Messages))
 	assert.NotContains(t, withoutQuestionSections(parent), attached.Path)
 }
 
@@ -1767,7 +1768,7 @@ func TestTheSubagentsBriefCarriesNoDashboardView(t *testing.T) {
 	assert.Equal(t, []llm.Message{{Role: "user", Blocks: []llm.Block{
 		llm.ContextBlock(withoutView(parent)),
 		llm.TextBlock("Read the pod."),
-	}}}, sub.LastRequest().Messages)
+	}}}, withoutTime(sub.LastRequest().Messages))
 	assert.NotContains(t, withoutView(parent), "webapp-1")
 }
 

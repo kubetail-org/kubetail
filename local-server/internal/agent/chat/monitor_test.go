@@ -146,7 +146,8 @@ func TestRunMonitorRecordsARun(t *testing.T) {
 	req := fakeOf(s).LastRequest()
 	assert.True(t, strings.HasPrefix(req.SystemPrompt, MonitorSystemPrompt()))
 	require.Len(t, req.Messages, 2, "the brief, then the round")
-	assert.Equal(t, []llm.Block{llm.ContextBlock("card-7"), llm.TextBlock("look at the pods")}, req.Messages[0].Blocks)
+	assert.Equal(t, []llm.Block{llm.ContextBlock("card-7"), llm.TextBlock("look at the pods")}, withoutTimeBlocks(req.Messages[0].Blocks))
+	assert.Len(t, timeBlocksOf(req.Messages[0].Blocks), 1, "the brief carries the time, for the report's times")
 	assert.Equal(t, []string{"echo"}, offered(req))
 	for _, n := range req.NativeTools {
 		assert.NotEqual(t, anthropicwebsearch.Name, n.Tool.Name(), "no search")

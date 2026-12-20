@@ -515,8 +515,15 @@ func TestTheLiveTurnShowsItsTask(t *testing.T) {
 	assert.Equal(t, BackgroundTaskExited, toolCallsOf(t, settled)[0].Background.Status, "the stored read")
 }
 
-// questionOf is the stored content of the question the answer msg follows.
+// questionOf is the stored content of the question the answer msg follows, its
+// time block left out: every question carries one.
 func questionOf(t *testing.T, s *service, msg ChatMessage) []llm.Block {
+	t.Helper()
+	return withoutTimeBlocks(wholeQuestionOf(t, s, msg))
+}
+
+// wholeQuestionOf is the stored content of the question the answer msg follows.
+func wholeQuestionOf(t *testing.T, s *service, msg ChatMessage) []llm.Block {
 	t.Helper()
 	msgs, _, err := s.transcript(t.Context(), msg.ChatID)
 	require.NoError(t, err)

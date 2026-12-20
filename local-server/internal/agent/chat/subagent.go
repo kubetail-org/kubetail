@@ -71,7 +71,7 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 	}}}
 	spec := loop.Turn{
 		Target: target, SystemPrompt: SubagentSystemPrompt(),
-		Messages: []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, d.Prompt)}},
+		Messages: []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, s.timeBlock(ctx), d.Prompt)}},
 		// Its prefix is its brief, not the chat's.
 		AffinityKey: string(run.ID),
 		Tools:       SubagentBox(s.boxFor(target, t.disabledTools)),
@@ -122,13 +122,13 @@ func SubagentBox(box tools.Box) tools.Box {
 }
 
 // subagentMessage is the one message a subagent starts from: the chat's newest card,
-// what the model currently holds of the cluster, then the prompt; the prompt
-// alone in a chat with no card.
-func subagentMessage(card, prompt string) []llm.Block {
+// what the model currently holds of the cluster, the time block, then the
+// prompt; no card in a chat with none.
+func subagentMessage(card string, timeBlock llm.Block, prompt string) []llm.Block {
 	if card == "" {
-		return []llm.Block{llm.TextBlock(prompt)}
+		return []llm.Block{timeBlock, llm.TextBlock(prompt)}
 	}
-	return []llm.Block{llm.ContextBlock(card), llm.TextBlock(prompt)}
+	return []llm.Block{llm.ContextBlock(card), timeBlock, llm.TextBlock(prompt)}
 }
 
 // subagentTarget is what a subagent named onto model runs on: the parent's target,

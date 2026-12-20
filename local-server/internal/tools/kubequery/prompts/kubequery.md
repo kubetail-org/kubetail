@@ -2,7 +2,7 @@
 
 KubeQuery reads this chat's cluster as Kubetail's watches keep it, and answers while the cluster is unreachable. Use it before `kubectl` for anything it holds; use LogsRead for logs, and `kubectl` for exec, metrics and changes.
 
-`sql` is one SQLite `SELECT` (or `WITH`) over these views; a `;` may only end it. Times are Unix milliseconds: `datetime(at / 1000, 'unixepoch')` renders one. An answer's `notes` say how to read the views and columns its statement names.
+`sql` is one SQLite `SELECT` (or `WITH`) over these views; a `;` may only end it. Times are Unix milliseconds: `strftime('%Y-%m-%dT%H:%M:%SZ', at / 1000, 'unixepoch')` renders one in UTC. An answer's `notes` say how to read the views and columns its statement names.
 
 ```
 objects: uid, api_version, api_group, version, kind, resource, namespace, name, created_at, changed_at,

@@ -90,3 +90,13 @@ func TestThePromptNamesTheMonthOfEachCall(t *testing.T) {
 	now = now.AddDate(0, 1, 0)
 	assert.Contains(t, search.Prompt(), "The current month is October 2026;")
 }
+
+// The month is UTC's, as every time Kubetail gives the model is: late on the
+// last day of a month in Los Angeles is already the next month.
+func TestThePromptNamesTheMonthInUTC(t *testing.T) {
+	la := time.FixedZone("PST", -8*60*60)
+	now := time.Date(2026, time.December, 31, 17, 0, 0, 0, la)
+	search := New(func() time.Time { return now })
+
+	assert.Contains(t, search.Prompt(), "The current month is January 2027;")
+}

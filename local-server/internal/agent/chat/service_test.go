@@ -880,7 +880,7 @@ func TestSendWritesTheQuestionItsRunAndTheAnswer(t *testing.T) {
 	require.Len(t, msgs, 2)
 	assert.Equal(t, RoleUser, msgs[0].Role)
 	assert.Equal(t, StatusComplete, msgs[0].Status, "a user message is born complete")
-	assert.Equal(t, marshalBlocks([]llm.Block{llm.ContextBlock(s.withWorkspace("", msg.ChatID)), llm.TextBlock("what is a pod?\nsecond line")}), msgs[0].Content)
+	assert.Equal(t, []llm.Block{llm.ContextBlock(s.withWorkspace("", msg.ChatID)), llm.TextBlock("what is a pod?\nsecond line")}, withoutTimeBlocks(blocksOf(t, msgs[0])))
 	assert.Equal(t, msg.ID, msgs[1].ID)
 
 	again, ok, err := answerByRequestKey(t.Context(), s.store.Stmts(), reqID("1"), testReaders)
@@ -1310,7 +1310,7 @@ func TestTheFakeIsAskedTheChatsHistory(t *testing.T) {
 		{Role: "user", Blocks: []llm.Block{llm.ContextBlock(s.withWorkspace("", first.ChatID)), llm.TextBlock("hi")}},
 		{Role: "assistant", Blocks: llm.AnswerBlocks(fakeThought, fakeSentence), ProviderID: "fake", Dialect: llm.DialectFake, Effort: "high"},
 		{Role: "user", Blocks: []llm.Block{llm.TextBlock("and?")}},
-	}, req.Messages)
+	}, withoutTime(req.Messages))
 }
 
 // A vendor that routes by a key keeps a chat's turns on the machine holding its
@@ -2064,7 +2064,7 @@ func TestACancelledTurnKeepsItsRoundsAndSendsItsTextAlone(t *testing.T) {
 		{Role: "assistant", Blocks: []llm.Block{llm.ThinkingBlock(fakeThought), llm.TextBlock(fakeSentence), llm.ThinkingBlock(fakeSecondFirstWord)},
 			ProviderID: "fake", Dialect: llm.DialectFake, Effort: "high"},
 		{Role: "user", Blocks: []llm.Block{llm.TextBlock("and?")}},
-	}, fakeOf(s).LastRequest().Messages)
+	}, withoutTime(fakeOf(s).LastRequest().Messages))
 }
 
 // A finish write the store refused while the run was live is healed at settlement:

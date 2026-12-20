@@ -68,7 +68,7 @@ func (t *Tool) MaxUses() int { return maxUses }
 func (t *Tool) Allowance() int { return maxUses * searchResultTokens }
 
 func (t *Tool) Prompt() string {
-	return strings.TrimSpace(fmt.Sprintf(prompt, t.now().Format("January 2006")))
+	return strings.TrimSpace(fmt.Sprintf(prompt, t.now().UTC().Format("January 2006")))
 }
 
 // errInput is arguments that are not a search's.
