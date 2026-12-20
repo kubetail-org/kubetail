@@ -153,3 +153,4 @@ What differs here:
 | 2026-12-19 | [A send is refused by the server, and the composer draws why](2026-12-19-a-send-is-refused-by-the-server-and-the-composer-draws-why.md) | cross-cutting | Superseded by [2026-12-19-a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why](2026-12-19-a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why.md) |
 | 2026-12-19 | [A send is refused by the server, and the view that sent it draws why](2026-12-19-a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why.md) | cross-cutting | Accepted |
 | 2026-12-19 | [A new chat starts where its switch says](2026-12-19-a-new-chat-starts-where-its-switch-says.md) | cross-cutting | Accepted |
+| 2026-12-20 | [Draw a window's first times in the last timestamp settings seen](2026-12-20-draw-a-windows-first-times-in-the-last-timestamp-settings-seen.md) | frontend | Accepted |

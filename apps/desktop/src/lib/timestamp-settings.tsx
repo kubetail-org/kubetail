@@ -22,6 +22,7 @@ import { stateWatchReducer } from '@/lib/graphql/state-watch';
 import { type SubscriptionPhase, useFoldedSubscription } from '@/lib/graphql/use-folded-subscription';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { type Send, useSend } from '@/lib/graphql/use-send';
+import { storageKey } from '@/lib/storage-key';
 import { DEFAULT_TIMESTAMP_STYLE, isKnownTimezone, systemTimezone, type TimestampStyle } from '@/lib/timestamp-format';
 
 const TimestampSettingsStateWatchDocument = graphql(`
@@ -84,8 +85,46 @@ const reduceSettings = stateWatchReducer(
   (next: TimestampSettingsStateWatchSubscription) => next.timestampSettingsStateWatch,
 );
 
+// The last settings a watch delivered, so a window draws its first times in them, not in the
+// defaults. A setting changed while no window was open draws in the old style until the first
+// frame. See docs/adr/2026-12-20-draw-a-windows-first-times-in-the-last-timestamp-settings-seen.md
+const CACHED_SETTINGS_KEY = storageKey('timestamp-settings');
+const FORMATS: ReadonlySet<unknown> = new Set<TimestampFormat>([
+  'ISO_8601',
+  'LOCALE',
+  'RFC_3339',
+  'UNIX',
+  'UNIX_MILLIS',
+]);
+const PRECISIONS: ReadonlySet<unknown> = new Set([0, 3, 6, 9]);
+
+/** The cached settings, or undefined for none or for a value this build cannot use. */
+export function readCachedSettings(): TimestampSettings | undefined {
+  let cached: unknown;
+  try {
+    cached = JSON.parse(localStorage.getItem(CACHED_SETTINGS_KEY) ?? 'null');
+  } catch {
+    return undefined;
+  }
+  if (typeof cached !== 'object' || cached === null) return undefined;
+  const { timezone, format, precision } = cached as Record<string, unknown>;
+  // The zones Local-Server takes (`timezoneEntry` in `services/settings/timestamps.go`).
+  if (typeof timezone !== 'string') return undefined;
+  if (timezone !== SYSTEM_TIMEZONE && timezone !== 'UTC' && !isPlaceTimezone(timezone)) return undefined;
+  if (!FORMATS.has(format) || !PRECISIONS.has(precision)) return undefined;
+  return { timezone, format: format as TimestampFormat, precision: precision as number };
+}
+
+function writeCachedSettings({ timezone, format, precision }: TimestampSettings) {
+  try {
+    localStorage.setItem(CACHED_SETTINGS_KEY, JSON.stringify({ timezone, format, precision }));
+  } catch {
+    // A full store: the next window starts from the defaults.
+  }
+}
+
 /**
- * The style a time is written in. Until the first frame it is the defaults; a zone this
+ * The style a time is written in. Without settings it is the defaults; a zone this
  * engine does not know, which Go's zone database may hold, writes UTC.
  */
 export function styleOf(settings: TimestampSettings | undefined, system: string): TimestampStyle {
@@ -118,7 +157,13 @@ function useSystemTimezone(): string {
 /** Holds the window's one watch of the timestamp settings. */
 export function TimestampSettingsProvider({ children }: { children: ReactNode }) {
   const { data, phase } = useFoldedSubscription({ query: TimestampSettingsStateWatchDocument }, reduceSettings);
-  const { timezone, format, precision } = styleOf(data, useSystemTimezone());
+  // Only until the first frame: after it, the watch alone decides, a refused replay included.
+  const [cached, setCached] = useState(readCachedSettings);
+  if (data && cached) setCached(undefined);
+  useEffect(() => {
+    if (data) writeCachedSettings(data);
+  }, [data]);
+  const { timezone, format, precision } = styleOf(data ?? cached, useSystemTimezone());
   // Every frame is a new object, and a new style redraws every row and measures the Timestamp
   // column again: the style is a new object only when a value moved.
   const style = useMemo(() => ({ timezone, format, precision }), [timezone, format, precision]);
