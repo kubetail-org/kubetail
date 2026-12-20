@@ -25,7 +25,7 @@ import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { ChevronRight } from 'lucide-react';
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, UIEvent } from 'react';
 import { useMutation } from 'urql';
 import type { CombinedError } from 'urql';
 
@@ -198,10 +198,40 @@ function Work({
         <Caret />
       </summary>
       <div className="mt-2 flex flex-col gap-2">
-        {summary !== '' && <Markdown text={summary} />}
+        {summary !== '' && <Thinking text={summary} />}
         {calls}
       </div>
     </details>
+  );
+}
+
+// An answer's thinking summary: an aside from the answer, indented, muted and
+// smaller, in a capped area that scrolls rather than pushing the transcript down.
+// It follows the newest text as it streams, the way the transcript does, until the
+// reader scrolls up, and again once they scroll back to the end.
+function Thinking({ text }: { text: string }) {
+  const scroller = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+
+  useEffect(() => {
+    const el = scroller.current;
+    if (el && following.current) el.scrollTop = el.scrollHeight;
+  }, [text]);
+
+  const onScroll = (e: UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_SLACK_PX;
+  };
+
+  return (
+    <div
+      ref={scroller}
+      onScroll={onScroll}
+      data-testid="thinking-summary"
+      className="max-h-40 overflow-y-auto border-l border-border/60 pl-3 text-xs/5 text-muted-foreground"
+    >
+      <Markdown text={text} />
+    </div>
   );
 }
 
