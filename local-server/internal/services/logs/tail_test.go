@@ -1575,6 +1575,29 @@ func TestPreviousLogFillPropagatesCredentialFailure(t *testing.T) {
 	assert.Nil(t, tr.missingAfter)
 }
 
+// The HTTP follow and registry entry can disappear before the cursor handles
+// the end. Wait for the cursor to release its handle before publishing a restart.
+func dropWeb1IntoBackoff(t *testing.T, svc *Service, f *fakeService, s *logstest.Server) {
+	t.Helper()
+	row := rowID(t, svc, f, "web-1", "app", 0)
+	svc.tailsMu.Lock()
+	r := svc.tails[f.active.Cache.ID]
+	svc.tailsMu.Unlock()
+	require.NotNil(t, r)
+	r.mu.Lock()
+	old := r.tailers[row]
+	r.mu.Unlock()
+	require.NotNil(t, old)
+	s.End("prod/web-1/app")
+	awaitClosed(t, s, "prod/web-1/app")
+	require.Eventually(t, func() bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return old.refs == 0
+	}, testutil.Timeout, time.Millisecond, "cursor to release the old tailer")
+	s.Resume("prod/web-1/app")
+}
+
 func TestRestartDuringBackoff(t *testing.T) {
 	t.Parallel()
 	for _, scenario := range []string{"previous", "unavailable", "second restart", "unauthorized", "cache failure"} {
@@ -1589,13 +1612,7 @@ func TestRestartDuringBackoff(t *testing.T) {
 			s.Add(key, logstest.Stamped(time.Hour+time.Second, "before"))
 			first := recvLine(t, stream, "initial line")
 			require.Equal(t, "before", first.Message)
-			s.End(key)
-			awaitClosed(t, s, key)
-			old := rowID(t, svc, f, "web-1", "app", 0)
-			require.Eventually(t, func() bool {
-				return tailStart(svc, f.active.Cache.ID, old) == nil
-			}, testutil.Timeout, time.Millisecond)
-			s.Resume(key)
+			dropWeb1IntoBackoff(t, svc, f, s)
 			s.Add(key, logstest.Stamped(time.Hour+2*time.Second, "during backoff"))
 			switch scenario {
 			case "unavailable", "unauthorized":
@@ -1618,7 +1635,11 @@ func TestRestartDuringBackoff(t *testing.T) {
 				app["restartCount"] = int64(2)
 				f.store.Apply(t, body)
 			}
-			f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1")
+			select {
+			case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
+			case <-time.After(testutil.Timeout):
+				t.Fatal("timed out sending the restart")
+			}
 			switch scenario {
 			case "cache failure":
 				assert.ErrorContains(t, failsWith(t, stream), "no such table: chunks")
@@ -2369,11 +2390,13 @@ func TestAFillOfARestartedInstanceIsThrownAway(t *testing.T) {
 	closeSnapshot(t, f, f.pods)
 	asked.Wait(t, "web-1's gap fill")
 
-	s.End("prod/web-1/app")
-	awaitClosed(t, s, "prod/web-1/app")
-	s.Resume("prod/web-1/app")
+	dropWeb1IntoBackoff(t, svc, f, s)
 	restartWeb1(t, f, s)
-	f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1")
+	select {
+	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
+	case <-time.After(testutil.Timeout):
+		t.Fatal("timed out sending the restart")
+	}
 	require.Equal(t, "in the gap", recvLine(t, stream, "previous log").Message)
 	require.Equal(t, "1800", recvLine(t, stream, "previous cached line").Message)
 	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") >= 2 },
