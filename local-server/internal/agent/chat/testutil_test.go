@@ -513,7 +513,7 @@ func reqID(name string) string {
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, nil, nil)
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, SendContext{})
 	require.NoError(t, err)
 	return msg
 }

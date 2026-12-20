@@ -199,6 +199,14 @@ type SendSwitches struct {
 	PermissionMode          permissions.Mode
 }
 
+// SendContext is what a send's question carries beside its text: Snapshot is
+// what the user's open log view showed and Dashboard what their dashboard
+// showed, each nil with none.
+type SendContext struct {
+	Snapshot  *Snapshot
+	Dashboard *DashboardContext
+}
+
 // Service is what the GraphQL layer calls.
 type Service interface {
 	lifecycle.StartCloser
@@ -208,10 +216,9 @@ type Service interface {
 	// the chat, in mode and under clusterID; an existing chat keeps the mode and
 	// cluster it was made with. model and effort are what this turn runs on.
 	// requestID is the client's key for this send, a UUID it minted; a repeat
-	// returns the first attempt's message and starts nothing. snap is what the
-	// user's open log view showed, nil with none, and dash what the user's
-	// dashboard showed, nil with none; a replay ignores both.
-	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext) (ChatMessage, error)
+	// returns the first attempt's message and starts nothing. sc is what the
+	// question carries beside content; a replay ignores it.
+	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error)
 	// Resend asks the chat again from its question from: it deletes that question
 	// and every message after it, with their runs, once the tasks those runs
 	// started have stopped, and files content in their place as Send does.
@@ -552,7 +559,7 @@ func (s *service) notify(key string) { s.db.Notify(key) }
 // Send saves the question and starts its answer. The key is looked up before every
 // other check, so a retry of the send that started the running turn is answered
 // rather than refused as a second one; on a hit the key is the whole identity.
-func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext) (ChatMessage, error) {
+func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error) {
 	if err := s.enter(); err != nil {
 		return ChatMessage{}, err
 	}
@@ -563,7 +570,7 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, ErrRequestInFlight
 	}
 	defer s.releaseRequest(requestID)
-	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, snap, dash, nil)
+	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, sc, nil)
 }
 
 // claimRequest marks a send under requestID running, or is false when one is.
@@ -587,7 +594,8 @@ func (s *service) releaseRequest(requestID string) {
 // send is Send's body, whose caller has entered the service's WaitGroup. A
 // non-nil rewind is a resend's hold on the chat: the transaction deletes the
 // chat's messages from its seq on before it writes the turn.
-func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext, rewind *rewindHold) (ChatMessage, error) {
+func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext, rewind *rewindHold) (ChatMessage, error) {
+	snap, dash := sc.Snapshot, sc.Dashboard
 	if appdb.ValidateUUID(requestID) != nil {
 		return ChatMessage{}, ErrBadRequest
 	}
