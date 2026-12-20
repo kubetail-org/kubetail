@@ -52,3 +52,8 @@ func TestReadTakesAGitBashDrivePath(t *testing.T) {
 	assert.False(t, isError, gitBash)
 	assert.Equal(t, "     1\ta\n", text)
 }
+
+// CheckPath says a UNC or device path is not on this machine.
+func TestCheckPathSaysAPathOffThisMachineIsNotOnIt(t *testing.T) {
+	assert.EqualError(t, CheckPath(`\\host\share\x.txt`), "Kubetail attaches a path on this machine, not a network or device path.")
+}

@@ -430,6 +430,7 @@ describe('a send', () => {
       'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED',
       'KUBETAIL_CHAT_CLUSTER_DISABLED',
       'KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG',
+      'KUBETAIL_CHAT_ATTACHMENT_REFUSED',
     ]);
     const sending = renderOutbox().result;
     act(() => sending.current.setDraft('hello'));
@@ -702,9 +703,16 @@ describe('a send', () => {
     expect(result.current.attachments).toEqual([later]);
   });
 
-  it('keeps the attachments of a refused send on the draft', async () => {
+  it('keeps the attachments of a refused send on the draft, and names the refused one', async () => {
     sendMock.mockResolvedValue({
-      error: { graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_VALIDATION_ERROR' } }] },
+      error: {
+        graphQLErrors: [
+          {
+            message: 'This file is never readable in the sandbox.',
+            extensions: { code: 'KUBETAIL_CHAT_ATTACHMENT_REFUSED', path: VALUES.path },
+          },
+        ],
+      },
     });
     const { result } = renderOutbox();
     act(() => {
@@ -714,7 +722,78 @@ describe('a send', () => {
     await submit(result);
 
     expect(result.current.attachments).toEqual([VALUES]);
-    expect(result.current.draft).toBe('why?');
+    expect(result.current.refusal).toEqual({
+      kind: 'attachment-refused',
+      path: VALUES.path,
+      reason: 'This file is never readable in the sandbox.',
+    });
+
+    sendMock.mockResolvedValue({
+      error: { graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_CHAT_ATTACHMENT_REFUSED' } }] },
+    });
+    await submit(result);
+    expect(result.current.refusal).toEqual({ kind: 'attachment-refused', path: '', reason: 'no' });
+  });
+
+  // The line asks the user to remove the attachment, so removing it ends the
+  // line; removing another keeps it, and a refusal of anything else stays.
+  it('clears an attachment refusal when its attachment is detached, and no other', async () => {
+    const other = { kind: 'File' as const, path: '/home/me/notes.md' };
+    sendMock.mockResolvedValue({
+      error: {
+        graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_CHAT_ATTACHMENT_REFUSED', path: VALUES.path } }],
+      },
+    });
+    const { result } = renderOutbox();
+    act(() => {
+      result.current.setDraft('why?');
+      result.current.attach([VALUES, other]);
+    });
+    await submit(result);
+
+    act(() => result.current.detach(other.path));
+    expect(result.current.refusal).toMatchObject({ kind: 'attachment-refused', path: VALUES.path });
+    act(() => result.current.detach(VALUES.path));
+    expect(result.current.refusal).toBeNull();
+
+    sendMock.mockResolvedValue({
+      error: { graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_CHAT_CONTEXT_FULL' } }] },
+    });
+    act(() => result.current.attach([VALUES]));
+    await submit(result);
+    act(() => result.current.detach(VALUES.path));
+    expect(result.current.refusal).toMatchObject({ kind: 'context-full' });
+  });
+
+  // Detaching touches the draft of its own chat alone: another chat's refusal
+  // and a refused Reload's, each naming the same path, stay.
+  it("leaves another chat's and a Reload's attachment refusal when the draft detaches its path", async () => {
+    const refusedPath = {
+      error: {
+        graphQLErrors: [{ message: 'no', extensions: { code: 'KUBETAIL_CHAT_ATTACHMENT_REFUSED', path: VALUES.path } }],
+      },
+    };
+    const named = { kind: 'attachment-refused', path: VALUES.path, reason: 'no' };
+    sendMock.mockResolvedValue(refusedPath);
+    const { result, rerender } = renderOutbox();
+    act(() => {
+      result.current.setDraft('why?');
+      result.current.attach([VALUES]);
+    });
+    await submit(result);
+    expect(result.current.refusal).toEqual(named);
+
+    rerender(['chat', 'c2', '1', seeded]);
+    act(() => result.current.attach([VALUES]));
+    await resendFrom(result, false, [VALUES]);
+    expect(result.current.rewind?.refused).toEqual({ refusal: named });
+
+    act(() => result.current.detach(VALUES.path));
+    expect(result.current.attachments).toEqual([]);
+    expect(result.current.rewind?.refused).toEqual({ refusal: named });
+
+    rerender(['chat', 'c1', '1', seeded]);
+    expect(result.current.refusal).toEqual(named);
   });
 
   it("keeps the attachments while held and retries with them; Ask again and a resend send none of the draft's", async () => {

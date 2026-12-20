@@ -491,6 +491,22 @@ func TestCheckPathTakesWhatReadTakes(t *testing.T) {
 	assert.ErrorIs(t, CheckPath(plain+"\n"+sep+"etc"), fileguard.ErrNotOneLine)
 }
 
+// CheckPath's refusal names what the user can change: each rule Abs holds a
+// path to is its own reason.
+func TestCheckPathSaysWhy(t *testing.T) {
+	plain := filepath.Join(t.TempDir(), "x.txt")
+	sep := string(filepath.Separator)
+
+	for path, want := range map[string]string{
+		plain + "\tname": "Kubetail attaches a path with no tab, line break or other control character in it.",
+		sep + strings.Repeat("x", fileguard.MaxPath): "Kubetail attaches a path of at most 4096 bytes.",
+		"x.txt": "Kubetail attaches a full path, not a relative one.",
+		filepath.Dir(plain) + sep + ".." + sep + "x.txt": "Kubetail attaches a path with no ., .. or empty part in it.",
+	} {
+		assert.EqualError(t, CheckPath(path), want, path)
+	}
+}
+
 // Anywhere else waits for the user, with no directory to show.
 func TestReadElsewhereIsAsked(t *testing.T) {
 	_, tl, rt := chat(t)

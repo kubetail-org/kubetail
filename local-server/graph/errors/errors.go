@@ -36,6 +36,9 @@ var (
 	ErrMemoryNameTaken           = NewError("KUBETAIL_MEMORY_NAME_TAKEN", "Memory name taken")
 	ErrMemoryFull                = NewError("KUBETAIL_MEMORY_FULL", "Not enough room for this memory")
 	ErrMemorySecret              = NewError("KUBETAIL_MEMORY_SECRET", "Memory holds a credential")
+	// ErrChatAttachmentRefused is an attached file or folder a send cannot carry;
+	// its `path` extension names it and its message says why.
+	ErrChatAttachmentRefused = NewError("KUBETAIL_CHAT_ATTACHMENT_REFUSED", "An attachment cannot be sent")
 	// Why a chat's cluster cannot run a turn.
 	ErrChatClusterDisabled        = NewError("KUBETAIL_CHAT_CLUSTER_DISABLED", "This chat's cluster is disabled")
 	ErrChatClusterNotInKubeconfig = NewError("KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG", "This chat's cluster is not in the kubeconfig")

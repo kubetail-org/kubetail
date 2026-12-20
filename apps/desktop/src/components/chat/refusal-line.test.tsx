@@ -95,6 +95,46 @@ describe('RefusalLine', () => {
     expect(line(refusal, 'ask-again', false)).toBe(`Ask again was not sent. ${said}.`);
   });
 
+  // The path is the user's pick and the reason Local-Server's: each is drawn as it
+  // is, an invisible character spelled out, so a name cannot pass for another.
+  it('names a refused attachment and says why, spelling an invisible character', () => {
+    const refused = render(
+      <RefusalLine
+        refusal={{
+          kind: 'attachment-refused',
+          path: '/home/me/notes\u202etxt.yaml',
+          reason: 'This file is never readable in the sandbox.',
+        }}
+        openChat
+      />,
+    ).container;
+    expect(refused.textContent).toBe(
+      '/home/me/notes\\u{202E}txt.yaml cannot be attached: This file is never readable in the sandbox. Remove it, then send again.',
+    );
+    expect(refused.querySelector('mark')?.textContent).toBe('\\u{202E}');
+  });
+
+  it("keeps a refused path's spaces and spells its trailing ones and the newlines at its ends", () => {
+    const refused = render(
+      <RefusalLine
+        refusal={{ kind: 'attachment-refused', path: '\n/srv/a  b \n', reason: 'This folder does not exist.' }}
+        openChat
+      />,
+    ).container;
+    expect(refused.textContent).toMatch(/^\\u\{A\}\/srv\/a {2}b\\u\{20\}\\u\{A\} cannot be attached/);
+    expect(refused.querySelector('mark')?.parentElement).toHaveClass('break-all', 'whitespace-pre-wrap');
+  });
+
+  // A Reload names its question's attachments again, so another one is refused
+  // the same: only an Edit sends without them.
+  it('points a refused Reload to Edit', () => {
+    expect(
+      line({ kind: 'attachment-refused', path: '/srv/app', reason: 'This folder does not exist.' }, 'rewind'),
+    ).toBe(
+      '/srv/app cannot be attached: This folder does not exist. Edit the message instead: an edit sends without its attachments.',
+    );
+  });
+
   it('names a model the catalog lacks by its id', () => {
     expect(line({ kind: 'model-unavailable', model: { providerID: 'fake', id: 'fake' } }, 'rewind')).toBe(
       `fake is not available. ${IN_DIALOG}`,

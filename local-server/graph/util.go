@@ -354,6 +354,13 @@ func modelsOf(providers []llm.Provider) []*model.Model {
 
 // chatErr is what every chat resolver returns an error through.
 func chatErr(err error) error {
+	// The composer names the attachment and says why, in Local-Server's words.
+	if r, ok := errors.AsType[*chat.AttachmentRefusal](err); ok {
+		e := gqlerrors.Clone(gqlerrors.ErrChatAttachmentRefused)
+		e.Message = r.Reason
+		e.Extensions["path"] = r.Path
+		return e
+	}
 	for _, r := range chatRefusals {
 		if errors.Is(err, r.err) {
 			return gqlerrors.Clone(r.wire)

@@ -68,7 +68,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-56 | A dashboard send's View names a kind and an open object only as the chat's cluster's cache holds them. The webview sends the kind's name and the object's uid. An object the cache no longer holds is named not found. A kind the cache cannot say of, or not in time, is left out, an object so is named by its uid alone, and the part says it was cut. The page, the namespace scope, the tab and the filter are the send's. | **Enforced** | A script in the webview could still name any kind and object the cache holds. |
 | MODEL-57 | A dashboard send's status labels and event messages reach the model stripped, redacted, escaped and capped, its whole dashboard part at 2 KiB. | **Enforced** | Redaction is hygiene, never a boundary: the object is the one the user opened. |
 | MODEL-58 | A dashboard's view goes into its send's context block, which a question stores only when the whole rendered context differs from the chat's newest block or it attaches (MODEL-60). A subagent's brief and a notice turn drop it, and a replay ignores it. | **Enforced** | The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3). |
-| MODEL-59 | A file or folder the user attaches reaches the model as its path alone, in its send's context block: Local-Server opens no attached file, and an attachment grants nothing. The model reads a file with `Read`, whose rules the attachment leaves as they are (FILE-2, FILE-15). A path `Read` would not take as written (FILE-4) refuses the send. | **Enforced** | The path reaches the provider. A script in the webview could name any path, which reads nothing by itself. |
+| MODEL-59 | A file or folder the user attaches reaches the model as its path alone, in its send's context block: Local-Server opens no attached file, and an attachment grants nothing. The model reads a file with `Read`, whose rules the attachment leaves as they are (FILE-2, FILE-15). A path `Read` would not take as written (FILE-4) refuses the send and names it. | **Enforced** | The path reaches the provider. A script in the webview could name any path, which reads nothing by itself. |
 | MODEL-60 | An attachment rides its own message, which always carries its context block: a later send, a notice turn and a subagent's brief carry none. A held send's Retry resends it, and a Reload sends its question's again; Ask again and an Edit send none. | **Enforced** | The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3). |
 
 ## Evidence
@@ -491,8 +491,9 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - `default_capability_grants_what_the_app_window_calls`, `the_page_names_what_to_pick_and_nothing_else` — the picker is the host's, and the page names a kind, never a path.
 - `a_pick_answers_each_path_with_its_kind`, `a_link_to_a_folder_is_a_file_never_its_folder` — the host names each path's kind, and a link is never a folder.
 - `asks the host for a picker by kind alone and attaches each path as the kind the host read`, `attaches nothing when the user cancels the picker` — only the picker's answer is attached.
-- `TestAnAttachmentIsAPlainAbsolutePathOfOneLine`, `TestCheckPathTakesWhatReadTakes` — a path is what Read takes as written, or the send is refused.
+- `TestAnAttachmentIsAPlainAbsolutePathOfOneLine`, `TestCheckPathTakesWhatReadTakes` — a path is what Read takes as written, or the send is refused and names it.
 - `TestAnAttachmentListIsChecked` — at most ten, each path once, of a known kind.
+- `TestChatSendNamesTheRefusedAttachment`, `names a refused attachment and says why, spelling an invisible character` — a refusal names the path and says why.
 - `attaches only what the user picked, draws each as a chip, and sends its path alone` — the send carries the path and kind alone.
 
 ### MODEL-60

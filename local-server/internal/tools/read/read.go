@@ -173,12 +173,38 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 }
 
 // CheckPath is nil when Read takes path as it is written: absolute, plain,
-// with no control character and at most 4,096 bytes, as its approval request draws
-// it. A chat's attached file is named so, for the model to read with Read.
+// with no control character and at most 4,096 bytes, as its approval request
+// draws it. A chat's attached file is named so, for the model to read with
+// Read. Its error says why not in the user's words, and wraps Abs's refusal.
 func CheckPath(path string) error {
 	_, err := fileguard.Abs(path)
-	return err
+	if err == nil {
+		return nil
+	}
+	var reason string
+	switch {
+	case len(path) > fileguard.MaxPath:
+		reason = fmt.Sprintf("Kubetail attaches a path of at most %d bytes.", fileguard.MaxPath)
+	case errors.Is(err, fileguard.ErrNotOneLine):
+		reason = "Kubetail attaches a path with no tab, line break or other control character in it."
+	case errors.Is(err, fileguard.ErrNotAbs):
+		reason = "Kubetail attaches a full path, not a relative one."
+	case errors.As(err, new(fileguard.ErrNotPlain)):
+		reason = "Kubetail attaches a path with no ., .. or empty part in it."
+	default:
+		reason = "Kubetail attaches a path on this machine, not a network or device path."
+	}
+	return pathRefusal{reason: reason, err: err}
 }
+
+// pathRefusal is CheckPath's error: the user's words, over Abs's refusal.
+type pathRefusal struct {
+	reason string
+	err    error
+}
+
+func (r pathRefusal) Error() string { return r.reason }
+func (r pathRefusal) Unwrap() error { return r.err }
 
 // inChatDir is path, as Abs spells it, relative to results, when it is under
 // them.
