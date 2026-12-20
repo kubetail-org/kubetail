@@ -21,7 +21,8 @@ the log viewer measured its Timestamp column twice.
 
 The provider keeps the last frame's three values in `localStorage` under
 `kubetail:timestamp-settings`, and reads them once, synchronously, when it mounts. Until the
-watch's first frame, the style is built from the cached values; after it, from the watch. Every
+watch's first frame, the style is built from the cached values; after it, from the watch alone,
+so a refused replay draws the defaults as any watch's does. Every
 frame rewrites the cache. The zone is cached as the setting holds it, so `system` resolves to the
 machine's zone at each start. The watch's own value, which Settings draws, is never the cache's.
 
@@ -42,5 +43,5 @@ machine's zone at each start. The watch's own value, which Settings draws, is ne
   was open, or no window has yet seen a frame. Then they draw once in the cached style or the
   defaults, and redraw at the first frame.
 - Each window keeps its own watch, so the cache needs no cross-window sync: it only seeds a start.
-- The cache's reader lists the formats and precisions this build accepts. A new format or
-  precision is added there too, or a cached value naming it reads as no cache.
+- The cache's reader takes the zones, formats and precisions Local-Server takes. A change to
+  what Local-Server takes is made there too, or a cached value naming it reads as no cache.

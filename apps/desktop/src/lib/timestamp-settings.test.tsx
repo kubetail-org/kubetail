@@ -169,6 +169,13 @@ describe('readCachedSettings', () => {
     expect(readCachedSettings()).toEqual({ timezone: 'system', format: 'LOCALE', precision: 0 });
   });
 
+  it('reads the zones Local-Server takes', () => {
+    for (const timezone of ['UTC', 'system', 'Asia/Tokyo']) {
+      localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone, format: 'UNIX', precision: 3 }));
+      expect(readCachedSettings()?.timezone).toBe(timezone);
+    }
+  });
+
   it('reads nothing for no value, or one this build cannot use', () => {
     expect(readCachedSettings()).toBeUndefined();
     for (const value of [
@@ -176,6 +183,8 @@ describe('readCachedSettings', () => {
       'null',
       '"Asia/Tokyo"',
       JSON.stringify({ timezone: 7, format: 'UNIX', precision: 3 }),
+      JSON.stringify({ timezone: 'Etc/GMT-3', format: 'UNIX', precision: 3 }),
+      JSON.stringify({ timezone: 'localtime', format: 'UNIX', precision: 3 }),
       JSON.stringify({ timezone: 'Asia/Tokyo', format: 'STARDATE', precision: 3 }),
       JSON.stringify({ timezone: 'Asia/Tokyo', format: 'UNIX', precision: 4 }),
       JSON.stringify({ timezone: 'Asia/Tokyo', format: 'UNIX' }),
@@ -209,6 +218,17 @@ describe('the cached settings', () => {
     push({ timezone: 'system', format: 'UNIX', precision: 9 });
     expect(result.current).toEqual({ timezone: 'Europe/Istanbul', format: 'UNIX', precision: 9 });
     expect(readCachedSettings()).toEqual({ timezone: 'system', format: 'UNIX', precision: 9 });
+  });
+
+  it('are not drawn again after a frame, when a replay is refused', () => {
+    localStorage.setItem(CACHE_KEY, JSON.stringify({ timezone: 'Asia/Tokyo', format: 'RFC_3339', precision: 6 }));
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    push({ timezone: 'America/New_York', format: 'UNIX', precision: 9 });
+    act(() => {
+      fold.current!.acc = undefined;
+      fold.current!.redraw();
+    });
+    expect(result.current).toEqual(DEFAULT_TIMESTAMP_STYLE);
   });
 
   it('let a frame draw when the store is full', () => {

@@ -108,7 +108,9 @@ export function readCachedSettings(): TimestampSettings | undefined {
   }
   if (typeof cached !== 'object' || cached === null) return undefined;
   const { timezone, format, precision } = cached as Record<string, unknown>;
+  // The zones Local-Server takes (`timezoneEntry` in `services/settings/timestamps.go`).
   if (typeof timezone !== 'string') return undefined;
+  if (timezone !== SYSTEM_TIMEZONE && timezone !== 'UTC' && !isPlaceTimezone(timezone)) return undefined;
   if (!FORMATS.has(format) || !PRECISIONS.has(precision)) return undefined;
   return { timezone, format: format as TimestampFormat, precision: precision as number };
 }
@@ -155,7 +157,9 @@ function useSystemTimezone(): string {
 /** Holds the window's one watch of the timestamp settings. */
 export function TimestampSettingsProvider({ children }: { children: ReactNode }) {
   const { data, phase } = useFoldedSubscription({ query: TimestampSettingsStateWatchDocument }, reduceSettings);
-  const [cached] = useState(readCachedSettings);
+  // Only until the first frame: after it, the watch alone decides, a refused replay included.
+  const [cached, setCached] = useState(readCachedSettings);
+  if (data && cached) setCached(undefined);
   useEffect(() => {
     if (data) writeCachedSettings(data);
   }, [data]);
