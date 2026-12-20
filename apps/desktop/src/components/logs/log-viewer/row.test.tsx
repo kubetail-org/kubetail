@@ -30,11 +30,11 @@ import {
   gridTemplate,
 } from './row';
 
-// Built in local time, since the row draws local time.
+// Built in local time, since the gap notice draws local time.
 const local = (...parts: [number, number, number, number, number, number, number]) => new Date(...parts).toISOString();
 
 const line = (over: Partial<LogLine> = {}): LogLine => ({
-  timestamp: local(2026, 9, 15, 9, 5, 3, 123),
+  timestamp: '2026-10-15T09:05:03.123Z',
   cursor: 'c1',
   message: 'GET /healthz 200',
   truncatedBytes: 0,
@@ -90,7 +90,7 @@ describe('LogViewerRow', () => {
   it('draws the position, then the default columns: the time, the dot and the message', () => {
     render(<Row />);
     expect(cols()).toEqual(['Pos', 'Timestamp', 'Dot', 'Message']);
-    expect(cellOf('Timestamp')).toHaveTextContent('09:05:03.123');
+    expect(cellOf('Timestamp')).toHaveTextContent('2026-10-15T09:05:03.123Z');
     expect(cellOf('Message')).toHaveTextContent('GET /healthz 200');
     expect(row()).toHaveClass(LOG_ROW_H);
   });
@@ -170,15 +170,15 @@ describe('LogViewerRow', () => {
     expect(cellOf('Message')!.querySelector<HTMLElement>('span[style]')?.style.color).toBe('var(--ansi-red, #cc0000)');
   });
 
-  it('puts the date before a time from another day', () => {
-    render(<Row of={line({ timestamp: local(2026, 9, 14, 23, 59, 59, 5) })} />);
-    expect(cellOf('Timestamp')).toHaveTextContent('Oct 14 23:59:59.005');
+  it('draws the timestamp in UTC whatever its offset on the wire', () => {
+    render(<Row of={line({ timestamp: '2026-10-14T23:59:59.005-04:00' })} />);
+    expect(cellOf('Timestamp')).toHaveTextContent('2026-10-15T03:59:59.005Z');
   });
 
   it('draws the milliseconds of a time with nine fraction digits', () => {
     const nine = line().timestamp.replace(/Z$/, '456789Z');
     render(<Row of={line({ timestamp: nine })} />);
-    expect(cellOf('Timestamp')).toHaveTextContent('09:05:03.123');
+    expect(cellOf('Timestamp')).toHaveTextContent('2026-10-15T09:05:03.123Z');
   });
 
   it('wraps the message and drops the fixed height when asked', () => {

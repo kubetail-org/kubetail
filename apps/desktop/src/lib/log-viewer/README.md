@@ -146,9 +146,10 @@ did and performs what the window answers.
 
 ## The time
 
-`lineTime` (`line-time.ts`) is how a line's stamp reads: local time to the millisecond, with the
-date before it for a line not from today. The viewer's rows and copy and the transcript's inline
-lines all read it.
+`line-time.ts` reads a line's stamp two ways, each to the millisecond. `lineTimestamp` is ISO 8601
+in UTC, one width on every line: the viewer's Timestamp column and its copy. `lineTime` is local
+time, with the date before it for a line not from today: the gap notice and the transcript's
+inline lines, where only a short form fits.
 
 ## The fake
 

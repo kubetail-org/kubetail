@@ -47,7 +47,7 @@ describe('getPlainAttribute', () => {
   const line = makeLine();
 
   it('returns the timestamp as the cell draws it', () => {
-    expect(getPlainAttribute(line, 'Timestamp')).toBe(lineTime(line.timestamp));
+    expect(getPlainAttribute(line, 'Timestamp')).toBe('2024-06-15T10:30:01.123Z');
   });
 
   it('returns empty string for Dot', () => {
@@ -84,7 +84,7 @@ describe('formatRowsForCopy', () => {
 
   it('formats single row with visible columns tab-separated', () => {
     const result = formatRowsForCopy([lines[0]], ['Timestamp', 'Pod', 'Message']);
-    expect(result).toBe(`${lineTime(lines[0].timestamp)}\tmy-pod-abc\tline one`);
+    expect(result).toBe('2024-06-15T10:30:01.000Z\tmy-pod-abc\tline one');
   });
 
   it('formats multiple rows separated by newlines', () => {
@@ -128,7 +128,7 @@ describe('formatCellsForCopy', () => {
   it('formats multiple cells in the same row tab-separated', () => {
     const selectedCells = new Map([[0, new Set<Column>(['Timestamp', 'Message'])]]);
     expect(formatCellsForCopy(selectedCells, ['Timestamp', 'Message'], getLine)).toBe(
-      `${lineTime(lines[0].timestamp)}\tline one`,
+      '2024-06-15T10:30:01.000Z\tline one',
     );
   });
 

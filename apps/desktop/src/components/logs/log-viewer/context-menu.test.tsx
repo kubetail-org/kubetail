@@ -15,7 +15,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { lineTime } from '@/lib/log-viewer';
 import type { LogLine } from '@/lib/log-viewer';
 
 import type { Column } from './columns';
@@ -69,12 +68,11 @@ describe('CellContextMenu', () => {
       expect(screen.getByText('Copy as RFC 3339')).toBeInTheDocument();
     });
 
-    it('copies displayed timestamp on "Copy timestamp" click', async () => {
-      const line = makeLine();
-      renderWithContextMenu('Timestamp', line);
+    it('copies the drawn timestamp on "Copy timestamp" click', async () => {
+      renderWithContextMenu('Timestamp');
       await openContextMenu();
       fireEvent.click(screen.getByText('Copy timestamp'));
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(lineTime(line.timestamp));
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('2024-06-15T10:30:01.123Z');
     });
 
     it('copies the timestamp as the client gave it on "Copy as RFC 3339"', async () => {

@@ -16,10 +16,18 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0');
 
-// Local time, with the date before it for a line not from today. The wire allows nine
-// fraction digits, and how many `Date` parses is the engine's choice, so it gets three.
+// The wire allows nine fraction digits, and how many `Date` parses is the engine's choice,
+// so it gets three.
+const parse = (timestamp: string) => new Date(timestamp.replace(/(\.\d{3})\d+/, '$1'));
+
+// ISO 8601 in UTC to the millisecond, one width on every line: the Timestamp column.
+export function lineTimestamp(timestamp: string): string {
+  return parse(timestamp).toISOString();
+}
+
+// Local time, with the date before it for a line not from today: where only a short form fits.
 export function lineTime(timestamp: string): string {
-  const at = new Date(timestamp.replace(/(\.\d{3})\d+/, '$1'));
+  const at = parse(timestamp);
   const now = new Date();
   const time = `${pad(at.getHours())}:${pad(at.getMinutes())}:${pad(at.getSeconds())}.${pad(at.getMilliseconds(), 3)}`;
   const today =

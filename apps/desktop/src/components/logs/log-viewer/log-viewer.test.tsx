@@ -119,11 +119,11 @@ function unstubLayout() {
 }
 
 // --- Lines, pages and a client the test answers by hand. Line `i` is stamped `i` seconds
-// past 09:00 local, today. ---
+// past 09:00 UTC, the day the clock is set to. ---
 
 function line(i: number, over: Partial<LogLine['stream']> = {}): LogLine {
   return {
-    timestamp: new Date(2026, 9, 15, 9, 0, i).toISOString(),
+    timestamp: new Date(Date.UTC(2026, 9, 15, 9, 0, i)).toISOString(),
     cursor: `c${i}`,
     message: `line ${i}`,
     truncatedBytes: 0,
@@ -295,7 +295,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
 
     await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
     expect(rowTexts().at(-1)).toContain('line 19');
-    expect(rowTexts().at(-1)).toContain('09:00:19.000');
+    expect(rowTexts().at(-1)).toContain('2026-10-15T09:00:19.000Z');
   });
 
   it('draws Loading over the header and the rows until the landing ends', async () => {
@@ -920,7 +920,9 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const { container } = await landed();
       selectRows('line 18', 'line 19');
       fireEvent.keyDown(scrollerIn(container), { key: 'c', metaKey: true });
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('09:00:18.000\tline 18\n09:00:19.000\tline 19');
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        '2026-10-15T09:00:18.000Z\tline 18\n2026-10-15T09:00:19.000Z\tline 19',
+      );
     });
 
     it('reports a refused copy to the error bus', async () => {
@@ -980,7 +982,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
 
       fireEvent.keyDown(scrollerIn(a.container), { key: 'c', metaKey: true });
       expect(navigator.clipboard.writeText).toHaveBeenCalledTimes(1);
-      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('09:00:19.000\tline 19');
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith('2026-10-15T09:00:19.000Z\tline 19');
       expect(b.viewport.get().selection).toEqual([line(18)]);
     });
 
