@@ -85,8 +85,8 @@ type fakeClusterService struct {
 	overview    cluster.ClusterCachedDataOverview                       // the overview every overview watch sends, scoped to its pair
 	watchFail   error                                                   // when set, every watch ends with it after its snapshot
 	nestedErr   error                                                   // when set, every list read under an item fails with it
-	// When set, closed once a watch's context ends after its frames: a test
-	// that opens one watch reads it to see the source torn down.
+	// When set, closed once a watch's context ends: a test that opens one
+	// watch reads it to see the source torn down.
 	watchEnded chan struct{}
 }
 
@@ -308,6 +308,7 @@ func streamOf[C any](ctx context.Context, f *fakeClusterService, frames []C) *cl
 			select {
 			case out <- c:
 			case <-ctx.Done():
+				f.endWatch()
 				return nil
 			}
 		}
@@ -315,11 +316,17 @@ func streamOf[C any](ctx context.Context, f *fakeClusterService, frames []C) *cl
 			return err
 		}
 		<-ctx.Done()
-		if f.watchEnded != nil {
-			close(f.watchEnded)
-		}
+		f.endWatch()
 		return nil
 	})
+}
+
+// endWatch closes watchEnded, if set. A consumer that drops a watch mid-snapshot
+// ends it too: the fake is then blocked sending a frame, not waiting on ctx.
+func (f *fakeClusterService) endWatch() {
+	if f.watchEnded != nil {
+		close(f.watchEnded)
+	}
 }
 
 // failure is the injected terminal reason, nil unless a test set one.
