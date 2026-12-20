@@ -31,10 +31,10 @@ import (
 // and near the worst case for command output (paths, hashes, JSON).
 const bytesPerToken = 2
 
-// contextTokens is the question's context block at its largest: the card, both
+// contextTokens is the question's context blocks at their largest: the card, both
 // memory scopes' memories and instructions at their budgets, the workspace's path,
-// and the View.
-const contextTokens = (clustercard.Budget + 2*(memory.ScopeBudget+memory.CustomInstructionsBudget) + workspaceShare + viewBudget) / bytesPerToken
+// the View, and the time block.
+const contextTokens = (clustercard.Budget + 2*(memory.ScopeBudget+memory.CustomInstructionsBudget) + workspaceShare + viewBudget + timeShare) / bytesPerToken
 
 // questionTokens is a long question.
 const questionTokens = 4_000

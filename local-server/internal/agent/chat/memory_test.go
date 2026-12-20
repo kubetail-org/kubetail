@@ -67,7 +67,7 @@ func startServiceWithMemories(t *testing.T, cards ClusterCards, memories *stubMe
 func TestAMemoryChangeResendsTheContext(t *testing.T) {
 	t.Parallel()
 
-	memories := &stubMemories{section: `{"today":"2026-09-23","memories":[]}`}
+	memories := &stubMemories{section: `{"memories":[]}`}
 	s := startServiceWithMemories(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"}, memories)
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
@@ -79,7 +79,7 @@ func TestAMemoryChangeResendsTheContext(t *testing.T) {
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	assert.Equal(t, []llm.BlockType{llm.BlockText}, blockTypes(t, questions(t, s, first.ChatID)[1]), "nothing changed")
 
-	memories.set(`{"today":"2026-09-23","memories":[{"name":"pages"}]}`)
+	memories.set(`{"memories":[{"name":"pages"}]}`)
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
 	assert.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockText}, blockTypes(t, questions(t, s, first.ChatID)[2]))
 	assert.Contains(t, newestContextOf(t, s, first.ChatID), `"name":"pages"`)

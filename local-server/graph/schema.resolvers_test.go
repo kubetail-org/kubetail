@@ -2063,9 +2063,9 @@ func TestAQuestionNamesNoProvider(t *testing.T) {
 	assert.Equal(t, map[string]any{"role": "User", "provider": nil, "effort": ""}, frame["message"])
 }
 
-// A question carries the cluster card as its first block, where the webview reads
-// it. The test server's card source can read nothing, so the card is the
-// unavailable one: still a card, still first.
+// A question carries the cluster card as its first block, then the time. The
+// test server's card source can read nothing, so the card is the unavailable
+// one: still a card, still first.
 func TestAQuestionCarriesTheClusterCardFirst(t *testing.T) {
 	srv := newChatServer(t)
 	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "high",
@@ -2080,10 +2080,12 @@ func TestAQuestionCarriesTheClusterCardFirst(t *testing.T) {
 		return ok && msg["role"] == "User"
 	})
 	blocks := frame["message"].(map[string]any)["content"].([]any)
-	require.Len(t, blocks, 2)
+	require.Len(t, blocks, 3)
 	assert.Equal(t, "context", blocks[0].(map[string]any)["type"])
 	assert.Contains(t, blocks[0].(map[string]any)["text"], "unavailable")
-	assert.Equal(t, map[string]any{"type": "text", "text": "hi"}, blocks[1])
+	assert.Equal(t, "context", blocks[1].(map[string]any)["type"])
+	assert.Contains(t, blocks[1].(map[string]any)["text"], "## Time")
+	assert.Equal(t, map[string]any{"type": "text", "text": "hi"}, blocks[2])
 }
 
 // A message whose provider the service no longer holds is labelled by the stored

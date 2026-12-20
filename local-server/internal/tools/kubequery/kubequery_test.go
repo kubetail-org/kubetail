@@ -404,6 +404,13 @@ func TestARenderStopsAtTheDeadline(t *testing.T) {
 	assert.JSONEq(t, `{"error":"read-failed"}`, text)
 }
 
+// The section renders a time as UTC with a `Z`, so the model converts it rather
+// than calling its zone unknown. kubestore's TestTheDocumentedTimeIsUTC runs
+// the same expression.
+func TestTheSectionRendersATimeInUTC(t *testing.T) {
+	assert.Contains(t, New(nil).Prompt(), "`strftime('%Y-%m-%dT%H:%M:%SZ', at / 1000, 'unixepoch')` renders one in UTC.")
+}
+
 // The section lists the views that are built and nothing a later step adds: a view the
 // model is told of and cannot read costs it a failed call.
 func TestTheSectionListsTheBuiltViews(t *testing.T) {

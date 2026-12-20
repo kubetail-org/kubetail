@@ -714,6 +714,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		cloudOn = s.cloudTargetsOn(ctx)
 	}
+	timeBlock := s.timeBlock(ctx)
 	at := normalizeTime(s.now())
 
 	var (
@@ -796,7 +797,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		block = withAttachments(block, sc.Attachments)
 		question, err := questionBlocks(ctx, st, id, s.withSandbox(block, sandboxState{
 			outside: outside, networkEnabled: c.NetworkEnabled, networkThisTurn: switches.NetworkThisTurn, folders: folders, cloudTargetsOn: cloudOn,
-		}), content, len(sc.Attachments) > 0)
+		}), timeBlock, content, len(sc.Attachments) > 0)
 		if err != nil {
 			return err
 		}
@@ -859,19 +860,20 @@ func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID, 
 	return s.withMemory(ctx, card, clusterID), true
 }
 
-// questionBlocks is the question as stored: the context block ahead of the text
-// when its text differs from the newest one in the chat's record or the question
-// attaches, since the Attachments section is its own message's; the text alone
-// when not. A new chat holds none, so its first question always carries one.
-func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text string, attaches bool) ([]llm.Block, error) {
+// questionBlocks is the question as stored: the context block when its text
+// differs from the newest one in the chat's record or the question attaches,
+// since the Attachments section is its own message's; then the time block,
+// then the text. A new chat holds none, so its first question always carries
+// one.
+func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText string, timeBlock llm.Block, text string, attaches bool) ([]llm.Block, error) {
 	newest, err := newestContext(ctx, st, id)
 	if err != nil {
 		return nil, err
 	}
 	if contextText == newest && !attaches {
-		return []llm.Block{llm.TextBlock(text)}, nil
+		return []llm.Block{timeBlock, llm.TextBlock(text)}, nil
 	}
-	return []llm.Block{llm.ContextBlock(contextText), llm.TextBlock(text)}, nil
+	return []llm.Block{llm.ContextBlock(contextText), timeBlock, llm.TextBlock(text)}, nil
 }
 
 // replay looks requestID up outside any write: the answer to a send already

@@ -490,6 +490,17 @@ func TestQuantityOnAQueryConnection(t *testing.T) {
 	assert.Equal(t, [][]any{{0.25, 3.0, 1.5, nil, nil, nil, nil, nil}}, res.Rows)
 }
 
+// KubeQuery's prompt renders a time with this expression: UTC, with a `Z`.
+func TestTheDocumentedTimeIsUTC(t *testing.T) {
+	t.Parallel()
+
+	s := newTestStore(t)
+
+	res := query(t, s, `SELECT strftime('%Y-%m-%dT%H:%M:%SZ', 1797728400000 / 1000, 'unixepoch')`)
+
+	assert.Equal(t, [][]any{{"2026-12-20T01:00:00Z"}}, res.Rows)
+}
+
 func TestAPIGroupOnAQueryConnection(t *testing.T) {
 	t.Parallel()
 

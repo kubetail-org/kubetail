@@ -17,13 +17,13 @@ package memory
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
 type sectionJSON struct {
-	Today        string `json:"today"`
 	Instructions []struct {
 		Scope string `json:"scope"`
 		Body  string `json:"body"`
@@ -47,11 +47,16 @@ func (h *harness) section(t *testing.T) (json.RawMessage, sectionJSON) {
 }
 
 // Every memory the cluster sees goes to the model whole, with who wrote it, so
+// A memory is dated by its UTC day, whatever zone its time was read in.
+func TestAMemoryIsDatedByItsUTCDay(t *testing.T) {
+	updated := time.Date(2026, 9, 22, 20, 0, 0, 0, time.FixedZone("PDT", -7*60*60))
+	assert.Equal(t, "2026-09-23", entries([]Memory{{Name: "pages", UpdatedAt: updated}})[0].Updated)
+}
+
 // the model can tell the user's requests from its own memories.
 func TestTheSectionCarriesEveryMemory(t *testing.T) {
 	h := newHarness(t)
 	_, s := h.section(t)
-	assert.Equal(t, "2026-09-23", s.Today)
 	assert.NotNil(t, s.Memories, "an empty section is [], not null")
 	assert.Empty(t, s.Memories)
 

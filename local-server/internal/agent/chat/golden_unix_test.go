@@ -35,11 +35,12 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
 )
 
 // A question's context block, pinned as the model reads it in testdata/context.md:
 // the card, the instructions and memories, the workspace, the view and the sandbox, in that order, in
-// its tags, then the question. The sample is one cluster with a cache, two memories,
+// its tags, then the time in its own, then the question. The sample is one cluster with a cache, two memories,
 // a tail with one selected line, a dashboard's failing pods with one open, and two
 // granted folders. `make generate-local-server-prompts` rewrites it, beside the system prompt's goldens
 // in internal/app. Unix alone, since the paths it names are Unix paths.
@@ -82,7 +83,8 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 	})
 	// The chats' root is wherever the test runs; the golden names a home.
 	block = strings.ReplaceAll(block, root.Name(), "/home/ana/.local/share/kubetail/chats")
-	got := llm.Prompt([]llm.Block{llm.ContextBlock(block), llm.TextBlock("Why is the payments deployment paused?")}) + "\n"
+	clock := timeSection(time.Date(2026, 3, 15, 9, 21, 7, 0, time.UTC), settings.TimestampSettings{Timezone: "Europe/Berlin", Format: settings.TimestampRFC3339})
+	got := llm.Prompt([]llm.Block{llm.ContextBlock(block), llm.ContextBlock(clock), llm.TextBlock("Why is the payments deployment paused?")}) + "\n"
 
 	path := filepath.Join("testdata", "context.md")
 	if *update {
@@ -100,7 +102,7 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 type sampleMemories struct{}
 
 func (sampleMemories) Section(context.Context, apimeta.ClusterID) json.RawMessage {
-	return json.RawMessage(`{"today":"2026-03-15","instructions":[` +
+	return json.RawMessage(`{"instructions":[` +
 		`{"scope":"everywhere","body":"Keep answers brief."},` +
 		`{"scope":"cluster","body":"This is production: say so before any change."}],"memories":[` +
 		`{"name":"deploy-window","scope":"cluster","by":"user","updated":"2026-02-02","body":"Never restart payments pods between 09:00 and 11:00 UTC."},` +

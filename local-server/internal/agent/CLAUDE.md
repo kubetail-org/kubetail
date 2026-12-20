@@ -90,6 +90,7 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
   so stored calls draw. `AffinityKey` is the chat id.
 - `prompts/system.md` states only what is true now and has every cluster command name the card's
   `cluster.context` (the app's cluster need not be the kubeconfig's current one).
+- **`## Time` is a block of its own** (`timesection.go`): `newestContext` skips it.
 - **`history` (`turn.go`) is what the model is shown**: every message but the answer being written,
   none with no blocks (no wire accepts one), and a row's tool blocks only when it settled
   `Complete`, so an answer that failed empty is left out.

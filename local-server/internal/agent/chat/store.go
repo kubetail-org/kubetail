@@ -608,10 +608,11 @@ func viewCall(ctx context.Context, st stmts, box tools.Box, chatID ChatID, id To
 }
 
 // newestContext is the context the model currently holds for the chat: the text
-// of the newest context block among its questions, or "" when it holds none.
+// of the newest context block among its questions, the Time section's own
+// blocks left out, or "" when it holds none.
 func newestContext(ctx context.Context, st stmts, id ChatID) (string, error) {
 	var text string
-	err := st.QueryRow(ctx, stmtSelectNewestContext, string(id)).Scan(&text)
+	err := st.QueryRow(ctx, stmtSelectNewestContext, string(id), timeHeading).Scan(&text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

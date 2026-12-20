@@ -53,6 +53,7 @@ func TestANoticeTurnSaysWhereCommandsRunWhenTheSwitchMoved(t *testing.T) {
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
+	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 1)
 	outside := strings.Replace(sandboxed, `{"commands":"sandboxed","network":"unavailable on this machine"}`, `{"commands":"outside"}`, 1)
 	assert.Equal(t, outside, newestContextOf(t, s, first.ChatID), "the newest block with the switch swapped")
 }
@@ -94,6 +95,19 @@ func TestANoticeTurnCarriesNoContextWhenTheSwitchStayed(t *testing.T) {
 	q := questionOf(t, s, answer)
 	require.Len(t, q, 1)
 	assert.Equal(t, llm.BlockTaskNotification, q[0].Type)
+	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 0)
+}
+
+// assertOneTimeBlockBeforeTheNotices checks that a notice turn's question
+// carries exactly one Time block, in UTC, after its at blocks of context and
+// ahead of its notices.
+func assertOneTimeBlockBeforeTheNotices(t *testing.T, q []llm.Block, at int) {
+	t.Helper()
+	require.Len(t, timeBlocksOf(q), 1)
+	require.Greater(t, len(q), at+1)
+	assert.True(t, isTimeBlock(q[at]), "the Time block at %d", at)
+	assert.Regexp(t, `"now":"[^"]+Z"`, q[at].Text)
+	assert.Equal(t, llm.BlockTaskNotification, q[at+1].Type)
 }
 
 // A notice turn makes every check a send makes, the length check included: a
@@ -208,6 +222,7 @@ func TestANoticeTurnListsTheGrantsWhenTheyChanged(t *testing.T) {
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
+	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 1)
 	after := newestContextOf(t, s, first.ChatID)
 	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{folders: []session.Folder{{Path: code}}}), after)
 	assert.Contains(t, after, `"read":[`)

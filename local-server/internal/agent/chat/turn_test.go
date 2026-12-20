@@ -82,7 +82,7 @@ func TestTheHistoryLeavesOutAMessageWithNoBlocks(t *testing.T) {
 	assert.Equal(t, []llm.Message{
 		{Role: "user", Blocks: []llm.Block{llm.TextBlock("hi")}},
 		{Role: "user", Blocks: []llm.Block{llm.ContextBlock(s.withWorkspace("", c.ID)), llm.TextBlock("and?")}},
-	}, fakeOf(s).LastRequest().Messages)
+	}, withoutTime(fakeOf(s).LastRequest().Messages))
 }
 
 // A content_json column that will not read back fails the turn before the model is

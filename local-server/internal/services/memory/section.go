@@ -25,7 +25,7 @@ import (
 )
 
 // ScopeBudget is the most one scope's memories may take in the section, as it
-// encodes them, so a question carries at most two of it and today. Every write
+// encodes them, so a question carries at most two of it. Every write
 // is held to it, so the section never cuts a memory.
 const ScopeBudget = 4 << 10
 
@@ -46,7 +46,6 @@ type instructionsEntry struct {
 }
 
 type section struct {
-	Today        string              `json:"today"`
 	Instructions []instructionsEntry `json:"instructions,omitempty"`
 	Memories     []sectionEntry      `json:"memories"`
 }
@@ -77,7 +76,7 @@ func (s *service) Section(ctx context.Context, cluster apimeta.ClusterID) json.R
 		slog.Warn("memory section unavailable", "err", err)
 		return UnavailableSection
 	}
-	raw, _ := json.Marshal(section{Today: s.now().Local().Format(time.DateOnly), Instructions: in, Memories: entries(ms)}) // strings always marshal
+	raw, _ := json.Marshal(section{Instructions: in, Memories: entries(ms)}) // strings always marshal
 	return raw
 }
 
@@ -97,7 +96,8 @@ func sectionInstructions(ctx context.Context, st stmts, cluster apimeta.ClusterI
 	return out, nil
 }
 
-// entries is ms as the section lists them, never nil.
+// entries is ms as the section lists them, each dated by its UTC day, as every
+// time Kubetail gives the model is UTC. Never nil.
 func entries(ms []Memory) []sectionEntry {
 	out := make([]sectionEntry, 0, len(ms))
 	for _, m := range ms {
@@ -105,7 +105,7 @@ func entries(ms []Memory) []sectionEntry {
 			Name:    m.Name,
 			Scope:   scopeName(m.ClusterID),
 			By:      string(m.WrittenBy),
-			Updated: m.UpdatedAt.Local().Format(time.DateOnly),
+			Updated: m.UpdatedAt.UTC().Format(time.DateOnly),
 			Body:    m.Body,
 		})
 	}

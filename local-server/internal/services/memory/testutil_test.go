@@ -48,7 +48,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	svc, err := newService(db)
 	require.NoError(t, err)
-	svc.now = func() time.Time { return time.Date(2026, 9, 23, 10, 0, 0, 0, time.Local) }
+	svc.now = func() time.Time { return time.Date(2026, 9, 23, 10, 0, 0, 0, time.UTC) }
 	stop, err := svc.Start(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() {

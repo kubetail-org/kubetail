@@ -143,7 +143,7 @@ type Documents = {
     "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n    }\n  }\n": typeof types.SandboxReadsStateWatchDocument,
     "\n  mutation ChatSandboxDisabledSet($id: ChatID!, $sandboxDisabled: Boolean!) {\n    chatSandboxDisabledSet(id: $id, sandboxDisabled: $sandboxDisabled) {\n      id\n      sandboxDisabled\n      revision\n    }\n  }\n": typeof types.ChatSandboxDisabledSetDocument,
     "\n  query SandboxStateGet {\n    sandboxStateGet {\n      available\n      reason\n      networkAvailable\n      networkReason\n    }\n  }\n": typeof types.SandboxStateGetDocument,
-    "\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n    }\n  }\n": typeof types.TimestampSettingsStateWatchDocument,
+    "\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n      systemTimezone\n    }\n  }\n": typeof types.TimestampSettingsStateWatchDocument,
     "\n  mutation TimezoneSet($timezone: String!) {\n    timezoneSet(timezone: $timezone) {\n      timezone\n    }\n  }\n": typeof types.TimezoneSetDocument,
     "\n  mutation TimestampFormatSet($format: TimestampFormat!) {\n    timestampFormatSet(format: $format) {\n      format\n    }\n  }\n": typeof types.TimestampFormatSetDocument,
     "\n  mutation TimestampPrecisionSet($precision: Int!) {\n    timestampPrecisionSet(precision: $precision) {\n      precision\n    }\n  }\n": typeof types.TimestampPrecisionSetDocument,
@@ -280,7 +280,7 @@ const documents: Documents = {
     "\n  subscription SandboxReadsStateWatch {\n    sandboxReadsStateWatch {\n      system\n      toolchains {\n        name\n        folders\n        read\n      }\n    }\n  }\n": types.SandboxReadsStateWatchDocument,
     "\n  mutation ChatSandboxDisabledSet($id: ChatID!, $sandboxDisabled: Boolean!) {\n    chatSandboxDisabledSet(id: $id, sandboxDisabled: $sandboxDisabled) {\n      id\n      sandboxDisabled\n      revision\n    }\n  }\n": types.ChatSandboxDisabledSetDocument,
     "\n  query SandboxStateGet {\n    sandboxStateGet {\n      available\n      reason\n      networkAvailable\n      networkReason\n    }\n  }\n": types.SandboxStateGetDocument,
-    "\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n    }\n  }\n": types.TimestampSettingsStateWatchDocument,
+    "\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n      systemTimezone\n    }\n  }\n": types.TimestampSettingsStateWatchDocument,
     "\n  mutation TimezoneSet($timezone: String!) {\n    timezoneSet(timezone: $timezone) {\n      timezone\n    }\n  }\n": types.TimezoneSetDocument,
     "\n  mutation TimestampFormatSet($format: TimestampFormat!) {\n    timestampFormatSet(format: $format) {\n      format\n    }\n  }\n": types.TimestampFormatSetDocument,
     "\n  mutation TimestampPrecisionSet($precision: Int!) {\n    timestampPrecisionSet(precision: $precision) {\n      precision\n    }\n  }\n": types.TimestampPrecisionSetDocument,
@@ -821,7 +821,7 @@ export function graphql(source: "\n  query SandboxStateGet {\n    sandboxStateGe
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n    }\n  }\n"): (typeof documents)["\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n    }\n  }\n"];
+export function graphql(source: "\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n      systemTimezone\n    }\n  }\n"): (typeof documents)["\n  subscription TimestampSettingsStateWatch {\n    timestampSettingsStateWatch {\n      timezone\n      format\n      precision\n      systemTimezone\n    }\n  }\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

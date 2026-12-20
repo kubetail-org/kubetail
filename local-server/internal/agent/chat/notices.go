@@ -131,12 +131,12 @@ func noticeBlocks(waiting []waitingNotice) []llm.Block {
 	return out
 }
 
-// withNotices is a question with the notices riding it: after its context block,
-// which is always a question's first, and ahead of its text.
+// withNotices is a question with the notices riding it: after its context
+// blocks, which always lead a question, and ahead of its text.
 func withNotices(question []llm.Block, waiting []waitingNotice) []llm.Block {
 	at := 0
-	if len(question) > 0 && question[0].Type == llm.BlockContext {
-		at = 1
+	for at < len(question) && question[at].Type == llm.BlockContext {
+		at++
 	}
 	out := append([]llm.Block{}, question[:at]...)
 	out = append(out, noticeBlocks(waiting)...)
@@ -272,6 +272,7 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 	if !outside {
 		cloudOn = s.cloudTargetsOn(ctx)
 	}
+	timeBlock := s.timeBlock(ctx)
 
 	var (
 		t         *turn
@@ -318,10 +319,10 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		// section replaced. It has no screen behind it, so it drops the View,
 		// and the user attached nothing to it, so it drops the Attachments,
 		// which ride their own message. Its turn has no toggle.
-		var question []llm.Block
+		question := []llm.Block{timeBlock}
 		state := sandboxState{outside: c.SandboxDisabled, networkEnabled: c.NetworkEnabled, folders: folders, cloudTargetsOn: cloudOn}
 		if replaced := s.withSandboxReplaced(withoutQuestionSections(newest), state); replaced != newest {
-			question = []llm.Block{llm.ContextBlock(replaced)}
+			question = []llm.Block{llm.ContextBlock(replaced), timeBlock}
 		}
 		off, err := disabledTools(ctx, st)
 		if err != nil {

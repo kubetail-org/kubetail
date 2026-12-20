@@ -14,7 +14,16 @@
 
 // The timestamp settings, which Local-Server keeps, held once for the window so every time
 // drawn reads one value. See docs/read-contracts/README.md, *State watch*.
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import { graphql } from '@/gql';
 import type { TimestampFormat, TimestampSettingsStateWatchSubscription } from '@/gql/graphql';
@@ -31,6 +40,7 @@ const TimestampSettingsStateWatchDocument = graphql(`
       timezone
       format
       precision
+      systemTimezone
     }
   }
 `);
@@ -62,6 +72,9 @@ const TimestampPrecisionSetDocument = graphql(`
 
 export type TimestampSettings = TimestampSettingsStateWatchSubscription['timestampSettingsStateWatch'];
 
+/** The three settings a time is written by, as the cache keeps them. */
+export type TimestampStyleSettings = Omit<TimestampSettings, 'systemTimezone'>;
+
 /** The `timezone` setting that follows the machine's zone. */
 export const SYSTEM_TIMEZONE = 'system';
 
@@ -79,6 +92,8 @@ type TimestampSettingsWatch = {
   /** The settings as Local-Server holds them; undefined until the first frame. */
   settings: TimestampSettings | undefined;
   phase: SubscriptionPhase;
+  /** The machine's zone, as `system` draws it: see `resolveSystemTimezone`. */
+  systemTimezone: string;
 };
 
 const reduceSettings = stateWatchReducer(
@@ -99,7 +114,7 @@ const FORMATS: ReadonlySet<unknown> = new Set<TimestampFormat>([
 const PRECISIONS: ReadonlySet<unknown> = new Set([0, 3, 6, 9]);
 
 /** The cached settings, or undefined for none or for a value this build cannot use. */
-export function readCachedSettings(): TimestampSettings | undefined {
+export function readCachedSettings(): TimestampStyleSettings | undefined {
   let cached: unknown;
   try {
     cached = JSON.parse(localStorage.getItem(CACHED_SETTINGS_KEY) ?? 'null');
@@ -124,10 +139,18 @@ function writeCachedSettings({ timezone, format, precision }: TimestampSettings)
 }
 
 /**
+ * The machine's zone: Local-Server's name for it, which the agent writes times in too, when this
+ * engine knows that name; else the engine's own, which may be the zone the engine started in.
+ */
+export function resolveSystemTimezone(reported: string | undefined, engine: string): string {
+  return reported && isKnownTimezone(reported) ? reported : engine;
+}
+
+/**
  * The style a time is written in. Without settings it is the defaults; a zone this
  * engine does not know, which Go's zone database may hold, writes UTC.
  */
-export function styleOf(settings: TimestampSettings | undefined, system: string): TimestampStyle {
+export function styleOf(settings: TimestampStyleSettings | undefined, system: string): TimestampStyle {
   if (!settings) return DEFAULT_TIMESTAMP_STYLE;
   const timezone = settings.timezone === SYSTEM_TIMEZONE ? system : settings.timezone;
   return {
@@ -140,18 +163,17 @@ export function styleOf(settings: TimestampSettings | undefined, system: string)
 // Two contexts, so a time drawn re-renders for a new style alone, not for the watch's phase.
 // Outside the provider, as in a component's own test, times are written in the defaults.
 const TimestampStyleContext = createContext<TimestampStyle>(DEFAULT_TIMESTAMP_STYLE);
-const TimestampSettingsContext = createContext<TimestampSettingsWatch>({ settings: undefined, phase: 'connecting' });
+const TimestampSettingsContext = createContext<TimestampSettingsWatch>({
+  settings: undefined,
+  phase: 'connecting',
+  systemTimezone: 'UTC',
+});
 
-// The machine's zone, read again when the window takes focus, after which a change of zone
-// shows.
-function useSystemTimezone(): string {
-  const [zone, setZone] = useState(systemTimezone);
-  useEffect(() => {
-    const onFocus = () => setZone(systemTimezone());
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, []);
-  return zone;
+// The engine's zone, read again when the window takes focus: the fallback until the first frame,
+// and while Local-Server names no zone this engine knows.
+function subscribeToFocus(onChange: () => void) {
+  window.addEventListener('focus', onChange);
+  return () => window.removeEventListener('focus', onChange);
 }
 
 /** Holds the window's one watch of the timestamp settings. */
@@ -163,11 +185,13 @@ export function TimestampSettingsProvider({ children }: { children: ReactNode })
   useEffect(() => {
     if (data) writeCachedSettings(data);
   }, [data]);
-  const { timezone, format, precision } = styleOf(data ?? cached, useSystemTimezone());
+  const engineTimezone = useSyncExternalStore(subscribeToFocus, systemTimezone);
+  const system = resolveSystemTimezone(data?.systemTimezone, engineTimezone);
+  const { timezone, format, precision } = styleOf(data ?? cached, system);
   // Every frame is a new object, and a new style redraws every row and measures the Timestamp
   // column again: the style is a new object only when a value moved.
   const style = useMemo(() => ({ timezone, format, precision }), [timezone, format, precision]);
-  const watch = useMemo(() => ({ settings: data, phase }), [data, phase]);
+  const watch = useMemo(() => ({ settings: data, phase, systemTimezone: system }), [data, phase, system]);
   return (
     <TimestampSettingsContext.Provider value={watch}>
       <TimestampStyleContext.Provider value={style}>{children}</TimestampStyleContext.Provider>
@@ -188,12 +212,12 @@ export type TimestampSettingsControl = TimestampSettingsWatch & {
 
 /** The settings for Settings to draw, and a send per setting, each writing its own alone. */
 export function useTimestampSettingsControl(): TimestampSettingsControl {
-  const { settings, phase } = useContext(TimestampSettingsContext);
+  const watch = useContext(TimestampSettingsContext);
   const [, sendTimezone] = useMutationShowingOwnError(TimezoneSetDocument);
   const [, sendFormat] = useMutationShowingOwnError(TimestampFormatSetDocument);
   const [, sendPrecision] = useMutationShowingOwnError(TimestampPrecisionSetDocument);
   const timezone = useSend(useCallback((tz: string) => sendTimezone({ timezone: tz }), [sendTimezone]));
   const format = useSend(useCallback((f: TimestampFormat) => sendFormat({ format: f }), [sendFormat]));
   const precision = useSend(useCallback((digits: number) => sendPrecision({ precision: digits }), [sendPrecision]));
-  return { settings, phase, timezone, format, precision };
+  return { ...watch, timezone, format, precision };
 }
