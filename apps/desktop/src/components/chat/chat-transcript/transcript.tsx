@@ -18,8 +18,9 @@
 // all there is to show. An answer's work — its thinking summary and its settled
 // tool calls — is a disclosure above its text, and the cluster card a question
 // carries — what the app told the model about the cluster on that turn — is one
-// above the question. The calls the user looks at stay under the text, and the one
-// the turn waits on is the approval request. A background command's end reaches the
+// above the question, as are chips for the files and folders it attached. The
+// calls the user looks at stay under the text, and the one the turn waits on is
+// the approval request. A background command's end reaches the
 // model as a notice on a user message, drawn as a muted line rather than a bubble.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
@@ -29,6 +30,7 @@ import type { ReactNode, UIEvent } from 'react';
 import { useMutation } from 'urql';
 import type { CombinedError } from 'urql';
 
+import { ContextChips } from '@/components/chat/context-chips';
 import { LogsReadCard, LogsViewCard, LogsWatchCard } from '@/components/chat/log-cards';
 import { ModelDescription } from '@/components/chat/model-description';
 import { Elapsed } from '@/components/primitives/elapsed';
@@ -1551,6 +1553,8 @@ function Message({
   );
   const mine = message.role === 'User';
   const working = inFlight(message.status);
+  // Read once per content, which a settled message keeps across a streaming answer's frames.
+  const attachments = useMemo(() => (mine ? attachmentsOf(message.content) : NO_ATTACHMENTS), [mine, message.content]);
   // A message of notices alone is its lines and nothing else: there is no bubble.
   if (mine && text === '' && notices.length > 0) {
     return (
@@ -1565,6 +1569,11 @@ function Message({
     >
       {mine && notices.length > 0 && <Notices notices={notices} />}
       {label && <p className="px-1 text-xs text-muted-foreground">{label}</p>}
+      {attachments.length > 0 && (
+        <div className="flex max-w-[80%] justify-end">
+          <ContextChips view={null} object={null} attachments={attachments} />
+        </div>
+      )}
       <div
         className={
           mine

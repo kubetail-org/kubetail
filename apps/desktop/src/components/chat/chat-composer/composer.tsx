@@ -21,6 +21,7 @@ import { ArrowUp, Square, X } from 'lucide-react';
 import { useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
+import { ContextChips } from '@/components/chat/context-chips';
 import { RefusalLine } from '@/components/chat/refusal-line';
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
@@ -50,7 +51,6 @@ import { useRightSidebar } from '@/lib/right-sidebar';
 
 import { AttachButton } from './attach-button';
 import { AttachmentNotes } from './attachment-notes';
-import { ContextChips } from './context-chips';
 import { ChatGrants } from './grants';
 import { ModePopover, OutsideModePopover, useClusterMode } from './mode-popover';
 import { NetworkSwitch } from './network-switch';
