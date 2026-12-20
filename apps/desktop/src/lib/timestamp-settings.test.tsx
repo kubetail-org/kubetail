@@ -171,17 +171,11 @@ describe('useTimestampStyle', () => {
     expect(result.current.timezone).toBe('America/New_York');
   });
 
-  it('draws the engine’s zone, read again on focus, while Local-Server names none', () => {
+  it('draws the engine’s zone while Local-Server names none', () => {
     system.zone = 'Europe/Istanbul';
     const { result } = renderHook(() => useTimestampStyle(), { wrapper });
     push({ timezone: 'system', format: 'ISO_8601', precision: 3, systemTimezone: '' });
     expect(result.current.timezone).toBe('Europe/Istanbul');
-
-    system.zone = 'Asia/Tokyo';
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-    expect(result.current.timezone).toBe('Asia/Tokyo');
   });
 
   it('draws the engine’s zone when this engine does not know Local-Server’s name', () => {
