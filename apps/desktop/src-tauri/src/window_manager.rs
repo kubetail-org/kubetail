@@ -2060,6 +2060,7 @@ mod tests {
                 "allow-update-offer-state-watch",
                 "allow-install-update",
                 "allow-open-release-page",
+                "allow-pick-attachments",
             ],
             "the app window holds what it calls and nothing else — add a permission here only with the consumer that needs it"
         );

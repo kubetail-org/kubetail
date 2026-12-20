@@ -21,7 +21,6 @@ import { ArrowUp, Square, X } from 'lucide-react';
 import { useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useMutation } from 'urql';
 
-import { ContextPopover } from '@/components/chat/context-popover';
 import { RefusalLine } from '@/components/chat/refusal-line';
 import { ModelPicker } from '@/components/primitives/model-picker';
 import { PROSE_TEXT } from '@/components/primitives/text-entry';
@@ -29,8 +28,10 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { graphql } from '@/gql';
 import type { ChatMode, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
+import { pickAttachments } from '@/lib/attachment-picker';
+import type { AttachmentPick } from '@/lib/attachment-picker';
 import type { Created } from '@/lib/chat-outbox';
-import { AskAgainOfferedContext, useChatOutbox } from '@/lib/chat-outbox';
+import { AskAgainOfferedContext, MAX_ATTACHMENTS, useChatOutbox } from '@/lib/chat-outbox';
 import { chatModeOf, inFlight } from '@/lib/chats';
 import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
@@ -44,8 +45,11 @@ import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
 import { modelOf, seedPick, useModels } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
+import { isMacOS, isWindows } from '@/lib/platform';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
+import { AttachButton } from './attach-button';
+import { AttachmentNotes } from './attachment-notes';
 import { ContextChips } from './context-chips';
 import { ChatGrants } from './grants';
 import { ModePopover, OutsideModePopover, useClusterMode } from './mode-popover';
@@ -209,6 +213,10 @@ export function ChatComposer({
     setPick,
     removedChips,
     setRemovedChips,
+    attachments,
+    dropped,
+    attach,
+    detach,
     submit,
     retry,
     discard,
@@ -270,6 +278,14 @@ export function ChatComposer({
     remove();
     box.current?.focus();
   };
+  // Only what the user picks in the OS picker is attached, to the draft's entry,
+  // which outlives the composer while the picker is open, and only as a path:
+  // attaching grants nothing.
+  const chatSandboxDisabled = chatID === null ? (newChatSandboxDisabled ?? sandboxDisabled) : sandboxDisabled;
+  const draftSandboxed = sandboxAvailable === true && chatSandboxDisabled === false;
+  const onPick = (want: AttachmentPick) => {
+    void pickAttachments(want).then((answer) => attach(answer.attachments, answer.dropped));
+  };
 
   // A send that lands after the window has moved on must not move it again. It moves
   // on by unmounting the composer — and, for a chat that has not started, by
@@ -321,7 +337,6 @@ export function ChatComposer({
   // looser than its cluster's, which can have tightened since the pick. A pick
   // waits for the cluster's.
   const shownNetwork = chatID === null ? false : networkEnabled;
-  const chatSandboxDisabled = chatID === null ? (newChatSandboxDisabled ?? sandboxDisabled) : sandboxDisabled;
   let chatMode = permissionMode;
   // The pick outlives the composer and the sandbox's state, so Send can wait on a
   // read whose menu is not drawn.
@@ -344,6 +359,14 @@ export function ChatComposer({
   const compact = openChat || oneLine;
   // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
   const unfiled = !openChat && clusterID === undefined;
+  const attachButton = (
+    <AttachButton
+      oneOSPicker={isMacOS()}
+      onPick={onPick}
+      disabled={!settled || unfiled}
+      unavailable={isWindows() ? 'Attaching files and folders is not available on Windows.' : undefined}
+    />
+  );
   // Send waits only on what it echoes: whether the cluster and the model can run a
   // turn is the server's to say. `streaming` is checked here as well as behind the
   // Cancel button, so Enter refuses for the same reason the button is not a Send:
@@ -359,6 +382,7 @@ export function ChatComposer({
     chatSandboxDisabled !== undefined &&
     shownNetwork !== undefined &&
     chatMode !== undefined &&
+    attachments.length <= MAX_ATTACHMENTS &&
     draft.trim() !== '';
   // A new chat's draft waits under its cluster, so with none the box takes no text;
   // why is said once the clusters watch has answered or was refused.
@@ -509,16 +533,26 @@ export function ChatComposer({
       {/* A send in flight or held draws its chips as it left, with no ×, wherever the
           composer is: they are what it carries, and what Retry resends. */}
       {send.status === 'sending' || send.status === 'held' ? (
-        <ContextChips view={send.dashboard?.view ?? null} object={send.dashboard?.object ?? null} />
+        <ContextChips
+          view={send.dashboard?.view ?? null}
+          object={send.dashboard?.object ?? null}
+          attachments={send.attachments}
+        />
       ) : (
-        onDashboard && (
+        <>
           <ContextChips
-            view={dashboard.view}
-            object={dashboard.object}
+            view={onDashboard ? dashboard.view : null}
+            object={onDashboard ? dashboard.object : null}
+            attachments={attachments}
             onRemoveView={removeChip(dashboard.removeView)}
             onRemoveObject={removeChip(dashboard.removeObject)}
+            onDetach={(path) => {
+              detach(path);
+              box.current?.focus();
+            }}
           />
-        )
+          <AttachmentNotes attachments={attachments} dropped={dropped} grantable={draftSandboxed} />
+        </>
       )}
       <div className="flex flex-col gap-1">
         {/* A new chat's box is tall with Send under the text, unless asked for one line; an open chat's is one line with Send beside it.
@@ -530,9 +564,7 @@ export function ChatComposer({
         >
           {compact && (
             // No right padding: the text starts 12px past the + icon.
-            <div className="shrink-0 py-1.5 pl-1.5">
-              <ContextPopover />
-            </div>
+            <div className="shrink-0 py-1.5 pl-1.5">{attachButton}</div>
           )}
           <textarea
             ref={box}
@@ -562,9 +594,7 @@ export function ChatComposer({
             >
               {!compact && (
                 // Below the toolbar's padding, so + sits as far from the bottom edge as from the left.
-                <div className="-mb-2.5 self-end">
-                  <ContextPopover />
-                </div>
+                <div className="-mb-2.5 self-end">{attachButton}</div>
               )}
               {action}
             </div>

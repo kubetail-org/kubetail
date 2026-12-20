@@ -172,6 +172,14 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	return tools.Approval{}, nil
 }
 
+// CheckPath is nil when Read takes path as it is written: absolute, plain,
+// with no control character and at most 4,096 bytes, as its approval request draws
+// it. A chat's attached file is named so, for the model to read with Read.
+func CheckPath(path string) error {
+	_, err := fileguard.Abs(path)
+	return err
+}
+
 // inChatDir is path, as Abs spells it, relative to results, when it is under
 // them.
 func inChatDir(dir tools.ChatDir, path string) (string, bool) {

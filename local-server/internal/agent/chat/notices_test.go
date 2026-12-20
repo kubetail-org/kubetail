@@ -269,6 +269,7 @@ func answersOf(t *testing.T, s *service, chatID ChatID) []MessageID {
 
 // A notice turn has no screen behind it: it re-sends the newest block without
 // its View, the switch moved or not, so the model reads the view as closed.
+// The user attached nothing to it, so it drops the Attachments too.
 func TestANoticeTurnDropsTheView(t *testing.T) {
 	t.Parallel()
 
@@ -285,12 +286,15 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 			call := seedViewCall(t, s.db, first.ChatID, "toolu_view", &tools.Action{LogsView: &action})
 
 			fakeOf(s).SetToolCalls(taskCall())
-			msg, err := sendWithView(t, s, &first.ChatID, "2", &Snapshot{CallID: call, Lines: 1})
+			attached := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "values.yaml")}
+			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "what's this?",
+				SendContext{Snapshot: &Snapshot{CallID: call, Lines: 1}, Attachments: []Attachment{attached}})
 			require.NoError(t, err)
 			ft := testutil.Recv(t, tt.ready, "the task to start")
 			awaitSettled(t, s, msg.ChatID, msg.ID)
 			before := newestContextOf(t, s, first.ChatID)
 			require.Contains(t, before, viewHeading)
+			require.Contains(t, before, attachmentsHeading)
 
 			if leave {
 				_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
@@ -302,7 +306,8 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			q := questionOf(t, s, answer)
 			require.Equal(t, llm.BlockContext, q[0].Type)
-			assert.Equal(t, s.withSandboxReplaced(withoutView(before), sandboxState{outside: leave}), newestContextOf(t, s, first.ChatID))
+			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{outside: leave}), newestContextOf(t, s, first.ChatID))
+			assert.NotContains(t, newestContextOf(t, s, first.ChatID), attached.Path)
 		})
 	}
 }

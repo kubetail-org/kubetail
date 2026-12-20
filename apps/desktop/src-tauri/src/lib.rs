@@ -26,6 +26,7 @@
 
 mod app;
 mod app_menu;
+mod attachments;
 mod cloud;
 mod commands;
 mod desktop_settings;
@@ -291,6 +292,7 @@ fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 's
         commands::update_offer_state_watch,
         commands::install_update,
         app::open_release_page,
+        app::pick_attachments,
     ]
 }
 

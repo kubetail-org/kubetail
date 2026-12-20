@@ -75,7 +75,7 @@ func TestTheContextSaysWhereCommandsRun(t *testing.T) {
 
 	// A message's override says so for its turn alone.
 	other := sendAndSettle(t, s, nil, "1", "3", "three")
-	overridden, err := s.Send(t.Context(), &other.ChatID, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", nil, nil)
+	overridden, err := s.Send(t.Context(), &other.ChatID, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, other.ChatID, overridden.ID)
 	assert.Contains(t, newestContextOf(t, s, other.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```")
@@ -138,7 +138,7 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
 	assert.Equal(t, "off", sandboxSectionOf(t, s, first.ChatID)["network"])
 
-	toggled, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("2"), "two", nil, nil)
+	toggled, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("2"), "two", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, toggled.ChatID, toggled.ID)
 	assert.Equal(t, "on for this message", sandboxSectionOf(t, s, first.ChatID)["network"])
@@ -148,7 +148,7 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 
 	_, err = s.SetNetworkEnabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
-	switched, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true, NetworkThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", nil, nil)
+	switched, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true, NetworkThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, switched.ChatID, switched.ID)
 	assert.Equal(t, "on for this chat", sandboxSectionOf(t, s, first.ChatID)["network"])
@@ -156,7 +156,7 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 	_, err = s.SetSandboxDisabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
 	// Leaving the sandbox turned the switch off, so the sender sees off.
-	outside, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("5"), "five", nil, nil)
+	outside, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("5"), "five", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, outside.ChatID, outside.ID)
 	assert.Equal(t, map[string]string{"commands": "outside"}, sandboxSectionOf(t, s, first.ChatID), "outside, there is no network line")

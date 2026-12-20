@@ -27,6 +27,13 @@ type NotificationDestination interface {
 	IsNotificationDestination()
 }
 
+// A file or a folder the user picked in the composer to send with a question.
+type ChatAttachmentInput struct {
+	Kind chat.AttachmentKind `json:"kind"`
+	// The full path the OS picker answered.
+	Path string `json:"path"`
+}
+
 // A cloud platform's consent switch: whether sandboxed commands may reach it as the user.
 type CloudAccess struct {
 	Target permissions.Target `json:"target"`

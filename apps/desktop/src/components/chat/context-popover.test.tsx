@@ -14,22 +14,25 @@
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ContextPopover } from './context-popover';
 
 describe('ContextPopover', () => {
-  it('opens the add-context popup', async () => {
+  it('opens the add-context popup from a link reading Add', async () => {
     render(<ContextPopover />);
-    await userEvent.click(screen.getByRole('button', { name: 'Add context' }));
-    expect(await screen.findByText('Context sources are coming soon.')).toBeInTheDocument();
-  });
-
-  it('opens the same popup from a link reading Add', async () => {
-    render(<ContextPopover trigger="link" />);
     const add = screen.getByRole('button', { name: 'Add context' });
     expect(add).toHaveTextContent('Add');
     await userEvent.click(add);
+    expect(await screen.findByText(/Attach files and folders with the plus button/)).toBeInTheDocument();
+  });
+
+  // Windows has no picker to point to.
+  it('points to no plus button on Windows', async () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Windows NT 10.0)');
+    render(<ContextPopover />);
+    await userEvent.click(screen.getByRole('button', { name: 'Add context' }));
     expect(await screen.findByText('Context sources are coming soon.')).toBeInTheDocument();
+    vi.restoreAllMocks();
   });
 });

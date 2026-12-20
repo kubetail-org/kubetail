@@ -191,6 +191,6 @@ describe('ContextPanel', () => {
   it('opens the add-context popup from Add', async () => {
     render(<ContextPanel />);
     await userEvent.click(screen.getByRole('button', { name: 'Add context' }));
-    expect(await screen.findByText('Context sources are coming soon.')).toBeInTheDocument();
+    expect(await screen.findByText(/Attach files and folders with the plus button/)).toBeInTheDocument();
   });
 });

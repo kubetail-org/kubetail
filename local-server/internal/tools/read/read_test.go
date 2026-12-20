@@ -480,6 +480,17 @@ func TestReadOfAPathAbsRefusesIsSkippedAndRefused(t *testing.T) {
 	}
 }
 
+// CheckPath takes what Read opens as written and refuses what Abs refuses.
+func TestCheckPathTakesWhatReadTakes(t *testing.T) {
+	plain := filepath.Join(t.TempDir(), "x.txt")
+	sep := string(filepath.Separator)
+
+	assert.NoError(t, CheckPath(plain))
+	assert.ErrorAs(t, CheckPath(filepath.Dir(plain)+sep+".."+sep+"x.txt"), new(fileguard.ErrNotPlain))
+	assert.ErrorIs(t, CheckPath("x.txt"), fileguard.ErrNotAbs)
+	assert.ErrorIs(t, CheckPath(plain+"\n"+sep+"etc"), fileguard.ErrNotOneLine)
+}
+
 // Anywhere else waits for the user, with no directory to show.
 func TestReadElsewhereIsAsked(t *testing.T) {
 	_, tl, rt := chat(t)

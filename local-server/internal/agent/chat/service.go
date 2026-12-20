@@ -199,6 +199,16 @@ type SendSwitches struct {
 	PermissionMode          permissions.Mode
 }
 
+// SendContext is what a send's question carries beside its text. Snapshot is
+// what the user's open log view showed and Dashboard what their dashboard
+// showed, each nil with none. Attachments are the files and folders the user
+// attached, which ride the question by path and grant nothing.
+type SendContext struct {
+	Snapshot    *Snapshot
+	Dashboard   *DashboardContext
+	Attachments []Attachment
+}
+
 // Service is what the GraphQL layer calls.
 type Service interface {
 	lifecycle.StartCloser
@@ -208,10 +218,9 @@ type Service interface {
 	// the chat, in mode and under clusterID; an existing chat keeps the mode and
 	// cluster it was made with. model and effort are what this turn runs on.
 	// requestID is the client's key for this send, a UUID it minted; a repeat
-	// returns the first attempt's message and starts nothing. snap is what the
-	// user's open log view showed, nil with none, and dash what the user's
-	// dashboard showed, nil with none; a replay ignores both.
-	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext) (ChatMessage, error)
+	// returns the first attempt's message and starts nothing. sc is what the
+	// question carries beside content; a replay ignores it.
+	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error)
 	// Resend asks the chat again from its question from: it deletes that question
 	// and every message after it, with their runs, once the tasks those runs
 	// started have stopped, and files content in their place as Send does.
@@ -552,7 +561,7 @@ func (s *service) notify(key string) { s.db.Notify(key) }
 // Send saves the question and starts its answer. The key is looked up before every
 // other check, so a retry of the send that started the running turn is answered
 // rather than refused as a second one; on a hit the key is the whole identity.
-func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext) (ChatMessage, error) {
+func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error) {
 	if err := s.enter(); err != nil {
 		return ChatMessage{}, err
 	}
@@ -563,7 +572,7 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, ErrRequestInFlight
 	}
 	defer s.releaseRequest(requestID)
-	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, snap, dash, nil)
+	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, sc, nil)
 }
 
 // claimRequest marks a send under requestID running, or is false when one is.
@@ -587,7 +596,8 @@ func (s *service) releaseRequest(requestID string) {
 // send is Send's body, whose caller has entered the service's WaitGroup. A
 // non-nil rewind is a resend's hold on the chat: the transaction deletes the
 // chat's messages from its seq on before it writes the turn.
-func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, snap *Snapshot, dash *DashboardContext, rewind *rewindHold) (ChatMessage, error) {
+func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext, rewind *rewindHold) (ChatMessage, error) {
+	snap, dash := sc.Snapshot, sc.Dashboard
 	if appdb.ValidateUUID(requestID) != nil {
 		return ChatMessage{}, ErrBadRequest
 	}
@@ -607,6 +617,9 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	// A send that creates a chat has no call to name.
 	if snap != nil && (chatID == nil || snap.check() != nil) {
 		return ChatMessage{}, ErrBadRequest
+	}
+	if err := checkAttachments(sc.Attachments); err != nil {
+		return ChatMessage{}, err
 	}
 	// After the lookup: a replay is answered by its key whatever the machine
 	// offers now.
@@ -753,11 +766,14 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if err != nil {
 			return err
 		}
-		// Before anything is written.
+		// Before anything is written. A chat not yet created has used nothing,
+		// and its question's attachments still have to fit.
+		var existing ChatID
 		if chatID != nil {
-			if err := roomFor(ctx, st, *chatID, wholeChat, target, s.boxFor(target, off)); err != nil {
-				return err
-			}
+			existing = *chatID
+		}
+		if err := roomFor(ctx, st, existing, wholeChat, target, s.boxFor(target, off), attachmentTokens(sc.Attachments)); err != nil {
+			return err
 		}
 		id, err := s.resolveChat(ctx, st, chatID, mode, clusterID, switches.SandboxDisabled, switches.PermissionMode, content, at)
 		if err != nil {
@@ -776,9 +792,10 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if logs != nil || dashboard != nil {
 			block = withView(block, logs, dashboard)
 		}
+		block = withAttachments(block, sc.Attachments)
 		question, err := questionBlocks(ctx, st, id, s.withSandbox(block, sandboxState{
 			outside: outside, networkEnabled: c.NetworkEnabled, networkThisTurn: switches.NetworkThisTurn, folders: folders, cloudTargetsOn: cloudOn,
-		}), content)
+		}), content, len(sc.Attachments) > 0)
 		if err != nil {
 			return err
 		}
@@ -842,14 +859,15 @@ func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID, 
 }
 
 // questionBlocks is the question as stored: the context block ahead of the text
-// when its text differs from the newest one in the chat's record, the text alone
+// when its text differs from the newest one in the chat's record or the question
+// attaches, since the Attachments section is its own message's; the text alone
 // when not. A new chat holds none, so its first question always carries one.
-func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text string) ([]llm.Block, error) {
+func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText, text string, attaches bool) ([]llm.Block, error) {
 	newest, err := newestContext(ctx, st, id)
 	if err != nil {
 		return nil, err
 	}
-	if contextText == newest {
+	if contextText == newest && !attaches {
 		return []llm.Block{llm.TextBlock(text)}, nil
 	}
 	return []llm.Block{llm.ContextBlock(contextText), llm.TextBlock(text)}, nil

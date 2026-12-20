@@ -1614,7 +1614,7 @@ func TestASubagentsRuntimeIsItsChatsCluster(t *testing.T) {
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("k"), "look", nil, nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("k"), "look", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1658,7 +1658,7 @@ func TestASubagentOfAnOverriddenTurnRunsOutside(t *testing.T) {
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("look"), "look", nil, nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("look"), "look", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1691,7 +1691,7 @@ func TestTheTurnsToggleReachesItsCommandsAndItsSubagents(t *testing.T) {
 	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`), agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("net", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("k"), "look", nil, nil)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("k"), "look", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1714,8 +1714,9 @@ func TestTheTurnsToggleReachesItsCommandsAndItsSubagents(t *testing.T) {
 	assert.Equal(t, "network=", rows[0].result)
 }
 
-// A subagent answers its parent's task, not the user's screen: its brief is the
-// newest block without the View.
+// A subagent answers its parent's task, not the user's screen nor what the
+// user attached: its brief is the newest block without the View and the
+// Attachments.
 func TestTheSubagentsBriefCarriesNoView(t *testing.T) {
 	t.Parallel()
 
@@ -1728,17 +1729,21 @@ func TestTheSubagentsBriefCarriesNoView(t *testing.T) {
 
 	sub := subagentFake(s, "Read the lines.")
 	fakeOf(s).SetToolCalls(agentCall("Read the lines."))
-	msg, err := sendWithView(t, s, &first.ChatID, "k2", &Snapshot{CallID: call, Lines: 1})
+	attached := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "values.yaml")}
+	msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("k2"), "what's this?",
+		SendContext{Snapshot: &Snapshot{CallID: call, Lines: 1}, Attachments: []Attachment{attached}})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
 
 	parent := questionOf(t, s, msg)[0].Text
 	require.Contains(t, parent, viewHeading)
+	require.Contains(t, parent, attachmentsHeading)
 	assert.Equal(t, []llm.Message{{Role: "user", Blocks: []llm.Block{
-		llm.ContextBlock(withoutView(parent)),
+		llm.ContextBlock(withoutQuestionSections(parent)),
 		llm.TextBlock("Read the lines."),
 	}}}, sub.LastRequest().Messages)
+	assert.NotContains(t, withoutQuestionSections(parent), attached.Path)
 }
 
 // A subagent's brief drops the dashboard's view too: the page and the open object

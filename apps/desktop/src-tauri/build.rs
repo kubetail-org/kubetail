@@ -39,6 +39,7 @@ const COMMANDS: &[&str] = &[
     "update_offer_state_watch",
     "install_update",
     "open_release_page",
+    "pick_attachments",
 ];
 
 /// The worktree's dev ID, which `local-server/scripts/run-tauri-dev.go` passes in

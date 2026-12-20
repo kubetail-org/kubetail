@@ -578,6 +578,15 @@ func snapshotOf(in *model.LogsViewSnapshotInput) *chat.Snapshot {
 	}
 }
 
+// attachmentsOf is the wire's attachments as the chat service takes them.
+func attachmentsOf(in []*model.ChatAttachmentInput) []chat.Attachment {
+	var out []chat.Attachment
+	for _, a := range in {
+		out = append(out, chat.Attachment{Kind: a.Kind, Path: a.Path})
+	}
+	return out
+}
+
 // dashboardOf is the wire's dashboard context as the chat service takes it; nil
 // for none. A null string is the empty one, which the service reads as unset.
 func dashboardOf(in *model.DashboardContextInput) *chat.DashboardContext {

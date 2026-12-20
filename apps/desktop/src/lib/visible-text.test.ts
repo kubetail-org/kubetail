@@ -131,6 +131,11 @@ describe('visibleTitle', () => {
     expect(visibleTitle('https://x\u202eevil')).toBe(`https://x${spell('\u202e')}evil`);
     expect(visibleTitle('arn:aws:iam::1:user/dev')).toBe('arn:aws:iam::1:user/dev');
   });
+
+  it('spells the trailing spaces it is asked to, as visibleSegments does', () => {
+    expect(visibleTitle('/srv/a  b ', 'end')).toBe(`/srv/a  b${spell(' ')}`);
+    expect(visibleTitle('/srv/a ')).toBe('/srv/a ');
+  });
 });
 
 describe('cutText', () => {

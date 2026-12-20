@@ -76,6 +76,86 @@ describe('ContextChips', () => {
     expect(screen.getByRole('button', { name: "Don't send Pod web\\u{202E}1-dab" })).toBeInTheDocument();
   });
 
+  // An attachment's path is the user's pick, but a file can be named anything:
+  // spelled out in the chip and its ×'s label, never in a title.
+  it('draws each attachment by its path, spelling a reordering character, with a × that detaches it', () => {
+    const onDetach = vi.fn();
+    const { container } = render(
+      <ContextChips
+        view={null}
+        object={null}
+        attachments={[
+          { kind: 'File', path: '/home/me/notes\u202etxt.yaml' },
+          { kind: 'Folder', path: '/home/me/code' },
+        ]}
+        onDetach={onDetach}
+      />,
+    );
+    expect(chips().map((c) => c.textContent)).toEqual(['/home/me/notes\\u{202E}txt.yaml', '/home/me/code']);
+    expect(container.querySelector('li [title]:not(mark)')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: "Don't send /home/me/notes\\u{202E}txt.yaml" }));
+    expect(onDetach).toHaveBeenLastCalledWith('/home/me/notes\u202etxt.yaml');
+    fireEvent.click(screen.getByRole('button', { name: "Don't send /home/me/code" }));
+    expect(onDetach).toHaveBeenLastCalledWith('/home/me/code');
+  });
+
+  // Two paths that differ only in their spaces must not look alike.
+  it("keeps a path's spaces and spells its trailing ones, in the chip and the ×'s label", () => {
+    render(
+      <ContextChips
+        view={null}
+        object={null}
+        attachments={[
+          { kind: 'File', path: '/srv/a  b' },
+          { kind: 'File', path: '/srv/a b ' },
+          { kind: 'File', path: '/srv/a b' },
+        ]}
+        onDetach={vi.fn()}
+      />,
+    );
+    const [doubled, trailing] = chips();
+    expect(doubled.textContent).toBe('/srv/a  b');
+    expect(doubled.querySelector('span')).toHaveClass('whitespace-pre-wrap');
+    expect(trailing.textContent).toBe('/srv/a b\\u{20}');
+    expect(trailing.querySelector('mark')?.textContent).toBe('\\u{20}');
+    const [removeDoubled, removeTrailing, removeSingle] = screen.getAllByRole('button');
+    expect(removeDoubled).toHaveAccessibleName("Don't send /srv/a \\u{20}b");
+    expect(removeTrailing).toHaveAccessibleName("Don't send /srv/a b\\u{20}");
+    expect(removeSingle).toHaveAccessibleName("Don't send /srv/a b");
+  });
+
+  // A name can end in a newline, which neither wrapped text nor an accessible name shows.
+  it("spells a newline that ends a path, in the chip and the ×'s label", () => {
+    render(
+      <ContextChips
+        view={null}
+        object={null}
+        attachments={[
+          { kind: 'File', path: '/tmp/report' },
+          { kind: 'File', path: '/tmp/report\n' },
+          { kind: 'File', path: '/tmp/x\n \n' },
+          { kind: 'File', path: '/tmp/x\n\n \n' },
+          { kind: 'File', path: '/tmp/a\tb' },
+        ]}
+        onDetach={vi.fn()}
+      />,
+    );
+    expect(chips()[1].textContent).toBe('/tmp/report\\u{A}');
+    const [plain, ended, mixed, mixedMore, tabbed] = screen.getAllByRole('button');
+    expect(mixed).toHaveAccessibleName("Don't send /tmp/x\\u{A} \\u{A}");
+    expect(mixedMore).toHaveAccessibleName("Don't send /tmp/x\\u{A}\\u{A} \\u{A}");
+    expect(tabbed).toHaveAccessibleName("Don't send /tmp/a\\u{9}b");
+    expect(plain).toHaveAccessibleName("Don't send /tmp/report");
+    expect(ended).toHaveAccessibleName("Don't send /tmp/report\\u{A}");
+  });
+
+  it('draws attachments with no × on a send that left with them', () => {
+    render(<ContextChips view={null} object={null} attachments={[{ kind: 'Folder', path: '/home/me/code' }]} />);
+    expect(chips().map((c) => c.textContent)).toEqual(['/home/me/code']);
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
   it('draws no × where nothing can be removed, as on a held send', () => {
     render(<ContextChips view={VIEW} object={POD} />);
     expect(chips()).toHaveLength(2);

@@ -133,7 +133,7 @@ func windowed(t *testing.T, window, maxOutput, wide int, offered ...tools.Tool) 
 // ask sends question into chatID (nil starts a chat) on providerID's model.
 func ask(t *testing.T, s *service, chatID *ChatID, providerID, modelID, question string) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, providerID, modelID, "", uuid.NewString(), question, nil, nil)
+	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, providerID, modelID, "", uuid.NewString(), question, SendContext{})
 }
 
 // converse asks and waits for the answer to settle.
@@ -342,7 +342,7 @@ func TestAChatWithNoTurnHasNothingToCount(t *testing.T) {
 	used, err := lastContextUse(t.Context(), st, c.ID, wholeChat, "fake")
 	require.NoError(t, err)
 	assert.Zero(t, used)
-	assert.NoError(t, roomFor(t.Context(), st, c.ID, wholeChat, target, s.boxFor(target, nil)))
+	assert.NoError(t, roomFor(t.Context(), st, c.ID, wholeChat, target, s.boxFor(target, nil), 0))
 }
 
 // A store that cannot answer either read fails the send rather than admitting it,
@@ -356,14 +356,14 @@ func TestRoomForReportsAStoreItCannotRead(t *testing.T) {
 	closed := newTestSet(t)
 	require.NoError(t, closed.Close())
 
-	assert.ErrorContains(t, roomFor(t.Context(), closed.Stmts(), "c", wholeChat, target, s.boxFor(target, nil)), "newest run")
+	assert.ErrorContains(t, roomFor(t.Context(), closed.Stmts(), "c", wholeChat, target, s.boxFor(target, nil), 0), "newest run")
 
 	// The first read answers, the second cannot: it is swapped for a read of the
 	// wrong shape, so only the count fails.
 	table := swapped(map[stmtID]string{stmtSelectLastContextUse: `SELECT 'text', 0, 0, 0`})
 	open := prepareTable(t, openTestDB(t, t.TempDir()), table).Stmts()
 
-	assert.ErrorContains(t, roomFor(t.Context(), open, "c", wholeChat, target, s.boxFor(target, nil)), "last context use")
+	assert.ErrorContains(t, roomFor(t.Context(), open, "c", wholeChat, target, s.boxFor(target, nil), 0), "last context use")
 }
 
 // A count is its provider's: a switch to a provider of another dialect with no
@@ -400,5 +400,5 @@ func TestASubagentsCallsDoNotCount(t *testing.T) {
 
 	target, err := s.llmSvc.Resolve("fake", "fake", "")
 	require.NoError(t, err)
-	assert.NoError(t, roomFor(t.Context(), s.store.Stmts(), first.ChatID, wholeChat, target, s.boxFor(target, nil)))
+	assert.NoError(t, roomFor(t.Context(), s.store.Stmts(), first.ChatID, wholeChat, target, s.boxFor(target, nil), 0))
 }

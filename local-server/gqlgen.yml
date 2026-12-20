@@ -802,6 +802,14 @@ models:
       Dashboard:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ModeDashboard
 
+  ChatAttachmentKind:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.AttachmentKind
+    enum_values:
+      File:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.AttachmentFile
+      Folder:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.AttachmentFolder
+
   ChatMessageStatus:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.MessageStatus
     enum_values:
