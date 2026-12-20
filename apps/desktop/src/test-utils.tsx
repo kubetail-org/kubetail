@@ -447,6 +447,17 @@ export function stubLayout(clientHeight: number) {
   stubResizeObserver();
 }
 
+// jsdom lays nothing out. Stacks a `ColumnList`'s rows 24px apart in the order `keys` names,
+// so dnd-kit's sensors have places to move between; every other element keeps its own box.
+export function stackColumnListRows(keys: readonly string[]) {
+  const own = HTMLElement.prototype.getBoundingClientRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
+    const row = this.closest<HTMLElement>('[data-column]');
+    if (!row) return own.call(this);
+    return DOMRect.fromRect({ x: 0, y: keys.indexOf(row.dataset.column!) * 24, width: 160, height: 24 });
+  });
+}
+
 // A text box with the webview's suggestions off (`components/primitives/text-entry.tsx`).
 function expectNoSuggestions(el: HTMLElement) {
   expect(el).toHaveAttribute('autocomplete', 'off');

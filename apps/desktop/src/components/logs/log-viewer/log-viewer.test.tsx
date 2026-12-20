@@ -513,6 +513,23 @@ describe('LogViewer', { timeout: 30_000 }, () => {
     expect(last.querySelector('[data-col="Container"]')).toHaveTextContent(/^app$/);
   });
 
+  it('draws the header and each row in the stored order, the message last', async () => {
+    localStorage.setItem(
+      'kubetail:log-viewer-columns',
+      JSON.stringify({ order: ['Pod', 'Zone', 'Timestamp', 'Dot'], shown: ['Timestamp', 'Pod'] }),
+    );
+    const s = scripted();
+    mount();
+    await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+    const cols = (el: Element) => [...el.querySelectorAll<HTMLElement>('[data-col]')].map((cell) => cell.dataset.col);
+    expect(cols(screen.getByTestId('log-header'))).toEqual(['Pos', 'Pod', 'Timestamp', 'Message']);
+    expect(cols(screen.getAllByTestId('log-row').at(-1)!).filter((col) => col !== 'Pos')).toEqual([
+      'Pod',
+      'Timestamp',
+      'Message',
+    ]);
+  });
+
   describe('the toolbar', () => {
     const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
     const open = (s: ReturnType<typeof scripted>) => s.follows.filter((f) => !f.closed);
@@ -574,8 +591,28 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       fireEvent.click(screen.getByRole('checkbox', { name: 'Wrap' }));
       await frame();
       expect(screen.getAllByTestId('log-row').at(-1)!.querySelector('[data-col="Pod"]')).not.toBeNull();
-      expect(localStorage.getItem('kubetail:log-viewer-columns')).toBe('["Timestamp","Dot","Pod"]');
+      expect(JSON.parse(localStorage.getItem('kubetail:log-viewer-columns')!)).toMatchObject({
+        shown: ['Timestamp', 'Dot', 'Pod'],
+      });
       expect(localStorage.getItem('kubetail:log-viewer-wrap')).toBe('true');
+    });
+
+    it('draws a column shown from the View popover where it sits in the list', async () => {
+      localStorage.setItem(
+        'kubetail:log-viewer-columns',
+        JSON.stringify({ order: ['Pod', 'Timestamp', 'Dot'], shown: ['Timestamp', 'Dot'] }),
+      );
+      const s = scripted();
+      mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      press('View');
+      await frame(2);
+      const rows = [...screen.getByTestId('column-list').querySelectorAll<HTMLElement>('[data-column]')];
+      expect(rows.slice(0, 3).map((row) => row.dataset.column)).toEqual(['Pod', 'Timestamp', 'Dot']);
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Pod' }));
+      await frame();
+      const header = [...screen.getByTestId('log-header').querySelectorAll<HTMLElement>('[data-col]')];
+      expect(header.map((cell) => cell.dataset.col)).toEqual(['Pos', 'Pod', 'Timestamp', 'Dot', 'Message']);
     });
   });
 

@@ -41,20 +41,10 @@ async function open(props: Partial<ComponentProps<typeof ColumnPicker>> = {}) {
   return user;
 }
 
-// jsdom lays nothing out: each row is 24px tall, stacked in list order, so the keyboard
-// sensor has places to move between.
-function stackRows() {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function rect(this: HTMLElement) {
-    const row = this.closest<HTMLElement>('[data-column]');
-    const i = row ? COLUMNS.findIndex((c) => c.key === row.dataset.column) : 0;
-    return DOMRect.fromRect({ x: 0, y: i * 24, width: 160, height: 24 });
-  });
-}
-
 afterEach(() => vi.restoreAllMocks());
 
 describe('ColumnPicker', () => {
-  it('lists the columns in order, checks the shown ones and reports a toggle', async () => {
+  it('opens the columns, checks the shown ones and reports a toggle', async () => {
     const onToggle = vi.fn();
     const user = await open({ onToggle });
 
@@ -75,42 +65,6 @@ describe('ColumnPicker', () => {
     const list = screen.getByTestId('column-list');
     expect(list).toHaveClass('overflow-y-auto');
     expect(list.parentElement).toHaveClass('max-h-(--available-height)');
-  });
-
-  it('keeps a column that cannot be hidden checked', async () => {
-    const onToggle = vi.fn();
-    const user = await open({ onToggle });
-    const [name] = await screen.findAllByRole('checkbox');
-    expect(name).toHaveAttribute('aria-disabled', 'true');
-    await user.click(name);
-    expect(onToggle).not.toHaveBeenCalled();
-  });
-
-  it('names a column through VisibleText', async () => {
-    await open();
-    expect(await screen.findByText(/^No/)).toHaveTextContent('No\\u{200B}de');
-  });
-
-  it('moves a column from the keyboard, reporting the new order', async () => {
-    stackRows();
-    const onReorder = vi.fn();
-    const user = await open({ onReorder });
-
-    (await screen.findByRole('button', { name: 'Move Name' })).focus();
-    await user.keyboard(' ');
-    await user.keyboard('{ArrowDown}');
-    await user.keyboard(' ');
-    expect(onReorder).toHaveBeenCalledWith(['status', 'name', 'node']);
-  });
-
-  it('reports nothing for a column dropped where it was', async () => {
-    stackRows();
-    const onReorder = vi.fn();
-    const user = await open({ onReorder });
-    (await screen.findByRole('button', { name: 'Move Status' })).focus();
-    await user.keyboard(' ');
-    await user.keyboard(' ');
-    expect(onReorder).not.toHaveBeenCalled();
   });
 
   it('resets only once something differs from the defaults', async () => {

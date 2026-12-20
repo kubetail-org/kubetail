@@ -16,16 +16,23 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MAC_USER_AGENT, NON_MAC_USER_AGENT, expectCodeText, restoreUserAgent, setUserAgent } from '@/test-utils';
+import {
+  MAC_USER_AGENT,
+  NON_MAC_USER_AGENT,
+  expectCodeText,
+  restoreUserAgent,
+  setUserAgent,
+  stackColumnListRows,
+} from '@/test-utils';
 
-import type { Column } from './columns';
+import { type ColumnChoices, DEFAULT_CHOICES, PICKABLE_COLUMNS } from './columns';
 import { LogViewerToolbar, type LogViewerToolbarProps } from './toolbar';
 
 function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
   const props: LogViewerToolbarProps = {
     loading: false,
     paused: false,
-    columns: ['Timestamp', 'Dot', 'Message'],
+    columnChoices: DEFAULT_CHOICES,
     wrap: false,
     grep: 'error',
     grepError: null,
@@ -33,7 +40,7 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
     onStart: vi.fn(),
     onEnd: vi.fn(),
     onPausedChange: vi.fn(),
-    onColumnsChange: vi.fn(),
+    onColumnChoicesChange: vi.fn(),
     onWrapChange: vi.fn(),
     onGrepChange: vi.fn(),
     ...over,
@@ -43,6 +50,8 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
 }
 
 const button = (name: string) => screen.getByRole('button', { name });
+
+afterEach(() => vi.restoreAllMocks());
 
 describe('LogViewerToolbar', () => {
   it("turns off the webview's suggestions in the grep box", () => {
@@ -105,13 +114,64 @@ describe('LogViewerToolbar', () => {
     expect(screen.getByRole('checkbox', { name: 'Pod' })).not.toBeChecked();
   });
 
-  it('adds and removes a column, keeping column order and the message', async () => {
+  it('shows and hides a column where it sits, keeping the order', async () => {
+    const order = ['Node', 'Dot', ...PICKABLE_COLUMNS.filter((col) => col !== 'Node' && col !== 'Dot')] as const;
+    const props = renderToolbar({ columnChoices: { order, shown: ['Dot', 'Timestamp'] } });
+    await userEvent.click(button('View'));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Node' }));
+    expect(props.onColumnChoicesChange).toHaveBeenLastCalledWith<[ColumnChoices]>({
+      order,
+      shown: ['Dot', 'Timestamp', 'Node'],
+    });
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Dot' }));
+    expect(props.onColumnChoicesChange).toHaveBeenLastCalledWith<[ColumnChoices]>({ order, shown: ['Timestamp'] });
+  });
+
+  it('lists every column in the order, shown or hidden, each with a handle, and not the message', async () => {
+    const order = [
+      'Pod',
+      'Zone',
+      'Timestamp',
+      ...PICKABLE_COLUMNS.filter((col) => !['Pod', 'Zone', 'Timestamp'].includes(col)),
+    ];
+    renderToolbar({ columnChoices: { order: order as ColumnChoices['order'], shown: ['Timestamp', 'Pod'] } });
+    await userEvent.click(button('View'));
+    const rows = [...screen.getByTestId('column-list').querySelectorAll<HTMLElement>('[data-column]')];
+    expect(rows.map((row) => row.dataset.column)).toEqual(order);
+    expect(screen.getByRole('checkbox', { name: 'Zone' })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Move Zone' })).toBeInTheDocument();
+    expect(screen.queryByRole('checkbox', { name: 'Message' })).toBeNull();
+  });
+
+  it('moves a column from the keyboard', async () => {
     const props = renderToolbar();
     await userEvent.click(button('View'));
-    await userEvent.click(await screen.findByRole('checkbox', { name: 'Pod' }));
-    expect(props.onColumnsChange).toHaveBeenLastCalledWith<[Column[]]>(['Timestamp', 'Dot', 'Pod', 'Message']);
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Timestamp' }));
-    expect(props.onColumnsChange).toHaveBeenLastCalledWith<[Column[]]>(['Dot', 'Message']);
+    stackColumnListRows(PICKABLE_COLUMNS);
+    screen.getByRole('button', { name: 'Move Timestamp' }).focus();
+    await userEvent.keyboard(' ');
+    await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard(' ');
+    expect(props.onColumnChoicesChange).toHaveBeenLastCalledWith<[ColumnChoices]>({
+      order: ['Dot', 'Timestamp', ...PICKABLE_COLUMNS.slice(2)],
+      shown: DEFAULT_CHOICES.shown,
+    });
+  });
+
+  it('moves a hidden column dragged by its handle', async () => {
+    const props = renderToolbar();
+    await userEvent.click(button('View'));
+    stackColumnListRows(PICKABLE_COLUMNS);
+    // dnd-kit swallows clicks for 50ms after a drag; run that out, or the next test's click is lost.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    fireEvent.pointerDown(button('Move Pod'), { isPrimary: true, button: 0, clientX: 4, clientY: 60 });
+    fireEvent.pointerMove(document, { isPrimary: true, clientX: 4, clientY: 12 });
+    fireEvent.pointerUp(document, { isPrimary: true, clientX: 4, clientY: 12 });
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(props.onColumnChoicesChange).toHaveBeenLastCalledWith<[ColumnChoices]>({
+      order: ['Pod', 'Timestamp', 'Dot', ...PICKABLE_COLUMNS.slice(3)],
+      shown: DEFAULT_CHOICES.shown,
+    });
   });
 
   it('toggles wrap', async () => {

@@ -12,8 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The log viewer's columns: which there are, which are on, and the colour of a container's dot.
-// The set the user picks is chrome, kept in localStorage like the sidebars' widths.
+// The log viewer's columns: which there are, their order and which are on, and the colour of a
+// container's dot. The user's order and picks are chrome, kept in localStorage like the
+// sidebars' widths.
 import { useCallback, useState } from 'react';
 
 import { storageKey } from '@/lib/storage-key';
@@ -33,42 +34,71 @@ export const COLUMNS = [
 
 export type Column = (typeof COLUMNS)[number];
 
+/** A column the user can move and hide: every one but the message, which is always on and last. */
+export type PickableColumn = Exclude<Column, 'Message'>;
+
+export const PICKABLE_COLUMNS = COLUMNS.filter((col): col is PickableColumn => col !== 'Message');
+
+export type ColumnChoices = {
+  /** Every pickable column, each once, in the user's order. */
+  order: readonly PickableColumn[];
+  /** In any order: `order` places them. */
+  shown: readonly PickableColumn[];
+};
+
+export const DEFAULT_CHOICES: ColumnChoices = { order: PICKABLE_COLUMNS, shown: ['Timestamp', 'Dot'] };
+
 export const DEFAULT_COLUMNS: Column[] = ['Timestamp', 'Dot', 'Message'];
 
-const isColumn = (name: unknown): name is Column => COLUMNS.includes(name as Column);
+const isPickable = (name: unknown): name is PickableColumn => PICKABLE_COLUMNS.includes(name as PickableColumn);
 
-/** The visible set from what localStorage holds: known names alone, in column order, the message always last. */
-export function readColumns(stored: string | null): Column[] {
-  if (stored === null) return DEFAULT_COLUMNS;
-  let names: unknown;
+/** The known pickable names of a stored list, each once, in its order. */
+const pickableOf = (names: unknown): PickableColumn[] | null =>
+  Array.isArray(names) ? [...new Set(names.filter(isPickable))] : null;
+
+/**
+ * The choices from what localStorage holds. A column the order leaves out goes after the others,
+ * in column order. A bare list, an earlier build's format, names the shown columns in their
+ * order; the rest follow, hidden.
+ */
+export function readColumns(stored: string | null): ColumnChoices {
+  if (stored === null) return DEFAULT_CHOICES;
+  let value: unknown;
   try {
-    names = JSON.parse(stored);
+    value = JSON.parse(stored);
   } catch {
-    return DEFAULT_COLUMNS;
+    return DEFAULT_CHOICES;
   }
-  if (!Array.isArray(names)) return DEFAULT_COLUMNS;
-  const picked = new Set(names.filter(isColumn));
-  picked.add('Message');
-  return COLUMNS.filter((column) => picked.has(column));
+  if (Array.isArray(value)) value = { order: value, shown: value };
+  if (typeof value !== 'object' || value === null) return DEFAULT_CHOICES;
+  const { order, shown } = value as { order?: unknown; shown?: unknown };
+  const ordered = pickableOf(order);
+  const picked = pickableOf(shown);
+  if (!ordered || !picked) return DEFAULT_CHOICES;
+  return { order: [...ordered, ...PICKABLE_COLUMNS.filter((col) => !ordered.includes(col))], shown: picked };
 }
 
-/** What localStorage keeps: the visible names but the message, which is always on. */
-export function writeColumns(columns: Column[]): string {
-  return JSON.stringify(columns.filter((column) => column !== 'Message'));
+export function writeColumns(choices: ColumnChoices): string {
+  return JSON.stringify(choices);
+}
+
+/** The columns drawn: the shown ones in the user's order, then the message. */
+export function visibleColumns({ order, shown }: ColumnChoices): Column[] {
+  return [...order.filter((col) => shown.includes(col)), 'Message'];
 }
 
 const KEY = storageKey('log-viewer-columns');
 
-/** The visible columns and their setter. Storage can refuse either way; the set then lives in state alone. */
-export function useLogViewerColumns(): [Column[], (columns: Column[]) => void] {
-  const [columns, setState] = useState(() => {
+/** The column choices and their setter. Storage can refuse either way; the choices then live in state alone. */
+export function useLogViewerColumns(): [ColumnChoices, (choices: ColumnChoices) => void] {
+  const [choices, setState] = useState(() => {
     try {
       return readColumns(localStorage.getItem(KEY));
     } catch {
-      return DEFAULT_COLUMNS;
+      return DEFAULT_CHOICES;
     }
   });
-  const set = useCallback((next: Column[]) => {
+  const set = useCallback((next: ColumnChoices) => {
     setState(next);
     try {
       localStorage.setItem(KEY, writeColumns(next));
@@ -76,7 +106,7 @@ export function useLogViewerColumns(): [Column[], (columns: Column[]) => void] {
       // Kept for this mount alone.
     }
   }, []);
-  return [columns, set];
+  return [choices, set];
 }
 
 export const DOT_PALETTE = [

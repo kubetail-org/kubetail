@@ -45,7 +45,7 @@ import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 import { visibleSegments } from '@/lib/visible-text';
 
-import { type Column, useLogViewerColumns } from './columns';
+import { type Column, useLogViewerColumns, visibleColumns } from './columns';
 import { LogViewerHeader } from './header';
 import { useMessageWidth } from './message-width';
 import { LOG_ROW_H, LOG_ROW_PX, LogViewerRow, estimateRowHeight, gridTemplate } from './row';
@@ -332,7 +332,8 @@ export function LogViewer({
   const state = useCoreFields(store, VIEWER_FIELDS);
   const core = useRef<CoreHandle>(null);
 
-  const [columns, setColumns] = useLogViewerColumns();
+  const [columnChoices, setColumnChoices] = useLogViewerColumns();
+  const columns = useMemo(() => visibleColumns(columnChoices), [columnChoices]);
   const template = useMemo(() => gridTemplate(columns), [columns]);
   const widths = useMeasureWidths();
   const [wrap, persistWrap] = usePersistedFlag('log-viewer-wrap', false);
@@ -451,7 +452,7 @@ export function LogViewer({
       grepErrorId={grepErrorId}
       loading={state.loading}
       paused={paused}
-      columns={columns}
+      columnChoices={columnChoices}
       wrap={wrap}
       grep={grep}
       grepError={grepError}
@@ -459,7 +460,7 @@ export function LogViewer({
       onStart={() => core.current?.jumpTo({ kind: 'Head', at: null })}
       onEnd={() => core.current?.jumpTo({ kind: 'Tail', at: null })}
       onPausedChange={onPausedChange}
-      onColumnsChange={setColumns}
+      onColumnChoicesChange={setColumnChoices}
       onWrapChange={setWrap}
       onGrepChange={onGrepChange}
       onGrepDraftChange={setGrepDraft}
