@@ -254,6 +254,8 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-56](model-providers.md#model-56), residual. A script in the webview could still name any kind and object the cache holds.
 - [MODEL-57](model-providers.md#model-57), residual. Redaction is hygiene, never a boundary: the object is the one the user opened.
 - [MODEL-58](model-providers.md#model-58), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
+- [MODEL-59](model-providers.md#model-59), residual. The path reaches the provider. A script in the webview could name any path, which reads nothing by itself.
+- [MODEL-60](model-providers.md#model-60), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
 
 ## Monitoring
 
