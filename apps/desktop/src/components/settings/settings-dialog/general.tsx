@@ -73,7 +73,7 @@ function Row({
 }
 
 function TimeSettings() {
-  const { settings, phase, timezone, format, precision } = useTimestampSettingsControl();
+  const { settings, phase, systemTimezone, timezone, format, precision } = useTimestampSettingsControl();
   const style = useTimestampStyle();
   // Nothing to change until Local-Server has said what is saved.
   const unread = settings === undefined;
@@ -88,6 +88,7 @@ function TimeSettings() {
         <Row label="Time zone" note="Every time Kubetail shows is in this zone." error={timezone.error ?? undrawable}>
           <TimezonePicker
             value={settings?.timezone}
+            systemTimezone={systemTimezone}
             disabled={unread || timezone.sending}
             onChange={(tz) => void timezone.run(tz)}
           />

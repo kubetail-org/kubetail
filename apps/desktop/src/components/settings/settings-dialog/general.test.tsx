@@ -40,8 +40,9 @@ const send = () => ({ sending: false, error: null as string | null, run: vi.fn()
 
 function controlWith(over: Partial<TimestampSettingsControl>): TimestampSettingsControl {
   return {
-    settings: { timezone: 'UTC', format: 'ISO_8601', precision: 3 },
+    settings: { timezone: 'UTC', format: 'ISO_8601', precision: 3, systemTimezone: '' },
     phase: 'live',
+    systemTimezone: 'Europe/Istanbul',
     timezone: send(),
     format: send(),
     precision: send(),
@@ -86,6 +87,14 @@ describe('GeneralSettings', () => {
     expect(within(format).getByRole('option', { name: 'Unix milliseconds: 1797759481442' })).toBeInTheDocument();
   });
 
+  it('names the machine’s zone as times are drawn in it', () => {
+    control.current = controlWith({
+      settings: { timezone: 'system', format: 'ISO_8601', precision: 3, systemTimezone: 'Asia/Tokyo' },
+      systemTimezone: 'Asia/Tokyo',
+    });
+    expect(within(draw()).getByRole('option', { name: /^System: Asia\/Tokyo/ })).toBeInTheDocument();
+  });
+
   it('sends a new format and a new precision', async () => {
     const user = userEvent.setup();
     const time = draw();
@@ -106,7 +115,9 @@ describe('GeneralSettings', () => {
 
   it('offers no precision for a format without a fraction', () => {
     style.current = { ...DEFAULT_TIMESTAMP_STYLE, format: 'UNIX_MILLIS' };
-    control.current = controlWith({ settings: { timezone: 'UTC', format: 'UNIX_MILLIS', precision: 3 } });
+    control.current = controlWith({
+      settings: { timezone: 'UTC', format: 'UNIX_MILLIS', precision: 3, systemTimezone: '' },
+    });
     const time = draw();
     expect(within(time).getByRole('combobox', { name: 'Precision' })).toBeDisabled();
   });
@@ -121,14 +132,18 @@ describe('GeneralSettings', () => {
   });
 
   it('says when this system cannot show the saved zone, and that times are in UTC', () => {
-    control.current = controlWith({ settings: { timezone: 'Mars/Olympus_Mons', format: 'ISO_8601', precision: 3 } });
+    control.current = controlWith({
+      settings: { timezone: 'Mars/Olympus_Mons', format: 'ISO_8601', precision: 3, systemTimezone: '' },
+    });
     const time = draw();
     expect(time).toHaveTextContent('This system cannot show times in Mars/Olympus_Mons, so they are shown in UTC.');
     expect(within(time).getByRole('combobox', { name: 'Time zone' })).toHaveValue('Mars/Olympus_Mons');
   });
 
   it('says nothing of a zone this system knows', () => {
-    control.current = controlWith({ settings: { timezone: 'Asia/Tokyo', format: 'ISO_8601', precision: 3 } });
+    control.current = controlWith({
+      settings: { timezone: 'Asia/Tokyo', format: 'ISO_8601', precision: 3, systemTimezone: '' },
+    });
     expect(draw()).not.toHaveTextContent('cannot show');
   });
 

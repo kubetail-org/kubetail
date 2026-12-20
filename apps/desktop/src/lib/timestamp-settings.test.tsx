@@ -50,6 +50,7 @@ const {
   TimestampSettingsProvider,
   isPlaceTimezone,
   readCachedSettings,
+  resolveSystemTimezone,
   styleOf,
   useTimestampSettingsControl,
   useTimestampStyle,
@@ -104,6 +105,15 @@ describe('isPlaceTimezone', () => {
   });
 });
 
+describe('resolveSystemTimezone', () => {
+  it('is Local-Server’s name when this engine knows it, else the engine’s zone', () => {
+    expect(resolveSystemTimezone('Asia/Tokyo', 'Europe/Istanbul')).toBe('Asia/Tokyo');
+    expect(resolveSystemTimezone('', 'Europe/Istanbul')).toBe('Europe/Istanbul');
+    expect(resolveSystemTimezone(undefined, 'Europe/Istanbul')).toBe('Europe/Istanbul');
+    expect(resolveSystemTimezone('Mars/Olympus_Mons', 'Europe/Istanbul')).toBe('Europe/Istanbul');
+  });
+});
+
 describe('styleOf', () => {
   it('is the defaults before the first frame', () => {
     expect(styleOf(undefined, 'Europe/Istanbul')).toBe(DEFAULT_TIMESTAMP_STYLE);
@@ -151,15 +161,41 @@ describe('useTimestampStyle', () => {
     expect(result.current).toBe(first);
   });
 
-  it('reads the machine’s zone again when the window takes focus', () => {
+  it('draws the machine’s zone as Local-Server names it, not as the engine reads it', () => {
+    system.zone = 'Europe/Istanbul';
     const { result } = renderHook(() => useTimestampStyle(), { wrapper });
-    push({ timezone: 'system', format: 'ISO_8601', precision: 3 });
+    push({ timezone: 'system', format: 'ISO_8601', precision: 3, systemTimezone: 'Asia/Tokyo' });
+    expect(result.current.timezone).toBe('Asia/Tokyo');
+
+    push({ timezone: 'system', format: 'ISO_8601', precision: 3, systemTimezone: 'America/New_York' });
+    expect(result.current.timezone).toBe('America/New_York');
+  });
+
+  it('draws the engine’s zone, read again on focus, while Local-Server names none', () => {
+    system.zone = 'Europe/Istanbul';
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    push({ timezone: 'system', format: 'ISO_8601', precision: 3, systemTimezone: '' });
     expect(result.current.timezone).toBe('Europe/Istanbul');
-    system.zone = 'America/New_York';
+
+    system.zone = 'Asia/Tokyo';
     act(() => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(result.current.timezone).toBe('America/New_York');
+    expect(result.current.timezone).toBe('Asia/Tokyo');
+  });
+
+  it('draws the engine’s zone when this engine does not know Local-Server’s name', () => {
+    system.zone = 'Europe/Istanbul';
+    const { result } = renderHook(() => useTimestampStyle(), { wrapper });
+    push({ timezone: 'system', format: 'ISO_8601', precision: 3, systemTimezone: 'Mars/Olympus_Mons' });
+    expect(result.current.timezone).toBe('Europe/Istanbul');
+  });
+
+  it('hands Settings the machine’s zone it draws in', () => {
+    system.zone = 'Europe/Istanbul';
+    const { result } = renderHook(() => useTimestampSettingsControl(), { wrapper });
+    push({ timezone: 'UTC', format: 'ISO_8601', precision: 3, systemTimezone: 'Asia/Tokyo' });
+    expect(result.current.systemTimezone).toBe('Asia/Tokyo');
   });
 });
 

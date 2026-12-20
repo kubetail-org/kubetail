@@ -14,19 +14,19 @@
 
 // The time zone picker: System, UTC, then every place this engine knows, each with its offset
 // now. A native select, so typing a zone's first letters finds it.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
-import { systemTimezone, timezoneOffset } from '@/lib/timestamp-format';
+import { timezoneOffset } from '@/lib/timestamp-format';
 import { isPlaceTimezone, SYSTEM_TIMEZONE } from '@/lib/timestamp-settings';
 
 import { Select } from './field';
 
 type ZoneOption = { value: string; label: string };
 
-function zoneOptions(now: Date): ZoneOption[] {
+function zoneOptions(now: Date, systemTimezone: string): ZoneOption[] {
   const named = (zone: string) => `${zone} (${timezoneOffset(zone, now)})`;
   return [
-    { value: SYSTEM_TIMEZONE, label: `System: ${named(systemTimezone())}` },
+    { value: SYSTEM_TIMEZONE, label: `System: ${named(systemTimezone)}` },
     { value: 'UTC', label: 'UTC' },
     ...Intl.supportedValuesOf('timeZone')
       .filter(isPlaceTimezone)
@@ -37,19 +37,23 @@ function zoneOptions(now: Date): ZoneOption[] {
 type TimezonePickerProps = {
   /** The setting as saved: `system`, or an IANA name. */
   value: string | undefined;
+  /** The machine's zone, as times set to System are drawn in it. */
+  systemTimezone: string;
   disabled?: boolean;
   onChange: (timezone: string) => void;
 };
 
-export function TimezonePicker({ value, disabled, onChange }: TimezonePickerProps) {
-  // Read again when the window takes focus, as the style's system zone is, so the names and
-  // offsets follow a change of zone and daylight saving.
-  const [options, setOptions] = useState(() => zoneOptions(new Date()));
+export function TimezonePicker({ value, systemTimezone, disabled, onChange }: TimezonePickerProps) {
+  // The offsets are now's, read again when the machine's zone moves and when the window takes
+  // focus, so they follow daylight saving.
+  const [now, setNow] = useState(() => new Date());
+  const options = useMemo(() => zoneOptions(now, systemTimezone), [now, systemTimezone]);
   useEffect(() => {
-    const onFocus = () => setOptions(zoneOptions(new Date()));
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, []);
+    const read = () => setNow(new Date());
+    read();
+    window.addEventListener('focus', read);
+    return () => window.removeEventListener('focus', read);
+  }, [systemTimezone]);
   // Until the setting is read the select names no zone, and a saved zone this engine does not
   // list still shows, by its name: a select left on a value no option has shows its first.
   let shown = options;

@@ -16,12 +16,6 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-const { system } = vi.hoisted(() => ({ system: { zone: 'Europe/Istanbul' } }));
-vi.mock('@/lib/timestamp-format', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/timestamp-format')>()),
-  systemTimezone: () => system.zone,
-}));
-
 const { TimezonePicker } = await import('./timezone-picker');
 
 const picker = () => screen.getByRole('combobox', { name: 'Time zone' });
@@ -32,24 +26,43 @@ const selected = () =>
 
 describe('TimezonePicker', () => {
   it('draws the saved zone, System naming the machine’s zone', () => {
-    render(<TimezonePicker value="system" onChange={() => {}} />);
+    render(<TimezonePicker value="system" systemTimezone="Europe/Istanbul" onChange={() => {}} />);
     expect(picker()).toHaveValue('system');
     expect(selected()).toHaveTextContent('System: Europe/Istanbul (+03:00)');
   });
 
-  it('names the machine’s zone again when the window takes focus', () => {
-    render(<TimezonePicker value="system" onChange={() => {}} />);
-    system.zone = 'Asia/Tokyo';
+  it('names the machine’s zone again when it moves', () => {
+    const { rerender } = render(<TimezonePicker value="system" systemTimezone="Europe/Istanbul" onChange={() => {}} />);
+    rerender(<TimezonePicker value="system" systemTimezone="Asia/Tokyo" onChange={() => {}} />);
+    expect(selected()).toHaveTextContent('System: Asia/Tokyo (+09:00)');
+  });
+
+  it('reads the offsets again when the machine’s zone moves', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-03-29T00:59:00Z'));
+    const { rerender } = render(<TimezonePicker value="system" systemTimezone="UTC" onChange={() => {}} />);
+    vi.setSystemTime(new Date('2026-03-29T01:01:00Z'));
+    rerender(<TimezonePicker value="system" systemTimezone="Europe/Berlin" onChange={() => {}} />);
+    expect(selected()).toHaveTextContent('System: Europe/Berlin (+02:00)');
+    vi.useRealTimers();
+  });
+
+  it('reads each offset again when the window takes focus', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-01T00:00:00Z'));
+    render(<TimezonePicker value="system" systemTimezone="Europe/Berlin" onChange={() => {}} />);
+    expect(selected()).toHaveTextContent('System: Europe/Berlin (+02:00)');
+    vi.setSystemTime(new Date('2026-12-01T00:00:00Z'));
     act(() => {
       window.dispatchEvent(new Event('focus'));
     });
-    expect(selected()).toHaveTextContent('System: Asia/Tokyo (+09:00)');
-    system.zone = 'Europe/Istanbul';
+    expect(selected()).toHaveTextContent('System: Europe/Berlin (+01:00)');
+    vi.useRealTimers();
   });
 
   it('offers only the zones Local-Server takes: UTC and places, never a fixed offset', () => {
     const supported = vi.spyOn(Intl, 'supportedValuesOf').mockReturnValue(['Etc/GMT-3', 'Europe/Paris', 'UTC']);
-    render(<TimezonePicker value="UTC" onChange={() => {}} />);
+    render(<TimezonePicker value="UTC" systemTimezone="Europe/Istanbul" onChange={() => {}} />);
     const values = within(picker())
       .getAllByRole('option')
       .map((o) => (o as HTMLOptionElement).value);
@@ -58,7 +71,7 @@ describe('TimezonePicker', () => {
   });
 
   it('draws a saved zone the engine does not list by its name', () => {
-    render(<TimezonePicker value="Mars/Olympus_Mons" onChange={() => {}} />);
+    render(<TimezonePicker value="Mars/Olympus_Mons" systemTimezone="Europe/Istanbul" onChange={() => {}} />);
     expect(picker()).toHaveValue('Mars/Olympus_Mons');
     expect(selected()).toHaveTextContent('Mars/Olympus_Mons');
   });
@@ -66,7 +79,7 @@ describe('TimezonePicker', () => {
   it('sends the zone picked', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    render(<TimezonePicker value="UTC" onChange={onChange} />);
+    render(<TimezonePicker value="UTC" systemTimezone="Europe/Istanbul" onChange={onChange} />);
     await user.selectOptions(picker(), 'Asia/Tokyo');
     expect(onChange).toHaveBeenCalledWith('Asia/Tokyo');
   });
@@ -74,13 +87,13 @@ describe('TimezonePicker', () => {
   it('sends nothing when the zone picked is the one saved', async () => {
     const onChange = vi.fn();
     const user = userEvent.setup();
-    render(<TimezonePicker value="UTC" onChange={onChange} />);
+    render(<TimezonePicker value="UTC" systemTimezone="Europe/Istanbul" onChange={onChange} />);
     await user.selectOptions(picker(), 'UTC');
     expect(onChange).not.toHaveBeenCalled();
   });
 
   it('names no zone until the setting is read', () => {
-    render(<TimezonePicker value={undefined} disabled onChange={() => {}} />);
+    render(<TimezonePicker value={undefined} systemTimezone="Europe/Istanbul" disabled onChange={() => {}} />);
     expect(picker()).toBeDisabled();
     expect(picker()).toHaveValue('');
     expect(selected()).toHaveTextContent(/^$/);
