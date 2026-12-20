@@ -1258,7 +1258,7 @@
       },
       "code": [
         {
-          "path": "src/components/chat/chat-composer/context-chips.tsx",
+          "path": "src/components/chat/context-chips.tsx",
           "symbol": "ContextChip",
           "blob": "1642066bea1bcb9574b897db73cefa2c75b4f327"
         }

@@ -1019,6 +1019,55 @@ describe('ChatTranscript', () => {
     });
   });
 
+  describe("a question's attachments", () => {
+    const question = (id: string, seq: number, text: string, attachments?: string) =>
+      msg({
+        id,
+        seq,
+        role: 'User',
+        content: [
+          ...(attachments === undefined
+            ? []
+            : [{ type: 'context', text: `## Attachments\n\n\`\`\`json\n${attachments}\n\`\`\`` }]),
+          { type: 'text', text },
+        ],
+      });
+    const chipLists = () => screen.queryAllByRole('list', { name: 'Sent with the message' });
+
+    it('draws each question its own chips above it, and none for one that attached nothing', () => {
+      draw([
+        question('q1', 1, 'what is in here?', '{"files":["/tmp/a.log"],"folders":["/Users/me"]}'),
+        msg({ id: 'a1', seq: 2, content: [{ type: 'text', text: 'logs' }] }),
+        question('q2', 3, 'and now?'),
+        msg({ id: 'a2', seq: 4, content: [{ type: 'text', text: 'nothing' }] }),
+        question('q3', 5, 'and this?', '{"files":["/tmp/b.log"],"folders":[]}'),
+      ]);
+      const lists = chipLists();
+      expect(
+        lists.map((l) =>
+          within(l)
+            .getAllByRole('listitem')
+            .map((li) => li.textContent),
+        ),
+      ).toEqual([['/tmp/a.log', '/Users/me'], ['/tmp/b.log']]);
+      const first = screen.getByText('what is in here?');
+      expect(lists[0].compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(lists[0].closest('article')).toBe(first.closest('article'));
+      expect(screen.getByText('and now?').closest('article')?.querySelector('ul')).toBeNull();
+    });
+
+    // A file can be named anything: its path is spelled, never obeyed, and nothing detaches it.
+    it('draws a path through VisibleText, with no × and no title', () => {
+      const { container } = draw([question('q1', 1, 'look', '{"files":["/tmp/notes\\u202etxt.yaml","/tmp/a b "]}')]);
+      const [reordered, spaced] = within(chipLists()[0]).getAllByRole('listitem');
+      expect(reordered.textContent).toBe('/tmp/notes\\u{202E}txt.yaml');
+      expect(reordered.querySelector('mark')).not.toBeNull();
+      expect(spaced.textContent).toBe('/tmp/a b\\u{20}');
+      expect(within(chipLists()[0]).queryByRole('button')).toBeNull();
+      expect(container.querySelector('li [title]:not(mark)')).toBeNull();
+    });
+  });
+
   describe('the turn actions', () => {
     const turns = [
       msg({ id: 'q1', seq: 1, role: 'User', content: [{ type: 'text', text: 'what is a pod?' }] }),
