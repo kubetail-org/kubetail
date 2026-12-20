@@ -63,8 +63,9 @@ export function ColumnList({ columns, onToggle, onReorder }: ColumnListProps) {
   };
 
   return (
-    // Padded out to its margin, so a scroller does not clip a handle's focus ring.
-    <div data-testid="column-list" className="-m-1 flex min-h-0 flex-col gap-1 overflow-y-auto p-1">
+    // Padded out to its margin, so the scroller holds a handle's focus ring and a checkbox's
+    // hit area, which reaches 8px above and below the box; less, and a list that fits scrolls.
+    <div data-testid="column-list" className="-mx-1 -my-2 flex min-h-0 flex-col gap-1 overflow-y-auto px-1 py-2">
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={keys} strategy={verticalListSortingStrategy}>
           {columns.map((c) => (

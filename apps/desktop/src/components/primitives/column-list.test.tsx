@@ -56,6 +56,12 @@ describe('ColumnList', () => {
     expect(screen.getByTestId('column-list')).toHaveClass('overflow-y-auto');
   });
 
+  // jsdom lays nothing out, so this pins the classes: a checkbox's hit area reaches 8px past it.
+  it('pads its ends past a checkbox’s hit area, so a list that fits does not scroll', () => {
+    renderList();
+    expect(screen.getByTestId('column-list')).toHaveClass('-my-2', 'py-2');
+  });
+
   it('keeps a column that cannot be hidden checked', async () => {
     const onToggle = vi.fn();
     const user = renderList({ onToggle });
