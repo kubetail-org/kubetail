@@ -267,7 +267,7 @@ func TestAStartCutShortIsTheContexts(t *testing.T) {
 			if bound {
 				assert.ErrorIs(t, testutil.Recv(t, started, "the start to end"), context.Canceled)
 				release()
-				assert.NoError(t, cmd.Wait())
+				assert.NoError(t, waitBounded(t, cmd))
 			} else {
 				// The command's ctx waits for the forwarder's answer.
 				release()
@@ -275,11 +275,11 @@ func TestAStartCutShortIsTheContexts(t *testing.T) {
 				if err == nil {
 					// The answer came with the cancel and outranks it: the
 					// command started, and its ctx kills it.
-					_ = cmd.Wait()
+					_ = waitBounded(t, cmd)
 					assert.Equal(t, 137, sandbox.ExitCode(cmd.ProcessState))
 				} else {
 					assert.ErrorIs(t, err, context.Canceled)
-					assert.NoError(t, cmd.Wait())
+					assert.NoError(t, waitBounded(t, cmd))
 				}
 			}
 			assert.Error(t, syscall.Kill(pid, 0), "the forwarder is reaped")
@@ -363,8 +363,9 @@ func TestAForwarderKilledBeforeTheStartIsWaitsError(t *testing.T) {
 // runs, once it has written its pid beside it.
 const gateEnv = "KUBETAIL_OUTSIDE_GATE"
 
-// holdAtGate writes this process's pid to gate's pid file, then waits until
-// the test opens gate.
+// holdAtGate writes this process's pid to gate's pid file, then waits for the
+// byte the test writes to gate. Not for EOF: on macOS a reader whose writer
+// closes as its open returns can block in read for good.
 func holdAtGate(gate string) {
 	// coverage:ignore-start runs only in a gated forwarder, whose coverage no run collects
 	tmp := gate + ".tmp"
@@ -372,7 +373,7 @@ func holdAtGate(gate string) {
 	_ = os.Rename(tmp, gate+".pid")
 	f, err := os.Open(gate)
 	if err == nil {
-		_, _ = io.Copy(io.Discard, f)
+		_, _ = f.Read(make([]byte, 1))
 		_ = f.Close()
 	}
 	// coverage:ignore-stop
@@ -388,6 +389,8 @@ func gateForwarder(t *testing.T, cmd *Cmd) (reached func() int, release func()) 
 	reached = func() int { return readPid(t, gate+".pid") }
 	release = func() {
 		f, err := os.OpenFile(gate, os.O_WRONLY, 0)
+		require.NoError(t, err)
+		_, err = f.Write([]byte{0})
 		require.NoError(t, err)
 		require.NoError(t, f.Close())
 	}
@@ -434,6 +437,15 @@ func TestAnOutputHeldOpenIsWaitedForNoLonger(t *testing.T) {
 			}
 		})
 	}
+}
+
+// waitBounded is cmd.Wait, failing the test if it has not returned within the
+// failsafe timeout.
+func waitBounded(t *testing.T, cmd *Cmd) error {
+	t.Helper()
+	waited := make(chan error, 1)
+	go func() { waited <- cmd.Wait() }()
+	return testutil.Recv(t, waited, "the wait")
 }
 
 // readPid waits for the command to write a pid to path.
