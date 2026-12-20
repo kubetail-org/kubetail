@@ -3623,8 +3623,8 @@ func TestAStreamWhosePodIsGoneSaysNothing(t *testing.T) {
 	t.Parallel()
 	denied := &kubelet.StatusError{Code: http.StatusForbidden, Message: "forbidden"}
 	backend := webPair(fakeRead{err: &kubelet.StatusError{Code: http.StatusNotFound, Message: `pods "web-1" not found`, PodGone: true}}, fakeRead{err: denied})
-	svc, f := serviceOn(t, backend)
-	stream, _ := openTail(t, svc, f)
+	svc, _ := serviceOn(t, backend)
+	stream := openEndingTail(t, svc)
 
 	var notices []Notice
 	for {
