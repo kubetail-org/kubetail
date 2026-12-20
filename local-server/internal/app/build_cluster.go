@@ -17,6 +17,7 @@ package app
 import (
 	"context"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/drain"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/lifecycle"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/kubeconfig"
@@ -34,6 +35,11 @@ func (b *builder) buildCluster(context.Context) error {
 	// gRPC PokeService); see docs/adr/2026-08-09-poke-resync-fanout.md.
 	rt.Poke = poke.New()
 	rt.add("poke service", lifecycle.StartFunc(rt.Poke.Start))
+
+	// A watch can miss a change of zone made while the machine slept.
+	rt.add("system time zone reread", lifecycle.StartFunc(func(context.Context) (func(context.Context) error, error) {
+		return onPoke(rt.Poke, b.systemTimezone.Reread), nil
+	}))
 
 	// One reader of the user's kubeconfig, shared by everything that resolves a
 	// context. Closing it ends every subscription, so it is the app's alone.
@@ -53,4 +59,21 @@ func (b *builder) buildCluster(context.Context) error {
 	rt.add("logs service", lifecycle.CloseFunc(rt.Logs.Close))
 	rt.Cluster.SetCacheFiles(rt.Logs)
 	return nil
+}
+
+// onPoke calls f on each poke, until the stop it returns, which waits for it,
+// bounded by its own context.
+func onPoke(p *poke.Service, f func()) func(context.Context) error {
+	pokes, cancel := p.ListenForNotifications()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range pokes {
+			f()
+		}
+	}()
+	return func(ctx context.Context) error {
+		cancel()
+		return drain.WithContext(ctx, func() { <-done })
+	}
 }

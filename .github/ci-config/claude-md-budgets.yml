@@ -20,6 +20,7 @@ local-server/internal/services/connectors/openrouter/CLAUDE.md: 2560
 local-server/internal/services/logs/CLAUDE.md: 13312
 local-server/internal/services/providercredentials/CLAUDE.md: 3840
 local-server/internal/services/settings/CLAUDE.md: 8192
+local-server/internal/services/systemtimezone/CLAUDE.md: 2048
 local-server/internal/tools/CLAUDE.md: 26112
 apps/desktop/src-tauri/CLAUDE.md: 25700
 apps/desktop/src-tauri/linux/CLAUDE.md: 7936

@@ -73,6 +73,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/notifications/notificationstest"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/providercredentials"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/systemtimezone"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/toolsettings"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/agent"
@@ -4150,6 +4151,50 @@ func TestSandboxDefaultStateWatchFollowsEveryScope(t *testing.T) {
 	assert.Contains(t, nextSSE(t, events).data, `{"sandboxDisabled":false,"clusterOverride":true}`)
 }
 
+// fakeSystemTimezone is a machine whose zone a test moves.
+type fakeSystemTimezone struct {
+	mu      sync.Mutex
+	name    string
+	changes chan systemtimezone.Zone
+	cancel  sync.Once
+}
+
+func (f *fakeSystemTimezone) Zone() systemtimezone.Zone {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return systemtimezone.Zone{Name: f.name, Location: time.UTC}
+}
+
+func (f *fakeSystemTimezone) ListenForChanges() (<-chan systemtimezone.Zone, func()) {
+	return f.changes, func() { f.cancel.Do(func() { close(f.changes) }) }
+}
+
+// move changes the machine's zone and tells its listener.
+func (f *fakeSystemTimezone) move(name string) {
+	f.mu.Lock()
+	f.name = name
+	f.mu.Unlock()
+	f.changes <- f.Zone()
+}
+
+// The watch sends the machine's zone, then the settings again after each
+// change of it, with no write.
+func TestTimestampSettingsStateWatchFollowsTheSystemTimezone(t *testing.T) {
+	machine := &fakeSystemTimezone{name: "Europe/Paris", changes: make(chan systemtimezone.Zone)}
+	srv, cfg := newTimestampSettingsServer(t, settings.WithSystemTimezone(machine))
+	stop, err := cfg.StartSystemTimezoneWatch(t.Context())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, stop(context.Background())) })
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { timestampSettingsStateWatch { timezone systemTimezone } }`)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	assert.Contains(t, nextSSE(t, events).data, `{"timezone":"UTC","systemTimezone":"Europe/Paris"}`)
+
+	machine.move("Asia/Tokyo")
+	assert.Contains(t, nextSSE(t, events).data, `{"timezone":"UTC","systemTimezone":"Asia/Tokyo"}`)
+}
+
 // A store that cannot be read fails the watch with its reason and the
 // mutation with an error, never a default.
 func TestSandboxDefaultReportsAStoreItCannotRead(t *testing.T) {
@@ -4164,9 +4209,9 @@ func TestSandboxDefaultReportsAStoreItCannotRead(t *testing.T) {
 }
 
 // newTimestampSettingsServer is a server over a fresh app.db.
-func newTimestampSettingsServer(t *testing.T) (*httptest.Server, *settings.Store) {
+func newTimestampSettingsServer(t *testing.T, opts ...settings.Option) (*httptest.Server, *settings.Store) {
 	t.Helper()
-	cfg, err := settings.Open(appdbtest.Open(t))
+	cfg, err := settings.Open(appdbtest.Open(t), opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, cfg.Close()) })
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{

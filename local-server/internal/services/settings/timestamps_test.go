@@ -15,6 +15,7 @@
 package settings
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb/appdbtest"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/systemtimezone"
 )
 
 var defaultTimestampSettings = TimestampSettings{Timezone: "UTC", Format: TimestampISO8601, Precision: 3}
@@ -138,4 +140,93 @@ func TestATimestampSettingsReadThatFailsIsAnError(t *testing.T) {
 	assert.Error(t, err)
 	_, err = s.SetTimezone(t.Context(), "UTC")
 	assert.Error(t, err)
+}
+
+// A zone resolves to its location and its name; a zone Check would refuse is UTC.
+func TestTimestampSettingsLocation(t *testing.T) {
+	t.Parallel()
+	for _, tz := range []string{"UTC", "Europe/Istanbul"} {
+		loc, name := TimestampSettings{Timezone: tz}.Location()
+		assert.Equal(t, tz, loc.String())
+		assert.Equal(t, tz, name)
+	}
+	loc, name := TimestampSettings{Timezone: "Nowhere/Land"}.Location()
+	assert.Equal(t, time.UTC, loc)
+	assert.Equal(t, "UTC", name)
+}
+
+// fakeSystemTimezone is a machine whose zone a test sets, and whose change it
+// sends.
+type fakeSystemTimezone struct {
+	zone    atomic.Pointer[systemtimezone.Zone]
+	changes chan systemtimezone.Zone
+}
+
+// newFakeSystemTimezone is a machine whose zone is named name, or has no name
+// or location for "".
+func newFakeSystemTimezone(name string) *fakeSystemTimezone {
+	f := &fakeSystemTimezone{changes: make(chan systemtimezone.Zone)}
+	f.set(name)
+	return f
+}
+
+func (f *fakeSystemTimezone) set(name string) {
+	z := systemtimezone.Zone{Name: name}
+	if name != "" {
+		z.Location, _ = time.LoadLocation(name)
+	}
+	f.zone.Store(&z)
+}
+
+func (f *fakeSystemTimezone) Zone() systemtimezone.Zone {
+	return *f.zone.Load()
+}
+
+func (f *fakeSystemTimezone) ListenForChanges() (<-chan systemtimezone.Zone, func()) {
+	return f.changes, func() { close(f.changes) }
+}
+
+// Every read and every write answers the machine's zone, read then, and
+// Location resolves system to it.
+func TestTheTimestampSettingsCarryTheSystemTimezone(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	machine := newFakeSystemTimezone("Asia/Tokyo")
+	s.systemTimezone = machine
+
+	assert.Equal(t, "Asia/Tokyo", timestampSettingsOf(t, s).SystemTimezone)
+	machine.set("Europe/Lisbon")
+	ts, err := s.SetTimezone(t.Context(), SystemTimezone)
+	require.NoError(t, err)
+	assert.Equal(t, "Europe/Lisbon", ts.SystemTimezone)
+	loc, name := ts.Location()
+	assert.Equal(t, "Europe/Lisbon", loc.String())
+	assert.Equal(t, "Europe/Lisbon", name)
+}
+
+// Each change of the machine's zone notifies the timestamp settings'
+// listeners, until the watch's stop.
+func TestAChangeOfTheSystemTimezoneNotifies(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	machine := newFakeSystemTimezone("Asia/Tokyo")
+	s.systemTimezone = machine
+	changes := s.ListenForTimestampSettingsChanges()
+	t.Cleanup(changes.Close)
+
+	stop, err := s.StartSystemTimezoneWatch(t.Context())
+	require.NoError(t, err)
+	machine.changes <- machine.Zone()
+	testutil.Recv(t, changes.Chan(), "the change")
+	require.NoError(t, stop(t.Context()))
+}
+
+// WithSystemTimezone reads the machine's zone through the reader.
+func TestWithSystemTimezone(t *testing.T) {
+	t.Parallel()
+	r := systemtimezone.New()
+	s, err := Open(appdbtest.Open(t), WithSystemTimezone(r))
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, s.Close()) })
+	assert.Same(t, r, s.systemTimezone)
 }

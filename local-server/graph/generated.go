@@ -1286,9 +1286,10 @@ type ComplexityRoot struct {
 	}
 
 	TimestampSettings struct {
-		Format    func(childComplexity int) int
-		Precision func(childComplexity int) int
-		Timezone  func(childComplexity int) int
+		Format         func(childComplexity int) int
+		Precision      func(childComplexity int) int
+		SystemTimezone func(childComplexity int) int
+		Timezone       func(childComplexity int) int
 	}
 
 	ToolAction struct {
@@ -6977,6 +6978,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TimestampSettings.Precision(childComplexity), true
+	case "TimestampSettings.systemTimezone":
+		if e.ComplexityRoot.TimestampSettings.SystemTimezone == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TimestampSettings.SystemTimezone(childComplexity), true
 	case "TimestampSettings.timezone":
 		if e.ComplexityRoot.TimestampSettings.Timezone == nil {
 			break
@@ -9446,6 +9453,8 @@ func (ec *executionContext) childFields_TimestampSettings(ctx context.Context, f
 		return ec.fieldContext_TimestampSettings_format(ctx, field)
 	case "precision":
 		return ec.fieldContext_TimestampSettings_precision(ctx, field)
+	case "systemTimezone":
+		return ec.fieldContext_TimestampSettings_systemTimezone(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TimestampSettings", field.Name)
 }
@@ -33113,6 +33122,29 @@ func (ec *executionContext) fieldContext_TimestampSettings_precision(_ context.C
 	return graphql.NewScalarFieldContext("TimestampSettings", field, false, false, "Int")
 }
 
+func (ec *executionContext) _TimestampSettings_systemTimezone(ctx context.Context, field graphql.CollectedField, obj *settings.TimestampSettings) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TimestampSettings_systemTimezone(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SystemTimezone, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TimestampSettings_systemTimezone(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TimestampSettings", field, false, false, "String")
+}
+
 func (ec *executionContext) _ToolAction_description(ctx context.Context, field graphql.CollectedField, obj *tools.Action) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -44338,6 +44370,11 @@ func (ec *executionContext) _TimestampSettings(ctx context.Context, sel ast.Sele
 			}
 		case "precision":
 			out.Values[i] = ec._TimestampSettings_precision(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "systemTimezone":
+			out.Values[i] = ec._TimestampSettings_systemTimezone(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

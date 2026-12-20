@@ -18,6 +18,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/poke"
 )
 
 // A KUBETAIL_FAULTS spec the build cannot honour stops the start naming the variable,
@@ -28,4 +31,16 @@ func TestAFaultSpecTheBuildCannotHonourFailsNew(t *testing.T) {
 	_, err := New(t.Context(), withDirs(t, Config{Faults: "get pods=teapot"}))
 
 	require.ErrorContains(t, err, "KUBETAIL_FAULTS: ")
+}
+
+// Each poke calls the function, until the stop.
+func TestOnPokeCallsTheFunctionOnEachPoke(t *testing.T) {
+	t.Parallel()
+	p := poke.New()
+	called := make(chan struct{}, 1)
+	stop := onPoke(p, func() { called <- struct{}{} })
+
+	p.Poke(poke.SourceHost)
+	testutil.Recv(t, called, "the poke's call")
+	require.NoError(t, stop(t.Context()))
 }

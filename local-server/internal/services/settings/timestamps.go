@@ -25,6 +25,7 @@ import (
 	_ "time/tzdata"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/drain"
 )
 
 // TimestampFormat is how an absolute time is written.
@@ -52,6 +53,11 @@ type TimestampSettings struct {
 	Format   TimestampFormat
 	// Precision is the fraction's digits.
 	Precision int64
+	// SystemTimezone is the IANA name of the machine's zone, read with the
+	// settings: "" when nothing names it.
+	SystemTimezone string
+	// systemLocation is the machine's zone, read with the settings.
+	systemLocation *time.Location
 }
 
 var (
@@ -106,9 +112,26 @@ var timestampPrecisionEntry = Entry[int64]{
 	},
 }
 
+// Location is the zone the settings name, and its IANA name: for
+// SystemTimezone, the machine's zone as read with the settings, and "" when
+// nothing names it. A zone the database cannot load, which Check refuses, is
+// UTC.
+func (ts TimestampSettings) Location() (*time.Location, string) {
+	if ts.Timezone == SystemTimezone {
+		return ts.systemLocation, ts.SystemTimezone
+	}
+	loc, err := time.LoadLocation(ts.Timezone)
+	if err != nil {
+		return time.UTC, "UTC"
+	}
+	return loc, loc.String()
+}
+
 // GetTimestampSettings reads the three settings in one read.
 func (s *Store) GetTimestampSettings(ctx context.Context) (TimestampSettings, error) {
-	return readTimestampSettings(ctx, s.stmts.Stmts())
+	ts, err := readTimestampSettings(ctx, s.stmts.Stmts())
+	s.addSystemTimezone(&ts)
+	return ts, err
 }
 
 // SetTimezone writes the zone, an IANA name or SystemTimezone, and answers the
@@ -141,7 +164,14 @@ func writeTimestampSetting[T any](ctx context.Context, s *Store, e Entry[T], v T
 		ts, err = readTimestampSettings(ctx, st)
 		return err
 	})
+	s.addSystemTimezone(&ts)
 	return ts, err
+}
+
+// addSystemTimezone reads the machine's zone into ts.
+func (s *Store) addSystemTimezone(ts *TimestampSettings) {
+	z := s.systemTimezone.Zone()
+	ts.SystemTimezone, ts.systemLocation = z.Name, z.Location
 }
 
 func readTimestampSettings(ctx context.Context, st stmts) (TimestampSettings, error) {
@@ -161,7 +191,26 @@ func readTimestampSettings(ctx context.Context, st stmts) (TimestampSettings, er
 }
 
 // ListenForTimestampSettingsChanges notifies after each write of a timestamp
-// setting. Listen before the first read.
+// setting, and on each change of the machine's zone. Listen before the first
+// read.
 func (s *Store) ListenForTimestampSettingsChanges() ChangeNotifications {
 	return s.db.ListenForChanges(appdb.KeyTimestampSettings)
+}
+
+// StartSystemTimezoneWatch notifies appdb.KeyTimestampSettings on each change
+// of the machine's zone, until the stop it returns, which waits for it,
+// bounded by its own context.
+func (s *Store) StartSystemTimezoneWatch(context.Context) (func(context.Context) error, error) {
+	changes, cancel := s.systemTimezone.ListenForChanges()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range changes {
+			s.db.Notify(appdb.KeyTimestampSettings)
+		}
+	}()
+	return func(ctx context.Context) error {
+		cancel()
+		return drain.WithContext(ctx, func() { <-done })
+	}, nil
 }

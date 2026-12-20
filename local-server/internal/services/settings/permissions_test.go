@@ -34,11 +34,13 @@ func newStore(t *testing.T) *Store {
 	return openStore(t, appdbtest.Open(t))
 }
 
-// openStore is a store over db, closed when the test ends.
+// openStore is a store over db, closed when the test ends. Its machine has no
+// zone, so no test reads this machine's.
 func openStore(t *testing.T, db *appdb.DB) *Store {
 	t.Helper()
 	s, err := Open(db)
 	require.NoError(t, err)
+	s.systemTimezone = newFakeSystemTimezone("")
 	t.Cleanup(func() { require.NoError(t, s.Close()) })
 	return s
 }
