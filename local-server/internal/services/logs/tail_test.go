@@ -1097,11 +1097,17 @@ func TestABoundWorkloadDeletedWithNoNodesPausesTheView(t *testing.T) {
 		return s.FollowsClosed("prod/web-1/app") > 0 && s.FollowsClosed("prod/solo/app") > 0
 	}, testutil.Timeout, time.Millisecond, "every stream to close")
 	s.Add("prod/solo/app", logstest.Stamped(time.Hour+2*time.Second, "while paused"))
+	s.Mu.Lock()
+	s.Logs["prod/solo/app/previous"] = s.Logs["prod/solo/app"]
+	s.Logs["prod/solo/app"] = []string{logstest.Stamped(time.Hour+3*time.Second, "after restart")}
+	s.Mu.Unlock()
+	f.store.Apply(t, pod("solo", "uid-solo", "node-a", nil, container{name: "app", restarted: true}))
 	nodeA := webNodes()[0]
 	f.store.Apply(t, nodeA)
 	f.nodes <- nodeFrame(cluster.CollectionWatchFrameAdded, nodeA)
 
 	assert.Equal(t, "while paused", recvLine(t, stream, "solo's line").Message)
+	assert.Equal(t, "after restart", recvLine(t, stream, "solo's new instance").Message)
 }
 
 // A workload bound to a UID judged gone stops every stream when the view then
@@ -1551,6 +1557,52 @@ func TestATailCancelledAsItOpensEndsClean(t *testing.T) {
 	stream := startTail(t, ctx, svc, TailRequest{Scope: webScope})
 
 	assert.NoError(t, failsWith(t, stream))
+}
+
+func TestRestartDuringBackoff(t *testing.T) {
+	t.Parallel()
+	for _, unavailable := range []bool{false, true} {
+		t.Run(map[bool]string{false: "previous", true: "unavailable"}[unavailable], func(t *testing.T) {
+			s := newLogServer()
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, s)
+			svc.retry, svc.retryCap = time.Hour, time.Hour
+			stream, _ := openTail(t, svc, f)
+			const key = "prod/web-1/app"
+			s.Add(key, logstest.Stamped(time.Hour+time.Second, "before"))
+			first := recvLine(t, stream, "initial line")
+			require.Equal(t, "before", first.Message)
+			s.End(key)
+			awaitClosed(t, s, key)
+			old := rowID(t, svc, f, "web-1", "app", 0)
+			require.Eventually(t, func() bool {
+				return tailStart(svc, f.active.Cache.ID, old) == nil
+			}, testutil.Timeout, time.Millisecond)
+			s.Resume(key)
+			s.Add(key, logstest.Stamped(time.Hour+2*time.Second, "during backoff"))
+			if unavailable {
+				s.Mu.Lock()
+				s.Refuse[key+"/previous"] = logstest.Denial{Code: http.StatusNotFound, Message: "gone"}
+				s.Mu.Unlock()
+			}
+			restartWeb1(t, f, s, logstest.Stamped(time.Hour+3*time.Second, "after"))
+			f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1")
+			if !unavailable {
+				rec := recvLine(t, stream, "last old line")
+				require.Equal(t, "during backoff", rec.Message)
+				assert.Equal(t, containerID("uid-web-1", "app", 0), rec.ContainerID)
+				assert.False(t, rec.Stream.Previous)
+			}
+			rec := recvLine(t, stream, "new instance")
+			assert.Equal(t, "after", rec.Message)
+			assert.Equal(t, unavailable, rec.Gap != nil)
+			if unavailable {
+				require.NotNil(t, rec.Gap)
+				assert.Equal(t, first.Timestamp, rec.Gap.After)
+				assert.Equal(t, rec.Timestamp, rec.Gap.Before)
+			}
+		})
+	}
 }
 
 // A container that restarts is tailed again as its new instance once the old
@@ -2261,9 +2313,8 @@ func TestAFillOfAStreamThatLeftTheViewIsNotSent(t *testing.T) {
 	assert.Equal(t, "from web-2", recvLine(t, stream, "web-2's line").Message)
 }
 
-// A gap fill of a container's instance before its restart is thrown away once the
-// follow reads the new instance's row: the new instance is followed, and the old
-// fill's lines are not sent.
+// The previous log recovers the old lines while the original fill is still
+// blocked. Releasing that stale fill must not send the same lines again.
 func TestAFillOfARestartedInstanceIsThrownAway(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -2283,6 +2334,8 @@ func TestAFillOfARestartedInstanceIsThrownAway(t *testing.T) {
 	s.Resume("prod/web-1/app")
 	restartWeb1(t, f, s)
 	f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1")
+	require.Equal(t, "in the gap", recvLine(t, stream, "previous log").Message)
+	require.Equal(t, "1800", recvLine(t, stream, "previous cached line").Message)
 	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") >= 2 },
 		testutil.Timeout, time.Millisecond, "the new instance's tailer")
 	close(release)
