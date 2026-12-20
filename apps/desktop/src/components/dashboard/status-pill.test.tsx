@@ -41,7 +41,7 @@ describe('StatusPill', () => {
   it('draws a failing label as a destructive badge with a red dot', () => {
     const { container } = render(<StatusPill label="CrashLoopBackOff" verdict="failing" />);
     expect(container.firstChild).toHaveAttribute('data-slot', 'badge');
-    expect(container.firstChild).toHaveClass('text-destructive');
+    expect(container.firstChild).toHaveAttribute('data-variant', 'destructive');
     expect(container.firstChild).toHaveAttribute('data-tone', 'failing');
     expect(container.querySelector('[aria-hidden]')).toHaveClass('bg-destructive');
   });
@@ -49,7 +49,7 @@ describe('StatusPill', () => {
   it('draws a pending label as a warning badge with an amber dot', () => {
     const { container } = render(<StatusPill label="ContainerCreating" verdict="pending" />);
     expect(container.firstChild).toHaveAttribute('data-slot', 'badge');
-    expect(container.firstChild).toHaveClass('text-warning');
+    expect(container.firstChild).toHaveAttribute('data-variant', 'warning');
     expect(container.firstChild).toHaveAttribute('data-tone', 'pending');
     expect(container.querySelector('[aria-hidden]')).toHaveClass('bg-warning');
   });
@@ -70,7 +70,7 @@ describe('TonePill', () => {
   it('draws its label in its tone’s badge, marked with its tone', () => {
     const { container } = render(<TonePill label="Warning" tone="attention" />);
     expect(container.firstChild).toHaveAttribute('data-tone', 'attention');
-    expect(container.firstChild).toHaveClass('text-warning');
+    expect(container.firstChild).toHaveAttribute('data-variant', 'warning');
     expect(screen.getByText('Warning').closest('.text-destructive')).toBeNull();
   });
 
