@@ -17,11 +17,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   COLUMNS,
+  DEFAULT_CHOICES,
   DEFAULT_COLUMNS,
   DOT_PALETTE,
+  PICKABLE_COLUMNS,
   dotColor,
   readColumns,
   useLogViewerColumns,
+  visibleColumns,
   writeColumns,
 } from './columns';
 
@@ -48,31 +51,65 @@ describe('the columns', () => {
 
   it('default to the time, the dot and the message', () => {
     expect(DEFAULT_COLUMNS).toEqual(['Timestamp', 'Dot', 'Message']);
+    expect(visibleColumns(DEFAULT_CHOICES)).toEqual(DEFAULT_COLUMNS);
+  });
+
+  it('can all be picked but the message', () => {
+    expect(PICKABLE_COLUMNS).toEqual(COLUMNS.filter((col) => col !== 'Message'));
   });
 });
 
+// Every pickable column but these, in column order.
+const restOf = (...cols: string[]) => PICKABLE_COLUMNS.filter((col) => !cols.includes(col));
+
 describe('readColumns', () => {
   it('reads nothing stored as the default', () => {
-    expect(readColumns(null)).toEqual(DEFAULT_COLUMNS);
+    expect(readColumns(null)).toEqual(DEFAULT_CHOICES);
   });
 
-  it('reads a value that does not parse, or is not a list, as the default', () => {
-    expect(readColumns('{oops')).toEqual(DEFAULT_COLUMNS);
-    expect(readColumns('"Pod"')).toEqual(DEFAULT_COLUMNS);
+  it('reads a value that does not parse, or is not a list or an object, as the default', () => {
+    expect(readColumns('{oops')).toEqual(DEFAULT_CHOICES);
+    expect(readColumns('"Pod"')).toEqual(DEFAULT_CHOICES);
+    expect(readColumns('null')).toEqual(DEFAULT_CHOICES);
   });
 
-  it('drops a name it does not know', () => {
-    expect(readColumns('["Pod","Namespace",3]')).toEqual(['Pod', 'Message']);
+  it('reads an object missing either part as the default', () => {
+    expect(readColumns('{"order":["Pod"]}')).toEqual(DEFAULT_CHOICES);
+    expect(readColumns('{"shown":["Pod"],"order":"Pod"}')).toEqual(DEFAULT_CHOICES);
   });
 
-  it('reads a set out of order in column order, the message always last', () => {
-    expect(readColumns('["Node","Message","Timestamp"]')).toEqual(['Timestamp', 'Node', 'Message']);
+  it('round-trips what writeColumns stores', () => {
+    const choices = { order: ['Pod', ...restOf('Pod')], shown: ['Node', 'Pod'] } as const;
+    expect(readColumns(writeColumns(choices))).toEqual(choices);
   });
 
-  it('round-trips what writeColumns stores, which leaves the message out', () => {
-    const stored = writeColumns(['Timestamp', 'Pod', 'Message']);
-    expect(JSON.parse(stored)).toEqual(['Timestamp', 'Pod']);
-    expect(readColumns(stored)).toEqual(['Timestamp', 'Pod', 'Message']);
+  it('drops a name it does not know, the message, and a repeat', () => {
+    expect(readColumns('{"order":["Node","Message","Namespace",3,"Node"],"shown":["Pod","Message","Pod"]}')).toEqual({
+      order: ['Node', ...restOf('Node')],
+      shown: ['Pod'],
+    });
+  });
+
+  it('puts a column the order leaves out after the others, in column order', () => {
+    expect(readColumns('{"order":["Zone","Pod"],"shown":[]}').order).toEqual(['Zone', 'Pod', ...restOf('Zone', 'Pod')]);
+  });
+
+  it('reads a bare list, as kept before hidden columns had places, as those shown in its order, the rest hidden', () => {
+    expect(readColumns('["Node","Message","Timestamp"]')).toEqual({
+      order: ['Node', 'Timestamp', ...restOf('Node', 'Timestamp')],
+      shown: ['Node', 'Timestamp'],
+    });
+  });
+});
+
+describe('visibleColumns', () => {
+  it('draws the shown columns in the order, then the message', () => {
+    expect(
+      visibleColumns({
+        order: ['Pod', 'Zone', 'Timestamp', ...restOf('Pod', 'Zone', 'Timestamp')],
+        shown: ['Timestamp', 'Pod'],
+      }),
+    ).toEqual(['Pod', 'Timestamp', 'Message']);
   });
 });
 
@@ -93,11 +130,12 @@ describe('useLogViewerColumns', () => {
   it('opens with what the last window left, and keeps what the user picks', () => {
     localStorage.setItem('kubetail:log-viewer-columns', '["Pod"]');
     const { result } = renderHook(() => useLogViewerColumns());
-    expect(result.current[0]).toEqual(['Pod', 'Message']);
+    expect(result.current[0]).toEqual({ order: ['Pod', ...restOf('Pod')], shown: ['Pod'] });
 
-    act(() => result.current[1](['Timestamp', 'Node', 'Message']));
-    expect(result.current[0]).toEqual(['Timestamp', 'Node', 'Message']);
-    expect(localStorage.getItem('kubetail:log-viewer-columns')).toBe('["Timestamp","Node"]');
+    const next = { order: ['Node', ...restOf('Node')], shown: ['Node'] } as const;
+    act(() => result.current[1](next));
+    expect(result.current[0]).toEqual(next);
+    expect(JSON.parse(localStorage.getItem('kubetail:log-viewer-columns')!)).toEqual(next);
   });
 
   it('opens with the default, and still changes, when storage refuses', () => {
@@ -108,8 +146,9 @@ describe('useLogViewerColumns', () => {
       throw new Error('denied');
     });
     const { result } = renderHook(() => useLogViewerColumns());
-    expect(result.current[0]).toEqual(DEFAULT_COLUMNS);
-    act(() => result.current[1](['Pod', 'Message']));
-    expect(result.current[0]).toEqual(['Pod', 'Message']);
+    expect(result.current[0]).toEqual(DEFAULT_CHOICES);
+    const next = { order: PICKABLE_COLUMNS, shown: ['Pod'] } as const;
+    act(() => result.current[1](next));
+    expect(result.current[0]).toEqual(next);
   });
 });

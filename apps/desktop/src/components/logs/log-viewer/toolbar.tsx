@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
-// box, and a View popover for the columns and wrap. The pin has no button: scrolling pins and unpins.
+// box, and a View popover for the columns, their order, and wrap. The pin has no button: scrolling pins and unpins.
 // The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's
 // three-column bar: the playback controls in the first column, the grep box and View at the
 // end of the last.
@@ -26,12 +26,13 @@ import { Columns3, Pause, Play, Search, SkipBack, SkipForward } from 'lucide-rea
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent, ComponentProps, KeyboardEvent, ReactNode } from 'react';
 
+import { ColumnList } from '@/components/primitives/column-list';
 import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
 
-import { COLUMNS, type Column } from './columns';
+import type { ColumnChoices, PickableColumn } from './columns';
 import { JumpToTime } from './jump-to-time';
 
 export type LogViewerToolbarProps = {
@@ -41,7 +42,7 @@ export type LogViewerToolbarProps = {
   grepErrorId?: string;
   loading: boolean;
   paused: boolean;
-  columns: Column[];
+  columnChoices: ColumnChoices;
   wrap: boolean;
   /** The grep in effect; it seeds the box. */
   grep: string;
@@ -51,7 +52,7 @@ export type LogViewerToolbarProps = {
   onStart: () => void;
   onEnd: () => void;
   onPausedChange: (paused: boolean) => void;
-  onColumnsChange: (columns: Column[]) => void;
+  onColumnChoicesChange: (choices: ColumnChoices) => void;
   onWrapChange: (wrap: boolean) => void;
   /** The box's text on Enter; empty clears the grep. */
   onGrepChange: (grep: string) => void;
@@ -62,9 +63,6 @@ export type LogViewerToolbarProps = {
 // A button on the log window's bar: round, and washed as the app bar's are, since the
 // library's hover fill is close to the bar's own tint.
 const BAR_BUTTON_CLASS = cn('rounded-full', APP_BAR_HOVER_CLASS);
-
-/** The columns the user picks: every one but the message, which is always on. */
-const PICKABLE = COLUMNS.filter((col) => col !== 'Message');
 
 // The draft stays as typed after a refusal, so the user can fix it. In the bar the box is a
 // rounded search field (`BarSearch`), and the caller draws the refusal.
@@ -225,7 +223,7 @@ export function LogViewerToolbar({
   grepErrorId,
   loading,
   paused,
-  columns,
+  columnChoices,
   wrap,
   grep,
   grepError,
@@ -233,18 +231,17 @@ export function LogViewerToolbar({
   onStart,
   onEnd,
   onPausedChange,
-  onColumnsChange,
+  onColumnChoicesChange,
   onWrapChange,
   onGrepChange,
   onGrepDraftChange,
 }: LogViewerToolbarProps) {
-  const toggle = (col: Column, on: boolean) => {
-    const picked = new Set(columns);
-    if (on) picked.add(col);
-    else picked.delete(col);
-    // Column order, whatever order they were picked in.
-    onColumnsChange(COLUMNS.filter((c) => picked.has(c)));
+  const { order, shown } = columnChoices;
+  const toggle = (key: string, on: boolean) => {
+    const col = key as PickableColumn;
+    onColumnChoicesChange({ order, shown: on ? [...shown, col] : shown.filter((c) => c !== col) });
   };
+  const reorder = (keys: string[]) => onColumnChoicesChange({ order: keys as PickableColumn[], shown });
   const bar = layout === 'bar';
 
   const jump = <JumpToTime className={bar ? BAR_BUTTON_CLASS : undefined} disabled={loading} onJump={onJumpTo} />;
@@ -317,11 +314,13 @@ export function LogViewerToolbar({
       >
         <Columns3 aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex w-auto flex-col gap-2">
+      <PopoverContent align="end" className="flex max-h-(--available-height) w-auto flex-col gap-2">
         <p className="text-xs font-medium text-muted-foreground">Columns</p>
-        {PICKABLE.map((col) => (
-          <Option key={col} label={col} checked={columns.includes(col)} onChange={(on) => toggle(col, on)} />
-        ))}
+        <ColumnList
+          columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}
+          onToggle={toggle}
+          onReorder={reorder}
+        />
         <p className="mt-1 text-xs font-medium text-muted-foreground">Options</p>
         <Option label="Wrap" checked={wrap} onChange={onWrapChange} />
       </PopoverContent>
