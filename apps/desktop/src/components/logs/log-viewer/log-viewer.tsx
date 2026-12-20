@@ -43,6 +43,7 @@ import { EMPTY_LOG_VIEWPORT, type LogViewportHandle } from '@/lib/log-viewport';
 import { createLogsClient } from '@/lib/logs-client';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
+import { runsAsGrep, smartCaseText } from '@/lib/smart-case';
 import { visibleSegments } from '@/lib/visible-text';
 
 import { type Column, useLogViewerColumns, visibleColumns } from './columns';
@@ -388,7 +389,7 @@ export function LogViewer({
   const [grep, setGrep] = useState(query.grep);
   const [grepError, setGrepError] = useState<string | null>(null);
   // The box's text, which the bar's search box alone does not tell apart from the grep in effect.
-  const [grepDraft, setGrepDraft] = useState(query.grep);
+  const [grepDraft, setGrepDraft] = useState(() => smartCaseText(query.grep));
   const submissions = useRef(0);
   const onGrepChange = (next: string) => {
     submissions.current += 1;
@@ -478,7 +479,7 @@ export function LogViewer({
         </p>
       )}
       {/* The box cannot spell an invisible character, so a grep with one is named here too. */}
-      {inBar && (grepDraft !== grep || hasInvisible(grep)) && (
+      {inBar && (!runsAsGrep(grepDraft, grep) || hasInvisible(grep)) && (
         <p data-testid="log-viewer-grep-applied" className={muted}>
           {grep === '' ? (
             'No search applied'

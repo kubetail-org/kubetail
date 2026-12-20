@@ -631,8 +631,9 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
       expect(open(s)).toHaveLength(1);
 
+      // The box is smart-case: lowercase text ignores case.
       await grepFor('line 1.');
-      expect(built.calls.at(-1)).toEqual([urql, 'cluster-1', action({ grep: 'line 1.' })]);
+      expect(built.calls.at(-1)).toEqual([urql, 'cluster-1', action({ grep: '(?i)line 1.' })]);
       expect(s.last().query).toEqual({ kind: 'Last', limit: 1 });
       // The last good view stays until the grep is accepted.
       expect(rowTexts().at(-1)).toContain('line 19');
@@ -641,8 +642,8 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(viewport.get().grep).toBe('');
 
       await answer(s.last(), page(19, 20, { edges: END }));
-      expect(onGrepApplied).toHaveBeenCalledWith('line 1.');
-      expect(viewport.get().grep).toBe('line 1.');
+      expect(onGrepApplied).toHaveBeenCalledWith('(?i)line 1.');
+      expect(viewport.get().grep).toBe('(?i)line 1.');
       expect(s.last().query).toEqual({ kind: 'Last', limit: 300 });
       await answer(s.last(), page(10, 20, { edges: { ...START, ...END } }));
       expect(open(s)).toHaveLength(1);
@@ -678,7 +679,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
 
     it('starts with the view’s grep, and an empty box clears it', async () => {
       const s = scripted();
-      mount(action({ grep: 'line 1.' }));
+      mount(action({ grep: '(?i)line 1.' }));
       await answer(s.fetches[0], page(18, 20, { edges: { ...START, ...END } }));
       expect(screen.getByRole('textbox', { name: 'Grep' })).toHaveValue('line 1.');
 
@@ -769,7 +770,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       await answer(s.last(), page(119, 120, { edges: END }));
       await answer(s.last(), page(100, 120, { edges: { ...START, ...END } }));
 
-      const underNew = written.filter((w) => w.grep === 'line 1..');
+      const underNew = written.filter((w) => w.grep === '(?i)line 1..');
       expect(underNew.length).toBeGreaterThan(0);
       underNew.forEach((w) => {
         expect(w.selection).toEqual([]);
@@ -787,8 +788,8 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const next = createLogViewportHandle();
       rerender(tree(action(), next));
       await answer(probe, page(19, 20, { edges: END }));
-      expect(onGrepApplied).toHaveBeenCalledWith('line 1.');
-      expect(next.get().grep).toBe('line 1.');
+      expect(onGrepApplied).toHaveBeenCalledWith('(?i)line 1.');
+      expect(next.get().grep).toBe('(?i)line 1.');
     });
 
     it('acts on the last grep submitted alone', async () => {
@@ -1180,7 +1181,18 @@ describe('LogViewer', { timeout: 30_000 }, () => {
 
       fireEvent.change(box, { target: { value: '' } });
       expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('Showing lines matching /error/');
+      // Typed, `error` ignores case; the agent's `error` reads `(?-i)error` in the box.
       fireEvent.change(box, { target: { value: 'error' } });
+      expect(screen.getByTestId('log-viewer-grep-applied')).toBeInTheDocument();
+      fireEvent.change(box, { target: { value: '(?-i)error' } });
+      expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
+    });
+
+    it('names no grep while the box holds text that submits it', async () => {
+      const s = scripted();
+      mount(action({ grep: '(?i)error' }), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      fireEvent.change(within(slot).getByRole('textbox', { name: 'Grep' }), { target: { value: '(?i)error' } });
       expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
     });
 
