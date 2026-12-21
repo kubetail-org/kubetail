@@ -25,7 +25,7 @@ import { Separator } from '@kubetail/ui/elements/separator';
 import { cn } from '@kubetail/ui/lib/utils';
 import { ScrollText } from 'lucide-react';
 
-import { LogsViewDetails } from '@/components/logs/log-panel';
+import { LogsViewDetails } from '@/components/logs/logs-view-details';
 import { TRAFFIC_LIGHT_GUTTER } from '@/components/primitives/traffic-light-gutter';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { WindowControls } from '@/components/primitives/window-controls';
@@ -103,7 +103,7 @@ export function LogsWindowBar({ cluster, action, name, toolbarSlotRef }: LogsWin
                   <VisibleText text={displayName(cluster)} />
                 </p>
               )}
-              <LogsViewDetails action={action} wrap />
+              <LogsViewDetails action={action} />
             </PopoverContent>
           </Popover>
         )}

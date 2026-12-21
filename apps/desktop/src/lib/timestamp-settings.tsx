@@ -295,11 +295,11 @@ function differing({ timezone, format, precision }: TimestampChoices, saved: Tim
  * is mounted too. It waits for the first frame, since the settings before it are a guess.
  */
 export function useSettleTimestampChoices(
-  choices: TimestampChoices | undefined,
+  choices: TimestampChoices,
   setChoices: (choices: TimestampChoices) => void,
 ): void {
   const { settings } = useContext(TimestampSettingsContext);
-  if (!settings || !choices) return;
+  if (!settings) return;
   const left = differing(choices, settings);
   if (Object.keys(left).length < Object.keys(choices).length) setChoices(left);
 }

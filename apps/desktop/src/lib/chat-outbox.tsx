@@ -723,7 +723,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     setSandboxDisabledThisTurn: (on: boolean) => setThisTurn('outside', on),
     /**
      * Sends the draft under `switches`, the chat's switches as the composer shows
-     * them, with the turn's toggle, `snapshot`, what the focused log view shows,
+     * them, with the turn's toggle, `snapshot`, what the chat's log window shows,
      * `dashboard`, what the dashboard shows, and the draft's attachments. With no
      * pick it sends nothing and lands `no-model`.
      */

@@ -3,6 +3,7 @@ title: A log window belongs to one app window, and the host keeps the pair
 date: 2026-11-04
 scope: cross-cutting
 status: Accepted
+amended_by: 2026-12-21-open-a-chats-log-views-only-in-log-windows.md
 ---
 
 # A log window belongs to one app window, and the host keeps the pair

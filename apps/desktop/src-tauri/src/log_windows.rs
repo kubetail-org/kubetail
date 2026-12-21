@@ -56,9 +56,6 @@ const MAX_ID_BYTES: usize = 256;
 /// The most bytes a grep holds.
 const MAX_GREP_BYTES: usize = 4 * 1024;
 
-/// The most bytes a timestamp choice's time zone or format holds.
-const MAX_TIMESTAMP_CHOICE_BYTES: usize = 256;
-
 /// The most bytes one viewport push holds, serialized.
 const MAX_PUSH_BYTES: usize = 256 * 1024;
 
@@ -157,31 +154,6 @@ impl Source {
     }
 }
 
-/// The timestamp settings the user chose for a view, which move with it. The
-/// webview reads them; the host only bounds and keeps them.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct TimestampChoices {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    timezone: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    format: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    precision: Option<u8>,
-}
-
-impl TimestampChoices {
-    fn check(&self) -> Result<()> {
-        for text in [&self.timezone, &self.format].into_iter().flatten() {
-            check_len(
-                text,
-                MAX_TIMESTAMP_CHOICE_BYTES,
-                "a timestamp choice over its bound",
-            )?;
-        }
-        Ok(())
-    }
-}
-
 /// A log window's push, serialized once and kept as it is forwarded.
 #[derive(Serialize)]
 struct Push<'a> {
@@ -246,7 +218,6 @@ pub struct View {
     #[serde(flatten)]
     source: Source,
     grep: Option<String>,
-    timestamp_choices: Option<TimestampChoices>,
     generation: u64,
 }
 
@@ -282,7 +253,6 @@ struct Entry {
     state: State,
     source: Source,
     grep: Option<String>,
-    timestamp_choices: Option<TimestampChoices>,
     generation: u64,
     focus_seq: u64,
     /// The last push, serialized once and shared by every frame carrying it.
@@ -484,15 +454,9 @@ impl LogWindows {
         app: &str,
         page: u64,
         source: Source,
-        grep: Option<String>,
-        timestamp_choices: Option<TimestampChoices>,
         mint: impl FnOnce() -> String,
     ) -> Result<Reserved> {
         source.check()?;
-        check_grep(grep.as_deref())?;
-        if let Some(choices) = &timestamp_choices {
-            choices.check()?;
-        }
         let mut registry = self.lock();
         registry.check_page(app, page)?;
         if let Some((label, entry)) = registry.on_source(app, &source) {
@@ -508,8 +472,7 @@ impl LogWindows {
             app: app.to_string(),
             state: State::Building(outcome),
             source,
-            grep,
-            timestamp_choices,
+            grep: None,
             generation: 0,
             focus_seq,
             push: None,
@@ -624,16 +587,14 @@ impl LogWindows {
             .map(|(label, _)| label.clone()))
     }
 
-    /// What log window `label` draws: the grep of its last push, else its
-    /// open's, so a reload keeps the toolbar's, and the open's timestamp
-    /// choices.
+    /// What log window `label` draws: its source, and the grep of its last
+    /// push, so a reload keeps the toolbar's.
     pub fn view(&self, label: &str) -> Result<View> {
         let registry = self.lock();
         let entry = registry.entry(label)?;
         Ok(View {
             source: entry.source.clone(),
             grep: entry.grep.clone(),
-            timestamp_choices: entry.timestamp_choices.clone(),
             generation: entry.generation,
         })
     }
@@ -728,16 +689,11 @@ pub async fn open<R: Runtime>(
     caller: &str,
     page: u64,
     source: Source,
-    grep: Option<String>,
-    timestamp_choices: Option<TimestampChoices>,
 ) -> Result<String> {
     let state = app.state::<AppState>();
     let manager = &state.window_manager;
     let mint = || manager.next_logs_label();
-    match state
-        .log_windows
-        .reserve(caller, page, source, grep, timestamp_choices, mint)?
-    {
+    match state.log_windows.reserve(caller, page, source, mint)? {
         Reserved::Surface(label) => match manager.surface_window(&app, &label)? {
             true => Ok(label),
             // Destroyed before it could be shown.
@@ -828,7 +784,7 @@ pub fn live_for_test(windows: &LogWindows, page: u64, label: &str) {
         chat_id: "chat".into(),
         call_id: "a".into(),
     };
-    let reserved = windows.reserve("main", page, call, None, None, || label.to_string());
+    let reserved = windows.reserve("main", page, call, || label.to_string());
     assert!(matches!(reserved, Ok(Reserved::Build(_))));
     assert!(windows.built(label));
 }
@@ -904,7 +860,7 @@ mod tests {
 
     fn reserve(windows: &LogWindows, page: u64, call_id: &str, mint: &mut Mint) -> Reserved {
         windows
-            .reserve("main", page, call(call_id), None, None, || mint.next())
+            .reserve("main", page, call(call_id), || mint.next())
             .unwrap()
     }
 
@@ -982,7 +938,7 @@ mod tests {
         take(&second_frames);
         let mut mint = Mint(0);
 
-        let refused = windows.reserve("main", old, call("a"), None, None, || mint.next());
+        let refused = windows.reserve("main", old, call("a"), || mint.next());
         assert!(matches!(refused, Err(AppError::Refused(_))));
         live(&windows, new, "a", &mut mint);
 
@@ -1004,7 +960,7 @@ mod tests {
                 windows.destroyed("main");
             }
 
-            let reserved = windows.reserve("main", page, call("b"), None, None, || mint.next());
+            let reserved = windows.reserve("main", page, call("b"), || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{end}");
             let focus = windows.focus_target("main", page, &call("a"));
             assert!(matches!(focus, Err(AppError::Refused(_))), "{end}");
@@ -1027,7 +983,7 @@ mod tests {
         take(&frames);
         let mut mint = Mint(0);
 
-        let queued = windows.reserve("main", old, call("a"), None, None, || mint.next());
+        let queued = windows.reserve("main", old, call("a"), || mint.next());
         assert!(matches!(queued, Err(AppError::Refused(_))));
         assert_eq!(mint.0, 0);
 
@@ -1047,7 +1003,7 @@ mod tests {
             windows.subscribe("logs-1", channel),
             Err(AppError::Refused(_))
         ));
-        let reserved = windows.reserve("logs-1", 1, call("a"), None, None, || mint.next());
+        let reserved = windows.reserve("logs-1", 1, call("a"), || mint.next());
         assert!(matches!(reserved, Err(AppError::Refused(_))));
         assert!(windows.close_all("logs-1", 1).is_err());
         assert!(windows.focus_target("logs-1", 1, &call("a")).is_err());
@@ -1083,7 +1039,7 @@ mod tests {
                 windows.destroyed("main");
             }
 
-            let reserved = windows.reserve("main", page, object("u"), None, None, || mint.next());
+            let reserved = windows.reserve("main", page, object("u"), || mint.next());
 
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{end}");
             assert_eq!(mint.0, 0, "{end}: no label minted");
@@ -1100,7 +1056,7 @@ mod tests {
         take(&frames);
 
         for caller in [label.as_str(), "logs-9"] {
-            let reserved = windows.reserve(caller, page, object("u"), None, None, || mint.next());
+            let reserved = windows.reserve(caller, page, object("u"), || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{caller}");
         }
 
@@ -1211,21 +1167,21 @@ mod tests {
         assert!(matches!(wait(outcome).await, Err(AppError::Cancelled)));
     }
 
-    /// An open on a live window's call surfaces it and keeps its grep; another
-    /// call builds.
+    /// An open on a live window's call surfaces it and keeps the grep its page
+    /// pushed; another call builds.
     #[test]
     fn build_an_open_surfaces_a_live_window_on_the_same_call() {
         let (windows, page, _) = subscribed();
         let mut mint = Mint(0);
-        let reserved = windows.reserve("main", page, call("a"), Some("one".into()), None, || {
-            mint.next()
-        });
+        let reserved = windows.reserve("main", page, call("a"), || mint.next());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         let label = "logs-1".to_string();
         windows.built(&label);
+        windows
+            .viewport(&label, 0, Some("one".into()), json!(1))
+            .unwrap();
 
-        let grep = Some("two".into());
-        let again = windows.reserve("main", page, call("a"), grep, None, || mint.next());
+        let again = windows.reserve("main", page, call("a"), || mint.next());
         assert!(matches!(again, Ok(Reserved::Surface(ref l)) if *l == label));
         assert_eq!(windows.view(&label).unwrap().grep.as_deref(), Some("one"));
 
@@ -1255,7 +1211,7 @@ mod tests {
             call_id: "a".into(),
         };
         for chat in ["one", "two"] {
-            let reserved = windows.reserve("main", page, in_chat(chat), None, None, || mint.next());
+            let reserved = windows.reserve("main", page, in_chat(chat), || mint.next());
             assert!(matches!(reserved, Ok(Reserved::Build(_))), "{chat}");
             assert!(windows.built(&format!("logs-{}", mint.0)));
         }
@@ -1311,17 +1267,10 @@ mod tests {
         let app = mock_app(scratch.path(), ServerService::without_process(None));
         let log_windows = &app.state::<AppState>().log_windows;
         let page = log_windows.subscribe("main", recorder().0).unwrap();
-        let reserved = log_windows.reserve("main", page, call("a"), None, None, || "logs-9".into());
+        let reserved = log_windows.reserve("main", page, call("a"), || "logs-9".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
 
-        let mut opening = Box::pin(open(
-            app.handle().clone(),
-            "main",
-            page,
-            call("a"),
-            None,
-            None,
-        ));
+        let mut opening = Box::pin(open(app.handle().clone(), "main", page, call("a")));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(matches!(opening.as_mut().poll(&mut cx), Poll::Pending));
         assert!(log_windows.built("logs-9"));
@@ -1339,7 +1288,7 @@ mod tests {
         window(&app, "main");
         let log_windows = &app.state::<AppState>().log_windows;
         let page = log_windows.subscribe("main", recorder().0).unwrap();
-        let reserved = log_windows.reserve("main", page, call("a"), None, None, || "logs-9".into());
+        let reserved = log_windows.reserve("main", page, call("a"), || "logs-9".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         log_windows.close_all("main", page).unwrap();
 
@@ -1449,7 +1398,7 @@ mod tests {
         let mut mint = Mint(0);
         let open = |source: Source, mint: &mut Mint| {
             windows
-                .reserve("main", page, source, None, None, || mint.next())
+                .reserve("main", page, source, || mint.next())
                 .unwrap()
         };
 
@@ -1487,7 +1436,7 @@ mod tests {
     #[test]
     fn object_view_answers_the_object() {
         let (windows, page, _) = subscribed();
-        let reserved = windows.reserve("main", page, object("u"), None, None, || "logs-1".into());
+        let reserved = windows.reserve("main", page, object("u"), || "logs-1".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         assert!(windows.built("logs-1"));
 
@@ -1498,7 +1447,7 @@ mod tests {
             json!({
                 "type": "object", "clusterId": "c", "apiVersion": "v1", "resource": "pods",
                 "kind": "Pod", "namespace": "shop", "name": "web", "uid": "u",
-                "grep": null, "timestampChoices": null, "generation": 0,
+                "grep": null, "generation": 0,
             })
         );
     }
@@ -1508,7 +1457,7 @@ mod tests {
     #[test]
     fn object_a_window_on_an_object_reaches_no_chat() {
         let (windows, page, frames) = subscribed();
-        let reserved = windows.reserve("main", page, object("u"), None, None, || "logs-1".into());
+        let reserved = windows.reserve("main", page, object("u"), || "logs-1".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         assert!(windows.built("logs-1"));
         take(&frames);
@@ -1543,7 +1492,7 @@ mod tests {
                 pod[field] = json!("x".repeat(len));
                 let source: Source = serde_json::from_value(pod).unwrap();
 
-                let reserved = windows.reserve("main", page, source, None, None, || mint.next());
+                let reserved = windows.reserve("main", page, source, || mint.next());
 
                 assert_eq!(reserved.is_err(), refused, "{field}, {len} bytes");
             }
@@ -1557,7 +1506,7 @@ mod tests {
         let (windows, page, _) = subscribed();
         let mut mint = Mint(0);
 
-        let reserved = windows.reserve("main", page, object(""), None, None, || mint.next());
+        let reserved = windows.reserve("main", page, object(""), || mint.next());
 
         assert!(matches!(reserved, Err(AppError::Refused(_))));
         assert_eq!(mint.0, 0);
@@ -1685,7 +1634,7 @@ mod tests {
         let mut mint = Mint(0);
         let long_id = "x".repeat(super::MAX_ID_BYTES + 1);
         let long_grep = "x".repeat(super::MAX_GREP_BYTES + 1);
-        for (what, call, grep) in [
+        for (what, call) in [
             (
                 "cluster",
                 Source::Call {
@@ -1693,7 +1642,6 @@ mod tests {
                     chat_id: "chat".into(),
                     call_id: "a".into(),
                 },
-                None,
             ),
             (
                 "chat",
@@ -1702,26 +1650,10 @@ mod tests {
                     chat_id: long_id.clone(),
                     call_id: "a".into(),
                 },
-                None,
             ),
-            ("call", call(&long_id), None),
-            ("grep", call("a"), Some(long_grep.clone())),
+            ("call", call(&long_id)),
         ] {
-            let reserved = windows.reserve("main", page, call, grep, None, || mint.next());
-            assert!(matches!(reserved, Err(AppError::Refused(_))), "{what}");
-        }
-        let long_text = "x".repeat(super::MAX_TIMESTAMP_CHOICE_BYTES + 1);
-        for (what, timezone, format) in [
-            ("time zone", Some(long_text.clone()), None),
-            ("format", None, Some(long_text)),
-        ] {
-            let choices = TimestampChoices {
-                timezone,
-                format,
-                precision: None,
-            };
-            let reserved =
-                windows.reserve("main", page, call("a"), None, Some(choices), || mint.next());
+            let reserved = windows.reserve("main", page, call, || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{what}");
         }
         assert_eq!(mint.0, 0);

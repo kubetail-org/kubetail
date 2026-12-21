@@ -3,6 +3,7 @@ title: A rich view is a tool call's action
 date: 2026-10-18
 scope: cross-cutting
 status: Accepted
+amended_by: 2026-12-21-open-a-chats-log-views-only-in-log-windows.md
 ---
 
 # A rich view is a tool call's action

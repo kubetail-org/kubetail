@@ -28,7 +28,6 @@ import { useClusters } from '@/lib/clusters';
 import { useDialog } from '@/lib/dialog';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import { useKubeConfig } from '@/lib/kube-config';
-import { useLogsView } from '@/lib/logs-view';
 
 import { OmniboxPopover } from '../omnibox-popover';
 import { ClusterList } from './list';
@@ -50,7 +49,6 @@ export function ClusterPicker({
   const contexts = kubeConfig?.contexts ?? [];
   // The window's row is marked only while the window can start a turn on it.
   const currentID = standing === 'ready' ? clusterID : undefined;
-  const { clear: clearView } = useLogsView();
   const { openDialog } = useDialog();
   const navigate = useNavigate();
   // Subscribed via `useLocation` (re-renders per navigation): the bar stays mounted
@@ -61,14 +59,13 @@ export function ClusterPicker({
 
   // Not `setCluster`: a chat belongs to a cluster, so a switch leaves whichever chat
   // the window is on (the dashboard panel's `chat` param, and chat mode's open chat,
-  // which is the route itself) and the log view that chat focused. The out-of-scope
+  // which is the route itself). The out-of-scope
   // notice is for arriving at such a chat (a deep link, Back), never for stepping off one.
   // A namespace belongs to a cluster too, so the scope goes back to every namespace.
   const openChat = pathname.startsWith('/chat/');
   const select = (id: string) => {
     setOpen(false);
     if (id === currentID) return;
-    clearView();
     void navigate({
       to: openChat ? '/chat' : '.',
       search: (prev) => ({ ...prev, cluster: id, namespace: undefined, chat: undefined }),

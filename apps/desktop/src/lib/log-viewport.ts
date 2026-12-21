@@ -14,9 +14,8 @@
 
 // What the log viewer knows that nothing else does, readable on demand. The viewer
 // writes its state here as it changes; a reader pulls it once when it needs it —
-// the composer at send, for the snapshot that rides the question. The sidebar's
-// handle is read in place; a log window's is pushed to a mirror in its app window
-// (`log-window-push.ts`). The shape is useSyncExternalStore's.
+// the composer at send, for the snapshot that rides the question. The
+// handle is pushed to a mirror in the log window's app window (`log-window-push.ts`). The shape is useSyncExternalStore's.
 
 import type { CoreState, LogLine } from '@/lib/log-viewer';
 

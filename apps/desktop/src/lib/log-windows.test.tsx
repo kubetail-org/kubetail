@@ -19,7 +19,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createLogViewportHandle, EMPTY_LOG_VIEWPORT } from '@/lib/log-viewport';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import type { ViewportPush } from '@/lib/log-window-push';
-import type { LogsView } from '@/lib/logs-view';
 import { mockTauriCore } from '@/test-utils';
 
 const { invokeMock, channels, factory } = mockTauriCore();
@@ -41,8 +40,6 @@ vi.mock('@/lib/active-cluster', async () => {
 });
 
 const { onError } = await import('@/lib/error-bus');
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
-const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
 const { LogWindowsProvider, useLogWindows } = await import('./log-windows');
 
 // Helpers -------------------------------------------------------------
@@ -60,22 +57,7 @@ function deferred<T>(): Deferred<T> {
 
 const flush = () => act(async () => {});
 
-const viewOn = (clusterId: string, callId = 'call-1', grep?: string): LogsView => ({
-  clusterId,
-  chatId: 'chat-1',
-  callId,
-  action: {
-    sources: [
-      { namespace: 'prod', kind: 'Pod', name: 'web-0', containers: [], allContainers: false, previous: false, uid: '' },
-    ],
-    filters: [],
-    grep: '',
-    anchor: { kind: 'Tail', at: null },
-    pinToEnd: true,
-    resolvedAt: '2026-10-08T14:04:00Z',
-  },
-  ...(grep !== undefined && { grep }),
-});
+const CALL = { clusterId: 'c-a', chatId: 'chat-1', callId: 'call-1' };
 
 const windowOn = (
   label: string,
@@ -129,19 +111,14 @@ function frame(f: unknown) {
 
 const sent = (cmd: string) => invokeMock.mock.calls.filter(([c]) => c === cmd).map(([, arg]) => arg);
 
-// Reads and drives the provider, the focused view and the sidebar.
-function Probe({ open }: { open?: LogsView }) {
-  const { ready, windowOf, open: openWindow, moving, openObject, focus } = useLogWindows();
-  const { view, set, setGrep, setTimestampChoices } = useLogsView();
-  const { open: sidebarOpen, close } = useRightSidebar();
+// Reads and drives the provider. `open` is the call its open names.
+function Probe({ open = CALL }: { open?: typeof CALL }) {
+  const { ready, windowOf, open: openWindow, openObject, focus } = useLogWindows();
   return (
     <>
       <output data-testid="ready">{ready ? 'ready' : 'not ready'}</output>
       <output data-testid="window">{windowOf('chat-1', 'call-1')?.label ?? 'none'}</output>
-      <output data-testid="focused">{view ? `${view.callId}:${view.grep ?? ''}` : 'none'}</output>
-      <output data-testid="sidebar">{sidebarOpen ? 'open' : 'closed'}</output>
-      <output data-testid="moving">{moving('chat-1', 'call-1') ? 'moving' : 'still'}</output>
-      <button type="button" onClick={() => openWindow(open ?? viewOn('c-a'))}>
+      <button type="button" onClick={() => openWindow(open)}>
         open window
       </button>
       <button type="button" onClick={() => openObject(POD)}>
@@ -150,33 +127,12 @@ function Probe({ open }: { open?: LogsView }) {
       <button type="button" onClick={() => focus('chat-1', 'call-1')}>
         focus
       </button>
-      <button type="button" onClick={() => set(viewOn('c-a', 'call-1'))}>
-        focus call-1
-      </button>
-      <button type="button" onClick={() => set(viewOn('c-a', 'call-2'))}>
-        focus call-2
-      </button>
-      <button type="button" onClick={() => setGrep('panic')}>
-        grep panic
-      </button>
-      <button type="button" onClick={() => setTimestampChoices({ precision: 0 })}>
-        whole seconds
-      </button>
-      <button type="button" onClick={close}>
-        collapse
-      </button>
     </>
   );
 }
 
 function wrap(children: ReactNode) {
-  return (
-    <RightSidebarProvider mode="chat">
-      <LogsViewProvider>
-        <LogWindowsProvider>{children}</LogWindowsProvider>
-      </LogsViewProvider>
-    </RightSidebarProvider>
-  );
+  return <LogWindowsProvider>{children}</LogWindowsProvider>;
 }
 
 // Answers each subscribe with the next page, and every other command at once.
@@ -201,7 +157,6 @@ beforeEach(() => {
   reported.mockReset();
   stopListening = onError(reported);
   channels.length = 0;
-  localStorage.clear();
   active.clusterID = 'c-a';
   answerPages();
 });
@@ -465,136 +420,30 @@ describe('useLogWindows', () => {
 describe('LogWindowsProvider: open', () => {
   const opens = () => sent('log_window_open');
 
-  it('opens the call, then lets go of the focused view and closes the sidebar showing it', async () => {
+  it('opens the call, naming the page and its source alone', async () => {
     render(wrap(<Probe />));
     await flush();
-    fireEvent.click(screen.getByText('focus call-1'));
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
-
     fireEvent.click(screen.getByText('open window'));
     await flush();
-    expect(opens()).toEqual([{ page: 1, source: callOn('c-a'), grep: null, timestampChoices: null }]);
-    expect(screen.getByTestId('focused')).toHaveTextContent('none');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('closed');
+    expect(opens()).toEqual([{ page: 1, source: callOn('c-a') }]);
   });
 
-  it("carries a collapsed sidebar's grep and timestamp choices for the call, and lets go of its view", async () => {
-    render(wrap(<Probe />));
-    await flush();
-    fireEvent.click(screen.getByText('focus call-1'));
-    fireEvent.click(screen.getByText('grep panic'));
-    fireEvent.click(screen.getByText('whole seconds'));
-    fireEvent.click(screen.getByText('collapse'));
-
-    fireEvent.click(screen.getByText('open window'));
-    await flush();
-    expect(opens()).toEqual([
-      {
-        page: 1,
-        source: expect.objectContaining({ callId: 'call-1' }),
-        grep: 'panic',
-        timestampChoices: { precision: 0 },
-      },
-    ]);
-    expect(screen.getByTestId('focused')).toHaveTextContent('none');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('closed');
-  });
-
-  it('carries no grep for a call other than the focused one, and leaves that one focused', async () => {
-    render(wrap(<Probe />));
-    await flush();
-    fireEvent.click(screen.getByText('focus call-2'));
-    fireEvent.click(screen.getByText('grep panic'));
-
-    fireEvent.click(screen.getByText('open window'));
-    await flush();
-    expect(opens()).toEqual([
-      { page: 1, source: expect.objectContaining({ callId: 'call-1' }), grep: null, timestampChoices: null },
-    ]);
-    expect(screen.getByTestId('focused')).toHaveTextContent('call-2:panic');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
-  });
-
-  it("carries no grep for one call id in another chat, and leaves that chat's view focused", async () => {
-    render(wrap(<Probe open={{ ...viewOn('c-a'), chatId: 'chat-2' }} />));
-    await flush();
-    fireEvent.click(screen.getByText('focus call-1'));
-    fireEvent.click(screen.getByText('grep panic'));
-
-    fireEvent.click(screen.getByText('open window'));
-    await flush();
-    expect(opens()).toEqual([
-      { page: 1, source: expect.objectContaining({ chatId: 'chat-2' }), grep: null, timestampChoices: null },
-    ]);
-    expect(screen.getByTestId('focused')).toHaveTextContent('call-1:panic');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
-  });
-
-  it('leaves a view focused on another call while the open builds', async () => {
-    const built = deferred<string>();
-    render(wrap(<Probe />));
-    await flush();
-    invokeMock.mockImplementation((cmd: string) => (cmd === 'log_window_open' ? built.promise : Promise.resolve()));
-    fireEvent.click(screen.getByText('focus call-1'));
-    fireEvent.click(screen.getByText('open window'));
-    await flush();
-    fireEvent.click(screen.getByText('focus call-2'));
-
-    built.resolve('logs-1');
-    await flush();
-    expect(screen.getByTestId('focused')).toHaveTextContent('call-2:');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
-  });
-
-  it('leaves the focused view and the sidebar as they were after a failed open, and reports it', async () => {
+  it('shows a failed open, which the user asked for', async () => {
     render(wrap(<Probe />));
     await flush();
     invokeMock.mockImplementation((cmd: string) =>
       cmd === 'log_window_open' ? Promise.reject(new Error('refused')) : Promise.resolve(),
     );
-    fireEvent.click(screen.getByText('focus call-1'));
     fireEvent.click(screen.getByText('open window'));
     await flush();
-    expect(screen.getByTestId('focused')).toHaveTextContent('call-1:');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
     expect(reported).toHaveBeenCalledWith(
       expect.objectContaining({ source: 'network', message: 'refused', failedWrite: 'Kubetail could not do that.' }),
     );
   });
 
-  it('says a call is moving from its open until the last open of it settles, done or failed', async () => {
-    const first = deferred<string>();
-    const second = deferred<string>();
-    render(wrap(<Probe />));
-    await flush();
-    invokeMock.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
-    expect(screen.getByTestId('moving')).toHaveTextContent('still');
-
-    fireEvent.click(screen.getByText('open window'));
-    fireEvent.click(screen.getByText('open window'));
-    expect(screen.getByTestId('moving')).toHaveTextContent('moving');
-
-    first.resolve('logs-1');
-    await flush();
-    expect(screen.getByTestId('moving')).toHaveTextContent('moving');
-
-    second.reject(new Error('refused'));
-    await flush();
-    expect(screen.getByTestId('moving')).toHaveTextContent('still');
-  });
-
-  it('says a call is moving no longer once its dropped open settles', async () => {
-    render(wrap(<Probe open={viewOn('c-b')} />));
-    await flush();
-    fireEvent.click(screen.getByText('open window'));
-    await flush();
-    expect(opens()).toEqual([]);
-    expect(screen.getByTestId('moving')).toHaveTextContent('still');
-  });
-
   it('sends each open after the last settles', async () => {
     const first = deferred<string>();
-    render(wrap(<Probe open={viewOn('c-a', 'call-1')} />));
+    render(wrap(<Probe />));
     await flush();
     invokeMock.mockImplementationOnce(() => first.promise);
     fireEvent.click(screen.getByText('open window'));
@@ -607,26 +456,20 @@ describe('LogWindowsProvider: open', () => {
     expect(opens()).toHaveLength(2);
   });
 
-  it('sends nothing for a view on a cluster other than the held one', async () => {
-    render(wrap(<Probe open={viewOn('c-b')} />));
+  it('sends nothing for a call on a cluster other than the held one', async () => {
+    render(wrap(<Probe open={{ ...CALL, clusterId: 'c-b' }} />));
     await flush();
     fireEvent.click(screen.getByText('open window'));
     await flush();
     expect(opens()).toEqual([]);
   });
 
-  it('opens an object on the held cluster, leaving the focused view and the sidebar alone', async () => {
+  it('opens an object on the held cluster', async () => {
     render(wrap(<Probe />));
     await flush();
-    fireEvent.click(screen.getByText('focus call-1'));
-
     fireEvent.click(screen.getByText('open object'));
     await flush();
-    expect(opens()).toEqual([
-      { page: 1, source: { type: 'object', clusterId: 'c-a', ...POD }, grep: null, timestampChoices: null },
-    ]);
-    expect(screen.getByTestId('focused')).toHaveTextContent('call-1:');
-    expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
+    expect(opens()).toEqual([{ page: 1, source: { type: 'object', clusterId: 'c-a', ...POD } }]);
   });
 
   it('opens no object before the page answers, or with no cluster known', async () => {
@@ -765,7 +608,7 @@ describe('LogWindowsProvider: the cluster', () => {
 
   it("closes an old cluster's window that lands after the change, and leaves the new cluster's open alone", async () => {
     const built = deferred<string>();
-    render(wrap(<Probe open={viewOn('c-a', 'call-1')} />));
+    render(wrap(<Probe />));
     await flush();
     invokeMock.mockImplementation((cmd: string) => (cmd === 'log_window_open' ? built.promise : Promise.resolve()));
     fireEvent.click(screen.getByText('open window'));
@@ -788,7 +631,7 @@ describe('LogWindowsProvider: the cluster', () => {
     function Both() {
       const { open } = useLogWindows();
       return (
-        <button type="button" onClick={() => open(viewOn('c-b', 'call-2'))}>
+        <button type="button" onClick={() => open({ ...CALL, clusterId: 'c-b', callId: 'call-2' })}>
           open on b
         </button>
       );
@@ -826,7 +669,7 @@ describe('LogWindowsProvider: the cluster', () => {
   });
 
   it('reports a close that fails, and keeps the queue moving', async () => {
-    render(wrap(<Probe open={viewOn('c-b')} />));
+    render(wrap(<Probe open={{ ...CALL, clusterId: 'c-b' }} />));
     await flush();
     invokeMock.mockImplementation((cmd: string) =>
       cmd === 'log_window_close_all' ? Promise.reject(new Error('gone')) : Promise.resolve(),
@@ -843,7 +686,7 @@ describe('LogWindowsProvider: the cluster', () => {
 
   it('drops an open still queued when the cluster changes under it', async () => {
     const built = deferred<string>();
-    render(wrap(<Probe open={viewOn('c-a', 'call-2')} />));
+    render(wrap(<Probe open={{ ...CALL, callId: 'call-2' }} />));
     await flush();
     invokeMock.mockImplementationOnce(() => built.promise);
     fireEvent.click(screen.getByText('open window'));

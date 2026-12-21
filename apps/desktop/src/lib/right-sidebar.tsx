@@ -33,7 +33,6 @@ type RightSidebarContextValue = {
   open: boolean;
   toggle: () => void;
   show: () => void;
-  close: () => void;
 };
 
 const RightSidebarContext = createContext<RightSidebarContextValue | null>(null);
@@ -48,7 +47,6 @@ export function RightSidebarProvider({ mode, children }: { mode: AppMode; childr
       open,
       toggle: () => setOpen(!open),
       show: () => setOpen(true),
-      close: () => setOpen(false),
     }),
     [mode, open, setOpen],
   );

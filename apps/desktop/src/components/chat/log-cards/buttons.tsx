@@ -12,37 +12,27 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Where a transcript card's view is drawn, and the buttons that move it. A view is in
-// one place at a time: its card, the right sidebar, or a log window. The three cards
-// that can show a view (`view-card.tsx`, `read-card.tsx`,
+// Where a transcript card's view is drawn, and the button that opens it in a log window.
+// The three cards that can show a view (`view-card.tsx`, `read-card.tsx`,
 // `watch-card.tsx`) share these.
 import { Button } from '@kubetail/ui/elements/button';
 
 import type { AppMode } from '@/lib/app-mode';
 import { useLogWindows } from '@/lib/log-windows';
-import { useLogsView } from '@/lib/logs-view';
-import type { LogsViewAction } from '@/lib/logs-view';
-import { useRightSidebar } from '@/lib/right-sidebar';
 
-export type ViewPlace = 'card' | 'sidebar' | 'window';
+export type ViewPlace = 'card' | 'window';
 
-/** Where a call's view is drawn. Only chat mode has a sidebar view or log windows. */
+/** Where a call's view is drawn. Only chat mode opens log windows. */
 export function useViewPlace(chatID: string, callID: string, mode: AppMode): ViewPlace {
-  const { view } = useLogsView();
-  const { open } = useRightSidebar();
   const { windowOf } = useLogWindows();
-  if (mode !== 'chat') return 'card';
-  if (windowOf(chatID, callID)) return 'window';
-  if (open && view?.chatId === chatID && view.callId === callID) return 'sidebar';
-  return 'card';
+  return mode === 'chat' && windowOf(chatID, callID) ? 'window' : 'card';
 }
 
 /**
- * A card's buttons for its view, in chat mode alone. `label` names the card's own
- * button (Expand, View around this), which focuses the view in the sidebar; Open in
- * window moves it to a window. Both wait for the chat's cluster, and the window
- * buttons for the provider. While the view is elsewhere the card says where, with
- * Show window for a log window.
+ * A card's button for its view, in chat mode alone. `label` names it (Expand, View
+ * around this) while the card has no window: it opens one, once the chat's cluster is
+ * known and the provider is ready. While a window shows the view, the card says so,
+ * with Show window to surface it.
  */
 export function LogsViewButtons({
   label,
@@ -50,18 +40,14 @@ export function LogsViewButtons({
   chatID,
   callID,
   clusterID,
-  action,
 }: {
   label: string;
   place: ViewPlace;
   chatID: string;
   callID: string;
   clusterID: string | undefined;
-  action: LogsViewAction;
 }) {
-  const { set } = useLogsView();
   const { ready, open, focus } = useLogWindows();
-  if (place === 'sidebar') return <span className="shrink-0 opacity-70">Showing in the sidebar</span>;
   if (place === 'window') {
     return (
       <div className="flex shrink-0 items-center gap-2">
@@ -72,15 +58,15 @@ export function LogsViewButtons({
       </div>
     );
   }
-  const view = clusterID === undefined ? undefined : { clusterId: clusterID, chatId: chatID, callId: callID, action };
   return (
-    <div className="flex shrink-0 items-center gap-2">
-      <Button variant="outline" size="sm" disabled={!view} onClick={() => view && set(view)}>
-        {label}
-      </Button>
-      <Button variant="outline" size="sm" disabled={!view || !ready} onClick={() => view && open(view)}>
-        Open in window
-      </Button>
-    </div>
+    <Button
+      variant="outline"
+      size="sm"
+      className="shrink-0"
+      disabled={clusterID === undefined || !ready}
+      onClick={() => clusterID !== undefined && open({ clusterId: clusterID, chatId: chatID, callId: callID })}
+    >
+      {label}
+    </Button>
   );
 }

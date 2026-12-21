@@ -197,7 +197,6 @@ function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCal
 
 type Answer = LogWindowSource & {
   grep: string | null;
-  timestampChoices: TimestampChoices | null;
   generation: number;
 };
 const answer: Answer = {
@@ -206,7 +205,6 @@ const answer: Answer = {
   chatId: 'chat-1',
   callId: 'call-1',
   grep: null,
-  timestampChoices: null,
   generation: 1,
 };
 const objectAnswer: Answer = {
@@ -219,7 +217,6 @@ const objectAnswer: Answer = {
   name: 'web-0',
   uid: 'u1',
   grep: null,
-  timestampChoices: null,
   generation: 1,
 };
 
@@ -687,7 +684,7 @@ describe("LogsWindow's viewport push", () => {
     );
   });
 
-  it('names the grep applied here, over the open one', async () => {
+  it('names the grep applied here, over one kept across a reload', async () => {
     live();
     answering(() => Promise.resolve({ ...answer, grep: 'warn' }));
     render(<LogsWindow />);
@@ -722,12 +719,11 @@ describe("LogsWindow's viewport push", () => {
     expect(pushes().at(-1)!.viewport.selectionRevision).toBeGreaterThan(before + 1);
   });
 
-  it('opens with the timestamp choices the view brought, its start time included', async () => {
+  it('writes the bar’s start time in the timestamp choices made here', async () => {
     live({ calls: [call('call-1', { ...action, anchor: { kind: 'At', at: '2026-10-08T14:02:00Z' } })] });
-    answering(() => Promise.resolve({ ...answer, timestampChoices: { timezone: 'Asia/Tokyo' } }));
     render(<LogsWindow />);
     await settle();
-    expect(screen.getByRole('button', { name: 'zone Asia/Tokyo' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'zone saved' }));
     fireEvent.click(screen.getByTestId('logs-window-sources'));
     expect(await screen.findByText(/^from /)).toHaveTextContent('from 2026-10-08T23:02:00.000+09:00');
   });

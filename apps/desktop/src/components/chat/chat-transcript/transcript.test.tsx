@@ -96,12 +96,10 @@ vi.mock('@/lib/logs-client', () => ({
 }));
 
 const { AskAgainOfferedContext, ChatOutboxProvider, useChatOutbox } = await import('@/lib/chat-outbox');
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
-const { RightSidebarProvider } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
 
 // The app window has no log windows here; the cards' own suites cover theirs.
-const { value: noLogWindows } = fakeLogWindows();
+const { value: logWindows } = fakeLogWindows();
 const { APPROVE_ARM_MS, ChatTranscript, viewEnds } = await import('./transcript');
 
 const opus = {
@@ -129,16 +127,11 @@ beforeEach(() => {
 });
 
 // The providers the layout mounts around the transcript: the outbox Ask again
-// sends from, the focused view the card sets, and the log windows it reads. One
-// wrapper for every tree, so a rerender keeps the transcript mounted.
-const wrap = (ui: ReactNode, mode: 'chat' | 'dashboard' = 'chat') => (
-  <RightSidebarProvider mode={mode}>
-    <LogsViewProvider>
-      <LogWindowsContext.Provider value={noLogWindows}>
-        <ChatOutboxProvider>{ui}</ChatOutboxProvider>
-      </LogWindowsContext.Provider>
-    </LogsViewProvider>
-  </RightSidebarProvider>
+// sends from, and the log windows the cards read. One wrapper for every tree, so a rerender keeps the transcript mounted.
+const wrap = (ui: ReactNode) => (
+  <LogWindowsContext.Provider value={logWindows}>
+    <ChatOutboxProvider>{ui}</ChatOutboxProvider>
+  </LogWindowsContext.Provider>
 );
 
 // The answer as it grows, for the pinning tests.
@@ -189,7 +182,6 @@ const draw = (
         switching={props.switching}
         footer={props.footer}
       />,
-      props.mode ?? 'chat',
     ),
   );
 
@@ -1878,27 +1870,20 @@ describe('ChatTranscript', () => {
     });
 
     it('hands a subagent’s view the chat’s cluster', () => {
-      function Focused() {
-        const { view } = useLogsView();
-        return <output data-testid="focused">{view ? `${view.clusterId}/${view.callId}` : 'none'}</output>;
-      }
       render(
         wrap(
-          <>
-            <ChatTranscript
-              messages={[msg({ toolCalls: [agent(), logsViewCall({ agentCallID: 'ag1' })] })]}
-              phase="live"
-              mode="chat"
-              chatID="c1"
-              clusterID="1"
-            />
-            <Focused />
-          </>,
+          <ChatTranscript
+            messages={[msg({ toolCalls: [agent(), logsViewCall({ agentCallID: 'ag1' })] })]}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+          />,
         ),
       );
 
       fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
-      expect(screen.getByTestId('focused')).toHaveTextContent('1/lv-1');
+      expect(logWindows.open).toHaveBeenCalledWith({ clusterId: '1', chatId: 'c1', callId: 'lv-1' });
     });
 
     it('draws the report off its task, never the launch text the model read', () => {
@@ -3863,10 +3848,7 @@ describe('ChatTranscript', () => {
 
   it('holds its footer at the bottom of what the scroller shows', () => {
     render(
-      wrap(
-        <ChatTranscript messages={[msg()]} phase="live" mode="chat" chatID="c1" footer={<p>the composer</p>} />,
-        'chat',
-      ),
+      wrap(<ChatTranscript messages={[msg()]} phase="live" mode="chat" chatID="c1" footer={<p>the composer</p>} />),
     );
     const footer = screen.getByText('the composer').parentElement!;
     expect(footer).toHaveClass('sticky', 'bottom-0');

@@ -19,7 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, State, Webview, WebviewWindow}
 
 use crate::desktop_settings::{self, DesktopSettings, DesktopSettingsPatch};
 use crate::error::Result;
-use crate::log_windows::{self, Frame, Source, Subscribed, TimestampChoices, View};
+use crate::log_windows::{self, Frame, Source, Subscribed, View};
 use crate::os_notifications::OsNotificationPermission;
 use crate::services::server::GraphqlResponse;
 use crate::state::AppState;
@@ -205,10 +205,8 @@ pub async fn log_window_open<R: Runtime>(
     webview: Webview<R>,
     page: u64,
     source: Source,
-    grep: Option<String>,
-    timestamp_choices: Option<TimestampChoices>,
 ) -> Result<String> {
-    log_windows::open(app, webview.label(), page, source, grep, timestamp_choices).await
+    log_windows::open(app, webview.label(), page, source).await
 }
 
 /// Surfaces the caller's live log window on `source`.
@@ -363,16 +361,6 @@ mod tests {
                 "channel",
             ),
             ("graphql_unsubscribe", json!({ "id": "x" }), "id"),
-            (
-                "log_window_open",
-                json!({ "page": 1, "source": call_source("c"), "grep": 1 }),
-                "grep",
-            ),
-            (
-                "log_window_open",
-                json!({ "page": 1, "source": call_source("c"), "timestampChoices": 1 }),
-                "timestampChoices",
-            ),
             (
                 "log_window_open",
                 json!({ "page": 1, "source": { "type": "chat" } }),
@@ -737,24 +725,6 @@ mod tests {
         );
         let shown = invoke(&log_window, "log_window_show_chat", json!({}));
         assert_eq!(shown, Ok(json!(null)));
-    }
-
-    /// A view moved into a log window brings its timestamp choices, and only
-    /// those the user made.
-    #[test]
-    fn a_log_window_reads_the_timestamp_choices_it_opened_with() {
-        let scratch = Scratch::new();
-        let app = mock_app(scratch.path(), ServerService::without_process(None));
-        let main = window(&app, "main");
-        let page = subscribing(&main);
-        let choices = json!({ "timezone": "Asia/Tokyo", "precision": 0 });
-        let mut args = open_args(page, "a");
-        args["timestampChoices"] = choices.clone();
-        let label = invoke(&main, "log_window_open", args).unwrap();
-        let log_window = app.get_webview_window(label.as_str().unwrap()).unwrap();
-
-        let view = invoke(&log_window, "log_window_view", json!({})).unwrap();
-        assert_eq!(view["timestampChoices"], choices);
     }
 
     /// An object's window opens once per object; its page reads the object,

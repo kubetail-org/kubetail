@@ -1309,11 +1309,8 @@
         "name": "LogsViewHeader",
         "hash": "4f926f100b25b06c"
       },
-      "code": [
-        {
-          "path": "src/components/logs/log-panel.tsx",
-          "blob": "611ba925efd3de7c84e67f870219f3eb26f0d908"
-        }
+      "notes": [
+        "No code draws it: a chat's log view opens only in a log window, whose bar names the view."
       ]
     },
     {

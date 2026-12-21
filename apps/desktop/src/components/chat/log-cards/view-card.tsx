@@ -12,12 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 // A LogsView call in the transcript: one block naming what the view reads and
-// where it opened, the model's description, the receipt it read, Expand, which
-// makes this call the focused view, Open in window, and the view's lines in a fixed
-// window. While the sidebar or a log window shows the call, the card says where in
-// the buttons' place and draws no window (`buttons.tsx`). On the dashboard,
-// which has no panel for a view yet, there are no buttons at all. The buttons and
-// the window wait for the chat's cluster.
+// where it opened, the model's description, the receipt it read, Expand, which opens
+// the call's log window, and the view's lines in a fixed window. While a log window
+// shows the call, the card says so in the button's place and draws no lines
+// (`buttons.tsx`). The dashboard's chat opens no log windows, so its cards have no
+// button. The button and the lines wait for the chat's cluster.
 import { useState } from 'react';
 import { useClient } from 'urql';
 
@@ -100,14 +99,7 @@ export function LogsViewCard({
           )}
         </div>
         {mode === 'chat' && (
-          <LogsViewButtons
-            label="Expand"
-            place={place}
-            chatID={chatID}
-            callID={call.id}
-            clusterID={clusterID}
-            action={action}
-          />
+          <LogsViewButtons label="Expand" place={place} chatID={chatID} callID={call.id} clusterID={clusterID} />
         )}
       </div>
       {place === 'card' &&
