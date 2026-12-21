@@ -14,7 +14,7 @@
 
 // The timestamp settings, which Local-Server keeps, held once for the window so every time
 // drawn reads one value. See docs/read-contracts/README.md, *State watch*.
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { graphql } from '@/gql';
 import type { TimestampFormat, TimestampSettingsStateWatchSubscription } from '@/gql/graphql';
@@ -115,22 +115,41 @@ function timezoneOptions(now: Date, system: string): TimezoneOption[] {
 
 /**
  * The `timezone` settings to pick from: System, UTC, then every place this engine knows, each
- * with its offset now. A `current` zone the engine does not list is added by its name.
+ * with its offset now. A zone in `keep` the engine does not list is added by its name. Each
+ * offset builds a formatter, so a list not drawn yet passes `enabled: false` and gets none.
  */
-export function useTimezoneOptions(current: string | undefined, system: string): TimezoneOption[] {
+export function useTimezoneOptions(
+  keep: (string | undefined)[],
+  system: string,
+  { enabled = true }: { enabled?: boolean } = {},
+): TimezoneOption[] {
   // The offsets are now's, read again when the machine's zone moves and when the window takes
   // focus, so they follow daylight saving.
   const [now, setNow] = useState(() => new Date());
-  const options = useMemo(() => timezoneOptions(now, system), [now, system]);
+  const options = useMemo(() => (enabled ? timezoneOptions(now, system) : []), [enabled, now, system]);
+  const readFor = useRef(system);
   useEffect(() => {
     const read = () => setNow(new Date());
-    read();
+    if (readFor.current !== system) read();
+    readFor.current = system;
     window.addEventListener('focus', read);
     return () => window.removeEventListener('focus', read);
   }, [system]);
-  if (current === undefined || options.some((o) => o.value === current)) return options;
-  return [...options, { value: current, label: current }];
+  if (!enabled) return options;
+  const unlisted = [...new Set(keep)].filter(
+    (zone): zone is string => zone !== undefined && !options.some((o) => o.value === zone),
+  );
+  return unlisted.length === 0 ? options : [...options, ...unlisted.map((zone) => ({ value: zone, label: zone }))];
 }
+
+/**
+ * What to say of a `timezone` setting this engine cannot write times in, null for one it can.
+ * Local-Server knows zones from Go's database, which can be newer than the engine's.
+ */
+export const undrawableTimezone = (timezone: string): string | null =>
+  timezone === SYSTEM_TIMEZONE || isKnownTimezone(timezone)
+    ? null
+    : `This system cannot show times in ${timezone}, so they are shown in UTC.`;
 
 type TimestampSettingsWatch = {
   /** The settings as Local-Server holds them; undefined until the first frame. */
@@ -261,9 +280,46 @@ export function useTimestampStyle(): TimestampStyle {
 /** The timestamp settings a view writes over for itself; what it leaves out follows the saved ones. */
 export type TimestampChoices = Partial<Pick<TimestampSettings, 'timezone' | 'format' | 'precision'>>;
 
+// The choices that differ from the saved settings.
+function differing({ timezone, format, precision }: TimestampChoices, saved: TimestampStyleSettings): TimestampChoices {
+  return {
+    ...(timezone !== undefined && timezone !== saved.timezone && { timezone }),
+    ...(format !== undefined && format !== saved.format && { format }),
+    ...(precision !== undefined && precision !== saved.precision && { precision }),
+  };
+}
+
+/**
+ * Drops each choice that matches its saved setting, so it follows that setting again. Called by
+ * the component whose state holds the choices, with the setter: it settles them while no viewer
+ * is mounted too. It waits for the first frame, since the settings before it are a guess.
+ */
+export function useSettleTimestampChoices(
+  choices: TimestampChoices | undefined,
+  setChoices: (choices: TimestampChoices) => void,
+): void {
+  const { settings } = useContext(TimestampSettingsContext);
+  if (!settings || !choices) return;
+  const left = differing(choices, settings);
+  if (Object.keys(left).length < Object.keys(choices).length) setChoices(left);
+}
+
+function useChoicesStyle(choices: TimestampChoices): TimestampStyle {
+  const { saved, system } = useContext(TimestampSourceContext);
+  const { timezone, format, precision } = styleOf({ ...saved, ...choices }, system);
+  return useMemo(() => ({ timezone, format, precision }), [timezone, format, precision]);
+}
+
+/** Writes every time under it as a view with `choices` does. */
+export function TimestampChoicesProvider({ choices, children }: { choices: TimestampChoices; children: ReactNode }) {
+  return <TimestampStyleProvider style={useChoicesStyle(choices)}>{children}</TimestampStyleProvider>;
+}
+
 export type TimestampChoicesControl = {
   /** The saved settings under the view's choices. */
   settings: Required<TimestampChoices>;
+  /** The app's zone, which stays on offer under another choice. */
+  savedTimezone: string;
   /** The machine's zone, as a `system` choice writes times in it. */
   systemTimezone: string;
   /** Whether a choice differs from its saved setting. */
@@ -278,21 +334,13 @@ export function useTimestampChoices(
   onChange: (choices: TimestampChoices) => void,
 ): TimestampChoicesControl & { style: TimestampStyle } {
   const { saved, system } = useContext(TimestampSourceContext);
-  // A choice that matches its saved setting is none, so it follows that setting again.
-  const differing = ({ timezone, format, precision }: TimestampChoices): TimestampChoices => ({
-    ...(timezone !== undefined && timezone !== saved.timezone && { timezone }),
-    ...(format !== undefined && format !== saved.format && { format }),
-    ...(precision !== undefined && precision !== saved.precision && { precision }),
-  });
-  const settings = { ...saved, ...choices };
-  const { timezone, format, precision } = styleOf(settings, system);
-  const style = useMemo(() => ({ timezone, format, precision }), [timezone, format, precision]);
   return {
-    settings,
+    settings: { ...saved, ...choices },
+    savedTimezone: saved.timezone,
     systemTimezone: system,
-    style,
-    changed: Object.keys(differing(choices)).length > 0,
-    choose: (choice) => onChange(differing({ ...choices, ...choice })),
+    style: useChoicesStyle(choices),
+    changed: Object.keys(differing(choices, saved)).length > 0,
+    choose: (choice) => onChange({ ...choices, ...choice }),
     reset: () => onChange({}),
   };
 }

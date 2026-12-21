@@ -35,16 +35,21 @@ import { callStatus, callWindowState, chatStatus, clusterStatus } from '@/lib/lo
 import type { CallSource, LogWindowSource, ObjectSource } from '@/lib/log-windows';
 import { objectLogsAction } from '@/lib/logs-view';
 import type { LogsView } from '@/lib/logs-view';
-import type { TimestampChoices } from '@/lib/timestamp-settings';
+import { type TimestampChoices, TimestampChoicesProvider, useSettleTimestampChoices } from '@/lib/timestamp-settings';
 
 import { LogsWindowBar } from './bar';
 import { LogsWindowFooter } from './footer';
 
 /**
- * What the page reads of `log_window_view`'s answer: the source, and `grep`, null when the
- * open carried none, and `generation`, the page load the host counts, which every push names.
+ * What the page reads of `log_window_view`'s answer: the source, `grep` and `timestampChoices`,
+ * each null when the open carried none, and `generation`, the page load the host counts, which
+ * every push names.
  */
-type Answer<S extends LogWindowSource = LogWindowSource> = S & { grep: string | null; generation: number };
+type Answer<S extends LogWindowSource = LogWindowSource> = S & {
+  grep: string | null;
+  timestampChoices: TimestampChoices | null;
+  generation: number;
+};
 
 function Notice({ children }: { children: ReactNode }) {
   return (
@@ -119,7 +124,8 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   // so the push keeps the grep and a viewer mounted again continues the revisions.
   const [viewport] = useState(createLogViewportHandle);
   const [applied, setApplied] = useState<string | null>(null);
-  const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
+  const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>(answer.timestampChoices ?? {});
+  useSettleTimestampChoices(timestampChoices, setTimestampChoices);
   // The grep in effect: applied here, else the open's, else the action's.
   const chosen = applied ?? answer.grep;
   const grep = chosen ?? view?.action.grep ?? null;
@@ -181,7 +187,9 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   const { chatLink } = state;
   return (
     <>
-      <LogsWindowBar cluster={state.cluster} action={view?.action} toolbarSlotRef={setToolbarSlot} />
+      <TimestampChoicesProvider choices={timestampChoices}>
+        <LogsWindowBar cluster={state.cluster} action={view?.action} toolbarSlotRef={setToolbarSlot} />
+      </TimestampChoicesProvider>
       {body}
       <LogsWindowFooter
         feed={view ? feed : null}
@@ -199,13 +207,16 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
   const [viewport] = useState(createLogViewportHandle);
   const [applied, setApplied] = useState<string | null>(null);
   const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
+  useSettleTimestampChoices(timestampChoices, setTimestampChoices);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
   const action = objectLogsAction(answer);
 
   return (
     <>
-      <LogsWindowBar cluster={cluster} action={action} name={answer.name} toolbarSlotRef={setToolbarSlot} />
+      <TimestampChoicesProvider choices={timestampChoices}>
+        <LogsWindowBar cluster={cluster} action={action} name={answer.name} toolbarSlotRef={setToolbarSlot} />
+      </TimestampChoicesProvider>
       {action ? (
         <View
           view={{ clusterId: answer.clusterId, action }}

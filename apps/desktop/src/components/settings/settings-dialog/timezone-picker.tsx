@@ -28,7 +28,7 @@ type TimezonePickerProps = {
 };
 
 export function TimezonePicker({ value, systemTimezone, disabled, onChange }: TimezonePickerProps) {
-  const options = useTimezoneOptions(value, systemTimezone);
+  const options = useTimezoneOptions([value], systemTimezone);
   return (
     <Select
       aria-label="Time zone"

@@ -4,9 +4,9 @@ The log panel, the log windows, the log viewer and its headless core, and the tr
 
 ## The focused view
 
-- **The focused view is `useLogsView`** (`src/lib/logs-view.tsx`): `{ clusterId, chatId, callId, action, grep? } | null`, chrome, not persisted. `grep` is the user's from the viewer's toolbar, kept while the same call stays focused, so it survives the panel unmounting while the sidebar is collapsed.
+- **The focused view is `useLogsView`** (`src/lib/logs-view.tsx`): `{ clusterId, chatId, callId, action, grep?, timestampChoices? } | null`, chrome, not persisted. `grep` and `timestampChoices` are the user's from the viewer's toolbar: they last while the call stays focused, the sidebar collapsed or not, and move with it to a log window. A choice equal to its saved setting is dropped.
 - `set` also opens the right sidebar, so `LogsViewProvider` mounts inside `RightSidebarProvider`. The panel's close collapses the sidebar and leaves the view focused, like the toggle. A cluster switch from the picker or a notification's *Investigate in chat* clears it (so `AppDialogs` mounts inside the provider), and so does moving it to a log window.
-- **A view opens on a transcript card's button alone**, never by itself. `viewOfCall` (`logs-view.tsx`) is the call → view mapping those buttons make.
+- **A view opens on a transcript card's button alone**. `viewOfCall` (`logs-view.tsx`) is those buttons' call → view mapping.
 
 ## Log windows
 
@@ -16,8 +16,8 @@ The log panel, the log windows, the log viewer and its headless core, and the tr
 
 - It subscribes once per mount, each subscribe with a channel of its own (Tauri ends a channel when the host drops the side a subscribe handed it, which a later subscribe does), all folding through one handler. It keeps the **largest page** any subscribe answers, since two can land in either order.
 - **Each window's viewport is a mirror kept out of React state** (`createMirror`, `src/lib/log-window-push.ts`): made when a `snapshot` or `opened` first names the window, folded from every push, never replaced while the window lives, and dropped on `closed` or a `snapshot` without it. A `viewport` frame re-renders only what reads the mirror. A mirror keeps its selection array while the push's generation and `selectionRevision` hold.
-- **A window shows a chat's call or an object** (`openObject`). `windowOf` and `shownWindowOf` name a call's window alone; `shownWindowOf(chatId)` is the chat's window with the highest `focusSeq`, with its mirror. Every button that opens a window is disabled until `ready`: the page and cluster known.
-- **Opens and closes go through one queue**, each after the last settles, since the host's open is async and its close is not. An open carries the focused view's grep when it is the same call, is dropped at its turn if its view is not on the held cluster, and on success clears the focused view if it is still that call, closing the sidebar if it showed it. An object's open asked on another cluster than the held one is dropped.
+- **A window shows a chat's call or an object** (`openObject`). `windowOf` and `shownWindowOf` name a call's window alone; `shownWindowOf(chatId)` is the chat's window with the highest `focusSeq`, with its mirror. Buttons that open a window are disabled until `ready`: page and cluster known.
+- **Opens and closes go through one queue**, each after the last settles, since the host's open is async and its close is not. An open carries the same call's focused grep and choices, is dropped at its turn if its view is not on the held cluster, and on success clears the focused view if it is still that call, closing the sidebar if it showed it. An object's open on another cluster is dropped.
 - **The held cluster** is the last defined `clusterID` since the page; the first is held with no close, and a later different one queues `log_window_close_all`. The windows are checked against the held cluster once per snapshot and once per page, and a window on another cluster queues a close too. An undefined `clusterID` changes nothing.
 
 ## The log window's page
@@ -25,7 +25,7 @@ The log panel, the log windows, the log viewer and its headless core, and the tr
 `log-window/window.tsx` asks the host `log_window_view` once per mount. A call's page joins its three watches into one state (`callWindowState`) for the body, footer and title; an object's tails all its containers, bound to its uid, and pushes no viewport, as no chat reads it.
 
 - A watch's fold holds its last result, so the viewer outlives a reconnect; a refused replay drops it.
-- The grep is the user's from this window, else the open's, else the action's.
+- The grep is this window's, else the open's, else the action's.
 - **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
 - `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`; no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed` and a call's chat link.

@@ -34,6 +34,7 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
     paused: false,
     columnChoices: DEFAULT_CHOICES,
     timestamps: {
+      savedTimezone: 'UTC',
       systemTimezone: 'UTC',
       settings: { timezone: 'UTC', format: 'ISO_8601', precision: 3 },
       changed: false,

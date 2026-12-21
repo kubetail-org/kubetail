@@ -22,13 +22,21 @@ import { type TimestampChoices, useTimestampChoices } from '@/lib/timestamp-sett
 import { TimestampOptions } from './timestamp-options';
 
 // Outside the provider the saved settings are the defaults: UTC, ISO 8601, milliseconds.
-function Options({ start = {}, onChange }: { start?: TimestampChoices; onChange?: (c: TimestampChoices) => void }) {
+function Options({
+  start = {},
+  savedTimezone,
+  onChange,
+}: {
+  start?: TimestampChoices;
+  savedTimezone?: string;
+  onChange?: (c: TimestampChoices) => void;
+}) {
   const [choices, setChoices] = useState(start);
   const control = useTimestampChoices(choices, (next) => {
     setChoices(next);
     onChange?.(next);
   });
-  return <TimestampOptions {...control} />;
+  return <TimestampOptions {...control} {...(savedTimezone !== undefined && { savedTimezone })} />;
 }
 
 const setting = (name: string) => screen.getByRole('combobox', { name });
@@ -81,6 +89,40 @@ describe('TimestampOptions', () => {
     await waitFor(() => expect(screen.getByRole('option', { name: /^Asia\/Tokyo/ })).toHaveFocus());
     await user.keyboard('{Enter}');
     expect(onChange).toHaveBeenCalledWith({ timezone: 'Asia/Tokyo' });
+  });
+
+  it('says when this system cannot show the zone, and that times are in UTC', () => {
+    render(<Options start={{ timezone: 'Mars/Olympus_Mons' }} />);
+    expect(setting('Time zone')).toHaveAccessibleDescription(
+      'This system cannot show times in Mars/Olympus_Mons, so they are shown in UTC.',
+    );
+  });
+
+  it('says nothing under a zone it can show', () => {
+    render(<Options start={{ timezone: 'Asia/Tokyo' }} />);
+    expect(setting('Time zone')).not.toHaveAccessibleDescription();
+  });
+
+  it('keeps the app’s zone on offer under another, when the engine does not list it', async () => {
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<Options start={{ timezone: 'Asia/Tokyo' }} savedTimezone="Mars/Olympus_Mons" onChange={onChange} />);
+    await user.click(setting('Time zone'));
+    await user.click(await screen.findByRole('option', { name: 'Mars/Olympus_Mons' }));
+    expect(onChange).toHaveBeenCalledWith({ timezone: 'Mars/Olympus_Mons' });
+  });
+
+  it('builds the zone list when it opens, not with the menu', async () => {
+    const zones = vi.spyOn(Intl, 'supportedValuesOf');
+    const user = userEvent.setup();
+    render(<Options />);
+    await user.click(setting('Format'));
+    await user.click(await screen.findByRole('option', { name: 'RFC 3339' }));
+    expect(zones).not.toHaveBeenCalled();
+    await user.click(setting('Time zone'));
+    await screen.findByRole('option', { name: 'UTC' });
+    expect(zones).toHaveBeenCalledTimes(1);
+    zones.mockRestore();
   });
 
   it.each(['UNIX_MILLIS', 'LOCALE'] as const)('offers no precision for %s, which has none to set', (format) => {

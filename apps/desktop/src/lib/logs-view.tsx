@@ -31,7 +31,7 @@ import { createLogViewportHandle } from '@/lib/log-viewport';
 import { logsSourceKind } from '@/lib/object-actions';
 import type { ObjectRef } from '@/lib/object-actions';
 import { useRightSidebar } from '@/lib/right-sidebar';
-import type { TimestampChoices } from '@/lib/timestamp-settings';
+import { type TimestampChoices, useSettleTimestampChoices } from '@/lib/timestamp-settings';
 
 export type LogsViewAction = NonNullable<NonNullable<ChatToolCall['action']>['logsView']>;
 
@@ -105,6 +105,10 @@ export function LogsViewProvider({ children }: { children: ReactNode }) {
   const [view, setView] = useState<LogsView | null>(null);
   const [viewport] = useState(createLogViewportHandle);
   const { show } = useRightSidebar();
+  // Here and not in the viewer, so a collapsed sidebar's view settles too.
+  useSettleTimestampChoices(view?.timestampChoices, (timestampChoices) =>
+    setView((last) => last && { ...last, timestampChoices }),
+  );
   const value = useMemo<LogsViewContextValue>(
     () => ({
       view,

@@ -195,13 +195,18 @@ function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCal
   state.clusters = { clusters: [prod], phase: 'live' };
 }
 
-type Answer = LogWindowSource & { grep: string | null; generation: number };
+type Answer = LogWindowSource & {
+  grep: string | null;
+  timestampChoices: TimestampChoices | null;
+  generation: number;
+};
 const answer: Answer = {
   type: 'call',
   clusterId: prod.id,
   chatId: 'chat-1',
   callId: 'call-1',
   grep: null,
+  timestampChoices: null,
   generation: 1,
 };
 const objectAnswer: Answer = {
@@ -214,6 +219,7 @@ const objectAnswer: Answer = {
   name: 'web-0',
   uid: 'u1',
   grep: null,
+  timestampChoices: null,
   generation: 1,
 };
 
@@ -714,6 +720,16 @@ describe("LogsWindow's viewport push", () => {
     fireEvent.click(screen.getByRole('button', { name: 'select one' }));
     await blur();
     expect(pushes().at(-1)!.viewport.selectionRevision).toBeGreaterThan(before + 1);
+  });
+
+  it('opens with the timestamp choices the view brought, its start time included', async () => {
+    live({ calls: [call('call-1', { ...action, anchor: { kind: 'At', at: '2026-10-08T14:02:00Z' } })] });
+    answering(() => Promise.resolve({ ...answer, timestampChoices: { timezone: 'Asia/Tokyo' } }));
+    render(<LogsWindow />);
+    await settle();
+    expect(screen.getByRole('button', { name: 'zone Asia/Tokyo' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('logs-window-sources'));
+    expect(await screen.findByText(/^from /)).toHaveTextContent('from 2026-10-08T23:02:00.000+09:00');
   });
 
   it('keeps the timestamp choices made here when a notice replaces the viewer for a while', async () => {

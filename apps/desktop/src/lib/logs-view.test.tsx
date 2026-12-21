@@ -13,10 +13,18 @@
 // limitations under the License.
 import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatToolCall } from '@/lib/chats';
 import { RightSidebarProvider, useRightSidebar } from '@/lib/right-sidebar';
+import { TimestampSettingsProvider } from '@/lib/timestamp-settings';
+
+// The watch of the timestamp settings: `saved.settings` is its last frame.
+const { saved } = vi.hoisted(() => ({ saved: { settings: undefined as object | undefined } }));
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
+  useFoldedSubscription: () => ({ data: saved.settings, phase: saved.settings ? 'live' : 'connecting' }),
+}));
 
 import { LogsViewProvider, objectLogsAction, useLogsView, viewOfCall } from './logs-view';
 import type { LogsView } from './logs-view';
@@ -59,6 +67,7 @@ const renderBoth = () => renderHook(() => ({ logs: useLogsView(), sidebar: useRi
 // The sidebar's open state is persisted app-wide, so each case starts pristine.
 beforeEach(() => {
   localStorage.clear();
+  saved.settings = undefined;
 });
 
 describe('useLogsView', () => {
@@ -105,6 +114,20 @@ describe('useLogsView', () => {
     act(() => result.current.logs.set({ ...view, callId: 'call-2' }));
     expect(result.current.logs.view?.grep).toBeUndefined();
     expect(result.current.logs.view?.timestampChoices).toBeUndefined();
+  });
+
+  it('drops a timestamp choice the saved setting catches up with, while the sidebar is collapsed', () => {
+    const tokyo = { timezone: 'Asia/Tokyo', format: 'ISO_8601', precision: 3 };
+    saved.settings = tokyo;
+    const { result, rerender } = renderHook(() => ({ logs: useLogsView(), sidebar: useRightSidebar() }), {
+      wrapper: ({ children }) => <TimestampSettingsProvider>{wrapper({ children })}</TimestampSettingsProvider>,
+    });
+    act(() => result.current.logs.set(view));
+    act(() => result.current.logs.setTimestampChoices({ timezone: 'UTC', precision: 0 }));
+    act(() => result.current.sidebar.close());
+    saved.settings = { ...tokyo, timezone: 'UTC' };
+    rerender();
+    expect(result.current.logs.view?.timestampChoices).toEqual({ precision: 0 });
   });
 
   it('needs its provider', () => {

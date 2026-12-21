@@ -196,9 +196,12 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
   const open = useCallback(
     (view: LogsView) => {
       if (page === null) return;
-      // A collapsed sidebar keeps its view and its grep, so a card's open carries them.
+      // A collapsed sidebar keeps its view, its grep and its timestamp choices, so a card's open
+      // carries them.
       const was = latest.current.focused.view;
-      const grep = was && sameCall(was, view) ? (was.grep ?? null) : null;
+      const moved = was && sameCall(was, view) ? was : null;
+      const grep = moved?.grep ?? null;
+      const timestampChoices = moved?.timestampChoices ?? null;
       enqueue(async () => {
         // A card drawn before a cluster change opens nothing.
         if (view.clusterId !== checked.current.cluster) return;
@@ -208,7 +211,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
           chatId: view.chatId,
           callId: view.callId,
         };
-        await invoke('log_window_open', { page, source, grep });
+        await invoke('log_window_open', { page, source, grep, timestampChoices });
         // The view moved, so the sidebar lets it go, unless the user focused another
         // call while the window built. The sidebar's open state is per mode.
         const now = latest.current;
@@ -229,7 +232,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       enqueue(async () => {
         // An object drawn before a cluster change opens nothing.
         if (clusterId !== checked.current.cluster) return;
-        await invoke('log_window_open', { page, source, grep: null });
+        await invoke('log_window_open', { page, source, grep: null, timestampChoices: null });
       }, reportHostActionError);
     },
     [page, clusterID, enqueue],

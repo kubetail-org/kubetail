@@ -115,6 +115,20 @@ describe('LogsViewPanel', () => {
     expect(screen.getByText(/^from /)).toHaveTextContent('from 2026-10-08T14:02:00.000Z');
   });
 
+  it('writes the start time in the view’s timestamp choices', () => {
+    render(
+      <LogsViewPanel
+        view={{ ...view, timestampChoices: { timezone: 'Asia/Tokyo', precision: 0 } }}
+        viewport={createLogViewportHandle()}
+        onClose={() => {}}
+        onOpenInWindow={() => {}}
+        onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
+      />,
+    );
+    expect(screen.getByText(/^from /)).toHaveTextContent('from 2026-10-08T23:02:00+09:00');
+  });
+
   it('says where the view opens and whether it is pinned', () => {
     const tail = { ...view, action: { ...view.action, anchor: { kind: 'Tail' as const, at: null }, pinToEnd: true } };
     render(

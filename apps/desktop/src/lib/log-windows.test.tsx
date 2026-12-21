@@ -132,7 +132,7 @@ const sent = (cmd: string) => invokeMock.mock.calls.filter(([c]) => c === cmd).m
 // Reads and drives the provider, the focused view and the sidebar.
 function Probe({ open }: { open?: LogsView }) {
   const { ready, windowOf, open: openWindow, openObject, focus } = useLogWindows();
-  const { view, set, setGrep } = useLogsView();
+  const { view, set, setGrep, setTimestampChoices } = useLogsView();
   const { open: sidebarOpen, close } = useRightSidebar();
   return (
     <>
@@ -157,6 +157,9 @@ function Probe({ open }: { open?: LogsView }) {
       </button>
       <button type="button" onClick={() => setGrep('panic')}>
         grep panic
+      </button>
+      <button type="button" onClick={() => setTimestampChoices({ precision: 0 })}>
+        whole seconds
       </button>
       <button type="button" onClick={close}>
         collapse
@@ -469,21 +472,29 @@ describe('LogWindowsProvider: open', () => {
 
     fireEvent.click(screen.getByText('open window'));
     await flush();
-    expect(opens()).toEqual([{ page: 1, source: callOn('c-a'), grep: null }]);
+    expect(opens()).toEqual([{ page: 1, source: callOn('c-a'), grep: null, timestampChoices: null }]);
     expect(screen.getByTestId('focused')).toHaveTextContent('none');
     expect(screen.getByTestId('sidebar')).toHaveTextContent('closed');
   });
 
-  it("carries a collapsed sidebar's grep for the call, and lets go of its view", async () => {
+  it("carries a collapsed sidebar's grep and timestamp choices for the call, and lets go of its view", async () => {
     render(wrap(<Probe />));
     await flush();
     fireEvent.click(screen.getByText('focus call-1'));
     fireEvent.click(screen.getByText('grep panic'));
+    fireEvent.click(screen.getByText('whole seconds'));
     fireEvent.click(screen.getByText('collapse'));
 
     fireEvent.click(screen.getByText('open window'));
     await flush();
-    expect(opens()).toEqual([{ page: 1, source: expect.objectContaining({ callId: 'call-1' }), grep: 'panic' }]);
+    expect(opens()).toEqual([
+      {
+        page: 1,
+        source: expect.objectContaining({ callId: 'call-1' }),
+        grep: 'panic',
+        timestampChoices: { precision: 0 },
+      },
+    ]);
     expect(screen.getByTestId('focused')).toHaveTextContent('none');
     expect(screen.getByTestId('sidebar')).toHaveTextContent('closed');
   });
@@ -496,7 +507,9 @@ describe('LogWindowsProvider: open', () => {
 
     fireEvent.click(screen.getByText('open window'));
     await flush();
-    expect(opens()).toEqual([{ page: 1, source: expect.objectContaining({ callId: 'call-1' }), grep: null }]);
+    expect(opens()).toEqual([
+      { page: 1, source: expect.objectContaining({ callId: 'call-1' }), grep: null, timestampChoices: null },
+    ]);
     expect(screen.getByTestId('focused')).toHaveTextContent('call-2:panic');
     expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
   });
@@ -509,7 +522,9 @@ describe('LogWindowsProvider: open', () => {
 
     fireEvent.click(screen.getByText('open window'));
     await flush();
-    expect(opens()).toEqual([{ page: 1, source: expect.objectContaining({ chatId: 'chat-2' }), grep: null }]);
+    expect(opens()).toEqual([
+      { page: 1, source: expect.objectContaining({ chatId: 'chat-2' }), grep: null, timestampChoices: null },
+    ]);
     expect(screen.getByTestId('focused')).toHaveTextContent('call-1:panic');
     expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
   });
@@ -576,7 +591,9 @@ describe('LogWindowsProvider: open', () => {
 
     fireEvent.click(screen.getByText('open object'));
     await flush();
-    expect(opens()).toEqual([{ page: 1, source: { type: 'object', clusterId: 'c-a', ...POD }, grep: null }]);
+    expect(opens()).toEqual([
+      { page: 1, source: { type: 'object', clusterId: 'c-a', ...POD }, grep: null, timestampChoices: null },
+    ]);
     expect(screen.getByTestId('focused')).toHaveTextContent('call-1:');
     expect(screen.getByTestId('sidebar')).toHaveTextContent('open');
   });

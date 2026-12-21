@@ -16,11 +16,11 @@
 import type { ReactNode } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
-import { formatTimestamp, hasPrecision, isKnownTimezone } from '@/lib/timestamp-format';
+import { formatTimestamp, hasPrecision } from '@/lib/timestamp-format';
 import {
-  SYSTEM_TIMEZONE,
   TIMESTAMP_FORMATS,
   TIMESTAMP_PRECISIONS,
+  undrawableTimezone,
   useTimestampSettingsControl,
   useTimestampStyle,
 } from '@/lib/timestamp-settings';
@@ -67,11 +67,7 @@ function TimeSettings() {
   const style = useTimestampStyle();
   // Nothing to change until Local-Server has said what is saved.
   const unread = settings === undefined;
-  // Local-Server knows zones from Go's database, which can be newer than this engine's.
-  const undrawable =
-    settings && settings.timezone !== SYSTEM_TIMEZONE && !isKnownTimezone(settings.timezone)
-      ? `This system cannot show times in ${settings.timezone}, so they are shown in UTC.`
-      : null;
+  const undrawable = settings ? undrawableTimezone(settings.timezone) : null;
   return (
     <Group title="Time" lede={phase === 'failed' && unread ? 'Kubetail could not read the time settings.' : undefined}>
       <div className="@container divide-y rounded-lg border">
