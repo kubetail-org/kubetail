@@ -120,6 +120,51 @@ check() {
   done
 }
 
+@test "check_update_upload_hashes_a_key_openssl_would_cut_short_from_a_pipe" {
+  # A key of an ML-DSA-87 public key's 2,592 bytes, and an openssl that reads
+  # only the first 1,024 bytes of any pipe, as a native Windows openssl can
+  # when Git Bash writes a key in parts.
+  head -c 2592 /dev/zero | tr '\0' k >"$dir/long.der"
+  jq -n --arg ml "$(openssl base64 -A <"$dir/long.der")" --arg ec "$(printf ec | openssl base64 -A)" \
+    '{pairs: [{ml_dsa_87: $ml, ecdsa_p384: $ec}]}' >"$dir/update-keys.json"
+  ML=$(openssl dgst -sha256 -r <"$dir/long.der" | cut -c1-64)
+  mkdir "$dir/bin" "$dir/tmp"
+  cat >"$dir/bin/openssl" <<'SH'
+#!/bin/sh
+if [ -p /dev/stdin ]; then
+  head -c 1024 | "$OPENSSL" "$@"
+else
+  exec "$OPENSSL" "$@"
+fi
+SH
+  chmod +x "$dir/bin/openssl"
+  envelope "$dir/new" 1.2.0
+  # stdin is no pipe, so only a pipe the script makes reaches the stub as one.
+  OPENSSL=$(command -v openssl) PATH="$dir/bin:$PATH" TMPDIR=$dir/tmp check </dev/null
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ -z "$(ls -A "$dir/tmp")" ]
+}
+
+@test "check_update_upload_refuses_a_key_it_cannot_decode" {
+  # An openssl that fails to decode the second key, leaving the first key's
+  # DER behind, and an envelope the first key alone signed.
+  mkdir "$dir/bin"
+  cat >"$dir/bin/openssl" <<'SH'
+#!/bin/sh
+if [ "$1" = base64 ]; then
+  [ -e "$STATE/decoded" ] && exit 1
+  touch "$STATE/decoded"
+fi
+exec "$OPENSSL" "$@"
+SH
+  chmod +x "$dir/bin/openssl"
+  envelope "$dir/new" 1.2.0
+  edit 'del(.signatures[1])'
+  STATE=$dir OPENSSL=$(command -v openssl) PATH="$dir/bin:$PATH" check
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"cannot hash a key $dir/update-keys.json lists"* ]]
+}
+
 @test "check_update_upload_passes_an_envelope_any_listed_pair_signed" {
   # The second pair alone.
   envelope "$dir/new" 1.2.0
