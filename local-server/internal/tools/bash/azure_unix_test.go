@@ -236,7 +236,7 @@ func TestNoAzureCredentialIsInTheRun(t *testing.T) {
 	tl.cloud = Cloud{Platforms: []CloudPlatform{NewAzure(login, transport)}, Switches: switchesOn(permissions.Azure).read}
 	rt := chatRuntime(t, session.Chat, nil)
 
-	text, isError := tl.Run(t.Context(), rt, command(
+	text, isError := gated(t, tl, rt, command(
 		`door=${IDENTITY_ENDPOINT%/kubetail/identity}; `+
 			`curl -sS --cacert "$REQUESTS_CA_BUNDLE" -H "Authorization: Bearer $IDENTITY_HEADER" "$door/subscriptions/`+azSub+`/providers/Microsoft.ContainerService/managedClusters?api-version=1"; echo; `+
 			`{ env; for d in "$ZDOTDIR" "$TMPDIR" "$XDG_CONFIG_HOME/../.." "$HOME"; do find "$d" -type f ! -name dump -exec cat {} + 2>/dev/null; done; } > "$HOME/dump"`))

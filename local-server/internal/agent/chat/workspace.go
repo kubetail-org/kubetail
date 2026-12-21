@@ -37,16 +37,13 @@ func (s *service) withWorkspace(card string, id ChatID) string {
 	return withSection(card, "Workspace", map[string]any{"path": tools.WorkspacePath(s.chatDir(id))})
 }
 
-// sandboxState is what the Sandbox section tells the model: whether the
-// chat's commands run outside the sandbox, and, in it, whether the chat's
-// switch or the turn's toggle gives them the internet, the folders they read
-// and write, and the cloud targets they reach, by their words.
+// sandboxState is what the Sandbox section tells the model: the chat's sandbox
+// and, in it, the folders its commands read and write and the cloud targets
+// they reach, by their words.
 type sandboxState struct {
-	outside         bool
-	networkEnabled  bool
-	networkThisTurn bool
-	folders         []session.Folder
-	cloudTargetsOn  []string
+	sandbox        ChatSandbox
+	folders        []session.Folder
+	cloudTargetsOn []string
 }
 
 // cloudTargetsOn is the words of the cloud targets the build has whose switch
@@ -82,7 +79,7 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 	if !s.sandboxState.Available {
 		return card
 	}
-	if state.outside {
+	if !state.sandbox.Enabled {
 		return withSection(card, "Sandbox", map[string]any{"commands": "outside"})
 	}
 	fields := map[string]any{"commands": "sandboxed", "network": s.networkValue(state)}
@@ -107,15 +104,13 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 }
 
 // networkValue is the section's network key: the network a sandboxed chat's
-// commands have, the chat's switch over the turn's toggle.
+// commands have.
 func (s *service) networkValue(state sandboxState) string {
 	switch {
 	case !s.sandboxState.NetworkAvailable:
 		return "unavailable on this machine"
-	case state.networkEnabled:
+	case state.sandbox.Network:
 		return "on for this chat"
-	case state.networkThisTurn:
-		return "on for this message"
 	}
 	return "off"
 }
@@ -124,19 +119,23 @@ func (s *service) networkValue(state sandboxState) string {
 // value, so no value can spell it.
 const sandboxHeading = "## Sandbox\n\n```json\n"
 
-// withSandboxReplaced is newest with its Sandbox section saying state. The
-// section is always the block's last, found by its heading; newest comes back
-// unchanged when it already says so or has no such section.
+// sandboxSectionOf is the Sandbox section of a context block, always its last,
+// or "" for one with none.
+func sandboxSectionOf(text string) string {
+	i := strings.LastIndex(text, sandboxHeading)
+	if i < 0 || i > 0 && !strings.HasSuffix(text[:i], "\n\n") {
+		return ""
+	}
+	return text[i:]
+}
+
+// withSandboxReplaced is newest with its Sandbox section saying state. newest
+// comes back unchanged when it already says so or has no such section.
 func (s *service) withSandboxReplaced(newest string, state sandboxState) string {
-	i := strings.LastIndex(newest, sandboxHeading)
-	if !s.sandboxState.Available || i < 0 || i > 0 && !strings.HasSuffix(newest[:i], "\n\n") {
+	if !s.sandboxState.Available || sandboxSectionOf(newest) == "" {
 		return newest
 	}
-	if i == 0 {
-		return s.withSandbox("", state)
-	}
-	// The card's seam between two sections ends the one before with its fence.
-	return s.withSandbox(strings.TrimSuffix(newest[:i], "\n\n"), state)
+	return s.withSandbox(withoutSection(newest, sandboxHeading), state)
 }
 
 // withSection is card with fields appended as the section heading.

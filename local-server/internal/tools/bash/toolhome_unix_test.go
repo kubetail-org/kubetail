@@ -65,7 +65,7 @@ func TestARunWritesOnlyItsOwnToolHome(t *testing.T) {
 	require.NoError(t, makeToolHome(other.Dir))
 	theirs := filepath.Join(tools.ToolHomePath(other.Dir), "xdg", "cache", "planted")
 
-	text, isError := tl.Run(t.Context(), own, command(`touch "$XDG_CACHE_HOME/mine" && echo "$XDG_CACHE_HOME"; touch '`+theirs+`' 2>/dev/null || echo refused`))
+	text, isError := gated(t, tl, own, command(`touch "$XDG_CACHE_HOME/mine" && echo "$XDG_CACHE_HOME"; touch '`+theirs+`' 2>/dev/null || echo refused`))
 
 	require.False(t, isError, text)
 	assert.Equal(t, filepath.Join(tools.ToolHomePath(own.Dir), "xdg", "cache")+"\nrefused\n", text)
@@ -81,7 +81,7 @@ func TestHelmWritesItsCache(t *testing.T) {
 	withTool(t, tl, "helm")
 	rt := testRuntime(t)
 
-	text, isError := tl.Run(t.Context(), rt, command(`helm env HELM_CACHE_HOME && touch "$(helm env HELM_CACHE_HOME)/x" && echo wrote`))
+	text, isError := gated(t, tl, rt, command(`helm env HELM_CACHE_HOME && touch "$(helm env HELM_CACHE_HOME)/x" && echo wrote`))
 
 	require.False(t, isError, text)
 	cache := filepath.Join(tools.ToolHomePath(rt.Dir), "helm", "cache")

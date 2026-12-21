@@ -140,7 +140,7 @@ func swapped(swaps map[stmtID]string) []sqlstmt.Statement {
 // aChat is a chat row to seed, filed under clusterID at now, at manual on the
 // fake's model.
 func aChat(clusterID apimeta.ClusterID, at time.Time) Chat {
-	return Chat{ID: ChatID(appdb.NewID()), Title: "t", Mode: ModeChat, ClusterID: clusterID, PermissionMode: permissions.ModeManual,
+	return Chat{ID: ChatID(appdb.NewID()), Title: "t", Mode: ModeChat, ClusterID: clusterID, Sandbox: inSandbox, PermissionMode: permissions.ModeManual,
 		ProviderID: "fake", ModelID: "fake", Effort: "high", CreatedAt: at, UpdatedAt: at}
 }
 
@@ -515,12 +515,15 @@ func reqID(name string) string {
 
 // newChat is what a test's create names: in the sandbox, no network, at
 // manual. A send to an existing chat ignores the mode.
-var newChat = SendContext{PermissionMode: permissions.ModeManual}
+var newChat = SendContext{Sandbox: &inSandbox, PermissionMode: permissions.ModeManual}
+
+// inSandbox is the sandbox a chat starts with: on, with no network.
+var inSandbox = ChatSandbox{Enabled: true}
 
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, newChat)
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", "fake", "fake", "high", reqID(key), text, newChat)
 	require.NoError(t, err)
 	return msg
 }

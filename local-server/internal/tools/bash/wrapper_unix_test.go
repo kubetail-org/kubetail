@@ -70,7 +70,7 @@ func TestTheWrapperSourcesTheSnapshot(t *testing.T) {
 	rt := testRuntime(t)
 	for _, kind := range []string{"bash", "zsh"} {
 		tl := shellTool(t, kind, "greet() { echo hi from $1; }\n")
-		text, isError := tl.Run(t.Context(), rt, command(`greet "it's"; read x; echo "[$x]"`))
+		text, isError := gated(t, tl, rt, command(`greet "it's"; read x; echo "[$x]"`))
 		assert.False(t, isError, kind)
 		assert.Equal(t, "hi from it's\n[]\n", text, kind)
 	}
@@ -83,7 +83,7 @@ func TestZshKeepsBashStyleGlobs(t *testing.T) {
 
 	rt := testRuntime(t)
 	tl := shellTool(t, "zsh", "setopt extendedglob\n")
-	text, isError := tl.Run(t.Context(), rt, command(`echo a#b x~y`))
+	text, isError := gated(t, tl, rt, command(`echo a#b x~y`))
 	assert.False(t, isError, text)
 	assert.Equal(t, "a#b x~y\n", text)
 }
@@ -95,7 +95,7 @@ func TestZshKeepsBashStyleWords(t *testing.T) {
 
 	rt := testRuntime(t)
 	tl := shellTool(t, "zsh", "")
-	text, isError := tl.Run(t.Context(), rt, command(`echo {.items[*].metadata.name}; x="a b"; for w in $x; do echo "[$w]"; done`))
+	text, isError := gated(t, tl, rt, command(`echo {.items[*].metadata.name}; x="a b"; for w in $x; do echo "[$w]"; done`))
 	assert.False(t, isError, text)
 	assert.Equal(t, "{.items[*].metadata.name}\n[a]\n[b]\n", text)
 }
@@ -106,7 +106,7 @@ func TestTheWrapperRunsWithoutASnapshot(t *testing.T) {
 
 	rt := testRuntime(t)
 	tl := shellTool(t, "bash", "")
-	text, isError := tl.Run(t.Context(), rt, command(`echo ok`))
+	text, isError := gated(t, tl, rt, command(`echo ok`))
 	assert.False(t, isError)
 	assert.Equal(t, "ok\n", text)
 }

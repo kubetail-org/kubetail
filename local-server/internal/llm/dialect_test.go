@@ -1178,3 +1178,56 @@ func TestEveryDialectRendersASignedFailureWithNoResponse(t *testing.T) {
 		assert.Equal(t, "connection failed", llmErr.Kind)
 	})
 }
+
+// A context block told between an answer's rounds goes beside its round's
+// results, never as the model's own words. Chat Completions sends it in the last
+// result: Mistral refuses a user message right after a tool's.
+func TestEveryDialectSendsARoundsContextWithItsResults(t *testing.T) {
+	row := append(round("toolu_1", "2"), ContextBlock("## Sandbox"))
+	row = append(row, TextBlock("Two."))
+	ask := []Message{
+		{Role: "user", Blocks: []Block{TextBlock("how many?")}},
+		{Role: "assistant", Blocks: row},
+	}
+	const told = `<context>\n## Sandbox\n</context>`
+	marshal := func(v any) string {
+		b, err := json.Marshal(v)
+		require.NoError(t, err)
+		return strings.NewReplacer(`\u003c`, "<", `\u003e`, ">").Replace(string(b))
+	}
+
+	messages := messagesWire{}.conversation(ask)
+	require.Len(t, messages, 4)
+	assert.Equal(t, "user", string(messages[2].Role))
+	require.Len(t, messages[2].Content, 2, "the result, then the context")
+	assert.Contains(t, marshal(messages[2]), told)
+
+	chat := chatWire{}.conversation("", ask)
+	require.Len(t, chat, 4)
+	require.NotNil(t, chat[2].OfTool)
+	assert.Equal(t, "2\n\n<context>\n## Sandbox\n</context>", chat[2].OfTool.Content.OfString.Value)
+	require.NotNil(t, chat[3].OfAssistant)
+
+	input := responsesWire{}.input(ask)
+	require.Len(t, input, 5)
+	assert.Contains(t, marshal(input[3]), told)
+	assert.Contains(t, marshal(input[3]), `"role":"user"`)
+}
+
+// A change told while a reply was paused follows the one its round was told: Chat
+// Completions sends both in the result.
+func TestAResultCarriesEveryContextToldAfterIt(t *testing.T) {
+	row := append(round("toolu_1", "2"), ContextBlock("off"), ContextBlock("on"), TextBlock("Two."))
+
+	chat := chatWire{}.conversation("", []Message{{Role: "assistant", Blocks: row}})
+
+	require.Len(t, chat, 3)
+	require.NotNil(t, chat[1].OfTool)
+	assert.Equal(t, "2\n\n<context>\noff\n</context>\n\n<context>\non\n</context>", chat[1].OfTool.Content.OfString.Value)
+}
+
+// The context told among rounds goes with them.
+func TestWithoutRoundsDropsTheirContext(t *testing.T) {
+	row := append(round("toolu_1", "2"), ContextBlock("## Sandbox"), TextBlock("Two."))
+	assert.Equal(t, []Block{TextBlock("Two.")}, WithoutRounds(row))
+}

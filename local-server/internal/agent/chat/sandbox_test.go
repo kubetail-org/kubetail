@@ -1,0 +1,942 @@
+// Copyright 2024 The Kubetail Authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
+	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
+	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools"
+)
+
+// withNetwork is a machine whose sandbox can give a command the internet.
+var withNetwork = sandbox.State{Available: true, NetworkAvailable: true}
+
+// patchSandbox sets the chat's sandbox as the user does, and answers the chat.
+func patchSandbox(t *testing.T, s *service, id ChatID, patch ChatSandboxPatch) Chat {
+	t.Helper()
+	c, err := s.SetSandbox(t.Context(), id, patch)
+	require.NoError(t, err)
+	return c
+}
+
+// commandTool is Bash as the chat sees it: gated by one read of the session's
+// sandbox, unasked in it but for a call that asks for network of its own, and
+// run on the side its approval names. gated and ran are called, when set, once
+// a call is gated and as one starts, with how many came before it.
+type commandTool struct {
+	testTool
+	mu         sync.Mutex
+	gates      int
+	runs       int
+	gated, ran func(rt tools.Runtime, n int)
+}
+
+func (c *commandTool) Approval(ctx context.Context, rt tools.Runtime, input json.RawMessage) (tools.Approval, error) {
+	sb, err := rt.Session.ReadSandbox(ctx)
+	if err != nil {
+		return tools.Approval{}, &tools.Refusal{Result: "unread"}
+	}
+	a := tools.Approval{Cwd: "/work", Side: tools.OutsideSandbox, Generation: sb.Generation}
+	if sb.Enabled {
+		a.Side, a.Sandboxed, a.Skip = tools.InSandbox, true, true
+		switch {
+		case sb.Network:
+			a.Network = session.NetworkChat
+		case string(input) == networkCall:
+			a.Network, a.Skip = session.NetworkApproved, false
+		}
+	}
+	c.mu.Lock()
+	n := c.gates
+	c.gates++
+	c.mu.Unlock()
+	if c.gated != nil {
+		c.gated(rt, n)
+	}
+	return a, nil
+}
+
+func (*commandTool) Run(context.Context, tools.Runtime, json.RawMessage) (string, bool) {
+	return "ran with no approval", true
+}
+
+func (c *commandTool) RunApproved(_ context.Context, rt tools.Runtime, _ json.RawMessage, a tools.Approval) (string, bool) {
+	c.mu.Lock()
+	n := c.runs
+	c.runs++
+	c.mu.Unlock()
+	if c.ran != nil {
+		c.ran(rt, n)
+	}
+	if a.Side == tools.InSandbox {
+		return "ran in the sandbox, network=" + string(a.Network), false
+	}
+	return "ran outside", false
+}
+
+// networkCall is a command's input that asks for network of its own, and
+// commandCall a staged one that does not.
+const networkCall = `{"network":true}`
+
+var commandCall = llm.StagedCall("sh", `{}`)
+
+// resultsOf is what each call of a run answered, in order.
+func resultsOf(t *testing.T, s *service, run RunID) []string {
+	t.Helper()
+	var out []string
+	for _, r := range toolCallRows(t, s.db, run) {
+		out = append(out, r.result)
+	}
+	return out
+}
+
+// --- the record ---
+
+// The sandbox is the chat's row: a set reaches every window through the list
+// watch in one frame, moves the revision once whatever it names, and is not
+// activity, so the list's order stays.
+func TestSetSandbox_IsWrittenAndWatched(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	s.now = func() time.Time { return time.UnixMilli(5_000) }
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+	w, err := s.WatchCollection(t.Context())
+	require.NoError(t, err)
+	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
+
+	both := patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false), Network: new(true)})
+
+	assert.Equal(t, ChatSandbox{Network: true}, both.Sandbox)
+	assert.Equal(t, c.Revision+1, both.Revision)
+	assert.Equal(t, c.UpdatedAt, both.UpdatedAt)
+	f := testutil.Recv(t, w.Frames, "the set")
+	assert.Equal(t, CollectionWatchFrameModified, f.Type)
+	assert.Equal(t, both, *f.Chat)
+	stored, _, err := s.Get(t.Context(), c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, both, stored)
+
+	_, err = s.SetSandbox(t.Context(), ChatID(appdb.NewID()), ChatSandboxPatch{Enabled: new(true)})
+	assert.ErrorIs(t, err, ErrChatGone)
+}
+
+// A patch leaves the field it does not name alone, so two sets both hold in
+// either order, and leaving the sandbox keeps network for the way back.
+func TestSetSandbox_LeavesTheOtherFieldAlone(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	out, on := ChatSandboxPatch{Enabled: new(false)}, ChatSandboxPatch{Network: new(true)}
+	for _, order := range [][]ChatSandboxPatch{{out, on}, {on, out}} {
+		c := seedChat(t, s.db, aChat("1", time.Now()))
+		patchSandbox(t, s, c.ID, order[0])
+		assert.Equal(t, ChatSandbox{Network: true}, patchSandbox(t, s, c.ID, order[1]).Sandbox)
+		assert.Equal(t, ChatSandbox{Enabled: true, Network: true}, patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)}).Sandbox)
+	}
+}
+
+// The generation moves with each change of the side and with nothing else.
+func TestSetSandbox_MovesTheGenerationWithTheSide(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	for _, step := range []struct {
+		patch ChatSandboxPatch
+		want  int64
+	}{
+		{ChatSandboxPatch{Network: new(true)}, 0},
+		{ChatSandboxPatch{Enabled: new(true)}, 0},
+		{ChatSandboxPatch{Enabled: new(false), Network: new(false)}, 1},
+		{ChatSandboxPatch{Enabled: new(false)}, 1},
+		{ChatSandboxPatch{Enabled: new(true)}, 2},
+	} {
+		assert.Equal(t, step.want, patchSandbox(t, s, c.ID, step.patch).SandboxGeneration)
+	}
+}
+
+// refusedSandboxes is what a machine cannot do, on a set and on a create.
+var refusedSandboxes = map[string]struct {
+	state sandbox.State
+	patch ChatSandboxPatch
+}{
+	"outside with no sandbox to leave": {sandbox.State{}, ChatSandboxPatch{Enabled: new(false), Network: new(false)}},
+	"network where it is unavailable":  {sandbox.State{Available: true}, ChatSandboxPatch{Enabled: new(true), Network: new(true)}},
+	"that network while outside":       {sandbox.State{Available: true}, ChatSandboxPatch{Enabled: new(false), Network: new(true)}},
+}
+
+// A set that names nothing, and one the machine cannot do, write nothing.
+// Network off is always accepted.
+func TestSetSandbox_RefusesWhatTheMachineCannotDo(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+	_, err := s.SetSandbox(t.Context(), c.ID, ChatSandboxPatch{})
+	assert.ErrorIs(t, err, ErrBadRequest, "an empty patch")
+	for name, tc := range refusedSandboxes {
+		s.sandboxState = tc.state
+		_, err := s.SetSandbox(t.Context(), c.ID, tc.patch)
+		assert.ErrorIs(t, err, ErrBadRequest, name)
+	}
+	stored, _, err := s.Get(t.Context(), c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, c, stored)
+
+	s.sandboxState = sandbox.State{Available: true, NetworkReason: "pasta not found"}
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Network: new(false)})
+}
+
+// A set the store refuses is the store's error, not a missing chat, and writes
+// nothing.
+func TestSetSandbox_StoreErrorIsNotAMissingChat(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+	refuse(t, s, "UPDATE", "chats")
+
+	_, err := s.SetSandbox(t.Context(), c.ID, ChatSandboxPatch{Enabled: new(false)})
+
+	assert.ErrorContains(t, err, "refused")
+	assert.NotErrorIs(t, err, ErrChatGone)
+	stored, _, err := s.Get(t.Context(), c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, inSandbox, stored.Sandbox)
+}
+
+// A create stores the record it names whole, network beside outside included,
+// whatever the cluster's default says.
+func TestSend_CreateStoresItsSandbox(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	setSandboxDefault(t, s, "1", true)
+	for key, want := range map[string]ChatSandbox{"1": {Enabled: true}, "2": {Enabled: true, Network: true}, "3": {}, "4": {Network: true}} {
+		msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(key), "hi", SendContext{Sandbox: &want, PermissionMode: permissions.ModeManual})
+		require.NoError(t, err)
+		awaitSettled(t, s, msg.ChatID, msg.ID)
+		c, _, err := s.Get(t.Context(), msg.ChatID)
+		require.NoError(t, err)
+		assert.Equal(t, want, c.Sandbox)
+	}
+}
+
+// A create with no record, and one the machine cannot do, write nothing.
+func TestSend_CreateRefusesItsSandbox(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("none"), "hi", SendContext{PermissionMode: permissions.ModeManual})
+	assert.ErrorIs(t, err, ErrBadRequest, "no record")
+	for name, tc := range refusedSandboxes {
+		s.sandboxState = tc.state
+		_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(name), "hi",
+			SendContext{Sandbox: &ChatSandbox{Enabled: *tc.patch.Enabled, Network: *tc.patch.Network}, PermissionMode: permissions.ModeManual})
+		assert.ErrorIs(t, err, ErrBadRequest, name)
+	}
+	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
+}
+
+// --- the live switch ---
+
+// A chat's session reads the row at each read. A chat that cannot be read, or
+// is gone, is an error, never a side.
+func TestAChatsSessionReadsItsSandboxLive(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	sess := s.sessionFor(c.ID)
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false), Network: new(true)})
+
+	got, err := sess.ReadSandbox(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, session.Sandbox{Network: true, Generation: 1}, got)
+
+	failed, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, err = sess.ReadSandbox(failed)
+	assert.Error(t, err)
+	_, err = sess.GrantedFolders(failed)
+	assert.Error(t, err, "nor does it answer no folders")
+	_, err = sess.SandboxedFolders(failed)
+	assert.Error(t, err, "nor to an approved command")
+	_, err = s.sessionFor(ChatID(appdb.NewID())).ReadSandbox(t.Context())
+	assert.ErrorIs(t, err, ErrChatGone)
+}
+
+// A set reaches a running turn's next command: coming in confines it, unasked,
+// and leaving makes it ask before it runs outside. The command authorized
+// before keeps its side.
+func TestASetReachesTheTurnsNextCommand(t *testing.T) {
+	t.Parallel()
+
+	for name, in := range map[string]bool{"turning it on confines the next command": true, "turning it off makes the next command ask": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var s *service
+			sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
+				if n == 0 {
+					_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: &in})
+					assert.NoError(t, err)
+				}
+			}}
+			s = startServiceWithTool(t, sh)
+			s.sandboxState = withNetwork
+			c := seedChat(t, s.db, aChat("1", time.Now()))
+			patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(!in)})
+			fakeOf(s).SetToolCalls(commandCall)
+			fakeOf(s).QueueToolCalls([]llm.Block{commandCall})
+
+			msg := send(t, s, &c.ID, "1", "hi")
+			_, asked := awaitCall(t, s, c.ID, msg.ID, "sh", ToolCallAwaitingApproval)
+			approve(t, s, asked.Approval.ID, true)
+			awaitSettled(t, s, msg.ChatID, msg.ID)
+
+			want := []string{"ran outside", "ran in the sandbox, network="}
+			if !in {
+				want = []string{want[1], want[0]}
+			}
+			assert.Equal(t, want, resultsOf(t, s, msg.RunID))
+		})
+	}
+}
+
+// A set reaches an agent that started before it, at its next command.
+func TestASetReachesARunningSubagent(t *testing.T) {
+	t.Parallel()
+
+	var s *service
+	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
+		if n == 0 {
+			subagentFake(s, "Look.").SetToolCalls(commandCall)
+			_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Network: new(true)})
+			assert.NoError(t, err)
+		}
+	}}
+	s = startServiceWithAgent(t, sh)
+	s.sandboxState = withNetwork
+	fakeOf(s).SetToolCalls(agentCall("Look."))
+	subagentFake(s, "Look.").SetToolCalls(commandCall)
+
+	msg := sendAndSettle(t, s, nil, "1", "1", "look")
+	awaitTasks(t, s, msg.ChatID)
+
+	runs := subagentRuns(t, s.db, msg.RunID)
+	require.Len(t, runs, 1)
+	assert.Equal(t, []string{"ran in the sandbox, network=", "ran in the sandbox, network=chat"}, resultsOf(t, s, runs[0].id))
+}
+
+// Leaving keeps network: back in the sandbox a command reaches the internet
+// with no further set.
+func TestAChatBackInTheSandboxHasItsNetworkAgain(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, &commandTool{name: "sh"})
+	s.sandboxState = withNetwork
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	for _, p := range []ChatSandboxPatch{{Network: new(true)}, {Enabled: new(false)}, {Enabled: new(true)}} {
+		patchSandbox(t, s, c.ID, p)
+	}
+	fakeOf(s).SetToolCalls(commandCall)
+
+	msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+
+	assert.Equal(t, []string{"ran in the sandbox, network=chat"}, resultsOf(t, s, msg.RunID))
+}
+
+// A turn is offered the same tools and system prompt on either side: the box
+// follows the machine, never the chat's switch.
+func TestTheBoxDoesNotFollowTheSwitch(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, &commandTool{name: "sh"})
+	s.sandboxState = withNetwork
+	first := sendAndSettle(t, s, nil, "1", "1", "hi")
+	in := fakeOf(s).LastRequest()
+	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	sendAndSettle(t, s, &first.ChatID, "1", "2", "hi")
+	out := fakeOf(s).LastRequest()
+
+	assert.Equal(t, in.Tools, out.Tools)
+	assert.Equal(t, in.SystemPrompt, out.SystemPrompt)
+}
+
+// A set lands while a resend holds the chat, and the resend's turn runs under
+// what it wrote.
+func TestAResendAndASetDoNotExcludeEachOther(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	s.sandboxState = withNetwork
+	first, _ := startTaskTurn(t, s, tt, nil, "1")
+	question := transcriptOf(t, s, first.ChatID)[0]
+	var during sync.Once
+	s.finishWrite = func(ctx context.Context, id TaskID, end taskEnd) error {
+		during.Do(func() {
+			_, err := s.SetSandbox(context.Background(), first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+			assert.NoError(t, err)
+		})
+		return s.finishRow(ctx, id, end)
+	}
+
+	got := resend(t, s, first.ChatID, question.ID, "2", "never mind")
+
+	awaitSettled(t, s, first.ChatID, got.ID)
+	assert.Equal(t, map[string]string{"commands": "outside"}, sandboxFieldsOf(t, s, first.ChatID))
+}
+
+// --- a request is good for one generation ---
+
+// withdrawnIn and withdrawnOutside are what the model reads for a withdrawn
+// command, by where the chat's commands run now.
+const (
+	withdrawnIn      = "The chat's sandbox setting changed before this command was approved, so it did not run. Commands now run in the sandbox. Send it again if it is still needed."
+	withdrawnOutside = "The chat's sandbox setting changed before this command was approved, so it did not run. Commands now run outside the sandbox, each after the user approves it. Send it again if it is still needed."
+)
+
+// outsideChat is a chat whose commands run outside the sandbox.
+func outsideChat(t *testing.T, s *service) Chat {
+	t.Helper()
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	return patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+}
+
+// assertWithdrawn is that the run's one call never ran: its approval is
+// withdrawn, and the model reads text.
+func assertWithdrawn(t *testing.T, s *service, msg ChatMessage, text string) {
+	t.Helper()
+	rows := toolCallRows(t, s.db, msg.RunID)
+	require.Len(t, rows, 1)
+	assert.False(t, rows[0].hasStarted)
+	assert.Equal(t, text, rows[0].result)
+	assert.Equal(t, ApprovalWithdrawn, approvalRows(t, s.db)[0].status)
+}
+
+// Turning the sandbox on withdraws a command that waits to run outside it: it
+// does not run, a late approval finds nothing, and the model is told where
+// commands run now.
+func TestAWaitingCommandIsWithdrawnWhenTheChatComesIn(t *testing.T) {
+	t.Parallel()
+
+	sh := &commandTool{name: "sh"}
+	s := startServiceWithTool(t, sh)
+	s.sandboxState = withNetwork
+	c := outsideChat(t, s)
+	fakeOf(s).SetToolCalls(commandCall)
+	msg := send(t, s, &c.ID, "1", "hi")
+	_, id := awaitRequest(t, s, msg)
+
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)})
+
+	settled := awaitSettled(t, s, c.ID, msg.ID)
+	assertWithdrawn(t, s, msg, withdrawnIn)
+	call := toolCallsOf(t, settled)[0]
+	assert.Equal(t, ToolCallNotRun, call.Status)
+	assert.Equal(t, ApprovalWithdrawn, call.Approval.Status)
+	delivered, err := s.Approve(t.Context(), id, DecisionOnce)
+	require.NoError(t, err)
+	assert.False(t, delivered)
+	assert.Zero(t, sh.runs)
+}
+
+// A subagent's waiting command is withdrawn as its parent's is.
+func TestASubagentsWaitingCommandIsWithdrawn(t *testing.T) {
+	t.Parallel()
+
+	sh := &commandTool{name: "sh"}
+	s := startServiceWithAgent(t, sh)
+	s.sandboxState = withNetwork
+	c := outsideChat(t, s)
+	fakeOf(s).SetToolCalls(agentCall("Look."))
+	subagentFake(s, "Look.").SetToolCalls(commandCall)
+	msg := send(t, s, &c.ID, "1", "look")
+	awaitSettled(t, s, c.ID, msg.ID)
+	awaitCall(t, s, c.ID, msg.ID, "sh", ToolCallAwaitingApproval)
+
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)})
+
+	awaitTasks(t, s, c.ID)
+	runs := subagentRuns(t, s.db, msg.RunID)
+	require.Len(t, runs, 1)
+	assert.Equal(t, []string{withdrawnIn}, resultsOf(t, s, runs[0].id))
+	assert.Zero(t, sh.runs)
+}
+
+// Leaving the sandbox withdraws a sandboxed command that waits for network: it
+// never runs outside on that request.
+func TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves(t *testing.T) {
+	t.Parallel()
+
+	sh := &commandTool{name: "sh"}
+	s := startServiceWithTool(t, sh)
+	s.sandboxState = withNetwork
+	fakeOf(s).SetToolCalls(llm.StagedCall("sh", networkCall))
+	msg := send(t, s, nil, "1", "hi")
+	awaitRequest(t, s, msg)
+
+	patchSandbox(t, s, msg.ChatID, ChatSandboxPatch{Enabled: new(false)})
+
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+	assertWithdrawn(t, s, msg, withdrawnOutside)
+	assert.Zero(t, sh.runs)
+}
+
+// A set between a command's gate and its request opens no request: the command
+// ends with no approval, never shown to the user.
+func TestASetBetweenTheGateAndTheRequestOpensNone(t *testing.T) {
+	t.Parallel()
+
+	var s *service
+	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: new(true)})
+		assert.NoError(t, err)
+	}}
+	s = startServiceWithTool(t, sh)
+	s.sandboxState = withNetwork
+	c := outsideChat(t, s)
+	fakeOf(s).SetToolCalls(commandCall)
+
+	msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+
+	assert.Equal(t, []string{withdrawnIn}, resultsOf(t, s, msg.RunID))
+	assert.Empty(t, approvalRows(t, s.db))
+	assert.Zero(t, sh.runs)
+	s.turnsMu.Lock()
+	defer s.turnsMu.Unlock()
+	assert.Empty(t, s.pending)
+}
+
+// An approval is not written when the chat's sandbox cannot be read.
+func TestAnApprovalWhoseChatIsGoneIsNotWritten(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, &commandTool{name: "sh"})
+	j := &runJournal{s: s}
+	a := approval{Status: ApprovalPending}
+
+	err := j.endApproval(t.Context(), &waiter{chatID: "gone", isCommand: true}, &a, decision{status: ApprovalApproved})
+
+	require.ErrorIs(t, err, ErrChatGone)
+	assert.Equal(t, ApprovalPending, a.Status)
+	assert.Empty(t, approvalRows(t, s.db))
+}
+
+// A withdrawn command's refusal names no side when the chat cannot be read.
+func TestAWithdrawnCommandWhoseChatIsGoneIsToldNoSide(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, &commandTool{name: "sh"})
+
+	var refusal *tools.Refusal
+	require.ErrorAs(t, s.withdrawn(t.Context(), "gone"), &refusal)
+	assert.Equal(t, "The chat's sandbox setting changed before this command was approved, so it did not run. "+
+		"Send it again if it is still needed.", refusal.Result)
+}
+
+// An approving answer whose waiter is already claimed when a set commits is
+// written withdrawn: the answer's own transaction compares the generation.
+func TestASetWhileAnAnswerIsWrittenWithdrawsIt(t *testing.T) {
+	t.Parallel()
+
+	sh := &commandTool{name: "sh"}
+	s := startServiceWithTool(t, sh)
+	s.sandboxState = withNetwork
+	c := outsideChat(t, s)
+	s.beforeAnswer = func() {
+		_, err := s.SetSandbox(context.Background(), c.ID, ChatSandboxPatch{Enabled: new(true)})
+		assert.NoError(t, err)
+	}
+	fakeOf(s).SetToolCalls(commandCall)
+	msg := send(t, s, &c.ID, "1", "hi")
+	_, id := awaitRequest(t, s, msg)
+
+	approve(t, s, id, true)
+
+	awaitSettled(t, s, c.ID, msg.ID)
+	assertWithdrawn(t, s, msg, withdrawnIn)
+	assert.Zero(t, sh.runs)
+}
+
+// A denial stands whatever the chat's sandbox did meanwhile.
+func TestADenialIsNeverWithdrawn(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, &commandTool{name: "sh"})
+	s.sandboxState = withNetwork
+	c := outsideChat(t, s)
+	s.beforeAnswer = func() {
+		_, err := s.SetSandbox(context.Background(), c.ID, ChatSandboxPatch{Enabled: new(true)})
+		assert.NoError(t, err)
+	}
+	fakeOf(s).SetToolCalls(commandCall)
+	msg := send(t, s, &c.ID, "1", "hi")
+	_, id := awaitRequest(t, s, msg)
+
+	approve(t, s, id, false)
+
+	awaitSettled(t, s, c.ID, msg.ID)
+	assert.Equal(t, ApprovalDenied, approvalRows(t, s.db)[0].status)
+}
+
+// A request does not come back with its side: outside, in, then outside again
+// leaves the first request withdrawn, though the chat is where its gate read it.
+func TestARequestDoesNotComeBackWithItsSide(t *testing.T) {
+	t.Parallel()
+
+	var s *service
+	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
+		for _, in := range []bool{true, false} {
+			_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: &in})
+			assert.NoError(t, err)
+		}
+	}}
+	s = startServiceWithTool(t, sh)
+	s.sandboxState = withNetwork
+	c := outsideChat(t, s)
+	fakeOf(s).SetToolCalls(commandCall)
+
+	msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+
+	assert.Equal(t, []string{withdrawnOutside}, resultsOf(t, s, msg.RunID))
+	assert.Zero(t, sh.runs)
+}
+
+// A set of network withdraws nothing, and a request that runs on no side of the
+// sandbox, to read a file say, outlives a set of the switch.
+func TestWhatASetDoesNotWithdraw(t *testing.T) {
+	t.Parallel()
+
+	readFile := approvingTool{name: "file", approval: tools.Approval{Cwd: "/work"}}
+	for name, tc := range map[string]struct {
+		tool  tools.Tool
+		call  llm.Block
+		patch ChatSandboxPatch
+	}{
+		"a network request, on a set of network": {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), ChatSandboxPatch{Network: new(true)}},
+		"a file request, on a set of the switch": {readFile, llm.StagedCall("file", `{}`), ChatSandboxPatch{Enabled: new(false)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := startServiceWithTool(t, tc.tool)
+			s.sandboxState = withNetwork
+			fakeOf(s).SetToolCalls(tc.call)
+			msg := send(t, s, nil, "1", "hi")
+			_, id := awaitRequest(t, s, msg)
+
+			patchSandbox(t, s, msg.ChatID, tc.patch)
+			approve(t, s, id, true)
+
+			awaitSettled(t, s, msg.ChatID, msg.ID)
+			assert.Equal(t, ApprovalApproved, approvalRows(t, s.db)[0].status)
+			assert.True(t, toolCallRows(t, s.db, msg.RunID)[0].hasStarted)
+		})
+	}
+}
+
+// --- the model is told ---
+
+// sectionsTold is the Sandbox sections f's one run was sent in its rounds, in
+// order: its last request holds them all.
+func sectionsTold(t *testing.T, f *llm.Fake) []string {
+	t.Helper()
+	requests := f.Requests()
+	require.NotEmpty(t, requests)
+	messages := requests[len(requests)-1].Messages
+	var out []string
+	for _, b := range messages[len(messages)-1].Blocks {
+		if b.Type == llm.BlockContext {
+			out = append(out, b.Text)
+		}
+	}
+	return out
+}
+
+// The sections a chat with no folders and no cloud platforms is told.
+const (
+	toldOutside = "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```"
+	toldIn      = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```"
+	toldNetwork = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"on for this chat\"}\n```"
+)
+
+// A change made while a tool runs is told with that round's results, before the
+// model writes its next command: the side, the network, a folder grant or a
+// cloud platform's switch. With no change nothing is told.
+func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, s *service, id ChatID, home string)
+		want   string
+	}{
+		"nothing": {func(*testing.T, *service, ChatID, string) {}, ""},
+		"the side": {func(t *testing.T, s *service, id ChatID, _ string) {
+			patchSandbox(t, s, id, ChatSandboxPatch{Enabled: new(false)})
+		}, `{"commands":"outside"}`},
+		"the network": {func(t *testing.T, s *service, id ChatID, _ string) {
+			patchSandbox(t, s, id, ChatSandboxPatch{Network: new(true)})
+		}, `"network":"on for this chat"`},
+		"a folder grant": {func(t *testing.T, s *service, id ChatID, home string) {
+			grantFolder(t, s.grants, id, home, foldercheck.Read)
+		}, `"read":["`},
+		"a cloud platform's switch": {func(t *testing.T, s *service, _ ChatID, _ string) {
+			require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
+		}, `{"commands":"sandboxed","network":"off"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				s    *service
+				home string
+				chat ChatID
+			)
+			tool := testTool{name: "change", run: func(context.Context, json.RawMessage) (string, bool) {
+				tc.change(t, s, chat, home)
+				return "done", false
+			}}
+			s = startServiceWithTool(t, tool)
+			home = grantable(t, s)
+			s.sandboxState = withNetwork
+			s.cloudTargets = []permissions.Target{permissions.AWS}
+			c := seedChat(t, s.db, aChat("1", time.Now()))
+			chat = c.ID
+			fakeOf(s).SetToolCalls(llm.StagedCall("change", `{}`))
+
+			sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+
+			told := sectionsTold(t, fakeOf(s))
+			if tc.want == "" {
+				assert.Empty(t, told)
+				return
+			}
+			require.Len(t, told, 1)
+			assert.Contains(t, told[0], tc.want)
+		})
+	}
+}
+
+// Repeated switches reach the same run: each change is told, the return
+// included, though it is what the turn started with, and the next question
+// after it says the section again, since the newest question's is stale.
+func TestEveryChangeIsToldTheReturnIncluded(t *testing.T) {
+	t.Parallel()
+
+	var s *service
+	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: new(n > 0)})
+		assert.NoError(t, err)
+	}}
+	s = startServiceWithTool(t, sh)
+	s.sandboxState = withNetwork
+	fakeOf(s).SetToolCalls(commandCall)
+	fakeOf(s).QueueToolCalls([]llm.Block{commandCall}, []llm.Block{commandCall})
+
+	msg := send(t, s, nil, "1", "hi")
+	_, asked := awaitCall(t, s, msg.ChatID, msg.ID, "sh", ToolCallAwaitingApproval)
+	approve(t, s, asked.Approval.ID, true)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+
+	assert.Equal(t, []string{toldOutside, toldIn}, sectionsTold(t, fakeOf(s)))
+	assert.Equal(t, []string{"ran in the sandbox, network=", "ran outside", "ran in the sandbox, network="}, resultsOf(t, s, msg.RunID))
+	sendAndSettle(t, s, &msg.ChatID, "1", "2", "and?")
+	assert.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockText}, blockTypes(t, questions(t, s, msg.ChatID)[1]), "the section again")
+	sendAndSettle(t, s, &msg.ChatID, "1", "3", "and?")
+	assert.Equal(t, []llm.BlockType{llm.BlockText}, blockTypes(t, questions(t, s, msg.ChatID)[2]), "told already")
+}
+
+// A subagent is told at its next model call after a change.
+func TestASubagentIsToldOfAChange(t *testing.T) {
+	t.Parallel()
+
+	var s *service
+	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) {
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Network: new(true)})
+		assert.NoError(t, err)
+	}}
+	s = startServiceWithAgent(t, sh)
+	s.sandboxState = withNetwork
+	fakeOf(s).SetToolCalls(agentCall("Look."))
+	looker := subagentFake(s, "Look.")
+	looker.SetToolCalls(commandCall)
+
+	msg := sendAndSettle(t, s, nil, "1", "1", "look")
+	awaitTasks(t, s, msg.ChatID)
+
+	assert.Equal(t, []string{toldNetwork}, sectionsTold(t, looker))
+}
+
+// A subagent started after a change starts from the chat's sandbox as it is,
+// whatever its parent's question said.
+func TestASubagentStartsFromTheSandboxAsItIs(t *testing.T) {
+	t.Parallel()
+
+	var s *service
+	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) {
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: new(false)})
+		assert.NoError(t, err)
+	}}
+	s = startServiceWithAgent(t, sh)
+	s.sandboxState = withNetwork
+	fakeOf(s).SetToolCalls(commandCall, agentCall("Look."))
+	looker := subagentFake(s, "Look.")
+
+	msg := sendAndSettle(t, s, nil, "1", "1", "look")
+	awaitTasks(t, s, msg.ChatID)
+
+	require.NotEmpty(t, looker.Requests())
+	brief := looker.Requests()[0].Messages[0].Blocks[0]
+	assert.Contains(t, brief.Text, toldOutside)
+}
+
+// A run knows what it was last told, which its tools' results are read against:
+// the sandbox of the section it was sent, network only where it can be had.
+func TestARunKnowsTheSandboxItWasTold(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		state sandbox.State
+		chat  ChatSandbox
+		want  session.Sandbox
+		ok    bool
+	}{
+		"in, with network":           {withNetwork, ChatSandbox{Enabled: true, Network: true}, session.Sandbox{Enabled: true, Network: true}, true},
+		"in, network unavailable":    {sandbox.State{Available: true}, ChatSandbox{Enabled: true, Network: true}, session.Sandbox{Enabled: true}, true},
+		"outside":                    {withNetwork, ChatSandbox{Network: true}, session.Sandbox{}, true},
+		"no sandbox on this machine": {sandbox.State{}, inSandbox, session.Sandbox{}, false},
+	} {
+		s := &service{sandboxState: tc.state}
+		state := sandboxState{sandbox: tc.chat}
+		got, ok := s.newBriefing("", s.withSandbox("", state), tc.chat).told()
+		assert.Equal(t, tc.ok, ok, name)
+		assert.Equal(t, tc.want, got, name)
+	}
+}
+
+// A chat whose sandbox cannot be read tells the model nothing.
+func TestAnUnreadSandboxTellsNothing(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	b := s.newBriefing(ChatID(appdb.NewID()), toldIn, inSandbox)
+
+	assert.Empty(t, b.update(t.Context()))
+	told, ok := b.told()
+	assert.True(t, ok)
+	assert.Equal(t, session.Sandbox{Enabled: true}, told)
+}
+
+// --- the folders of a send ---
+
+// countingChecker counts the stored folders it checks.
+type countingChecker struct {
+	foldergrants.Checker
+	checked atomic.Int32
+}
+
+func (c *countingChecker) CheckStoredFolder(ctx context.Context, path string, access foldercheck.Access) error {
+	c.checked.Add(1)
+	return c.Checker.CheckStoredFolder(ctx, path, access)
+}
+
+// A chat outside the sandbox has no folder checked on disk as a send starts, a
+// create's included.
+func TestASendOutsideTheSandboxChecksNoFolder(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	home := grantable(t, s)
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	checks := &countingChecker{Checker: s.settings}
+	s.grants = grantsOn(t, s.db, checks, true)
+	grantFolder(t, s.grants, "", filepath.Join(home, "code"), foldercheck.Read)
+	made := checks.checked.Load()
+
+	sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+	msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("2"), "hi",
+		SendContext{Sandbox: &ChatSandbox{}, PermissionMode: permissions.ModeManual})
+	require.NoError(t, err)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+
+	assert.Equal(t, made, checks.checked.Load())
+}
+
+// A chat that comes into the sandbox as a send starts has its folders read then,
+// and the question names them.
+func TestASendReadsTheFoldersOfAChatThatComesIn(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	code := filepath.Join(grantable(t, s), "code")
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
+	s.onFoldersRead = func() { patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)}) }
+
+	sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+
+	path, err := json.Marshal(code)
+	require.NoError(t, err)
+	assert.Contains(t, newestContextOf(t, s, c.ID), string(path))
+	assert.Len(t, questions(t, s, c.ID), 1)
+}
+
+// A command approved in the sandbox keeps its folders when the chat leaves before
+// it starts; one that reads the switch has none.
+func TestAnApprovedCommandKeepsItsFolders(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	code := filepath.Join(grantable(t, s), "code")
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
+	sess := s.sessionFor(c.ID)
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+
+	folders, err := sess.SandboxedFolders(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}}, folders)
+	assert.Empty(t, grantedFolders(t, sess))
+}

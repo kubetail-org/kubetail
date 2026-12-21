@@ -101,7 +101,7 @@ func TestNoGCPCredentialEntersTheSandbox(t *testing.T) {
 	for _, v := range []string{usersToken, "/kubetail-test/adc-key-file.json", "/kubetail-test/users-gcloud-config"} {
 		patterns = append(patterns, spelled(v))
 	}
-	text, isError := tl.Run(t.Context(), rt, command(
+	text, isError := gated(t, tl, rt, command(
 		`curl -sS -x "http://127.0.0.1:$CLOUDSDK_PROXY_PORT" -H "Authorization: Bearer $CLOUDSDK_AUTH_ACCESS_TOKEN" `+
 			`http://logging.gcp.kubetail.invalid/v2/projects/p/logs; echo; `+
 			// The control: the same spelling finds a variable that is there.

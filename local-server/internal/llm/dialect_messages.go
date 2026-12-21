@@ -323,15 +323,17 @@ func (w messagesWire) answeredServerCalls(blocks []Block) []Block {
 }
 
 // unfold is one assistant row as the wire's messages: each run of
-// tool_result blocks is a user message, and the blocks between two runs (text,
-// thinking, the calls a run answers) an assistant message. A row with no tool
-// blocks is one assistant message; an empty one is none.
+// tool_result blocks, with the context told after it, is a user message, and the
+// blocks between two runs (text, thinking, the calls a run answers) an assistant
+// message. A row with no tool blocks is one assistant message; an empty one is
+// none.
 func (w messagesWire) unfold(blocks []Block) []anthropic.MessageParam {
 	var out []anthropic.MessageParam
+	users := func(b Block) bool { return b.Type == BlockToolResult || b.Type == BlockContext }
 	for len(blocks) > 0 {
-		results := blocks[0].Type == BlockToolResult
+		results := users(blocks[0])
 		n := 1
-		for n < len(blocks) && (blocks[n].Type == BlockToolResult) == results {
+		for n < len(blocks) && users(blocks[n]) == results {
 			n++
 		}
 		content := w.content(blocks[:n])

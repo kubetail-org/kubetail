@@ -226,9 +226,10 @@ func (w chatWire) thinking(delta openai.ChatCompletionChunkChoiceDelta) string {
 // conversation is the messages as the API takes them: the system
 // prompt first, since this wire has no field of its own for it; a user row as
 // one message; an assistant row in the wire's alternation, each run of text and
-// the calls after it one assistant message and each result a tool message. A
-// thinking block is not sent and does not split a run. Every call goes under the
-// id replayIDs gives it. A message with nothing to say is left out.
+// the calls after it one assistant message, each result a tool message with the
+// context told after it. A thinking block is not sent and does not split a run.
+// Every call goes under the id replayIDs gives it. A message with nothing to say
+// is left out.
 func (w chatWire) conversation(systemPrompt string, msgs []Message) []openai.ChatCompletionMessageParamUnion {
 	var out []openai.ChatCompletionMessageParamUnion
 	if systemPrompt != "" {
@@ -256,7 +257,8 @@ func (w chatWire) conversation(systemPrompt string, msgs []Message) []openai.Cha
 			}
 		}
 		foreign := m.foreign(w.providerID, DialectChatCompletions)
-		for _, b := range stripForeign(w.providerID, DialectChatCompletions, m) {
+		blocks := stripForeign(w.providerID, DialectChatCompletions, m)
+		for i, b := range blocks {
 			switch b.Type {
 			case BlockToolUse:
 				calls = append(calls, w.toolCall(b, ids.mint(b.ID, foreign)))
@@ -264,8 +266,19 @@ func (w chatWire) conversation(systemPrompt string, msgs []Message) []openai.Cha
 				// IsError has no field here: the loop's refusals are {"error":…}
 				// text the model reads either way.
 				flush()
-				out = append(out, openai.ToolMessage(b.Text, ids.of(b.ID)))
+				result := b.Text
+				for _, told := range blocks[i+1:] {
+					if told.Type != BlockContext {
+						break
+					}
+					// Mistral refuses a user message right after a tool's.
+					result += "\n\n" + told.wireText()
+				}
+				out = append(out, openai.ToolMessage(result, ids.of(b.ID)))
 			case BlockText, BlockContext, BlockTaskNotification:
+				if b.Type == BlockContext && m.Role == "assistant" {
+					continue // sent with the result before it
+				}
 				text = append(text, b)
 			}
 		}

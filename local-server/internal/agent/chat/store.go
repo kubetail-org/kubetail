@@ -134,7 +134,7 @@ func count(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: t
 
 func insertChat(ctx context.Context, st stmts, c Chat) error {
 	_, err := st.Exec(ctx, stmtInsertChat,
-		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.SandboxDisabled, c.NetworkEnabled, string(c.PermissionMode),
+		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.Sandbox.Enabled, c.Sandbox.Network, string(c.PermissionMode),
 		c.ProviderID, c.ModelID, nullString(c.Effort), millis(c.CreatedAt), millis(c.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert chat: %w", err)
@@ -163,28 +163,15 @@ func renameChat(ctx context.Context, st stmts, id ChatID, title string, at time.
 	return c, true, nil
 }
 
-// setSandboxDisabled writes a chat's switch and returns the row it wrote.
-// No row means no chat.
-func setSandboxDisabled(ctx context.Context, st stmts, id ChatID, disabled bool) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetSandboxDisabled, disabled, string(id)))
+// setSandbox writes the fields of a chat's sandbox the patch names and returns
+// the row it wrote. No row means no chat.
+func setSandbox(ctx context.Context, st stmts, id ChatID, patch ChatSandboxPatch) (Chat, bool, error) {
+	c, err := scanChat(st.QueryRow(ctx, stmtSetSandbox, string(id), patch.Enabled, patch.Network))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Chat{}, false, nil
 	}
 	if err != nil {
-		return Chat{}, false, fmt.Errorf("set sandbox disabled: %w", err)
-	}
-	return c, true, nil
-}
-
-// setNetworkEnabled writes a chat's network switch and returns the row it
-// wrote. No row means no chat.
-func setNetworkEnabled(ctx context.Context, st stmts, id ChatID, enabled bool) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetNetworkEnabled, enabled, string(id)))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Chat{}, false, nil
-	}
-	if err != nil {
-		return Chat{}, false, fmt.Errorf("set network enabled: %w", err)
+		return Chat{}, false, fmt.Errorf("set sandbox: %w", err)
 	}
 	return c, true, nil
 }
@@ -273,7 +260,7 @@ func scanChat(s scanner) (Chat, error) {
 		mode                 string
 		createdAt, updatedAt int64
 	)
-	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode,
+	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.Sandbox.Enabled, &c.Sandbox.Network, &c.SandboxGeneration, &mode,
 		&c.ProviderID, &c.ModelID, &c.Effort, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
 		return Chat{}, err
 	}
@@ -619,19 +606,19 @@ func viewCall(ctx context.Context, st stmts, box tools.Box, chatID ChatID, id To
 	return "", view, false, nil
 }
 
-// newestContext is the context the model currently holds for the chat: the text
-// of the newest context block among its questions, the Time section's own
-// blocks left out, or "" when it holds none.
-func newestContext(ctx context.Context, st stmts, id ChatID) (string, error) {
-	var text string
-	err := st.QueryRow(ctx, stmtSelectNewestContext, string(id), timeHeading).Scan(&text)
+// newestContext is the text of the newest context block among the chat's
+// questions, the Time section's own blocks left out, or "" when it holds none.
+// stale is whether an answer since told the model of a change to it, so the next
+// question sends its context whatever that text says.
+func newestContext(ctx context.Context, st stmts, id ChatID) (text string, stale bool, err error) {
+	err = st.QueryRow(ctx, stmtSelectNewestContext, string(id), timeHeading).Scan(&text, &stale)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return "", false, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("newest context: %w", err)
+		return "", false, fmt.Errorf("newest context: %w", err)
 	}
-	return text, nil
+	return text, stale, nil
 }
 
 func insertLLMCall(ctx context.Context, st stmts, c llmCallEntry) error {

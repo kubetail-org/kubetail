@@ -24,7 +24,6 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
-	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 )
 
@@ -34,18 +33,11 @@ func serviceWithClusterCards(t *testing.T, clusterCards ClusterCards) *service {
 	return startServiceWith(t, t.TempDir(), fakeLLM(), clusterCards, testReaders, noLists)
 }
 
-// sendAndSettle is one turn, run to its end so the next send is not refused. It
-// sends the chat's switch as stored, as a sender who read the list would, and
-// starts a new chat in the sandbox.
+// sendAndSettle is one turn, run to its end so the next send is not refused. A
+// new chat starts in the sandbox.
 func sendAndSettle(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.ClusterID, key, text string) ChatMessage {
 	t.Helper()
-	var disabled bool
-	if chatID != nil {
-		c, _, err := s.Get(t.Context(), *chatID)
-		require.NoError(t, err)
-		disabled = c.SandboxDisabled
-	}
-	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, SendSwitches{SandboxDisabled: disabled}, "fake", "fake", "high", reqID(key), text, SendContext{PermissionMode: permissions.ModeManual})
+	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, "fake", "fake", "high", reqID(key), text, newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	return msg
@@ -79,7 +71,7 @@ func questions(t *testing.T, s *service, chatID ChatID) []ChatMessage {
 // newestContextOf is the context the model currently holds for the chat.
 func newestContextOf(t *testing.T, s *service, chatID ChatID) string {
 	t.Helper()
-	card, err := newestContext(t.Context(), s.store.Stmts(), chatID)
+	card, _, err := newestContext(t.Context(), s.store.Stmts(), chatID)
 	require.NoError(t, err)
 	return card
 }
@@ -185,7 +177,7 @@ func TestAReplayRendersNoCard(t *testing.T) {
 	s := serviceWithClusterCards(t, clusterCards)
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "one", newChat)
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("1"), "one", newChat)
 	require.NoError(t, err)
 
 	assert.Equal(t, first.ID, again.ID)
@@ -236,7 +228,7 @@ func TestSendRefusedWhileATurnRunsWritesNoCard(t *testing.T) {
 
 	first := send(t, s, nil, "1", "one")
 	clusterCards.set("card two")
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "two", SendContext{})
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", "fake", "fake", "high", reqID("2"), "two", SendContext{})
 	require.ErrorIs(t, err, ErrTurnInFlight)
 
 	assert.Equal(t, s.withWorkspace("card one", first.ChatID), newestContextOf(t, s, first.ChatID))
@@ -292,7 +284,7 @@ func TestSendIntoAChatDeletedWhileItsCardRendersIsGone(t *testing.T) {
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
 	clusterCards.chatID = first.ChatID
-	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "two", SendContext{})
+	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", "fake", "fake", "high", reqID("2"), "two", SendContext{})
 
 	require.ErrorIs(t, err, ErrChatGone)
 	chats, err := s.List(t.Context())

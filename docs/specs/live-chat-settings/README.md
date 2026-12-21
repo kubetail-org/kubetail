@@ -1,12 +1,10 @@
 # Make each chat's settings live, like a Claude Code session
 
-This sequence covers [issue #2723](https://github.com/kubetail-org/kubetail/issues/2723). Each step is one implementation PR into `wip/live-chat-settings`, built after the step before it has landed there. Each carries its own tests, passes CI on its own, and lands the docs its *When it lands* section lists.
+This sequence covers [issue #2723](https://github.com/kubetail-org/kubetail/issues/2723). Each step was one implementation PR into `wip/live-chat-settings`, built after the step before it had landed there.
 
-A draft PR from `wip/live-chat-settings` into `main` opens once this README is accepted. It shows the integrated change as it grows, is where the integrated review happens, and lands the sequence once step 3 is done.
+The draft PR from `wip/live-chat-settings` into `main` shows the integrated change, is where the integrated review happens, and lands the sequence.
 
-| Step | Spec | Builds |
-| --- | --- | --- |
-| 3 | [The sandbox record](3-sandbox-record.md) | The chat's sandbox as one live record: its switch, read at each command, and network as an option that sleeps outside it |
+Every step has landed on the branch.
 
 ## Goal
 
@@ -14,7 +12,7 @@ A chat's settings work like a Claude Code session's. The settings in the chat's 
 
 For example, a chat on `prod` is at **Manual**. The user asks the agent to roll out a change, and it starts a background subagent to watch the rollout. The user switches the chat to **Read-only**. The subagent's next write is refused. Changing `prod`'s mode in Settings instead changes only the chats opened on `prod` after it.
 
-## The model every step builds on
+## The model
 
 **A chat has three settings, set in its composer**:
 

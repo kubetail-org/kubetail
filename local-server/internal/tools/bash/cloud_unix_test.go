@@ -387,7 +387,7 @@ func TestACurlTrustsTheRunsCertificate(t *testing.T) {
 	p.tls, p.exports, p.atDoor = true, true, true
 	tl.cloud = Cloud{Platforms: []CloudPlatform{p}, Switches: switchesOn(permissions.Azure).read}
 
-	text, isError := tl.Run(t.Context(), chatRuntime(t, session.Chat, nil),
+	text, isError := gated(t, tl, chatRuntime(t, session.Chat, nil),
 		command(`curl -sS --cacert "$FAKE_CA" -H "`+tokenHeader+`: $FAKE_TOKEN" "https://$FAKE_DOOR/x"`))
 
 	require.False(t, isError, text)
@@ -450,7 +450,7 @@ func TestEveryCloudPlatformAndTheClusterAnswerInOneRun(t *testing.T) {
 	}
 	rt := tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Session: session.Session{Kind: session.Chat, Policy: askSession.Policy}}
 
-	text, isError := tl.Run(t.Context(), rt, command(
+	text, isError := gated(t, tl, rt, command(
 		`curl -sS --aws-sigv4 aws:amz:eu-west-1:ec2 -u "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" `+
 			`"$AWS_ENDPOINT_URL/?Action=DescribeInstances&Version=2016-11-15"; echo; `+
 			`curl -sS -x "$HTTP_PROXY" http://api.github.localhost/user; echo; `+

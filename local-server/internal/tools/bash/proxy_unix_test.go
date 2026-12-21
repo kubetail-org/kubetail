@@ -258,7 +258,7 @@ func TestTheGrantDiesWithTheRun(t *testing.T) {
 		lease := &fakeLease{serverUID: "uid-1", conn: api.connection()}
 		tl := proxyTool(t, lease)
 
-		text, isError := tl.Run(t.Context(), clusterRuntime(t), command(watchLine()))
+		text, isError := gated(t, tl, clusterRuntime(t), command(watchLine()))
 
 		require.False(t, isError, text)
 		testutil.Recv(t, api.watchEnded, "the watch to close")
@@ -273,7 +273,7 @@ func TestTheGrantDiesWithTheRun(t *testing.T) {
 		tasks := newFakeTasks(t)
 		rt.Tasks = tasks
 
-		text, isError := tl.Run(t.Context(), rt, background(watchLine()))
+		text, isError := gated(t, tl, rt, background(watchLine()))
 		require.False(t, isError, text)
 		require.Len(t, tasks.started, 1)
 		exit := tasks.started[0].Wait()
@@ -321,7 +321,7 @@ func TestARunThatCannotBeMadeReleasesItsClaim(t *testing.T) {
 	tl := proxyTool(t, lease)
 	tl.runsDir = "/" + strings.Repeat("t", maxSocketPath)
 
-	text, isError := tl.Run(t.Context(), clusterRuntime(t), command("echo ran"))
+	text, isError := gated(t, tl, clusterRuntime(t), command("echo ran"))
 
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)
@@ -375,7 +375,7 @@ func TestASandboxedTaskThatCannotStartEndsItsRun(t *testing.T) {
 			tasks := newFakeTasks(t)
 			rt.Tasks = tasks
 
-			text, isError := tl.Run(t.Context(), rt, background("true"))
+			text, isError := gated(t, tl, rt, background("true"))
 
 			assert.True(t, isError, text)
 			if boxer.cmdErr != nil {
@@ -417,7 +417,7 @@ func TestAClusterThatCannotBeClaimedStillRunsTheCommand(t *testing.T) {
 				acquireErr: c.acquireErr,
 			}
 
-			text, isError := tl.Run(t.Context(), clusterRuntime(t), command("echo ran; "+clientLine()))
+			text, isError := gated(t, tl, clusterRuntime(t), command("echo ran; "+clientLine()))
 
 			assert.True(t, isError)
 			assert.Contains(t, text, "ran\n")
@@ -443,7 +443,7 @@ func TestAClaimThatFailsCouldNotStart(t *testing.T) {
 				acquireErr: acquireErr,
 			}
 
-			text, isError := tl.Run(t.Context(), clusterRuntime(t), command("echo ran"))
+			text, isError := gated(t, tl, clusterRuntime(t), command("echo ran"))
 
 			assert.True(t, isError)
 			assert.True(t, strings.HasPrefix(text, "could not start: "), text)
@@ -468,7 +468,7 @@ func TestARunOnAnotherServerCouldNotStart(t *testing.T) {
 	moved := 0
 	rt.ServerUID, rt.OnServerMoved = "uid-1", func() { moved++ }
 
-	text, isError := tl.Run(t.Context(), rt, command("echo ran"))
+	text, isError := gated(t, tl, rt, command("echo ran"))
 
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)
@@ -485,7 +485,7 @@ func TestARunReachesTheClusterThroughTheProxy(t *testing.T) {
 	lease := &fakeLease{serverUID: "uid-1", conn: api.connection()}
 	tl := proxyTool(t, lease)
 
-	text, isError := tl.Run(t.Context(), clusterRuntime(t), command(clientLine()))
+	text, isError := gated(t, tl, clusterRuntime(t), command(clientLine()))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "web-1\n", text)
@@ -505,7 +505,7 @@ func TestASandboxedRunReachesTheClusterThroughTheProxy(t *testing.T) {
 	tl := proxyTool(t, lease)
 	tl.sandboxer = confining(t)
 
-	text, isError := tl.Run(t.Context(), clusterRuntime(t), command(clientLine()))
+	text, isError := gated(t, tl, clusterRuntime(t), command(clientLine()))
 
 	require.False(t, isError, text)
 	assert.Equal(t, []string{"Bearer users-own"}, api.credentials())
@@ -521,7 +521,7 @@ func TestASandboxedRunReadsASecretRedacted(t *testing.T) {
 	api := newFakeAPI(t)
 	tl := proxyTool(t, &fakeLease{serverUID: "uid-1", conn: api.connection()})
 
-	text, isError := tl.Run(t.Context(), clusterRuntime(t), command(clientLine("secret")))
+	text, isError := gated(t, tl, clusterRuntime(t), command(clientLine("secret")))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "note=[redacted]\n", text)
@@ -533,7 +533,7 @@ func TestASandboxedRunReadsASecretRedacted(t *testing.T) {
 	}
 	asker := &fakeActionAsker{}
 	rt.ActionAsker = asker
-	text, isError = tl.Run(t.Context(), rt, command(clientLine("secret")))
+	text, isError = gated(t, tl, rt, command(clientLine("secret")))
 	require.False(t, isError, text)
 	assert.Equal(t, "note=hunter2\n", text, "a rule allowing Secret reads shows the values")
 	require.Len(t, asker.recorded, 1)
@@ -541,7 +541,7 @@ func TestASandboxedRunReadsASecretRedacted(t *testing.T) {
 
 	tasks := newFakeTasks(t)
 	rt.Tasks = tasks
-	text, isError = tl.Run(t.Context(), rt, background(clientLine("secret")))
+	text, isError = gated(t, tl, rt, background(clientLine("secret")))
 	require.False(t, isError, text)
 	require.Len(t, tasks.started, 1)
 	tasks.started[0].Wait()
@@ -590,7 +590,7 @@ func TestTheGrantDecidesByTheRecordsCluster(t *testing.T) {
 	asker := &fakeActionAsker{}
 	rt.ActionAsker = asker
 
-	text, isError := tl.Run(t.Context(), rt, command(clientLine("delete")))
+	text, isError := gated(t, tl, rt, command(clientLine("delete")))
 
 	require.False(t, isError, text)
 	assert.Equal(t, []string{"kubernetes 7"}, clusters)
@@ -610,7 +610,7 @@ func TestAForegroundGrantAsksThroughTheRuntime(t *testing.T) {
 	asker := &fakeActionAsker{approve: true}
 	rt.ActionAsker = asker
 
-	text, isError := tl.Run(t.Context(), rt, command(clientLine("delete")))
+	text, isError := gated(t, tl, rt, command(clientLine("delete")))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "deleted\n", text)
@@ -619,7 +619,7 @@ func TestAForegroundGrantAsksThroughTheRuntime(t *testing.T) {
 	assert.Equal(t, "/api/v1/namespaces/web/pods/x", asker.asked[0].Path)
 
 	tl = proxyTool(t, &fakeLease{serverUID: "uid-1", conn: api.connection()})
-	text, isError = tl.Run(t.Context(), clusterRuntime(t), command(clientLine("delete")))
+	text, isError = gated(t, tl, clusterRuntime(t), command(clientLine("delete")))
 	assert.True(t, isError)
 	assert.Contains(t, text, "kubetail: this sandbox reads the cluster and changes nothing.")
 }
@@ -636,7 +636,7 @@ func TestABackgroundGrantRefusesWrites(t *testing.T) {
 	tasks := newFakeTasks(t)
 	rt.Tasks = tasks
 
-	text, isError := tl.Run(t.Context(), rt, background(clientLine("delete")))
+	text, isError := gated(t, tl, rt, background(clientLine("delete")))
 	require.False(t, isError, text)
 	require.Len(t, tasks.started, 1)
 	tasks.started[0].Wait()

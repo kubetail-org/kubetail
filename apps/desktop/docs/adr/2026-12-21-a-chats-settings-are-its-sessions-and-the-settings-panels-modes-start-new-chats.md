@@ -3,6 +3,7 @@ title: A chat's settings are its session's, and the Settings panel's modes start
 date: 2026-12-21
 scope: cross-cutting
 status: Accepted
+amended_by: 2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md
 ---
 
 # A chat's settings are its session's, and the Settings panel's modes start new chats

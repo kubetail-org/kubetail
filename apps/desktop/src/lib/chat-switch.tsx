@@ -12,13 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A switch in flight: a chat's sandbox and network switches, its permission
-// mode and its model, and the sandbox default a new chat starts with. A send
-// names what its composer shows, so Send and Ask again hold off from the press
-// until the watch shows the chat at the revision the mutation committed, or a
-// later one: the mutation's answer and the watch's frame are separate streams,
-// and a send between them would pass the old value. A later revision may hold
-// another window's switch over this one's.
+// A switch in flight: a chat's sandbox, its permission mode and its model, and
+// the sandbox default a new chat starts with. A message sent after a press runs
+// under it, so Send and Ask again hold off from the press until the watch shows
+// the chat at the revision the mutation committed, or a later one. The mutation's
+// answer is not enough: the watch's frame is a separate stream, and a send names
+// the model the watch shows. A later revision may hold another window's switch
+// over this one's.
 // The provider sits above the routes, like the outbox, so a pane that remounts
 // meanwhile still waits.
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
@@ -80,12 +80,14 @@ export type ChatSwitching<T> = {
  * One switch of one chat, named by `key`, given the chat's revision the pane's
  * list watch shows. `commit` runs the mutation and answers the revision it
  * committed, or undefined when it failed; errorReportExchange reports the
- * failure.
+ * failure. `merge` joins a value onto the one before it, for a switch whose value
+ * is a patch; without it the newer value stands alone.
  */
 export function useChatSwitch<T>(
   key: string,
   watchedRevision: number | undefined,
   commit: (value: T) => Promise<number | undefined>,
+  merge: (before: T, next: T) => T = (_, next) => next,
 ): ChatSwitching<T> {
   const ctx = useContext(ChatSwitchContext);
   if (!ctx) throw new Error('useChatSwitch must be used within a ChatSwitchProvider');
@@ -120,10 +122,14 @@ export function useChatSwitch<T>(
   // value. The wait ends with the newest commit that answered, a commit before
   // this press's included, since a later one that fails leaves it in the chat.
   const switchTo = (value: T) => {
-    setInFlight((current) => ({ ...current, [key]: { ...current[key], out: true, latest: value } }));
+    const onto = (before: unknown, next: T) => (before === undefined ? next : merge(before as T, next));
+    setInFlight((current) => ({
+      ...current,
+      [key]: { ...current[key], out: true, latest: onto(current[key]?.latest, value) },
+    }));
     const out = queued.get(key);
     if (out) {
-      out.next = value;
+      out.next = onto(out.next, value);
       return;
     }
     const slot: { next?: unknown } = {};
@@ -131,7 +137,7 @@ export function useChatSwitch<T>(
     let answered: { revision: number; value: T } | undefined;
     const run = async (next: T): Promise<void> => {
       const result = await commit(next);
-      if (result !== undefined) answered = { revision: result, value: next };
+      if (result !== undefined) answered = { revision: result, value: onto(answered?.value, next) };
       if (!('next' in slot)) return;
       const newest = slot.next as T;
       delete slot.next;
@@ -143,7 +149,7 @@ export function useChatSwitch<T>(
         const before = current[key];
         const newest = answered?.revision ?? before?.revision;
         if (newest === undefined) return without(current, key);
-        const committed = answered ? answered.value : before?.committed;
+        const committed = answered ? onto(before?.committed, answered.value) : before?.committed;
         return { ...current, [key]: { out: false, revision: newest, committed, latest: committed } };
       });
     });
@@ -162,8 +168,8 @@ export function useChatSwitch<T>(
  * So a waiter's watch can still show the old value for a moment after the
  * answer. The one change held this way is a sandbox default, made in Settings,
  * a dialog over the composer that waits on it, so that window cannot send in
- * the moment. A send that does is refused with KUBETAIL_CHAT_SANDBOX_CHANGED
- * and keeps its draft.
+ * the moment. Another window's composer can: its new chat starts with the default
+ * it drew.
  */
 export function usePendingSwitch(key: string): { pending: boolean; run: (mutation: () => Promise<unknown>) => void } {
   const ctx = useContext(ChatSwitchContext);
