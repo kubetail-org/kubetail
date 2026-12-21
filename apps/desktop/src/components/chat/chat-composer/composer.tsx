@@ -44,6 +44,7 @@ import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
 import { useLogsView } from '@/lib/logs-view';
+import { sentModeInEffect, useClusterMode } from '@/lib/mode-in-effect';
 import { modelOf, seedPick, useModels } from '@/lib/models';
 import { stricter } from '@/lib/permission-modes';
 import { isMacOS, isWindows } from '@/lib/platform';
@@ -52,7 +53,7 @@ import { useRightSidebar } from '@/lib/right-sidebar';
 import { AttachButton } from './attach-button';
 import { AttachmentNotes } from './attachment-notes';
 import { ChatGrants } from './grants';
-import { ModePopover, OutsideModePopover, useClusterMode } from './mode-popover';
+import { ModePopover, OutsideModePopover } from './mode-popover';
 import { NetworkSwitch } from './network-switch';
 import { SandboxPopover } from './sandbox-popover';
 
@@ -349,9 +350,7 @@ export function ChatComposer({
   // A held send is drawn as it left, since Retry resends it so, whatever the
   // chat's switch says by now.
   const shownSandboxDisabled = send.status === 'held' ? send.switches.sandboxDisabled : chatSandboxDisabled;
-  // A resend names no mode, so Retry of a held Edit or Reload runs under the
-  // chat's mode as it is then.
-  const shownMode = send.status === 'held' && send.fromID === null ? send.switches.permissionMode : chatMode;
+  const shownMode = send.status === 'held' ? send.switches.permissionMode : chatMode;
   const inSandbox = sandboxAvailable === true && shownSandboxDisabled !== true;
   // Drawn only while network is on, so a chat that has it can still turn it off.
   const showNetwork = inSandbox && shownNetwork === true;
@@ -372,6 +371,8 @@ export function ChatComposer({
   // Cancel button, so Enter refuses for the same reason the button is not a Send:
   // one turn per chat. With no pick, a press after the catalog's first snapshot
   // says it is empty.
+  // The word on the button, which a send names and Local-Server checks.
+  const sentMode = sentModeInEffect(sandboxAvailable, chatSandboxDisabled, chatMode, clusterMode);
   const canSend =
     settled &&
     clusterID !== undefined &&
@@ -382,6 +383,7 @@ export function ChatComposer({
     chatSandboxDisabled !== undefined &&
     shownNetwork !== undefined &&
     chatMode !== undefined &&
+    sentMode !== undefined &&
     attachments.length <= MAX_ATTACHMENTS &&
     draft.trim() !== '';
   // A new chat's draft waits under its cluster, so with none the box takes no text;
@@ -410,7 +412,13 @@ export function ChatComposer({
   };
 
   const onSend = () => {
-    if (canSend && chatSandboxDisabled !== undefined && shownNetwork !== undefined && chatMode !== undefined) {
+    if (
+      canSend &&
+      chatSandboxDisabled !== undefined &&
+      shownNetwork !== undefined &&
+      chatMode !== undefined &&
+      sentMode !== undefined
+    ) {
       // Read at the press: the sidebar's handle as its viewer wrote it, a window's
       // mirror as its last push left it.
       const shown = viewport.get();
@@ -419,7 +427,12 @@ export function ChatComposer({
         : null;
       void follow(
         submit(
-          { sandboxDisabled: chatSandboxDisabled, networkEnabled: shownNetwork, permissionMode: chatMode },
+          {
+            sandboxDisabled: chatSandboxDisabled,
+            networkEnabled: shownNetwork,
+            permissionMode: chatMode,
+            permissionModeInEffect: sentMode,
+          },
           snapshot,
           onDashboard ? dashboard.context : null,
         ),

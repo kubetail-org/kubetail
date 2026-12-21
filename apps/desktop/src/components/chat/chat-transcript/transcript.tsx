@@ -68,6 +68,7 @@ import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import { useMutationShowingOwnError } from '@/lib/graphql/use-mutation-showing-own-error';
 import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
+import { useSentModeInEffect } from '@/lib/mode-in-effect';
 import { modelOf, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { cutText, descriptionLine } from '@/lib/visible-text';
@@ -1826,16 +1827,35 @@ export function ChatTranscript({
   const last = drawn.at(-1);
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
   const question = failed ? questionOf(messages, last) : null;
+  // Each names the mode the composer's button shows, as its Send does: none
+  // outside the sandbox, where the button names none.
+  const sentMode = useSentModeInEffect(clusterID, sandboxAvailable, sandboxDisabled, permissionMode);
   // What Ask again, Reload and Edit each wait for: the window's cluster, the entry's one
-  // send, and the switches a send names. Only Ask again names the mode: a resend names none.
+  // send, and the switches and the mode a send names.
   const canResend =
-    ready && send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
-  const canAsk = canResend && permissionMode !== undefined;
+    ready &&
+    send.status === 'idle' &&
+    !switching &&
+    sandboxDisabled !== undefined &&
+    networkEnabled !== undefined &&
+    sentMode !== undefined;
   // A question is asked again on what its answer ran on, as it is: a model that has
-  // left the catalog is the server's to refuse, and the composer draws why.
+  // left the catalog is the server's to refuse, and the composer draws why. The
+  // chat's own mode rides only a send that creates a chat.
   const onAskAgain =
-    failed && question !== null && canAsk
-      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode }, last.id)
+    failed && question !== null && canResend
+      ? () =>
+          askAgain(
+            question,
+            pickOf(last)!,
+            {
+              sandboxDisabled,
+              networkEnabled,
+              permissionMode: permissionMode ?? null,
+              permissionModeInEffect: sentMode,
+            },
+            last.id,
+          )
       : undefined;
 
   // Reload and Edit also wait for no turn running: one turn per chat.
@@ -1857,6 +1877,7 @@ export function ChatTranscript({
   if (state === 'failed') unavailable = 'The messages could not be loaded.';
   else if (phase !== 'live') unavailable = 'Waiting for the chat to load.';
   else if (!ready) unavailable = 'Waiting for this cluster.';
+  else if (sentMode === undefined) unavailable = 'Waiting for the permission mode.';
   else if (!canRewind) unavailable = 'This chat is busy. You can send once it is done.';
   else if (rewind && !asking) unavailable = 'This message is no longer in the chat.';
   const confirmRewind = () => {
@@ -1864,7 +1885,7 @@ export function ChatTranscript({
     if (!asking || !canRewind || unavailable !== null) return;
     void resend(
       asking.pick,
-      { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null },
+      { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null, permissionModeInEffect: sentMode },
       askingAttachments,
     );
   };

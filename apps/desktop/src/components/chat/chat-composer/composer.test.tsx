@@ -233,6 +233,7 @@ function Harness({ replaced = false, offered = null, ...props }: HarnessProps) {
                   phase="live"
                   messages={TRANSCRIPT}
                   onCreated={onCreated}
+                  sandboxAvailable={false}
                   sandboxDisabled={false}
                   networkEnabled={false}
                   permissionMode={null}
@@ -277,7 +278,12 @@ function MoveDraft() {
 function RowActions() {
   const { openRewind, resend, askAgain } = useChatOutbox('chat', 'c1', '1');
   const pick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
-  const switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: 'ReadOnly' as const };
+  const switches = {
+    sandboxDisabled: false,
+    networkEnabled: false,
+    permissionMode: 'ReadOnly' as const,
+    permissionModeInEffect: 'ReadOnly' as const,
+  };
   return (
     <>
       <button type="button" onClick={() => openRewind('m1', true, 'edited')}>
@@ -549,6 +555,50 @@ describe('ChatComposer', () => {
     await click('Send');
     expect(screen.getByText("This chat's permission mode changed. Check it, then send again.")).toBeInTheDocument();
     expect(box()).toHaveValue('hello');
+  });
+
+  // A send names the word on the button, which Local-Server works out the same
+  // way and refuses a send that differs from.
+  it.each([
+    [null, 'ReadOnly', 'ReadOnly'],
+    [null, 'Manual', 'Manual'],
+    ['ReadOnly', 'Manual', 'ReadOnly'],
+  ] as const)(
+    "names the mode in effect, the chat's %s under its cluster's %s, as %s",
+    async (permissionMode, cluster, want) => {
+      clusterMode.current = cluster;
+      renderComposer({ sandboxAvailable: true, permissionMode });
+      expect(screen.getByRole('button', { name: /^Permission mode:/ })).toHaveTextContent(
+        want === 'ReadOnly' ? 'Read-only' : want,
+      );
+      type('clean up the old pods');
+      await click('Send');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ permissionMode, permissionModeInEffect: want }),
+        expect.anything(),
+      );
+    },
+  );
+
+  // Outside the sandbox the button names no mode, so a send names none.
+  it('names no mode in effect outside the sandbox', async () => {
+    renderComposer({ sandboxAvailable: true, sandboxDisabled: true });
+    type('hello');
+    await click('Send');
+    expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionModeInEffect: null }), expect.anything());
+  });
+
+  // With no word on the button there is nothing to name, so Send waits: for the
+  // cluster's mode in the sandbox, and for whether there is a sandbox.
+  it('holds Send while the mode it would name is unknown', () => {
+    clusterMode.current = undefined;
+    const view = renderComposer({ sandboxAvailable: true });
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    view.rerender({ sandboxAvailable: undefined });
+    expect(button('Send')).toBeDisabled();
+    view.rerender({ sandboxAvailable: false });
+    expect(button('Send')).toBeEnabled();
   });
 
   it('keeps spellcheck in the box but no other suggestions', () => {
@@ -1997,15 +2047,19 @@ describe('ChatComposer, the permission mode', () => {
     await waitFor(() => expect(modeButton()).toHaveTextContent('Manual'));
   });
 
-  // A resend names no mode: Local-Server decides each action under the chat's
-  // mode as it is then.
-  it("draws the chat's mode now over a held Edit's", async () => {
+  // A held Edit is drawn as it left, as a held send is: its Retry resends the
+  // mode it named, which Local-Server refuses if the chat's has moved since.
+  it("draws a held Edit's mode, which its Retry resends", async () => {
     sendMock.mockResolvedValue(dropped());
     renderComposer({ sandboxAvailable: true, permissionMode: null });
     await click('Open Edit');
     await click('Resend');
     expect(screen.getByTestId('send-status')).toHaveTextContent('held');
-    expect(modeButton()).toHaveTextContent('Manual');
+    expect(modeButton()).toHaveTextContent('Read-only');
+    expect(sendMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ permissionModeInEffect: 'ReadOnly' }),
+      expect.anything(),
+    );
   });
 
   // A new chat's pick waits on its cluster's mode, so its Send does too.
@@ -2038,9 +2092,10 @@ describe('ChatComposer, the permission mode', () => {
       await click('Try again');
       expect(retrySettings).toHaveBeenCalled();
 
+      // Send waits for the sandbox's state too, since the mode it names depends on it.
       clusterMode.current = 'Manual';
       settingsReadError.current = null;
-      view.rerender({ chatID: null, sandboxAvailable, replaced: true });
+      view.rerender({ chatID: null, sandboxAvailable: false, replaced: true });
       expect(screen.queryByText("The cluster's permission mode could not be read.")).toBeNull();
       await click('Send');
       expect(sendMock).toHaveBeenCalledWith(

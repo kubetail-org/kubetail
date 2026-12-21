@@ -28,7 +28,8 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   useClusters: () => ({ clusters: [{ ...clusterRecord({ context: 'prod' }), id: '1' }] }),
 }));
 
-const { ModePopover, OutsideModePopover, useClusterMode } = await import('./mode-popover');
+const { useClusterMode } = await import('@/lib/mode-in-effect');
+const { ModePopover, OutsideModePopover } = await import('./mode-popover');
 
 const onOpenSettings = vi.fn();
 

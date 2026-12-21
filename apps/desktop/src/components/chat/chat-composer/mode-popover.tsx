@@ -26,34 +26,12 @@ import { useState } from 'react';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { PermissionMode } from '@/gql/graphql';
 import { displayName, useClusters } from '@/lib/clusters';
-import { looser, MODES, stricter } from '@/lib/permission-modes';
-import { usePermissionModes } from '@/lib/permission-settings';
+import { modeInEffect } from '@/lib/mode-in-effect';
+import { looser, MODES } from '@/lib/permission-modes';
 
 import { SettingsLink } from './settings-link';
 
 const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
-
-type ClusterMode = {
-  /**
-   * The mode Settings › Permissions gives the cluster: undefined until the
-   * Local Server says, and while its watch reconnects, since a change made
-   * meanwhile in any window would not be drawn.
-   */
-  clusterMode: PermissionMode | undefined;
-  /** Why the settings could not be read, while they cannot. */
-  readError: string | null;
-  retry: () => void;
-};
-
-export function useClusterMode(clusterID: string | undefined): ClusterMode {
-  const { targets, readError, retry } = usePermissionModes();
-  const kube = targets?.find((t) => t.target === 'Kubernetes');
-  const clusterMode =
-    !kube || clusterID === undefined
-      ? undefined
-      : (kube.accounts.find((a) => a.clusterID === clusterID)?.mode ?? kube.defaultMode);
-  return { clusterMode, readError, retry };
-}
 
 type ModePopoverProps = {
   /** The cluster the chat is filed under. */
@@ -84,7 +62,7 @@ export function ModePopover({
   const { clusters } = useClusters();
   const cluster = clusters?.find((c) => c.id === clusterID);
   if (clusterMode === undefined || mode === undefined) return null;
-  const shown = mode === null ? clusterMode : stricter(mode, clusterMode);
+  const shown = modeInEffect(mode, clusterMode);
   const name = cluster && <VisibleText text={displayName(cluster)} />;
   // The ticked row is the mode in effect, so a click on it changes nothing: on
   // a chat that follows its cluster it would pin the cluster's mode, which then

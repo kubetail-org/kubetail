@@ -42,7 +42,12 @@ const { investigationDraft, useInvestigateInChat } = await import('./investigate
 const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{children}</ChatOutboxProvider>;
 // The hook and the new chat's composer, on cluster 1, over the one outbox.
 const seed = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
-const OFF = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
+const OFF = {
+  sandboxDisabled: false,
+  networkEnabled: false,
+  permissionMode: null,
+  permissionModeInEffect: 'Manual' as const,
+};
 const renderInvestigate = (clusterID = '1') =>
   renderHook(() => ({ ...useInvestigateInChat(clusterID), newChat: useChatOutbox('chat', null, clusterID, seed) }), {
     wrapper,

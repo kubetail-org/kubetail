@@ -75,7 +75,12 @@ const renderOutbox = (
   );
 
 /** The switches as a chat that has not started shows them: sandboxed, with no network. */
-const OFF: Switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
+const OFF: Switches = {
+  sandboxDisabled: false,
+  networkEnabled: false,
+  permissionMode: null,
+  permissionModeInEffect: 'Manual',
+};
 
 /** A view of the chat with nothing on screen. */
 const SNAPSHOT: LogsViewSnapshotInput = {
@@ -231,6 +236,7 @@ describe('a send', () => {
         content: 'hello',
         snapshot: null,
         permissionMode: null,
+        permissionModeInEffect: 'Manual',
         dashboard: null,
         attachments: null,
       },
@@ -1348,6 +1354,7 @@ describe('a send', () => {
         content: 'what is a pod?',
         snapshot: null,
         permissionMode: null,
+        permissionModeInEffect: 'Manual',
         dashboard: null,
         attachments: null,
       },
@@ -1478,6 +1485,7 @@ describe('a send', () => {
         fromID: 'q1',
         sandboxDisabled: false,
         networkEnabled: false,
+        permissionModeInEffect: 'Manual',
         providerID: seeded.model.providerID,
         modelID: seeded.model.id,
         effort: seeded.effort,

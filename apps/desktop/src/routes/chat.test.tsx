@@ -42,7 +42,14 @@ vi.mock('@/routes/_app', async () => {
         />
         <button
           type="button"
-          onClick={() => void submit({ sandboxDisabled: false, networkEnabled: false, permissionMode: null })}
+          onClick={() =>
+            void submit({
+              sandboxDisabled: false,
+              networkEnabled: false,
+              permissionMode: null,
+              permissionModeInEffect: 'Manual',
+            })
+          }
         >
           Send
         </button>

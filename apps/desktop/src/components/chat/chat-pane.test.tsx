@@ -113,7 +113,7 @@ vi.mock('@/components/chat/chat-composer', async () => {
         askAgain(
           'hi',
           { model: { providerID: 'fake', id: 'fake' }, effort: 'high' },
-          { sandboxDisabled: false, networkEnabled: false, permissionMode: null },
+          { sandboxDisabled: false, networkEnabled: false, permissionMode: null, permissionModeInEffect: 'Manual' },
           'f1',
         );
       return (

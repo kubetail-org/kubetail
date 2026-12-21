@@ -46,6 +46,7 @@ const ChatSendMutation = graphql(`
     $content: String!
     $snapshot: LogsViewSnapshotInput
     $permissionMode: PermissionMode
+    $permissionModeInEffect: PermissionMode
     $dashboard: DashboardContextInput
     $attachments: [ChatAttachmentInput!]
   ) {
@@ -64,6 +65,7 @@ const ChatSendMutation = graphql(`
       content: $content
       snapshot: $snapshot
       permissionMode: $permissionMode
+      permissionModeInEffect: $permissionModeInEffect
       dashboard: $dashboard
       attachments: $attachments
     ) {
@@ -82,6 +84,7 @@ const ChatResendMutation = graphql(`
     $fromID: MessageID!
     $sandboxDisabled: Boolean!
     $networkEnabled: Boolean!
+    $permissionModeInEffect: PermissionMode
     $providerID: String!
     $modelID: String!
     $effort: String!
@@ -94,6 +97,7 @@ const ChatResendMutation = graphql(`
       fromID: $fromID
       sandboxDisabled: $sandboxDisabled
       networkEnabled: $networkEnabled
+      permissionModeInEffect: $permissionModeInEffect
       providerID: $providerID
       modelID: $modelID
       effort: $effort
@@ -111,12 +115,19 @@ const ChatResendMutation = graphql(`
 `);
 
 /**
- * A chat's two switches and its permission mode as the sender sees them, which
- * Local-Server checks a send against. The mode is null while the chat follows
- * its cluster; for a chat the send creates it is the mode it starts with. A
- * resend names no mode.
+ * A chat's two switches and its permission modes as the sender sees them, which
+ * Local-Server checks a send against. `permissionMode` is the chat's own, null
+ * while it follows its cluster: for a chat the send creates, the mode it starts
+ * with. `permissionModeInEffect` is the word on the composer's button, the
+ * stricter of the chat's own and its cluster's (`modeInEffect`), null outside
+ * the sandbox, where the button names no mode.
  */
-export type Switches = { sandboxDisabled: boolean; networkEnabled: boolean; permissionMode: PermissionMode | null };
+export type Switches = {
+  sandboxDisabled: boolean;
+  networkEnabled: boolean;
+  permissionMode: PermissionMode | null;
+  permissionModeInEffect: PermissionMode | null;
+};
 
 /**
  * What changes one message's turn alone: the internet for its sandboxed
@@ -519,6 +530,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     const turn = {
       sandboxDisabled: switches.sandboxDisabled,
       networkEnabled: switches.networkEnabled,
+      permissionModeInEffect: switches.permissionModeInEffect,
       providerID: pick.model.providerID,
       modelID: pick.model.id,
       effort: pick.effort,

@@ -49,6 +49,22 @@ vi.mock('@/lib/folder-boundaries', () => ({
   useFolderBoundariesStateWatch: () => ({ never: [], closed: [], wide: [] }),
 }));
 vi.mock('@/lib/connectors', () => ({ CHATGPT_ID: 'chatgpt', useOpenChatGPTUsage: () => openUsage }));
+// The cluster's mode, as Settings › Permissions gives it: Manual unless a test
+// says otherwise, and unknown while undefined.
+const { clusterMode } = vi.hoisted(() => {
+  const mode: { current: string | undefined } = { current: 'Manual' };
+  return { clusterMode: mode };
+});
+vi.mock('@/lib/permission-settings', () => ({
+  usePermissionModes: () => ({
+    readError: null,
+    retry: () => {},
+    targets:
+      clusterMode.current === undefined
+        ? undefined
+        : [{ target: 'Kubernetes', defaultMode: 'Manual', accounts: [{ clusterID: '1', mode: clusterMode.current }] }],
+  }),
+}));
 // Whether the window's cluster can start a turn; `setReady` draws its readers again.
 const { readiness } = vi.hoisted(() => ({ readiness: { ready: true, listeners: new Set<() => void>() } }));
 vi.mock('@/lib/active-cluster', async () => {
@@ -122,6 +138,7 @@ const fake = {
 beforeEach(() => {
   vi.clearAllMocks();
   readiness.ready = true;
+  clusterMode.current = 'Manual';
   fetched.length = 0;
   markdownRenders.length = 0;
   catalog.current = { fetching: false, data: { models: [fake, opus] } };
@@ -1129,6 +1146,7 @@ describe('ChatTranscript', () => {
           fromID: 'q2',
           sandboxDisabled: true,
           networkEnabled: false,
+          permissionModeInEffect: null,
           providerID: 'fake',
           modelID: 'fake',
           effort: 'high',
@@ -1254,6 +1272,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
+            sandboxAvailable={false}
             sandboxDisabled={false}
             networkEnabled={false}
             permissionMode={null}
@@ -1291,26 +1310,55 @@ describe('ChatTranscript', () => {
 
     // A resend names no mode, so a reconnect of the chat list, which hides the
     // mode, keeps Ask again alone from sending.
-    it('sends while the chat list reconnects, and Ask again waits for it', async () => {
-      const failedLast = [
-        ...turns.slice(0, 3),
-        msg({ id: 'a2', seq: 4, status: 'Failed', content: [], error: 'boom' }),
-      ];
-      draw(failedLast, { sandboxAvailable: true, permissionMode: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-      for (const button of [...reloads(), ...edits()]) expect(button).toBeEnabled();
-
+    // In the sandbox an Edit names the mode the composer's button shows, so while
+    // the list reconnects it waits, as Ask again does; outside it names none.
+    it('waits for the permission mode in the sandbox, and sends outside it', async () => {
+      const transcript = (permissionMode: PermissionMode | null | undefined) =>
+        wrap(
+          <ChatTranscript
+            messages={turns}
+            phase="live"
+            mode="chat"
+            chatID="c1"
+            clusterID="1"
+            sandboxAvailable
+            sandboxDisabled={false}
+            networkEnabled={false}
+            permissionMode={permissionMode}
+          />,
+        );
+      const view = render(transcript(undefined));
+      for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
+      view.rerender(transcript(null));
       fireEvent.click(edits()[0]);
-      expect(screen.queryByText('This chat is busy. You can send once it is done.')).toBeNull();
+      view.rerender(transcript(undefined));
+      expect(screen.getByText('Waiting for the permission mode.')).toBeInTheDocument();
+      expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send' })).toBeDisabled();
+      view.unmount();
+
+      draw(turns, { sandboxAvailable: true, sandboxDisabled: true, permissionMode: undefined });
+      fireEvent.click(edits()[0]);
       fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
         target: { value: 'what is a deployment?' },
       });
       await confirm('Send');
       expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', sandboxDisabled: false }),
+        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', permissionModeInEffect: null }),
         expect.anything(),
       );
-      expect(sendMock.mock.calls[0][0]).not.toHaveProperty('permissionMode');
+    });
+
+    // Edit and Reload name the mode the button shows: the stricter of the
+    // chat's own and its cluster's.
+    it("names the mode in effect, the stricter of the chat's and its cluster's", async () => {
+      clusterMode.current = 'ReadOnly';
+      draw(turns, { sandboxAvailable: true, permissionMode: null });
+      fireEvent.click(reloads()[0]);
+      await confirm('Ask again');
+      expect(sendMock).toHaveBeenCalledWith(
+        expect.objectContaining({ fromID: 'q1', permissionModeInEffect: 'ReadOnly' }),
+        expect.anything(),
+      );
     });
 
     // A question of notices alone has nothing to ask, and a question with no
@@ -1353,6 +1401,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
+            sandboxAvailable={false}
             sandboxDisabled={false}
             networkEnabled={false}
             permissionMode={null}
@@ -1479,6 +1528,7 @@ describe('ChatTranscript', () => {
               mode="chat"
               chatID="c1"
               clusterID="1"
+              sandboxAvailable={false}
               sandboxDisabled={false}
               networkEnabled={false}
               permissionMode={null}
@@ -1532,6 +1582,7 @@ describe('ChatTranscript', () => {
           mode="chat"
           chatID="c1"
           clusterID="1"
+          sandboxAvailable={false}
           sandboxDisabled={false}
           networkEnabled={false}
           permissionMode={null}
@@ -1591,6 +1642,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
+            sandboxAvailable={false}
             sandboxDisabled={false}
             networkEnabled={false}
             permissionMode={null}
@@ -1627,6 +1679,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
+            sandboxAvailable={false}
             sandboxDisabled={false}
             networkEnabled={false}
             permissionMode={null}
@@ -1654,6 +1707,7 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
+            sandboxAvailable={false}
             sandboxDisabled={false}
             networkEnabled={false}
             permissionMode={null}
