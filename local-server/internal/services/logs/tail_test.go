@@ -1691,7 +1691,7 @@ func dropWeb1IntoBackoff(t *testing.T, svc *Service, f *fakeService, s *logstest
 
 func TestRestartDuringBackoff(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"previous", "unavailable", "failing", "clock set back", "second restart", "unauthorized", "cache failure"} {
+	for _, scenario := range []string{"previous", "rotated", "unavailable", "failing", "clock set back", "second restart", "unauthorized", "cache failure"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := newLogServer()
 			f := webMirror(t)
@@ -1726,6 +1726,11 @@ func TestRestartDuringBackoff(t *testing.T) {
 				after = time.Hour + 500*time.Millisecond
 			}
 			restartWeb1(t, f, s, logstest.Stamped(after, "after"))
+			if scenario == "rotated" {
+				s.Mu.Lock()
+				s.Logs[key+"/previous"] = nil
+				s.Mu.Unlock()
+			}
 			if scenario == "second restart" {
 				body := webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"})
 				app := body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
@@ -1771,6 +1776,67 @@ func TestRestartDuringBackoff(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An empty previous log of an instance the tail read no line of is no hole: nothing
+// shows the instance wrote one.
+func TestAnEmptyPreviousLogOfAnUnreadInstanceIsNoGap(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	svc.retry, svc.retryCap = time.Hour, time.Hour
+	stream, _ := openTail(t, svc, f)
+	const key = "prod/web-1/app"
+	require.Eventually(t, func() bool { return s.FollowsOpened(key) > 0 }, testutil.Timeout, time.Millisecond, "the first instance's tailer")
+	dropWeb1IntoBackoff(t, svc, f, s)
+	restartWeb1(t, f, s, logstest.Stamped(time.Hour+3*time.Second, "after"))
+	select {
+	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
+	case <-time.After(testutil.Timeout):
+		t.Fatal("timed out sending the restart")
+	}
+
+	rec := recvLine(t, stream, "new instance")
+
+	assert.Equal(t, "after", rec.Message)
+	assert.Nil(t, rec.Gap)
+	assert.Len(t, s.RequestsOf(key+"/previous"), 1)
+}
+
+// A previous log that rotated up to a chunk the file holds leaves the hole before that
+// chunk alone, though the grep passes none of the chunk's lines.
+func TestAPreviousLogRotatedUpToAChunkIsAGapBeforeIt(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	svc.retry, svc.retryCap = time.Hour, time.Hour
+	view := webScope
+	view.Grep = "match"
+	stream, _ := openTailOf(t, svc, f, view)
+	const key = "prod/web-1/app"
+	s.Add(key, logstest.Stamped(time.Hour+time.Second, "match before"))
+	first := recvLine(t, stream, "initial line")
+	dropWeb1IntoBackoff(t, svc, f, s)
+	chunk := time.Hour + 3*time.Second
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(chunk)})
+	restartWeb1(t, f, s, logstest.Stamped(time.Hour+5*time.Second, "match after"))
+	s.Mu.Lock()
+	s.Logs[key+"/previous"] = []string{logstest.Stamped(chunk, strconv.Itoa(int(chunk/time.Second)))}
+	s.Mu.Unlock()
+	select {
+	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
+	case <-time.After(testutil.Timeout):
+		t.Fatal("timed out sending the restart")
+	}
+
+	rec := recvLine(t, stream, "new instance")
+
+	assert.Equal(t, "match after", rec.Message)
+	require.NotNil(t, rec.Gap)
+	assert.Equal(t, first.Timestamp, rec.Gap.After)
+	assert.Equal(t, at(chunk), rec.Gap.Before)
 }
 
 // A container that restarts is tailed again as its new instance once the old
