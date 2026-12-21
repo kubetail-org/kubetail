@@ -19,6 +19,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -386,13 +387,89 @@ func TestAWatchErrorDoesNotEndTheLoop(t *testing.T) {
 	defer sub.Close()
 	require.Empty(t, testutil.Recv(t, sub.Chan(), "the empty seed").Contexts)
 
-	// An unbuffered send, so it returns only once the loop has taken the error — no
+	// An unbuffered send, so it returns only once the error has been taken — no
 	// window to size, and the reload below then proves the loop is still running.
 	fsw.Errors <- errors.New("watch overflow")
 
 	writeKubeconfig(t, path, "prod")
 
 	assert.Contains(t, testutil.Recv(t, sub.Chan(), "the config after the error").Contexts, "prod")
+}
+
+// The deadlock this guards is Windows-only, where Add waits on the notifier's reader
+// goroutine: with the loop busy in Add, the reader's sends must still be taken, or
+// neither side moves again. So every send here goes through while nothing reads out,
+// and the changes pile up into one report.
+func TestForwardNotificationsNeverWaitsOnTheLoop(t *testing.T) {
+	events, errs := make(chan fsnotify.Event), make(chan error)
+	var paths atomic.Pointer[watchedPaths]
+	paths.Store(&watchedPaths{"a": {}, "c": {}})
+	out := make(chan bool)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		forwardNotifications(events, errs, &paths, out)
+	}()
+
+	testutil.WaitReturn(t, func() {
+		events <- fsnotify.Event{Name: "a", Op: fsnotify.Write}
+		errs <- errors.New("watch overflow")
+		events <- fsnotify.Event{Name: "c", Op: fsnotify.Rename}
+		close(errs)
+		events <- fsnotify.Event{Name: "a", Op: fsnotify.Write}
+	}, "the notifier's sends with nothing reading out")
+	assert.True(t, testutil.Recv(t, out, "the pending report"), "one of the changes was a replace")
+
+	close(events)
+	testutil.Wait(t, done, "the forwarder to return once the notifier closes")
+}
+
+// A watched directory holds other files too. Only a file in the current paths counts:
+// the unwatched file's replace is not reported, and a file reports once the loop has
+// stored a set that names it.
+func TestForwardNotificationsReportsWatchedPathsOnly(t *testing.T) {
+	events, errs := make(chan fsnotify.Event), make(chan error)
+	var paths atomic.Pointer[watchedPaths]
+	paths.Store(&watchedPaths{"a": {}})
+	out := make(chan bool)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		forwardNotifications(events, errs, &paths, out)
+	}()
+
+	testutil.WaitReturn(t, func() {
+		events <- fsnotify.Event{Name: "b", Op: fsnotify.Create}
+		events <- fsnotify.Event{Name: "a", Op: fsnotify.Write}
+	}, "sends for an unwatched and a watched file")
+	assert.False(t, testutil.Recv(t, out, "the watched file's change"), "the replace was the unwatched file's")
+
+	paths.Store(&watchedPaths{"b": {}})
+	testutil.WaitReturn(t, func() { events <- fsnotify.Event{Name: "b", Op: fsnotify.Create} }, "a send for the newly watched file")
+	assert.True(t, testutil.Recv(t, out, "the newly watched file's change"))
+
+	close(events)
+	testutil.Wait(t, done, "the forwarder to return once the notifier closes")
+}
+
+// Draining starts with the notifier, before the loop exists: on Windows an Add during
+// the initial registration can wait on a reader blocked sending an earlier event.
+func TestNotifierDrainsBeforeTheLoopStarts(t *testing.T) {
+	w, path := newTestService(t, time.Hour)
+
+	fsw, changes := w.newNotifier(w.resolvePaths())
+	require.NotNil(t, fsw)
+	defer closeNotifier(t, w, fsw)
+
+	writeKubeconfig(t, path, "prod")
+	testutil.Recv(t, changes, "the write's change, with no loop running")
+}
+
+// closeNotifier closes a notifier newNotifier made and joins its forwarder.
+func closeNotifier(t *testing.T, w *Service, fsw *fsnotify.Watcher) {
+	t.Helper()
+	assert.NoError(t, fsw.Close())
+	testutil.WaitReturn(t, w.wg.Wait, "the forwarder to return")
 }
 
 // KUBECONFIG may name several files, which kubectl merges in order — a shared team
@@ -441,9 +518,9 @@ func TestNotifierSurvivesHavingNothingToWatchYet(t *testing.T) {
 	w := New(filepath.Join(dir, "config"), nil)
 	w.loadingRules = w.newLoadingRules()
 
-	fsw := w.newNotifier(w.resolvePaths())
+	fsw, _ := w.newNotifier(w.resolvePaths())
 	require.NotNil(t, fsw, "keep the notifier: a later reload is what adds the directory")
-	defer func() { assert.NoError(t, fsw.Close()) }()
+	defer closeNotifier(t, w, fsw)
 	require.Empty(t, fsw.WatchList(), "nothing is watchable yet")
 
 	require.NoError(t, os.MkdirAll(dir, 0o700))
@@ -529,9 +606,9 @@ func TestALoadDuringARewriteIsNotPublished(t *testing.T) {
 func TestRepointedSymlinkDropsTheOldDirectory(t *testing.T) {
 	w, link, target := newSymlinkedService(t, time.Hour)
 
-	fsw := w.newNotifier(w.resolvePaths())
+	fsw, _ := w.newNotifier(w.resolvePaths())
 	require.NotNil(t, fsw)
-	defer func() { assert.NoError(t, fsw.Close()) }()
+	defer closeNotifier(t, w, fsw)
 	require.Contains(t, fsw.WatchList(), filepath.Dir(target), "the original target's directory")
 
 	elsewhere := filepath.Join(filepath.Dir(filepath.Dir(target)), "other")

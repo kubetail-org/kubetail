@@ -25,6 +25,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/amorey/gochan/watch"
@@ -93,6 +94,10 @@ type Service struct {
 	// load is under way.
 	load func(*clientcmd.ClientConfigLoadingRules) (*api.Config, error)
 
+	// paths is what the forwarder matches an event against. The loop stores each
+	// re-resolved set before it adds the watches for it.
+	paths atomic.Pointer[watchedPaths]
+
 	hub *watch.Hub[*api.Config]
 
 	mu      sync.RWMutex
@@ -151,8 +156,7 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 	// and one in between arrives twice — which publishes once, since the second
 	// reload finds nothing changed. Reading first would drop anything written in
 	// that window until the backstop tick, half an hour later.
-	paths := s.resolvePaths()
-	fsw := s.newNotifier(paths)
+	fsw, changes := s.newNotifier(s.resolvePaths())
 
 	// Subscribed before the first read for the same reason the watch is: a poke in the
 	// gap would otherwise wake nothing.
@@ -171,15 +175,6 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 		defer cancelPokes()
 		if fsw != nil {
 			defer fsw.Close()
-		}
-
-		// events and errs stay nil when there is no notification layer, and a receive
-		// on a nil channel blocks forever — so the loop degrades to the ticker alone
-		// with no branch of its own.
-		var events chan fsnotify.Event
-		var errs chan error
-		if fsw != nil {
-			events, errs = fsw.Events, fsw.Errors
 		}
 
 		// Every trigger arms this, and only its expiry reads: a save arrives as several
@@ -201,9 +196,10 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 		var replaced bool
 
 		// Re-resolving before each reload is what follows a re-pointed symlink onto
-		// its new directory. Only this goroutine touches paths.
+		// its new directory.
 		reload := func() {
-			paths = s.resolvePaths()
+			paths := s.resolvePaths()
+			s.paths.Store(&paths)
 			if fsw != nil {
 				if replaced {
 					unwatchDirs(fsw)
@@ -221,13 +217,9 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 			case <-ticker.C:
 				// A quiet period is nothing against the backstop cadence.
 				settle.Reset(s.settle)
-			case ev := <-events:
-				if _, ok := paths[filepath.Clean(ev.Name)]; ok {
-					if ev.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
-						replaced = true
-					}
-					settle.Reset(s.settle)
-				}
+			case wasReplaced := <-changes:
+				replaced = replaced || wasReplaced
+				settle.Reset(s.settle)
 			case <-settle.C:
 				reload()
 			case _, ok := <-pokes:
@@ -237,8 +229,6 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 					continue
 				}
 				settle.Reset(s.settle)
-			case err := <-errs:
-				slog.Debug("kubeconfig watch error", "err", err)
 			}
 		}
 	})
@@ -268,8 +258,51 @@ func (s *Service) newLoadingRules() *clientcmd.ClientConfigLoadingRules {
 	return rules
 }
 
-// newNotifier returns a notifier watching the directories behind paths, or nil when
-// the kernel would not give us one at all.
+// forwardNotifications drains a notifier's channels until events closes. It tells out
+// when a file in paths changed, true when one was replaced, and never waits on out to
+// take it: changes pile up into one pending report. On Windows, Add and Remove wait on
+// the notifier's reader goroutine, which itself waits for its Events and Errors to be
+// taken: a loop that both calls Add and receives from them deadlocks the first time
+// the reader has something to send mid-Add.
+func forwardNotifications(events <-chan fsnotify.Event, errs <-chan error, paths *atomic.Pointer[watchedPaths], out chan<- bool) {
+	var changed, replaced bool
+	for {
+		// A send on a nil channel never proceeds, so with nothing pending only the
+		// receives can fire.
+		var send chan<- bool
+		if changed {
+			send = out
+		}
+		select {
+		case ev, ok := <-events:
+			if !ok {
+				return
+			}
+			if _, ok := (*paths.Load())[filepath.Clean(ev.Name)]; ok {
+				changed = true
+				if ev.Has(fsnotify.Create | fsnotify.Remove | fsnotify.Rename) {
+					replaced = true
+				}
+			}
+		case send <- replaced:
+			changed, replaced = false, false
+		case err, ok := <-errs:
+			if !ok {
+				errs = nil
+				continue
+			}
+			slog.Debug("kubeconfig watch error", "err", err)
+		}
+	}
+}
+
+// newNotifier returns a notifier watching the directories behind paths and the
+// channel their changes reach the loop on, or nils when the kernel would not give us
+// one at all. A nil channel never receives, so the loop then degrades to the ticker
+// alone with no branch of its own.
+//
+// The forwarder starts before the first Add: on Windows an Add can wait on a reader
+// goroutine that is itself waiting for an earlier directory's events to be taken.
 //
 // Kept even when nothing is watchable yet — a machine with no ~/.kube has no
 // directory to watch until the user first runs kubectl, and each reload retries.
@@ -278,18 +311,21 @@ func (s *Service) newLoadingRules() *clientcmd.ClientConfigLoadingRules {
 //
 // nil is an ordinary outcome, not a failure: the poll is what makes the service
 // correct, so losing notifications costs latency and nothing else.
-func (s *Service) newNotifier(paths watchedPaths) *fsnotify.Watcher {
+func (s *Service) newNotifier(paths watchedPaths) (*fsnotify.Watcher, <-chan bool) {
 	fsw, err := s.newFSWatcher()
 	if err != nil {
 		slog.Info("kubeconfig notifications unavailable, polling only", "err", err)
-		return nil
+		return nil, nil
 	}
+	s.paths.Store(&paths)
+	changes := make(chan bool)
+	s.wg.Go(func() { forwardNotifications(fsw.Events, fsw.Errors, &s.paths, changes) })
 	syncDirs(fsw, paths)
-	return fsw
+	return fsw, changes
 }
 
-// watchedPaths is every file the loop reacts to: each precedence path, plus the file
-// it resolves to when it is a symlink.
+// watchedPaths is every file whose change reloads the config: each precedence path,
+// plus the file it resolves to when it is a symlink.
 type watchedPaths map[string]struct{}
 
 // resolvePaths reads the precedence chain and follows any symlink in it. A
