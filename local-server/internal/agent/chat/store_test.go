@@ -56,6 +56,7 @@ func TestEveryRowHelperNamesItsFailure(t *testing.T) {
 	calls := map[string]func() error{
 		"rename chat":               func() error { _, _, err := renameChat(ctx, st, id, "t", now); return err },
 		"get chat":                  func() error { _, _, err := getChat(ctx, st, id); return err },
+		"set model":                 func() error { _, _, err := setModel(ctx, st, id, "fake", "fake", ""); return err },
 		"list chats":                func() error { _, err := listChats(ctx, st); return err },
 		"chat ids by cluster":       func() error { _, err := chatIDsByCluster(ctx, st, "1"); return err },
 		"delete chat":               func() error { _, err := deleteChat(ctx, st, id); return err },
@@ -88,7 +89,6 @@ func TestEveryRowHelperNamesItsFailure(t *testing.T) {
 		"mark lost tasks":           func() error { _, err := markLostTasks(ctx, st, now); return err },
 		"waiting notices":           func() error { _, err := waitingNotices(ctx, st, id, testReaders); return err },
 		"mark notified":             func() error { return markNotified(ctx, st, id, "r", now) },
-		"last answer run":           func() error { _, _, _, err := lastAnswerRun(ctx, st, id); return err },
 		"newest run":                func() error { _, _, err := newestRun(ctx, st, id, wholeChat); return err },
 		"last context use":          func() error { _, err := lastContextUse(ctx, st, id, wholeChat, "fake"); return err },
 	}
@@ -269,7 +269,7 @@ func TestAChatWithNoTitleReadsAsEmpty(t *testing.T) {
 
 	db := openTestDB(t, t.TempDir())
 	st := prepareOn(t, db).Stmts()
-	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', '1', 'chat', 0, 0)`)
+	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'chat', 'manual', 'fake', 'fake', 0, 0)`)
 	require.NoError(t, err)
 
 	got, ok, err := getChat(t.Context(), st, "c")
@@ -282,7 +282,7 @@ func TestChatModeIsCheckedByTheColumn(t *testing.T) {
 	t.Parallel()
 
 	db := openTestDB(t, t.TempDir())
-	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES ('c', '1', 'sideways', 0, 0)`)
+	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'sideways', 'manual', 'fake', 'fake', 0, 0)`)
 	assert.ErrorContains(t, err, "CHECK")
 }
 

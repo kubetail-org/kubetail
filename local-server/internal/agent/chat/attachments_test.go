@@ -26,6 +26,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/read"
@@ -35,7 +36,7 @@ import (
 // chat's switch, and waits out its turn.
 func sendAttached(t *testing.T, s *service, chatID *ChatID, key, text string, atts ...Attachment) (ChatMessage, error) {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, SendContext{Attachments: atts})
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, SendContext{Attachments: atts, PermissionMode: permissions.ModeManual})
 	if err == nil {
 		awaitSettled(t, s, msg.ChatID, msg.ID)
 	}
@@ -201,7 +202,7 @@ func TestANewChatItsAttachmentsOverflowIsRefusedAndWritesNothing(t *testing.T) {
 	s, _ := windowed(t, allowance+64_000+1, 64_000, 0)
 	file := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "notes.txt")}
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "", reqID("1"), "what is this?", SendContext{Attachments: []Attachment{file}})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "", reqID("1"), "what is this?", SendContext{Attachments: []Attachment{file}, PermissionMode: permissions.ModeManual})
 
 	assert.ErrorIs(t, err, ErrChatContextFull)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
@@ -219,20 +220,20 @@ func TestAResendAttachesWhatItNames(t *testing.T) {
 	require.NoError(t, err)
 	asked := questions(t, s, first.ChatID)[0]
 
-	reload, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "what is in here?", []Attachment{code})
+	reload, err := s.Resend(t.Context(), first.ChatID, asked.ID, false, "fake", "fake", "high", reqID("2"), "what is in here?", []Attachment{code})
 	require.NoError(t, err)
 	awaitSettled(t, s, reload.ChatID, reload.ID)
 	assert.Equal(t, map[string]any{"folders": []any{code.Path}}, attachmentsSectionOf(t, s, first.ChatID))
 	assert.Zero(t, rowsIn(t, s.db, "folder_grants"))
 
 	asked = questions(t, s, first.ChatID)[0]
-	_, err = s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("3"), "what is in here?", []Attachment{{Kind: AttachmentFile, Path: "notes.txt"}})
+	_, err = s.Resend(t.Context(), first.ChatID, asked.ID, false, "fake", "fake", "high", reqID("3"), "what is in here?", []Attachment{{Kind: AttachmentFile, Path: "notes.txt"}})
 	refusal, ok := errors.AsType[*AttachmentRefusal](err)
 	require.True(t, ok, "%v", err)
 	assert.Equal(t, "notes.txt", refusal.Path)
 	assert.Equal(t, asked.ID, questions(t, s, first.ChatID)[0].ID, "nothing deleted")
 
-	edit, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("4"), "what else?", nil)
+	edit, err := s.Resend(t.Context(), first.ChatID, asked.ID, false, "fake", "fake", "high", reqID("4"), "what else?", nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, edit.ChatID, edit.ID)
 	assert.Nil(t, attachmentsSectionOf(t, s, first.ChatID))
@@ -327,7 +328,7 @@ func TestAReloadItsAttachmentsOverflowStopsNoTask(t *testing.T) {
 	question := transcriptOf(t, s, first.ChatID)[2]
 	require.NoError(t, s.checkRoom(t.Context(), first.ChatID, question.Seq, target, 0), "an Edit fits")
 
-	_, err = s.Resend(t.Context(), first.ChatID, question.ID, SendSwitches{}, "fake", "fake", "", reqID("3"), "start it", []Attachment{file})
+	_, err = s.Resend(t.Context(), first.ChatID, question.ID, false, "fake", "fake", "", reqID("3"), "start it", []Attachment{file})
 
 	assert.ErrorIs(t, err, ErrChatContextFull)
 	assert.Empty(t, ft.stopsSeen())

@@ -134,7 +134,8 @@ func count(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: t
 
 func insertChat(ctx context.Context, st stmts, c Chat) error {
 	_, err := st.Exec(ctx, stmtInsertChat,
-		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.SandboxDisabled, nullString(string(c.PermissionMode)), millis(c.CreatedAt), millis(c.UpdatedAt))
+		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.SandboxDisabled, c.NetworkEnabled, string(c.PermissionMode),
+		c.ProviderID, c.ModelID, nullString(c.Effort), millis(c.CreatedAt), millis(c.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert chat: %w", err)
 	}
@@ -188,15 +189,28 @@ func setNetworkEnabled(ctx context.Context, st stmts, id ChatID, enabled bool) (
 	return c, true, nil
 }
 
-// setPermissionMode writes a chat's permission mode, "" to follow its cluster,
-// and returns the row it wrote. No row means no chat.
+// setPermissionMode writes a chat's permission mode and returns the row it
+// wrote. No row means no chat.
 func setPermissionMode(ctx context.Context, st stmts, id ChatID, mode permissions.Mode) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetPermissionMode, nullString(string(mode)), string(id)))
+	c, err := scanChat(st.QueryRow(ctx, stmtSetPermissionMode, string(mode), string(id)))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Chat{}, false, nil
 	}
 	if err != nil {
 		return Chat{}, false, fmt.Errorf("set permission mode: %w", err)
+	}
+	return c, true, nil
+}
+
+// setModel writes a chat's model and returns the row it wrote. No row means no
+// chat.
+func setModel(ctx context.Context, st stmts, id ChatID, providerID, modelID, effort string) (Chat, bool, error) {
+	c, err := scanChat(st.QueryRow(ctx, stmtSetModel, providerID, modelID, nullString(effort), string(id)))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Chat{}, false, nil
+	}
+	if err != nil {
+		return Chat{}, false, fmt.Errorf("set model: %w", err)
 	}
 	return c, true, nil
 }
@@ -256,10 +270,11 @@ func deleteChat(ctx context.Context, st stmts, id ChatID) (bool, error) {
 func scanChat(s scanner) (Chat, error) {
 	var (
 		c                    Chat
-		mode                 sql.NullString
+		mode                 string
 		createdAt, updatedAt int64
 	)
-	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
+	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.SandboxDisabled, &c.NetworkEnabled, &mode,
+		&c.ProviderID, &c.ModelID, &c.Effort, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
 		return Chat{}, err
 	}
 	c.PermissionMode = storedPermissionMode(mode)
@@ -267,14 +282,11 @@ func scanChat(s scanner) (Chat, error) {
 	return c, nil
 }
 
-// storedPermissionMode is a chat's stored mode: "" for NULL, which follows the
-// cluster, and read-only for any value Kubetail cannot use, the empty string
-// included, so a bad value never loosens a decision.
-func storedPermissionMode(stored sql.NullString) permissions.Mode {
-	if !stored.Valid {
-		return ""
-	}
-	if mode := permissions.Mode(stored.String); slices.Contains(permissions.Modes, mode) {
+// storedPermissionMode is a chat's stored mode, read-only for any value
+// Kubetail cannot use, the empty string included, so a bad value never loosens
+// a decision.
+func storedPermissionMode(stored string) permissions.Mode {
+	if mode := permissions.Mode(stored); slices.Contains(permissions.Modes, mode) {
 		return mode
 	}
 	return permissions.ModeReadOnly
@@ -958,16 +970,6 @@ func markNotified(ctx context.Context, st stmts, chatID ChatID, runID RunID, at 
 		return fmt.Errorf("mark notified: %w", err)
 	}
 	return nil
-}
-
-// lastAnswerRun is what the chat's last answer ran on. A chat holding a task
-// holds the answer that started it.
-func lastAnswerRun(ctx context.Context, st stmts, chatID ChatID) (providerID, modelID, effort string, err error) {
-	var eff sql.NullString
-	if err := st.QueryRow(ctx, stmtSelectLastAnswerRun, string(chatID)).Scan(&providerID, &modelID, &eff); err != nil {
-		return "", "", "", fmt.Errorf("last answer run: %w", err)
-	}
-	return providerID, modelID, eff.String, nil
 }
 
 // runSummary is what the length check reads of a chat's newest turn.

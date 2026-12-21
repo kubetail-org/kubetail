@@ -280,7 +280,7 @@ func (e *e2e) ask(t *testing.T, question string, calls ...llm.Block) string {
 	t.Helper()
 	e.fake.Route(question).SetToolCalls(calls...)
 	raw := graphql(t, e.url, `mutation { chatSend(mode: Chat, clusterID: "`+e.clusterID+
-		`", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
+		`", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
 		`", content: "`+question+`") { chatID } }`)
 	var resp struct {
 		Data struct {

@@ -31,6 +31,7 @@ const (
 	stmtSetSandboxDisabled
 	stmtSetNetworkEnabled
 	stmtSetPermissionMode
+	stmtSetModel
 	stmtDeleteChat
 	stmtSelectChat
 	stmtSelectChats
@@ -80,7 +81,6 @@ const (
 	stmtMarkLostTasks
 	stmtSelectWaitingNotices
 	stmtMarkNotified
-	stmtSelectLastAnswerRun
 
 	stmtSelectNewestRun
 	stmtSelectLastContextUse
@@ -101,10 +101,10 @@ const (
 )
 
 // chatColumns is the projection every chat read scans, in the
-// order scanChat scans it. title is nullable in the table and a string in Go;
-// permission_mode is scanned as it is, since only NULL follows the cluster. The
-// last is whether any run of the chat waits on the user.
-const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, revision, created_at, updated_at,
+// order scanChat scans it. title and effort are nullable in the table and
+// strings in Go. The last is whether any run of the chat waits on the user.
+const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode,
+	provider, model, COALESCE(effort, ''), revision, created_at, updated_at,
 	EXISTS (SELECT 1 FROM agent_runs w WHERE w.chat_id = chats.id AND w.status = 'waiting_approval')`
 
 // The insert projections, in the order the helpers bind them.
@@ -173,8 +173,9 @@ const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.tr
 // miss the transaction's own writes. statements_test.go refuses a write filed as a
 // read.
 var statements = []sqlstmt.Statement{
-	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_disabled, permission_mode, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`),
-	stmtTouchChat:  sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
+	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, provider, model, effort, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+	stmtTouchChat: sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
 	// RETURNING, so the renamed row comes back from the write itself: a read beside it
 	// is a second statement a concurrent delete can land between.
 	stmtRenameChat: sqlstmt.OnWriter(`UPDATE chats SET title = ?, updated_at = ? WHERE id = ? RETURNING ` + chatColumns),
@@ -184,6 +185,7 @@ var statements = []sqlstmt.Statement{
 	stmtSetSandboxDisabled: sqlstmt.OnWriter(`UPDATE chats SET is_sandbox_disabled = ?1, is_network_enabled = is_network_enabled AND NOT ?1, revision = revision + 1 WHERE id = ?2 RETURNING ` + chatColumns),
 	stmtSetNetworkEnabled:  sqlstmt.OnWriter(`UPDATE chats SET is_network_enabled = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	stmtSetPermissionMode:  sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetModel:           sqlstmt.OnWriter(`UPDATE chats SET provider = ?, model = ?, effort = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	// The messages and runs go with the chat: ON DELETE CASCADE, and
 	// foreign_keys(on) is in the writer's DSN. One statement, so the two tables'
 	// references to each other are checked once both are gone.
@@ -341,11 +343,6 @@ var statements = []sqlstmt.Statement{
 	ORDER BY b.finished_at, b.id`),
 	stmtMarkNotified: sqlstmt.OnWriter(`UPDATE background_tasks SET notified_at = ?, notified_run_id = ?
 	WHERE chat_id = ? AND status <> 'running' AND notified_at IS NULL`),
-	// What the chat's last answer ran on, which a turn Local-Server starts runs on too.
-	stmtSelectLastAnswerRun: sqlstmt.OnBoth(`SELECT r.provider, r.model, r.effort
-	FROM messages m JOIN agent_runs r ON r.id = m.run_id
-	WHERE m.chat_id = ? ORDER BY m.seq DESC LIMIT 1`),
-
 	// The chat's newest turn, and whether its first model call ended on an error. The join
 	// through messages reaches the chat's own runs alone.
 	stmtSelectNewestRun: sqlstmt.OnBoth(`SELECT r.status, COALESCE(r.error, ''), r.provider, r.model,

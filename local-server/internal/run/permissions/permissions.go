@@ -154,6 +154,10 @@ const (
 // Modes is every mode, strictest first: Stricter reads the order.
 var Modes = []Mode{ModeReadOnly, ModeManual, ModeAuto}
 
+// Settable is every mode a write may store. Auto is not offered yet: one
+// already stored is still decided as auto.
+var Settable = []Mode{ModeReadOnly, ModeManual}
+
 // Stricter is the stricter of a and b. A mode Kubetail cannot use is
 // read-only, so a bad value never loosens the other.
 func Stricter(a, b Mode) Mode {

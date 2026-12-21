@@ -132,9 +132,6 @@ var chatRefusals = []struct {
 	// running the turn where the user did not look.
 	{chat.ErrChatSandboxChanged, gqlerrors.ErrChatSandboxChanged},
 	{chat.ErrGrantGone, gqlerrors.ErrRecordNotFound},
-	{chat.ErrChatNetworkChanged, gqlerrors.ErrChatNetworkChanged},
-	{chat.ErrChatPermissionModeChanged, gqlerrors.ErrChatPermissionModeChanged},
-	{chat.ErrPermissionModeNotAllowed, gqlerrors.ErrValidationError},
 	{chat.ErrMessageGone, gqlerrors.ErrRecordNotFound},
 	// The turn the retry names is gone from the chat, as a deleted message is.
 	{chat.ErrTurnRewound, gqlerrors.ErrRecordNotFound},

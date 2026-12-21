@@ -34,6 +34,14 @@ type ChatAttachmentInput struct {
 	Path string `json:"path"`
 }
 
+// A chat's model, as `chatSend` names one.
+type ChatModel struct {
+	ProviderID string `json:"providerID"`
+	ModelID    string `json:"modelID"`
+	// Empty for a model with no such knob.
+	Effort string `json:"effort"`
+}
+
 // A cloud platform's consent switch: whether sandboxed commands may reach it as the user.
 type CloudAccess struct {
 	Target permissions.Target `json:"target"`

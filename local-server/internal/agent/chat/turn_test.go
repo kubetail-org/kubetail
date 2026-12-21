@@ -34,6 +34,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rawjson"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/anthropicwebsearch"
@@ -1625,11 +1626,11 @@ func TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest, "no sandbox")
 
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkThisTurn: true, SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("2"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkThisTurn: true, SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("2"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest, "with network")
 	list, err := s.List(t.Context())
 	require.NoError(t, err)
@@ -1739,7 +1740,7 @@ func TestASendThatCannotReadTheToolSettingsIsRefused(t *testing.T) {
 	_, err := s.db.Write.Exec(`DROP TABLE settings`)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	assert.ErrorContains(t, err, "disabled tools")
 	assert.Empty(t, fakeOf(s).Requests(), "no model asked")
 }

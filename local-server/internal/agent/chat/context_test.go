@@ -133,7 +133,7 @@ func windowed(t *testing.T, window, maxOutput, wide int, offered ...tools.Tool) 
 // ask sends question into chatID (nil starts a chat) on providerID's model.
 func ask(t *testing.T, s *service, chatID *ChatID, providerID, modelID, question string) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, providerID, modelID, "", uuid.NewString(), question, SendContext{})
+	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, providerID, modelID, "", uuid.NewString(), question, newChat)
 }
 
 // converse asks and waits for the answer to settle.

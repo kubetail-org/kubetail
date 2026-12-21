@@ -45,35 +45,26 @@ func (s *service) policyFor(ctx context.Context, chatID ChatID, target permissio
 }
 
 // readPolicy is chatID's policy for target's account as st reads it: the
-// stricter of the chat's own mode and the account's, so the chat's can only
-// tighten, then the chat's rules ahead of the always rules. A mode that fails
-// to read, or a chat that is gone, is read-only; rules that fail to read may
-// have hidden a deny, so they read as permissions.Unread, which refuses the
-// chat's writes and data reads until a read succeeds.
+// chat's own mode, and on a cloud account the stricter of it and the
+// account's, then the chat's rules ahead of the always rules. A cluster
+// account's mode only starts a new chat, so it never reaches one here. A mode
+// that fails to read, or a chat that is gone, is read-only; rules that fail to
+// read may have hidden a deny, so they read as permissions.Unread, which
+// refuses the chat's writes and data reads until a read succeeds.
 func (s *service) readPolicy(ctx context.Context, st stmts, chatID ChatID, target permissions.Target, account string) permissions.Policy {
 	mode := permissions.ModeReadOnly
-	rows, err := st.Query(ctx, stmtSelectAccountModes, settings.AccountModesArgs(target, account)...)
-	if err == nil {
-		var m settings.ModeState
-		if m, err = settings.ScanModeFor(rows, target, account); err == nil {
-			mode = m.Mode
-		}
-	}
-	if err != nil {
-		slog.Warn("approval mode not read", "target", target, "err", err)
-	}
-	if s.betweenPolicyReads != nil {
-		s.betweenPolicyReads()
-	}
 	c, ok, err := getChat(ctx, st, chatID)
 	switch {
 	case err != nil:
 		slog.Warn("chat permission mode not read", "chat", chatID, "err", err)
-		mode = permissions.ModeReadOnly
-	case !ok:
-		mode = permissions.ModeReadOnly
-	case c.PermissionMode != "":
-		mode = permissions.Stricter(c.PermissionMode, mode)
+	case ok:
+		mode = c.PermissionMode
+	}
+	if target != permissions.Kubernetes {
+		if s.betweenPolicyReads != nil {
+			s.betweenPolicyReads()
+		}
+		mode = permissions.Stricter(mode, accountMode(ctx, st, target, account))
 	}
 	always, err := readAlwaysRules(ctx, st)
 	if err != nil {
@@ -81,6 +72,20 @@ func (s *service) readPolicy(ctx context.Context, st stmts, chatID ChatID, targe
 		always = permissions.Unread()
 	}
 	return permissions.Policy{Mode: mode, Rules: append(decidingRules(ctx, st, chatID), always...)}
+}
+
+// accountMode is target's account's mode as st reads it, read-only when the
+// read fails.
+func accountMode(ctx context.Context, st stmts, target permissions.Target, account string) permissions.Mode {
+	rows, err := st.Query(ctx, stmtSelectAccountModes, settings.AccountModesArgs(target, account)...)
+	if err == nil {
+		var m settings.ModeState
+		if m, err = settings.ScanModeFor(rows, target, account); err == nil {
+			return m.Mode
+		}
+	}
+	slog.Warn("approval mode not read", "target", target, "err", err)
+	return permissions.ModeReadOnly
 }
 
 // decidingRules is chatID's rules as a decision reads them: permissions.Unread
@@ -94,40 +99,23 @@ func decidingRules(ctx context.Context, st stmts, chatID ChatID) []permissions.R
 	return rules
 }
 
-// checkPermissionMode refuses a chat's mode on clusterID that Kubetail lacks
-// (ErrBadRequest) or that is looser than the cluster's account allows
-// (ErrPermissionModeNotAllowed). "" follows the cluster and passes. The
-// account's mode can tighten after the check; a decision takes the stricter of
-// the two, so a stored mode never loosens it.
-func (s *service) checkPermissionMode(ctx context.Context, clusterID apimeta.ClusterID, mode permissions.Mode) error {
-	if mode == "" {
-		return nil
-	}
-	if !slices.Contains(permissions.Modes, mode) {
+// checkPermissionMode refuses a chat's mode that no write may store: auto, and
+// one Kubetail lacks, the empty string included.
+func checkPermissionMode(mode permissions.Mode) error {
+	if !slices.Contains(permissions.Settable, mode) {
 		return ErrBadRequest
-	}
-	account, err := s.settings.ModeFor(ctx, permissions.Kubernetes, string(clusterID))
-	if err != nil {
-		return err
-	}
-	if permissions.Stricter(mode, account.Mode) != mode {
-		return ErrPermissionModeNotAllowed
 	}
 	return nil
 }
 
-// SetPermissionMode writes the chat's own mode, "" to follow its cluster, and
-// returns the record it committed.
+// SetPermissionMode writes the chat's mode and returns the record it
+// committed.
 func (s *service) SetPermissionMode(ctx context.Context, chatID ChatID, mode permissions.Mode) (Chat, error) {
-	c, err := s.storedChat(ctx, chatID)
-	if err != nil {
-		return Chat{}, err
-	}
-	if err := s.checkPermissionMode(ctx, c.ClusterID, mode); err != nil {
+	if err := checkPermissionMode(mode); err != nil {
 		return Chat{}, err
 	}
 	var set Chat
-	err = s.store.InTx(ctx, func(st stmts) error {
+	err := s.store.InTx(ctx, func(st stmts) error {
 		c, ok, err := setPermissionMode(ctx, st, chatID, mode)
 		if err != nil {
 			return err

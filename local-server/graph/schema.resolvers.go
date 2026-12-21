@@ -73,9 +73,9 @@ func (r *authStateResolver) Identity(ctx context.Context, obj *connectors.State)
 	return &oauth.Identity{UserID: obj.Subject, Email: obj.Email, Name: obj.Name}, nil
 }
 
-// PermissionMode is the resolver for the permissionMode field.
-func (r *chatResolver) PermissionMode(ctx context.Context, obj *chat.Chat) (*permissions.Mode, error) {
-	return nonZero(obj.PermissionMode), nil
+// Model is the resolver for the model field.
+func (r *chatResolver) Model(ctx context.Context, obj *chat.Chat) (*model.ChatModel, error) {
+	return &model.ChatModel{ProviderID: obj.ProviderID, ModelID: obj.ModelID, Effort: obj.Effort}, nil
 }
 
 // Email is the resolver for the email field.
@@ -497,14 +497,14 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, chat.SendSwitches{
 		SandboxDisabled:         sandboxDisabled,
-		NetworkEnabled:          networkEnabled,
 		NetworkThisTurn:         networkThisTurn,
 		SandboxDisabledThisTurn: sandboxDisabledThisTurn,
-		PermissionMode:          valueOf(permissionMode),
 	}, providerID, modelID, effort, requestID, content, chat.SendContext{
-		Snapshot:    snapshotOf(snapshot),
-		Dashboard:   dashboardOf(dashboard),
-		Attachments: attachmentsOf(attachments),
+		Snapshot:       snapshotOf(snapshot),
+		Dashboard:      dashboardOf(dashboard),
+		Attachments:    attachmentsOf(attachments),
+		NetworkEnabled: networkEnabled,
+		PermissionMode: valueOf(permissionMode),
 	})
 	if err != nil {
 		return nil, chatErr(err)
@@ -513,11 +513,8 @@ func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID,
 }
 
 // ChatResend is the resolver for the chatResend field.
-func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
-	msg, err := r.ChatSvc.Resend(ctx, chatID, fromID, chat.SendSwitches{
-		SandboxDisabled: sandboxDisabled,
-		NetworkEnabled:  networkEnabled,
-	}, providerID, modelID, effort, requestID, content, attachmentsOf(attachments))
+func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+	msg, err := r.ChatSvc.Resend(ctx, chatID, fromID, sandboxDisabled, providerID, modelID, effort, requestID, content, attachmentsOf(attachments))
 	if err != nil {
 		return nil, chatErr(err)
 	}
@@ -578,8 +575,17 @@ func (r *mutationResolver) ChatNetworkEnabledSet(ctx context.Context, id apimeta
 }
 
 // ChatPermissionModeSet is the resolver for the chatPermissionModeSet field.
-func (r *mutationResolver) ChatPermissionModeSet(ctx context.Context, chatID apimeta.ChatID, mode *permissions.Mode) (*chat.Chat, error) {
-	chat, err := r.ChatSvc.SetPermissionMode(ctx, chatID, valueOf(mode))
+func (r *mutationResolver) ChatPermissionModeSet(ctx context.Context, chatID apimeta.ChatID, mode permissions.Mode) (*chat.Chat, error) {
+	chat, err := r.ChatSvc.SetPermissionMode(ctx, chatID, mode)
+	if err != nil {
+		return nil, chatErr(err)
+	}
+	return &chat, nil
+}
+
+// ChatModelSet is the resolver for the chatModelSet field.
+func (r *mutationResolver) ChatModelSet(ctx context.Context, chatID apimeta.ChatID, providerID string, modelID string, effort string) (*chat.Chat, error) {
+	chat, err := r.ChatSvc.SetModel(ctx, chatID, providerID, modelID, effort)
 	if err != nil {
 		return nil, chatErr(err)
 	}
