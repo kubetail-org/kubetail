@@ -13,7 +13,7 @@
 // limitations under the License.
 
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { StrictMode } from 'react';
+import { StrictMode, useState } from 'react';
 import { Client as UrqlClient, Provider as UrqlProvider } from 'urql';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -25,6 +25,7 @@ import {
   createLogViewportHandle,
 } from '@/lib/log-viewport';
 import type { LogsViewAction } from '@/lib/logs-view';
+import type { TimestampChoices } from '@/lib/timestamp-settings';
 
 import type { LogViewerProps } from './log-viewer';
 
@@ -204,13 +205,22 @@ const action = (over: Partial<LogsViewAction> = {}): LogsViewAction => ({
 // The viewer hands the app's urql client to `createLogsClient`, which the test replaces.
 const urql = new UrqlClient({ url: 'tauri://graphql', exchanges: [] });
 
-type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'onFeed'>;
+// The caller that holds the timestamp choices, as the panel and the log window do.
+function Viewer({
+  choices: start = {},
+  ...props
+}: Omit<LogViewerProps, 'timestampChoices' | 'onTimestampChoicesChange'> & { choices?: TimestampChoices }) {
+  const [choices, setChoices] = useState(start);
+  return <LogViewer {...props} timestampChoices={choices} onTimestampChoicesChange={setChoices} />;
+}
+
+type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'onFeed'> & { choices?: TimestampChoices };
 
 function tree(query: LogsViewAction, viewport: LogViewportHandle, extra: WindowProps = {}) {
   return (
     <StrictMode>
       <UrqlProvider value={urql}>
-        <LogViewer
+        <Viewer
           clusterId="cluster-1"
           query={query}
           openAt={query.anchor}
@@ -973,6 +983,35 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
         '2026-10-15T09:00:18.000Z\tline 18\n2026-10-15T09:00:19.000Z\tline 19',
       );
+    });
+
+    it('writes the rows and their copy in the view’s own settings, and resets them in place', async () => {
+      const s = scripted();
+      const { container } = mount(action(), { choices: { timezone: 'Europe/Istanbul', precision: 0 } });
+      await answer(s.fetches[0], page(0, 100, { edges: { ...START, ...END } }));
+      const scroller = scrollerIn(container);
+      act(() => {
+        fireEvent.wheel(scroller, { deltaY: -1 });
+        scroller.scrollTop = 1200;
+      });
+      await frame(2);
+      selectRows('line 52', 'line 53');
+      const copied = () => {
+        fireEvent.keyDown(scroller, { key: 'c', metaKey: true });
+        return vi.mocked(navigator.clipboard.writeText).mock.lastCall?.[0];
+      };
+      expect(rowOf('line 52')).toHaveTextContent('2026-10-15T12:00:52+03:00');
+      expect(copied()).toBe('2026-10-15T12:00:52+03:00\tline 52\n2026-10-15T12:00:53+03:00\tline 53');
+
+      const now = () => ({ reads: s.fetches.length, clients: built.calls.length, top: scroller.scrollTop });
+      const before = now();
+      fireEvent.click(screen.getByRole('button', { name: 'View' }));
+      await frame(2);
+      fireEvent.click(screen.getByRole('button', { name: 'Reset' }));
+      await frame(3);
+      expect(rowOf('line 52')).toHaveTextContent('2026-10-15T09:00:52.000Z');
+      expect(copied()).toBe('2026-10-15T09:00:52.000Z\tline 52\n2026-10-15T09:00:53.000Z\tline 53');
+      expect(now()).toEqual(before);
     });
 
     it('reports a refused copy to the error bus', async () => {

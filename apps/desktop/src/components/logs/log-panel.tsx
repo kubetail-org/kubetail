@@ -24,6 +24,7 @@ import { LogViewer } from '@/components/logs/log-viewer';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { LogViewportHandle } from '@/lib/log-viewport';
 import type { LogsView, LogsViewAction } from '@/lib/logs-view';
+import { type TimestampChoices, TimestampChoicesProvider } from '@/lib/timestamp-settings';
 
 // What the action reads beyond its first source's name: every source, the filters and
 // where it opens. The header lists it, and a log window's bar shows it in a popover.
@@ -107,12 +108,16 @@ export function LogsViewHeader({
   );
 }
 
+const NO_CHOICES: TimestampChoices = {};
+
 export function LogsViewPanel({
   view,
   viewport,
   onClose,
   onOpenInWindow,
   onGrepApplied,
+  onTimestampChoicesChange,
+  locked = false,
 }: {
   view: LogsView;
   viewport: LogViewportHandle;
@@ -121,11 +126,17 @@ export function LogsViewPanel({
   onOpenInWindow?: () => void;
   /** Called with each grep the user applies from the viewer's toolbar. */
   onGrepApplied: (grep: string) => void;
+  onTimestampChoicesChange: (choices: TimestampChoices) => void;
+  /** Whether the view is moving to a window, which takes its grep and choices as they are. */
+  locked?: boolean;
 }) {
   const grep = view.grep ?? view.action.grep;
+  const timestampChoices = view.timestampChoices ?? NO_CHOICES;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <LogsViewHeader view={view} grep={grep} onClose={onClose} onOpenInWindow={onOpenInWindow} />
+      <TimestampChoicesProvider choices={timestampChoices}>
+        <LogsViewHeader view={view} grep={grep} onClose={onClose} onOpenInWindow={onOpenInWindow} />
+      </TimestampChoicesProvider>
       {/* Keyed on the call: a new call lands at its anchor, a re-render of the same
           call leaves the user where they scrolled. */}
       <LogViewer
@@ -136,6 +147,9 @@ export function LogsViewPanel({
         pinToEnd={view.action.pinToEnd}
         viewport={viewport}
         onGrepApplied={onGrepApplied}
+        timestampChoices={timestampChoices}
+        onTimestampChoicesChange={onTimestampChoicesChange}
+        locked={locked}
       />
     </div>
   );

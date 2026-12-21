@@ -22,6 +22,7 @@ import type { LogViewportHandle } from '@/lib/log-viewport';
 import type { ViewportPush } from '@/lib/log-window-push';
 import type { LogWindowSource } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
+import type { TimestampChoices } from '@/lib/timestamp-settings';
 import {
   clusterRecord,
   mockTauriCore,
@@ -97,6 +98,8 @@ vi.mock('@/components/logs/log-viewer', async () => {
       query,
       viewport,
       onGrepApplied,
+      timestampChoices,
+      onTimestampChoicesChange,
       toolbarSlot,
       onFeed,
     }: {
@@ -104,6 +107,8 @@ vi.mock('@/components/logs/log-viewer', async () => {
       query: { grep: string; sources: { uid?: string }[] };
       viewport: LogViewportHandle;
       onGrepApplied: (grep: string) => void;
+      timestampChoices: TimestampChoices;
+      onTimestampChoicesChange: (choices: TimestampChoices) => void;
       toolbarSlot?: HTMLElement | null;
       onFeed?: (feed: LogFeed) => void;
     }) => {
@@ -129,6 +134,9 @@ vi.mock('@/components/logs/log-viewer', async () => {
           </button>
           <button type="button" onClick={() => onGrepApplied('panic')}>
             apply panic
+          </button>
+          <button type="button" onClick={() => onTimestampChoicesChange({ timezone: 'Asia/Tokyo' })}>
+            zone {timestampChoices.timezone ?? 'saved'}
           </button>
           <button type="button" onClick={() => select(['boom', 'bang'])}>
             select two
@@ -187,13 +195,18 @@ function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCal
   state.clusters = { clusters: [prod], phase: 'live' };
 }
 
-type Answer = LogWindowSource & { grep: string | null; generation: number };
+type Answer = LogWindowSource & {
+  grep: string | null;
+  timestampChoices: TimestampChoices | null;
+  generation: number;
+};
 const answer: Answer = {
   type: 'call',
   clusterId: prod.id,
   chatId: 'chat-1',
   callId: 'call-1',
   grep: null,
+  timestampChoices: null,
   generation: 1,
 };
 const objectAnswer: Answer = {
@@ -206,6 +219,7 @@ const objectAnswer: Answer = {
   name: 'web-0',
   uid: 'u1',
   grep: null,
+  timestampChoices: null,
   generation: 1,
 };
 
@@ -706,6 +720,29 @@ describe("LogsWindow's viewport push", () => {
     fireEvent.click(screen.getByRole('button', { name: 'select one' }));
     await blur();
     expect(pushes().at(-1)!.viewport.selectionRevision).toBeGreaterThan(before + 1);
+  });
+
+  it('opens with the timestamp choices the view brought, its start time included', async () => {
+    live({ calls: [call('call-1', { ...action, anchor: { kind: 'At', at: '2026-10-08T14:02:00Z' } })] });
+    answering(() => Promise.resolve({ ...answer, timestampChoices: { timezone: 'Asia/Tokyo' } }));
+    render(<LogsWindow />);
+    await settle();
+    expect(screen.getByRole('button', { name: 'zone Asia/Tokyo' })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('logs-window-sources'));
+    expect(await screen.findByText(/^from /)).toHaveTextContent('from 2026-10-08T23:02:00.000+09:00');
+  });
+
+  it('keeps the timestamp choices made here when a notice replaces the viewer for a while', async () => {
+    live();
+    render(<LogsWindow />);
+    await viewerShown();
+    fireEvent.click(screen.getByRole('button', { name: 'zone saved' }));
+    publish(() => {
+      state.chats = { chats: [], phase: 'live' };
+    });
+    expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+    publish(() => live());
+    expect(screen.getByRole('button', { name: 'zone Asia/Tokyo' })).toBeInTheDocument();
   });
 
   it('sends a scroll alone after 250 ms', async () => {

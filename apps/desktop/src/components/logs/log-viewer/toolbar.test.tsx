@@ -33,6 +33,14 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
     loading: false,
     paused: false,
     columnChoices: DEFAULT_CHOICES,
+    timestamps: {
+      savedTimezone: 'UTC',
+      systemTimezone: 'UTC',
+      settings: { timezone: 'UTC', format: 'ISO_8601', precision: 3 },
+      changed: false,
+      choose: vi.fn(),
+      reset: vi.fn(),
+    },
     wrap: false,
     grep: '(?i)error',
     grepError: null,
@@ -91,6 +99,15 @@ describe('LogViewerToolbar', () => {
     renderToolbar({ loading: true });
     ['Jump to a time', 'Jump to the start', 'Pause', 'Jump to the end', 'View'].forEach((name) =>
       expect(button(name)).toBeDisabled(),
+    );
+  });
+
+  it('disables the grep box and View while locked, and leaves playback alone', () => {
+    renderToolbar({ locked: true });
+    expect(screen.getByRole('textbox', { name: 'Grep' })).toBeDisabled();
+    expect(button('View')).toBeDisabled();
+    ['Jump to a time', 'Jump to the start', 'Pause', 'Jump to the end'].forEach((name) =>
+      expect(button(name)).toBeEnabled(),
     );
   });
 
@@ -172,6 +189,14 @@ describe('LogViewerToolbar', () => {
       order: ['Pod', 'Timestamp', 'Dot', ...PICKABLE_COLUMNS.slice(3)],
       shown: DEFAULT_CHOICES.shown,
     });
+  });
+
+  it('writes the timestamps between the columns and the options', async () => {
+    renderToolbar();
+    await userEvent.click(button('View'));
+    expect(button('View').ownerDocument.body).toHaveTextContent(
+      /Columns.*Timestamp.*UTC.*ISO 8601.*Milliseconds.*Options/,
+    );
   });
 
   it('toggles wrap', async () => {

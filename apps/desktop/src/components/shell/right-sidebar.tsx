@@ -72,9 +72,9 @@ function room(aside: HTMLElement, page: HTMLElement) {
 const widthKey = (mode: AppMode) => `right-sidebar-width:${mode}`;
 
 function ChatPanel() {
-  const { view, viewport, setGrep } = useLogsView();
+  const { view, viewport, setGrep, setTimestampChoices } = useLogsView();
   const { close } = useRightSidebar();
-  const { ready, open } = useLogWindows();
+  const { ready, open, moving } = useLogWindows();
   // The panel's close is the toggle's collapse: the view stays focused, with its grep,
   // for the toggle or the card's Expand to bring back. Open in window moves it.
   if (view) {
@@ -85,6 +85,8 @@ function ChatPanel() {
         onClose={close}
         onOpenInWindow={ready ? () => open(view) : undefined}
         onGrepApplied={setGrep}
+        onTimestampChoicesChange={setTimestampChoices}
+        locked={moving(view.chatId, view.callId)}
       />
     );
   }

@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
-// box, and a View popover for the columns, their order, and wrap. The pin has no button: scrolling pins and unpins.
+// box, and a View popover for the columns, their order, how times are written, and wrap. The pin has no button: scrolling pins and unpins.
 // The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's
 // three-column bar: the playback controls in the first column, the grep box and View at the
 // end of the last.
@@ -32,9 +32,11 @@ import { VisibleText } from '@/components/primitives/visible-text';
 import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
 import { runsAsGrep, smartCaseGrep, smartCaseText } from '@/lib/smart-case';
+import type { TimestampChoicesControl } from '@/lib/timestamp-settings';
 
 import type { ColumnChoices, PickableColumn } from './columns';
 import { JumpToTime } from './jump-to-time';
+import { TimestampOptions } from './timestamp-options';
 
 export type LogViewerToolbarProps = {
   /** `panel` by default. */
@@ -42,8 +44,11 @@ export type LogViewerToolbarProps = {
   /** The id of the line that says why a grep was refused, which the caller draws in the `bar` layout. */
   grepErrorId?: string;
   loading: boolean;
+  /** Disables the grep box and View, as while the view moves to a window. */
+  locked?: boolean;
   paused: boolean;
   columnChoices: ColumnChoices;
+  timestamps: TimestampChoicesControl;
   wrap: boolean;
   /** The grep in effect; it seeds the box, as its smart-case text. */
   grep: string;
@@ -73,6 +78,7 @@ function GrepBox({
   grep,
   error,
   errorId: callerErrorId,
+  disabled,
   onSubmit,
   onDraftChange,
 }: {
@@ -80,6 +86,7 @@ function GrepBox({
   grep: string;
   error: string | null;
   errorId?: string;
+  disabled: boolean;
   onSubmit: (grep: string) => void;
   onDraftChange?: (draft: string) => void;
 }) {
@@ -95,6 +102,7 @@ function GrepBox({
     'aria-invalid': invalid,
     'aria-describedby': invalid ? errorId : undefined,
     title: 'Ignores case unless the text has a capital letter',
+    disabled,
     value: draft,
     onChange: (ev: ChangeEvent<HTMLInputElement>) => {
       setDraft(ev.target.value);
@@ -227,8 +235,10 @@ export function LogViewerToolbar({
   layout = 'panel',
   grepErrorId,
   loading,
+  locked = false,
   paused,
   columnChoices,
+  timestamps,
   wrap,
   grep,
   grepError,
@@ -305,6 +315,7 @@ export function LogViewerToolbar({
       grep={grep}
       error={grepError}
       errorId={grepErrorId}
+      disabled={locked}
       onSubmit={onGrepChange}
       onDraftChange={onGrepDraftChange}
     />
@@ -313,19 +324,28 @@ export function LogViewerToolbar({
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="icon-sm" className={bar ? BAR_BUTTON_CLASS : 'ml-auto'} disabled={loading} />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={bar ? BAR_BUTTON_CLASS : 'ml-auto'}
+            disabled={loading || locked}
+          />
         }
         aria-label="View"
       >
         <Columns3 aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex max-h-(--available-height) w-auto flex-col gap-2">
+      {/* The window never scrolls, so in a short one the popover scrolls as a whole. */}
+      <PopoverContent align="end" className="flex max-h-(--available-height) w-56 flex-col gap-2 overflow-y-auto">
         <p className="text-xs font-medium text-muted-foreground">Columns</p>
-        <ColumnList
-          columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}
-          onToggle={toggle}
-          onReorder={reorder}
-        />
+        <div className="flex shrink-0 flex-col">
+          <ColumnList
+            columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}
+            onToggle={toggle}
+            onReorder={reorder}
+          />
+        </div>
+        <TimestampOptions {...timestamps} />
         <p className="mt-1 text-xs font-medium text-muted-foreground">Options</p>
         <Option label="Wrap" checked={wrap} onChange={onWrapChange} />
       </PopoverContent>

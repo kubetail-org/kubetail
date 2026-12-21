@@ -100,6 +100,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByRole('heading')).toHaveTextContent(
@@ -114,6 +115,20 @@ describe('LogsViewPanel', () => {
     expect(screen.getByText(/^from /)).toHaveTextContent('from 2026-10-08T14:02:00.000Z');
   });
 
+  it('writes the start time in the view’s timestamp choices', () => {
+    render(
+      <LogsViewPanel
+        view={{ ...view, timestampChoices: { timezone: 'Asia/Tokyo', precision: 0 } }}
+        viewport={createLogViewportHandle()}
+        onClose={() => {}}
+        onOpenInWindow={() => {}}
+        onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
+      />,
+    );
+    expect(screen.getByText(/^from /)).toHaveTextContent('from 2026-10-08T23:02:00+09:00');
+  });
+
   it('says where the view opens and whether it is pinned', () => {
     const tail = { ...view, action: { ...view.action, anchor: { kind: 'Tail' as const, at: null }, pinToEnd: true } };
     render(
@@ -123,6 +138,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByText(/newest line/)).toHaveTextContent('at the newest line, pinned to the end');
@@ -135,6 +151,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByText(/^from the start$/)).toBeInTheDocument();
@@ -148,6 +165,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByTitle('An invisible character')).toBeInTheDocument();
@@ -164,6 +182,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByRole('heading')).toHaveTextContent(/^Logs: Deployment webapp in prod \(app, istio-proxy\)$/);
@@ -180,6 +199,7 @@ describe('LogsViewPanel', () => {
         onClose={onClose}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Close log view' }));
@@ -195,6 +215,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={onOpenInWindow}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
@@ -210,6 +231,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-cluster', 'cluster-1');
@@ -224,6 +246,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-open-at', '2026-10-08T14:02:00Z');
@@ -239,6 +262,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={onGrepApplied}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.getByText(/matching/)).toHaveTextContent('matching /panic/');
@@ -256,6 +280,7 @@ describe('LogsViewPanel', () => {
         onClose={() => {}}
         onOpenInWindow={() => {}}
         onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
       />,
     );
     expect(screen.queryByText(/matching/)).not.toBeInTheDocument();
@@ -265,7 +290,13 @@ describe('LogsViewPanel', () => {
 describe('LogsViewPanel without a window handler', () => {
   it('draws the close alone', () => {
     render(
-      <LogsViewPanel view={view} viewport={createLogViewportHandle()} onClose={() => {}} onGrepApplied={() => {}} />,
+      <LogsViewPanel
+        view={view}
+        viewport={createLogViewportHandle()}
+        onClose={() => {}}
+        onGrepApplied={() => {}}
+        onTimestampChoicesChange={() => {}}
+      />,
     );
     expect(screen.getByRole('button', { name: 'Close log view' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Open in window' })).not.toBeInTheDocument();

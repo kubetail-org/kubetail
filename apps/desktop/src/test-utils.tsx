@@ -486,6 +486,7 @@ export function fakeLogWindows() {
       ready: true,
       windowOf: (chatId: string, callId: string) => windows.find((w) => w.chatId === chatId && w.callId === callId),
       open: vi.fn(),
+      moving: vi.fn((_chatId: string, _callId: string) => false),
       openObject: vi.fn(),
       focus: vi.fn(),
       shownWindowOf: () => null,

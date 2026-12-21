@@ -44,7 +44,7 @@ import { createLogsClient } from '@/lib/logs-client';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
 import { runsAsGrep, smartCaseText } from '@/lib/smart-case';
-import { useTimestampStyle } from '@/lib/timestamp-settings';
+import { type TimestampChoices, TimestampStyleProvider, useTimestampChoices } from '@/lib/timestamp-settings';
 import { visibleSegments } from '@/lib/visible-text';
 
 import { type Column, useLogViewerColumns, visibleColumns } from './columns';
@@ -66,6 +66,11 @@ export type LogViewerProps = {
   viewport: LogViewportHandle;
   /** Called with each grep the toolbar submits and Local-Server accepts. */
   onGrepApplied: (grep: string) => void;
+  /** The timestamp settings chosen for this view, over the saved ones. */
+  timestampChoices: TimestampChoices;
+  onTimestampChoicesChange: (choices: TimestampChoices) => void;
+  /** Disables the grep box and the View menu, which edit what a move to a window carries. */
+  locked?: boolean;
   /**
    * Where the toolbar goes in the `bar` layout, null until it is mounted. Without it the
    * toolbar draws as a row over the lines.
@@ -325,6 +330,9 @@ export function LogViewer({
   pinToEnd,
   viewport,
   onGrepApplied,
+  timestampChoices,
+  onTimestampChoicesChange,
+  locked = false,
   toolbarSlot,
   onFeed,
 }: LogViewerProps) {
@@ -340,7 +348,8 @@ export function LogViewer({
   const [columnChoices, setColumnChoices] = useLogViewerColumns();
   const columns = useMemo(() => visibleColumns(columnChoices), [columnChoices]);
   const template = useMemo(() => gridTemplate(columns), [columns]);
-  const widths = useMeasureWidths(useTimestampStyle(), TIMESTAMP_COLUMN);
+  const { style: timestampStyle, ...timestamps } = useTimestampChoices(timestampChoices, onTimestampChoicesChange);
+  const widths = useMeasureWidths(timestampStyle, TIMESTAMP_COLUMN);
   const [wrap, persistWrap] = usePersistedFlag('log-viewer-wrap', false);
   // Chrome like the pin: a new view starts playing, which the mount's key gives for free.
   const [paused, setPaused] = useState(false);
@@ -456,8 +465,10 @@ export function LogViewer({
       layout={inBar ? 'bar' : 'panel'}
       grepErrorId={grepErrorId}
       loading={state.loading}
+      locked={locked}
       paused={paused}
       columnChoices={columnChoices}
+      timestamps={timestamps}
       wrap={wrap}
       grep={grep}
       grepError={grepError}
@@ -474,7 +485,7 @@ export function LogViewer({
 
   const muted = 'border-b px-3 py-1 text-xs text-muted-foreground';
   return (
-    <>
+    <TimestampStyleProvider style={timestampStyle}>
       {inBar ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
       {/* Under the bar, so the box's refusal is said where the panel's toolbar would. */}
       {inBar && grepError !== null && (
@@ -554,6 +565,6 @@ export function LogViewer({
           )}
         </LogViewerCore>
       </div>
-    </>
+    </TimestampStyleProvider>
   );
 }
