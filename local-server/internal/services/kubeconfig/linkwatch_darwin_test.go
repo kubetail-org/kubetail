@@ -25,13 +25,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// watchedLinkDirs is the folders l watches.
-func watchedLinkDirs(l *linkDirs) []string {
+// watchedDirs is the folders l watches.
+func watchedDirs(l *linkWatch) []string {
 	return slices.Sorted(maps.Keys(l.stops))
 }
 
 // Only a link's folder is watched, once, and kept after the link is gone.
-func TestLinkDirsWatchEachLinksFolder(t *testing.T) {
+func TestLinkWatchWatchesEachLinksFolder(t *testing.T) {
 	root := t.TempDir()
 	linkDir, plainDir := filepath.Join(root, "links"), filepath.Join(root, "plain")
 	require.NoError(t, os.MkdirAll(linkDir, 0o700))
@@ -40,23 +40,23 @@ func TestLinkDirsWatchEachLinksFolder(t *testing.T) {
 	require.NoError(t, os.Symlink(plain, link))
 	writeKubeconfig(t, plain, "prod")
 
-	l := newLinkDirs()
+	l := newLinkWatch()
 	defer l.close()
 	precedence := []string{link, plain, filepath.Join(root, "absent", "config")}
-	l.sync(precedence)
-	assert.Equal(t, []string{linkDir}, watchedLinkDirs(l))
+	l.add(precedence)
+	assert.Equal(t, []string{linkDir}, watchedDirs(l))
 
 	// `ln -sfn` part-way through: no link, and the folder stays watched.
 	require.NoError(t, os.Remove(link))
-	l.sync(precedence)
-	assert.Equal(t, []string{linkDir}, watchedLinkDirs(l))
+	l.add(precedence)
+	assert.Equal(t, []string{linkDir}, watchedDirs(l))
 
 	l.close()
-	assert.Empty(t, watchedLinkDirs(l))
+	assert.Empty(t, watchedDirs(l))
 }
 
 // A folder the kernel will not open is skipped, and the poll covers it.
-func TestLinkDirsSkipAnUnwatchableFolder(t *testing.T) {
+func TestLinkWatchSkipsAnUnwatchableFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "kube")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	link := filepath.Join(dir, "config")
@@ -65,8 +65,8 @@ func TestLinkDirsSkipAnUnwatchableFolder(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o100))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
 
-	l := newLinkDirs()
+	l := newLinkWatch()
 	defer l.close()
-	l.sync([]string{link})
-	assert.Empty(t, watchedLinkDirs(l))
+	l.add([]string{link})
+	assert.Empty(t, watchedDirs(l))
 }

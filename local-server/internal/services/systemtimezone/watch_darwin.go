@@ -14,7 +14,7 @@
 
 package systemtimezone
 
-import "github.com/kubetail-org/kubetail/local-server/internal/lib/dirwatch"
+import "github.com/kubetail-org/kubetail/local-server/internal/lib/kqueue"
 
 // watchMachineZone watches /private/etc, which /etc links to, for a change of
 // zone.
@@ -26,7 +26,7 @@ func watchMachineZone() (<-chan struct{}, func(), error) {
 // the localtime link. Reread drops a signal that moved no zone.
 func watchDir(dir string) (<-chan struct{}, func(), error) {
 	changes := make(chan struct{}, 1)
-	stop, err := dirwatch.Watch(dir, changes)
+	stop, err := kqueue.ListenForDirChanges(dir, changes)
 	if err != nil {
 		return nil, nil, err
 	}

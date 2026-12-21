@@ -254,7 +254,7 @@ file list. `Close()` ends every subscription in the process, so only the app cal
   writes. A reload stats the chain before and after its load and drops a load any file changed
   under.
 - Watches are pull-first: a 30-minute tick under fsnotify and pokes. **Keep the tick under any
-  new push layer.** macOS adds `dirwatch` on a link's folder: fsnotify misses re-pointed links.
+  new push layer.** macOS adds `kqueue` on a link's folder: fsnotify misses re-pointed links.
   Use `resolvePaths`; paths share one namespace (no `filepath.EvalSymlinks`, which matches
   nothing on macOS).
 

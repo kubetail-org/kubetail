@@ -18,27 +18,27 @@ import (
 	"log/slog"
 	"path/filepath"
 
-	"github.com/kubetail-org/kubetail/local-server/internal/lib/dirwatch"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/kqueue"
 )
 
-// linkDirs watches the folder of each precedence path that is a link, through a
+// linkWatch watches the folder of each precedence path that is a link, through a
 // kqueue of its own: fsnotify's kqueue backend sees no re-pointed link, by
 // rename or by `ln -sfn`. Every signal arms the settle timer, and the reload
 // drops one that changed nothing.
-type linkDirs struct {
+type linkWatch struct {
 	changes chan struct{}
 	stops   map[string]func()
 }
 
-func newLinkDirs() *linkDirs {
-	return &linkDirs{changes: make(chan struct{}, 1), stops: map[string]func(){}}
+func newLinkWatch() *linkWatch {
+	return &linkWatch{changes: make(chan struct{}, 1), stops: map[string]func(){}}
 }
 
-// sync adds a watch on the folder of each precedence path that is a link now.
+// add watches the folder of each precedence path that is a link now.
 // It runs on every reload, as syncDirs does, and drops no folder: `ln -sfn`
 // leaves a moment with no link, and a reload in it would stop the watch that
 // has to see the new one.
-func (l *linkDirs) sync(precedence []string) {
+func (l *linkWatch) add(precedence []string) {
 	for _, pathname := range precedence {
 		clean := filepath.Clean(pathname)
 		if _, ok := linkTarget(clean); !ok {
@@ -48,7 +48,7 @@ func (l *linkDirs) sync(precedence []string) {
 		if _, ok := l.stops[dir]; ok {
 			continue
 		}
-		stop, err := dirwatch.Watch(dir, l.changes)
+		stop, err := kqueue.ListenForDirChanges(dir, l.changes)
 		if err != nil {
 			slog.Debug("kubeconfig link dir unwatchable, polling only for it", "dir", dir, "err", err)
 			continue
@@ -58,7 +58,7 @@ func (l *linkDirs) sync(precedence []string) {
 }
 
 // close stops every watch.
-func (l *linkDirs) close() {
+func (l *linkWatch) close() {
 	for _, stop := range l.stops {
 		stop()
 	}

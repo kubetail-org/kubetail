@@ -16,17 +16,17 @@
 
 package kubeconfig
 
-// linkDirs is macOS's watch on the folder of a linked kubeconfig. Linux's
+// linkWatch is macOS's watch on the folder of a linked kubeconfig. Linux's
 // inotify reports a re-pointed link as a Create of it. The nil channel never
 // fires.
-type linkDirs struct {
+type linkWatch struct {
 	changes chan struct{}
 }
 
-func newLinkDirs() *linkDirs {
-	return &linkDirs{}
+func newLinkWatch() *linkWatch {
+	return &linkWatch{}
 }
 
-func (*linkDirs) sync([]string) {}
+func (*linkWatch) add([]string) {}
 
-func (*linkDirs) close() {}
+func (*linkWatch) close() {}

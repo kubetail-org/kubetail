@@ -48,10 +48,10 @@ func recvWithContext(t *testing.T, ch <-chan *api.Config, name, what string) {
 }
 
 // A dotfiles manager re-points the kubeconfig link when it switches profile.
-// fsnotify's kqueue backend sees neither swap, so the link's folder has a watch
+// fsnotify's kqueue backend sees neither swap, so the link's directory has a watch
 // of its own. The interval is an hour: only a notification explains the new
 // config.
-func TestARepointedLinkWakesThePoll(t *testing.T) {
+func TestARepointedSymlinkWakesThePoll(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		repoint func(t *testing.T, link, target string)

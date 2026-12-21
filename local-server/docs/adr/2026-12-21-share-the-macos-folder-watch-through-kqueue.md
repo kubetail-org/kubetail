@@ -1,11 +1,11 @@
 ---
-title: Share the macOS folder watch through internal/lib/dirwatch
+title: Share the macOS folder watch through internal/lib/kqueue
 date: 2026-12-21
 scope: local-server
 status: Accepted
 ---
 
-# Share the macOS folder watch through internal/lib/dirwatch
+# Share the macOS folder watch through internal/lib/kqueue
 
 ## Context
 
@@ -26,18 +26,19 @@ needs it.
 
 ## Decision
 
-**The kqueue folder watch is `internal/lib/dirwatch`**, built for macOS alone. `dirwatch.Watch(dir,
-changes)` signals `changes` on each change of `dir`'s entries, dropping a send that finds the
-channel full, so several watches can share one channel. It imports nothing of Local-Server's.
+**The kqueue folder watch is `internal/lib/kqueue`**, built for macOS alone.
+`kqueue.ListenForDirChanges(dir, changes)` signals `changes` on each change of `dir`'s entries,
+dropping a send that finds the channel full, so several watches can share one channel. It imports
+nothing of Local-Server's.
 
-- `systemtimezone`'s macOS `watchDir` calls `dirwatch.Watch` on `/private/etc`.
-- `kubeconfig` watches, on macOS, the folder of each precedence path that is a link (`linkDirs`,
-  `linkdirs_darwin.go`). Each signal arms the settle timer, and the reload re-resolves the links and
+- `systemtimezone`'s macOS `watchDir` calls `kqueue.ListenForDirChanges` on `/private/etc`.
+- `kubeconfig` watches, on macOS, the folder of each precedence path that is a link (`linkWatch`,
+  `linkwatch_darwin.go`). Each signal arms the settle timer, and the reload re-resolves the links and
   drops a load that changed nothing. A folder stays watched once added: `ln -sfn` leaves a moment
   with no link, and a reload in it must not stop the watch that has to see the new one.
 
 This replaces one sentence of the time zone ADR: **`systemtimezone` imports nothing of
-Local-Server's but `internal/lib/dirwatch`**, a leaf that imports nothing of Local-Server's either.
+Local-Server's but `internal/lib/kqueue`**, a leaf that imports nothing of Local-Server's either.
 The two move together.
 
 ## Alternatives considered
@@ -58,4 +59,4 @@ The two move together.
 - Any change of an entry in a linked kubeconfig's folder wakes a reload, which a load that changed
   nothing ends. That folder is usually `~/.kube`, whose entries rarely change; `kubectl` writes its
   cache inside subfolders, which a folder's `NOTE_WRITE` does not report.
-- Moving `systemtimezone` to another component moves `dirwatch` with it.
+- Moving `systemtimezone` to another component moves `kqueue` with it.

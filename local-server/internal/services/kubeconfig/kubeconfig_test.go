@@ -265,8 +265,8 @@ func TestSymlinkTargetEditWakesThePoll(t *testing.T) {
 // picked up — otherwise edits to it would be invisible until the backstop.
 //
 // fsnotify's kqueue backend sees no replaced symlink: it registers a directory's entries
-// with O_EVTONLY, which follows the link. macOS has the link's folder watched by a kqueue
-// of its own (linkDirs), which TestARepointedLinkWakesThePoll pins without the tick.
+// with O_EVTONLY, which follows the link. macOS has the link's directory watched by a kqueue
+// of its own (linkWatch), which TestARepointedSymlinkWakesThePoll pins without the tick.
 func TestRepointedSymlinkFollowsToTheNewTarget(t *testing.T) {
 	w, link, target := newSymlinkedService(t, testInterval)
 	start(t, w)

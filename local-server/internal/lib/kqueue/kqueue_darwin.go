@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package dirwatch
+package kqueue
 
 import (
 	"errors"
@@ -23,11 +23,11 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Watch signals changes on each change of dir's entries, until the returned
-// func stops it. kqueue names no entry, so every change signals: the reader
+// ListenForDirChanges signals changes on each change of dir's entries, until
+// stop is called. kqueue names no entry, so every change signals: the reader
 // drops one that changed nothing. A send that finds changes full is dropped,
 // so several watches may share one channel.
-func Watch(dir string, changes chan<- struct{}) (func(), error) {
+func ListenForDirChanges(dir string, changes chan<- struct{}) (stop func(), err error) {
 	fd, err := unix.Open(dir, unix.O_EVTONLY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", dir, err)

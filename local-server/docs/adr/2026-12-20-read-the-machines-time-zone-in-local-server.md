@@ -4,7 +4,7 @@ date: 2026-12-20
 scope: local-server
 status: Accepted
 amended_by:
-  - [Share the macOS folder watch through internal/lib/dirwatch](2026-12-21-share-the-macos-folder-watch-through-dirwatch.md)
+  - [Share the macOS folder watch through internal/lib/kqueue](2026-12-21-share-the-macos-folder-watch-through-kqueue.md)
 ---
 
 # Read the machine's time zone in Local-Server

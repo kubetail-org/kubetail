@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package dirwatch watches a macOS folder's entries through a kqueue of its
+// Package kqueue watches a macOS folder's entries through a kqueue of its
 // own. fsnotify's kqueue backend reports no change of a watched folder itself,
 // and its watch on each entry follows a link to its target, so it sees no
 // replaced link. It imports nothing else of Local-Server's.
-package dirwatch
+package kqueue

@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package dirwatch
+package kqueue
 
 import (
 	"os"
@@ -29,7 +29,7 @@ import (
 func watchFor(t *testing.T, dir string) <-chan struct{} {
 	t.Helper()
 	changes := make(chan struct{}, 1)
-	stop, err := Watch(dir, changes)
+	stop, err := ListenForDirChanges(dir, changes)
 	require.NoError(t, err)
 	t.Cleanup(stop)
 	return changes
@@ -70,7 +70,7 @@ func TestWatchesShareAChannel(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	changes := make(chan struct{}, 1)
 	for _, dir := range []string{first, second} {
-		stop, err := Watch(dir, changes)
+		stop, err := ListenForDirChanges(dir, changes)
 		require.NoError(t, err)
 		t.Cleanup(stop)
 	}
@@ -86,7 +86,7 @@ func TestAFullChannelDropsTheSignal(t *testing.T) {
 	dir := t.TempDir()
 	changes := make(chan struct{}, 1)
 	changes <- struct{}{}
-	stop, err := Watch(dir, changes)
+	stop, err := ListenForDirChanges(dir, changes)
 	require.NoError(t, err)
 
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "f"), nil, 0o600))
@@ -102,6 +102,6 @@ func TestAFullChannelDropsTheSignal(t *testing.T) {
 // A folder that is not there cannot be watched.
 func TestAMissingFolderFails(t *testing.T) {
 	t.Parallel()
-	_, err := Watch(filepath.Join(t.TempDir(), "missing"), make(chan struct{}, 1))
+	_, err := ListenForDirChanges(filepath.Join(t.TempDir(), "missing"), make(chan struct{}, 1))
 	assert.Error(t, err)
 }
