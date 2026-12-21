@@ -323,7 +323,7 @@ export function LogViewerToolbar({
       >
         <Columns3 aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex max-h-(--available-height) w-64 flex-col gap-2">
+      <PopoverContent align="end" className="flex max-h-(--available-height) w-56 flex-col gap-2">
         <p className="text-xs font-medium text-muted-foreground">Columns</p>
         <ColumnList
           columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}

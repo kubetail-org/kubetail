@@ -49,12 +49,12 @@ function Setting<T extends string>({
     <Select value={value} disabled={disabled} onValueChange={(next) => next !== null && onChange(next)}>
       <SelectTrigger
         ref={triggerRef}
-        size="sm"
+        size="xs"
         aria-label={label}
         className="w-full gap-4 border-0 px-0 dark:bg-transparent [&>svg]:hidden"
       >
         {label}
-        <SelectValue className="min-w-0 justify-end text-muted-foreground">
+        <SelectValue className="min-w-0 justify-end text-[13px] text-muted-foreground">
           <span className="truncate">{shown}</span>
         </SelectValue>
       </SelectTrigger>
@@ -74,7 +74,7 @@ export function TimestampOptions({ settings, systemTimezone, changed, choose, re
   const first = useRef<HTMLButtonElement>(null);
   return (
     <div role="group" aria-label="Timestamp" className="flex flex-col">
-      <div className="mt-1 flex justify-between text-xs font-medium text-muted-foreground">
+      <div className="mt-1 mb-2 flex justify-between text-xs font-medium text-muted-foreground">
         Timestamp
         {changed && (
           <button
