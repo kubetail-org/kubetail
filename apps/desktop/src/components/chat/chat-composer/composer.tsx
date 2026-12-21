@@ -121,7 +121,10 @@ type ChatComposerProps = {
   networkAvailable?: boolean;
   /** Why it cannot, in Local-Server's words. */
   networkReason?: string;
-  /** The open chat's network switch. Undefined until the list watch delivers the chat. */
+  /**
+   * The open chat's network switch. Undefined until the list watch delivers the
+   * chat. A chat not yet started holds its own in the outbox entry.
+   */
   networkEnabled?: boolean;
   /**
    * The open chat's permission mode, undefined until the list watch delivers the
@@ -199,6 +202,8 @@ export function ChatComposer({
     pick: newChatPick,
     sandboxDisabled: newChatSandboxDisabled,
     setSandboxDisabled: setNewChatSandboxDisabled,
+    networkEnabled: newChatNetworkEnabled,
+    setNetworkEnabled: setNewChatNetworkEnabled,
     permissionMode: newChatMode,
     setPermissionMode: setNewChatMode,
     setDraft,
@@ -317,19 +322,28 @@ export function ChatComposer({
   // An open chat's send names neither its mode nor its network: Local-Server reads
   // the chat's own as each action and command starts.
   const sentMode = openChat ? null : startMode;
-  // The network switch changes nothing outside the sandbox.
+  // A create names the network it shows: none where the chat starts outside.
+  const sentNetwork = draftSandboxed && newChatNetworkEnabled;
   // A held send is drawn as it left, since Retry resends it so, whatever the
   // chat's switch says by now.
   const shownSandboxDisabled = send.status === 'held' ? send.switches.sandboxDisabled : chatSandboxDisabled;
-  // A held create is drawn under the mode Retry resends.
-  const createMode = send.status === 'held' ? (send.permissionMode ?? undefined) : startMode;
+  // A held create is drawn under the mode and network Retry resends.
+  const createMode = send.status === 'held' ? (send.create?.permissionMode ?? undefined) : startMode;
+  const createNetwork = send.status === 'held' ? (send.create?.networkEnabled ?? false) : newChatNetworkEnabled;
   const shownMode = openChat ? permissionMode : createMode;
+  const shownNetwork = openChat ? networkEnabled : createNetwork;
+  // A new chat's send in flight or held fixes its mode and network: its answer
+  // clears the entry's picks, so a pick made meanwhile would be drawn but never sent.
+  const settingsLocked = openChat ? switching : send.status === 'held' || send.status === 'sending';
   const inSandbox = sandboxAvailable === true && shownSandboxDisabled !== true;
-  // Drawn only while network is on, so a chat that has it can still turn it off.
-  const showNetwork = inSandbox && networkEnabled === true && openChat;
   const compact = openChat || oneLine;
   // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
   const unfiled = !openChat && clusterID === undefined;
+  // Network and the mode are the sandbox's, so they are drawn only there.
+  const showSandboxSettings = inSandbox && !unfiled;
+  // The switch sets an open chat's network as it is now, which only its sandbox now
+  // can take: a held send's sandbox is Retry's alone.
+  const showNetwork = openChat ? sandboxAvailable === true && chatSandboxDisabled === false : showSandboxSettings;
   const attachButton = (
     <AttachButton
       oneOSPicker={isMacOS()}
@@ -393,7 +407,7 @@ export function ChatComposer({
           { sandboxDisabled: chatSandboxDisabled },
           snapshot,
           onDashboard ? dashboard.context : null,
-          sentMode,
+          openChat ? null : { permissionMode: sentMode, networkEnabled: sentNetwork },
         ),
       );
     }
@@ -578,8 +592,8 @@ export function ChatComposer({
             </div>
           )}
         </div>
-        {/* The chat's settings, on one line at any width: as the row narrows, the effort hides,
-            then Sandbox's label, then the model's name truncates. The mode is never cut. */}
+        {/* The chat's settings, on one line at any width: as the row narrows, the effort and
+            the network's label hide, then Sandbox's label, then the model's name truncates. The mode is never cut. */}
         <div
           className={`@container/settings flex items-center justify-between gap-1 ${compact ? 'pr-1.75 pl-1' : 'pr-3 pl-2'}`}
         >
@@ -599,10 +613,13 @@ export function ChatComposer({
             )}
             {showNetwork && (
               <NetworkSwitch
-                networkEnabled={networkEnabled}
+                // Keyed by the chat's entry: the new-chat composer outlives a cluster
+                // switch, and a dialog opened for one cluster's chat must not confirm another's.
+                key={openChat ? chatID : clusterID}
+                networkEnabled={shownNetwork}
                 available={networkAvailable}
-                switching={switching}
-                onSwitch={onSwitchNetwork}
+                switching={settingsLocked}
+                onSwitch={openChat ? onSwitchNetwork : setNewChatNetworkEnabled}
               />
             )}
             {chatID !== null && <ChatGrants chatID={chatID} />}
@@ -625,12 +642,10 @@ export function ChatComposer({
             {shownSandboxDisabled === true && !unfiled && (
               <OutsideModePopover onOpenSettings={() => openDialog('settings', 'Permissions')} />
             )}
-            {inSandbox && !unfiled && (
+            {showSandboxSettings && (
               <ModePopover
                 mode={shownMode}
-                // A pick made while a new chat's first send is out would be
-                // cleared by its answer, so the menu waits for it.
-                disabled={openChat ? switching : send.status === 'held' || send.status === 'sending'}
+                disabled={settingsLocked}
                 onPick={openChat ? onSwitchPermissionMode : setNewChatMode}
                 onOpenSettings={() => openDialog('settings', 'Permissions')}
               />

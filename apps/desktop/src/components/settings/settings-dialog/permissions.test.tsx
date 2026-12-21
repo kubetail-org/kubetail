@@ -394,6 +394,16 @@ describe('PermissionSettings', () => {
     }
   });
 
+  // A mode set here reaches no existing chat.
+  it('says its modes are defaults for new chats', () => {
+    const line = 'The mode new chats on this cluster start with.';
+    render(<PermissionSettings />);
+    expect(screen.getByRole('group', { name: 'Default mode' })).toHaveTextContent(line);
+    for (const name of ['dev-eks', 'Production (prod-eu)']) {
+      expect(within(row(name)).getByRole('combobox')).toHaveAccessibleDescription(line);
+    }
+  });
+
   it('offers Clear for a mode of its own alone', () => {
     render(<PermissionSettings />);
     expect(within(row('dev-eks')).queryByRole('button', { name: 'Clear' })).toBeNull();

@@ -129,7 +129,8 @@ export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: 
 }
 
 // The mode button while the chat runs outside the sandbox. No mode reaches what
-// a command sends there, so none is picked: every command asks before it runs.
+// a command sends there: every command asks before it runs. The chat keeps its
+// mode, which applies again once it is back in the sandbox.
 export function OutsideModePopover({ onOpenSettings }: { onOpenSettings: () => void }) {
   const [open, setOpen] = useState(false);
   return (

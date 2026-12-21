@@ -444,37 +444,112 @@ describe('ChatComposer', () => {
   });
 
   const networkButton = () => screen.queryByRole('button', { name: /^(no network|network on)$/i });
+  const NETWORK_DIALOG = "Give this chat's commands the internet?";
 
-  // Outside the sandbox the switch changes nothing. Nothing turns network on from
-  // here, but a chat that has it can still turn it off.
-  it('draws the network switch only while an open chat in the sandbox has network on', () => {
+  // Outside the sandbox the switch changes nothing; in it, a chat can turn network on.
+  it('draws the network switch in the sandbox, with network on or off', () => {
     const view = renderComposer({ sandboxAvailable: true, networkAvailable: true });
-    expect(networkButton()).toBeNull();
-    view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: undefined });
-    expect(networkButton()).toBeNull();
-
+    expect(networkButton()).toHaveTextContent('No network');
     view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true });
     expect(networkButton()).toHaveTextContent('Network on');
+    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    expect(networkButton()).toHaveTextContent('No network');
 
     view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true, sandboxDisabled: true });
     expect(networkButton()).toBeNull();
     view.rerender({ sandboxAvailable: false, networkAvailable: true, networkEnabled: true });
     expect(networkButton()).toBeNull();
-    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true, networkEnabled: true });
+    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true, sandboxDisabled: true });
     expect(networkButton()).toBeNull();
   });
 
-  it('hands a press of the network switch to the pane', async () => {
+  // The new-chat composer outlives a cluster switch, so a dialog opened for one
+  // cluster's chat never turns on another's.
+  it("drops a new chat's network dialog when its cluster changes", async () => {
+    const user = userEvent.setup();
+    const view = renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    await user.click(networkButton()!);
+    expect(screen.getByText(NETWORK_DIALOG)).toBeInTheDocument();
+
+    view.rerender({ chatID: null, clusterID: '2', sandboxAvailable: true, networkAvailable: true });
+    expect(screen.queryByText(NETWORK_DIALOG)).toBeNull();
+    expect(networkButton()).toHaveTextContent('No network');
+  });
+
+  // A held send keeps the sandbox it left with for Retry, but the switch sets the
+  // chat's network now, which only its sandbox now can take.
+  it("draws an open chat's network switch by its sandbox now, not a held send's", async () => {
+    sendMock.mockResolvedValue(dropped());
+    const view = renderComposer({ sandboxAvailable: true, networkAvailable: true, sandboxDisabled: false });
+    type('hello');
+    await click('Send');
+    expect(button('Retry')).toBeInTheDocument();
+
+    view.rerender({ sandboxAvailable: true, networkAvailable: true, sandboxDisabled: true });
+    expect(networkButton()).toBeNull();
+  });
+
+  it("turns an open chat's network on only through the dialog, and off at once", async () => {
+    const user = userEvent.setup();
     const onSwitchNetwork = vi.fn();
-    renderComposer({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true, onSwitchNetwork });
-    await act(async () => {
-      fireEvent.click(networkButton()!);
-    });
-    expect(onSwitchNetwork).toHaveBeenCalledWith(false);
+    const view = renderComposer({ sandboxAvailable: true, networkAvailable: true, onSwitchNetwork });
+    await user.click(networkButton()!);
+    expect(screen.getByText(NETWORK_DIALOG)).toBeInTheDocument();
+    await user.click(button('Cancel'));
+    expect(onSwitchNetwork).not.toHaveBeenCalled();
+    await user.click(networkButton()!);
+    await user.click(button('Turn network on'));
+    expect(onSwitchNetwork).toHaveBeenCalledExactlyOnceWith(true);
+
+    view.rerender({ sandboxAvailable: true, networkAvailable: true, networkEnabled: true, onSwitchNetwork });
+    await user.click(networkButton()!);
+    expect(onSwitchNetwork).toHaveBeenLastCalledWith(false);
+    expect(screen.queryByText(NETWORK_DIALOG)).toBeNull();
+  });
+
+  // A new chat keeps its switch on its entry, and the send that creates it names it.
+  it("turns a new chat's network on only through the dialog, and its create names it", async () => {
+    const user = userEvent.setup();
+    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    await user.click(networkButton()!);
+    await user.click(button('Cancel'));
+    expect(networkButton()).toHaveTextContent('No network');
+    await user.click(networkButton()!);
+    await user.click(button('Turn network on'));
+    expect(networkButton()).toHaveTextContent('Network on');
+    // Off asks nothing.
+    await user.click(networkButton()!);
+    expect(screen.queryByText(NETWORK_DIALOG)).toBeNull();
+    expect(networkButton()).toHaveTextContent('No network');
+    await user.click(networkButton()!);
+    await user.click(button('Turn network on'));
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, networkEnabled: true, networkThisTurn: false });
+    // The created chat has it now; the next new chat starts with none.
+    await waitFor(() => expect(networkButton()).toHaveTextContent('No network'));
+  });
+
+  // Retry resends the held create as it left, so its network is shown and fixed.
+  it("holds a new chat's network with a held send, and Retry resends it", async () => {
+    const user = userEvent.setup();
+    sendMock.mockResolvedValue(dropped());
+    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    await user.click(networkButton()!);
+    await user.click(button('Turn network on'));
+    type('hello');
+    await click('Send');
+    expect(networkButton()).toHaveTextContent('Network on');
+    expect(networkButton()).toBeDisabled();
+
+    await click('Retry');
+    expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
+    expect(sendMock.mock.calls[1][0]).toMatchObject({ networkEnabled: true });
   });
 
   // An open chat's send runs under the chat's network as it is then, so it names
-  // none and waits for none; a new chat starts with no network.
+  // none and waits for none.
   it("sends no network of an open chat's, nor waits for the list to deliver it", async () => {
     const view = renderComposer({ sandboxAvailable: true, networkAvailable: true, networkEnabled: undefined });
     type('hello');
@@ -485,19 +560,67 @@ describe('ChatComposer', () => {
     expect(sendMock.mock.calls[0][0]).toMatchObject({ networkEnabled: false, networkThisTurn: false });
   });
 
-  it('says why network is unavailable only beside a switch that is on', () => {
-    const view = renderComposer({ sandboxAvailable: true, networkAvailable: false, networkReason: 'pasta not found' });
-    expect(screen.queryByText(/No network on this machine/)).toBeNull();
+  // Network is the sandbox's: a chat that leaves it leaves its network behind.
+  it('turns network off on leaving the sandbox, and starts with it off on coming back', async () => {
+    const user = userEvent.setup();
+    renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false, networkAvailable: true });
+    await user.click(networkButton()!);
+    await user.click(button('Turn network on'));
+    await user.click(sandboxButton()!);
+    await switchOutside(user);
+    await waitFor(() => expect(networkButton()).toBeNull());
+    await user.click(await chatSwitch());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(networkButton()).toHaveTextContent('No network'));
 
-    view.rerender({
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: false, networkEnabled: false });
+  });
+
+  // A create names its network, so a switch on where the chat starts outside is never sent.
+  it('sends no network for a new chat that lost its sandbox', async () => {
+    const user = userEvent.setup();
+    const view = renderComposer({
+      chatID: null,
+      sandboxAvailable: true,
+      sandboxDisabled: false,
+      networkAvailable: true,
+    });
+    await user.click(networkButton()!);
+    await user.click(button('Turn network on'));
+    view.rerender({ chatID: null, sandboxAvailable: false, sandboxDisabled: false, networkAvailable: true });
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ networkEnabled: false });
+  });
+
+  it('cannot turn unavailable network on, and says why', () => {
+    const view = renderComposer({ sandboxAvailable: true, networkAvailable: false, networkReason: 'pasta not found' });
+    expect(networkButton()).toBeDisabled();
+    expect(screen.getByText('No network on this machine: pasta not found')).toBeInTheDocument();
+    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: false, networkReason: 'pasta not found' });
+    expect(networkButton()).toBeDisabled();
+    expect(screen.getByText('No network on this machine: pasta not found')).toBeInTheDocument();
+  });
+
+  // A stored on never hides behind a switch drawn off.
+  it('can still turn a stored network-on off where network is unavailable', async () => {
+    const user = userEvent.setup();
+    const onSwitchNetwork = vi.fn();
+    const props = {
       sandboxAvailable: true,
       networkAvailable: false,
       networkReason: 'pasta not found',
-      networkEnabled: true,
-    });
-    // Off is always allowed, so a switch left on where network is gone can still go.
-    expect(networkButton()).toBeEnabled();
-    expect(screen.getByText('No network on this machine: pasta not found')).toBeInTheDocument();
+      onSwitchNetwork,
+    };
+    const view = renderComposer({ ...props, networkEnabled: true });
+    expect(networkButton()).toHaveTextContent('Network on');
+    await user.click(networkButton()!);
+    expect(onSwitchNetwork).toHaveBeenCalledExactlyOnceWith(false);
+
+    view.rerender({ ...props, networkEnabled: false });
+    expect(networkButton()).toBeDisabled();
   });
 
   it('keeps spellcheck in the box but no other suggestions', () => {
@@ -1952,6 +2075,86 @@ describe('ChatComposer, the permission mode', () => {
     await user.click(screen.getByRole('button', { name: /sandbox/i }));
     await switchOutside(user);
     await waitFor(() => expect(modeButton()).toHaveTextContent('Manual'));
+  });
+
+  // Outside, every command asks whatever the mode; the chat keeps its mode for when it is back.
+  it('keeps the mode through the sandbox', async () => {
+    const user = userEvent.setup();
+    const view = renderComposer({ chatID: null, sandboxAvailable: true, sandboxDisabled: false });
+    await user.click(modeButton()!);
+    await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Read-only'));
+    await user.click(screen.getByRole('button', { name: /sandbox/i }));
+    await switchOutside(user);
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Manual'));
+    await user.click(await chatSwitch());
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(modeButton()).toHaveTextContent('Read-only'));
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ permissionMode: 'ReadOnly' });
+
+    // An open chat's, as its row has it.
+    view.rerender({ chatID: 'c1', sandboxAvailable: true, sandboxDisabled: true, permissionMode: 'ReadOnly' });
+    expect(modeButton()).toHaveTextContent('Manual');
+    view.rerender({ chatID: 'c1', sandboxAvailable: true, sandboxDisabled: false, permissionMode: 'ReadOnly' });
+    expect(modeButton()).toHaveTextContent('Read-only');
+  });
+
+  // The chat's mode decides its running turn's next action, so a pick is never held for it.
+  it('hands a mode pick to the chat at once, while a turn runs', async () => {
+    const user = userEvent.setup();
+    const onSwitchPermissionMode = vi.fn();
+    const props = { sandboxAvailable: true, messages: landed('Streaming'), onSwitchPermissionMode };
+    const view = renderComposer(props);
+    expect(button('Cancel')).toBeInTheDocument();
+    await user.click(modeButton()!);
+    await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+    expect(onSwitchPermissionMode).toHaveBeenCalledExactlyOnceWith('ReadOnly');
+
+    view.rerender({ ...props, permissionMode: 'ReadOnly' });
+    expect(modeButton()).toHaveTextContent('Read-only');
+  });
+
+  // A send waits only on what it names: an open chat's names no mode, and a new
+  // chat's the one picked, else its cluster's.
+  describe("Send's waits", () => {
+    it('lets an open chat send while the permission settings watch reconnects', () => {
+      clusterMode.current = undefined;
+      renderComposer({ sandboxAvailable: true });
+      type('hello');
+      expect(button('Send')).toBeEnabled();
+    });
+
+    it('lets a new chat with a mode picked send while the watch reconnects', async () => {
+      const user = userEvent.setup();
+      const view = renderComposer({ chatID: null, sandboxAvailable: true });
+      await user.click(modeButton()!);
+      await user.click(await screen.findByRole('button', { name: /^Read-only/ }));
+      clusterMode.current = undefined;
+      view.rerender({ chatID: null, sandboxAvailable: true });
+      type('hello');
+      expect(button('Send')).toBeEnabled();
+    });
+
+    it('holds a new chat with no mode picked until the watch answers', () => {
+      clusterMode.current = undefined;
+      const view = renderComposer({ chatID: null, sandboxAvailable: true });
+      type('hello');
+      expect(button('Send')).toBeDisabled();
+      clusterMode.current = 'Manual';
+      view.rerender({ chatID: null, sandboxAvailable: true });
+      expect(button('Send')).toBeEnabled();
+    });
+
+    it.each([
+      ['an open chat', 'c1'],
+      ['a new chat', null],
+    ] as const)('holds %s while a set it made is unanswered', (_, chatID) => {
+      renderComposer({ chatID, sandboxAvailable: true, switching: true });
+      type('hello');
+      expect(button('Send')).toBeDisabled();
+    });
   });
 
   // A send to an open chat names no mode: Local-Server decides each action under
