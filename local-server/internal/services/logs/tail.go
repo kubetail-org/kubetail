@@ -473,32 +473,38 @@ type cursorTail struct {
 // reconcile attaches it again. drops is how many of its tailers dropped in a row.
 // restarted is set once the view sees a later instance of the container than the
 // one the tailer reads, whose end is then its log's, however the old instance stood.
-// filling is set while a fill of its row's live gap is in flight, which no walk of
-// it waits on: its watermark stays at the gap until the fill ends. crossed and
-// release are what the walk after a fill takes: that the gap at its watermark was
-// read, and the hold on what the fill wrote. looked is set once the tail has sent
-// a line of the stream, the first looking back for its holes, and gap is the holes
-// its walks crossed since the last line it sent, which the next carries. skipped is
-// the generation whose failure the tail last sent a notice for, zero for none.
+// recovering is set while the tail reads the rest of that old instance from the
+// cluster's previous log, having no tailer of it at the restart. filling is
+// set while a fill of its row's live gap is in flight, which no walk of it waits
+// on: its watermark stays at the gap until the fill ends. crossed and release are
+// what the walk after a fill takes: that the gap at its watermark was read, and the
+// hold on what the fill wrote. looked is set once the tail has sent a line of the
+// stream, the first looking back for its holes, and gap is the holes its walks
+// crossed since the last line it sent, which the next carries. missingAfter is
+// where the lines of an instance whose end the tail missed begin, which the next
+// line closes as a hole. skipped is the generation whose failure the tail last sent
+// a notice for, zero for none.
 type tracked struct {
-	st        stream
-	row       int64
-	h         *handle
-	attached  time.Time
-	unwatch   context.CancelFunc
-	wm        logstore.Pos
-	ended     bool
-	endedAt   generation
-	refused   string
-	held      bool
-	drops     int
-	restarted bool
-	filling   bool
-	crossed   bool
-	release   func()
-	looked    bool
-	gap       *logline.Gap
-	skipped   generation
+	st           stream
+	row          int64
+	h            *handle
+	attached     time.Time
+	unwatch      context.CancelFunc
+	wm           logstore.Pos
+	ended        bool
+	endedAt      generation
+	refused      string
+	held         bool
+	drops        int
+	restarted    bool
+	recovering   bool
+	filling      bool
+	crossed      bool
+	release      func()
+	looked       bool
+	gap          *logline.Gap
+	missingAfter *time.Time
+	skipped      generation
 }
 
 // tail is where tr's tailer reads on from, every gap past which is the tailer's;
@@ -1082,19 +1088,28 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 	if err != nil { // coverage:ignore only the file closing between filing the streams and subscribing
 		return err
 	}
+	// Whole before the loop: a fill it starts takes its share of every stream wanted.
 	f.wanted, f.unbrought = f.wanted[:0], false
+	for _, st := range t.streams {
+		f.wanted = append(f.wanted, st.key)
+	}
 	var drain []*tracked
 	var attached []int64
 	for i, st := range t.streams {
-		f.wanted = append(f.wanted, st.key)
 		tr := f.track(st.key)
 		if tr.h != nil || tr.held && tr.row == rows[i].ID || tr.ended && tr.endedAt == st.gen {
 			continue
 		}
 		if tr.row != rows[i].ID {
-			// A hold was the instance before's, whose end was its log's.
+			recovering, err := f.recoverPrevious(ctx, tr, st)
+			if err != nil {
+				return err
+			}
+			if recovering {
+				continue
+			}
 			tr.row, tr.wm = rows[i].ID, f.start.keyFor(pageStream{row: rows[i]})
-			tr.held, tr.restarted, tr.filling = false, false, false
+			tr.held, tr.restarted, tr.filling, tr.recovering = false, false, false, false
 		}
 		tr.st, tr.ended, tr.refused = st, false, ""
 		if st.finished() {
@@ -1136,6 +1151,53 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 		return f.stopped(t.streams)
 	}
 	return nil
+}
+
+// recoverPrevious reads the rest of the instance tr was not read to the end of, once
+// the view wants st, a later instance of the same container, and is whether that
+// read is still in flight. It reads on while each read brings lines: one that brings
+// none ends it, and what it did not deliver is missed.
+// Only the instance just before st has a log left to read: the end of an older one
+// is missed. A previous source of the container is another stream, which reads that
+// instance again.
+func (f *cursorTail) recoverPrevious(ctx context.Context, tr *tracked, st stream) (bool, error) {
+	if tr.row == 0 || tr.ended || tr.st.key.Previous || tr.st.gen.uid != st.gen.uid {
+		return false, nil
+	}
+	if st.previous == "" || st.previous != tr.st.gen.instance {
+		tr.missedEnd()
+		return false, nil
+	}
+	if !tr.recovering {
+		// A fill of the current log started before the restart reads another
+		// instance: the walk starts one of the previous log from the watermark.
+		tr.recovering, tr.held, tr.filling = true, false, false
+	}
+	if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {
+		return false, err
+	}
+	return tr.filling, nil
+}
+
+// missedEnd marks tr's watermark as where the lines the tail could not read begin,
+// unless an earlier restart marked one already.
+func (tr *tracked) missedEnd() {
+	if tr.missingAfter == nil {
+		tr.missingAfter = new(time.Unix(0, tr.wm.TS).UTC())
+	}
+}
+
+// takeMissed is the hole from the end tr missed to a line at pos, nil if it missed
+// none, and clears it.
+func (tr *tracked) takeMissed(pos logstore.Pos) *logline.Gap {
+	if tr.missingAfter == nil {
+		return nil
+	}
+	// A clock set back between the instances puts the line before the watermark.
+	before := time.Unix(0, pos.TS).UTC()
+	g := &logline.Gap{After: minTime(*tr.missingAfter, before), Before: before}
+	tr.missingAfter = nil
+	return g
 }
 
 // subscribe makes the bus's receiver anew for ids, the rows of the streams the view
@@ -1248,7 +1310,7 @@ func (f *cursorTail) walk(ctx context.Context, tr *tracked) (bool, error) {
 			tr.gap, upto = joined(tr.gap, holesBetween(cov.Gaps, committed, upto, l.Pos)), l.Pos
 			if held(l.Pos) && logline.Matches(f.grep, l.Message) {
 				rec := tr.record(l)
-				rec.Gap = tr.gap
+				rec.Gap = joined(tr.gap, tr.takeMissed(l.Pos))
 				if !tr.looked {
 					first = len(f.batch)
 				}
@@ -1316,15 +1378,17 @@ func (f *cursorTail) reach(cov logstore.Coverage, tr *tracked, crossed bool, com
 // gone, so the stream waits out its backoff until a reconcile drops it.
 var errRowGone = errors.New("logs: the stream's row is gone from the log file")
 
-// fillDone is the end of a gap fill of tr's stream: the row it filled, what it read
+// fillDone is the end of a gap fill of tr's stream: the row it filled, whether it
+// read the previous log to recover a restarted instance, what it read
 // (with whether the janitor took the row first), the hold on what it wrote, and its
 // failure, fatal or the file's.
 type fillDone struct {
-	tr      *tracked
-	row     int64
-	out     streamFill
-	release func()
-	err     error
+	tr         *tracked
+	row        int64
+	recovering bool
+	out        streamFill
+	release    func()
+	err        error
 }
 
 // fill starts a read of the live gap g of tr's stream from its watermark, as a newer
@@ -1334,6 +1398,10 @@ type fillDone struct {
 // are in the viewer's window, and held until the walk after it has read them.
 func (f *cursorTail) fill(ctx context.Context, tr *tracked, g logstore.Gap) {
 	st := tr.st // the fill's own copy: the tail's goroutine owns tr
+	recovering := tr.recovering
+	if recovering {
+		st.key.Previous = true
+	}
 	ps := tr.pageStream()
 	ps.st = &st
 	fl := &filler{
@@ -1345,6 +1413,7 @@ func (f *cursorTail) fill(ctx context.Context, tr *tracked, g logstore.Gap) {
 	tr.filling = true
 	f.fills.Go(func() {
 		d := f.readGap(ctx, fl, g, wm)
+		d.recovering = recovering
 		d.tr = tr
 		select {
 		case f.filled <- d:
@@ -1385,7 +1454,7 @@ func (f *cursorTail) readGap(ctx context.Context, fl *filler, g logstore.Gap, wm
 // walk to its end finishes its drain.
 func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 	tr := d.tr
-	if tr.row != d.row {
+	if tr.row != d.row || tr.recovering != d.recovering {
 		d.release()
 		return nil
 	}
@@ -1400,6 +1469,17 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 		f.s.afterFill()
 	}
 	switch {
+	case tr.recovering && !d.out.fromKey:
+		// A read of the previous log that brought nothing is never made again, though
+		// the view let the stream go meanwhile: only the cluster refusing the user's
+		// credentials is more than a missed end.
+		d.release()
+		if err := kubelet.FatalError(d.out.err); err != nil {
+			return err
+		}
+		tr.missedEnd()
+		tr.ended, tr.endedAt = true, tr.st.gen
+		return nil
 	case !slices.Contains(f.wanted, tr.st.key):
 		// The view let the stream go while it filled: nothing of it reaches the
 		// view but the cluster refusing the user's credentials, which ends the tail.
@@ -1420,7 +1500,7 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 			cause = kubelet.ErrRetired
 		}
 		return f.failed(ctx, tr, cause)
-	case tr.h == nil && !tr.st.finished():
+	case tr.h == nil && !tr.st.finished() && !tr.recovering:
 		d.release()
 		return nil
 	}

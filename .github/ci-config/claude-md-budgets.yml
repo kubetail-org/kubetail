@@ -17,7 +17,7 @@ local-server/internal/services/connectors/google/CLAUDE.md: 2048
 local-server/internal/services/connectors/internal/oauthconn/CLAUDE.md: 3072
 local-server/internal/services/connectors/kubetailcloud/CLAUDE.md: 1536
 local-server/internal/services/connectors/openrouter/CLAUDE.md: 2560
-local-server/internal/services/logs/CLAUDE.md: 13312
+local-server/internal/services/logs/CLAUDE.md: 13824
 local-server/internal/services/providercredentials/CLAUDE.md: 3840
 local-server/internal/services/settings/CLAUDE.md: 8192
 local-server/internal/services/systemtimezone/CLAUDE.md: 2048

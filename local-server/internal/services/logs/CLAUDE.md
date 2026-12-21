@@ -172,6 +172,9 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   ended at the `generation` the view sees now. A dropped container is held for a backoff up to
   `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the view
   resolves after, no stream is read (`dropStreams`).
+- **A restart with no tailer reads the previous log while each read brings lines**
+  (`recoverPrevious`). A read that brings none ends it: the rest is a `Gap` on the next record,
+  with no retry and no notice.
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
   ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
 
