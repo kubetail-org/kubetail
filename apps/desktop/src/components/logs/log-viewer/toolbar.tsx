@@ -33,6 +33,7 @@ import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
 import { runsAsGrep, smartCaseGrep, smartCaseText } from '@/lib/smart-case';
 import type { TimestampChoicesControl } from '@/lib/timestamp-settings';
+import { visibleSegments, visibleTitle } from '@/lib/visible-text';
 
 import type { ColumnChoices, PickableColumn } from './columns';
 import { JumpToTime } from './jump-to-time';
@@ -60,13 +61,13 @@ export type LogViewerToolbarProps = {
   onWrapChange: (wrap: boolean) => void;
   /** The grep the box's text submits on Enter; empty clears the grep. */
   onGrepChange: (grep: string) => void;
-  /** The box's text as typed. */
-  onGrepDraftChange?: (draft: string) => void;
 };
 
 // A button on the log window's bar: round, and washed as the app bar's are, since the
 // library's hover fill is close to the bar's own tint.
 const BAR_BUTTON_CLASS = cn('rounded-full', APP_BAR_HOVER_CLASS);
+
+const hasInvisible = (text: string) => visibleSegments(text).some((segment) => segment.spelled);
 
 // The draft stays as typed after a refusal, so the user can fix it. The box is smart-case, so
 // its text is not the grep: `lib/smart-case` turns one into the other. In the bar the box is a
@@ -77,14 +78,12 @@ function GrepBox({
   error,
   errorId: callerErrorId,
   onSubmit,
-  onDraftChange,
 }: {
   layout: 'panel' | 'bar';
   grep: string;
   error: string | null;
   errorId?: string;
   onSubmit: (grep: string) => void;
-  onDraftChange?: (draft: string) => void;
 }) {
   const [draft, setDraft] = useState(() => smartCaseText(grep));
   const ownErrorId = useId();
@@ -97,12 +96,12 @@ function GrepBox({
     'aria-label': 'Grep',
     'aria-invalid': invalid,
     'aria-describedby': invalid ? errorId : undefined,
-    title: 'Ignores case unless the text has a capital letter',
+    // The box cannot show an invisible character, so the tooltip spells the grep in effect.
+    title: hasInvisible(grep)
+      ? `Searching for /${visibleTitle(grep)}/`
+      : 'Ignores case unless the text has a capital letter',
     value: draft,
-    onChange: (ev: ChangeEvent<HTMLInputElement>) => {
-      setDraft(ev.target.value);
-      onDraftChange?.(ev.target.value);
-    },
+    onChange: (ev: ChangeEvent<HTMLInputElement>) => setDraft(ev.target.value),
     onKeyDown: (ev: KeyboardEvent<HTMLInputElement>) => ev.key === 'Enter' && !ev.nativeEvent.isComposing && submit(),
   };
   if (layout === 'bar') {
@@ -243,7 +242,6 @@ export function LogViewerToolbar({
   onColumnChoicesChange,
   onWrapChange,
   onGrepChange,
-  onGrepDraftChange,
 }: LogViewerToolbarProps) {
   const { order, shown } = columnChoices;
   const toggle = (key: string, on: boolean) => {
@@ -304,14 +302,7 @@ export function LogViewerToolbar({
     </>
   );
   const grepBox = (
-    <GrepBox
-      layout={layout}
-      grep={grep}
-      error={grepError}
-      errorId={grepErrorId}
-      onSubmit={onGrepChange}
-      onDraftChange={onGrepDraftChange}
-    />
+    <GrepBox layout={layout} grep={grep} error={grepError} errorId={grepErrorId} onSubmit={onGrepChange} />
   );
   const view = (
     <Popover>

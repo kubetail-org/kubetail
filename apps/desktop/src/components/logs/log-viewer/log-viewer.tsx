@@ -43,9 +43,7 @@ import { EMPTY_LOG_VIEWPORT, type LogViewportHandle } from '@/lib/log-viewport';
 import { createLogsClient } from '@/lib/logs-client';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
-import { runsAsGrep, smartCaseText } from '@/lib/smart-case';
 import { type TimestampChoices, TimestampStyleProvider, useTimestampChoices } from '@/lib/timestamp-settings';
-import { visibleSegments } from '@/lib/visible-text';
 
 import { type Column, useLogViewerColumns, visibleColumns } from './columns';
 import { LogViewerHeader } from './header';
@@ -99,8 +97,6 @@ function feedState({
   if (failed) return 'failed';
   return following ? 'live' : 'paused';
 }
-
-const hasInvisible = (text: string) => visibleSegments(text).some((segment) => segment.spelled);
 
 const measureHeight = (el: Element) => el.getBoundingClientRect().height;
 
@@ -398,8 +394,6 @@ export function LogViewer({
   // alone counts.
   const [grep, setGrep] = useState(query.grep);
   const [grepError, setGrepError] = useState<string | null>(null);
-  // The box's text, which the bar's search box alone does not tell apart from the grep in effect.
-  const [grepDraft, setGrepDraft] = useState(() => smartCaseText(query.grep));
   const submissions = useRef(0);
   const onGrepChange = (next: string) => {
     submissions.current += 1;
@@ -475,7 +469,6 @@ export function LogViewer({
       onColumnChoicesChange={setColumnChoices}
       onWrapChange={setWrap}
       onGrepChange={onGrepChange}
-      onGrepDraftChange={setGrepDraft}
     />
   );
 
@@ -487,21 +480,6 @@ export function LogViewer({
       {inBar && grepError !== null && (
         <p id={grepErrorId} className="border-b px-3 py-1 text-xs text-destructive">
           <VisibleText text={grepError} />
-        </p>
-      )}
-      {/* The box cannot spell an invisible character, so a grep with one is named here too. */}
-      {inBar && (!runsAsGrep(grepDraft, grep) || hasInvisible(grep)) && (
-        <p data-testid="log-viewer-grep-applied" className={muted}>
-          {grep === '' ? (
-            'No search applied'
-          ) : (
-            <>
-              Showing lines matching{' '}
-              <span className="font-mono whitespace-pre-wrap">
-                /<VisibleText text={grep} />/
-              </span>
-            </>
-          )}
         </p>
       )}
       {state.notices.map(({ code, message }) => (
