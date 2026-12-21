@@ -170,17 +170,17 @@ func (c refusingChat) Send(context.Context, *chat.ChatID, chat.Mode, apimeta.Clu
 
 func (c refusingChat) Cancel(context.Context, chat.ChatID) error { return c.err }
 
-func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, chat.SendSwitches, string, string, string, string, string, []chat.Attachment) (chat.ChatMessage, error) {
+func (c refusingChat) Resend(context.Context, chat.ChatID, chat.MessageID, bool, string, string, string, string, string, []chat.Attachment) (chat.ChatMessage, error) {
 	return chat.ChatMessage{}, c.err
 }
 
 // resent is what one resend named, of what resendingChat records.
 type resent struct {
-	chatID   chat.ChatID
-	from     chat.MessageID
-	switches chat.SendSwitches
-	content  string
-	attached []chat.Attachment
+	chatID          chat.ChatID
+	from            chat.MessageID
+	sandboxDisabled bool
+	content         string
+	attached        []chat.Attachment
 }
 
 // resendingChat hands each resend to resends and answers an empty message. Any
@@ -190,8 +190,8 @@ type resendingChat struct {
 	resends chan resent
 }
 
-func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, switches chat.SendSwitches, _, _, _, _, content string, attached []chat.Attachment) (chat.ChatMessage, error) {
-	c.resends <- resent{chatID: chatID, from: from, switches: switches, content: content, attached: attached}
+func (c resendingChat) Resend(_ context.Context, chatID chat.ChatID, from chat.MessageID, sandboxDisabled bool, _, _, _, _, content string, attached []chat.Attachment) (chat.ChatMessage, error) {
+	c.resends <- resent{chatID: chatID, from: from, sandboxDisabled: sandboxDisabled, content: content, attached: attached}
 	return chat.ChatMessage{}, nil
 }
 
@@ -218,15 +218,22 @@ func (c recordingChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ ap
 	return chat.ChatMessage{}, nil
 }
 
-// switchesChat hands each send's switches to switches and answers an empty
+// sentSwitches is what switchesChat records of one send: its switches, and
+// the network a chat it creates starts with.
+type sentSwitches struct {
+	switches       chat.SendSwitches
+	networkEnabled bool
+}
+
+// switchesChat hands each send's sentSwitches to switches and answers an empty
 // message. Any other call panics.
 type switchesChat struct {
 	chat.Service
-	switches chan chat.SendSwitches
+	switches chan sentSwitches
 }
 
-func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, _ chat.SendContext) (chat.ChatMessage, error) {
-	c.switches <- switches
+func (c switchesChat) Send(_ context.Context, _ *chat.ChatID, _ chat.Mode, _ apimeta.ClusterID, switches chat.SendSwitches, _, _, _, _, _ string, sc chat.SendContext) (chat.ChatMessage, error) {
+	c.switches <- sentSwitches{switches: switches, networkEnabled: sc.NetworkEnabled}
 	return chat.ChatMessage{}, nil
 }
 

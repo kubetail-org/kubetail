@@ -776,9 +776,7 @@ models:
   Chat:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.Chat
     fields:
-      # The record holds "" for a chat that follows its cluster, which the
-      # wire serves as null.
-      permissionMode:
+      model:
         resolver: true
 
   SandboxState:

@@ -141,7 +141,6 @@ func TestANoticeTurnWhoseReadFailsStartsNothing(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct{ name, corrupt string }{
-		{name: "no answer names a run", corrupt: `UPDATE messages SET run_id = NULL`},
 		{name: "the newest context does not parse", corrupt: `UPDATE messages SET content_json = '[' WHERE role = 'user'`},
 		{name: "the tool settings do not read", corrupt: `DROP TABLE settings`},
 	} {
@@ -470,4 +469,114 @@ func TestANoticeTurnOutsideTheSandboxReadsNoFolders(t *testing.T) {
 
 	assert.ErrorIs(t, s.tryNoticeTurn(t.Context(), c.ID), errNothingToTell)
 	assert.ErrorIs(t, s.tryNoticeTurn(t.Context(), ChatID(appdb.NewID())), ErrChatGone)
+}
+
+// A notice turn runs on the chat's model, read when it starts: a pick made
+// after the task started, with no send, is what the turn runs on, its effort
+// included.
+func TestNoticeTurn_RunsOnChatModel(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	_, err := s.SetModel(t.Context(), first.ChatID, "fake", "fake-no-tools", "")
+	require.NoError(t, err)
+
+	ft.exit(0)
+	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
+
+	_, _, provider, model, effort := runOf(t, s.db, answer.RunID)
+	assert.Equal(t, []string{"fake", "fake-no-tools", ""}, []string{provider, model, effort})
+	c, _, err := s.Get(t.Context(), first.ChatID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"fake", "fake-no-tools", ""}, []string{c.ProviderID, c.ModelID, c.Effort}, "the turn changed nothing")
+}
+
+// A notice turn goes to the picked model's provider: the chat's history goes
+// there and nothing is sent to the provider the task started on.
+func TestNoticeTurn_GoesToPickedProvider(t *testing.T) {
+	t.Parallel()
+
+	local := llm.FakeProvider(llm.NewFake(0))
+	local.ID, local.Label = "local", "Local"
+	tt := newTaskTool()
+	box, lists := testBox(tt)
+	s := startServiceWith(t, t.TempDir(), llm.New(llm.FakeProvider(llm.NewFake(0)), local), &stubClusterCards{}, box, lists)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	_, err := s.SetModel(t.Context(), first.ChatID, "local", "fake", "low")
+	require.NoError(t, err)
+	asked := fakeOf(s).Asked()
+
+	ft.exit(0)
+	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
+
+	_, _, provider, model, effort := runOf(t, s.db, answer.RunID)
+	assert.Equal(t, []string{"local", "fake", "low"}, []string{provider, model, effort})
+	assert.Equal(t, asked, fakeOf(s).Asked(), "nothing sent to the task's provider")
+	p, _ := s.llmSvc.Provider("local")
+	assert.Equal(t, 1, p.Fake().Asked())
+}
+
+// A chain of notice turns does not drift from the chat's model: a send names
+// its own model and leaves the chat's, a notice turn after it runs on the
+// chat's, and so does the turn its own task's end starts.
+func TestNoticeTurn_ChainDoesNotDrift(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	created := sendAndSettle(t, s, nil, "1", "1", "hi")
+	chatID := created.ChatID
+	_, err := s.SetModel(t.Context(), chatID, "fake", "fake", "low")
+	require.NoError(t, err)
+	sent, ft := startTaskTurn(t, s, tt, &chatID, "2")
+	_, _, _, _, effort := runOf(t, s.db, sent.RunID)
+	require.Equal(t, "high", effort, "the send runs on the model it names")
+
+	fakeOf(s).SetToolCalls(taskCall())
+	ft.exit(0)
+	first := awaitNoticeTurn(t, s, chatID, created.ID, sent.ID)
+	next := testutil.Recv(t, tt.ready, "the notice turn's task")
+	awaitTurnReleased(t, s, chatID)
+	next.exit(0)
+	second := awaitNoticeTurn(t, s, chatID, created.ID, sent.ID, first.ID)
+
+	for _, answer := range []ChatMessage{first, second} {
+		_, _, provider, model, effort := runOf(t, s.db, answer.RunID)
+		assert.Equal(t, []string{"fake", "fake", "low"}, []string{provider, model, effort})
+	}
+	c, _, err := s.Get(t.Context(), chatID)
+	require.NoError(t, err)
+	assert.Equal(t, "low", c.Effort)
+}
+
+// With the chat's model gone from the catalog, a task's end starts no notice
+// turn, and the notice rides the next user message.
+func TestNoticeTurn_UnavailableModelWaitsForNextSend(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	_, err := s.SetModel(t.Context(), first.ChatID, "fake", "fake-no-tools", "")
+	require.NoError(t, err)
+	fake, _ := s.llmSvc.Provider("fake")
+	s.llmSvc.SetCatalog("fake", fake.Catalog[:1])
+	done := taskDoneOf(t, s, first.ChatID, ft)
+
+	ft.exit(0)
+	// The task's end kicks before done closes.
+	testutil.Wait(t, done, "the row")
+
+	assert.Nil(t, s.turnOf(first.ChatID), "no turn started")
+	assert.False(t, taskRows(t, s.db)[0].notified, "the notice waits")
+
+	next := sendAndSettle(t, s, &first.ChatID, "1", "2", "and?")
+	types := []llm.BlockType{}
+	for _, b := range questionOf(t, s, next) {
+		types = append(types, b.Type)
+	}
+	assert.Contains(t, types, llm.BlockTaskNotification, "the notice rides the send")
+	assert.True(t, taskRows(t, s.db)[0].notified)
 }

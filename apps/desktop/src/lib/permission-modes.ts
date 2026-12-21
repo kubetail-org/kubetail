@@ -26,12 +26,12 @@ export const MODES: ModeOption[] = [
   {
     value: 'ReadOnly',
     label: 'Read-only',
-    line: 'Changes are refused.',
+    line: 'Normal reads are allowed without asking. Secrets require permission. Changes are always refused.',
   },
   {
     value: 'Manual',
     label: 'Manual',
-    line: 'By default, a chat asks before each change.',
+    line: 'Normal reads are allowed without asking. Secrets and changes require permission.',
   },
   {
     value: 'Auto',
@@ -39,11 +39,3 @@ export const MODES: ModeOption[] = [
     disabled: true,
   },
 ];
-
-const LOOSENESS: Record<PermissionMode, number> = { ReadOnly: 0, Manual: 1, Auto: 2 };
-
-/** Whether `mode` lets through more than `than`. */
-export const looser = (mode: PermissionMode, than: PermissionMode) => LOOSENESS[mode] > LOOSENESS[than];
-
-/** The stricter of two modes, as the Local Server decides a chat's actions. */
-export const stricter = (a: PermissionMode, b: PermissionMode) => (looser(a, b) ? b : a);

@@ -215,11 +215,11 @@ func (s *service) kick(chatID ChatID) {
 }
 
 // startNoticeTurn is a send without a sender: a question of the waiting notices
-// alone, no request key and no cluster card, on what the chat's last answer ran
-// on, with every check a send makes. It carries a context block only when the
-// switch moved or the folders changed since the newest one, so the model knows
-// where its commands run and what they read. One transaction reserves the turn, files
-// the message, marks the notices told and moves the chat up its list.
+// alone, no request key and no cluster card, on the chat's model, with every
+// check a send makes. It carries a context block only when the switch moved or
+// the folders changed since the newest one, so the model knows where its
+// commands run and what they read. One transaction reserves the turn, files the
+// message, marks the notices told and moves the chat up its list.
 func (s *service) startNoticeTurn(chatID ChatID) error {
 	if err := s.enter(); err != nil {
 		return err
@@ -302,11 +302,9 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if !slices.Equal(again, grants) {
 			return errFoldersMoved
 		}
-		providerID, modelID, effort, err := lastAnswerRun(ctx, st, chatID)
-		if err != nil {
-			return err
-		}
-		target, err := s.llmSvc.Resolve(providerID, modelID, effort)
+		// The chat's model as the user last picked it: one that cannot run
+		// starts nothing, and the notices ride the next question.
+		target, err := s.llmSvc.Resolve(c.ProviderID, c.ModelID, c.Effort)
 		if err != nil {
 			return err
 		}
@@ -341,7 +339,7 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if err := touchChat(ctx, st, chatID, at); err != nil {
 			return err
 		}
-		assistant, err = s.writeTurnRows(ctx, st, t, "", effort, withNotices(question, waiting), at)
+		assistant, err = s.writeTurnRows(ctx, st, t, "", c.Effort, withNotices(question, waiting), at)
 		return err
 	})
 	if err != nil {

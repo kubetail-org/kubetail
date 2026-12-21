@@ -41,6 +41,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
@@ -136,16 +137,18 @@ func swapped(swaps map[stmtID]string) []sqlstmt.Statement {
 // The rows a send writes, seeded by hand, for the tests of what reads and removes
 // them.
 
-// aChat is a chat row to seed, filed under clusterID at now.
+// aChat is a chat row to seed, filed under clusterID at now, at manual on the
+// fake's model.
 func aChat(clusterID apimeta.ClusterID, at time.Time) Chat {
-	return Chat{ID: ChatID(appdb.NewID()), Title: "t", Mode: ModeChat, ClusterID: clusterID, CreatedAt: at, UpdatedAt: at}
+	return Chat{ID: ChatID(appdb.NewID()), Title: "t", Mode: ModeChat, ClusterID: clusterID, PermissionMode: permissions.ModeManual,
+		ProviderID: "fake", ModelID: "fake", Effort: "high", CreatedAt: at, UpdatedAt: at}
 }
 
 // seedChat writes c's row.
 func seedChat(t *testing.T, db *appdb.DB, c Chat) Chat {
 	t.Helper()
-	_, err := db.Write.Exec(`INSERT INTO chats (id, title, mode, cluster_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		string(c.ID), c.Title, string(c.Mode), string(c.ClusterID), millis(c.CreatedAt), millis(c.UpdatedAt))
+	_, err := db.Write.Exec(`INSERT INTO chats (id, title, mode, cluster_id, permission_mode, provider, model, effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?)`,
+		string(c.ID), c.Title, string(c.Mode), string(c.ClusterID), string(c.PermissionMode), c.ProviderID, c.ModelID, c.Effort, millis(c.CreatedAt), millis(c.UpdatedAt))
 	require.NoError(t, err)
 	return c
 }
@@ -510,10 +513,14 @@ func reqID(name string) string {
 	return uuid.Must(uuid.NewRandomFromReader(bytes.NewReader(sum[:]))).String()
 }
 
+// newChat is what a test's create names: in the sandbox, no network, at
+// manual. A send to an existing chat ignores the mode.
+var newChat = SendContext{PermissionMode: permissions.ModeManual}
+
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, SendContext{})
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, newChat)
 	require.NoError(t, err)
 	return msg
 }

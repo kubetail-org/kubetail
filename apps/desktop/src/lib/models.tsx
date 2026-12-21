@@ -84,25 +84,13 @@ export function useModels(): Catalog {
 export type ModelPick = { model: ModelRef; effort: string };
 
 /**
- * What a chat's composer starts on: the chat's last answer, or the first provider's
- * default model when there is none or the catalog no longer offers it. A last answer
- * whose provider lists nothing now (the ChatGPT plan, disconnected) is kept,
- * unavailable, so the chat never moves to another provider unasked. Undefined for an
- * empty catalog, which is nothing to pick from.
+ * What a new chat's composer starts on: the first provider's default model, at its
+ * default effort. Undefined for an empty catalog, which is nothing to pick from.
  */
-export function seedPick(models: Model[], lastAnswer: (ModelRef & { effort: string }) | null): ModelPick | undefined {
+export function seedPick(models: Model[]): ModelPick | undefined {
   if (models.length === 0) return undefined;
-  if (lastAnswer && !models.some((m) => m.provider.id === lastAnswer.providerID)) {
-    return { model: { providerID: lastAnswer.providerID, id: lastAnswer.id }, effort: lastAnswer.effort };
-  }
-  // The effort belongs to the model that ran it: another model spelling the same
-  // level is not the same level, and carrying it over would quietly change what a
-  // turn costs.
-  const answered = modelOf(models, lastAnswer);
-  const model = answered ?? firstProvidersDefault(models);
-  const effort =
-    answered && model.efforts.includes(lastAnswer?.effort ?? '') ? lastAnswer!.effort : model.defaultEffort;
-  return { model: { providerID: model.provider.id, id: model.id }, effort };
+  const model = firstProvidersDefault(models);
+  return { model: { providerID: model.provider.id, id: model.id }, effort: model.defaultEffort };
 }
 
 // The first provider's model marked its default, else its first.

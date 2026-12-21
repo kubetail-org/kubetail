@@ -210,8 +210,10 @@ describe('PermissionSettings', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Manual', selected: true })).toBeInTheDocument();
     const card = screen.getByRole('group', { name: 'Default mode' });
-    expect(card).toHaveTextContent('By default, a chat asks before each change.');
-    expect(card).not.toHaveTextContent('Changes are refused.');
+    expect(card).toHaveTextContent('Normal reads are allowed without asking. Secrets and changes require permission.');
+    expect(card).not.toHaveTextContent(
+      'Normal reads are allowed without asking. Secrets require permission. Changes are always refused.',
+    );
     expect(
       within(screen.getByRole('tablist', { name: 'Default mode' }))
         .getAllByRole('tab')

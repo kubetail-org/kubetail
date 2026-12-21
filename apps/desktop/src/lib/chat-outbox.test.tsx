@@ -75,7 +75,7 @@ const renderOutbox = (
   );
 
 /** The switches as a chat that has not started shows them: sandboxed, with no network. */
-const OFF: Switches = { sandboxDisabled: false, networkEnabled: false, permissionMode: null };
+const OFF: Switches = { sandboxDisabled: false };
 
 /** A view of the chat with nothing on screen. */
 const SNAPSHOT: LogsViewSnapshotInput = {
@@ -106,7 +106,7 @@ const CODE: Attachment = { kind: 'Folder', path: '/home/me/code' };
 
 const submit = (result: { current: ReturnType<typeof useChatOutbox> }) =>
   act(async () => {
-    await result.current.submit(OFF);
+    await result.current.submit(result.current.pick, OFF);
   });
 
 beforeEach(() => {
@@ -244,23 +244,23 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit({ ...OFF, sandboxDisabled: true });
+      await result.current.submit(result.current.pick, { ...OFF, sandboxDisabled: true });
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ sandboxDisabled: true });
   });
 
-  // Local-Server refuses a send whose network switch differs from the chat's too,
-  // and the toggle is the entry's: it rides the send and goes once one is accepted.
-  it('sends the network switch it is handed and the toggle, and clears the toggle once accepted', async () => {
+  // A send runs under its chat's network, and a created chat starts with none.
+  // The toggle is the entry's: it rides the send and goes once one is accepted.
+  it('sends the toggle and no network, and clears the toggle once accepted', async () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     act(() => result.current.setNetworkThisTurn(true));
     expect(result.current.networkThisTurn).toBe(true);
     await act(async () => {
-      await result.current.submit({ ...OFF, networkEnabled: true });
+      await result.current.submit(result.current.pick, OFF);
     });
 
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ networkEnabled: true, networkThisTurn: true });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ networkEnabled: false, networkThisTurn: true });
     expect(result.current.networkThisTurn).toBe(false);
   });
 
@@ -298,32 +298,35 @@ describe('a send', () => {
   });
 
   it('keeps the toggle when a send is refused', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_NETWORK_CHANGED'));
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     act(() => result.current.setNetworkThisTurn(true));
     await submit(result);
 
     expect(result.current.networkThisTurn).toBe(true);
-    expect(result.current.refusal).toEqual({ kind: 'network-changed' });
+    expect(result.current.refusal).toEqual({ kind: 'sandbox-changed' });
     expect(result.current.draft).toBe('hello');
   });
 
-  it('remembers a permission mode that changed, keeping the draft', async () => {
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_PERMISSION_MODE_CHANGED'));
-    const { result } = renderOutbox();
-    act(() => result.current.setDraft('hello'));
-    await submit(result);
+  // Local-Server answers neither with a code of its own now: a mode or network
+  // set in another window reaches the chat anyway.
+  it.each(['KUBETAIL_CHAT_NETWORK_CHANGED', 'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED'])(
+    'draws no line of its own for %s',
+    async (code) => {
+      sendMock.mockResolvedValue(refused(code));
+      const { result } = renderOutbox();
+      act(() => result.current.setDraft('hello'));
+      await submit(result);
+      expect(result.current.refusal).toBeNull();
+    },
+  );
 
-    expect(result.current.refusal).toEqual({ kind: 'permission-mode-changed' });
-    expect(result.current.draft).toBe('hello');
-  });
-
-  it("sends the chat's permission mode it is handed", async () => {
+  it('sends the permission mode it is handed', async () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit({ ...OFF, permissionMode: 'ReadOnly' });
+      await result.current.submit(result.current.pick, OFF, null, null, 'ReadOnly');
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ permissionMode: 'ReadOnly' });
   });
@@ -340,7 +343,7 @@ describe('a send', () => {
 
     let sending!: Promise<unknown>;
     act(() => {
-      sending = result.current.submit(OFF);
+      sending = result.current.submit(result.current.pick, OFF);
     });
     expect(result.current.send).toMatchObject({ status: 'sending', content: 'hello' });
     expect(result.current.draft).toBe('hello');
@@ -368,7 +371,7 @@ describe('a send', () => {
 
     let created;
     await act(async () => {
-      created = await result.current.submit(OFF);
+      created = await result.current.submit(result.current.pick, OFF);
     });
 
     // The cluster rides back with the id, for a caller deciding whether to follow the
@@ -384,7 +387,7 @@ describe('a send', () => {
 
     let created;
     await act(async () => {
-      created = await result.current.submit(OFF);
+      created = await result.current.submit(result.current.pick, OFF);
     });
 
     expect(created).toBeNull();
@@ -426,8 +429,6 @@ describe('a send', () => {
       'KUBETAIL_MODEL_EFFORT_UNAVAILABLE',
       'KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS',
       'KUBETAIL_CHAT_SANDBOX_CHANGED',
-      'KUBETAIL_CHAT_NETWORK_CHANGED',
-      'KUBETAIL_CHAT_PERMISSION_MODE_CHANGED',
       'KUBETAIL_CHAT_CLUSTER_DISABLED',
       'KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG',
       'KUBETAIL_CHAT_ATTACHMENT_REFUSED',
@@ -510,7 +511,7 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft("what's this?"));
     await act(async () => {
-      await result.current.submit(OFF, SNAPSHOT);
+      await result.current.submit(result.current.pick, OFF, SNAPSHOT);
     });
     expect(sendMock.mock.calls[0][0].snapshot).toBe(SNAPSHOT);
 
@@ -532,7 +533,7 @@ describe('a send', () => {
     act(() => result.current.setDraft("what's wrong with it?"));
     let done!: Promise<unknown>;
     act(() => {
-      done = result.current.submit(OFF, null, DASHBOARD);
+      done = result.current.submit(result.current.pick, OFF, null, DASHBOARD);
     });
     expect(result.current.send).toMatchObject({ status: 'sending', dashboard: DASHBOARD });
     await act(async () => {
@@ -549,7 +550,7 @@ describe('a send', () => {
     act(() => result.current.setRemovedChips(removed));
     act(() => result.current.setDraft("what's wrong with it?"));
     await act(async () => {
-      await result.current.submit(OFF, null, DASHBOARD);
+      await result.current.submit(result.current.pick, OFF, null, DASHBOARD);
     });
     expect(result.current.removedChips).toEqual({ views: [], objects: [] });
 
@@ -566,7 +567,7 @@ describe('a send', () => {
     act(() => result.current.setRemovedChips({ views: ['the view'], objects: ['the pod', 'another pod'] }));
     act(() => result.current.setDraft("what's wrong with it?"));
     await act(async () => {
-      await result.current.submit(OFF, null, DASHBOARD);
+      await result.current.submit(result.current.pick, OFF, null, DASHBOARD);
     });
 
     rerender(['dashboard', 'c1', '1', seeded]);
@@ -586,7 +587,7 @@ describe('a send', () => {
     act(() => result.current.setDraft("what's wrong with it?"));
     let sending!: Promise<unknown>;
     act(() => {
-      sending = result.current.submit(OFF, null, DASHBOARD);
+      sending = result.current.submit(result.current.pick, OFF, null, DASHBOARD);
     });
     act(() => result.current.moveDraft('c9'));
     let created;
@@ -635,7 +636,7 @@ describe('a send', () => {
     const { result } = renderOutbox(null, 'dashboard');
     act(() => result.current.setDraft("what's wrong with it?"));
     await act(async () => {
-      await result.current.submit(OFF, null, DASHBOARD);
+      await result.current.submit(result.current.pick, OFF, null, DASHBOARD);
     });
     expect(sendMock.mock.calls[0][0].dashboard).toBe(DASHBOARD.input);
     expect(result.current.send).toMatchObject({ status: 'held', dashboard: DASHBOARD });
@@ -689,7 +690,7 @@ describe('a send', () => {
     });
     let done!: Promise<unknown>;
     act(() => {
-      done = result.current.submit(OFF);
+      done = result.current.submit(result.current.pick, OFF);
     });
     expect(sendMock.mock.calls[0][0].attachments).toEqual([VALUES, CODE]);
     expect(result.current.send).toMatchObject({ status: 'sending', attachments: [VALUES, CODE] });
@@ -1003,7 +1004,7 @@ describe('a send', () => {
     const { result, rerender } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     act(() => {
-      void result.current.submit(OFF);
+      void result.current.submit(result.current.pick, OFF);
     });
 
     rerender(['chat', 'c2', '1', seeded]);
@@ -1027,7 +1028,7 @@ describe('a send', () => {
 
     let created;
     await act(async () => {
-      created = await result.current.submit(OFF);
+      created = await result.current.submit(result.current.pick, OFF);
     });
 
     expect(created).toBeNull();
@@ -1090,14 +1091,14 @@ describe('a send', () => {
     });
   });
 
-  describe('a seed under a draft', () => {
+  describe("a new chat's seed under a draft", () => {
     const other: Pick = { model: { providerID: 'anthropic', id: 'claude-opus-5' }, effort: 'low' };
     const mine: Pick = { model: { providerID: 'openai', id: 'gpt-6' }, effort: '' };
 
     it('is pinned by the first keystroke, and the draft runs on it', async () => {
-      const { result, rerender } = renderOutbox();
+      const { result, rerender } = renderOutbox(null);
       act(() => result.current.setDraft('h'));
-      rerender(['chat', 'c1', '1', other]);
+      rerender(['chat', null, '1', other]);
 
       expect(result.current.pick).toEqual(seeded);
       await submit(result);
@@ -1105,19 +1106,19 @@ describe('a send', () => {
     });
 
     it('follows the seed again once the draft is erased', () => {
-      const { result, rerender } = renderOutbox();
+      const { result, rerender } = renderOutbox(null);
       act(() => result.current.setDraft('h'));
       act(() => result.current.setDraft(''));
-      rerender(['chat', 'c1', '1', other]);
+      rerender(['chat', null, '1', other]);
 
       expect(result.current.pick).toEqual(other);
     });
 
     it('follows the seed again once an accepted send empties the draft', async () => {
-      const { result, rerender } = renderOutbox();
+      const { result, rerender } = renderOutbox(null);
       act(() => result.current.setDraft('hello'));
       await submit(result);
-      rerender(['chat', 'c1', '1', other]);
+      rerender(['chat', null, '1', other]);
 
       expect(result.current.pick).toEqual(other);
     });
@@ -1132,7 +1133,7 @@ describe('a send', () => {
         }),
       );
       const sending = act(async () => {
-        await result.current.submit(OFF);
+        await result.current.submit(result.current.pick, OFF);
       });
       // Text joined onto the draft in flight, as moveDraft joins it.
       act(() => result.current.setDraft('hello\n\nmore'));
@@ -1158,11 +1159,11 @@ describe('a send', () => {
     });
 
     it('keeps a pick the user made, through an erase and a send', async () => {
-      const { result, rerender } = renderOutbox();
+      const { result, rerender } = renderOutbox(null);
       act(() => result.current.setDraft('h'));
       act(() => result.current.setPick(mine));
       act(() => result.current.setDraft(''));
-      rerender(['chat', 'c1', '1', other]);
+      rerender(['chat', null, '1', other]);
       expect(result.current.pick).toEqual(mine);
 
       act(() => result.current.setDraft('hello'));
@@ -1216,7 +1217,7 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit({ ...OFF, sandboxDisabled: true });
+      await result.current.submit(result.current.pick, { ...OFF, sandboxDisabled: true });
     });
 
     sendMock.mockResolvedValue(accepted());
@@ -1228,13 +1229,13 @@ describe('a send', () => {
 
   // A held send keeps the switches and the toggle it left with, and its retry
   // sends them as held.
-  it('retries a held send with the network it was held with', async () => {
+  it('retries a held send with the toggle it was held with', async () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     act(() => result.current.setNetworkThisTurn(true));
     await act(async () => {
-      await result.current.submit({ ...OFF, networkEnabled: true });
+      await result.current.submit(result.current.pick, OFF);
     });
     expect(result.current.networkThisTurn).toBe(true);
     act(() => result.current.setNetworkThisTurn(false));
@@ -1244,7 +1245,7 @@ describe('a send', () => {
     await act(async () => {
       await result.current.retry();
     });
-    expect(sendMock.mock.calls[1][0]).toMatchObject({ networkEnabled: true, networkThisTurn: true });
+    expect(sendMock.mock.calls[1][0]).toMatchObject({ networkThisTurn: true });
   });
 
   it('retries a held send with the sandbox toggle it was held with', async () => {
@@ -1453,11 +1454,11 @@ describe('a send', () => {
       await result.current.askAgain('what is a pod?', seeded, OFF, 'f1');
     });
 
-    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_NETWORK_CHANGED'));
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_CHANGED'));
     await act(async () => {
       await result.current.retry();
     });
-    expect(result.current.refusal).toEqual({ kind: 'network-changed' });
+    expect(result.current.refusal).toEqual({ kind: 'sandbox-changed' });
     expect(result.current.refusedAskAgain).toEqual({ failedID: 'f1', question: 'what is a pod?' });
   });
 
@@ -1477,7 +1478,6 @@ describe('a send', () => {
         chatID: 'c1',
         fromID: 'q1',
         sandboxDisabled: false,
-        networkEnabled: false,
         providerID: seeded.model.providerID,
         modelID: seeded.model.id,
         effort: seeded.effort,
@@ -1729,7 +1729,7 @@ describe('a send', () => {
     );
     act(() => result.current.newChat.setDraft('what is a pod'));
     await act(async () => {
-      await result.current.newChat.submit(OFF);
+      await result.current.newChat.submit(result.current.newChat.pick, OFF);
     });
     act(() => result.current.chat.setDraft('\nand a node'));
     act(() => result.current.chat.moveDraft(null));
@@ -1756,7 +1756,7 @@ describe('a send', () => {
     );
     act(() => result.current.newChat.setDraft('hello'));
     act(() => {
-      void result.current.newChat.submit(OFF);
+      void result.current.newChat.submit(result.current.newChat.pick, OFF);
     });
     act(() => result.current.chat.setDraft('\n\nnext'));
     act(() => result.current.chat.moveDraft(null));
@@ -1780,7 +1780,7 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     act(() => {
-      void result.current.submit(OFF);
+      void result.current.submit(result.current.pick, OFF);
     });
     act(() => result.current.setDraft(typed));
     await act(async () => {
@@ -1813,7 +1813,7 @@ describe('a send', () => {
     );
     act(() => result.current.dashboard.setDraft('hello'));
     act(() => {
-      void result.current.dashboard.submit(OFF);
+      void result.current.dashboard.submit(result.current.dashboard.pick, OFF);
     });
 
     act(() => result.current.chat.moveDraft(null));
@@ -1838,7 +1838,7 @@ describe('a send', () => {
 
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit(OFF);
+      await result.current.submit(result.current.pick, OFF);
     });
     expect(result.current.refusedAskAgain).toBeNull();
   });
@@ -1856,7 +1856,7 @@ describe('a send', () => {
     sendMock.mockReturnValue(new Promise(() => {}));
     act(() => result.current.setDraft('hello'));
     act(() => {
-      void result.current.submit(OFF);
+      void result.current.submit(result.current.pick, OFF);
     });
     expect(result.current.refusedAskAgain).toBeNull();
   });
@@ -1891,7 +1891,7 @@ describe("a new chat's permission mode", () => {
     act(() => result.current.setPermissionMode('ReadOnly'));
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit({ ...OFF, permissionMode: result.current.permissionMode });
+      await result.current.submit(result.current.pick, OFF, null, null, result.current.permissionMode);
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, permissionMode: 'ReadOnly' });
     expect(result.current.permissionMode).toBeNull();

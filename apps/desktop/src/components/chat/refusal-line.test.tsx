@@ -85,8 +85,6 @@ describe('RefusalLine', () => {
   // nor name an Ask again that would send something else.
   it.each<[Refusal, string]>([
     [{ kind: 'sandbox-changed' }, "This chat's sandbox switch changed. Check it"],
-    [{ kind: 'network-changed' }, "This chat's network switch changed. Check it"],
-    [{ kind: 'permission-mode-changed' }, "This chat's permission mode changed. Check it"],
     [{ kind: 'cluster-disabled' }, "This chat's cluster is disabled. Enable it"],
   ])('sends %o back to its own button', (refusal, said) => {
     expect(line(refusal)).toBe(`${said}, then send again.`);

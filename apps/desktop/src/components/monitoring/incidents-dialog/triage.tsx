@@ -61,7 +61,7 @@ function TriageAction({ incident, target }: { incident: Incident; target: Monito
   const [alwaysFor, setAlwaysFor] = useState<ModelPick | null>(null);
   // The pick is what the user chose, or the seed, sent as it is: whether it runs is
   // Local-Server's to say, and its refusal is drawn below.
-  const pick = chosen ?? seedPick(models, null);
+  const pick = chosen ?? seedPick(models);
   const picked = pick ? modelOf(models, pick.model) : null;
   const always = !!pick && !!alwaysFor && samePick(alwaysFor, pick);
   const alreadyOn = !!pick && !!setting && namesPick(setting, pick);

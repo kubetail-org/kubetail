@@ -159,6 +159,9 @@ func (s *Store) SetMode(ctx context.Context, target permissions.Target, account 
 	if !slices.Contains(permissions.Modes, mode) {
 		return ModeRefusal(fmt.Sprintf("no mode is named %q", mode))
 	}
+	if !slices.Contains(permissions.Settable, mode) {
+		return ModeRefusal(fmt.Sprintf("%s cannot be set yet", mode))
+	}
 	if err := checkAccount(target, account); err != nil {
 		return err
 	}

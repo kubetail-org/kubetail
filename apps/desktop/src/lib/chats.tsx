@@ -46,6 +46,11 @@ const ChatCollectionWatchDocument = graphql(`
         sandboxDisabled
         networkEnabled
         permissionMode
+        model {
+          providerID
+          modelID
+          effort
+        }
         revision
       }
     }

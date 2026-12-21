@@ -2131,7 +2131,7 @@ func TestAChatAnswerWritesADataReadGrant(t *testing.T) {
 // The user's answer to a request is decided again under the policy as it
 // stands when it arrives. A mode set stricter, or a deny rule added, while the
 // request waited refuses what any answer approved; an ask rule added refuses
-// every answer but Once, naming the rule; an allow rule added, or the account
+// every answer but Once, naming the rule; an allow rule added, or the chat
 // set to auto, holds every approving answer once. A refusal names the
 // policy's reason, and none of them writes a rule.
 func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
@@ -2161,8 +2161,8 @@ func TestAnAnswerThePolicyNowRefusesWritesNoRule(t *testing.T) {
 		"a deny rule":   {answers: refusesAll, reason: "a rule denies it: ", tighten: addRule(permissions.Deny)},
 		"an ask rule":   {answers: approvesOnceAlone, reason: "it can now be approved only once: a rule asks for it: ", tighten: addRule(permissions.Ask)},
 		"an allow rule": {answers: approvesAllOnce, tighten: addRule(permissions.Allow)},
-		"auto mode": {answers: approvesAllOnce, tighten: func(t *testing.T, s *service, _ ChatID) {
-			require.NoError(t, s.settings.SetMode(t.Context(), permissions.Kubernetes, "1", permissions.ModeAuto))
+		"auto mode": {answers: approvesAllOnce, tighten: func(t *testing.T, s *service, chatID ChatID) {
+			setChatMode(t, s, chatID, string(permissions.ModeAuto))
 		}},
 	} {
 		for _, d := range []ApprovalDecision{DecisionOnce, DecisionCommand, DecisionChat, DecisionAlways} {

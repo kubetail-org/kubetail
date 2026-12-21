@@ -144,11 +144,15 @@ type Chat struct {
 	// NetworkEnabled is the user's other switch: the chat's sandboxed commands
 	// reach the internet.
 	NetworkEnabled bool
-	// PermissionMode is the user's mode for this chat alone, "" while it
-	// follows its cluster. Its actions are decided under the stricter of it and
-	// their account's mode, so it never loosens the account's. One Kubetail
-	// cannot use reads as read-only.
+	// PermissionMode is the chat's mode, read at each decision. A cloud
+	// account's mode still caps the chat's actions on that account. One
+	// Kubetail cannot use reads as read-only.
 	PermissionMode permissions.Mode
+	// ProviderID, ModelID and Effort are the chat's model: what a notice turn
+	// runs on. A send names its own, and only a set changes these.
+	ProviderID string
+	ModelID    string
+	Effort     string
 	// Revision moves up with each write to the chat's messages or to a switch,
 	// so a read that shows it holds every such write at or before it.
 	Revision  int64

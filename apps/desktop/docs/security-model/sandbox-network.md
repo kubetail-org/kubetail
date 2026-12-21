@@ -10,7 +10,7 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 | --- | --- | --- | --- |
 | NET-1 | On Linux a sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Without it the command has a network namespace of its own and a seccomp filter admitting only IP sockets. | **Enforced** on Linux | — |
 | NET-2 | On macOS a sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Without it the command reaches the profile's one TCP endpoint and socket. | **Enforced** on macOS | — |
-| NET-3 | The user turns network on by the chat's switch behind a confirm, a toggle for one message, or a request that shows the one command. The switch is the chat's row, on only while the chat is in the sandbox, and a send that saw it the other way is refused. | **Enforced** | — |
+| NET-3 | The user turns network on by the chat's switch behind a confirm, a toggle for one message, or a request that shows the one command. The switch is the chat's row, on only while the chat is in the sandbox, and a send runs under it whatever it names. | **Enforced** | — |
 | NET-4 | The toggle is the turn's. | **Enforced** | — |
 | NET-5 | A call that asks for network alone waits on the user. | **Enforced** | — |
 | NET-6 | A monitor never has network. | **Enforced** | — |
@@ -47,8 +47,8 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 ### NET-3
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
-- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
-- `TestTheNetworkSwitchIsTheChats`, `TestLeavingTheSandboxTurnsNetworkOff`, `TestASendWithAStaleNetworkSwitchIsRefused` — the switch is the chat's row, on only while the chat is in the sandbox, and a send that saw it the other way is refused.
+- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's settings are its session's](../security/2026-12-21-a-chats-settings-are-its-sessions.md)
+- `TestTheNetworkSwitchIsTheChats`, `TestLeavingTheSandboxTurnsNetworkOff`, `TestSend_ExistingChatRunsUnderChatModeAndNetwork` — the switch is the chat's row, on only while the chat is in the sandbox, and a send runs under it whatever it names.
 - Note: the scopes are the user's.
 
 ### NET-4

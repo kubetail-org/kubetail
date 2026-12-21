@@ -148,7 +148,7 @@ describe('useAskAboutObject', () => {
     const { result } = renderAsk();
     act(() => result.current.newChat.setDraft('hello'));
     await act(async () => {
-      await result.current.newChat.submit({ sandboxDisabled: false, networkEnabled: false, permissionMode: null });
+      await result.current.newChat.submit(result.current.newChat.pick, { sandboxDisabled: false });
     });
     expect(result.current.newChat.send).toMatchObject({ status: 'held' });
     expect(result.current.canAsk).toBe(false);

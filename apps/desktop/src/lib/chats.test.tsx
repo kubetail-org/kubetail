@@ -94,12 +94,12 @@ describe('useChats', () => {
     push('chatCollectionWatch', 'chat', ...frames);
   const renderChats = () => render(() => useChats());
 
-  // The composer's sandbox button reads the chat's switch off the list, so every
-  // window sees a switch another one made, and a switch settles on its revision.
-  it("selects each chat's switches and revision", () => {
+  // The composer reads the chat's settings off the list, so every window sees a
+  // switch or a model another one set, and a switch settles on its revision.
+  it("selects each chat's switches, model and revision", () => {
     renderChats();
     expect(print(lastArgs!.query!)).toMatch(
-      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+permissionMode\s+revision\s+\}/,
+      /chat \{\s+id\s+title\s+mode\s+clusterID\s+createdAt\s+updatedAt\s+awaitingApproval\s+sandboxDisabled\s+networkEnabled\s+permissionMode\s+model\s+\{\s+providerID\s+modelID\s+effort\s+\}\s+revision\s+\}/,
     );
   });
 

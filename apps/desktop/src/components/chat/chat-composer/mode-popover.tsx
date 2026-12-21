@@ -12,21 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's permission-mode button. It names the mode the chat's actions
-// are decided under: the stricter of the chat's own and its cluster's, as the
-// Local Server decides them. Its popup sets the chat's own, which can only
-// tighten the cluster's: a mode looser than the cluster allows is drawn
-// disabled, and Auto is not offered yet. Nothing here picks a mode but the
-// user's click on its row.
+// The composer's permission-mode button. It names the chat's mode, which alone
+// decides the chat's actions on its cluster. Its popup sets it; Auto is not
+// offered yet. Nothing here picks a mode but the user's click on its row.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { Check } from 'lucide-react';
 import { useState } from 'react';
 
-import { VisibleText } from '@/components/primitives/visible-text';
 import type { PermissionMode } from '@/gql/graphql';
-import { displayName, useClusters } from '@/lib/clusters';
-import { looser, MODES, stricter } from '@/lib/permission-modes';
+import { MODES } from '@/lib/permission-modes';
 import { usePermissionModes } from '@/lib/permission-settings';
 
 import { SettingsLink } from './settings-link';
@@ -35,9 +30,9 @@ const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.l
 
 type ClusterMode = {
   /**
-   * The mode Settings › Permissions gives the cluster: undefined until the
-   * Local Server says, and while its watch reconnects, since a change made
-   * meanwhile in any window would not be drawn.
+   * The mode Settings › Permissions gives the cluster, which a new chat starts
+   * with: undefined until the Local Server says, and while its watch
+   * reconnects, since a change made meanwhile in any window would not be drawn.
    */
   clusterMode: PermissionMode | undefined;
   /** Why the settings could not be read, while they cannot. */
@@ -45,8 +40,9 @@ type ClusterMode = {
   retry: () => void;
 };
 
-export function useClusterMode(clusterID: string | undefined): ClusterMode {
-  const { targets, readError, retry } = usePermissionModes();
+/** The mode `clusterID` starts a new chat with. `pause` reads nothing. */
+export function useClusterMode(clusterID: string | undefined, pause = false): ClusterMode {
+  const { targets, readError, retry } = usePermissionModes(pause);
   const kube = targets?.find((t) => t.target === 'Kubernetes');
   const clusterMode =
     !kube || clusterID === undefined
@@ -56,15 +52,11 @@ export function useClusterMode(clusterID: string | undefined): ClusterMode {
 }
 
 type ModePopoverProps = {
-  /** The cluster the chat is filed under. */
-  clusterID: string | undefined;
-  /** The cluster's mode (`useClusterMode`), undefined until the Local Server says. */
-  clusterMode: PermissionMode | undefined;
   /**
-   * The chat's own mode, or the one a chat not yet started is created with:
-   * null while it follows its cluster, undefined until its watch delivers it.
+   * The chat's mode, or the one a chat not yet started is created with:
+   * undefined until it is known.
    */
-  mode: PermissionMode | null | undefined;
+  mode: PermissionMode | undefined;
   /** A set or a send is in flight, or a held send's mode is drawn: nothing here changes it. */
   disabled?: boolean;
   onPick: (mode: PermissionMode) => void;
@@ -72,26 +64,12 @@ type ModePopoverProps = {
   onOpenSettings: () => void;
 };
 
-export function ModePopover({
-  clusterID,
-  clusterMode,
-  mode,
-  disabled = false,
-  onPick,
-  onOpenSettings,
-}: ModePopoverProps) {
+export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: ModePopoverProps) {
   const [open, setOpen] = useState(false);
-  const { clusters } = useClusters();
-  const cluster = clusters?.find((c) => c.id === clusterID);
-  if (clusterMode === undefined || mode === undefined) return null;
-  const shown = mode === null ? clusterMode : stricter(mode, clusterMode);
-  const name = cluster && <VisibleText text={displayName(cluster)} />;
-  // The ticked row is the mode in effect, so a click on it changes nothing: on
-  // a chat that follows its cluster it would pin the cluster's mode, which then
-  // caps every account the chat acts on.
+  if (mode === undefined) return null;
   const pick = (value: PermissionMode) => {
     setOpen(false);
-    if (value !== shown) onPick(value);
+    if (value !== mode) onPick(value);
   };
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -102,25 +80,24 @@ export function ModePopover({
             variant="ghost"
             size="sm"
             className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
-            aria-label={`Permission mode: ${labelOf(shown)}`}
+            aria-label={`Permission mode: ${labelOf(mode)}`}
           />
         }
         disabled={disabled}
       >
-        {labelOf(shown)}
+        {labelOf(mode)}
       </PopoverTrigger>
       <PopoverContent align="end" side="top" sideOffset={8} className="flex w-80 flex-col p-0">
         <p className="px-4 pt-3.5 pb-2 text-sm font-medium">Permission mode</p>
         <ul className="flex flex-col gap-0.5 px-2 pb-2">
           {MODES.map(({ value, label, line, disabled: comingSoon }) => {
-            const notAllowed = !comingSoon && looser(value, clusterMode);
-            const picked = value === shown;
+            const picked = value === mode;
             return (
               <li key={value}>
                 <button
                   type="button"
                   aria-pressed={picked}
-                  disabled={comingSoon || notAllowed}
+                  disabled={comingSoon}
                   className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left enabled:hover:bg-accent enabled:hover:text-accent-foreground disabled:opacity-50 ${picked ? 'bg-border' : ''}`}
                   onClick={() => pick(value)}
                 >
@@ -132,11 +109,7 @@ export function ModePopover({
                       {label}
                       {comingSoon && <span className="text-xs font-normal text-muted-foreground">Coming soon</span>}
                     </span>
-                    {(notAllowed || line) && (
-                      <span className="text-xs text-muted-foreground">
-                        {notAllowed ? <>Not allowed on {name ?? 'its cluster'}.</> : line}
-                      </span>
-                    )}
+                    {line && <span className="text-xs text-muted-foreground">{line}</span>}
                   </span>
                 </button>
               </li>
