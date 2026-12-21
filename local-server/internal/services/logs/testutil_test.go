@@ -105,6 +105,16 @@ type fakeService struct {
 	// readings counts the readings of the mirror ReadActive has started, and reading
 	// the ones running.
 	readings, reading atomic.Int32
+	// readingMu is held shared by each reading of the mirror, for betweenReadings.
+	readingMu sync.RWMutex
+}
+
+// betweenReadings runs change while no reading of the mirror runs, so each reading
+// sees the mirror and the fake wholly before change or wholly after it.
+func (f *fakeService) betweenReadings(change func()) {
+	f.readingMu.Lock()
+	defer f.readingMu.Unlock()
+	change()
 }
 
 // workload is the channel the watch of resource sends from.
@@ -228,6 +238,8 @@ func (fc fakeCachedData) ReadOwn(ctx context.Context, _ cluster.ClusterID, _ clu
 }
 
 func (fc fakeCachedData) ReadActive(ctx context.Context, id cluster.ClusterID, serverUID string, maxRows, maxBytes int, read func(cluster.CacheReading, cluster.ActiveCluster) error) error {
+	fc.f.readingMu.RLock()
+	defer fc.f.readingMu.RUnlock()
 	fc.f.readings.Add(1)
 	fc.f.reading.Add(1)
 	defer fc.f.reading.Add(-1)

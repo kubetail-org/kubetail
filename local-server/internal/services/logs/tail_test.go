@@ -1121,14 +1121,18 @@ func TestABoundWorkloadGoneWhileTheMirrorSyncsPausesTheView(t *testing.T) {
 	deployments := f.workload("deployments")
 	closeSnapshot(t, f, deployments)
 
-	f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
 	// The reading that judges the deployment gone is the last before the mirror syncs.
-	f.set(func() {
-		f.beforeStatement = func(text string) {
-			if strings.Contains(text, "dep-web") {
-				f.set(func() { f.health = cluster.ClusterCacheHealth{Reason: cluster.ReasonConnecting} })
+	// closeSnapshot can return before the snapshot's resolve does, and a delete in
+	// the middle of it has the mirror sync before any reading sees the deployment gone.
+	f.betweenReadings(func() {
+		f.store.Delete(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
+		f.set(func() {
+			f.beforeStatement = func(text string) {
+				if strings.Contains(text, "dep-web") {
+					f.set(func() { f.health = cluster.ClusterCacheHealth{Reason: cluster.ReasonConnecting} })
+				}
 			}
-		}
+		})
 	})
 	deployments <- webDeleted
 
