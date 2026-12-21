@@ -1845,6 +1845,10 @@ type streamFill struct {
 	// toFar is whether the fill read the gap the page's far bound lies in up to the
 	// bound, so the walk crosses it there.
 	toFar bool
+	// rotated is whether the last forward read, of the newest gap, got no line though
+	// it read from the second of one the file holds: that line rotated away, and with
+	// it any after it. In a gap a chunk ends, the chunk's beginning mark says so.
+	rotated bool
 	// wrote is whether a write filed anything, and gone whether one found the stream's
 	// row gone: the janitor took a gone pod's row with nothing in the file before the
 	// page held it, and the page reads it as a stream no backend serves.
@@ -2075,6 +2079,7 @@ func (f *filler) read(ctx context.Context, tier int, lower, upper, prev, next *l
 		f.out.err = p.r.Err
 	}
 	got := p.oldest != nil
+	f.out.rotated = f.q.mode == logline.Newer && !got && lower != nil && upper == nil && p.atBeginning
 	if !got && !p.whole {
 		// Nothing in range was read: the stream is skipped, the page refused when the
 		// retirement cut the read, or cut at the read's moment.

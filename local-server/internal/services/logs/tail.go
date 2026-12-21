@@ -1503,6 +1503,10 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 	case tr.h == nil && !tr.st.finished() && !tr.recovering:
 		d.release()
 		return nil
+	case tr.recovering && d.out.rotated:
+		// The previous log came back without the last line read of it, so what the
+		// instance wrote after that line is lost.
+		tr.missedEnd()
 	}
 	tr.crossed, tr.release = true, d.release
 	if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {

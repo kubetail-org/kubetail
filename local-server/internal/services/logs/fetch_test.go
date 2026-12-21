@@ -4568,6 +4568,54 @@ func TestAReadAtTheBeginningIsJudgedByPrev(t *testing.T) {
 	}
 }
 
+// A forward read that gets no line says whether the line it went on from rotated away.
+// One that got a line, went on from no line, or read up to a chunk says nothing.
+func TestAForwardReadWithNoLineTellsRotation(t *testing.T) {
+	t.Parallel()
+	last := logstore.Pos{TS: at(time.Second).UnixNano()}
+	next := logstore.Pos{TS: at(3 * time.Second).UnixNano()}
+	for name, c := range map[string]struct {
+		log  []string
+		gap  logstore.Gap
+		from logstore.Pos
+		want bool
+	}{
+		"empty log":              {gap: logstore.Gap{After: &last}, from: last, want: true},
+		"the line returned":      {log: logstest.LineEvery(2), gap: logstore.Gap{After: &last}, from: last},
+		"a later line":           {log: logstest.LineEvery(4)[3:], gap: logstore.Gap{After: &last}, from: last},
+		"up to a chunk":          {log: logstest.LineEvery(4)[3:], gap: logstore.Gap{After: &last, Before: &next}, from: last},
+		"from a moment, empty":   {from: last},
+		"from the oldest, empty": {from: logstore.Oldest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add("prod/web-1/app", c.log...)
+			svc, fake := serviceOver(t, webMirror(t), s)
+			row := seed(t, svc, fake, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(0, time.Second)})
+			tg, err := resolveOf(t, fake, web1Scope)
+			require.NoError(t, err)
+			ps := pageStream{row: rowOf("web-1", "app"), st: &tg.streams[0], key: tg.streams[0].key}
+			ps.row.ID = row
+			file := fileOf(t, svc, fake)
+			f := &filler{
+				file: file, clusters: fake, id: "7", ret: testRetention, ps: ps,
+				save: func(ctx context.Context, fills []logstore.Fill) (logstore.Written, error) {
+					return file.Write(ctx, fills, false)
+				},
+				backends: []kubelet.Backend{kubelet.New(s.Get)}, names: []string{"kubelet"},
+				q: pageQuery{scope: web1Scope, mode: logline.Newer, limit: 100}, limits: kubelet.FollowLimits(svc.caps, 1),
+			}
+
+			_, err = f.fillGap(t.Context(), c.gap, c.from, true)
+
+			require.NoError(t, err)
+			assert.True(t, f.out.fromKey)
+			assert.Equal(t, c.want, f.out.rotated)
+		})
+	}
+}
+
 // A Tail page's backward read that reaches the kubelet's first line above the chunk
 // below its gap writes an at-beginning chunk linked to nothing, as a rotated forward read does.
 func TestARotatedBackwardReadLinksToNothing(t *testing.T) {
