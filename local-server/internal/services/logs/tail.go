@@ -474,7 +474,7 @@ type cursorTail struct {
 // restarted is set once the view sees a later instance of the container than the
 // one the tailer reads, whose end is then its log's, however the old instance stood.
 // recovering is set while the tail reads the rest of that old instance from the
-// cluster's previous log, its tailer having dropped before the restart. filling is
+// cluster's previous log, having no tailer of it at the restart. filling is
 // set while a fill of its row's live gap is in flight, which no walk of it waits
 // on: its watermark stays at the gap until the fill ends. crossed and release are
 // what the walk after a fill takes: that the gap at its watermark was read, and the
@@ -1088,11 +1088,14 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 	if err != nil { // coverage:ignore only the file closing between filing the streams and subscribing
 		return err
 	}
+	// Whole before the loop: a fill it starts takes its share of every stream wanted.
 	f.wanted, f.unbrought = f.wanted[:0], false
+	for _, st := range t.streams {
+		f.wanted = append(f.wanted, st.key)
+	}
 	var drain []*tracked
 	var attached []int64
 	for i, st := range t.streams {
-		f.wanted = append(f.wanted, st.key)
 		tr := f.track(st.key)
 		if tr.h != nil || tr.held && tr.row == rows[i].ID || tr.ended && tr.endedAt == st.gen {
 			continue
@@ -1150,12 +1153,15 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 	return nil
 }
 
-// recoverPrevious reads the rest of the instance tr lost its tailer on, once the view
-// wants st, a later instance of the same container, and is whether that read is
-// still in flight. Only the instance just before st has a log left to read: the end
-// of an older one is missed.
+// recoverPrevious reads the rest of the instance tr was not read to the end of, once
+// the view wants st, a later instance of the same container, and is whether that
+// read is still in flight. It reads on while each read brings lines: one that brings
+// none ends it, and what it did not deliver is missed.
+// Only the instance just before st has a log left to read: the end of an older one
+// is missed. A previous source of the container is another stream, which reads that
+// instance again.
 func (f *cursorTail) recoverPrevious(ctx context.Context, tr *tracked, st stream) (bool, error) {
-	if tr.row == 0 || tr.ended || tr.st.finished() || tr.st.gen.uid != st.gen.uid {
+	if tr.row == 0 || tr.ended || tr.st.key.Previous || tr.st.gen.uid != st.gen.uid {
 		return false, nil
 	}
 	if st.previous == "" || st.previous != tr.st.gen.instance {
@@ -1187,7 +1193,9 @@ func (tr *tracked) takeMissed(pos logstore.Pos) *logline.Gap {
 	if tr.missingAfter == nil {
 		return nil
 	}
-	g := &logline.Gap{After: *tr.missingAfter, Before: time.Unix(0, pos.TS).UTC()}
+	// A clock set back between the instances puts the line before the watermark.
+	before := time.Unix(0, pos.TS).UTC()
+	g := &logline.Gap{After: minTime(*tr.missingAfter, before), Before: before}
 	tr.missingAfter = nil
 	return g
 }
@@ -1461,6 +1469,17 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 		f.s.afterFill()
 	}
 	switch {
+	case tr.recovering && !d.out.fromKey:
+		// A read of the previous log that brought nothing is never made again, though
+		// the view let the stream go meanwhile: only the cluster refusing the user's
+		// credentials is more than a missed end.
+		d.release()
+		if err := kubelet.FatalError(d.out.err); err != nil {
+			return err
+		}
+		tr.missedEnd()
+		tr.ended, tr.endedAt = true, tr.st.gen
+		return nil
 	case !slices.Contains(f.wanted, tr.st.key):
 		// The view let the stream go while it filled: nothing of it reaches the
 		// view but the cluster refusing the user's credentials, which ends the tail.
@@ -1473,14 +1492,6 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 		// The row went before the tail held it: its pod is gone.
 		d.release()
 		return f.failed(ctx, tr, errRowGone)
-	case tr.recovering && !d.out.fromKey:
-		d.release()
-		if err := kubelet.FatalError(d.out.err); err != nil {
-			return err
-		}
-		tr.missedEnd()
-		tr.ended, tr.endedAt = true, tr.st.gen
-		return nil
 	case !d.out.fromKey:
 		d.release()
 		cause := d.out.err

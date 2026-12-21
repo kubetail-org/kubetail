@@ -1575,6 +1575,97 @@ func TestPreviousLogFillPropagatesCredentialFailure(t *testing.T) {
 	assert.Nil(t, tr.missingAfter)
 }
 
+// A previous-log read that fails is spent though the view let its stream go
+// meanwhile: the stream is not read again when the view takes it back.
+func TestPreviousLogFillThatFailsOutOfTheViewIsSpent(t *testing.T) {
+	t.Parallel()
+	key := logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}
+	tr := &tracked{st: stream{key: key, gen: generation{uid: "uid", instance: "containerd://old"}}, row: 1, recovering: true, filling: true}
+	f := &cursorTail{}
+	require.NoError(t, f.filledGap(t.Context(), fillDone{
+		tr: tr, row: tr.row, recovering: true,
+		out:     streamFill{err: &kubelet.StatusError{Code: http.StatusServiceUnavailable}},
+		release: func() {},
+	}))
+	assert.True(t, tr.ended)
+	assert.NotNil(t, tr.missingAfter)
+}
+
+// A fill of the current log that ends while the previous log is being read is thrown
+// away: the stream goes on waiting for the previous log's.
+func TestAFillFromBeforeARecoveryIsThrownAway(t *testing.T) {
+	t.Parallel()
+	tr := &tracked{row: 1, recovering: true, filling: true}
+	released := false
+	require.NoError(t, (&cursorTail{}).filledGap(t.Context(), fillDone{tr: tr, row: tr.row, release: func() { released = true }}))
+	assert.True(t, released)
+	assert.True(t, tr.filling)
+}
+
+// An old instance with more lines than one read brings is read on to its end.
+func TestARestartDuringBackoffReadsALongPreviousLogWhole(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	svc.retry, svc.retryCap = time.Hour, time.Hour
+	stream, _ := openTail(t, svc, f)
+	const key, missed = "prod/web-1/app", MaxPageSize + 150
+	s.Add(key, logstest.Stamped(time.Hour+time.Second, "before"))
+	require.Equal(t, "before", recvLine(t, stream, "initial line").Message)
+	dropWeb1IntoBackoff(t, svc, f, s)
+	for i := range missed {
+		s.Add(key, logstest.Stamped(time.Hour+2*time.Second+time.Duration(i)*time.Millisecond, strconv.Itoa(i)))
+	}
+	restartWeb1(t, f, s, logstest.Stamped(time.Hour+3*time.Second, "after"))
+	select {
+	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
+	case <-time.After(testutil.Timeout):
+		t.Fatal("timed out sending the restart")
+	}
+	for i := range missed {
+		require.Equal(t, strconv.Itoa(i), recvLine(t, stream, "old instance's line").Message)
+	}
+	rec := recvLine(t, stream, "new instance")
+	assert.Equal(t, "after", rec.Message)
+	assert.Nil(t, rec.Gap)
+	assert.Greater(t, len(s.RequestsOf(key+"/previous")), 1)
+}
+
+// A view that reads a container's previous instance too still reads on to the end of
+// a restarted instance as its own stream, whatever the previous source's stream does:
+// that one repeats the instance's lines under its own key.
+func TestARestartDuringBackoffIsRecoveredBesideAPreviousSource(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	svc.retry, svc.retryCap = time.Hour, time.Hour
+	view := Scope{Sources: []ScopeSource{webScope.Sources[0], webScope.Sources[0]}}
+	view.Sources[1].Previous = true
+	stream, _ := openTailOf(t, svc, f, view)
+	const key = "prod/web-1/app"
+	s.Add(key, logstest.Stamped(time.Hour+time.Second, "before"))
+	require.Equal(t, "before", recvLine(t, stream, "initial line").Message)
+	dropWeb1IntoBackoff(t, svc, f, s)
+	s.Add(key, logstest.Stamped(time.Hour+2*time.Second, "during backoff"))
+	restartWeb1(t, f, s, logstest.Stamped(time.Hour+3*time.Second, "after"))
+	select {
+	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
+	case <-time.After(testutil.Timeout):
+		t.Fatal("timed out sending the restart")
+	}
+	var current []string
+	for range 4 {
+		rec := recvLine(t, stream, "a line of either stream")
+		if !rec.Stream.Previous {
+			current = append(current, rec.Message)
+			assert.Nil(t, rec.Gap)
+		}
+	}
+	assert.Equal(t, []string{"during backoff", "after"}, current)
+}
+
 // The HTTP follow and registry entry can disappear before the cursor handles
 // the end. Wait for the cursor to release its handle before publishing a restart.
 func dropWeb1IntoBackoff(t *testing.T, svc *Service, f *fakeService, s *logstest.Server) {
@@ -1600,7 +1691,7 @@ func dropWeb1IntoBackoff(t *testing.T, svc *Service, f *fakeService, s *logstest
 
 func TestRestartDuringBackoff(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"previous", "unavailable", "second restart", "unauthorized", "cache failure"} {
+	for _, scenario := range []string{"previous", "unavailable", "failing", "clock set back", "second restart", "unauthorized", "cache failure"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := newLogServer()
 			f := webMirror(t)
@@ -1615,10 +1706,14 @@ func TestRestartDuringBackoff(t *testing.T) {
 			dropWeb1IntoBackoff(t, svc, f, s)
 			s.Add(key, logstest.Stamped(time.Hour+2*time.Second, "during backoff"))
 			switch scenario {
-			case "unavailable", "unauthorized":
+			case "unavailable", "failing", "clock set back", "unauthorized":
 				denial := logstest.Denial{Code: http.StatusNotFound, Message: "gone"}
-				if scenario == "unauthorized" {
+				switch scenario {
+				case "unauthorized":
 					denial = logstest.Denial{Code: http.StatusUnauthorized, Message: "unauthorized"}
+				case "failing":
+					// Read once: a failure a tailer would retry is a gap here.
+					denial = logstest.Denial{Code: http.StatusServiceUnavailable, Message: "unavailable"}
 				}
 				s.Mu.Lock()
 				s.Refuse[key+"/previous"] = denial
@@ -1626,7 +1721,11 @@ func TestRestartDuringBackoff(t *testing.T) {
 			case "cache failure":
 				breakFile(t, dir, f, `DROP TABLE chunks`)
 			}
-			restartWeb1(t, f, s, logstest.Stamped(time.Hour+3*time.Second, "after"))
+			after := time.Hour + 3*time.Second
+			if scenario == "clock set back" {
+				after = time.Hour + 500*time.Millisecond
+			}
+			restartWeb1(t, f, s, logstest.Stamped(after, "after"))
 			if scenario == "second restart" {
 				body := webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"})
 				app := body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
@@ -1655,9 +1754,17 @@ func TestRestartDuringBackoff(t *testing.T) {
 			}
 			rec := recvLine(t, stream, "new instance")
 			assert.Equal(t, "after", rec.Message)
-			if scenario == "previous" {
+			if scenario != "second restart" {
+				assert.Len(t, s.RequestsOf(key+"/previous"), 1, "a read that brought nothing is not made again")
+			}
+			switch scenario {
+			case "previous":
 				assert.Nil(t, rec.Gap)
-			} else {
+			case "clock set back":
+				require.NotNil(t, rec.Gap)
+				assert.Equal(t, rec.Timestamp, rec.Gap.After)
+				assert.Equal(t, rec.Timestamp, rec.Gap.Before)
+			default:
 				require.NotNil(t, rec.Gap)
 				assert.Equal(t, first.Timestamp, rec.Gap.After)
 				assert.Equal(t, rec.Timestamp, rec.Gap.Before)
@@ -2375,9 +2482,16 @@ func TestAFillOfAStreamThatLeftTheViewIsNotSent(t *testing.T) {
 }
 
 // The previous log recovers the old lines while the original fill is still
-// blocked. Releasing that stale fill must not send the same lines again.
+// blocked, whether the old instance's tailer dropped or the instance had finished
+// and was draining. Releasing that stale fill must not send the same lines again.
 func TestAFillOfARestartedInstanceIsThrownAway(t *testing.T) {
 	t.Parallel()
+	for name, terminated := range map[string]bool{"dropped": false, "terminated": true} {
+		t.Run(name, func(t *testing.T) { fillOfARestartedInstance(t, terminated) })
+	}
+}
+
+func fillOfARestartedInstance(t *testing.T, terminated bool) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(10*time.Minute, "in the gap"), logstest.Stamped(30*time.Minute, "1800"))
 	asked, release := holdFill(t, s, "prod/web-1/app")
@@ -2386,11 +2500,16 @@ func TestAFillOfARestartedInstanceIsThrownAway(t *testing.T) {
 	// The old instance's dropped tailer is held for the hour, never tailed again.
 	svc.retry, svc.retryCap = time.Hour, time.Hour
 	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(30 * time.Minute)})
+	if terminated {
+		f.store.Apply(t, finished(web1()))
+	}
 	stream, _ := tailWeb1(t, svc, TailRequest{Since: moment(0)})
 	closeSnapshot(t, f, f.pods)
 	asked.Wait(t, "web-1's gap fill")
 
-	dropWeb1IntoBackoff(t, svc, f, s)
+	if !terminated {
+		dropWeb1IntoBackoff(t, svc, f, s)
+	}
 	restartWeb1(t, f, s)
 	select {
 	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, "web-1"):
@@ -2399,7 +2518,11 @@ func TestAFillOfARestartedInstanceIsThrownAway(t *testing.T) {
 	}
 	require.Equal(t, "in the gap", recvLine(t, stream, "previous log").Message)
 	require.Equal(t, "1800", recvLine(t, stream, "previous cached line").Message)
-	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") >= 2 },
+	follows := 2
+	if terminated {
+		follows = 1
+	}
+	require.Eventually(t, func() bool { return s.FollowsOpened("prod/web-1/app") >= follows },
 		testutil.Timeout, time.Millisecond, "the new instance's tailer")
 	close(release)
 
