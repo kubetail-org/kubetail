@@ -29,13 +29,21 @@ release_key() {
 # release_key_decode <base64 DER> <name> <algorithm> <out PEM> writes a key
 # of the algorithm as a PEM, naming it <name> when it fails. The decoded bytes
 # must be the key's DER exactly: openssl ignores trailing bytes, which the
-# fingerprint the release notes print would hash.
+# fingerprint the release notes print would hash. openssl decodes the base64
+# from a file, <out PEM>.b64: Git Bash's printf writes an ML-DSA-87 key's
+# 3,488 characters to a pipe 1 KiB at a time, and a native Windows openssl
+# reading the pipe can decode the first part alone.
 release_key_decode() {
-	printf '%s' "$1" | openssl base64 -d -A | openssl pkey -pubin -inform DER -out "$4" 2>/dev/null || {
+	printf '%s' "$1" >"$4.b64"
+	if ! openssl base64 -d -A -in "$4.b64" -out "$4.der" 2>/dev/null ||
+		! openssl pkey -pubin -inform DER -in "$4.der" -out "$4" 2>/dev/null; then
+		rm -f "$4.b64" "$4.der"
 		echo "$2 is not a public key" >&2
 		return 1
-	}
-	if [ "$(printf '%s' "$1" | openssl base64 -d -A | ml_dsa_hex)" != "$(ml_dsa_der_hex "$4")" ]; then
+	fi
+	_der_hex=$(ml_dsa_hex <"$4.der")
+	rm -f "$4.b64" "$4.der"
+	if [ "$_der_hex" != "$(ml_dsa_der_hex "$4")" ]; then
 		echo "$2 is not exactly one key's DER" >&2
 		return 1
 	fi
