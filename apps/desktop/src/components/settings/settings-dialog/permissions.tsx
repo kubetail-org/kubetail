@@ -47,6 +47,9 @@ import { PermissionRules } from './permission-rules';
 // PermissionMode, and its trigger is disabled, so its value is never sent.
 const CUSTOM = { value: 'Custom', label: 'Custom' };
 
+// What a cluster's mode decides: it reaches no existing chat.
+const NEW_CHATS_LINE = 'The mode new chats on this cluster start with.';
+
 // Where a cluster's mode comes from.
 const SOURCES: Record<PermissionModeSource, string> = {
   Entry: 'Set for this cluster',
@@ -203,6 +206,7 @@ function DefaultModePicker({
   return (
     <Group
       title="Default mode"
+      lede={NEW_CHATS_LINE}
       info={<PermissionModeInfo alwaysAsks={settings.alwaysAsks} accessControl={settings.accessControl} />}
     >
       <div className="flex items-center gap-3 rounded-lg border px-4 py-3 text-sm">
@@ -354,8 +358,16 @@ function ClusterModes({
   onSet: (clusterID: string, mode: PermissionMode) => void;
   onClear: (clusterID: string) => void;
 }) {
+  const lineID = useId();
   return (
-    <Group title="Clusters" lede="A cluster follows the default mode unless you set one for it.">
+    <Group
+      title="Clusters"
+      lede={
+        <>
+          A cluster follows the default mode unless you set one for it. <span id={lineID}>{NEW_CHATS_LINE}</span>
+        </>
+      }
+    >
       <ul className="divide-y rounded-lg border text-sm">
         {rows.map(({ cluster, mode }) => {
           const context = distinctContext(cluster);
@@ -386,6 +398,7 @@ function ClusterModes({
               <Select
                 className="w-36"
                 aria-label={`Mode of ${label}`}
+                aria-describedby={lineID}
                 options={MODES}
                 value={mode.mode}
                 onChange={(value) => onSet(cluster.id, value)}

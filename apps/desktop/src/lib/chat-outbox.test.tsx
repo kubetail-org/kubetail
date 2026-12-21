@@ -326,9 +326,42 @@ describe('a send', () => {
     const { result } = renderOutbox();
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit(result.current.pick, OFF, null, null, 'ReadOnly');
+      await result.current.submit(result.current.pick, OFF, null, null, {
+        permissionMode: 'ReadOnly',
+        networkEnabled: false,
+      });
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ permissionMode: 'ReadOnly' });
+  });
+
+  it('sends the network it is handed', async () => {
+    const { result } = renderOutbox(null);
+    act(() => result.current.setDraft('hello'));
+    await act(async () => {
+      await result.current.submit(result.current.pick, OFF, null, null, {
+        permissionMode: 'Manual',
+        networkEnabled: true,
+      });
+    });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, networkEnabled: true });
+  });
+
+  // Network is the sandbox's: on keeps a new chat in it, and leaving takes it.
+  it("keeps a new chat's network to the sandbox", () => {
+    const { result } = renderOutbox(null);
+    act(() => result.current.setNetworkEnabled(true));
+    expect(result.current.networkEnabled).toBe(true);
+    expect(result.current.sandboxDisabled).toBe(false);
+
+    act(() => result.current.setSandboxDisabled(true));
+    expect(result.current.networkEnabled).toBe(false);
+    act(() => result.current.setSandboxDisabled(false));
+    expect(result.current.networkEnabled).toBe(false);
+
+    act(() => result.current.setNetworkEnabled(true));
+    act(() => result.current.setNetworkEnabled(false));
+    expect(result.current.networkEnabled).toBe(false);
+    expect(result.current.sandboxDisabled).toBe(false);
   });
 
   it('holds the draft read-only while in flight', async () => {
@@ -1891,7 +1924,10 @@ describe("a new chat's permission mode", () => {
     act(() => result.current.setPermissionMode('ReadOnly'));
     act(() => result.current.setDraft('hello'));
     await act(async () => {
-      await result.current.submit(result.current.pick, OFF, null, null, result.current.permissionMode);
+      await result.current.submit(result.current.pick, OFF, null, null, {
+        permissionMode: result.current.permissionMode,
+        networkEnabled: false,
+      });
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, permissionMode: 'ReadOnly' });
     expect(result.current.permissionMode).toBeNull();

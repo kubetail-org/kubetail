@@ -36,6 +36,13 @@ command starts, so a change made in another window reaches the chat anyway, and 
 gone. A send to an existing chat runs under the chat's switch, and a create starts with the
 network it names. → [a chat's settings are its session's](2026-12-21-a-chats-settings-are-its-sessions.md).
 
+*Since 21 December 2026* the composer draws the switch whenever the chat is in the sandbox, in a
+new chat and an open one, so the user can turn network on from it. On still opens the dialog first
+and off asks nothing. A new chat's switch is its outbox entry's, and the send that creates the chat
+names it; leaving the sandbox turns it off, so coming back starts without network. Where network is
+unavailable, on is disabled and the composer says why; a switch already on can still be turned off
+(`composer.test.tsx`, `chat-outbox.test.tsx`).
+
 **The switch is read live, the decision is the gate's.** Each command's session reads the chat's
 switch as it starts, so a switch turned on or off mid-turn reaches the next command
 (`TestTheSwitchIsReadLive`). The run then takes the network its approval decided and never reads
