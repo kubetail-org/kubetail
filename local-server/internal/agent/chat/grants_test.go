@@ -663,6 +663,36 @@ func TestAChatsPermissionModeThatCannotBeReadIsReadOnly(t *testing.T) {
 	assert.Equal(t, permissions.ModeReadOnly, p.Mode, "a read that fails")
 }
 
+// The mode in effect is the word the composer's button shows, worked out as
+// the webview's modeInEffect works it out (permission-modes.test.ts).
+func TestTheModeInEffectIsTheStricterOfTheChatsAndItsClusters(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		own, cluster, want permissions.Mode
+	}{
+		{"", permissions.ModeReadOnly, permissions.ModeReadOnly},
+		{"", permissions.ModeManual, permissions.ModeManual},
+		{permissions.ModeReadOnly, permissions.ModeManual, permissions.ModeReadOnly},
+		{permissions.ModeAuto, permissions.ModeManual, permissions.ModeManual},
+	} {
+		assert.Equal(t, tc.want, modeInEffect(tc.own, tc.cluster), "%q under %q", tc.own, tc.cluster)
+	}
+
+	s := newTestService(t)
+	cluster, err := readAccountMode(t.Context(), s.store.Stmts(), permissions.Kubernetes, "1")
+	require.NoError(t, err)
+	assert.Equal(t, permissions.ModeManual, cluster, "a cluster with no mode of its own takes the default")
+	require.NoError(t, s.settings.SetMode(t.Context(), permissions.Kubernetes, "*", permissions.ModeReadOnly))
+	cluster, err = readAccountMode(t.Context(), s.store.Stmts(), permissions.Kubernetes, "1")
+	require.NoError(t, err)
+	assert.Equal(t, permissions.ModeReadOnly, cluster)
+
+	broken := startServiceOn(t, swapped(map[stmtID]string{stmtSelectAccountModes: `SELECT ?, ?, 3`}))
+	_, err = readAccountMode(t.Context(), broken.store.Stmts(), permissions.Kubernetes, "1")
+	assert.Error(t, err, "rows it cannot scan")
+}
+
 // A set writes the chat's mode and pings the list, leaving updated_at alone;
 // it refuses a mode looser than the cluster's account allows, one Kubetail
 // lacks, and a chat that is gone, writing nothing.

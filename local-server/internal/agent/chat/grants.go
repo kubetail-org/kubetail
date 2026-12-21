@@ -51,16 +51,10 @@ func (s *service) policyFor(ctx context.Context, chatID ChatID, target permissio
 // have hidden a deny, so they read as permissions.Unread, which refuses the
 // chat's writes and data reads until a read succeeds.
 func (s *service) readPolicy(ctx context.Context, st stmts, chatID ChatID, target permissions.Target, account string) permissions.Policy {
-	mode := permissions.ModeReadOnly
-	rows, err := st.Query(ctx, stmtSelectAccountModes, settings.AccountModesArgs(target, account)...)
-	if err == nil {
-		var m settings.ModeState
-		if m, err = settings.ScanModeFor(rows, target, account); err == nil {
-			mode = m.Mode
-		}
-	}
+	mode, err := readAccountMode(ctx, st, target, account)
 	if err != nil {
 		slog.Warn("approval mode not read", "target", target, "err", err)
+		mode = permissions.ModeReadOnly
 	}
 	if s.betweenPolicyReads != nil {
 		s.betweenPolicyReads()
@@ -92,6 +86,48 @@ func decidingRules(ctx context.Context, st stmts, chatID ChatID) []permissions.R
 		return permissions.Unread()
 	}
 	return rules
+}
+
+// readAccountMode is the mode of target's account as st reads it: the
+// account's own, else its target's default.
+func readAccountMode(ctx context.Context, st stmts, target permissions.Target, account string) (permissions.Mode, error) {
+	rows, err := st.Query(ctx, stmtSelectAccountModes, settings.AccountModesArgs(target, account)...)
+	if err != nil {
+		return "", err
+	}
+	m, err := settings.ScanModeFor(rows, target, account)
+	if err != nil {
+		return "", err
+	}
+	return m.Mode, nil
+}
+
+// modeInEffect is the mode a chat's actions on its cluster run under, the
+// word the composer's button shows: the stricter of the chat's own mode and
+// its cluster's, the cluster's alone while the chat follows it.
+func modeInEffect(own, cluster permissions.Mode) permissions.Mode {
+	if own == "" {
+		return cluster
+	}
+	return permissions.Stricter(own, cluster)
+}
+
+// checkModeInEffect refuses a send whose sender saw another mode in effect
+// than st reads for a chat whose own mode is own on clusterID
+// (ErrChatPermissionModeChanged), and one that names none (ErrBadRequest).
+// It compares the word, not the two modes behind it.
+func checkModeInEffect(ctx context.Context, st stmts, clusterID apimeta.ClusterID, own, seen permissions.Mode) error {
+	if seen == "" {
+		return ErrBadRequest
+	}
+	cluster, err := readAccountMode(ctx, st, permissions.Kubernetes, string(clusterID))
+	if err != nil {
+		return err
+	}
+	if modeInEffect(own, cluster) != seen {
+		return ErrChatPermissionModeChanged
+	}
+	return nil
 }
 
 // checkPermissionMode refuses a chat's mode on clusterID that Kubetail lacks

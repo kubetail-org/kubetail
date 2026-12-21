@@ -948,9 +948,9 @@ type ComplexityRoot struct {
 		ChatPermissionModeSet           func(childComplexity int, chatID apimeta.ChatID, mode *permissions.Mode) int
 		ChatPermissionRuleRemove        func(childComplexity int, chatID apimeta.ChatID, id string) int
 		ChatRename                      func(childComplexity int, id apimeta.ChatID, title string) int
-		ChatResend                      func(childComplexity int, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) int
+		ChatResend                      func(childComplexity int, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, permissionModeInEffect *permissions.Mode, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) int
 		ChatSandboxDisabledSet          func(childComplexity int, id apimeta.ChatID, sandboxDisabled bool) int
-		ChatSend                        func(childComplexity int, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) int
+		ChatSend                        func(childComplexity int, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, permissionModeInEffect *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) int
 		ClusterCacheClear               func(childComplexity int, id apimeta.ObjectID) int
 		ClusterCachedKindSyncEnabledSet func(childComplexity int, id apimeta.ObjectID, syncEnabled bool) int
 		ClusterConnectionRetry          func(childComplexity int, id apimeta.ClusterID) int
@@ -1470,8 +1470,8 @@ type MutationResolver interface {
 	ClusterDelete(ctx context.Context, id apimeta.ClusterID) (bool, error)
 	ClusterCacheClear(ctx context.Context, id apimeta.ObjectID) (*cluster.ClusterCache, error)
 	ClusterCachedKindSyncEnabledSet(ctx context.Context, id apimeta.ObjectID, syncEnabled bool) (*cluster.ClusterCachedKind, error)
-	ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error)
-	ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error)
+	ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, permissionModeInEffect *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error)
+	ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, networkEnabled bool, permissionModeInEffect *permissions.Mode, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error)
 	ChatCancel(ctx context.Context, chatID apimeta.ChatID) (bool, error)
 	ApprovalDecide(ctx context.Context, id chat.ApprovalID, decision chat.ApprovalDecision) (bool, error)
 	BackgroundTaskStop(ctx context.Context, id chat.ToolCallID) (bool, error)
@@ -5126,7 +5126,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ChatResend(childComplexity, args["chatID"].(apimeta.ChatID), args["fromID"].(chat.MessageID), args["sandboxDisabled"].(bool), args["networkEnabled"].(bool), args["providerID"].(string), args["modelID"].(string), args["effort"].(string), args["requestID"].(string), args["content"].(string), args["attachments"].([]*model.ChatAttachmentInput)), true
+		return e.ComplexityRoot.Mutation.ChatResend(childComplexity, args["chatID"].(apimeta.ChatID), args["fromID"].(chat.MessageID), args["sandboxDisabled"].(bool), args["networkEnabled"].(bool), args["permissionModeInEffect"].(*permissions.Mode), args["providerID"].(string), args["modelID"].(string), args["effort"].(string), args["requestID"].(string), args["content"].(string), args["attachments"].([]*model.ChatAttachmentInput)), true
 	case "Mutation.chatSandboxDisabledSet":
 		if e.ComplexityRoot.Mutation.ChatSandboxDisabledSet == nil {
 			break
@@ -5148,7 +5148,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.ChatSend(childComplexity, args["chatID"].(*apimeta.ChatID), args["mode"].(chat.Mode), args["clusterID"].(apimeta.ClusterID), args["sandboxDisabled"].(bool), args["networkEnabled"].(bool), args["networkThisTurn"].(bool), args["sandboxDisabledThisTurn"].(bool), args["providerID"].(string), args["modelID"].(string), args["effort"].(string), args["requestID"].(string), args["content"].(string), args["snapshot"].(*model.LogsViewSnapshotInput), args["permissionMode"].(*permissions.Mode), args["dashboard"].(*model.DashboardContextInput), args["attachments"].([]*model.ChatAttachmentInput)), true
+		return e.ComplexityRoot.Mutation.ChatSend(childComplexity, args["chatID"].(*apimeta.ChatID), args["mode"].(chat.Mode), args["clusterID"].(apimeta.ClusterID), args["sandboxDisabled"].(bool), args["networkEnabled"].(bool), args["networkThisTurn"].(bool), args["sandboxDisabledThisTurn"].(bool), args["providerID"].(string), args["modelID"].(string), args["effort"].(string), args["requestID"].(string), args["content"].(string), args["snapshot"].(*model.LogsViewSnapshotInput), args["permissionMode"].(*permissions.Mode), args["permissionModeInEffect"].(*permissions.Mode), args["dashboard"].(*model.DashboardContextInput), args["attachments"].([]*model.ChatAttachmentInput)), true
 	case "Mutation.clusterCacheClear":
 		if e.ComplexityRoot.Mutation.ClusterCacheClear == nil {
 			break
@@ -10044,54 +10044,62 @@ func (ec *executionContext) field_Mutation_chatResend_args(ctx context.Context, 
 		return nil, err
 	}
 	args["networkEnabled"] = arg3
-	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
+	arg4, err := graphql.ProcessArgField(ctx, rawArgs, "permissionModeInEffect",
+		func(ctx context.Context, v any) (*permissions.Mode, error) {
+			return ec.unmarshalOPermissionMode2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["permissionModeInEffect"] = arg4
+	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "providerID",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["providerID"] = arg4
-	arg5, err := graphql.ProcessArgField(ctx, rawArgs, "modelID",
+	args["providerID"] = arg5
+	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "modelID",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["modelID"] = arg5
-	arg6, err := graphql.ProcessArgField(ctx, rawArgs, "effort",
+	args["modelID"] = arg6
+	arg7, err := graphql.ProcessArgField(ctx, rawArgs, "effort",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["effort"] = arg6
-	arg7, err := graphql.ProcessArgField(ctx, rawArgs, "requestID",
+	args["effort"] = arg7
+	arg8, err := graphql.ProcessArgField(ctx, rawArgs, "requestID",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["requestID"] = arg7
-	arg8, err := graphql.ProcessArgField(ctx, rawArgs, "content",
+	args["requestID"] = arg8
+	arg9, err := graphql.ProcessArgField(ctx, rawArgs, "content",
 		func(ctx context.Context, v any) (string, error) {
 			return ec.unmarshalNString2string(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["content"] = arg8
-	arg9, err := graphql.ProcessArgField(ctx, rawArgs, "attachments",
+	args["content"] = arg9
+	arg10, err := graphql.ProcessArgField(ctx, rawArgs, "attachments",
 		func(ctx context.Context, v any) ([]*model.ChatAttachmentInput, error) {
 			return ec.unmarshalOChatAttachmentInput2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐChatAttachmentInputᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["attachments"] = arg9
+	args["attachments"] = arg10
 	return args, nil
 }
 
@@ -10232,22 +10240,30 @@ func (ec *executionContext) field_Mutation_chatSend_args(ctx context.Context, ra
 		return nil, err
 	}
 	args["permissionMode"] = arg13
-	arg14, err := graphql.ProcessArgField(ctx, rawArgs, "dashboard",
+	arg14, err := graphql.ProcessArgField(ctx, rawArgs, "permissionModeInEffect",
+		func(ctx context.Context, v any) (*permissions.Mode, error) {
+			return ec.unmarshalOPermissionMode2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["permissionModeInEffect"] = arg14
+	arg15, err := graphql.ProcessArgField(ctx, rawArgs, "dashboard",
 		func(ctx context.Context, v any) (*model.DashboardContextInput, error) {
 			return ec.unmarshalODashboardContextInput2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐDashboardContextInput(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["dashboard"] = arg14
-	arg15, err := graphql.ProcessArgField(ctx, rawArgs, "attachments",
+	args["dashboard"] = arg15
+	arg16, err := graphql.ProcessArgField(ctx, rawArgs, "attachments",
 		func(ctx context.Context, v any) ([]*model.ChatAttachmentInput, error) {
 			return ec.unmarshalOChatAttachmentInput2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐChatAttachmentInputᚄ(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["attachments"] = arg15
+	args["attachments"] = arg16
 	return args, nil
 }
 
@@ -25326,7 +25342,7 @@ func (ec *executionContext) _Mutation_chatSend(ctx context.Context, field graphq
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ChatSend(ctx, fc.Args["chatID"].(*apimeta.ChatID), fc.Args["mode"].(chat.Mode), fc.Args["clusterID"].(apimeta.ClusterID), fc.Args["sandboxDisabled"].(bool), fc.Args["networkEnabled"].(bool), fc.Args["networkThisTurn"].(bool), fc.Args["sandboxDisabledThisTurn"].(bool), fc.Args["providerID"].(string), fc.Args["modelID"].(string), fc.Args["effort"].(string), fc.Args["requestID"].(string), fc.Args["content"].(string), fc.Args["snapshot"].(*model.LogsViewSnapshotInput), fc.Args["permissionMode"].(*permissions.Mode), fc.Args["dashboard"].(*model.DashboardContextInput), fc.Args["attachments"].([]*model.ChatAttachmentInput))
+			return ec.Resolvers.Mutation().ChatSend(ctx, fc.Args["chatID"].(*apimeta.ChatID), fc.Args["mode"].(chat.Mode), fc.Args["clusterID"].(apimeta.ClusterID), fc.Args["sandboxDisabled"].(bool), fc.Args["networkEnabled"].(bool), fc.Args["networkThisTurn"].(bool), fc.Args["sandboxDisabledThisTurn"].(bool), fc.Args["providerID"].(string), fc.Args["modelID"].(string), fc.Args["effort"].(string), fc.Args["requestID"].(string), fc.Args["content"].(string), fc.Args["snapshot"].(*model.LogsViewSnapshotInput), fc.Args["permissionMode"].(*permissions.Mode), fc.Args["permissionModeInEffect"].(*permissions.Mode), fc.Args["dashboard"].(*model.DashboardContextInput), fc.Args["attachments"].([]*model.ChatAttachmentInput))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *chat.ChatMessage) graphql.Marshaler {
@@ -25370,7 +25386,7 @@ func (ec *executionContext) _Mutation_chatResend(ctx context.Context, field grap
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().ChatResend(ctx, fc.Args["chatID"].(apimeta.ChatID), fc.Args["fromID"].(chat.MessageID), fc.Args["sandboxDisabled"].(bool), fc.Args["networkEnabled"].(bool), fc.Args["providerID"].(string), fc.Args["modelID"].(string), fc.Args["effort"].(string), fc.Args["requestID"].(string), fc.Args["content"].(string), fc.Args["attachments"].([]*model.ChatAttachmentInput))
+			return ec.Resolvers.Mutation().ChatResend(ctx, fc.Args["chatID"].(apimeta.ChatID), fc.Args["fromID"].(chat.MessageID), fc.Args["sandboxDisabled"].(bool), fc.Args["networkEnabled"].(bool), fc.Args["permissionModeInEffect"].(*permissions.Mode), fc.Args["providerID"].(string), fc.Args["modelID"].(string), fc.Args["effort"].(string), fc.Args["requestID"].(string), fc.Args["content"].(string), fc.Args["attachments"].([]*model.ChatAttachmentInput))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *chat.ChatMessage) graphql.Marshaler {

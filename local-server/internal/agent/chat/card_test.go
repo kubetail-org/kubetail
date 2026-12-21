@@ -44,7 +44,8 @@ func sendAndSettle(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.C
 		require.NoError(t, err)
 		disabled = c.SandboxDisabled
 	}
-	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, SendSwitches{SandboxDisabled: disabled}, "fake", "fake", "high", reqID(key), text, SendContext{})
+	switches := SendSwitches{SandboxDisabled: disabled, PermissionModeInEffect: modeShown(t, s, chatID, clusterID)}
+	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, switches, "fake", "fake", "high", reqID(key), text, SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	return msg

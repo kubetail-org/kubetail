@@ -91,8 +91,8 @@ var (
 	// ErrChatNetworkChanged is a send whose sender saw the chat's network switch
 	// the other way.
 	ErrChatNetworkChanged = errors.New("chat: the chat's network switch changed")
-	// ErrChatPermissionModeChanged is a send whose sender saw the chat's
-	// permission mode as another.
+	// ErrChatPermissionModeChanged is a send whose sender saw another mode in
+	// effect than the chat's and its cluster's make.
 	ErrChatPermissionModeChanged = errors.New("chat: the chat's permission mode changed")
 	// ErrPermissionModeNotAllowed is a chat's permission mode looser than its
 	// cluster's account allows.
@@ -188,15 +188,18 @@ type ToolLists interface {
 // NetworkEnabled are the chat's switches as the sender saw them: for a created
 // chat, where the user chose it starts, and no network. NetworkThisTurn gives
 // this turn's commands the internet and SandboxDisabledThisTurn runs them
-// outside the sandbox, the two never together. PermissionMode is the chat's
-// mode as the sender saw it, "" for one that follows its cluster, and the mode
-// a created chat starts with; a resend names none.
+// outside the sandbox, the two never together. PermissionMode is the mode a
+// created chat starts with, "" to follow its cluster; an existing chat ignores
+// it. PermissionModeInEffect is the mode the sender saw the turn would run
+// under, the stricter of the chat's and its cluster's; a turn outside the
+// sandbox ignores it, since modes decide only what sandboxed commands send.
 type SendSwitches struct {
 	SandboxDisabled         bool
 	NetworkEnabled          bool
 	NetworkThisTurn         bool
 	SandboxDisabledThisTurn bool
 	PermissionMode          permissions.Mode
+	PermissionModeInEffect  permissions.Mode
 }
 
 // SendContext is what a send's question carries beside its text. Snapshot is
@@ -759,10 +762,16 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if c.NetworkEnabled != switches.NetworkEnabled {
 			return ErrChatNetworkChanged
 		}
-		// A resend names no mode: the mode is read at each decision, so nothing
-		// it pins to the turn depends on one.
-		if chatID != nil && rewind == nil && c.PermissionMode != switches.PermissionMode {
-			return ErrChatPermissionModeChanged
+		// The mode is still read at each decision; this holds the turn's start
+		// to the mode its sender saw. A create's own mode is the one it names.
+		if s.sandboxState.Available && !outside {
+			own := c.PermissionMode
+			if chatID == nil {
+				own = switches.PermissionMode
+			}
+			if err := checkModeInEffect(ctx, st, runCluster, own, switches.PermissionModeInEffect); err != nil {
+				return err
+			}
 		}
 		off, err := disabledTools(ctx, st)
 		if err != nil {

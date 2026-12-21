@@ -2988,46 +2988,135 @@ func TestASendWithAStaleNetworkSwitchIsRefused(t *testing.T) {
 	_, err := s.SetNetworkEnabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
+	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrChatNetworkChanged)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID, "a replay ignores the switch")
 
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true, PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("4"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkEnabled: true, PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("4"), "hi", SendContext{})
 	assert.ErrorIs(t, err, ErrChatNetworkChanged, "a chat starts with no network")
 }
 
-// A send carries the permission mode its sender saw, "" for a chat that follows
-// its cluster: another window can set it in between, and a turn must not run
-// under a mode nobody saw. A replay is answered by its key alone.
-func TestChatSend_RefusesAStalePermissionMode(t *testing.T) {
+// A send carries the mode in effect its sender saw: another window can change
+// the cluster's mode in between, which a send naming the chat's own mode alone
+// would not see, and a turn must not start under a mode nobody saw. A replay is
+// answered by its key alone.
+func TestASendIsRefusedWhenItsClustersModeChanged(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true}
+	ctx := t.Context()
+	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeReadOnly))
 	first := sendAndSettle(t, s, nil, "1", "1", "hi")
-	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
-	require.NoError(t, err)
+	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeManual))
 
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
-	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
+	seen := SendSwitches{PermissionModeInEffect: permissions.ModeReadOnly}
+	_, err := s.Send(ctx, &first.ChatID, ModeChat, "1", seen, "fake", "fake", "high", reqID("2"), "clean up the old pods", SendContext{})
 	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
 	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	again, err := s.Send(ctx, nil, ModeChat, "1", seen, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID, "a replay ignores the mode")
 
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("4"), "and?", SendContext{})
+	sent, err := s.Send(ctx, &first.ChatID, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "clean up the old pods", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
+}
+
+// A send is checked against the word its sender saw, not the two modes behind
+// it: a chat that starts holding the read-only its cluster already has still
+// shows read-only, so its send runs. A chat's own mode that changes the word
+// refuses it.
+func TestASendComparesTheModeInEffect(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true}
+	ctx := t.Context()
+	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeReadOnly))
+	first := sendAndSettle(t, s, nil, "1", "1", "hi")
+	_, err := s.SetPermissionMode(ctx, first.ChatID, permissions.ModeReadOnly)
+	require.NoError(t, err)
+
+	sent, err := s.Send(ctx, &first.ChatID, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
+	require.NoError(t, err)
+	awaitSettled(t, s, sent.ChatID, sent.ID)
+
+	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeManual))
+	_, err = s.SetPermissionMode(ctx, first.ChatID, permissions.ModeManual)
+	require.NoError(t, err)
+	_, err = s.Send(ctx, &first.ChatID, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
+	assert.ErrorIs(t, err, ErrChatPermissionModeChanged, "the chat's own mode changed the word")
+}
+
+// A send that creates a chat names the mode in effect too: a new chat that
+// follows its cluster has the same gap as an open one.
+func TestASendThatCreatesAChatIsRefusedWhenItsClustersModeChanged(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true}
+	ctx := t.Context()
+
+	for _, tc := range []struct {
+		name string
+		own  permissions.Mode
+	}{{"following its cluster", ""}, {"with a mode of its own", permissions.ModeManual}} {
+		_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: tc.own, PermissionModeInEffect: permissions.ModeReadOnly}, "fake", "fake", "high", reqID(tc.name), "hi", SendContext{})
+		assert.ErrorIs(t, err, ErrChatPermissionModeChanged, tc.name)
+	}
+	assert.Equal(t, 0, tableCount(t, s.db, "chats"), "nothing written")
+
+	msg, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly, PermissionModeInEffect: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
+	require.NoError(t, err)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+}
+
+// A turn in the sandbox names its mode in effect, and one that names none is
+// refused. Modes decide only what sandboxed commands send, so a turn outside
+// it, a machine with no sandbox's included, is not checked.
+func TestATurnInTheSandboxNamesItsModeInEffect(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true}
+	ctx := t.Context()
+
+	_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	assert.ErrorIs(t, err, ErrBadRequest)
+	outside, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("2"), "hi", SendContext{})
+	require.NoError(t, err)
+	awaitSettled(t, s, outside.ChatID, outside.ID)
+	overridden, err := s.Send(ctx, &outside.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true, PermissionModeInEffect: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
+	require.NoError(t, err, "outside, the mode is not checked")
+	awaitSettled(t, s, overridden.ChatID, overridden.ID)
+
+	none := newTestService(t)
+	msg, err := none.Send(ctx, nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("4"), "hi", SendContext{})
+	require.NoError(t, err, "no sandbox")
+	awaitSettled(t, none, msg.ChatID, msg.ID)
+}
+
+// A send whose cluster's mode cannot be read starts no turn.
+func TestASendWhoseModeCannotBeReadIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = sandbox.State{Available: true}
+	exec(t, s.db, `DROP TABLE permission_modes`)
+
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	require.Error(t, err)
+	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
 }
 
 // A send that creates a chat starts it under the mode it names, which is
@@ -3150,7 +3239,8 @@ func seedViewCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID string, s
 // sendWithView is a send into chatID carrying snap, on the fake's names.
 func sendWithView(t *testing.T, s *service, chatID *ChatID, key string, snap *Snapshot) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap})
+	switches := SendSwitches{PermissionModeInEffect: modeShown(t, s, chatID, "1")}
+	return s.Send(t.Context(), chatID, ModeChat, "1", switches, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap})
 }
 
 // A snapshot of this chat's view puts a View section in the question's context,
@@ -3247,7 +3337,8 @@ func TestTheViewSectionReSendsTheBlockWhenItChanges(t *testing.T) {
 // cluster 1, on the fake's names.
 func sendDashboard(t *testing.T, s *service, chatID *ChatID, mode Mode, key string, dash *DashboardContext) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, mode, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash})
+	switches := SendSwitches{PermissionModeInEffect: modeShown(t, s, chatID, "1")}
+	return s.Send(t.Context(), chatID, mode, "1", switches, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash})
 }
 
 // viewSectionOf is the View section context holds, decoded.

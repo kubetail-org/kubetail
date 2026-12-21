@@ -28,6 +28,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
@@ -302,7 +303,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			fakeOf(s).SetToolCalls(taskCall())
 			attached := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "values.yaml")}
-			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "what's this?",
+			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("2"), "what's this?",
 				SendContext{Snapshot: &Snapshot{CallID: call, Lines: 1}, Attachments: []Attachment{attached}})
 			require.NoError(t, err)
 			ft := testutil.Recv(t, tt.ready, "the task to start")

@@ -36,7 +36,8 @@ import (
 // the fake's names.
 func resend(t *testing.T, s *service, chatID ChatID, from MessageID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Resend(t.Context(), chatID, from, SendSwitches{}, "fake", "fake", "high", reqID(key), text, nil)
+	switches := SendSwitches{PermissionModeInEffect: modeShown(t, s, &chatID, "")}
+	msg, err := s.Resend(t.Context(), chatID, from, switches, "fake", "fake", "high", reqID(key), text, nil)
 	require.NoError(t, err)
 	return msg
 }
@@ -345,20 +346,56 @@ func TestAResendWhileASwitchIsSetStopsNoTask(t *testing.T) {
 	awaitSettled(t, s, chatID, got.ID)
 }
 
-// A resend names no permission mode: the chat's is read at each decision, so
-// one the chat holds refuses nothing.
-func TestAResendIntoAChatWithAPermissionModeRuns(t *testing.T) {
+// An Edit or a Reload carries the mode in effect its sender saw, as a send
+// does: a chat whose own mode another window changed refuses it before any
+// task is stopped, and nothing is deleted.
+func TestAResendIsRefusedWhenItsChatsModeChanged(t *testing.T) {
 	t.Parallel()
 
-	s := newTestService(t)
-	first := settledTurn(t, s, nil, "1", "hi")
-	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	s.sandboxState = sandbox.State{Available: true}
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	ctx := t.Context()
+	_, err := s.SetPermissionMode(ctx, first.ChatID, permissions.ModeReadOnly)
 	require.NoError(t, err)
 	question := transcriptOf(t, s, first.ChatID)[0]
+	_, err = s.SetPermissionMode(ctx, first.ChatID, permissions.ModeManual)
+	require.NoError(t, err)
 
-	got := resend(t, s, first.ChatID, question.ID, "2", "hello")
+	_, err = s.Resend(ctx, first.ChatID, question.ID, SendSwitches{PermissionModeInEffect: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("2"), "never mind", nil)
 
-	assert.Equal(t, StatusComplete, awaitSettled(t, s, first.ChatID, got.ID).Status)
+	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
+	assert.Empty(t, ft.stopsSeen())
+	assert.Len(t, transcriptOf(t, s, first.ChatID), 2, "nothing deleted")
+	got := resend(t, s, first.ChatID, question.ID, "3", "never mind")
+	awaitSettled(t, s, first.ChatID, got.ID)
+}
+
+// A mode that changes after a resend is admitted refuses it in the
+// transaction, its tasks already stopped: the turn starts under the mode its
+// sender saw or not at all.
+func TestAResendIsRefusedWhenTheModeChangesAfterItsAdmission(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	s.sandboxState = sandbox.State{Available: true}
+	first, ft := startTaskTurn(t, s, tt, nil, "1")
+	ctx := t.Context()
+	question := transcriptOf(t, s, first.ChatID)[0]
+	ft.mu.Lock()
+	ft.onStop = func() {
+		_, err := s.SetPermissionMode(ctx, first.ChatID, permissions.ModeReadOnly)
+		assert.NoError(t, err)
+	}
+	ft.mu.Unlock()
+
+	_, err := s.Resend(ctx, first.ChatID, question.ID, SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("2"), "never mind", nil)
+
+	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
+	assert.Equal(t, []bool{true}, ft.stopsSeen())
+	assert.Len(t, transcriptOf(t, s, first.ChatID), 2, "nothing deleted")
 }
 
 func TestARefusedResendStopsNoTask(t *testing.T) {

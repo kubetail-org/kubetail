@@ -115,10 +115,12 @@ func (s *service) Resend(ctx context.Context, chatID ChatID, from MessageID, swi
 // what the resend names: an empty question, attachments it cannot carry, a
 // model the catalog cannot run, a chat that is gone, whose cluster is gone,
 // disabled or not in the kubeconfig,
-// or whose switches the sender saw the other way. It answers the model's
+// or whose switches or mode in effect the sender saw otherwise. It answers the model's
 // target. The resend is admitted here: a stopped task cannot be started again,
 // so a model or a cluster that changes after this refuses it no more. The
-// transaction checks the rest again.
+// transaction checks the rest again, the mode in effect included: a mode that
+// changes after this refuses the resend with its tasks already stopped, since
+// a turn starts under the mode its sender saw or not at all.
 func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendSwitches, providerID, modelID, effort, content string, attachments []Attachment) (llm.Target, error) {
 	if strings.TrimSpace(content) == "" {
 		return llm.Target{}, ErrBadRequest
@@ -139,6 +141,11 @@ func (s *service) checkResend(ctx context.Context, chatID ChatID, switches SendS
 	}
 	if c.NetworkEnabled != switches.NetworkEnabled {
 		return llm.Target{}, ErrChatNetworkChanged
+	}
+	if s.sandboxState.Available && !c.SandboxDisabled {
+		if err := checkModeInEffect(ctx, s.store.Stmts(), c.ClusterID, c.PermissionMode, switches.PermissionModeInEffect); err != nil {
+			return llm.Target{}, err
+		}
 	}
 	notInKubeconfig, err := s.clusterCards.NotInKubeconfig(ctx, c.ClusterID)
 	switch {

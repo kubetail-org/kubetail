@@ -33,6 +33,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/agent"
@@ -1692,7 +1693,7 @@ func TestTheTurnsToggleReachesItsCommandsAndItsSubagents(t *testing.T) {
 	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`), agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("net", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("k"), "look", SendContext{})
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true, PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("k"), "look", SendContext{})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)

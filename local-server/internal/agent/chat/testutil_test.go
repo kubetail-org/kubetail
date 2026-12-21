@@ -41,6 +41,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
@@ -510,10 +511,26 @@ func reqID(name string) string {
 	return uuid.Must(uuid.NewRandomFromReader(bytes.NewReader(sum[:]))).String()
 }
 
+// modeShown is the mode in effect a composer shows for chatID, or for a new
+// chat on clusterID that follows it: what a send in the sandbox names.
+func modeShown(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.ClusterID) permissions.Mode {
+	t.Helper()
+	var own permissions.Mode
+	if chatID != nil {
+		c, _, err := s.Get(t.Context(), *chatID)
+		require.NoError(t, err)
+		own, clusterID = c.PermissionMode, c.ClusterID
+	}
+	cluster, err := s.settings.ModeFor(t.Context(), permissions.Kubernetes, string(clusterID))
+	require.NoError(t, err)
+	return modeInEffect(own, cluster.Mode)
+}
+
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, SendContext{})
+	switches := SendSwitches{PermissionModeInEffect: modeShown(t, s, chatID, "1")}
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", switches, "fake", "fake", "high", reqID(key), text, SendContext{})
 	require.NoError(t, err)
 	return msg
 }

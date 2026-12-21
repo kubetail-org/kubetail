@@ -145,8 +145,8 @@ The migrations are the only schema authority.
 ### Writes
 
 **A send is one transaction** (`writeTurnRows`): `checkChat` refuses a switch that differs from the
-row (`ErrChatSandboxChanged`, `ErrChatNetworkChanged`), a send's mode that differs (`ErrChatPermissionModeChanged`; a
-resend names none) and a disabled cluster, then the turn is reserved and the question, run and
+row (`ErrChatSandboxChanged`, `ErrChatNetworkChanged`), a sandboxed turn's other mode in effect
+(`ErrChatPermissionModeChanged`) and a disabled cluster, then the turn is reserved and the question, run and
 answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
 (`claimRequest`): a retry overlapping its first attempt is `ErrRequestInFlight`. **A send is idempotent on its `requestID`** (`seenBefore`, one joined statement, run
 first and again in the transaction). On a hit the key is the whole

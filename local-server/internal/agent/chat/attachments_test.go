@@ -26,6 +26,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/read"
@@ -35,7 +36,8 @@ import (
 // chat's switch, and waits out its turn.
 func sendAttached(t *testing.T, s *service, chatID *ChatID, key, text string, atts ...Attachment) (ChatMessage, error) {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), text, SendContext{Attachments: atts})
+	switches := SendSwitches{PermissionModeInEffect: modeShown(t, s, chatID, "1")}
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", switches, "fake", "fake", "high", reqID(key), text, SendContext{Attachments: atts})
 	if err == nil {
 		awaitSettled(t, s, msg.ChatID, msg.ID)
 	}
@@ -219,20 +221,20 @@ func TestAResendAttachesWhatItNames(t *testing.T) {
 	require.NoError(t, err)
 	asked := questions(t, s, first.ChatID)[0]
 
-	reload, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("2"), "what is in here?", []Attachment{code})
+	reload, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("2"), "what is in here?", []Attachment{code})
 	require.NoError(t, err)
 	awaitSettled(t, s, reload.ChatID, reload.ID)
 	assert.Equal(t, map[string]any{"folders": []any{code.Path}}, attachmentsSectionOf(t, s, first.ChatID))
 	assert.Zero(t, rowsIn(t, s.db, "folder_grants"))
 
 	asked = questions(t, s, first.ChatID)[0]
-	_, err = s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("3"), "what is in here?", []Attachment{{Kind: AttachmentFile, Path: "notes.txt"}})
+	_, err = s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "what is in here?", []Attachment{{Kind: AttachmentFile, Path: "notes.txt"}})
 	refusal, ok := errors.AsType[*AttachmentRefusal](err)
 	require.True(t, ok, "%v", err)
 	assert.Equal(t, "notes.txt", refusal.Path)
 	assert.Equal(t, asked.ID, questions(t, s, first.ChatID)[0].ID, "nothing deleted")
 
-	edit, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{}, "fake", "fake", "high", reqID("4"), "what else?", nil)
+	edit, err := s.Resend(t.Context(), first.ChatID, asked.ID, SendSwitches{PermissionModeInEffect: permissions.ModeManual}, "fake", "fake", "high", reqID("4"), "what else?", nil)
 	require.NoError(t, err)
 	awaitSettled(t, s, edit.ChatID, edit.ID)
 	assert.Nil(t, attachmentsSectionOf(t, s, first.ChatID))
