@@ -43,9 +43,19 @@ fi
 # products do.
 payload='.payload | gsub("-"; "+") | gsub("_"; "/") | @base64d | fromjson'
 
-# key_id <base64 DER>: a key's id, the SHA-256 of its DER.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# key_id <base64 DER>: a key's id, the SHA-256 of its DER. openssl decodes the
+# base64 from a file: Git Bash's printf writes an ML-DSA-87 key's 3,488
+# characters to a pipe 1 KiB at a time, and a native Windows openssl reading
+# the pipe can decode the first part alone. Each step is chained: errexit is
+# off in a command substitution, and a failed decode would leave the last
+# key's DER to be hashed again.
 key_id() {
-  printf '%s' "$1" | openssl base64 -d -A | openssl dgst -sha256 -r | cut -c1-64
+  printf '%s' "$1" >"$tmp/key.b64" &&
+    openssl base64 -d -A -in "$tmp/key.b64" -out "$tmp/key.der" &&
+    openssl dgst -sha256 -r <"$tmp/key.der" | cut -c1-64
 }
 
 # The version an envelope's payload names, or nothing.
@@ -81,7 +91,11 @@ fi
 pairs=$(jq -r '.pairs[] | [.ml_dsa_87, .ecdsa_p384] | map(strings) | join(" ")' "$keys")
 signed=false
 while read -r ml ec; do
-  if jq -e --arg ml "$(key_id "$ml")" --arg ec "$(key_id "$ec")" '
+  if ! ml_id=$(key_id "$ml") || ! ec_id=$(key_id "$ec"); then
+    echo "cannot hash a key $keys lists" >&2
+    exit 1
+  fi
+  if jq -e --arg ml "$ml_id" --arg ec "$ec_id" '
     . as $envelope | [$ml, $ec] | all(. as $id | any($envelope.signatures[]; .keyid == $id and (.sig | length > 0)))' \
     "$envelopes/latest.json" >/dev/null; then
     signed=true
