@@ -473,13 +473,17 @@ type cursorTail struct {
 // reconcile attaches it again. drops is how many of its tailers dropped in a row.
 // restarted is set once the view sees a later instance of the container than the
 // one the tailer reads, whose end is then its log's, however the old instance stood.
-// filling is set while a fill of its row's live gap is in flight, which no walk of
-// it waits on: its watermark stays at the gap until the fill ends. crossed and
-// release are what the walk after a fill takes: that the gap at its watermark was
-// read, and the hold on what the fill wrote. looked is set once the tail has sent
-// a line of the stream, the first looking back for its holes, and gap is the holes
-// its walks crossed since the last line it sent, which the next carries. skipped is
-// the generation whose failure the tail last sent a notice for, zero for none.
+// recovering is set while the tail reads the rest of that old instance from the
+// cluster's previous log, its tailer having dropped before the restart. filling is
+// set while a fill of its row's live gap is in flight, which no walk of it waits
+// on: its watermark stays at the gap until the fill ends. crossed and release are
+// what the walk after a fill takes: that the gap at its watermark was read, and the
+// hold on what the fill wrote. looked is set once the tail has sent a line of the
+// stream, the first looking back for its holes, and gap is the holes its walks
+// crossed since the last line it sent, which the next carries. missingAfter is
+// where the lines of an instance whose end the tail missed begin, which the next
+// line closes as a hole. skipped is the generation whose failure the tail last sent
+// a notice for, zero for none.
 type tracked struct {
 	st           stream
 	row          int64
@@ -493,7 +497,7 @@ type tracked struct {
 	held         bool
 	drops        int
 	restarted    bool
-	recovering   bool // walking the detached instance through the previous-log endpoint
+	recovering   bool
 	filling      bool
 	crossed      bool
 	release      func()
@@ -1094,26 +1098,15 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 			continue
 		}
 		if tr.row != rows[i].ID {
-			if tr.row != 0 && !tr.ended && !tr.st.finished() && tr.st.gen.uid == st.gen.uid {
-				if st.previous == tr.st.gen.instance && st.previous != "" {
-					if !tr.recovering {
-						// A fill of the current log started before the restart no longer
-						// reads this instance. Walk the old row with its original watermark.
-						tr.recovering, tr.held, tr.filling = true, false, false
-					}
-					if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {
-						return err
-					}
-					if tr.filling {
-						continue
-					}
-				} else {
-					tr.missedEnd()
-				}
+			recovering, err := f.recoverPrevious(ctx, tr, st)
+			if err != nil {
+				return err
 			}
-			tr.recovering = false
+			if recovering {
+				continue
+			}
 			tr.row, tr.wm = rows[i].ID, f.start.keyFor(pageStream{row: rows[i]})
-			tr.held, tr.restarted, tr.filling = false, false, false
+			tr.held, tr.restarted, tr.filling, tr.recovering = false, false, false, false
 		}
 		tr.st, tr.ended, tr.refused = st, false, ""
 		if st.finished() {
@@ -1157,12 +1150,46 @@ func (f *cursorTail) bring(ctx context.Context, t target) error {
 	return nil
 }
 
-// Keep the first missing boundary across restarts until a line can close the gap.
+// recoverPrevious reads the rest of the instance tr lost its tailer on, once the view
+// wants st, a later instance of the same container, and is whether that read is
+// still in flight. Only the instance just before st has a log left to read: the end
+// of an older one is missed.
+func (f *cursorTail) recoverPrevious(ctx context.Context, tr *tracked, st stream) (bool, error) {
+	if tr.row == 0 || tr.ended || tr.st.finished() || tr.st.gen.uid != st.gen.uid {
+		return false, nil
+	}
+	if st.previous == "" || st.previous != tr.st.gen.instance {
+		tr.missedEnd()
+		return false, nil
+	}
+	if !tr.recovering {
+		// A fill of the current log started before the restart reads another
+		// instance: the walk starts one of the previous log from the watermark.
+		tr.recovering, tr.held, tr.filling = true, false, false
+	}
+	if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {
+		return false, err
+	}
+	return tr.filling, nil
+}
+
+// missedEnd marks tr's watermark as where the lines the tail could not read begin,
+// unless an earlier restart marked one already.
 func (tr *tracked) missedEnd() {
 	if tr.missingAfter == nil {
-		after := time.Unix(0, tr.wm.TS).UTC()
-		tr.missingAfter = &after
+		tr.missingAfter = new(time.Unix(0, tr.wm.TS).UTC())
 	}
+}
+
+// takeMissed is the hole from the end tr missed to a line at pos, nil if it missed
+// none, and clears it.
+func (tr *tracked) takeMissed(pos logstore.Pos) *logline.Gap {
+	if tr.missingAfter == nil {
+		return nil
+	}
+	g := &logline.Gap{After: *tr.missingAfter, Before: time.Unix(0, pos.TS).UTC()}
+	tr.missingAfter = nil
+	return g
 }
 
 // subscribe makes the bus's receiver anew for ids, the rows of the streams the view
@@ -1275,11 +1302,7 @@ func (f *cursorTail) walk(ctx context.Context, tr *tracked) (bool, error) {
 			tr.gap, upto = joined(tr.gap, holesBetween(cov.Gaps, committed, upto, l.Pos)), l.Pos
 			if held(l.Pos) && logline.Matches(f.grep, l.Message) {
 				rec := tr.record(l)
-				if tr.missingAfter != nil {
-					tr.gap = joined(tr.gap, &logline.Gap{After: *tr.missingAfter, Before: time.Unix(0, l.Pos.TS).UTC()})
-					tr.missingAfter = nil
-				}
-				rec.Gap = tr.gap
+				rec.Gap = joined(tr.gap, tr.takeMissed(l.Pos))
 				if !tr.looked {
 					first = len(f.batch)
 				}
@@ -1347,13 +1370,14 @@ func (f *cursorTail) reach(cov logstore.Coverage, tr *tracked, crossed bool, com
 // gone, so the stream waits out its backoff until a reconcile drops it.
 var errRowGone = errors.New("logs: the stream's row is gone from the log file")
 
-// fillDone is the end of a gap fill of tr's stream: the row it filled, what it read
+// fillDone is the end of a gap fill of tr's stream: the row it filled, whether it
+// read the previous log to recover a restarted instance, what it read
 // (with whether the janitor took the row first), the hold on what it wrote, and its
 // failure, fatal or the file's.
 type fillDone struct {
-	recovering bool
 	tr         *tracked
 	row        int64
+	recovering bool
 	out        streamFill
 	release    func()
 	err        error
