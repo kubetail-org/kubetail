@@ -32,8 +32,16 @@ vi.mock('@/components/chat/context-panel', () => ({
   ContextPanel: () => <div data-testid="context-panel" />,
 }));
 vi.mock('@/components/logs/log-viewer', () => ({
-  LogViewer: ({ query, onGrepApplied }: { query: { grep: string }; onGrepApplied: (grep: string) => void }) => (
-    <div data-testid="log-viewer" data-grep={query.grep}>
+  LogViewer: ({
+    query,
+    onGrepApplied,
+    locked,
+  }: {
+    query: { grep: string };
+    onGrepApplied: (grep: string) => void;
+    locked: boolean;
+  }) => (
+    <div data-testid="log-viewer" data-grep={query.grep} data-locked={locked}>
       <button type="button" onClick={() => onGrepApplied('panic')}>
         apply panic
       </button>
@@ -367,6 +375,21 @@ describe('RightSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
     fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
     expect(logWindows.open).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat-1', callId: 'call-1' }));
+  });
+
+  it('leaves the viewer unlocked while the focused view stays', () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
+    expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-locked', 'false');
+  });
+
+  it('locks the viewer while the focused view moves to a window', () => {
+    logWindows.moving.mockReturnValue(true);
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
+    expect(logWindows.moving).toHaveBeenLastCalledWith('chat-1', 'call-1');
+    expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-locked', 'true');
+    logWindows.moving.mockReturnValue(false);
   });
 
   it('draws no Open in window until the log windows are ready', () => {

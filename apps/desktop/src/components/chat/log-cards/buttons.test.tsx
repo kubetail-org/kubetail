@@ -84,6 +84,7 @@ const draw = ({
             ready,
             windowOf: (chatId, callId) => windows.find((w) => w.chatId === chatId && w.callId === callId),
             open,
+            moving: () => false,
             openObject: vi.fn(),
             focus,
             shownWindowOf: () => null,

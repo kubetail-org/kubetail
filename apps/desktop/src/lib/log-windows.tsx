@@ -58,6 +58,8 @@ const isCall = (w: LogWindow): w is LogWindow<CallSource> => w.type === 'call';
 const sameCall = (a: LogsView, b: LogsView) =>
   a.clusterId === b.clusterId && a.chatId === b.chatId && a.callId === b.callId;
 
+const callKey = (chatId: string, callId: string) => `${chatId}/${callId}`;
+
 /** A window as the host's frames carry it: with its last push, which goes to its mirror. */
 type Pushed = LogWindow & { push: ViewportPush | null };
 
@@ -76,6 +78,8 @@ type LogWindowsContextValue = {
   windowOf: (chatId: string, callId: string) => LogWindow<CallSource> | undefined;
   /** Moves a view into a window of its own, or surfaces the one it has. */
   open: (view: LogsView) => void;
+  /** Whether an open of a chat's call is queued or in flight, which carries the view's grep and choices. */
+  moving: (chatId: string, callId: string) => boolean;
   /** Opens an object's logs in a window on the app window's cluster, or surfaces the one it has. */
   openObject: (object: ObjectRef) => void;
   /** Surfaces the window on a chat's call. */
@@ -96,6 +100,8 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
   const { clusterID } = useActiveCluster();
   const [page, setPage] = useState<number | null>(null);
   const [windows, setWindows] = useState<ReadonlyMap<string, LogWindow>>(() => new Map());
+  // How many opens of each call are queued or in flight, by `callKey`.
+  const [moves, setMoves] = useState<ReadonlyMap<string, number>>(() => new Map());
   // Each live window's viewport, out of React state: a push re-renders only what reads
   // its mirror. A mirror is never replaced while its window lives, so a reader holding
   // it keeps hearing.
@@ -202,22 +208,38 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       const moved = was && sameCall(was, view) ? was : null;
       const grep = moved?.grep ?? null;
       const timestampChoices = moved?.timestampChoices ?? null;
+      // The sidebar's grep and choices stay locked until the open settles, so these are the
+      // view's when the window opens.
+      const key = callKey(view.chatId, view.callId);
+      const step = (by: number) =>
+        setMoves((last) => {
+          const next = new Map(last);
+          const count = (next.get(key) ?? 0) + by;
+          if (count === 0) next.delete(key);
+          else next.set(key, count);
+          return next;
+        });
+      step(1);
       enqueue(async () => {
-        // A card drawn before a cluster change opens nothing.
-        if (view.clusterId !== checked.current.cluster) return;
-        const source: CallSource = {
-          type: 'call',
-          clusterId: view.clusterId,
-          chatId: view.chatId,
-          callId: view.callId,
-        };
-        await invoke('log_window_open', { page, source, grep, timestampChoices });
-        // The view moved, so the sidebar lets it go, unless the user focused another
-        // call while the window built. The sidebar's open state is per mode.
-        const now = latest.current;
-        if (!now.focused.view || !sameCall(now.focused.view, view)) return;
-        now.focused.clear();
-        if (now.sidebar.mode === 'chat' && now.sidebar.open) now.sidebar.close();
+        try {
+          // A card drawn before a cluster change opens nothing.
+          if (view.clusterId !== checked.current.cluster) return;
+          const source: CallSource = {
+            type: 'call',
+            clusterId: view.clusterId,
+            chatId: view.chatId,
+            callId: view.callId,
+          };
+          await invoke('log_window_open', { page, source, grep, timestampChoices });
+          // The view moved, so the sidebar lets it go, unless the user focused another
+          // call while the window built. The sidebar's open state is per mode.
+          const now = latest.current;
+          if (!now.focused.view || !sameCall(now.focused.view, view)) return;
+          now.focused.clear();
+          if (now.sidebar.mode === 'chat' && now.sidebar.open) now.sidebar.close();
+        } finally {
+          step(-1);
+        }
       }, reportHostActionError);
     },
     [page, enqueue],
@@ -253,7 +275,7 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
   const ready = page !== null && clusterID !== undefined;
   const value = useMemo<LogWindowsContextValue>(() => {
     const calls = [...windows.values()].filter(isCall);
-    const byCall = new Map(calls.map((w) => [`${w.chatId}/${w.callId}`, w]));
+    const byCall = new Map(calls.map((w) => [callKey(w.chatId, w.callId), w]));
     // Each chat's window focused last.
     const shownByChat = new Map<string, LogWindow<CallSource>>();
     calls.forEach((w) => {
@@ -269,13 +291,14 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
     };
     return {
       ready,
-      windowOf: (chatId, callId) => byCall.get(`${chatId}/${callId}`),
+      windowOf: (chatId, callId) => byCall.get(callKey(chatId, callId)),
       open,
+      moving: (chatId, callId) => moves.has(callKey(chatId, callId)),
       openObject,
       focus,
       shownWindowOf,
     };
-  }, [ready, windows, mirrors, open, openObject, focus]);
+  }, [ready, windows, moves, mirrors, open, openObject, focus]);
   return <LogWindowsContext.Provider value={value}>{children}</LogWindowsContext.Provider>;
 }
 

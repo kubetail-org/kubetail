@@ -102,6 +102,15 @@ describe('LogViewerToolbar', () => {
     );
   });
 
+  it('disables the grep box and View while locked, and leaves playback alone', () => {
+    renderToolbar({ locked: true });
+    expect(screen.getByRole('textbox', { name: 'Grep' })).toBeDisabled();
+    expect(button('View')).toBeDisabled();
+    ['Jump to a time', 'Jump to the start', 'Pause', 'Jump to the end'].forEach((name) =>
+      expect(button(name)).toBeEnabled(),
+    );
+  });
+
   it('lists every column but the message, and no position, then Wrap', async () => {
     renderToolbar();
     await userEvent.click(button('View'));

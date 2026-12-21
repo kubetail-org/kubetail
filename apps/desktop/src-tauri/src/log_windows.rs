@@ -1224,9 +1224,8 @@ mod tests {
         let label = "logs-1".to_string();
         windows.built(&label);
 
-        let again = windows.reserve("main", page, call("a"), Some("two".into()), None, || {
-            mint.next()
-        });
+        let grep = Some("two".into());
+        let again = windows.reserve("main", page, call("a"), grep, None, || mint.next());
         assert!(matches!(again, Ok(Reserved::Surface(ref l)) if *l == label));
         assert_eq!(windows.view(&label).unwrap().grep.as_deref(), Some("one"));
 

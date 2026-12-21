@@ -117,6 +117,7 @@ export function LogsViewPanel({
   onOpenInWindow,
   onGrepApplied,
   onTimestampChoicesChange,
+  locked = false,
 }: {
   view: LogsView;
   viewport: LogViewportHandle;
@@ -126,6 +127,8 @@ export function LogsViewPanel({
   /** Called with each grep the user applies from the viewer's toolbar. */
   onGrepApplied: (grep: string) => void;
   onTimestampChoicesChange: (choices: TimestampChoices) => void;
+  /** Whether the view is moving to a window, which takes its grep and choices as they are. */
+  locked?: boolean;
 }) {
   const grep = view.grep ?? view.action.grep;
   const timestampChoices = view.timestampChoices ?? NO_CHOICES;
@@ -146,6 +149,7 @@ export function LogsViewPanel({
         onGrepApplied={onGrepApplied}
         timestampChoices={timestampChoices}
         onTimestampChoicesChange={onTimestampChoicesChange}
+        locked={locked}
       />
     </div>
   );

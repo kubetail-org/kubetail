@@ -69,6 +69,8 @@ export type LogViewerProps = {
   /** The timestamp settings chosen for this view, over the saved ones. */
   timestampChoices: TimestampChoices;
   onTimestampChoicesChange: (choices: TimestampChoices) => void;
+  /** Disables the grep box and the View menu, which edit what a move to a window carries. */
+  locked?: boolean;
   /**
    * Where the toolbar goes in the `bar` layout, null until it is mounted. Without it the
    * toolbar draws as a row over the lines.
@@ -330,6 +332,7 @@ export function LogViewer({
   onGrepApplied,
   timestampChoices,
   onTimestampChoicesChange,
+  locked = false,
   toolbarSlot,
   onFeed,
 }: LogViewerProps) {
@@ -462,6 +465,7 @@ export function LogViewer({
       layout={inBar ? 'bar' : 'panel'}
       grepErrorId={grepErrorId}
       loading={state.loading}
+      locked={locked}
       paused={paused}
       columnChoices={columnChoices}
       timestamps={timestamps}

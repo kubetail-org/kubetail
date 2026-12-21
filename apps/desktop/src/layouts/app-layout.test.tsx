@@ -68,6 +68,7 @@ vi.mock('@/lib/log-windows', async (importOriginal) => {
     ready: true,
     windowOf: () => undefined,
     open: () => {},
+    moving: () => false,
     openObject: () => {},
     focus: () => {},
     shownWindowOf: () => null,
