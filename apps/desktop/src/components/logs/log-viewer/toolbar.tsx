@@ -44,8 +44,6 @@ export type LogViewerToolbarProps = {
   /** The id of the line that says why a grep was refused, which the caller draws in the `bar` layout. */
   grepErrorId?: string;
   loading: boolean;
-  /** Disables the grep box and View, as while the view moves to a window. */
-  locked?: boolean;
   paused: boolean;
   columnChoices: ColumnChoices;
   timestamps: TimestampChoicesControl;
@@ -78,7 +76,6 @@ function GrepBox({
   grep,
   error,
   errorId: callerErrorId,
-  disabled,
   onSubmit,
   onDraftChange,
 }: {
@@ -86,7 +83,6 @@ function GrepBox({
   grep: string;
   error: string | null;
   errorId?: string;
-  disabled: boolean;
   onSubmit: (grep: string) => void;
   onDraftChange?: (draft: string) => void;
 }) {
@@ -102,7 +98,6 @@ function GrepBox({
     'aria-invalid': invalid,
     'aria-describedby': invalid ? errorId : undefined,
     title: 'Ignores case unless the text has a capital letter',
-    disabled,
     value: draft,
     onChange: (ev: ChangeEvent<HTMLInputElement>) => {
       setDraft(ev.target.value);
@@ -235,7 +230,6 @@ export function LogViewerToolbar({
   layout = 'panel',
   grepErrorId,
   loading,
-  locked = false,
   paused,
   columnChoices,
   timestamps,
@@ -315,7 +309,6 @@ export function LogViewerToolbar({
       grep={grep}
       error={grepError}
       errorId={grepErrorId}
-      disabled={locked}
       onSubmit={onGrepChange}
       onDraftChange={onGrepDraftChange}
     />
@@ -324,12 +317,7 @@ export function LogViewerToolbar({
     <Popover>
       <PopoverTrigger
         render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={bar ? BAR_BUTTON_CLASS : 'ml-auto'}
-            disabled={loading || locked}
-          />
+          <Button variant="ghost" size="icon-sm" className={bar ? BAR_BUTTON_CLASS : 'ml-auto'} disabled={loading} />
         }
         aria-label="View"
       >

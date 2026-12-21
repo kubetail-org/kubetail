@@ -40,10 +40,6 @@ vi.mock('@/lib/clusters', async (importOriginal) => ({
   useClusters: () => ({ clusters: [] }),
 }));
 
-// The focused log view, which a switch clears.
-const { clearView } = vi.hoisted(() => ({ clearView: vi.fn() }));
-vi.mock('@/lib/logs-view', () => ({ useLogsView: () => ({ clear: clearView }) }));
-
 // The picker navigates itself rather than going through `setCluster`, so the router
 // is the seam for what it writes — and for where the window is, which decides
 // whether the switch also has a chat route to leave.
@@ -116,13 +112,6 @@ describe('ClusterPicker', () => {
     expect(screen.queryByText('Clusters')).not.toBeInTheDocument();
   });
 
-  it('clears the focused log view on a switch', async () => {
-    const user = await openPicker();
-    await user.click(row('staging'));
-
-    expect(clearView).toHaveBeenCalledTimes(1);
-  });
-
   // In chat mode the open chat is the route, so the switch has to leave it: a chat of
   // the cluster the window just left would otherwise greet it with the out-of-scope
   // notice, which is for arriving at such a chat rather than for stepping off one.
@@ -141,7 +130,6 @@ describe('ClusterPicker', () => {
     await user.click(row('prod'));
 
     expect(navigate).not.toHaveBeenCalled();
-    expect(clearView).not.toHaveBeenCalled();
     expect(screen.queryByText('Clusters')).not.toBeInTheDocument();
   });
 

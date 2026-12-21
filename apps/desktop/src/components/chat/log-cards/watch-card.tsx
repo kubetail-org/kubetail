@@ -16,8 +16,8 @@
 // A running watch says so; a finished one draws the lines it held as its task
 // carries them, stripped, redacted and cut, with why it ended. Nothing is fetched,
 // so a reload, an evicted log or a gone cluster draws the same card. View around
-// this makes the watch's view at its first line the focused view, and Open in window
-// moves it to a window, as a LogsRead card's buttons do, in chat mode alone.
+// this opens the watch's view at its first line in a log window, as a LogsRead card's
+// does, in chat mode alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
@@ -146,7 +146,6 @@ export function LogsWatchCard({
             chatID={chatID}
             callID={call.id}
             clusterID={clusterID}
-            action={viewAround}
           />
         )}
       </div>

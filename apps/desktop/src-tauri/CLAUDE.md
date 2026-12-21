@@ -68,7 +68,7 @@ A log window (`logs-N`) shows one `Source`, a chat's tool call or an object, pai
 - **An entry is `Building`, then `Live`.** `log_window_open` reserves under the lock, then builds on the blocking pool; a second open waits on the first's outcome. A close or destroy during the build removes the entry and answers its waiters with `AppError::Cancelled`; the build then finds no entry and destroys its window. The app window never sees a `Building` entry.
 - **The lock guards the maps and the channel sends, and nothing else.** Every frame is sent under it with the change it reports, so `snapshot` comes first and nothing races it. Transitions return what the wiring does next; windows are built, surfaced and destroyed after the lock is released.
 - **The host destroys the log windows it closes, never `close()`s them**: a page can cancel `CloseRequested`, and a log window must not outlive its app window. An app window's `Destroyed` destroys its log windows (`lib.rs::window_destroyed`).
-- **A log window's page load steps its generation**, and `log_window_viewport` refuses a push from an earlier one. The push is bounded (256 KiB) and opaque past `generation` and `grep`; the host forwards its `viewport` unread.
+- **A log window's page load steps its generation**, and `log_window_viewport` refuses a push from an earlier one. The push is bounded (256 KiB) and opaque past `generation` and `grep`; the host forwards its `viewport` unread. An open carries no grep; the last push's outlives a reload.
 
 ## Local-Server IPC (`services/server/`)
 

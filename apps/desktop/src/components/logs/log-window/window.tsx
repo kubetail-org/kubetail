@@ -41,13 +41,12 @@ import { LogsWindowBar } from './bar';
 import { LogsWindowFooter } from './footer';
 
 /**
- * What the page reads of `log_window_view`'s answer: the source, `grep` and `timestampChoices`,
- * each null when the open carried none, and `generation`, the page load the host counts, which
- * every push names.
+ * What the page reads of `log_window_view`'s answer: the source, `grep`, the last one an
+ * earlier load of this page pushed, null for none, and `generation`, the page load the host
+ * counts, which every push names.
  */
 type Answer<S extends LogWindowSource = LogWindowSource> = S & {
   grep: string | null;
-  timestampChoices: TimestampChoices | null;
   generation: number;
 };
 
@@ -124,9 +123,9 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   // so the push keeps the grep and a viewer mounted again continues the revisions.
   const [viewport] = useState(createLogViewportHandle);
   const [applied, setApplied] = useState<string | null>(null);
-  const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>(answer.timestampChoices ?? {});
+  const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
-  // The grep in effect: applied here, else the open's, else the action's.
+  // The grep in effect: applied here, else before a reload, else the action's.
   const chosen = applied ?? answer.grep;
   const grep = chosen ?? view?.action.grep ?? null;
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
@@ -254,7 +253,7 @@ function View({
   view: Pick<LogsView, 'clusterId' | 'action'>;
   /** What the viewer is keyed on: a new one lands at its anchor. */
   viewKey: string;
-  /** The grep the user applied here, over the open's, over the action's. */
+  /** The grep the user applied here, over the action's. */
   grep: string;
   viewport: LogViewportHandle;
   onGrepApplied: (grep: string) => void;

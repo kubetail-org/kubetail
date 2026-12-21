@@ -33,10 +33,8 @@ vi.mock('@/lib/logs-client', () => ({
   }),
 }));
 
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { LogWindowsContext } = await import('@/lib/log-windows');
 const { windows, value: logWindows } = fakeLogWindows();
-const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
 const { LogsViewCard } = await import('./view-card');
 
 beforeEach(() => {
@@ -44,7 +42,6 @@ beforeEach(() => {
   logWindows.open.mockReset();
   logWindows.focus.mockReset();
   fetched.length = 0;
-  localStorage.clear();
 });
 
 const action: LogsViewAction = {
@@ -99,23 +96,6 @@ const call = {
   sandboxActions: [],
 } as ChatToolCall;
 
-// What the focused view is, as the card set it, and the sidebar's controls.
-function Focused() {
-  const { view, clear } = useLogsView();
-  const { toggle } = useRightSidebar();
-  return (
-    <>
-      <output data-testid="focused">{view ? `${view.clusterId}/${view.chatId}/${view.callId}` : 'none'}</output>
-      <button type="button" onClick={toggle}>
-        Toggle sidebar
-      </button>
-      <button type="button" onClick={clear}>
-        Clear focus
-      </button>
-    </>
-  );
-}
-
 const tail: LogsViewAction = { ...action, anchor: { kind: 'Tail', at: null } };
 
 // A null cluster draws the card before the list watch names the chat's.
@@ -131,21 +111,16 @@ const draw = ({
   until?: string | null;
 } = {}) =>
   render(
-    <RightSidebarProvider mode={mode}>
-      <LogsViewProvider>
-        <LogWindowsContext.Provider value={logWindows}>
-          <LogsViewCard
-            call={call}
-            action={view}
-            chatID="chat-1"
-            clusterID={clusterID ?? undefined}
-            mode={mode}
-            until={until}
-          />
-          <Focused />
-        </LogWindowsContext.Provider>
-      </LogsViewProvider>
-    </RightSidebarProvider>,
+    <LogWindowsContext.Provider value={logWindows}>
+      <LogsViewCard
+        call={call}
+        action={view}
+        chatID="chat-1"
+        clusterID={clusterID ?? undefined}
+        mode={mode}
+        until={until}
+      />
+    </LogWindowsContext.Provider>,
   );
 
 const inline = () => screen.queryByTestId('logs-inline');
@@ -161,25 +136,13 @@ describe('LogsViewCard', () => {
     expect(container.querySelector('mark')).not.toBeNull();
   });
 
-  it('Expand makes the call the focused view, and the card then says so', () => {
+  it('Expand opens the call in a window', () => {
     draw();
-    expect(screen.getByTestId('focused')).toHaveTextContent('none');
-
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
-
-    expect(screen.getByTestId('focused')).toHaveTextContent('cluster-1/chat-1/call-1');
-    expect(screen.queryByRole('button', { name: 'Expand' })).not.toBeInTheDocument();
-    expect(screen.getByText('Showing in the sidebar')).toBeInTheDocument();
-  });
-
-  it('Open in window moves the call’s view to a window', () => {
-    draw();
-    fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
     expect(logWindows.open).toHaveBeenCalledWith({
       clusterId: 'cluster-1',
       chatId: 'chat-1',
       callId: 'call-1',
-      action,
     });
   });
 
@@ -208,7 +171,6 @@ describe('LogsViewCard', () => {
   it('has no Expand on the dashboard', () => {
     draw({ mode: 'dashboard' });
     expect(screen.queryByRole('button', { name: 'Expand' })).not.toBeInTheDocument();
-    expect(screen.queryByText('Showing in the sidebar')).not.toBeInTheDocument();
     expect(inline()).toBeInTheDocument();
   });
 
@@ -227,20 +189,5 @@ describe('LogsViewCard', () => {
     draw({ clusterID: null });
     expect(inline()).toBeInTheDocument();
     expect(fetched).toEqual([]);
-  });
-
-  it('the focused card draws no window while the sidebar is open, and draws it again once hidden or cleared', () => {
-    draw();
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
-    expect(inline()).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Toggle sidebar' }));
-    expect(inline()).toBeInTheDocument();
-    expect(screen.queryByText('Showing in the sidebar')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
-    expect(inline()).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Clear focus' }));
-    expect(inline()).toBeInTheDocument();
   });
 });

@@ -24,10 +24,8 @@ const { requested } = vi.hoisted(() => ({ requested: [] as unknown[] }));
 vi.mock('urql', () => ({ useClient: () => requested.push('client') }));
 vi.mock('@/lib/logs-client', () => ({ createLogsClient: () => requested.push('logs client') }));
 
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { LogWindowsContext } = await import('@/lib/log-windows');
 const { windows, value: logWindows } = fakeLogWindows();
-const { RightSidebarProvider } = await import('@/lib/right-sidebar');
 const { LogsReadCard } = await import('./read-card');
 
 beforeEach(() => {
@@ -107,29 +105,15 @@ const call = {
   sandboxActions: [],
 } as unknown as ChatToolCall;
 
-function Focused() {
-  const { view } = useLogsView();
-  return (
-    <output data-testid="focused">
-      {view ? `${view.clusterId}/${view.chatId}/${view.callId}/${view.action.anchor.at}` : 'none'}
-    </output>
-  );
-}
-
 const draw = ({
   mode = 'chat',
   read = action,
   clusterID = 'cluster-1',
 }: { mode?: AppMode; read?: LogsReadAction; clusterID?: string | null } = {}) =>
   render(
-    <RightSidebarProvider mode={mode}>
-      <LogsViewProvider>
-        <LogWindowsContext.Provider value={logWindows}>
-          <LogsReadCard call={call} action={read} chatID="chat-1" clusterID={clusterID ?? undefined} mode={mode} />
-          <Focused />
-        </LogWindowsContext.Provider>
-      </LogsViewProvider>
-    </RightSidebarProvider>,
+    <LogWindowsContext.Provider value={logWindows}>
+      <LogsReadCard call={call} action={read} chatID="chat-1" clusterID={clusterID ?? undefined} mode={mode} />
+    </LogWindowsContext.Provider>,
   );
 
 const rows = () => screen.getAllByTestId('logs-inline-row');
@@ -204,30 +188,15 @@ describe('LogsReadCard', () => {
     expect(rows()[0]).toHaveTextContent('line 0 … 4 KiB cut');
   });
 
-  it('View around this focuses the read’s view around at this call', () => {
+  it('View around this opens the read’s view around in a window', () => {
     draw();
     fireEvent.click(screen.getByRole('button', { name: 'View around this' }));
-    expect(screen.getByTestId('focused')).toHaveTextContent('cluster-1/chat-1/call-1/2026-10-17T09:14:00Z');
-    expect(screen.getByText('Showing in the sidebar')).toBeInTheDocument();
+    expect(logWindows.open).toHaveBeenCalledWith({ clusterId: 'cluster-1', chatId: 'chat-1', callId: 'call-1' });
   });
 
-  it('Open in window moves the read’s view around to a window', () => {
-    draw();
-    fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
-    expect(logWindows.open).toHaveBeenCalledWith(
-      expect.objectContaining({
-        clusterId: 'cluster-1',
-        chatId: 'chat-1',
-        callId: 'call-1',
-        action: action.viewAround,
-      }),
-    );
-  });
-
-  it('holds its buttons until the chat’s cluster is known', () => {
+  it('holds its button until the chat’s cluster is known', () => {
     draw({ clusterID: null });
     expect(screen.getByRole('button', { name: 'View around this' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Open in window' })).toBeDisabled();
   });
 
   it('says the view is in a window while its call has one, and keeps the lines it read', () => {
