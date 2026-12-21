@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import { act, render, renderHook } from '@testing-library/react';
+import { useEffect } from 'react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -115,6 +116,133 @@ describe('useChatSwitch', () => {
 
     await answer(undefined);
     expect(result.current.switching).toBe(false);
+  });
+
+  // Two commits in flight could land in either order, so a switch made meanwhile
+  // waits for the one out, and only the newest of those goes.
+  it('commits a switch made while one is in flight after it, only the newest', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { result, rerender } = renderSwitch(1);
+    act(() => result.current.switchTo(true));
+    act(() => result.current.switchTo(false));
+    act(() => result.current.switchTo(true));
+    expect(commit).toHaveBeenCalledOnce();
+
+    await first(2);
+    expect(commit).toHaveBeenCalledTimes(2);
+    expect(commit).toHaveBeenLastCalledWith(true);
+    rerender({ revision: 2 });
+    expect(result.current.switching).toBe(true);
+
+    await second(3);
+    rerender({ revision: 3 });
+    expect(result.current.switching).toBe(false);
+  });
+
+  // The queued switch still goes: the one before it failed, not this one.
+  it('commits a switch made meanwhile after one that fails, and waits on it alone', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { result, rerender } = renderSwitch(1);
+    act(() => result.current.switchTo(true));
+    act(() => result.current.switchTo(false));
+
+    await first(undefined);
+    expect(commit).toHaveBeenLastCalledWith(false);
+    expect(result.current.switching).toBe(true);
+    await second(2);
+    rerender({ revision: 2 });
+    expect(result.current.switching).toBe(false);
+  });
+
+  // A commit that answered is in the chat whatever a later switch does: the wait,
+  // and the value drawn, stay its own until the watch shows it.
+  it('waits on the newest commit when a switch queued after it fails', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { result, rerender } = renderSwitch(1);
+    act(() => result.current.switchTo(true));
+    act(() => result.current.switchTo(false));
+
+    await first(4);
+    await second(undefined);
+    expect(result.current.switching).toBe(true);
+    expect(result.current.pending).toBe(true);
+
+    rerender({ revision: 4 });
+    expect(result.current.switching).toBe(false);
+  });
+
+  it('waits on a commit whose frame has not come when a switch after it fails', async () => {
+    const first = deferred();
+    const second = deferred();
+    const { result, rerender } = renderSwitch(1);
+    act(() => result.current.switchTo(true));
+    await first(4);
+
+    act(() => result.current.switchTo(false));
+    expect(result.current.pending).toBe(false);
+    await second(undefined);
+    expect(result.current.switching).toBe(true);
+    expect(result.current.pending).toBe(true);
+
+    rerender({ revision: 4 });
+    expect(result.current.switching).toBe(false);
+  });
+
+  // A press can land after the render that saw the commit land and before the
+  // effect that ends the wait: the press is out, so its wait stays. A child's
+  // effect runs in that gap.
+  it('keeps the wait of a press made as the commit before it lands', async () => {
+    const first = deferred();
+    const second = deferred();
+    let switching = false;
+    // Once: without the compiler, switchTo is new each render, which reruns the effect.
+    let pressed = false;
+    function Presser({ revision, switchTo }: { revision: number; switchTo: (value: boolean) => void }) {
+      useEffect(() => {
+        if (revision !== 2 || pressed) return;
+        pressed = true;
+        switchTo(false);
+      }, [revision, switchTo]);
+      return null;
+    }
+    function Pane({ revision }: { revision: number }) {
+      const chatSwitch = useChatSwitch('sandbox:c1', revision, commit);
+      switching = chatSwitch.switching;
+      return (
+        <>
+          <button type="button" onClick={() => chatSwitch.switchTo(true)}>
+            switch
+          </button>
+          <Presser revision={revision} switchTo={chatSwitch.switchTo} />
+        </>
+      );
+    }
+    const view = render(
+      <ChatSwitchProvider>
+        <Pane revision={1} />
+      </ChatSwitchProvider>,
+    );
+    act(() => view.getByRole('button').click());
+    await first(2);
+
+    view.rerender(
+      <ChatSwitchProvider>
+        <Pane revision={2} />
+      </ChatSwitchProvider>,
+    );
+    expect(commit).toHaveBeenLastCalledWith(false);
+    expect(switching).toBe(true);
+
+    await second(3);
+    view.rerender(
+      <ChatSwitchProvider>
+        <Pane revision={3} />
+      </ChatSwitchProvider>,
+    );
+    expect(switching).toBe(false);
   });
 
   // The pane remounts on navigation, and the mutation it started keeps going.

@@ -197,14 +197,17 @@ export type PermissionModes = {
   retry: () => void;
 };
 
-/** The modes as they are now, for a view that must not draw one out of date. */
-export function usePermissionModes(): PermissionModes {
+/**
+ * The modes as they are now, for a view that must not draw one out of date.
+ * `pause` opens no watch, for a view that has no use for the modes.
+ */
+export function usePermissionModes(pause = false): PermissionModes {
   // Unshared: each composer mounts late into another's stream.
   const { data, connected, error, reopen } = useFoldedSubscription<
     PermissionModesStateWatchSubscription,
     PermissionModesStateWatchSubscription['permissionSettingsStateWatch']
   >(
-    { query: PermissionModesStateWatchDocument },
+    { query: PermissionModesStateWatchDocument, pause },
     // Not held through a reconnect: the composer must not draw a mode that changed
     // during the outage.
     stateWatchReducer((next) => next.permissionSettingsStateWatch, { hold: false }),
