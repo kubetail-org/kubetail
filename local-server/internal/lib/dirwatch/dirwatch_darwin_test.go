@@ -79,6 +79,26 @@ func TestWatchesShareAChannel(t *testing.T) {
 	testutil.Recv(t, changes, "a change in the second folder")
 }
 
+// A change that finds the channel full is dropped, so a reader that is behind
+// holds up neither the watch nor its stop.
+func TestAFullChannelDropsTheSignal(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	changes := make(chan struct{}, 1)
+	changes <- struct{}{}
+	stop, err := Watch(dir, changes)
+	require.NoError(t, err)
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "f"), nil, 0o600))
+	stopped := make(chan struct{})
+	go func() {
+		stop()
+		close(stopped)
+	}()
+	testutil.RecvClosed(t, stopped, "the stop")
+	assert.Len(t, changes, 1)
+}
+
 // A folder that is not there cannot be watched.
 func TestAMissingFolderFails(t *testing.T) {
 	t.Parallel()
