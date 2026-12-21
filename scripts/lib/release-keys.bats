@@ -64,3 +64,21 @@ setup() {
   [[ "$output" == *"is not an ECDSA P-384 key"* ]]
 }
 
+
+@test "release_key decodes a key openssl would cut short from a pipe" {
+  # An openssl that decodes only the first 1,024 characters of base64 piped to
+  # it, as a native Windows openssl can when Git Bash writes a key in parts.
+  mkdir "$dir/bin"
+  cat >"$dir/bin/openssl" <<'SH'
+#!/bin/sh
+case "$*" in
+"base64 -d -A") head -c 1024 | "$OPENSSL" "$@" ;;
+*) exec "$OPENSSL" "$@" ;;
+esac
+SH
+  chmod +x "$dir/bin/openssl"
+  OPENSSL=$(command -v openssl) PATH="$dir/bin:$PATH" run release_key "$keys" current ml_dsa_87 "$dir/out.pem"
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
+  [ "$(ml_dsa_der_hex "$dir/out.pem")" = "$(ml_dsa_der_hex "$dir/current.pub.pem")" ]
+  [ ! -e "$dir/out.pem.b64" ] && [ ! -e "$dir/out.pem.der" ]
+}

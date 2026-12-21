@@ -489,7 +489,7 @@ EOF
   unset RELEASE_MLDSA87_SIGNING_KEY RELEASE_ECDSAP384_SIGNING_KEY
   export KUBETAIL_UPDATE_KEYS=$dir/missing.json
   run bash "$script" --throwaway-keys "$dir/tk" cli "$rel" 1.2.3 "$dir/out"
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 0 ] || { echo "$output"; return 1; }
   jq -r '.pairs[0].ml_dsa_87' "$dir/tk/update-keys.json" | openssl base64 -d -A |
     openssl pkey -pubin -inform DER -out "$dir/t.pub.pem"
   jq -r '.pairs[0].ecdsa_p384' "$dir/tk/update-keys.json" | openssl base64 -d -A |
