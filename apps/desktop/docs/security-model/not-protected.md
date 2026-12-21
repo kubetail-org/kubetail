@@ -63,7 +63,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [KUBE-57](cluster-proxy.md#kube-57), residual. A connection vouches for the server a probe last reached over it, as it does for a chat.
 - [KUBE-58](cluster-proxy.md#kube-58), residual. The model can still act on what a fenced cluster value says; the read-only session (KUBE-37) bounds what it can do.
 - [KUBE-59](cluster-proxy.md#kube-59), residual. A model's `DISMISS` silences an incident's alert: a misled model hides it from the notifications, though not from the bell.
-- [KUBE-60](cluster-proxy.md#kube-60), residual. A refusal names the account's mode, not the chat's.
+- [KUBE-60](cluster-proxy.md#kube-60), residual. A chat can run looser than its cluster's default, which reaches only chats opened after it is set.
 
 ## Commands and the approval request
 
@@ -256,6 +256,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-58](model-providers.md#model-58), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
 - [MODEL-59](model-providers.md#model-59), residual. The path reaches the provider. A script in the webview could name any path, which reads nothing by itself.
 - [MODEL-60](model-providers.md#model-60), residual. The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3).
+- [MODEL-61](model-providers.md#model-61), By decision. A chat's model is the one the user last picked in its composer, and a notice turn sends the chat's history to that model's provider with no send. Only a pick in the picker sets it. Residual: A pick in one window is not seen by a send another window makes first: that send runs on the model it shows.
 
 ## Monitoring
 

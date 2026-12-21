@@ -31,6 +31,11 @@ the composer showed it, and the transaction that reserves the turn refuses one t
 `KUBETAIL_CHAT_NETWORK_CHANGED`; a replay is answered by its key alone
 (`TestASendWithAStaleNetworkSwitchIsRefused`).
 
+*Since 21 December 2026* a send no longer proves the network it saw: the switch is read as each
+command starts, so a change made in another window reaches the chat anyway, and the refusal is
+gone. A send to an existing chat runs under the chat's switch, and a create starts with the
+network it names. → [a chat's settings are its session's](2026-12-21-a-chats-settings-are-its-sessions.md).
+
 **The switch is read live, the decision is the gate's.** Each command's session reads the chat's
 switch as it starts, so a switch turned on or off mid-turn reaches the next command
 (`TestTheSwitchIsReadLive`). The run then takes the network its approval decided and never reads

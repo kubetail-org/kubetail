@@ -117,10 +117,8 @@ type ChatTranscriptProps = {
   sandboxAvailable?: boolean;
   /** The chat's switch, which Ask again sends as what the user saw. Undefined until the list watch delivers the chat. */
   sandboxDisabled?: boolean;
-  /** The chat's network switch, which Ask again sends the same way. */
-  networkEnabled?: boolean;
-  /** The chat's own permission mode, null while it follows its cluster, which Ask again sends the same way. */
-  permissionMode?: PermissionMode | null;
+  /** The chat's permission mode, which Ask again, Reload and Edit run under. Undefined until the list is live. */
+  permissionMode?: PermissionMode;
   /** One of the chat's switches is in flight, which Ask again waits for. */
   switching?: boolean;
   /** Held at the bottom of the visible part as the messages scroll under it: the composer. */
@@ -1750,7 +1748,6 @@ export function ChatTranscript({
   approveArmMs = APPROVE_ARM_MS,
   sandboxAvailable,
   sandboxDisabled,
-  networkEnabled,
   permissionMode,
   switching = false,
   footer,
@@ -1868,15 +1865,15 @@ export function ChatTranscript({
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
   const question = failed ? questionOf(messages, last) : null;
   // What Ask again, Reload and Edit each wait for: the window's cluster, the entry's one
-  // send, and the switches a send names. Only Ask again names the mode: a resend names none.
+  // send, the sandbox switch a send names, and the chat's mode each runs under, drawn
+  // current.
   const canResend =
-    ready && send.status === 'idle' && !switching && sandboxDisabled !== undefined && networkEnabled !== undefined;
-  const canAsk = canResend && permissionMode !== undefined;
+    ready && send.status === 'idle' && !switching && sandboxDisabled !== undefined && permissionMode !== undefined;
   // A question is asked again on what its answer ran on, as it is: a model that has
   // left the catalog is the server's to refuse, and the composer draws why.
   const onAskAgain =
-    failed && question !== null && canAsk
-      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled, networkEnabled, permissionMode }, last.id)
+    failed && question !== null && canResend
+      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled }, last.id)
       : undefined;
 
   // Reload and Edit also wait for no turn running: one turn per chat.
@@ -1903,11 +1900,7 @@ export function ChatTranscript({
   const confirmRewind = () => {
     /* v8 ignore next -- Send is disabled while `unavailable` is set, which every case here sets */
     if (!asking || !canRewind || unavailable !== null) return;
-    void resend(
-      asking.pick,
-      { sandboxDisabled, networkEnabled, permissionMode: permissionMode ?? null },
-      askingAttachments,
-    );
+    void resend(asking.pick, { sandboxDisabled }, askingAttachments);
   };
 
   let body;

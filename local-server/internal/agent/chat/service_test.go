@@ -246,7 +246,7 @@ func TestWorkArrivingAfterStopIsRefused(t *testing.T) {
 	require.NoError(t, stop(t.Context()))
 
 	assert.ErrorIs(t, s.Delete(t.Context(), c.ID), ErrStopping)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	assert.ErrorIs(t, err, ErrStopping)
 	// The sweep is Delete per chat, so it is refused where a single delete is — and
 	// reports the first refusal rather than walking the rest.
@@ -324,7 +324,7 @@ func TestEveryEntryPointReportsAFailedStore(t *testing.T) {
 	assert.Error(t, err)
 	_, err = s.List(t.Context())
 	assert.Error(t, err)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	assert.Error(t, err)
 }
 
@@ -897,7 +897,7 @@ func TestSendRejectsAKeyThatIsNotAUUID(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "not-a-uuid", "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "not-a-uuid", "hi", newChat)
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Zero(t, tableCount(t, s.db, "messages"))
 }
@@ -906,9 +906,9 @@ func TestSendRejectsAnEmptyRequestIDOrMessage(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "", "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", "", "hi", newChat)
 	assert.ErrorIs(t, err, ErrBadRequest)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  \n ", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  \n ", newChat)
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Zero(t, tableCount(t, s.db, "messages"))
 }
@@ -917,7 +917,7 @@ func TestSendRejectsAModeThatIsNeitherConstant(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, Mode("panel"), "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, Mode("panel"), "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	assert.ErrorIs(t, err, ErrBadRequest)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 }
@@ -960,7 +960,7 @@ func TestSendSetsTheModeOnlyWhenItCreatesTheChat(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first, err := s.Send(t.Context(), nil, ModeDashboard, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	first, err := s.Send(t.Context(), nil, ModeDashboard, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 
@@ -977,7 +977,7 @@ func TestSendSetsTheClusterOnlyWhenItCreatesTheChat(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 
@@ -1005,9 +1005,9 @@ func TestSendIntoAMarkedClusterIsClusterGone(t *testing.T) {
 
 	s := newTestService(t)
 	markCluster(t, s.db, "9")
-	_, err := s.Send(t.Context(), nil, ModeChat, "9", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "9", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	assert.ErrorIs(t, err, ErrClusterGone)
-	_, err = s.Send(t.Context(), nil, ModeChat, "no-such-cluster", SendSwitches{}, "fake", "fake", "high", reqID("2"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "no-such-cluster", SendSwitches{}, "fake", "fake", "high", reqID("2"), "hi", newChat)
 	assert.ErrorIs(t, err, ErrClusterGone)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 }
@@ -1023,7 +1023,7 @@ func TestSendOnADisabledClusterIsClusterDisabled(t *testing.T) {
 
 	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterDisabled)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", newChat)
 	assert.ErrorIs(t, err, ErrClusterDisabled, "a create")
 	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -1041,7 +1041,7 @@ func TestSendOnAClusterNotInTheKubeconfigIsRefused(t *testing.T) {
 
 	_, err := s.Send(t.Context(), &first.ChatID, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
 	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig)
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("3"), "hi", newChat)
 	assert.ErrorIs(t, err, ErrClusterNotInKubeconfig, "a create")
 	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
 	assert.Equal(t, 2, tableCount(t, s.db, "messages"))
@@ -1105,7 +1105,7 @@ func TestARetryIsAnsweredAfterItsModelOrClusterCannotRun(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	retry := func(why string) {
 		t.Helper()
-		again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+		again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 		require.NoError(t, err, why)
 		assert.Equal(t, first.ID, again.ID, why)
 	}
@@ -1165,14 +1165,14 @@ func TestSendRefusesAModelTheCatalogCannotRun(t *testing.T) {
 		{"fake", "fake", "max"}:    llm.ErrBadEffort,
 		{"empty", "fake", ""}:      llm.ErrProviderHasNoModels,
 	} {
-		_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, ref[0], ref[1], ref[2], reqID("1"), "hi", SendContext{})
+		_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, ref[0], ref[1], ref[2], reqID("1"), "hi", newChat)
 		assert.ErrorIs(t, err, want, ref)
 		assert.NotErrorIs(t, err, ErrBadRequest, ref)
 	}
 	assert.Zero(t, tableCount(t, s.db, "chats"))
 
 	first := send(t, s, nil, "1", "hi")
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "max", reqID("1"), "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "max", reqID("1"), "hi", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 }
@@ -2127,7 +2127,7 @@ func TestAModelThatTakesNoToolsIsOfferedNone(t *testing.T) {
 
 	s := startServiceWithTool(t, testTool{name: "echo"})
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake-no-tools", "", reqID("1"), "hi", SendContext{})
+	msg, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake-no-tools", "", reqID("1"), "hi", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 
@@ -2300,7 +2300,7 @@ func TestARetryWithNoContentIsStillTheSameSend(t *testing.T) {
 	fakeOf(s).SetGate(gate)
 	first := send(t, s, nil, "1", "what is a pod?")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  ", SendContext{})
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "  ", newChat)
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
@@ -2315,7 +2315,7 @@ func TestASendIntoAMarkedClusterIsRefused(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	existing, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", SendContext{})
+	existing, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, existing.ChatID, existing.ID)
 	markCluster(t, s.db, "7")
@@ -2332,12 +2332,12 @@ func TestAReplayIsAnsweredAheadOfTheClusterCheck(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", SendContext{})
+	first, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, first.ChatID, first.ID)
 	markCluster(t, s.db, "7")
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", SendContext{})
+	again, err := s.Send(t.Context(), nil, ModeChat, "7", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hello", newChat)
 
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
@@ -2793,7 +2793,7 @@ func TestANewChatStartsWhereItsSenderChose(t *testing.T) {
 	s.sandboxState = sandbox.State{Available: true}
 	seedClusters(t, s.db, "2")
 	setSandboxDefault(t, s, "1", true)
-	outside, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	outside, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	require.NoError(t, err)
 	awaitSettled(t, s, outside.ChatID, outside.ID)
 	inside := sendAndSettle(t, s, nil, "1", "2", "hi")
@@ -2813,7 +2813,7 @@ func TestACreateOutsideIsRefusedWithoutASandbox(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest)
 	list, err := s.List(t.Context())
 	require.NoError(t, err)
@@ -2886,6 +2886,60 @@ func TestEachSwitchMovesTheChatsRevision(t *testing.T) {
 	assert.Equal(t, mode.Revision, testutil.Recv(t, w.Frames, "the permission mode").Chat.Revision)
 }
 
+// A model set checks its model as a send does, writing nothing for one the
+// catalog cannot run, and otherwise stores it, moves the chat's revision and
+// pings the list, leaving updated_at alone.
+func TestSetModel_ChecksModelAndMovesRevision(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	ctx := t.Context()
+	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+	w, err := s.WatchCollection(ctx)
+	require.NoError(t, err)
+	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
+
+	for ref, want := range map[[3]string]error{
+		{"nobody", "fake", "high"}: llm.ErrUnknownModel,
+		{"fake", "other", "high"}:  llm.ErrUnknownModel,
+		{"fake", "fake", "max"}:    llm.ErrBadEffort,
+	} {
+		_, err := s.SetModel(ctx, c.ID, ref[0], ref[1], ref[2])
+		assert.ErrorIs(t, err, want, ref)
+	}
+	_, err = s.SetModel(ctx, ChatID(appdb.NewID()), "fake", "fake", "low")
+	assert.ErrorIs(t, err, ErrChatGone)
+	unchanged, _, err := s.Get(ctx, c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, c.Revision, unchanged.Revision, "nothing written")
+	assert.Equal(t, "high", unchanged.Effort)
+
+	set, err := s.SetModel(ctx, c.ID, "fake", "fake", "low")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"fake", "fake", "low"}, []string{set.ProviderID, set.ModelID, set.Effort})
+	assert.Equal(t, c.Revision+1, set.Revision)
+	assert.Equal(t, c.UpdatedAt, set.UpdatedAt)
+	f := testutil.Recv(t, w.Frames, "the set")
+	assert.Equal(t, set, *f.Chat)
+}
+
+// A model set whose write fails writes nothing.
+func TestAModelSetThatCannotWriteWritesNothing(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceOn(t, swapped(map[stmtID]string{
+		stmtSetModel: `UPDATE chats SET provider = ?, model = ?, effort = ? WHERE id = ? AND json('x') RETURNING ` + chatColumns,
+	}))
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+
+	_, err := s.SetModel(t.Context(), c.ID, "fake", "fake", "low")
+
+	assert.Error(t, err)
+	stored, _, err := s.Get(t.Context(), c.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "high", stored.Effort)
+}
+
 // A send carries the switch its sender saw, and the turn runs only where they saw
 // it would: another window can switch the chat in between.
 func TestASendThatSawTheOtherSwitchIsRefused(t *testing.T) {
@@ -2917,7 +2971,7 @@ func TestAReplayIgnoresTheSwitch(t *testing.T) {
 	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
 
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
 	require.NoError(t, err)
 	assert.Equal(t, first.ID, again.ID)
 }
@@ -2976,86 +3030,121 @@ func TestTheNetworkSwitchIsTheChats(t *testing.T) {
 	assert.ErrorIs(t, err, ErrChatGone)
 }
 
-// A send carries the network switch its sender saw: another window can turn it
-// on or off in between, and a turn must not run with network nobody saw. A
-// replay is answered by its key alone, and a create says off.
-func TestASendWithAStaleNetworkSwitchIsRefused(t *testing.T) {
+// A send to an existing chat runs under the chat's mode and network, whatever
+// it names: a change made in another window reaches the chat anyway.
+func TestSend_ExistingChatRunsUnderChatModeAndNetwork(t *testing.T) {
 	t.Parallel()
 
-	s := newTestService(t)
+	s := startServiceWithTool(t, networkTool{testTool{name: "net"}})
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 	first := sendAndSettle(t, s, nil, "1", "1", "hi")
 	_, err := s.SetNetworkEnabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
-
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
-	assert.ErrorIs(t, err, ErrChatNetworkChanged)
-	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
-
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
+	_, err = s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
 	require.NoError(t, err)
-	assert.Equal(t, first.ID, again.ID, "a replay ignores the switch")
 
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
+	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`))
+	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{PermissionMode: permissions.ModeManual})
 	require.NoError(t, err)
 	awaitSettled(t, s, sent.ChatID, sent.ID)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkEnabled: true}, "fake", "fake", "high", reqID("4"), "hi", SendContext{})
-	assert.ErrorIs(t, err, ErrChatNetworkChanged, "a chat starts with no network")
+	rows := toolCallRows(t, s.db, sent.RunID)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "network=chat", rows[0].result, "the chat's network, not the send's")
+	stored, _, err := s.Get(t.Context(), first.ChatID)
+	require.NoError(t, err)
+	assert.Equal(t, permissions.ModeReadOnly, stored.PermissionMode)
+	assert.True(t, stored.NetworkEnabled)
+	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), first.ChatID, permissions.Kubernetes, "1").Mode, "the chat's mode, not the send's")
 }
 
-// A send carries the permission mode its sender saw, "" for a chat that follows
-// its cluster: another window can set it in between, and a turn must not run
-// under a mode nobody saw. A replay is answered by its key alone.
-func TestChatSend_RefusesAStalePermissionMode(t *testing.T) {
+// A send that creates a chat names its mode: one with none, auto, which
+// nothing sets yet, or one Kubetail lacks, is refused with nothing written.
+func TestSend_CreateWithoutModeIsRefused(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	first := sendAndSettle(t, s, nil, "1", "1", "hi")
-	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
-	require.NoError(t, err)
-
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "and?", SendContext{})
-	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
-	_, err = s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeManual}, "fake", "fake", "high", reqID("3"), "and?", SendContext{})
-	assert.ErrorIs(t, err, ErrChatPermissionModeChanged)
-	assert.Len(t, questions(t, s, first.ChatID), 1, "nothing written")
-
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
-	require.NoError(t, err)
-	assert.Equal(t, first.ID, again.ID, "a replay ignores the mode")
-
-	sent, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("4"), "and?", SendContext{})
-	require.NoError(t, err)
-	awaitSettled(t, s, sent.ChatID, sent.ID)
+	for _, mode := range []permissions.Mode{"", permissions.ModeAuto, "bogus"} {
+		_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(string(mode)), "hi", SendContext{PermissionMode: mode})
+		assert.ErrorIs(t, err, ErrBadRequest, "%q", mode)
+	}
+	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
 }
 
-// A send that creates a chat starts it under the mode it names, which is
-// refused, with nothing written, when it is looser than the cluster's account
-// allows or one Kubetail lacks.
-func TestASendThatCreatesAChatStartsItUnderItsMode(t *testing.T) {
+// A create stores the mode it names, looser than its cluster's included: the
+// cluster's mode is only where the composer starts a new chat.
+func TestSend_CreateStoresManualOnReadOnlyCluster(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
 	ctx := t.Context()
+	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeReadOnly))
 
-	_, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeAuto}, "fake", "fake", "high", reqID("1"), "hi", SendContext{})
-	assert.ErrorIs(t, err, ErrPermissionModeNotAllowed, "the account is at manual")
-	_, err = s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: "bogus"}, "fake", "fake", "high", reqID("2"), "hi", SendContext{})
-	assert.ErrorIs(t, err, ErrBadRequest)
-	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
+	msg := sendAndSettle(t, s, nil, "1", "1", "hi")
 
-	msg, err := s.Send(ctx, nil, ModeChat, "1", SendSwitches{PermissionMode: permissions.ModeReadOnly}, "fake", "fake", "high", reqID("3"), "hi", SendContext{})
-	require.NoError(t, err)
-	awaitSettled(t, s, msg.ChatID, msg.ID)
 	created, _, err := s.Get(ctx, msg.ChatID)
 	require.NoError(t, err)
-	assert.Equal(t, permissions.ModeReadOnly, created.PermissionMode)
+	assert.Equal(t, permissions.ModeManual, created.PermissionMode)
+	assert.Equal(t, permissions.ModeManual, s.policyFor(ctx, msg.ChatID, permissions.Kubernetes, "1").Mode)
+}
 
-	followed := sendAndSettle(t, s, nil, "1", "4", "hi")
-	plain, _, err := s.Get(ctx, followed.ChatID)
+// A create stores the model it names as the chat's.
+func TestSend_CreateStoresModel(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	msg := sendAndSettle(t, s, nil, "1", "1", "hi")
+
+	created, _, err := s.Get(t.Context(), msg.ChatID)
 	require.NoError(t, err)
-	assert.Empty(t, plain.PermissionMode, "a chat created with none follows its cluster")
+	assert.Equal(t, []string{"fake", "fake", "high"}, []string{created.ProviderID, created.ModelID, created.Effort})
+}
+
+// A create starts with the network it names, and its first turn's commands
+// have it.
+func TestSend_CreateStartsWithItsNetwork(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, networkTool{testTool{name: "net"}})
+	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
+	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`))
+
+	msg, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", SendContext{NetworkEnabled: true, PermissionMode: permissions.ModeManual})
+	require.NoError(t, err)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+
+	created, _, err := s.Get(t.Context(), msg.ChatID)
+	require.NoError(t, err)
+	assert.True(t, created.NetworkEnabled)
+	rows := toolCallRows(t, s.db, msg.RunID)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "network=chat", rows[0].result)
+}
+
+// A create naming network where none is available, or outside the sandbox, is
+// refused with nothing written.
+func TestSend_CreateNetworkRefused(t *testing.T) {
+	t.Parallel()
+
+	for name, tc := range map[string]struct {
+		state           sandbox.State
+		sandboxDisabled bool
+	}{
+		"no network":          {sandbox.State{Available: true}, false},
+		"outside the sandbox": {sandbox.State{Available: true, NetworkAvailable: true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := newTestService(t)
+			s.sandboxState = tc.state
+
+			_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabled: tc.sandboxDisabled}, "fake", "fake", "high", reqID("1"), "hi", SendContext{NetworkEnabled: true, PermissionMode: permissions.ModeManual})
+
+			assert.ErrorIs(t, err, ErrBadRequest)
+			assert.Equal(t, 0, tableCount(t, s.db, "chats"))
+		})
+	}
 }
 
 // The network switch is on only in the sandbox: leaving it turns the switch
@@ -3150,7 +3239,7 @@ func seedViewCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID string, s
 // sendWithView is a send into chatID carrying snap, on the fake's names.
 func sendWithView(t *testing.T, s *service, chatID *ChatID, key string, snap *Snapshot) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap})
+	return s.Send(t.Context(), chatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap, PermissionMode: permissions.ModeManual})
 }
 
 // A snapshot of this chat's view puts a View section in the question's context,
@@ -3247,7 +3336,7 @@ func TestTheViewSectionReSendsTheBlockWhenItChanges(t *testing.T) {
 // cluster 1, on the fake's names.
 func sendDashboard(t *testing.T, s *service, chatID *ChatID, mode Mode, key string, dash *DashboardContext) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, mode, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash})
+	return s.Send(t.Context(), chatID, mode, "1", SendSwitches{}, "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash, PermissionMode: permissions.ModeManual})
 }
 
 // viewSectionOf is the View section context holds, decoded.
@@ -3604,4 +3693,32 @@ func TestASendCarriesAWatchsViewAround(t *testing.T) {
 		_, err := sendWithView(t, s, &first.ChatID, name, &Snapshot{CallID: call})
 		assert.ErrorIs(t, err, ErrBadRequest, name)
 	}
+}
+
+// A send and a resend run on the model each names, and neither changes the
+// chat's model: only a set does.
+func TestOperationsRunOnTheirModel_LeaveChatModel(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	ctx := t.Context()
+	first := sendAndSettle(t, s, nil, "1", "1", "hi")
+	_, err := s.SetModel(ctx, first.ChatID, "fake", "fake", "low")
+	require.NoError(t, err)
+	chatModel := func() []string {
+		c, _, err := s.Get(ctx, first.ChatID)
+		require.NoError(t, err)
+		return []string{c.ProviderID, c.ModelID, c.Effort}
+	}
+
+	sent := sendAndSettle(t, s, &first.ChatID, "1", "2", "and?")
+	assert.Equal(t, []string{"fake", "fake", "high"}, []string{sent.ProviderID, sent.ModelID, sent.Effort}, "a send runs on its own")
+	assert.Equal(t, []string{"fake", "fake", "low"}, chatModel())
+
+	question := transcriptOf(t, s, first.ChatID)[2]
+	again, err := s.Resend(ctx, first.ChatID, question.ID, false, "fake", "fake-no-tools", "", reqID("3"), "and?", nil)
+	require.NoError(t, err)
+	awaitSettled(t, s, again.ChatID, again.ID)
+	assert.Equal(t, []string{"fake", "fake-no-tools", ""}, []string{again.ProviderID, again.ModelID, again.Effort}, "a resend runs on its own")
+	assert.Equal(t, []string{"fake", "fake", "low"}, chatModel())
 }

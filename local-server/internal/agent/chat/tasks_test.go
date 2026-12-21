@@ -597,7 +597,7 @@ func runOf(t *testing.T, db *appdb.DB, id RunID) (trigger, triggerMessage, provi
 }
 
 // An exit after the turn has settled starts a turn of its own: a question that
-// is the notice alone, a chat run triggered by it on the last answer's model, the
+// is the notice alone, a chat run triggered by it on the chat's model, the
 // notice told in the same transaction, and the chat moved up its list.
 func TestAnExitStartsATurn(t *testing.T) {
 	t.Parallel()
@@ -624,7 +624,7 @@ func TestAnExitStartsATurn(t *testing.T) {
 	msgs, _, err := s.transcript(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, string(msgs[len(msgs)-2].ID), triggerMessage)
-	assert.Equal(t, []string{"fake", "fake", "high"}, []string{provider, model, effort}, "the last answer's")
+	assert.Equal(t, []string{"fake", "fake", "high"}, []string{provider, model, effort}, "the chat's")
 	assert.True(t, taskRows(t, s.db)[0].notified)
 	after, _, err := s.Get(t.Context(), first.ChatID)
 	require.NoError(t, err)
@@ -723,7 +723,7 @@ func TestAKickTheSendRefusesStartsNothing(t *testing.T) {
 			s.clusterCards.(*stubClusterCards).failKubeconfig(errors.New("read failed"))
 		},
 		"model gone": func(_ *testing.T, s *service, msg ChatMessage) {
-			_, _ = s.db.Write.Exec(`UPDATE agent_runs SET model = 'gone' WHERE id = ?`, string(msg.RunID))
+			_, _ = s.db.Write.Exec(`UPDATE chats SET model = 'gone' WHERE id = ?`, string(msg.ChatID))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

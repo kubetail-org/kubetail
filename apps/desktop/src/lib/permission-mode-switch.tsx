@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A chat's own permission mode: its mutation, held in flight by `useChatSwitch`.
-// The Local Server decides the chat's actions under the stricter of this and the
-// cluster's account's mode, so a set can only tighten what the account allows.
+// A chat's permission mode: its mutation, held in flight by `useChatSwitch`. The
+// Local Server decides the chat's actions on its cluster under this alone, from
+// the next decision, a running turn's included.
 import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
@@ -22,7 +22,7 @@ import type { PermissionMode } from '@/gql/graphql';
 import { useChatSwitch } from '@/lib/chat-switch';
 
 const ChatPermissionModeSetMutation = graphql(`
-  mutation ChatPermissionModeSet($chatID: ChatID!, $mode: PermissionMode) {
+  mutation ChatPermissionModeSet($chatID: ChatID!, $mode: PermissionMode!) {
     chatPermissionModeSet(chatID: $chatID, mode: $mode) {
       id
       permissionMode

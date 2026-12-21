@@ -154,5 +154,6 @@ What differs here:
 | 2026-12-19 | [A send is refused by the server, and the view that sent it draws why](2026-12-19-a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why.md) | cross-cutting | Accepted |
 | 2026-12-19 | [A new chat starts where its switch says](2026-12-19-a-new-chat-starts-where-its-switch-says.md) | cross-cutting | Accepted |
 | 2026-12-20 | [Draw a window's first times in the last timestamp settings seen](2026-12-20-draw-a-windows-first-times-in-the-last-timestamp-settings-seen.md) | frontend | Accepted |
+| 2026-12-21 | [A chat's settings are its session's, and the Settings panel's modes start new chats](2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md) | cross-cutting | Accepted |
 | 2026-12-21 | [Open a chat's log views only in log windows](2026-12-21-open-a-chats-log-views-only-in-log-windows.md) | cross-cutting | Accepted |
 | 2026-12-23 | [Draw the log viewer in a chat's newest live card](2026-12-23-draw-the-log-viewer-in-a-chats-newest-live-card.md) | frontend | Accepted |

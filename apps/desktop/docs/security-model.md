@@ -123,7 +123,7 @@ three are the ones a model's command crosses, and the app's own update.
    Script execution can read the caches and invoke every mutation. The schema exposes no
    arbitrary Kubernetes write or pod-exec operation. It does expose the settings that decide what
    runs unasked (folder grants, always rules, approval modes, a chat's sandbox and network
-   switches, and a chat's permission mode, which only tightens its account's),
+   switches, and a chat's permission mode and model),
    `sandboxConsoleRun`, which runs a typed command in the sandbox, and `approvalDecide`: the
    approval id rides the messages watch, so a script in the page can approve
    any command the model asks for, and a prompt injection that makes the model ask reaches the
@@ -234,7 +234,7 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [The socket and the processes](security-model/ipc.md) | 10 | 1 | 0 | 1 | 0 | 0 |
 | [Logs](security-model/logs.md) | 34 | 0 | 0 | 2 | 0 | 0 |
 | [Memory](security-model/memory.md) | 10 | 0 | 2 | 3 | 0 | 0 |
-| [Model providers and what leaves the machine](security-model/model-providers.md) | 27 | 0 | 0 | 19 | 0 | 14 |
+| [Model providers and what leaves the machine](security-model/model-providers.md) | 27 | 0 | 0 | 20 | 0 | 14 |
 | [Monitoring](security-model/monitoring.md) | 10 | 0 | 0 | 4 | 0 | 0 |
 | [Notifications](security-model/notifications.md) | 5 | 1 | 1 | 1 | 0 | 0 |
 | [The sandbox: files and the fence](security-model/sandbox-files.md) | 42 | 0 | 0 | 6 | 0 | 0 |
@@ -242,7 +242,7 @@ must reproduce. A row's **Residual** is what its protection leaves open.
 | [The sandbox: environment, PATH and processes](security-model/sandbox-process.md) | 26 | 0 | 0 | 15 | 0 | 0 |
 | [Supply chain, release and updates](security-model/supply-chain.md) | 16 | 5 | 10 | 9 | 2 | 0 |
 | [The webview and the windows](security-model/webview.md) | 20 | 0 | 0 | 3 | 0 | 0 |
-| **All** | 477 | 22 | 14 | 153 | 5 | 14 |
+| **All** | 477 | 22 | 14 | 154 | 5 | 14 |
 <!-- index:stop -->
 
 `make lint-desktop` checks every row against the code: each cited test and file exists,

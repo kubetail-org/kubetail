@@ -70,6 +70,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-58 | A dashboard's view goes into its send's context block, which a question stores only when the whole rendered context differs from the chat's newest block or it attaches (MODEL-60). A subagent's brief and a notice turn drop it, and a replay ignores it. | **Enforced** | The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3). |
 | MODEL-59 | A file or folder the user attaches reaches the model as its path alone, in its send's context block: Local-Server opens no attached file, and an attachment grants nothing. The model reads a file with `Read`, whose rules the attachment leaves as they are (FILE-2, FILE-15). A path `Read` would not take as written (FILE-4) refuses the send and names it. | **Enforced** | The path reaches the provider. A script in the webview could name any path, which reads nothing by itself. |
 | MODEL-60 | An attachment rides its own message, which always carries its context block: a later send, a notice turn and a subagent's brief carry none. A held send's Retry resends it, and a Reload sends its question's again; Ask again and an Edit send none. | **Enforced** | The question stays in the transcript, so every later send carries it, to whichever provider that send names (MODEL-3). |
+| MODEL-61 | A chat's model is the one the user last picked in its composer, and a notice turn sends the chat's history to that model's provider with no send. Only a pick in the picker sets it. | **By decision** | A pick in one window is not seen by a send another window makes first: that send runs on the model it shows. |
 
 ## Evidence
 
@@ -504,3 +505,11 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 - `TestANoticeTurnDropsTheView`, `TestTheSubagentsBriefCarriesNoView`, `TestWithoutQuestionSectionsCutsTheAttachments` — a notice turn and a subagent's brief cut the section.
 - `keeps the attachments while held and retries with them; Ask again and a resend send none of the draft's` — Retry resends them; Ask again sends none.
 - `TestAResendAttachesWhatItNames`, `TestChatResendPassesItsArguments`, `lists what a Reload attaches again and sends it`, `says an Edit sends without the attachments, and sends none` — a Reload sends its question's paths again, checked before anything is deleted; an Edit attaches none.
+
+### MODEL-61
+
+- **Where:** `local-server/internal/agent/chat/notices.go`, `local-server/internal/agent/chat/service.go`, `src/lib/chat-model-switch.tsx`, `src/components/primitives/model-picker.tsx`
+- **Records:** [a chat's settings are its session's](../security/2026-12-21-a-chats-settings-are-its-sessions.md)
+- `TestNoticeTurn_RunsOnChatModel`, `TestNoticeTurn_GoesToPickedProvider`, `TestNoticeTurn_ChainDoesNotDrift` — a notice turn runs on the chat's model and reaches its provider alone.
+- `TestSetModel_ChecksModelAndMovesRevision`, `TestOperationsRunOnTheirModel_LeaveChatModel` — only a set moves the chat's model.
+- `chat-model-switch.test.tsx`, `model-picker.test.tsx` — a pick is a chat switch whose newest value lands, and browsing the picker sets nothing.

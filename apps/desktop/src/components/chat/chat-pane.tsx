@@ -26,6 +26,7 @@ import { ChatTranscript } from '@/components/chat/chat-transcript';
 import { useActiveCluster } from '@/lib/active-cluster';
 import type { AppMode } from '@/lib/app-mode';
 import { useAskAgainWhenLive } from '@/lib/ask-again-when-live';
+import { useChatModelSwitch } from '@/lib/chat-model-switch';
 import { useChatOutbox } from '@/lib/chat-outbox';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
@@ -167,14 +168,15 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
   // Without the answer the switch stays hidden.
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
   // Held here, since the composer's Send and the transcript's Ask again both wait
-  // for any switch in flight, the permission mode's included.
+  // for any switch in flight, the permission mode's and the model's included.
   const sandboxSwitch = useSandboxSwitch(chatID, chat?.revision);
   const networkSwitch = useNetworkSwitch(chatID, chat?.revision);
   const modeSwitch = usePermissionModeSwitch(chatID, chat?.revision);
-  const switching = sandboxSwitch.switching || networkSwitch.switching || modeSwitch.switching;
+  const modelSwitch = useChatModelSwitch(chatID, chat);
+  const switching = sandboxSwitch.switching || networkSwitch.switching || modeSwitch.switching || modelSwitch.switching;
   const waiting = firstWaitingEarlier(messages);
-  // Unknown while the list reconnects: another window can set the mode meanwhile,
-  // and a send naming the held one would be refused.
+  // Unknown while the list reconnects: the list holds its last rows through a replay,
+  // and another window can loosen the mode meanwhile, which the next send runs under.
   const permissionMode = listPhase === 'live' ? chat?.permissionMode : undefined;
 
   // Absence is a live list's to say: a list still listing, or held through a replay,
@@ -258,7 +260,6 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
       clusterID={clusterID}
       sandboxAvailable={sandbox.available}
       sandboxDisabled={chat?.sandboxDisabled}
-      networkEnabled={chat?.networkEnabled}
       permissionMode={permissionMode}
       switching={switching}
       footer={
@@ -270,7 +271,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           phase={phase}
           messages={messages}
           revision={revision}
-          lastAnswer={messages.findLast((m) => m.role === 'Assistant') ?? null}
+          chatModel={modelSwitch.model}
           sandboxAvailable={sandbox.available}
           sandboxDisabled={chat?.sandboxDisabled}
           networkAvailable={sandbox.networkAvailable}
@@ -281,6 +282,7 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           onSwitchSandbox={sandboxSwitch.setSandboxDisabled}
           onSwitchNetwork={networkSwitch.setNetworkEnabled}
           onSwitchPermissionMode={modeSwitch.setPermissionMode}
+          onSwitchModel={modelSwitch.setModel}
           onShowWaiting={
             waiting
               ? () => document.getElementById(approvalAnchor(waiting))?.scrollIntoView({ block: 'center' })

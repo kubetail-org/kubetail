@@ -105,8 +105,8 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
   `networkThisTurn`.
 - **`roomFor` (`context.go`) refuses a send the chat cannot fit** (`ErrChatContextFull`). →
   [ADR](../../docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
-- **A chat has no dialect or model; each run records its own** provider, model, effort and dialect
-  when the send is accepted. → [ADR: a chat can switch to any model](../../../apps/desktop/docs/adr/2026-09-25-a-chat-can-switch-to-any-model.md).
+- **A chat's model is what its notice turns run on**; only `SetModel` moves it. Each run records its
+  own provider, model, effort and dialect. → [ADR](../../../apps/desktop/docs/adr/2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md)
 
 ### Files and tables
 
@@ -144,9 +144,8 @@ The migrations are the only schema authority.
 
 ### Writes
 
-**A send is one transaction** (`writeTurnRows`): `checkChat` refuses a switch that differs from the
-row (`ErrChatSandboxChanged`, `ErrChatNetworkChanged`), a send's mode that differs (`ErrChatPermissionModeChanged`; a
-resend names none) and a disabled cluster, then the turn is reserved and the question, run and
+**A send is one transaction** (`writeTurnRows`): it refuses a sandbox switch that differs from the
+row (`ErrChatSandboxChanged`; mode and network are the chat's) and a disabled cluster, then the turn is reserved and the question, run and
 answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
 (`claimRequest`): a retry overlapping its first attempt is `ErrRequestInFlight`. **A send is idempotent on its `requestID`** (`seenBefore`, one joined statement, run
 first and again in the transaction). On a hit the key is the whole
@@ -196,9 +195,9 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
 - **`Resend` (`resend.go`) holds the chat `rewinding`** (its own): no turn, no task. It
   refuses what `Send` would (`checkResend`), stops and joins the tail's tasks, then, on the
   service's context, deletes the tail (requeuing by `notified_run_id`) and files the turn. A held
-  chat refuses `SetSandboxDisabled` and `SetNetworkEnabled`, and a resend is refused while either is writing
-  (`switching`). **A resend is admitted in `checkResend`**, since a stopped task cannot be
-  restarted: a model or cluster that changes after it refuses it no more.
+  chat refuses `SetSandboxDisabled`, and a resend is refused while one is writing (`switching`).
+  **A resend is admitted in `checkResend`**, since a stopped task cannot be restarted: a model or
+  cluster that changes after it refuses it no more.
 - **Work that outlives its caller joins the service's `WaitGroup` through `enter()`**, never a bare
   `wg.Add`, which races stop's `Wait`. Once stopping, `Send`, `Resend` and `Delete` answer `ErrStopping`. A
   failed `Start` joins the watches that arrived before it.
@@ -254,7 +253,7 @@ written, so the notice carries them.
 `startNoticeTurn`, kicked when the slot is free and `startsTurn` passes: an exit, or an agent's or a
 watch's end (not a stop) under a user's send, so no chain runs past the first turn the user did not
 send. A watch's notice is its sample, read off `result_json`; its kind is its call's, through the
-box. It makes every check a send makes, and reads the folder grants again inside its transaction
+box. It runs on the chat's model, read as it starts; one that cannot resolve starts none. It makes every check a send makes, and reads the folder grants again inside its transaction
 (`foldergrants.StoredIn`), starting over on a change (`errFoldersMoved`). Nothing kicks at startup. → [background
 commands](../../../apps/desktop/docs/security/2026-09-23-background-commands.md), [the model watches
 logs](../../../apps/desktop/docs/security/2026-10-18-the-model-watches-logs.md).
@@ -287,11 +286,10 @@ refuses is `refused` with its reason, and one it now allows holds once. Neither 
 
 - A chat's rules are read on every decision (`settings.ScanRules`); `agent/chat` writes no row
   whose `chat_id` is NULL. Each write or removal notifies `grants/<chatID>` after its commit.
-- **A session's policy is read live, in one snapshot** (`policyFor`): the stricter of the chat's
-  `permission_mode` and the account's mode (a failed read of either is read-only), then the chat's
-  and the always rules (a failed read is `permissions.Unread`). A chat's mode looser than its
-  cluster's account is refused when set. Only NULL follows the cluster. The boundary limits the
-  monitor.
+- **A session's policy is read live, in one snapshot** (`policyFor`): the chat's `permission_mode`,
+  on a cloud account the stricter of it and the account's (a failed read is read-only), then the
+  chat's and the always rules (a failed read is `permissions.Unread`). A cluster's mode only starts
+  a new chat. The boundary limits the monitor.
 - **A session's folders are `foldergrants`' `ForRun`**, read live; a failed read is an error,
   which fails the run, the file tool or the send. `agent/chat` names no `folder_grants` row.
 

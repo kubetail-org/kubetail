@@ -12,32 +12,53 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// A switch in flight: a chat's sandbox and network switches and its permission
-// mode, and the sandbox default a new chat starts with. A send says which
-// switches its sender saw and Local-Server refuses one that differs, so Send
-// and Ask again hold off from the press until the watch shows the chat at the revision the mutation committed,
-// or a later one: the mutation's answer and the watch's frame are separate
-// streams, and a send between them would pass the old value. A later revision
-// may hold another window's switch over this one's.
+// A switch in flight: a chat's sandbox and network switches, its permission
+// mode and its model, and the sandbox default a new chat starts with. A send
+// names what its composer shows, so Send and Ask again hold off from the press
+// until the watch shows the chat at the revision the mutation committed, or a
+// later one: the mutation's answer and the watch's frame are separate streams,
+// and a send between them would pass the old value. A later revision may hold
+// another window's switch over this one's.
 // The provider sits above the routes, like the outbox, so a pane that remounts
 // meanwhile still waits.
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 
-// By switch: null while the mutation is in flight, then the chat's revision it
-// committed until the watch shows it.
-type InFlight = Record<string, number | null>;
+/**
+ * A switch from its press until the watch shows what it committed. `revision`
+ * is the newest revision a commit answered and `committed` the value it set;
+ * `latest` is the value drawn meanwhile. The entry goes once the watch shows
+ * `revision`, and with it the values it holds.
+ */
+type Switch = {
+  /** Whether a commit is out. */
+  out: boolean;
+  revision?: number;
+  committed?: unknown;
+  latest?: unknown;
+};
+
+type InFlight = Record<string, Switch>;
+
+/**
+ * By switch whose mutation is out: the newest value switched to meanwhile, if
+ * any. It goes once the mutation answers, so two of a switch's mutations are
+ * never out at once, and none can land after a newer one.
+ */
+type Queued = Map<string, { next?: unknown }>;
 
 type ChatSwitchContextValue = {
   inFlight: InFlight;
   setInFlight: (next: (current: InFlight) => InFlight) => void;
+  queued: Queued;
 };
 
 const ChatSwitchContext = createContext<ChatSwitchContextValue | null>(null);
 
 export function ChatSwitchProvider({ children }: { children: ReactNode }) {
   const [inFlight, setInFlight] = useState<InFlight>({});
-  const value = useMemo(() => ({ inFlight, setInFlight }), [inFlight]);
+  const [queued] = useState<Queued>(() => new Map());
+  const value = useMemo(() => ({ inFlight, setInFlight, queued }), [inFlight, queued]);
   return <ChatSwitchContext.Provider value={value}>{children}</ChatSwitchContext.Provider>;
 }
 
@@ -50,6 +71,8 @@ function without(current: InFlight, key: string): InFlight {
 export type ChatSwitching<T> = {
   /** Whether a switch is in flight, or committed and not yet watched. */
   switching: boolean;
+  /** The value drawn while `switching`, else undefined. */
+  pending: T | undefined;
   switchTo: (value: T) => void;
 };
 
@@ -66,31 +89,68 @@ export function useChatSwitch<T>(
 ): ChatSwitching<T> {
   const ctx = useContext(ChatSwitchContext);
   if (!ctx) throw new Error('useChatSwitch must be used within a ChatSwitchProvider');
-  const { inFlight, setInFlight } = ctx;
-  const committed = inFlight[key];
-  const landed =
-    committed !== undefined && committed !== null && watchedRevision !== undefined && watchedRevision >= committed;
+  const { inFlight, setInFlight, queued } = ctx;
+  const entry = inFlight[key];
+  const revision = entry && !entry.out ? entry.revision : undefined;
+  const landed = revision !== undefined && watchedRevision !== undefined && watchedRevision >= revision;
 
+  // A switch pressed meanwhile is out again, and keeps its entry.
   useEffect(() => {
-    if (landed) setInFlight((current) => without(current, key));
-  }, [landed, key, setInFlight]);
+    if (landed) {
+      setInFlight((current) => {
+        const settled = current[key];
+        return settled && !settled.out && settled.revision === revision ? without(current, key) : current;
+      });
+    }
+  }, [landed, key, revision, setInFlight]);
 
   // A pane that mounts later opens its own list watch, whose snapshot follows a
   // commit that has answered, so the wait goes with the pane that started it. A
   // switch still in flight stays for the next pane.
   useEffect(
-    () => () => setInFlight((current) => (current[key] === null ? current : without(current, key))),
+    () => () =>
+      setInFlight((current) => {
+        const settled = current[key];
+        return settled && !settled.out ? without(current, key) : current;
+      }),
     [key, setInFlight],
   );
 
+  // A switch made while one is out waits for its answer, then commits the newest
+  // value. The wait ends with the newest commit that answered, a commit before
+  // this press's included, since a later one that fails leaves it in the chat.
   const switchTo = (value: T) => {
-    setInFlight((current) => ({ ...current, [key]: null }));
-    void commit(value).then((result) =>
-      setInFlight((current) => (result === undefined ? without(current, key) : { ...current, [key]: result })),
-    );
+    setInFlight((current) => ({ ...current, [key]: { ...current[key], out: true, latest: value } }));
+    const out = queued.get(key);
+    if (out) {
+      out.next = value;
+      return;
+    }
+    const slot: { next?: unknown } = {};
+    queued.set(key, slot);
+    let answered: { revision: number; value: T } | undefined;
+    const run = async (next: T): Promise<void> => {
+      const result = await commit(next);
+      if (result !== undefined) answered = { revision: result, value: next };
+      if (!('next' in slot)) return;
+      const newest = slot.next as T;
+      delete slot.next;
+      await run(newest);
+    };
+    void run(value).then(() => {
+      queued.delete(key);
+      setInFlight((current) => {
+        const before = current[key];
+        const newest = answered?.revision ?? before?.revision;
+        if (newest === undefined) return without(current, key);
+        const committed = answered ? answered.value : before?.committed;
+        return { ...current, [key]: { out: false, revision: newest, committed, latest: committed } };
+      });
+    });
   };
 
-  return { switching: committed !== undefined && !landed, switchTo };
+  const switching = entry !== undefined && !landed;
+  return { switching, pending: switching ? (entry.latest as T) : undefined, switchTo };
 }
 
 /**
@@ -110,7 +170,7 @@ export function usePendingSwitch(key: string): { pending: boolean; run: (mutatio
   if (!ctx) throw new Error('usePendingSwitch must be used within a ChatSwitchProvider');
   const { inFlight, setInFlight } = ctx;
   const run = (mutation: () => Promise<unknown>) => {
-    setInFlight((current) => ({ ...current, [key]: null }));
+    setInFlight((current) => ({ ...current, [key]: { out: true } }));
     const done = () => setInFlight((current) => without(current, key));
     void mutation().then(done, done);
   };

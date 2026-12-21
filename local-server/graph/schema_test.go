@@ -152,6 +152,7 @@ func TestAShellCandidateIsANameAlone(t *testing.T) {
 // it if it does. A resolver error on such a field nulls the item, and the
 // stream then ends (SubscriptionFailureExtension).
 var wholeItemResolvers = map[string]string{
+	"Chat.model":                        "copies the chat's model columns, with no error path",
 	"ChatMessage.thinking":              "reads the message's blocks, with no error path",
 	"ChatMessage.toolCalls":             "reads the message's calls, with no error path",
 	"ChatMessage.citations":             "reads the message's citations, with no error path",
@@ -234,4 +235,26 @@ func resolverFields() map[string]map[string]bool {
 		out[m.Name] = fields
 	}
 	return out
+}
+
+// A send proves only the sandbox it saw: the schema names no refusal for a
+// mode or network the sender saw differently, which a change in another
+// window reaches anyway.
+func TestTheStaleModeAndNetworkRefusalsAreGone(t *testing.T) {
+	gone := []string{"KUBETAIL_CHAT_NETWORK_CHANGED", "KUBETAIL_CHAT_PERMISSION_MODE_CHANGED"}
+	for _, src := range sources {
+		for _, code := range gone {
+			if strings.Contains(src.Input, code) {
+				t.Errorf("%s names %s", src.Name, code)
+			}
+		}
+		if !strings.Contains(src.Input, "KUBETAIL_CHAT_SANDBOX_CHANGED") {
+			t.Errorf("%s no longer names the sandbox's refusal", src.Name)
+		}
+	}
+	for _, r := range chatRefusals {
+		if code, _ := r.wire.Extensions["code"].(string); slices.Contains(gone, code) {
+			t.Errorf("chatRefusals maps %v onto %s", r.err, code)
+		}
+	}
 }

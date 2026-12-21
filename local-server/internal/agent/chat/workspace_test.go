@@ -148,7 +148,7 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 
 	_, err = s.SetNetworkEnabled(t.Context(), first.ChatID, true)
 	require.NoError(t, err)
-	switched, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkEnabled: true, NetworkThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", SendContext{})
+	switched, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", SendContext{NetworkEnabled: true})
 	require.NoError(t, err)
 	awaitSettled(t, s, switched.ChatID, switched.ID)
 	assert.Equal(t, "on for this chat", sandboxSectionOf(t, s, first.ChatID)["network"])

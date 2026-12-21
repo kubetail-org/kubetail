@@ -921,17 +921,6 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   chat with a markdown answer and the log viewer with coloured lines, and confirm the webview log
   holds no `csp` record and Trusted Types are enforced (a WebKit before Safari 26 may not).
 
-- **Show a chat's own permission mode before Auto is offered (low; webview owner).** The
-  composer's `ModePopover` (`src/components/chat/chat-composer/mode-popover.tsx`) names the
-  stricter of the chat's mode and its cluster's. So on a Read-only cluster the button says
-  Read-only while a change to a cloud account in the same chat only asks. A click on the ticked
-  row does nothing, so that chat cannot be made Read-only. Today every change asks or is refused,
-  because Auto cannot be picked. With an account at Auto, a chat with no mode of its own would
-  say Read-only while a change to that account runs unasked.
-  - **Fix:** tick the chat's stored mode, or nothing while it follows its accounts, and let a
-    click on Read-only set it whenever the chat's own mode is not Read-only.
-  - **Trigger:** before Auto is offered, in this menu or in Settings › Permissions.
-
 - **Learn a static-key AWS login's account from STS (medium; Local-Server owner).** With static
   keys the SDK gives no account id, so `awsproxy` decides every change as an unknown account's
   (each asks) and sends no `X-Amz-Expected-Bucket-Owner`; a bucket changing hands within the

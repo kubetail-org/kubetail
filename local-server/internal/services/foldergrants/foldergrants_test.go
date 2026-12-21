@@ -90,7 +90,7 @@ func exec(t *testing.T, db *appdb.DB, q string, args ...any) {
 func seedChat(t *testing.T, db *appdb.DB) apimeta.ChatID {
 	t.Helper()
 	id := appdb.NewID()
-	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, created_at, updated_at) VALUES (?, '1', 'chat', 0, 0)`, id)
+	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES (?, '1', 'chat', 'manual', 'fake', 'fake', 0, 0)`, id)
 	return apimeta.ChatID(id)
 }
 

@@ -58,20 +58,32 @@ vi.mock('@/lib/kube-config', () => ({
 }));
 // Whether the machine offers a sandbox, which the composer's switch and the
 // transcript's headings both follow.
-const { useSandboxMock, sandboxRetry, switchState, networkSwitchState, modeSwitchState, sandboxDefault } = vi.hoisted(
-  () => ({
-    useSandboxMock: vi.fn(),
-    sandboxRetry: vi.fn(),
-    switchState: { switching: false, setSandboxDisabled: vi.fn() },
-    networkSwitchState: { switching: false, setNetworkEnabled: vi.fn() },
-    modeSwitchState: { switching: false, setPermissionMode: vi.fn(), watchedRevision: undefined as number | undefined },
-    sandboxDefault: {
-      value: undefined as { sandboxDisabled: boolean; clusterOverride: boolean } | undefined,
-      changing: false,
-      clusterID: undefined as string | null | undefined,
-    },
-  }),
-);
+const {
+  useSandboxMock,
+  sandboxRetry,
+  switchState,
+  networkSwitchState,
+  modeSwitchState,
+  modelSwitchState,
+  sandboxDefault,
+} = vi.hoisted(() => ({
+  useSandboxMock: vi.fn(),
+  sandboxRetry: vi.fn(),
+  switchState: { switching: false, setSandboxDisabled: vi.fn() },
+  networkSwitchState: { switching: false, setNetworkEnabled: vi.fn() },
+  modeSwitchState: { switching: false, setPermissionMode: vi.fn(), watchedRevision: undefined as number | undefined },
+  modelSwitchState: {
+    switching: false,
+    model: { model: { providerID: 'fake', id: 'fake' }, effort: 'high' },
+    setModel: vi.fn(),
+    watched: undefined as { revision: number } | undefined,
+  },
+  sandboxDefault: {
+    value: undefined as { sandboxDisabled: boolean; clusterOverride: boolean } | undefined,
+    changing: false,
+    clusterID: undefined as string | null | undefined,
+  },
+}));
 vi.mock('@/lib/sandbox', () => ({ useSandbox: useSandboxMock }));
 vi.mock('@/lib/sandbox-switch', () => ({ useSandboxSwitch: () => switchState }));
 vi.mock('@/lib/network-switch', () => ({ useNetworkSwitch: () => networkSwitchState }));
@@ -79,6 +91,12 @@ vi.mock('@/lib/permission-mode-switch', () => ({
   usePermissionModeSwitch: (_chatID: string, watchedRevision: number | undefined) => {
     modeSwitchState.watchedRevision = watchedRevision;
     return modeSwitchState;
+  },
+}));
+vi.mock('@/lib/chat-model-switch', () => ({
+  useChatModelSwitch: (_chatID: string, watched: { revision: number } | undefined) => {
+    modelSwitchState.watched = watched;
+    return modelSwitchState;
   },
 }));
 vi.mock('@/lib/sandbox-default', () => ({
@@ -110,12 +128,7 @@ vi.mock('@/components/chat/chat-composer', async () => {
       const { chatID, mode, clusterID, onShowWaiting, onSwitchSandbox, onSwitchPermissionMode } = props;
       const { draft, setDraft, askAgain } = useChatOutbox(mode, chatID, clusterID);
       const ask = () =>
-        askAgain(
-          'hi',
-          { model: { providerID: 'fake', id: 'fake' }, effort: 'high' },
-          { sandboxDisabled: false, networkEnabled: false, permissionMode: null },
-          'f1',
-        );
+        askAgain('hi', { model: { providerID: 'fake', id: 'fake' }, effort: 'high' }, { sandboxDisabled: false }, 'f1');
       return (
         <>
           <div data-testid="composer">
@@ -169,7 +182,7 @@ const chat = (
   clusterID = '1',
   sandboxDisabled = false,
   networkEnabled = false,
-  permissionMode: string | null = null,
+  permissionMode = 'Manual',
 ) => ({
   id,
   title: 'A chat',
@@ -178,6 +191,7 @@ const chat = (
   sandboxDisabled,
   networkEnabled,
   permissionMode,
+  model: { providerID: 'fake', modelID: 'fake', effort: 'high' },
   revision: 1,
   createdAt: '2026-09-01T00:00:00Z',
   updatedAt: '2026-09-01T10:00:00Z',
@@ -264,6 +278,7 @@ beforeEach(() => {
   switchState.switching = false;
   networkSwitchState.switching = false;
   modeSwitchState.switching = false;
+  modelSwitchState.switching = false;
   sandboxDefault.value = undefined;
   sandboxDefault.changing = false;
   kubeContexts.current = [{ clusterID: '1' }, { clusterID: '2' }];
@@ -398,9 +413,9 @@ describe('ChatPane', () => {
     expect(props('transcript')).toMatchObject({ switching: true });
   });
 
-  // A send names the chat's mode as the list watch has it, so both ways of
-  // sending wait for a set in flight, until the watch reaches its revision.
-  it("hands the composer the chat's permission mode and its set, and Ask again the mode", async () => {
+  // Both ways of sending run under the chat's mode, so both are handed it to draw
+  // and to wait on, and wait for a set in flight until the watch reaches its revision.
+  it("hands both the chat's permission mode, and the composer its set", async () => {
     renderPanes().open('c1', { chats: [{ ...chat('c1', '1', false, false, 'ReadOnly'), revision: 5 }] });
     expect(modeSwitchState.watchedRevision).toBe(5);
     expect(props('composer')).toMatchObject({ permissionMode: 'ReadOnly' });
@@ -409,8 +424,8 @@ describe('ChatPane', () => {
     expect(modeSwitchState.setPermissionMode).toHaveBeenCalledWith('ReadOnly');
   });
 
-  // Another window can set the mode while the list reconnects, so the held row's
-  // is not drawn or sent.
+  // The list holds its last rows through a replay, and another window can loosen the
+  // mode meanwhile: the next send would run under a mode the composer does not draw.
   it('hands neither a permission mode while the list reconnects', () => {
     const panes = renderPanes();
     panes.open('c1', { chats: [chat('c1', '1', false, false, 'ReadOnly')], listPhase: 'reconnecting' });
@@ -422,6 +437,20 @@ describe('ChatPane', () => {
     expect(props('transcript')).toMatchObject({ permissionMode: 'Manual' });
   });
 
+  it("hands the composer the chat's model and its set, and both a set in flight", () => {
+    const listed = { ...chat('c1'), revision: 5 };
+    const panes = renderPanes();
+    panes.open('c1', { chats: [listed] });
+    expect(modelSwitchState.watched).toBe(listed);
+    expect(props('composer')).toMatchObject({ chatModel: modelSwitchState.model });
+    expect(props('composer')).not.toHaveProperty('lastAnswer');
+
+    modelSwitchState.switching = true;
+    panes.open('c1', { chats: [listed] });
+    expect(props('composer')).toMatchObject({ switching: true });
+    expect(props('transcript')).toMatchObject({ switching: true });
+  });
+
   it('hands both a permission mode set in flight', () => {
     modeSwitchState.switching = true;
     renderPanes().open('c1', { chats: [chat('c1')] });
@@ -429,10 +458,10 @@ describe('ChatPane', () => {
     expect(props('transcript')).toMatchObject({ switching: true });
   });
 
-  it("hands the composer the chat's network switch and the machine's network, and Ask again the switch", () => {
+  it("hands the composer the chat's network switch and the machine's network", () => {
     renderPanes().open('c1', { chats: [chat('c1', '1', false, true)] });
     expect(props('composer')).toMatchObject({ networkAvailable: true, networkReason: '', networkEnabled: true });
-    expect(props('transcript')).toMatchObject({ networkEnabled: true });
+    expect(props('transcript')).not.toHaveProperty('networkEnabled');
   });
 
   it("hands the composer the chat's switch and both the machine's sandbox", () => {

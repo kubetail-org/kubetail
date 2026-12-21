@@ -3,6 +3,7 @@ title: Decide every target's request by access level, a boundary, a mode and rul
 date: 2026-11-25
 scope: cross-cutting
 status: Accepted
+amended_by: [A chat's settings are its session's, and the Settings panel's modes start new chats](2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md)
 ---
 
 # Decide every target's request by access level, a boundary, a mode and rules over one action

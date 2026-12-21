@@ -24,6 +24,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 )
 
@@ -44,7 +45,7 @@ func sendAndSettle(t *testing.T, s *service, chatID *ChatID, clusterID apimeta.C
 		require.NoError(t, err)
 		disabled = c.SandboxDisabled
 	}
-	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, SendSwitches{SandboxDisabled: disabled}, "fake", "fake", "high", reqID(key), text, SendContext{})
+	msg, err := s.Send(t.Context(), chatID, ModeChat, clusterID, SendSwitches{SandboxDisabled: disabled}, "fake", "fake", "high", reqID(key), text, SendContext{PermissionMode: permissions.ModeManual})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	return msg
@@ -184,7 +185,7 @@ func TestAReplayRendersNoCard(t *testing.T) {
 	s := serviceWithClusterCards(t, clusterCards)
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
-	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "one", SendContext{})
+	again, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "one", newChat)
 	require.NoError(t, err)
 
 	assert.Equal(t, first.ID, again.ID)

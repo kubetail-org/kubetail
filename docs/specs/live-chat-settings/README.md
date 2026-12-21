@@ -6,7 +6,6 @@ A draft PR from `wip/live-chat-settings` into `main` opens once this README is a
 
 | Step | Spec | Builds |
 | --- | --- | --- |
-| 1 | [Make the chat's settings the session's](1-chat-settings.md) | Local-Server, and the webview change that keeps what the composer shows equal to what runs |
 | 2 | [Let the composer set every setting](2-composer.md) | The composer and Settings |
 
 ## Goal

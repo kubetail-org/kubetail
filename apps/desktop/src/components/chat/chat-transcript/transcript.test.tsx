@@ -159,8 +159,7 @@ const draw = (
     approveArmMs?: number;
     sandboxAvailable?: boolean;
     sandboxDisabled?: boolean;
-    networkEnabled?: boolean;
-    permissionMode?: PermissionMode | null;
+    permissionMode?: PermissionMode;
     switching?: boolean;
     mode?: 'chat' | 'dashboard';
     footer?: ReactNode;
@@ -179,8 +178,7 @@ const draw = (
         approveArmMs={props.approveArmMs ?? 0}
         sandboxAvailable={'sandboxAvailable' in props ? props.sandboxAvailable : false}
         sandboxDisabled={'sandboxDisabled' in props ? props.sandboxDisabled : false}
-        networkEnabled={'networkEnabled' in props ? props.networkEnabled : false}
-        permissionMode={'permissionMode' in props ? props.permissionMode : null}
+        permissionMode={'permissionMode' in props ? props.permissionMode : 'Manual'}
         switching={props.switching}
         footer={props.footer}
       />,
@@ -1134,7 +1132,7 @@ describe('ChatTranscript', () => {
     // An answer's Reload asks its question again, on what the answer ran on, once
     // the user has read what goes.
     it("asks an answer's question again from that question", async () => {
-      draw(turns, { sandboxAvailable: true, sandboxDisabled: true, networkEnabled: false });
+      draw(turns, { sandboxAvailable: true, sandboxDisabled: true });
       fireEvent.click(reloads()[3]);
       expect(screen.getByRole('dialog')).toHaveAccessibleName('Ask again?');
       expect(sendMock).not.toHaveBeenCalled();
@@ -1146,7 +1144,6 @@ describe('ChatTranscript', () => {
           chatID: 'c1',
           fromID: 'q2',
           sandboxDisabled: true,
-          networkEnabled: false,
           providerID: 'fake',
           modelID: 'fake',
           effort: 'high',
@@ -1273,8 +1270,7 @@ describe('ChatTranscript', () => {
             chatID="c1"
             clusterID="1"
             sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         ),
       );
@@ -1295,7 +1291,7 @@ describe('ChatTranscript', () => {
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
       unmount();
 
-      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { networkEnabled: undefined }]) {
+      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { permissionMode: undefined }]) {
         const view = draw(turns, { sandboxAvailable: true, ...props });
         for (const button of reloads()) expect(button).toBeDisabled();
         view.unmount();
@@ -1305,30 +1301,6 @@ describe('ChatTranscript', () => {
       fireEvent.click(reloads()[3]);
       await confirm('Ask again');
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
-    });
-
-    // A resend names no mode, so a reconnect of the chat list, which hides the
-    // mode, keeps Ask again alone from sending.
-    it('sends while the chat list reconnects, and Ask again waits for it', async () => {
-      const failedLast = [
-        ...turns.slice(0, 3),
-        msg({ id: 'a2', seq: 4, status: 'Failed', content: [], error: 'boom' }),
-      ];
-      draw(failedLast, { sandboxAvailable: true, permissionMode: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-      for (const button of [...reloads(), ...edits()]) expect(button).toBeEnabled();
-
-      fireEvent.click(edits()[0]);
-      expect(screen.queryByText('This chat is busy. You can send once it is done.')).toBeNull();
-      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), {
-        target: { value: 'what is a deployment?' },
-      });
-      await confirm('Send');
-      expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ fromID: 'q1', content: 'what is a deployment?', sandboxDisabled: false }),
-        expect.anything(),
-      );
-      expect(sendMock.mock.calls[0][0]).not.toHaveProperty('permissionMode');
     });
 
     // A question of notices alone has nothing to ask, and a question with no
@@ -1372,8 +1344,7 @@ describe('ChatTranscript', () => {
             chatID="c1"
             clusterID="1"
             sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         );
       const view = draw(turns);
@@ -1498,8 +1469,7 @@ describe('ChatTranscript', () => {
               chatID="c1"
               clusterID="1"
               sandboxDisabled={false}
-              networkEnabled={false}
-              permissionMode={null}
+              permissionMode="Manual"
             />
           ) : null,
         );
@@ -1551,8 +1521,7 @@ describe('ChatTranscript', () => {
           chatID="c1"
           clusterID="1"
           sandboxDisabled={false}
-          networkEnabled={false}
-          permissionMode={null}
+          permissionMode="Manual"
           footer={<Composer />}
         />,
       );
@@ -1610,8 +1579,7 @@ describe('ChatTranscript', () => {
             chatID="c1"
             clusterID="1"
             sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         );
       const view = draw(turns);
@@ -1646,8 +1614,7 @@ describe('ChatTranscript', () => {
             chatID="c1"
             clusterID="1"
             sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         ),
       );
@@ -1673,8 +1640,7 @@ describe('ChatTranscript', () => {
             chatID="c1"
             clusterID="1"
             sandboxDisabled={false}
-            networkEnabled={false}
-            permissionMode={null}
+            permissionMode="Manual"
           />,
         ),
       );
@@ -1720,23 +1686,16 @@ describe('ChatTranscript', () => {
       expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ sandboxDisabled: true }), expect.anything());
     });
 
-    it('asks again with the network switch the chat has', async () => {
-      draw(failed, { sandboxAvailable: true, networkEnabled: true });
+    // Ask again runs under the chat's mode and network as they are then.
+    it('asks again naming no mode or network of the chat', async () => {
+      draw(failed, { sandboxAvailable: true });
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
       expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ networkEnabled: true, networkThisTurn: false }),
+        expect.objectContaining({ chatID: 'c1', permissionMode: null, networkEnabled: false }),
         expect.anything(),
       );
-    });
-
-    it('asks again with the permission mode the chat has', async () => {
-      draw(failed, { sandboxAvailable: true, permissionMode: 'ReadOnly' });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
-      });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'ReadOnly' }), expect.anything());
     });
 
     it('is not offered before the cluster is ready', () => {
@@ -1745,18 +1704,14 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
-    it('is not offered before the list delivers the permission mode', () => {
-      draw(failed, { sandboxAvailable: true, permissionMode: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
-    it('is not offered before the list delivers the network switch', () => {
-      draw(failed, { sandboxAvailable: true, networkEnabled: undefined });
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
     it('is not offered before the list delivers the switch', () => {
       draw(failed, { sandboxAvailable: true, sandboxDisabled: undefined });
+      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
+    });
+
+    // The list holds its last rows through a replay, so its mode may be another's by now.
+    it("is not offered while the chat's mode is unknown", () => {
+      draw(failed, { sandboxAvailable: true, permissionMode: undefined });
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
