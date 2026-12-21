@@ -6,7 +6,6 @@ A draft PR from `wip/live-chat-settings` into `main` opens once this README is a
 
 | Step | Spec | Builds |
 | --- | --- | --- |
-| 2 | [Let the composer set every setting](2-composer.md) | The composer and Settings |
 
 ## Goal
 

@@ -34,6 +34,12 @@ describe('NetworkSwitch', () => {
     expect(button()).toHaveTextContent('Network on');
   });
 
+  // The icon says it where the composer's settings row is narrow.
+  it('reads its label where the settings row is too narrow to draw it', () => {
+    render(<NetworkSwitch networkEnabled={false} available switching={false} onSwitch={onSwitch} />);
+    expect(screen.getByText('No network')).toHaveClass('@max-[18rem]/settings:sr-only');
+  });
+
   // Before the list watch delivers the chat, it reads as a chat starts: no network.
   it('is drawn disabled as No network before the chat arrives', () => {
     render(<NetworkSwitch networkEnabled={undefined} available switching={false} onSwitch={onSwitch} />);

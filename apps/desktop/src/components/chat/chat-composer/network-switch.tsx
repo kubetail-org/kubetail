@@ -14,9 +14,9 @@
 
 // The chat's switch between its sandboxed commands reaching the internet and not.
 // Turning it on is said in a dialog before it is done; turning it off needs no
-// warning. What the chat runs with is the row's, so the button draws the list
-// watch's value and never its own. The mutation is `useNetworkSwitch`'s
-// (`@/lib/network-switch`).
+// warning. The button draws the value it is handed and never its own: an open
+// chat's row off the list watch, whose mutation is `useNetworkSwitch`'s
+// (`@/lib/network-switch`), or a new chat's outbox entry.
 import { Button } from '@kubetail/ui/elements/button';
 import { Globe, GlobeOff } from 'lucide-react';
 import { useState } from 'react';
@@ -24,7 +24,10 @@ import { useState } from 'react';
 import { Dialog } from '@/components/primitives/dialog';
 
 type NetworkSwitchProps = {
-  /** The chat's switch. Undefined until the list watch delivers the chat. */
+  /**
+   * The chat's switch: an open chat's off the list watch, undefined until it
+   * delivers the chat; a new chat's from its outbox entry.
+   */
   networkEnabled: boolean | undefined;
   /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
   available: boolean | undefined;
@@ -59,7 +62,8 @@ export function NetworkSwitch({ networkEnabled, available, switching, onSwitch }
         onClick={onClick}
       >
         {networkEnabled ? <Globe aria-hidden /> : <GlobeOff aria-hidden />}
-        {networkEnabled ? 'Network on' : 'No network'}
+        {/* Read, not drawn, where the composer's settings row is narrow: the icon says it. */}
+        <span className="@max-[18rem]/settings:sr-only">{networkEnabled ? 'Network on' : 'No network'}</span>
       </Button>
       <Dialog
         open={confirming}

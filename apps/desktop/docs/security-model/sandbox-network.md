@@ -46,9 +46,10 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 
 ### NET-3
 
-- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`
+- **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`, `src/components/chat/chat-composer/composer.tsx`, `src/lib/chat-outbox.tsx`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's settings are its session's](../security/2026-12-21-a-chats-settings-are-its-sessions.md)
 - `TestTheNetworkSwitchIsTheChats`, `TestLeavingTheSandboxTurnsNetworkOff`, `TestSend_ExistingChatRunsUnderChatModeAndNetwork` — the switch is the chat's row, on only while the chat is in the sandbox, and a send runs under it whatever it names.
+- `network-switch.test.tsx`, `composer.test.tsx`, `chat-outbox.test.tsx` — the composer draws the switch in the sandbox, turns it on only through its confirm, keeps a new chat's to the sandbox, and names it on the create.
 - Note: the scopes are the user's.
 
 ### NET-4
