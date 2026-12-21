@@ -1223,38 +1223,6 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'paused' }));
     });
 
-    it('names the grep in effect under the bar while the box holds other text', async () => {
-      const s = scripted();
-      mount(action({ grep: 'error' }), { toolbarSlot: slot });
-      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      const box = within(slot).getByRole('textbox', { name: 'Grep' });
-      expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
-
-      fireEvent.change(box, { target: { value: '' } });
-      expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('Showing lines matching /error/');
-      // Typed, `error` ignores case; the agent's `error` reads `(?-i)error` in the box.
-      fireEvent.change(box, { target: { value: 'error' } });
-      expect(screen.getByTestId('log-viewer-grep-applied')).toBeInTheDocument();
-      fireEvent.change(box, { target: { value: '(?-i)error' } });
-      expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
-    });
-
-    it('names no grep while the box holds text that submits it', async () => {
-      const s = scripted();
-      mount(action({ grep: '(?i)error' }), { toolbarSlot: slot });
-      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      fireEvent.change(within(slot).getByRole('textbox', { name: 'Grep' }), { target: { value: '(?i)error' } });
-      expect(screen.queryByTestId('log-viewer-grep-applied')).not.toBeInTheDocument();
-    });
-
-    it('names a grep with an invisible character even while the box holds it', async () => {
-      const s = scripted();
-      mount(action({ grep: 'err\u200Bor' }), { toolbarSlot: slot });
-      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      const named = screen.getByTestId('log-viewer-grep-applied');
-      expect(within(named).getByTitle('An invisible character')).toBeInTheDocument();
-    });
-
     it('reports the feed as failed when the landing fails', async () => {
       const s = scripted();
       const onFeed = vi.fn();
@@ -1263,13 +1231,26 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       expect(onFeed).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'failed' }));
     });
 
-    it('says no search is applied while the box holds a pattern not yet applied', async () => {
+    it('draws no banner under the bar while the box holds text that is not the grep in effect', async () => {
       const s = scripted();
-      mount(action(), { toolbarSlot: slot });
+      mount(action({ grep: 'error' }), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      fireEvent.click(within(slot).getByRole('button', { name: 'Search' }));
-      fireEvent.change(within(slot).getByRole('textbox', { name: 'Grep' }), { target: { value: 'panic' } });
-      expect(screen.getByTestId('log-viewer-grep-applied')).toHaveTextContent('No search applied');
+      const box = within(slot).getByRole('textbox', { name: 'Grep' });
+      for (const value of ['', 'panic', '(?-i)error']) {
+        fireEvent.change(box, { target: { value } });
+        expect(screen.queryByText(/No search applied|Showing lines matching/)).not.toBeInTheDocument();
+      }
+    });
+
+    it('spells a grep with an invisible character in the box’s tooltip', async () => {
+      const s = scripted();
+      mount(action({ grep: 'err\u200Bor' }), { toolbarSlot: slot });
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(within(slot).getByRole('textbox', { name: 'Grep' })).toHaveAttribute(
+        'title',
+        'Searching for /err\\u{200B}or/',
+      );
+      expect(screen.queryByText(/Showing lines matching/)).not.toBeInTheDocument();
     });
   });
 });
