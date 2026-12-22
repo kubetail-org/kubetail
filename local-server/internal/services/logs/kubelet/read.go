@@ -164,7 +164,7 @@ func start(ctx context.Context, get Getter, l Log, o Options, read func(*reader)
 	go func() {
 		defer out.Close()
 		defer cancel()
-		rd := &reader{ctx: ctx, get: get, Key: l.Key, place: l.Place, instance: l.Instance, finished: l.Finished, o: o, out: out}
+		rd := &reader{ctx: ctx, get: get, Key: l.Key, previous: l.Previous, place: l.Place, instance: l.Instance, finished: l.Finished, o: o, out: out}
 		err := read(rd)
 		switch {
 		case errors.Is(err, errShort), errors.Is(err, ErrRetired):
@@ -188,6 +188,7 @@ type reader struct {
 	ctx          context.Context
 	get          Getter
 	Key          logline.StreamKey
+	previous     bool
 	place        logline.Place
 	instance     string
 	finished     bool
@@ -669,7 +670,7 @@ func (r *reader) sinceSecond() time.Time {
 // the log endpoint takes sinceTime to the second.
 func (r *reader) query(since time.Time) url.Values {
 	q := url.Values{"timestamps": {"true"}, "container": {r.Key.ContainerName}}
-	if r.Key.Previous {
+	if r.previous {
 		q.Set("previous", "true")
 	}
 	if !since.IsZero() {
