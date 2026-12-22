@@ -10,7 +10,7 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 | --- | --- | --- | --- |
 | NET-1 | On Linux a sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Without it the command has a network namespace of its own and a seccomp filter admitting only IP sockets. | **Enforced** on Linux | — |
 | NET-2 | On macOS a sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Without it the command reaches the profile's one TCP endpoint and socket. | **Enforced** on macOS | — |
-| NET-3 | The user turns network on by the chat's switch behind a confirm, or by a request that shows the one command. The switch is a capability of the chat's sandbox record: it is kept while the chat is outside, applies only in the sandbox, and a send runs under it whatever it names. | **Enforced** | A chat that leaves the sandbox with network on has it again on coming back, with no dialog. The dialog that turned it on says so. |
+| NET-3 | The user turns network on by the chat's switch behind a confirm, or by a request that shows the one command. The switch is a capability of the chat's sandbox record, which its next run starts with: it is kept while the chat is outside, applies only in the sandbox, and a send runs under it whatever it names. | **Enforced** | A chat that leaves the sandbox with network on has it again on coming back, with no dialog. The dialog that turned it on says so. Turning it off takes it from no work already running. |
 | NET-5 | A call that asks for network alone waits on the user. | **Enforced** | — |
 | NET-6 | A monitor never has network. | **Enforced** | — |
 | NET-7 | The run takes the side of the sandbox and the network its gate decided, and its row says both. | **Enforced** | — |
@@ -46,7 +46,8 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 ### NET-3
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`, `src/components/chat/chat-composer/composer.tsx`, `src/lib/chat-outbox.tsx`
-- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md)
+- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md), [a run holds the settings it started with](../security/2026-12-22-a-run-holds-the-settings-it-started-with.md)
+- `TestAChatsChangeReachesNoActiveRun` — a run keeps the network it started with.
 - `TestSetSandbox_LeavesTheOtherFieldAlone`, `TestAChatBackInTheSandboxHasItsNetworkAgain` — leaving the sandbox keeps the switch, and back in the next command has network.
 - `TestAnyStoredSandboxRecordReadsWhole`, `TestAnUnusableSandboxRecordConfinesTheCommand` — a stored record Kubetail cannot use gives no network.
 - `TestASendProvesNoSetting`, `TestSend_ExistingChatRunsUnderChatModeAndNetwork` — a send runs under the chat's switch whatever it names.

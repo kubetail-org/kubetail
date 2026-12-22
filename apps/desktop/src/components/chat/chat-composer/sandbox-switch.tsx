@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The chat's switch between running its commands in the sandbox and outside it.
+// The switch between the chat's next run starting in the sandbox and outside it.
 // Leaving the sandbox is said in a dialog before it is done; coming back needs no
 // warning. It draws the value it is handed and never its own.
 import { Button } from '@kubetail/ui/elements/button';
@@ -20,6 +20,8 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
+
+import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
 
 type SandboxSwitchProps = {
   /** `SandboxSettings.enabled`, undefined until the chat is known. */
@@ -51,8 +53,7 @@ export function SandboxSwitch({ enabled, disabled, onSwitch }: SandboxSwitchProp
         title="Run this chat's commands outside the sandbox?"
         description={
           'Every command will run as you, with your files, your credentials and the network, after you approve it. ' +
-          "Kubetail's sandbox will not confine it. This applies from the next command, for agents already working in this chat too. " +
-          'Commands already approved or running keep their current access.'
+          `Kubetail's sandbox will not confine it. This applies ${APPLIES_FROM} ${RUNNING_WORK_KEEPS}`
         }
       >
         <div className="flex justify-end gap-2">

@@ -128,7 +128,7 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 
 	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
-	assert.Equal(t, "on for this chat", sandboxFieldsOf(t, s, first.ChatID)["network"])
+	assert.Equal(t, "on", sandboxFieldsOf(t, s, first.ChatID)["network"])
 
 	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")

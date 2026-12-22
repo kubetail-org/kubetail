@@ -18,6 +18,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -40,11 +41,12 @@ import (
 // withNetwork is a machine whose sandbox can give a command the internet.
 var withNetwork = sandbox.State{Available: true, NetworkAvailable: true}
 
-// patchSandbox sets the chat's sandbox as the user does, and answers the chat.
+// patchSandbox sets the chat's sandbox as the user does, and answers the chat. It
+// fails the test without ending it, so a tool may call it on its turn's goroutine.
 func patchSandbox(t *testing.T, s *service, id ChatID, patch SandboxSettingsPatch) Chat {
 	t.Helper()
 	c, err := s.SetSandbox(t.Context(), id, patch)
-	require.NoError(t, err)
+	assert.NoError(t, err)
 	return c
 }
 
@@ -89,7 +91,7 @@ func (c *commandTool) Approval(ctx context.Context, rt tools.Runtime, input json
 		a.Side, a.Sandboxed, a.Skip = tools.InSandbox, true, true
 		switch {
 		case sb.Network:
-			a.Network = session.NetworkChat
+			a.Network = session.NetworkSandbox
 		case string(input) == networkCall:
 			a.Network, a.Skip = session.NetworkApproved, false
 		}
@@ -333,16 +335,18 @@ func TestAnUnusableSandboxRecordConfinesTheCommand(t *testing.T) {
 
 // --- the live switch ---
 
-// A chat's session reads the row at each read. A chat that cannot be read, or
-// is gone, is an error, never a side.
-func TestAChatsSessionReadsItsSandboxLive(t *testing.T) {
+// A run's session reads the run's row at each read. A run that cannot be read,
+// or is gone, is an error, never a side.
+func TestARunsSessionReadsItsSandboxLive(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
+	grantable(t, s)
 	s.sandboxState = withNetwork
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	sess := s.sessionFor(c.ID)
-	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
+	run := startRun(t, s, c.ID)
+	sess := s.sessionFor(run, c.ID, c.ClusterID)
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
 
 	got, err := sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
@@ -356,11 +360,11 @@ func TestAChatsSessionReadsItsSandboxLive(t *testing.T) {
 	assert.Error(t, err, "nor does it answer no folders")
 	_, err = sess.SandboxedFolders(failed)
 	assert.Error(t, err, "nor to an approved command")
-	_, err = s.sessionFor(ChatID(appdb.NewID())).ReadSandbox(t.Context())
-	assert.ErrorIs(t, err, ErrChatGone)
+	_, err = s.sessionFor(newRunID(), c.ID, c.ClusterID).ReadSandbox(t.Context())
+	assert.ErrorIs(t, err, ErrRunGone)
 }
 
-// A set reaches a running turn's next command: coming in confines it, unasked,
+// A set of a run reaches its next command: coming in confines it, unasked,
 // and leaving makes it ask before it runs outside. The command authorized
 // before keeps its side.
 func TestASetReachesTheTurnsNextCommand(t *testing.T) {
@@ -371,10 +375,9 @@ func TestASetReachesTheTurnsNextCommand(t *testing.T) {
 			t.Parallel()
 
 			var s *service
-			sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
+			sh := &commandTool{name: "sh", ran: func(_ tools.Runtime, n int) {
 				if n == 0 {
-					_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: &in})
-					assert.NoError(t, err)
+					patchRunSandbox(t, s, runAsking(t, s), SandboxSettingsPatch{Enabled: &in})
 				}
 			}}
 			s = startServiceWithTool(t, sh)
@@ -398,16 +401,16 @@ func TestASetReachesTheTurnsNextCommand(t *testing.T) {
 	}
 }
 
-// A set reaches an agent that started before it, at its next command.
-func TestASetReachesARunningSubagent(t *testing.T) {
+// A set of a subagent's run reaches its next command, and its parent and the chat
+// keep theirs.
+func TestASetReachesARunningSubagentAlone(t *testing.T) {
 	t.Parallel()
 
 	var s *service
-	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
+	sh := &commandTool{name: "sh", ran: func(_ tools.Runtime, n int) {
 		if n == 0 {
 			subagentFake(s, "Look.").SetToolCalls(commandCall)
-			_, err := s.SetSandbox(context.Background(), rt.ChatID, networkPatch(true))
-			assert.NoError(t, err)
+			patchRunSandbox(t, s, runAsking(t, s), networkPatch(true))
 		}
 	}}
 	s = startServiceWithAgent(t, sh)
@@ -420,7 +423,11 @@ func TestASetReachesARunningSubagent(t *testing.T) {
 
 	runs := subagentRuns(t, s.db, msg.RunID)
 	require.Len(t, runs, 1)
-	assert.Equal(t, []string{"ran in the sandbox, network=", "ran in the sandbox, network=chat"}, resultsOf(t, s, runs[0].id))
+	assert.Equal(t, []string{"ran in the sandbox, network=", "ran in the sandbox, network=sandbox"}, resultsOf(t, s, runs[0].id))
+	assert.Equal(t, inSandbox, runSettingsOf(t, s, msg.RunID).Sandbox)
+	c, _, err := s.Get(t.Context(), msg.ChatID)
+	require.NoError(t, err)
+	assert.Equal(t, inSandbox, c.Sandbox)
 }
 
 // Leaving keeps network: back in the sandbox a command reaches the internet
@@ -438,7 +445,7 @@ func TestAChatBackInTheSandboxHasItsNetworkAgain(t *testing.T) {
 
 	msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
 
-	assert.Equal(t, []string{"ran in the sandbox, network=chat"}, resultsOf(t, s, msg.RunID))
+	assert.Equal(t, []string{"ran in the sandbox, network=sandbox"}, resultsOf(t, s, msg.RunID))
 }
 
 // A turn is offered the same tools and system prompt on either side: the box
@@ -486,10 +493,10 @@ func TestAResendAndASetDoNotExcludeEachOther(t *testing.T) {
 // --- a request is good for the side it was made on ---
 
 // withdrawnIn and withdrawnOutside are what the model reads for a withdrawn
-// command, by where the chat's commands run now.
+// command, by where its run's commands run now.
 const (
-	withdrawnIn      = "The chat's sandbox setting changed before this command was approved, so it did not run. Commands now run in the sandbox. Send it again if it is still needed."
-	withdrawnOutside = "The chat's sandbox setting changed before this command was approved, so it did not run. Commands now run outside the sandbox, each after the user approves it. Send it again if it is still needed."
+	withdrawnIn      = "Your commands' sandbox setting changed before this command was approved, so it did not run. Commands now run in the sandbox. Send it again if it is still needed."
+	withdrawnOutside = "Your commands' sandbox setting changed before this command was approved, so it did not run. Commands now run outside the sandbox, each after the user approves it. Send it again if it is still needed."
 )
 
 // outsideChat is a chat whose commands run outside the sandbox.
@@ -510,10 +517,10 @@ func assertWithdrawn(t *testing.T, s *service, msg ChatMessage, text string) {
 	assert.Equal(t, ApprovalWithdrawn, approvalRows(t, s.db)[0].status)
 }
 
-// Turning the sandbox on withdraws a command that waits to run outside it: it
-// does not run, a late approval finds nothing, and the model is told where
-// commands run now.
-func TestAWaitingCommandIsWithdrawnWhenTheChatComesIn(t *testing.T) {
+// Setting a run inside withdraws its command that waits to run outside: it does
+// not run, a late approval finds nothing, and the model is told where its
+// commands run now, whatever side the chat is on.
+func TestAWaitingCommandIsWithdrawnWhenItsRunComesIn(t *testing.T) {
 	t.Parallel()
 
 	sh := &commandTool{name: "sh"}
@@ -524,7 +531,7 @@ func TestAWaitingCommandIsWithdrawnWhenTheChatComesIn(t *testing.T) {
 	msg := send(t, s, &c.ID, "1", "hi")
 	_, id := awaitRequest(t, s, msg)
 
-	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)})
+	patchRunSandbox(t, s, msg.RunID, SandboxSettingsPatch{Enabled: new(true)})
 
 	settled := awaitSettled(t, s, c.ID, msg.ID)
 	assertWithdrawn(t, s, msg, withdrawnIn)
@@ -537,32 +544,40 @@ func TestAWaitingCommandIsWithdrawnWhenTheChatComesIn(t *testing.T) {
 	assert.Zero(t, sh.runs)
 }
 
-// A subagent's waiting command is withdrawn as its parent's is.
-func TestASubagentsWaitingCommandIsWithdrawn(t *testing.T) {
+// A set of a run withdraws no other run's request: a subagent's waits on while
+// its parent's run comes in, and is withdrawn by a set of its own.
+func TestASetOfARunWithdrawsItsOwnRequestsAlone(t *testing.T) {
 	t.Parallel()
 
+	tt := newTaskTool()
 	sh := &commandTool{name: "sh"}
-	s := startServiceWithAgent(t, sh)
+	s := startServiceWithAgent(t, sh, tt)
 	s.sandboxState = withNetwork
 	c := outsideChat(t, s)
-	fakeOf(s).SetToolCalls(agentCall("Look."))
+	// A task of the parent's own keeps its run active past its answer.
+	fakeOf(s).SetToolCalls(taskCall(), agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(commandCall)
 	msg := send(t, s, &c.ID, "1", "look")
 	awaitSettled(t, s, c.ID, msg.ID)
-	awaitCall(t, s, c.ID, msg.ID, "sh", ToolCallAwaitingApproval)
-
-	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)})
-
-	awaitTasks(t, s, c.ID)
+	_, asked := awaitCall(t, s, c.ID, msg.ID, "sh", ToolCallAwaitingApproval)
 	runs := subagentRuns(t, s.db, msg.RunID)
 	require.Len(t, runs, 1)
+
+	patchRunSandbox(t, s, msg.RunID, SandboxSettingsPatch{Enabled: new(true)})
+
+	s.turnsMu.Lock()
+	assert.Contains(t, s.pending, asked.Approval.ID, "the subagent's still waits")
+	s.turnsMu.Unlock()
+	patchRunSandbox(t, s, runs[0].id, SandboxSettingsPatch{Enabled: new(true)})
+	testutil.Recv(t, tt.ready, "the parent's task").exit(0)
+	awaitTasks(t, s, c.ID)
 	assert.Equal(t, []string{withdrawnIn}, resultsOf(t, s, runs[0].id))
 	assert.Zero(t, sh.runs)
 }
 
 // Leaving the sandbox withdraws a sandboxed command that waits for network: it
 // never runs outside on that request.
-func TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves(t *testing.T) {
+func TestAWaitingNetworkRequestIsWithdrawnWhenItsRunLeaves(t *testing.T) {
 	t.Parallel()
 
 	sh := &commandTool{name: "sh"}
@@ -572,7 +587,7 @@ func TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves(t *testing.T) {
 	msg := send(t, s, nil, "1", "hi")
 	awaitRequest(t, s, msg)
 
-	patchSandbox(t, s, msg.ChatID, SandboxSettingsPatch{Enabled: new(false)})
+	patchRunSandbox(t, s, msg.RunID, SandboxSettingsPatch{Enabled: new(false)})
 
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	assertWithdrawn(t, s, msg, withdrawnOutside)
@@ -586,8 +601,7 @@ func TestASetBetweenTheGateAndTheRequestOpensNone(t *testing.T) {
 
 	var s *service
 	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: new(true)})
-		assert.NoError(t, err)
+		patchRunSandbox(t, s, s.turnOf(rt.ChatID).runID, SandboxSettingsPatch{Enabled: new(true)})
 	}}
 	s = startServiceWithTool(t, sh)
 	s.sandboxState = withNetwork
@@ -604,30 +618,30 @@ func TestASetBetweenTheGateAndTheRequestOpensNone(t *testing.T) {
 	assert.Empty(t, s.pending)
 }
 
-// An approval is not written when the chat's sandbox cannot be read.
-func TestAnApprovalWhoseChatIsGoneIsNotWritten(t *testing.T) {
+// An approval is not written when its run's sandbox cannot be read.
+func TestAnApprovalWhoseRunIsGoneIsNotWritten(t *testing.T) {
 	t.Parallel()
 
 	s := startServiceWithTool(t, &commandTool{name: "sh"})
 	j := &runJournal{s: s}
 	a := approval{Status: ApprovalPending}
 
-	err := j.endApproval(t.Context(), &waiter{chatID: "gone", side: tools.OutsideSandbox}, &a, decision{status: ApprovalApproved})
+	err := j.endApproval(t.Context(), &waiter{runID: "gone", side: tools.OutsideSandbox}, &a, decision{status: ApprovalApproved})
 
-	require.ErrorIs(t, err, ErrChatGone)
+	require.ErrorIs(t, err, ErrRunGone)
 	assert.Equal(t, ApprovalPending, a.Status)
 	assert.Empty(t, approvalRows(t, s.db))
 }
 
-// A withdrawn command's refusal names no side when the chat cannot be read.
-func TestAWithdrawnCommandWhoseChatIsGoneIsToldNoSide(t *testing.T) {
+// A withdrawn command's refusal names no side when its run cannot be read.
+func TestAWithdrawnCommandWhoseRunIsGoneIsToldNoSide(t *testing.T) {
 	t.Parallel()
 
 	s := startServiceWithTool(t, &commandTool{name: "sh"})
 
 	var refusal *tools.Refusal
 	require.ErrorAs(t, s.withdrawn(t.Context(), "gone"), &refusal)
-	assert.Equal(t, "The chat's sandbox setting changed before this command was approved, so it did not run. "+
+	assert.Equal(t, "Your commands' sandbox setting changed before this command was approved, so it did not run. "+
 		"Send it again if it is still needed.", refusal.Result)
 }
 
@@ -640,10 +654,7 @@ func TestASetWhileAnAnswerIsWrittenWithdrawsIt(t *testing.T) {
 	s := startServiceWithTool(t, sh)
 	s.sandboxState = withNetwork
 	c := outsideChat(t, s)
-	s.beforeAnswer = func() {
-		_, err := s.SetSandbox(context.Background(), c.ID, SandboxSettingsPatch{Enabled: new(true)})
-		assert.NoError(t, err)
-	}
+	s.beforeAnswer = func() { patchRunSandbox(t, s, s.turnOf(c.ID).runID, SandboxSettingsPatch{Enabled: new(true)}) }
 	fakeOf(s).SetToolCalls(commandCall)
 	msg := send(t, s, &c.ID, "1", "hi")
 	_, id := awaitRequest(t, s, msg)
@@ -655,17 +666,14 @@ func TestASetWhileAnAnswerIsWrittenWithdrawsIt(t *testing.T) {
 	assert.Zero(t, sh.runs)
 }
 
-// A denial stands whatever the chat's sandbox did meanwhile.
+// A denial stands whatever its run's sandbox did meanwhile.
 func TestADenialIsNeverWithdrawn(t *testing.T) {
 	t.Parallel()
 
 	s := startServiceWithTool(t, &commandTool{name: "sh"})
 	s.sandboxState = withNetwork
 	c := outsideChat(t, s)
-	s.beforeAnswer = func() {
-		_, err := s.SetSandbox(context.Background(), c.ID, SandboxSettingsPatch{Enabled: new(true)})
-		assert.NoError(t, err)
-	}
+	s.beforeAnswer = func() { patchRunSandbox(t, s, s.turnOf(c.ID).runID, SandboxSettingsPatch{Enabled: new(true)}) }
 	fakeOf(s).SetToolCalls(commandCall)
 	msg := send(t, s, &c.ID, "1", "hi")
 	_, id := awaitRequest(t, s, msg)
@@ -676,32 +684,48 @@ func TestADenialIsNeverWithdrawn(t *testing.T) {
 	assert.Equal(t, ApprovalDenied, approvalRows(t, s.db)[0].status)
 }
 
-// A request is good while the chat is on its side: outside, in, then outside
-// again before it opens leaves it standing, and it runs where it says.
-func TestARequestStandsOnceTheChatIsBackOnItsSide(t *testing.T) {
+// A request is good while its run is on its side: a run that comes in and leaves
+// again before its request waits, or while its approval is written, leaves it
+// standing, and it runs where it says.
+func TestARequestStandsOnceItsRunIsBackOnItsSide(t *testing.T) {
 	t.Parallel()
 
-	var s *service
-	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
-		for _, in := range []bool{true, false} {
-			_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: &in})
-			assert.NoError(t, err)
-		}
-	}}
-	s = startServiceWithTool(t, sh)
-	s.sandboxState = withNetwork
-	c := outsideChat(t, s)
-	fakeOf(s).SetToolCalls(commandCall)
+	for _, name := range []string{"before it waits", "while its approval is written"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	msg := send(t, s, &c.ID, "1", "hi")
-	_, id := awaitRequest(t, s, msg)
-	approve(t, s, id, true)
+			var (
+				s    *service
+				chat ChatID
+			)
+			roundTrip := func() {
+				for _, in := range []bool{true, false} {
+					patchRunSandbox(t, s, s.turnOf(chat).runID, SandboxSettingsPatch{Enabled: &in})
+				}
+			}
+			sh := &commandTool{name: "sh"}
+			if name == "before it waits" {
+				sh.gated = func(tools.Runtime, int) { roundTrip() }
+			}
+			s = startServiceWithTool(t, sh)
+			if name == "while its approval is written" {
+				s.beforeAnswer = roundTrip
+			}
+			s.sandboxState = withNetwork
+			chat = outsideChat(t, s).ID
+			fakeOf(s).SetToolCalls(commandCall)
 
-	awaitSettled(t, s, c.ID, msg.ID)
-	assert.Equal(t, []string{"ran outside"}, resultsOf(t, s, msg.RunID))
+			msg := send(t, s, &chat, "1", "hi")
+			_, id := awaitRequest(t, s, msg)
+			approve(t, s, id, true)
+
+			awaitSettled(t, s, chat, msg.ID)
+			assert.Equal(t, []string{"ran outside"}, resultsOf(t, s, msg.RunID))
+		})
+	}
 }
 
-// With no sandbox every command runs outside, whatever the chat's switch says, so
+// With no sandbox every command runs outside, whatever the run's switch says, so
 // its request stands.
 func TestARequestStandsOnAMachineWithNoSandbox(t *testing.T) {
 	t.Parallel()
@@ -712,7 +736,7 @@ func TestARequestStandsOnAMachineWithNoSandbox(t *testing.T) {
 	msg := send(t, s, nil, "1", "hi")
 	_, id := awaitRequest(t, s, msg)
 
-	patchSandbox(t, s, msg.ChatID, SandboxSettingsPatch{Enabled: new(true)})
+	patchRunSandbox(t, s, msg.RunID, SandboxSettingsPatch{Enabled: new(true)})
 	approve(t, s, id, true)
 
 	awaitSettled(t, s, msg.ChatID, msg.ID)
@@ -743,7 +767,7 @@ func TestWhatASetDoesNotWithdraw(t *testing.T) {
 			msg := send(t, s, nil, "1", "hi")
 			_, id := awaitRequest(t, s, msg)
 
-			patchSandbox(t, s, msg.ChatID, tc.patch)
+			patchRunSandbox(t, s, msg.RunID, tc.patch)
 			approve(t, s, id, true)
 
 			awaitSettled(t, s, msg.ChatID, msg.ID)
@@ -761,7 +785,11 @@ func sectionsTold(t *testing.T, f *llm.Fake) []string {
 	t.Helper()
 	requests := f.Requests()
 	require.NotEmpty(t, requests)
-	messages := requests[len(requests)-1].Messages
+	return sectionsIn(requests[len(requests)-1].Messages)
+}
+
+// sectionsIn is the Sandbox sections in the round a request carries last.
+func sectionsIn(messages []llm.Message) []string {
 	var out []string
 	for _, b := range messages[len(messages)-1].Blocks {
 		if b.Type == llm.BlockContext {
@@ -775,30 +803,34 @@ func sectionsTold(t *testing.T, f *llm.Fake) []string {
 const (
 	toldOutside = "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```"
 	toldIn      = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```"
-	toldNetwork = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"on for this chat\"}\n```"
+	toldNetwork = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"on\"}\n```"
 )
 
 // A change made while a tool runs is told with that round's results, before the
 // model writes its next command: the side, the network, a folder grant or a
-// cloud platform's switch. With no change nothing is told.
+// cloud platform's switch. With no change, and for the chat's own sandbox, nothing
+// is told.
 func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 	t.Parallel()
 
 	for name, tc := range map[string]struct {
-		change func(t *testing.T, s *service, id ChatID, home string)
+		change func(t *testing.T, s *service, tn *turn, home string)
 		want   string
 	}{
-		"nothing": {func(*testing.T, *service, ChatID, string) {}, ""},
-		"the side": {func(t *testing.T, s *service, id ChatID, _ string) {
-			patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: new(false)})
+		"nothing": {func(*testing.T, *service, *turn, string) {}, ""},
+		"the chat's sandbox": {func(t *testing.T, s *service, tn *turn, _ string) {
+			patchSandbox(t, s, tn.chatID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
+		}, ""},
+		"the side": {func(t *testing.T, s *service, tn *turn, _ string) {
+			patchRunSandbox(t, s, tn.runID, SandboxSettingsPatch{Enabled: new(false)})
 		}, `{"commands":"outside"}`},
-		"the network": {func(t *testing.T, s *service, id ChatID, _ string) {
-			patchSandbox(t, s, id, networkPatch(true))
-		}, `"network":"on for this chat"`},
-		"a folder grant": {func(t *testing.T, s *service, id ChatID, home string) {
-			grantFolder(t, s.grants, id, home, foldercheck.Read)
+		"the network": {func(t *testing.T, s *service, tn *turn, _ string) {
+			patchRunSandbox(t, s, tn.runID, networkPatch(true))
+		}, `"network":"on"`},
+		"a folder grant": {func(t *testing.T, s *service, tn *turn, home string) {
+			grantFolder(t, s.grants, tn.chatID, home, foldercheck.Read)
 		}, `"read":["`},
-		"a cloud platform's switch": {func(t *testing.T, s *service, _ ChatID, _ string) {
+		"a cloud platform's switch": {func(t *testing.T, s *service, _ *turn, _ string) {
 			require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
 		}, `{"commands":"sandboxed","network":"off"}`},
 	} {
@@ -811,7 +843,7 @@ func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 				chat ChatID
 			)
 			tool := testTool{name: "change", run: func(context.Context, json.RawMessage) (string, bool) {
-				tc.change(t, s, chat, home)
+				tc.change(t, s, s.turnOf(chat), home)
 				return "done", false
 			}}
 			s = startServiceWithTool(t, tool)
@@ -835,16 +867,15 @@ func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 	}
 }
 
-// Repeated switches reach the same run: each change is told, the return
-// included, though it is what the turn started with, and the next question
-// after it says the section again, since the newest question's is stale.
+// Repeated sets reach the same run: each change is told, the return included,
+// though it is what the turn started with. The next question says the chat's
+// again, since the run was told otherwise after the last one said it.
 func TestEveryChangeIsToldTheReturnIncluded(t *testing.T) {
 	t.Parallel()
 
 	var s *service
-	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: new(n > 0)})
-		assert.NoError(t, err)
+	sh := &commandTool{name: "sh", ran: func(_ tools.Runtime, n int) {
+		patchRunSandbox(t, s, runAsking(t, s), SandboxSettingsPatch{Enabled: new(n > 0)})
 	}}
 	s = startServiceWithTool(t, sh)
 	s.sandboxState = withNetwork
@@ -869,9 +900,8 @@ func TestASubagentIsToldOfAChange(t *testing.T) {
 	t.Parallel()
 
 	var s *service
-	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, networkPatch(true))
-		assert.NoError(t, err)
+	sh := &commandTool{name: "sh", ran: func(tools.Runtime, int) {
+		patchRunSandbox(t, s, runAsking(t, s), networkPatch(true))
 	}}
 	s = startServiceWithAgent(t, sh)
 	s.sandboxState = withNetwork
@@ -885,15 +915,14 @@ func TestASubagentIsToldOfAChange(t *testing.T) {
 	assert.Equal(t, []string{toldNetwork}, sectionsTold(t, looker))
 }
 
-// A subagent started after a change starts from the chat's sandbox as it is,
-// whatever its parent's question said.
+// A subagent started after a set of its parent starts from its parent's sandbox as
+// it is, whatever the parent's question said.
 func TestASubagentStartsFromTheSandboxAsItIs(t *testing.T) {
 	t.Parallel()
 
 	var s *service
-	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: new(false)})
-		assert.NoError(t, err)
+	sh := &commandTool{name: "sh", ran: func(tools.Runtime, int) {
+		patchRunSandbox(t, s, runAsking(t, s), SandboxSettingsPatch{Enabled: new(false)})
 	}}
 	s = startServiceWithAgent(t, sh)
 	s.sandboxState = withNetwork
@@ -906,6 +935,129 @@ func TestASubagentStartsFromTheSandboxAsItIs(t *testing.T) {
 	require.NotEmpty(t, looker.Requests())
 	brief := looker.Requests()[0].Messages[0].Blocks[0]
 	assert.Contains(t, brief.Text, toldOutside)
+	assert.Equal(t, runSettingsOf(t, s, msg.RunID), runSettingsOf(t, s, subagentRuns(t, s.db, msg.RunID)[0].id))
+}
+
+// A set of the parent between the Agent tool's reads and the subagent's insert is
+// what the subagent's row, its brief and what it is next told say: outside, or
+// back in with the folders read afresh.
+func TestASubagentsBriefSaysWhatItsInsertRead(t *testing.T) {
+	t.Parallel()
+
+	for name, in := range map[string]bool{"its parent leaves": false, "its parent comes in": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := startServiceWithAgent(t, &commandTool{name: "sh"})
+			code := filepath.Join(grantable(t, s), "code")
+			s.sandboxState = withNetwork
+			c := seedChat(t, s.db, aChat("1", time.Now()))
+			grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
+			patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(!in)})
+			var once sync.Once
+			s.onFoldersRead = func() {
+				// A send and a notice turn read theirs with no turn on the chat.
+				tn := s.turnOf(c.ID)
+				if tn == nil {
+					return
+				}
+				once.Do(func() {
+					run := tn.runID
+					patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: &in})
+					_, err := s.SetRunPermissionMode(context.Background(), run, permissions.ModeReadOnly)
+					assert.NoError(t, err)
+				})
+			}
+			fakeOf(s).SetToolCalls(agentCall("Look."))
+			looker := subagentFake(s, "Look.")
+			looker.SetToolCalls(commandCall)
+
+			msg := send(t, s, &c.ID, "1", "look")
+			awaitSettled(t, s, c.ID, msg.ID)
+			if !in {
+				_, asked := awaitCall(t, s, c.ID, msg.ID, "sh", ToolCallAwaitingApproval)
+				approve(t, s, asked.Approval.ID, true)
+			}
+			awaitTasks(t, s, c.ID)
+
+			runs := subagentRuns(t, s.db, msg.RunID)
+			require.Len(t, runs, 1)
+			want := RunSettings{Sandbox: SandboxSettings{Enabled: in}, PermissionMode: permissions.ModeReadOnly}
+			assert.Equal(t, want, runSettingsOf(t, s, runs[0].id))
+			brief := looker.Requests()[0].Messages[0].Blocks[0].Text
+			assert.Equal(t, in, strings.Contains(brief, `"commands":"sandboxed"`))
+			path, err := json.Marshal(code)
+			require.NoError(t, err)
+			assert.Equal(t, in, strings.Contains(brief, string(path)))
+			assert.Empty(t, sectionsTold(t, looker), "nothing to correct at its next model call")
+		})
+	}
+}
+
+// An Agent call whose parent's run is gone starts nothing.
+func TestASubagentOfAGoneRunIsNotStarted(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithAgent(t)
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	tn := &turn{runJournal: &runJournal{s: s, chatID: c.ID, runID: "gone", openTool: &toolCallEntry{}, target: fakeTarget(s)}}
+
+	_, err := tn.Start(t.Context(), tools.Delegation{Prompt: "Look."})
+
+	assert.ErrorIs(t, err, ErrRunGone)
+	assert.Zero(t, tableCount(t, s.db, "agent_runs"))
+}
+
+// A subagent whose parent's row or folders cannot be read before its insert, in it
+// or after the parent came into the sandbox is not started.
+func TestASubagentWhoseSandboxCannotBeReadIsNotStarted(t *testing.T) {
+	t.Parallel()
+
+	dropFolders := func(t *testing.T, s *service, _ RunID) { exec(t, s.db, `DROP TABLE folder_grants`) }
+	for name, tc := range map[string]struct {
+		outside       bool
+		before, after func(*testing.T, *service, RunID)
+		want          string
+	}{
+		"its folders": {before: dropFolders, want: "folder_grants"},
+		"its parent, in the insert": {
+			after: func(t *testing.T, s *service, _ RunID) { exec(t, s.db, `DELETE FROM chats`) },
+			want:  ErrRunGone.Error(),
+		},
+		"its folders, once its parent came in": {
+			outside: true,
+			after: func(t *testing.T, s *service, run RunID) {
+				patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true)})
+				dropFolders(t, s, run)
+			},
+			want: "folder_grants",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := startServiceWithAgent(t)
+			grantable(t, s)
+			s.sandboxState = withNetwork
+			c := seedChat(t, s.db, aChat("1", time.Now()))
+			run := startRun(t, s, c.ID)
+			if tc.outside {
+				patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false)})
+			}
+			if tc.before != nil {
+				tc.before(t, s, run)
+			}
+			if tc.after != nil {
+				s.onFoldersRead = func() { tc.after(t, s, run) }
+			}
+			tn := &turn{runJournal: &runJournal{s: s, chatID: c.ID, runID: run, openTool: &toolCallEntry{}, target: fakeTarget(s)}}
+
+			_, err := tn.Start(t.Context(), tools.Delegation{Prompt: "Look."})
+
+			assert.ErrorContains(t, err, tc.want)
+			assert.Zero(t, tableCount(t, s.db, "background_tasks"))
+		})
+	}
 }
 
 // A run knows what it was last told, which its tools' results are read against:
@@ -926,24 +1078,29 @@ func TestARunKnowsTheSandboxItWasTold(t *testing.T) {
 	} {
 		s := &service{sandboxState: tc.state}
 		state := sandboxState{sandbox: tc.chat}
-		got, ok := s.newBriefing("", s.withSandbox("", state), tc.chat).told()
+		got, ok := s.newBriefing("", "", "", s.withSandbox("", state), tc.chat).told()
 		assert.Equal(t, tc.ok, ok, name)
 		assert.Equal(t, tc.want, got, name)
 	}
 }
 
-// A chat whose sandbox cannot be read tells the model nothing.
+// A run whose sandbox or folders cannot be read tells the model nothing.
 func TestAnUnreadSandboxTellsNothing(t *testing.T) {
 	t.Parallel()
 
-	s := newTestService(t)
+	s := startServiceWithAgent(t)
+	grantable(t, s)
 	s.sandboxState = withNetwork
-	b := s.newBriefing(ChatID(appdb.NewID()), toldIn, inSandbox)
+	run := seedRun(t, s)
+	exec(t, s.db, `DROP TABLE folder_grants`)
+	for name, id := range map[string]RunID{"its row": newRunID(), "its folders": run} {
+		b := s.newBriefing(id, ChatID(appdb.NewID()), "1", toldNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}})
 
-	assert.Empty(t, b.update(t.Context()))
-	told, ok := b.told()
-	assert.True(t, ok)
-	assert.Equal(t, session.Sandbox{Enabled: true}, told)
+		assert.Empty(t, b.update(t.Context()), name)
+		told, ok := b.told()
+		assert.True(t, ok, name)
+		assert.Equal(t, session.Sandbox{Enabled: true, Network: true}, told, name)
+	}
 }
 
 // --- the folders of a send ---
@@ -1002,7 +1159,7 @@ func TestASendReadsTheFoldersOfAChatThatComesIn(t *testing.T) {
 	assert.Len(t, questions(t, s, c.ID), 1)
 }
 
-// A command approved in the sandbox keeps its folders when the chat leaves before
+// A command approved in the sandbox keeps its folders when its run leaves before
 // it starts; one that reads the switch has none.
 func TestAnApprovedCommandKeepsItsFolders(t *testing.T) {
 	t.Parallel()
@@ -1011,8 +1168,10 @@ func TestAnApprovedCommandKeepsItsFolders(t *testing.T) {
 	code := filepath.Join(grantable(t, s), "code")
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
-	sess := s.sessionFor(c.ID)
-	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
+	run := startRun(t, s, c.ID)
+	sess := s.sessionFor(run, c.ID, c.ClusterID)
+	s.sandboxState = withNetwork
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false)})
 
 	folders, err := sess.SandboxedFolders(t.Context())
 	require.NoError(t, err)

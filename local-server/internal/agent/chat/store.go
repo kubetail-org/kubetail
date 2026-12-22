@@ -271,7 +271,7 @@ func scanChat(s scanner) (Chat, error) {
 	return c, nil
 }
 
-// storedPermissionMode is a chat's stored mode, read-only for any value
+// storedPermissionMode is a chat's or a run's stored mode, read-only for any value
 // Kubetail cannot use, the empty string included, so a bad value never loosens
 // a decision.
 func storedPermissionMode(stored string) permissions.Mode {
@@ -287,7 +287,7 @@ func storedPermissionMode(stored string) permissions.Mode {
 // the question TriggerMessageID, with the three names the send asked for. A
 // subagent's run is running, under ParentID, with the AgentType that ran and the
 // Task it was handed. A monitor's run is queued under ClusterID, with no chat,
-// its Task the brief.
+// its Task the brief. Each names its RunSettings.
 type agentRun struct {
 	ID               RunID
 	ParentID         RunID
@@ -299,9 +299,10 @@ type agentRun struct {
 	ModelID          string
 	Effort           string // "" where the model has no such knob, stored NULL
 	Dialect          llm.Dialect
-	Task             string
-	AppVersion       string
-	CreatedAt        time.Time
+	RunSettings
+	Task       string
+	AppVersion string
+	CreatedAt  time.Time
 }
 
 // llmCallEntry is an llm_calls row as the turn holds it: what was sent and when,
@@ -475,7 +476,7 @@ func insertMessage(ctx context.Context, st stmts, m ChatMessage, requestKey stri
 func insertRun(ctx context.Context, st stmts, r agentRun) error {
 	_, err := st.Exec(ctx, stmtInsertRun,
 		string(r.ID), r.AppVersion, string(r.ChatID), string(r.TriggerMessageID),
-		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), millis(r.CreatedAt))
+		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), marshalSandbox(r.Sandbox), string(r.PermissionMode), millis(r.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert run: %w", err)
 	}
@@ -486,7 +487,7 @@ func insertRun(ctx context.Context, st stmts, r agentRun) error {
 func insertSubagentRun(ctx context.Context, st stmts, r agentRun) error {
 	_, err := st.Exec(ctx, stmtInsertSubagentRun,
 		string(r.ID), string(r.ParentID), r.AgentType, r.AppVersion, string(r.ChatID),
-		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), r.Task, millis(r.CreatedAt), millis(r.CreatedAt))
+		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), marshalSandbox(r.Sandbox), string(r.PermissionMode), r.Task, millis(r.CreatedAt), millis(r.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert subagent run: %w", err)
 	}
@@ -497,7 +498,7 @@ func insertSubagentRun(ctx context.Context, st stmts, r agentRun) error {
 func insertMonitorRun(ctx context.Context, st stmts, r agentRun) error {
 	_, err := st.Exec(ctx, stmtInsertMonitorRun,
 		string(r.ID), r.AppVersion, string(r.ClusterID),
-		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), r.Task, millis(r.CreatedAt))
+		r.ProviderID, r.ModelID, nullString(r.Effort), string(r.Dialect), marshalSandbox(r.Sandbox), string(r.PermissionMode), r.Task, millis(r.CreatedAt))
 	if err != nil {
 		return fmt.Errorf("insert monitor run: %w", err)
 	}

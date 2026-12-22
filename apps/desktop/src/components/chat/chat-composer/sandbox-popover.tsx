@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // The composer's sandbox button and its popup. The button says what the chat's
-// next command gets: the sandbox, with network or without, or the user's machine.
+// next run starts with: the sandbox, with network or without, or the user's machine.
 // The popup sets the chat's sandbox and its network, each confirming what widens
 // it in a dialog, and holds a way to Settings › Sandbox.
 import { Button } from '@kubetail/ui/elements/button';
@@ -28,6 +28,7 @@ import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settin
 import { NetworkSwitch } from './network-switch';
 import { SandboxSwitch } from './sandbox-switch';
 import { SettingsLink } from './settings-link';
+import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
 
 /** What the button says while a change of the chat's sandbox is unconfirmed. */
 const UPDATING = {
@@ -95,7 +96,7 @@ function Row({ name, line, children }: { name: string; line: string | undefined;
 function networkLineOf({ enabled }: SandboxSettings, networkAvailable: boolean | undefined, networkReason: string) {
   if (!enabled) return 'Applies when the sandbox is on.';
   if (networkAvailable === false) return `No network on this machine: ${networkReason}`;
-  return 'Sandboxed commands can reach the internet. Changes apply to newly authorized commands.';
+  return `Sandboxed commands can reach the internet. Applies ${APPLIES_FROM}`;
 }
 
 type SandboxPopoverProps = {
@@ -170,6 +171,7 @@ export function SandboxPopover({
               onSwitch={(network) => onSwitch({ capabilities: { network } })}
             />
           </Row>
+          <p className="text-xs text-muted-foreground">{RUNNING_WORK_KEEPS}</p>
         </div>
         <SettingsLink
           pane="Sandbox"

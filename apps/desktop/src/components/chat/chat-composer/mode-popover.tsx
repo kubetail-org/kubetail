@@ -12,9 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's permission-mode button. It names the chat's mode, which alone
-// decides the chat's actions on its cluster. Its popup sets it; Auto is not
-// offered yet. Nothing here picks a mode but the user's click on its row.
+// The composer's permission-mode button. It names the chat's mode, which its next
+// run starts with. Its popup sets it; Auto is not offered yet. Nothing here picks
+// a mode but the user's click on its row.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { Check } from 'lucide-react';
@@ -25,6 +25,7 @@ import { MODES } from '@/lib/permission-modes';
 import { usePermissionModes } from '@/lib/permission-settings';
 
 import { SettingsLink } from './settings-link';
+import { RUNNING_WORK_KEEPS } from './when-settings-apply';
 
 const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.label;
 
@@ -116,6 +117,7 @@ export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: 
             );
           })}
         </ul>
+        <p className="px-4 pb-3 text-xs text-muted-foreground">{RUNNING_WORK_KEEPS}</p>
         <SettingsLink
           pane="Permissions"
           onClick={() => {
@@ -155,6 +157,7 @@ export function OutsideModePopover({ onOpenSettings }: { onOpenSettings: () => v
             Outside the sandbox, every command asks you first, reads included, then runs as you. Turn the sandbox on to
             pick a mode.
           </p>
+          <p className="text-xs text-muted-foreground">{RUNNING_WORK_KEEPS}</p>
         </div>
         <SettingsLink
           pane="Permissions"

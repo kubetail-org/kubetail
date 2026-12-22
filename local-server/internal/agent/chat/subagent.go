@@ -51,15 +51,21 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	state, err := s.sandboxStateOf(ctx, t.chatID)
+	// The subagent answers its parent's task, not the user's screen nor what
+	// the user attached, which the parent hands on in the task when it needs.
+	card = withoutQuestionSections(card)
+	parent, err := s.storedRunSettings(ctx, t.runID)
 	if err != nil {
 		return "", err
 	}
-	// The subagent answers its parent's task, not the user's screen nor what
-	// the user attached, which the parent hands on in the task when it needs.
-	// The card is as old as its question, so its Sandbox section is said afresh.
-	card = s.withSandboxReplaced(withoutQuestionSections(card), state)
-	brief := s.newBriefing(t.chatID, card, state.sandbox)
+	// Read outside the insert, as a send reads its own.
+	state, err := s.sandboxStateOf(ctx, parent.Sandbox, t.chatID, t.clusterID)
+	if err != nil {
+		return "", err
+	}
+	if s.onFoldersRead != nil {
+		s.onFoldersRead()
+	}
 	run := agentRun{
 		ID: newRunID(), ParentID: t.runID, AgentType: d.Type, ChatID: t.chatID,
 		ProviderID: target.Provider.ID, ModelID: target.Model.ID, Effort: target.Effort,
@@ -77,19 +83,26 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 	}}}
 	spec := loop.Turn{
 		Target: target, SystemPrompt: SubagentSystemPrompt(),
-		Messages: []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, s.timeBlock(ctx), d.Prompt)}},
 		// Its prefix is its brief, not the chat's.
 		AffinityKey: string(run.ID),
 		Tools:       SubagentBox(s.boxFor(target, t.disabledTools)),
 		Runtime: tools.Runtime{
-			ClusterID: t.clusterID, ChatID: chatID, Session: session.Narrow(t.session()),
+			ClusterID: t.clusterID, ChatID: chatID, Session: session.Narrow(s.sessionFor(run.ID, chatID, t.clusterID)),
 			Dir: s.chatDir(chatID), Tasks: s.chatTasks(chatID, c.runJournal), Files: runStamps{},
-			ToldSandbox: brief.told,
 		},
-		Tell: brief.update, MaxToolCalls: MaxSubagentToolCalls, DefaultToolTimeout: defaultToolTimeout,
+		MaxToolCalls: MaxSubagentToolCalls, DefaultToolTimeout: defaultToolTimeout,
 	}
+	timeBlock := s.timeBlock(ctx)
 	rec := taskRecord{
 		write: func(ctx context.Context, st stmts) error {
+			parent, err := requireRunSettings(ctx, st, t.runID)
+			if err != nil {
+				return err
+			}
+			if parent.Sandbox.Enabled && !state.sandbox.Enabled {
+				return errFoldersMoved
+			}
+			run.RunSettings, state.sandbox = parent, parent.Sandbox
 			if err := insertSubagentRun(ctx, st, run); err != nil {
 				return err
 			}
@@ -99,7 +112,7 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		takeBack: func(ctx context.Context, st stmts) error { return deleteRun(ctx, st, run.ID) },
 		end:      c.end,
 	}
-	id, _, err := s.startTask(chatID, t.runID, linked.ID, rec, func(f *os.File) (tools.Task, error) {
+	start := func(f *os.File) (tools.Task, error) {
 		// The last moment before the subagent starts: a Cancel during the row
 		// write starts nothing, rather than an agent under a call that answered
 		// cancelled, whose id the model never saw. It reads the turn's context,
@@ -108,8 +121,22 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		if err := t.ctx.Err(); err != nil {
 			return nil, err
 		}
+		// The card is as old as its question, so its Sandbox section says what the
+		// insert read.
+		card := s.withSandboxReplaced(card, state)
+		brief := s.newBriefing(run.ID, chatID, t.clusterID, card, state.sandbox)
+		spec.Messages = []llm.Message{{Role: string(RoleUser), Blocks: subagentMessage(card, timeBlock, d.Prompt)}}
+		spec.Runtime.ToldSandbox, spec.Tell = brief.told, brief.update
 		return startAgentTask(c, spec, f), nil
-	})
+	}
+	id, _, err := s.startTask(chatID, t.runID, linked.ID, rec, start)
+	if errors.Is(err, errFoldersMoved) {
+		// The parent came into the sandbox after it was read outside.
+		if state, err = s.sandboxStateOf(ctx, SandboxSettings{Enabled: true}, chatID, t.clusterID); err != nil {
+			return "", err
+		}
+		id, _, err = s.startTask(chatID, t.runID, linked.ID, rec, start)
+	}
 	if err != nil {
 		return "", err
 	}

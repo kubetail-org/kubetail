@@ -50,7 +50,9 @@ describe('NetworkSwitch', () => {
       screen.getByText(
         'Commands in this chat can reach any server on the internet, and send it what they read: ' +
           'cluster data and your workspace. They still hold no credential and cannot read your private files. ' +
-          'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself.',
+          'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself. ' +
+          'This applies from your next message, or sooner if background work finishes and the agent replies. ' +
+          'Work already running keeps the settings it started with.',
       ),
     ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));

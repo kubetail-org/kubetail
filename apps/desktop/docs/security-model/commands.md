@@ -9,10 +9,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
 | CMD-1 | A command outside the sandbox runs only after the user approves that exact command, in the transcript. That is any command in a chat outside it, or any on a machine with no sandbox. No setting, no allowlist and no read is exempt, and nothing falls back to an unconfined run: a sandbox that cannot be read, an approval that names no side and a sandboxed run that cannot be made each start nothing. | **Enforced** | — |
-| CMD-2 | Every command runs under the chat's sandbox and network as they are when it is authorized, whenever its turn or agent started. An authorized command keeps the environment it was authorized with. | **Enforced** | A set stops nothing already approved or running: a command approved outside runs outside though its process starts after the chat comes back in. |
+| CMD-2 | Every command runs under its run's sandbox and network as they are when it is authorized. A run starts with its chat's, a subagent's with its parent run's, and a change of the chat's reaches no active run. An authorized command keeps the environment it was authorized with. | **Enforced** | A set stops nothing already approved or running: a command approved outside runs outside though its process starts after its run comes back in. Turning a chat's sandbox on confines none of its work already running, each command of which still asks outside. |
 | CMD-3 | The model has no way out of the sandbox: `dangerouslyDisableSandbox` is bad input on every machine. | **Enforced** | — |
 | CMD-4 | Only the user moves a chat, open or new, or a new-chat default outside the sandbox, from the composer or Settings, after a dialog. | **Enforced** | — |
-| CMD-5 | A request to run a command is good for the side it was made on. A set of the chat's sandbox withdraws every command that waits for the other side, a subagent's included, and a withdrawn command never runs. | **Enforced** | A request stands when the chat leaves its side and comes back before the withdrawal runs or the request opens. It still runs only on the user's approval, on the side it shows. |
+| CMD-5 | A request to run a command is good for the side it was made on. A set of its run's sandbox withdraws every command of that run that waits for the other side, a set of the chat's withdraws none, and a withdrawn command never runs. | **Enforced** | A request stands when its run leaves its side and comes back before the request waits, or while its approval is being written. It still runs only on the user's approval, on the side it shows. |
 | CMD-6 | Bash is offered to every turn on a model that takes tools, wherever a shell is found. | **Enforced** | — |
 | CMD-7 | An input of any other shape than Bash's own shows no request and runs nothing. | **Enforced** | — |
 | CMD-8 | A reply's requests are put to the user one at a time, in reply order. | **Enforced** | — |
@@ -117,11 +117,13 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-2
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/sandbox.go`
-- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md)
-- `TestAChatsSessionReadsItsSandboxLive`, `TestASetReachesTheTurnsNextCommand` — a set reaches the running turn's next command: in confines it, out makes it ask.
-- `TestASetReachesARunningSubagent` — it reaches the next command of a subagent that started before it.
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md), [a run holds the settings it started with](../security/2026-12-22-a-run-holds-the-settings-it-started-with.md)
+- `TestAChatsChangeReachesNoActiveRun` — a turn, a subagent and a background command keep their sandbox and network when the chat's settings change.
+- `TestTheNextRunStartsWithTheChatsSettings`, `TestASubagentStartsWithItsParentRunsSettings` — where a run's record comes from.
+- `TestARunsSessionReadsItsSandboxLive`, `TestASetReachesTheTurnsNextCommand` — a set of a run reaches its next command: in confines it, out makes it ask.
+- `TestASetReachesARunningSubagentAlone` — a set of a subagent's run reaches it, and neither its parent nor the chat.
 - `TestAnyStoredSandboxRecordReadsWhole`, `TestAnUnusableSandboxRecordConfinesTheCommand` — a stored record Kubetail cannot use reads as in the sandbox, and its command is confined.
-- `TestTheRunTakesTheApprovalsSide`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the side and network of its approval, whatever the chat says since.
+- `TestTheRunTakesTheApprovalsSide`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the side and network of its approval, whatever its run's record says since.
 - `TestABackgroundCommandKeepsItsNetwork` — a background command keeps what it started with.
 
 ### CMD-3
@@ -141,10 +143,12 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-5
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/sandbox.go`
-- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md)
-- `TestAWaitingCommandIsWithdrawnWhenTheChatComesIn`, `TestASubagentsWaitingCommandIsWithdrawn`, `TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves` — a set withdraws every command that waits.
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md), [a run holds the settings it started with](../security/2026-12-22-a-run-holds-the-settings-it-started-with.md)
+- `TestAChatsChangeWithdrawsNothing` — a set of the chat's withdraws no request.
+- `TestAWaitingCommandIsWithdrawnWhenItsRunComesIn`, `TestASetOfARunWithdrawsItsOwnRequestsAlone`, `TestAWaitingNetworkRequestIsWithdrawnWhenItsRunLeaves` — a set of a run withdraws every command of it that waits, and no other run's.
 - `TestASetBetweenTheGateAndTheRequestOpensNone`, `TestASetWhileAnAnswerIsWrittenWithdrawsIt` — a set that lands as a request opens, or as its approval is written, withdraws it too.
-- `TestARequestStandsOnceTheChatIsBackOnItsSide`, `TestARequestStandsOnAMachineWithNoSandbox` — a request stands while the chat's commands run on its side.
+- `TestASetWithdrawsBeforeTheNextSetCommits` — a set withdraws what its run left before the next commits, so none ends a request opened under a later one.
+- `TestARequestStandsOnceItsRunIsBackOnItsSide`, `TestARequestStandsOnAMachineWithNoSandbox` — a request stands while its run's commands run on its side, a round trip before it waits or while its approval is written included.
 - `TestWhatASetDoesNotWithdraw`, `TestADenialIsNeverWithdrawn` — a set of network withdraws nothing, a request on no side of the sandbox stays, and a denial stays a denial.
 - `transcript.test.tsx` — a withdrawn request offers nothing and says why.
 

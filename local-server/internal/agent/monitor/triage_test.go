@@ -97,8 +97,8 @@ func (f *fakeTriager) Triage(ctx context.Context, t Target, uid, brief string, m
 		return TriageResult{}, err
 	}
 	defer tx.Rollback() //nolint:errcheck // committed below on the admitted path
-	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_runs (id, agent_type, app_version, trigger, cluster_id, provider, model, effort, dialect, created_at)
-		VALUES (?, 'monitor', 'test', 'monitor', 'c1', ?, ?, ?, 'fake', 0)`, runID, model.ProviderID, model.ModelID, model.Effort); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, cluster_id, provider, model, effort, dialect, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', ?, 'monitor', 'test', 'monitor', 'c1', ?, ?, ?, 'fake', 0)`, runID, model.ProviderID, model.ModelID, model.Effort); err != nil {
 		return TriageResult{}, err
 	}
 	ok, err := admit(ctx, tx, runID)
@@ -579,8 +579,8 @@ func TestAWorkerThatOutlivedItsRequestWritesNothing(t *testing.T) {
 
 	tx, err := db.Write.BeginTx(t.Context(), nil)
 	require.NoError(t, err)
-	_, err = tx.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
-		VALUES ('run1', 'monitor', 'test', 'monitor', 'c1', 'fake', 'fake', 'fake', 0)`)
+	_, err = tx.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'run1', 'monitor', 'test', 'monitor', 'c1', 'fake', 'fake', 'fake', 0)`)
 	require.NoError(t, err)
 	refusal, err := m.store.admitTriage(t.Context(), tx, req, "run1")
 	require.NoError(t, err)
@@ -599,8 +599,8 @@ func TestAStrandedTriageIsFailedAtStart(t *testing.T) {
 	db := appdbtest.Open(t)
 	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('c1', 'kubeconfig', 0, 0)`)
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
-		VALUES ('run1', 'monitor', 'test', 'monitor', 'c1', 'fake', 'fake', 'fake', 0)`)
+	_, err = db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'run1', 'monitor', 'test', 'monitor', 'c1', 'fake', 'fake', 'fake', 0)`)
 	require.NoError(t, err)
 	insertTriageTarget(t, db, "t1", "k1")
 	insertIncident(t, db, "t1", "i1", "fake.crash", 1)

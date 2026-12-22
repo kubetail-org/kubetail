@@ -10,7 +10,9 @@ The living model is [security-model.md](../security-model.md) (CMD-1, CMD-2, CMD
 
 *Since the same day* the record is one stored value and network its first
 capability, and a request is good for its side, not for one generation. →
-[a sandbox is one stored record](2026-12-22-a-sandbox-is-one-stored-record.md).
+[a sandbox is one stored record](2026-12-22-a-sandbox-is-one-stored-record.md). The record read is
+the run's own, which starts as its chat's, and a chat's set withdraws nothing. →
+[a run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md).
 
 ## The invariant
 
@@ -20,7 +22,7 @@ with.** A command is authorized when its gate lets it run unasked, or when the u
 answer commits.
 
 - **A set reaches the next command** of the running turn (`TestASetReachesTheTurnsNextCommand`) and
-  of a subagent that started before it (`TestASetReachesARunningSubagent`). Turning the sandbox on
+  of a subagent that started before it (`TestASetReachesARunningSubagentAlone`). Turning the sandbox on
   confines that command. Turning it off makes it ask.
 - **What is authorized keeps its environment**: the run takes the side and the network from its
   approval and never reads the chat again (`TestTheRunTakesTheApprovalsSide`,
@@ -45,8 +47,8 @@ So a command runs unconfined only on an approval that names outside and that the
 one its gate read, and three transactions on the one writer compare it:
 
 - **The set** withdraws every waiting command of an older generation, a subagent's included
-  (`TestAWaitingCommandIsWithdrawnWhenTheChatComesIn`, `TestASubagentsWaitingCommandIsWithdrawn`,
-  `TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves`).
+  (`TestAWaitingCommandIsWithdrawnWhenItsRunComesIn`, `TestASetOfARunWithdrawsItsOwnRequestsAlone`,
+  `TestAWaitingNetworkRequestIsWithdrawnWhenItsRunLeaves`).
 - **Opening the request**: one whose chat moved since its gate is never shown
   (`TestASetBetweenTheGateAndTheRequestOpensNone`).
 - **The approving answer**: one whose chat moved is written `Withdrawn`

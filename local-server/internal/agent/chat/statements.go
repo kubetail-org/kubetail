@@ -42,6 +42,9 @@ const (
 	stmtInsertRun
 	stmtInsertSubagentRun
 	stmtInsertMonitorRun
+	stmtSelectRunSettings
+	stmtSelectChatRunSettings
+	stmtSetRunSettings
 	stmtDeleteRun
 	stmtClaimRun
 	stmtWriteContent
@@ -110,7 +113,7 @@ const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, sandbox_json, pe
 const (
 	messageColumns = `id, chat_id, seq, role, content_json, request_key, run_id, commit_revision, created_at`
 	runColumns     = `id, agent_type, app_version, trigger, chat_id, trigger_message_id,
-	provider, model, effort, dialect, status, created_at`
+	provider, model, effort, dialect, sandbox_json, permission_mode, status, created_at`
 	llmCallColumns  = `id, run_id, seq, provider, model, effort, started_at`
 	toolCallColumns = `id, llm_call_id, position, runs_on, tool_name, contract_name, tool_use_id, arguments_json, working_directory, is_sandboxed, environment_json, network, result, error_json,
 	is_mutating, spawned_run_id, status, created_at, started_at, finished_at, shown_action_json`
@@ -197,18 +200,27 @@ var statements = []sqlstmt.Statement{
 	stmtBumpRevision:  sqlstmt.OnWriter(`UPDATE chats SET revision = revision + 1 WHERE id = ? RETURNING revision`),
 	stmtInsertMessage: sqlstmt.OnWriter(`INSERT INTO messages (` + messageColumns + `) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtInsertRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (` + runColumns + `)
-	VALUES (?, 'chat', ?, 'chat', ?, ?, ?, ?, ?, ?, 'queued', ?)`),
+	VALUES (?, 'chat', ?, 'chat', ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`),
 	// A subagent's run goes in running: the goroutine that runs it is the one
 	// inserting it, so there is nothing to claim.
 	stmtInsertSubagentRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger,
-	chat_id, provider, model, effort, dialect, task, status, created_at, started_at)
-	VALUES (?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, 'running', ?, ?)`),
+	chat_id, provider, model, effort, dialect, sandbox_json, permission_mode, task, status, created_at, started_at)
+	VALUES (?, ?, ?, ?, 'agent', ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`),
 	// A monitor's run goes in queued under its cluster, with no chat, and its
 	// first round claims it as a turn's does.
 	stmtInsertMonitorRun: sqlstmt.OnWriter(`INSERT INTO agent_runs (id, agent_type, app_version, trigger,
-	cluster_id, provider, model, effort, dialect, task, status, created_at)
-	VALUES (?, 'monitor', ?, 'monitor', ?, ?, ?, ?, ?, ?, 'queued', ?)`),
-	stmtDeleteRun: sqlstmt.OnWriter(`DELETE FROM agent_runs WHERE id = ?`),
+	cluster_id, provider, model, effort, dialect, sandbox_json, permission_mode, task, status, created_at)
+	VALUES (?, 'monitor', ?, 'monitor', ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`),
+	// OnBoth, since a subagent's insert reads its parent's in its transaction.
+	stmtSelectRunSettings: sqlstmt.OnBoth(`SELECT sandbox_json, permission_mode FROM agent_runs WHERE id = ?`),
+	// A chat's run, with whether it is active: unfinished, or a task it started
+	// still runs, since a command works under its run's settings past the run's end.
+	stmtSelectChatRunSettings: sqlstmt.OnBoth(`SELECT r.sandbox_json, r.permission_mode, r.finished_at IS NULL OR EXISTS (SELECT 1 FROM background_tasks b
+	JOIN tool_calls t ON t.id = b.tool_call_id JOIN llm_calls c ON c.id = t.llm_call_id
+	WHERE c.run_id = r.id AND b.status = 'running')
+	FROM agent_runs r WHERE r.id = ? AND r.chat_id IS NOT NULL`),
+	stmtSetRunSettings: sqlstmt.OnWriter(`UPDATE agent_runs SET sandbox_json = ?, permission_mode = ? WHERE id = ?`),
+	stmtDeleteRun:      sqlstmt.OnWriter(`DELETE FROM agent_runs WHERE id = ?`),
 	// Guarded on queued, so a run a cancel settled first is not restarted.
 	stmtClaimRun:     sqlstmt.OnWriter(`UPDATE agent_runs SET status = 'running', started_at = ? WHERE id = ? AND status = 'queued'`),
 	stmtWriteContent: sqlstmt.OnWriter(`UPDATE messages SET content_json = ? WHERE id = ?`),

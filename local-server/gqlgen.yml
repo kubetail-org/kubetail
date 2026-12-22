@@ -675,8 +675,8 @@ models:
   ToolCallNetwork:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetwork
     enum_values:
-      Chat:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkChat
+      Sandbox:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkSandbox
       Approved:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkApproved
 

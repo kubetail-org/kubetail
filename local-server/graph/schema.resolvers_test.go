@@ -1684,8 +1684,8 @@ func TestChatSendAcceptsAModelOnAnotherDialect(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
-		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
-		 VALUES ('r', 'chat', 'test', 'chat', 'c', 'u', 'anthropic', 'claude-haiku-4-5', 'messages', 'succeeded', 0)`,
+		`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
+		 VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'r', 'chat', 'test', 'chat', 'c', 'u', 'anthropic', 'claude-haiku-4-5', 'messages', 'succeeded', 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
 	} {
 		_, err := db.Write.Exec(stmt)
@@ -1705,8 +1705,8 @@ func TestChatResendReplacesTheTail(t *testing.T) {
 	for _, stmt := range []string{
 		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u', 'c', 0, 'user', '[{"type":"text","text":"hi"}]', 0)`,
-		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
-		 VALUES ('r', 'chat', 'test', 'chat', 'c', 'u', 'fake', 'fake', 'fake', 'succeeded', 0)`,
+		`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, status, created_at)
+		 VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'r', 'chat', 'test', 'chat', 'c', 'u', 'fake', 'fake', 'fake', 'succeeded', 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES ('a', 'c', 1, 'assistant', '[{"type":"text","text":"Hello."}]', 'r', 0)`,
 	} {
 		_, err := db.Write.Exec(stmt)
@@ -2849,8 +2849,8 @@ func TestAnAgentsTaskAndWaitAreServed(t *testing.T) {
 	})
 	resp.Body.Close()
 	for _, q := range []string{
-		`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, result, status, created_at)
-		 SELECT 'sub', run_id, 'general-purpose', 'test', 'agent', chat_id, 'fake', 'fake', 'fake', 'p', 'Two pods.', 'waiting_approval', 0
+		`INSERT INTO agent_runs (sandbox_json, permission_mode, id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, result, status, created_at)
+		 SELECT '{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'sub', run_id, 'general-purpose', 'test', 'agent', chat_id, 'fake', 'fake', 'fake', 'p', 'Two pods.', 'waiting_approval', 0
 		 FROM messages WHERE seq = 1`,
 		`UPDATE tool_calls SET spawned_run_id = 'sub'`,
 		`INSERT INTO background_tasks (id, chat_id, tool_call_id, output_path, status, started_at, finished_at)

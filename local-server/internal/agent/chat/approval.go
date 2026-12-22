@@ -38,15 +38,15 @@ import (
 // answered. Once the decision has committed it stands, and the loop decides what
 // a cancel after it means.
 //
-// A command's request is good while the chat is on the side of the sandbox it was
-// made on. One the chat has left is withdrawn, and answers a *tools.Refusal
+// A command's request is good while its run is on the side of the sandbox it was
+// made on. One the run has left is withdrawn, and answers a *tools.Refusal
 // saying where commands run now.
 //
 // A run with an unansweredLimit, a subagent's, is bounded too: past it the agent
 // is stopped, as the user's Stop would, and the wait ends on that stop's cancel.
 func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Approval) (bool, error) {
 	s := j.s
-	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, side: shown.Side})
+	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, runID: j.runID, side: shown.Side})
 	row := j.newToolCall(call)
 	row.Status, row.IsMutating, row.Cwd, row.Sandboxed = toolAwaitingApproval, true, shown.Cwd, shown.Sandboxed
 	if len(shown.Env) > 0 {
@@ -57,7 +57,7 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 	if err := j.writeWaiting(ctx, w, row, *a); err != nil {
 		s.forget(w)
 		if errors.Is(err, errSandboxMoved) {
-			return false, s.withdrawn(ctx, j.chatID)
+			return false, s.withdrawn(ctx, j.runID)
 		}
 		return false, err
 	}
@@ -77,14 +77,14 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 		return false, err
 	}
 	if a.Status == ApprovalWithdrawn {
-		return false, s.withdrawn(ctx, j.chatID)
+		return false, s.withdrawn(ctx, j.runID)
 	}
 	return a.Status == ApprovalApproved, nil
 }
 
 // writeWaiting writes a pending, with row when it is a call's own first row,
 // and flips the run to waiting_approval, in one transaction on ctx without its
-// cancel. It writes nothing and answers errSandboxMoved when the chat has left
+// cancel. It writes nothing and answers errSandboxMoved when the run has left
 // w's side.
 func (j *runJournal) writeWaiting(ctx context.Context, w *waiter, row *toolCallEntry, a approval) error {
 	wctx := context.WithoutCancel(ctx)
@@ -133,7 +133,7 @@ func (j *runJournal) waitDecision(ctx context.Context, w *waiter) (decision, err
 
 // endApproval writes a's end as d and flips the run back to running, in one
 // transaction on ctx without its cancel, then publishes. An approving d is
-// written withdrawn when the chat has left w's side. a takes the end only once it
+// written withdrawn when the run has left w's side. a takes the end only once it
 // has landed.
 func (j *runJournal) endApproval(ctx context.Context, w *waiter, a *approval, d decision) error {
 	ended := *a
@@ -261,7 +261,7 @@ func (j *runJournal) openAction(ctx context.Context, r tools.ActionRequest) (*ap
 	if call == nil {
 		return nil, nil, errNoRunningCall
 	}
-	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, request: &r})
+	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, runID: j.runID, request: &r})
 	a := &approval{ID: w.id, ToolCallID: call.ID, Status: ApprovalPending, CreatedAt: normalizeTime(s.now()), Request: &r}
 	if err := j.writeWaiting(ctx, w, nil, *a); err != nil {
 		s.forget(w)
@@ -328,14 +328,15 @@ var durationOf = map[ApprovalDecision]permissions.Duration{
 
 // waiter is one request a turn waits on: its channel of one, buffered, so a
 // decision delivered before the turn reaches its select is kept for it; the
-// chat it is in; the action it asks about, nil for a call's own; and the side of
-// the sandbox a command it asks to run is for, zero for any other request.
-// forgotten is set once the turn stops waiting, so a decision claimed
-// meanwhile never puts it back.
+// chat it is in and the run that asks; the action it asks about, nil for a
+// call's own; and the side of the sandbox a command it asks to run is for, zero
+// for any other request. forgotten is set once the turn stops waiting, so a
+// decision claimed meanwhile never puts it back.
 type waiter struct {
 	id        ApprovalID
 	decided   chan decision
 	chatID    ChatID
+	runID     RunID
 	request   *tools.ActionRequest
 	side      tools.Side
 	forgotten bool
@@ -421,7 +422,7 @@ func (s *service) Approve(ctx context.Context, id ApprovalID, d ApprovalDecision
 	return true, nil
 }
 
-// confirmAnswer decides w's action again under the chat's policy as it
+// confirmAnswer decides w's action again under the run's policy as it
 // stands, since a mode or a rule may have tightened while the request waited,
 // and in the same transaction writes the rule a Chat or Always answer adds.
 // Only a grantable ask keeps a Command, Chat or Always answer's duration, as
@@ -438,7 +439,7 @@ func (s *service) confirmAnswer(ctx context.Context, w *waiter, d ApprovalDecisi
 	var reason string
 	var wroteChat, wroteAlways bool
 	err := s.store.InTx(ctx, func(st stmts) error {
-		v, why := s.readPolicy(ctx, st, w.chatID, act.Target, act.Account()).Authorize(act)
+		v, why := s.readPolicy(ctx, st, w.runID, w.chatID, act.Target, act.Account()).Authorize(act)
 		switch {
 		case v.Effect == permissions.Deny:
 			refused, reason = true, why
