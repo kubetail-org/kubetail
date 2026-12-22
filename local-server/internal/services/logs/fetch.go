@@ -889,6 +889,12 @@ func (c pageCursor) farEdge() logline.Bound {
 	return c.start()
 }
 
+// holds is whether the caller has a line of the instance run names, by c's entries.
+func (c pageCursor) holds(run logline.Cursor) bool {
+	e, ok := c.seen[run.ContainerKey]
+	return ok && e.ContainerID == run.ContainerID
+}
+
 // keyFor is where ps's read starts: past its entry, else past at, else from the
 // window's edge that way, a counted edge still to be found read as its range
 // bound. A key short of the window's known near edge is clipped to it, so a page
@@ -1734,10 +1740,10 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 	}
 	var finished []logstore.Stream
 	for _, st := range streams {
-		if st.previous != "" && st.previousFinishedAt != 0 {
+		if st.last != "" && st.last != st.gen.instance && st.lastFinishedAt != 0 {
 			finished = append(finished, logstore.Stream{
 				Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName,
-				ContainerID: st.previous, FinishedAt: st.previousFinishedAt,
+				ContainerID: st.last, FinishedAt: st.lastFinishedAt,
 			})
 		}
 	}

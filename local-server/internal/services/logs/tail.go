@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"iter"
 	"maps"
 	"regexp"
 	"slices"
@@ -55,11 +56,16 @@ const (
 // resolves its view again, so a burst of frames costs one resolve.
 const tailSettle = 250 * time.Millisecond
 
+// tailInstanceWait is how long the read of an instance may go without progress while
+// a later instance of its container waits for it: room for four tries of a transient
+// failure under the backoff.
+const tailInstanceWait = 30 * time.Second
+
 // TailRequest is one tail. It starts from now, or from Since, that moment's
 // lines included, or from Cursor, a page's Next or Follow: each stream reads past
 // where the page left it, and the scope is the cursor's. Seen, sent with either,
-// is the last line the caller has of each stream: that stream reads past its
-// line, and a stream not in Seen reads from the start. MaxMessageBytes cuts each
+// is the last line the caller has of each container: that container reads past its
+// line, and one not in Seen reads from the start. MaxMessageBytes cuts each
 // message, 0 for the service's own cap; ForModel redacts it first, as a page's.
 type TailRequest struct {
 	Scope
@@ -98,15 +104,16 @@ const (
 
 // TailFromCursor is q's scope's lines on cluster id as they are written, from q's start.
 // The lines are read from the cluster cache's log file, which a tailer per stream
-// writes, shared by every tail of it: each stream is walked from its own
-// watermark on every commit to it, and its lines go out in line order, so lines
-// are ordered per container. A scope with no container yet — a Job not
+// writes, shared by every tail of it. The tail has one reader per instance, whichever
+// sources lead to it, walked from its own watermark on every commit, so a line goes out
+// once. Lines are ordered per container: an instance's in line order, after every
+// earlier instance's. A scope with no container yet — a Job not
 // scheduled, a Deployment at zero — waits for its pods.
 //
 //  1. A tail starts from now, from Since, a moment whose lines are in, or from
 //     Cursor, a page's Next or Follow, whose scope it reads. Cursor beside Since,
 //     or Seen beside neither, is conflicting-parameters.
-//  2. Seen is the last line the caller has of each stream: that stream reads
+//  2. Seen is the last line the caller has of each container: that container reads
 //     past it, never before the start; every other from the start. Beside a
 //     Cursor it merges into the cursor's entries, the newer line standing.
 //  3. A tail from a Cursor reads every line a poll of it would, then goes on
@@ -116,7 +123,8 @@ const (
 //     ForModel, cut after logline.ForModel.
 //  5. A stream the server refuses, ends or finds too loud sends a stream-skipped
 //     Notice once, unless the server ends it because its container is waiting to
-//     start.
+//     start. The rest of an instance no source leads to since a restart is a Gap
+//     instead, when it cannot be read.
 //  6. A tail hands out no cursor: what a caller needs to go on is its start
 //     and the lines it saw, sent back as Seen.
 //  7. A tail whose start is not now first reads the instances only the file
@@ -155,9 +163,9 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q Ta
 	owned, stop := context.WithCancel(ctx)
 	f := &cursorTail{
 		s: s, id: id, scope: scope, start: start, maxMessage: maxMessage, forModel: q.ForModel, grep: grep, tails: s.registryFor(id, t), target: t,
-		streams: map[logline.StreamKey]*tracked{}, nodes: map[string]logline.Place{},
-		deleted: map[int]string{}, podUIDs: map[int]string{}, gone: map[int]bool{}, listed: map[string]bool{}, held: map[int64]func(){},
-		dueHub: mpsc.New[logline.StreamKey](0, mpsc.WithKeepOpen()), endedHub: mpsc.New[*handle](0, mpsc.WithKeepOpen()),
+		containers: map[podContainer]*containerTail{}, nodes: map[string]logline.Place{},
+		deleted: map[int]string{}, podUIDs: map[int]string{}, gone: map[int]bool{}, listed: map[string]bool{},
+		dueHub: mpsc.New[*wait](0, mpsc.WithKeepOpen()), endedHub: mpsc.New[*handle](0, mpsc.WithKeepOpen()),
 		filled: make(chan fillDone),
 	}
 	if err := f.open(owned, q.Since == nil && q.Cursor == nil); err != nil {
@@ -260,6 +268,7 @@ func (f *cursorTail) open(ctx context.Context, fromNow bool) error {
 		if f.only, f.releaseOnly, err = f.s.fileOnlyStreams(ctx, f.file, t, []pageQuery{start}); err != nil {
 			return err
 		}
+		f.only = slices.DeleteFunc(f.only, f.passed)
 	}
 	if t.noNodes != nil && len(f.only) == 0 {
 		return t.noNodes
@@ -270,8 +279,10 @@ func (f *cursorTail) open(ctx context.Context, fromNow bool) error {
 
 // close lets go of what open took, as far as it got, and every row the tail holds.
 func (f *cursorTail) close() {
-	for _, release := range f.held {
-		release()
+	for rd := range f.readers() {
+		if rd.releaseRow != nil {
+			rd.releaseRow()
+		}
 	}
 	if f.releaseOnly != nil {
 		f.releaseOnly()
@@ -374,10 +385,10 @@ func (f *cursorTail) watchEnded(w objectWatch) error {
 	return nil
 }
 
-// cursorTail is one tail's state. Its streams are reconciled against the view after
-// every event — a pod or workload frame, a node's labels moving, a tailer's end, a
-// retry — by one rule: a container the view wants is tailed unless it ended at the
-// generation the view sees now.
+// cursorTail is one tail's state. Its readers, one per instance, are reconciled
+// against the view after every event — a pod or workload frame, a node's labels
+// moving, a tailer's end, a retry — by one rule: an instance the view wants is read
+// unless it is done, or stopped at the generation the view sees now.
 type cursorTail struct {
 	s     *Service
 	id    cluster.ClusterID
@@ -402,32 +413,33 @@ type cursorTail struct {
 	// once before anything is tailed, and releaseOnly lets go of their rows.
 	only        []pageStream
 	releaseOnly func()
-	out         chan<- TailFrame
+	// onlyRead is what was sent of each of those instances: a source that leads to one
+	// later reads on from there.
+	onlyRead map[logline.Cursor]fileRead
+	out      chan<- TailFrame
 	// w is the tail's mirror watches, nil while they are to be opened again.
 	w *watches
-	// streams is what the tail knows of each stream it has wanted, and wanted the
-	// streams the view wants now, in its order.
-	streams map[logline.StreamKey]*tracked
-	wanted  []logline.StreamKey
-	// pings is the file's bus under pingRows, the rows of the streams the view wants.
+	// containers is what the tail knows of each container the view has held, and
+	// wanted the ones it holds now, in its order.
+	containers map[podContainer]*containerTail
+	wanted     []*containerTail
+	// pings is the file's bus under pingRows, the rows of the wanted containers' active
+	// readers.
 	pings    *conflate.Receiver[int64, struct{}]
 	pingRows []int64
-	// held is the release of each row the tail has filed, which it holds until it
-	// ends so no sweep takes a row it may fill.
-	held map[int64]func()
 	// batch is the lines walked and not yet sent.
-	batch []logline.Record
+	batch []walkedLine
 	// lines and bytes are what the walks may still read and keep before the next send.
 	lines, bytes int
 	// again fires when a resolve the mirror refused is due to be asked again, or
 	// the mirror watches opened again; settled fires once the frames a resolve
-	// waits on have settled. rejudge is set when a stream ended at its generation,
-	// so the view's end is judged again.
+	// waits on have settled. rejudge is set when a reader ended, so the view's end is
+	// judged again.
 	again, settled <-chan time.Time
 	rejudge        bool
-	// dueHub carries each stream that dropped and has waited out its backoff, from a
-	// timer of its own, and endedHub each tailer that ended.
-	dueHub   *mpsc.Hub[logline.StreamKey]
+	// dueHub carries each reader's backoff and clock as it runs out, from a timer of its
+	// own, and endedHub each tailer that ended.
+	dueHub   *mpsc.Hub[*wait]
 	endedHub *mpsc.Hub[*handle]
 	// filled carries each gap fill's end from its goroutine, and fills counts the
 	// fills in flight.
@@ -459,95 +471,18 @@ type cursorTail struct {
 	// or a workload bound to a UID. It leaves the view, and an object of the same
 	// name later is another object, which only another source can read.
 	gone map[int]bool
-	// unbrought is whether a source went gone since the streams were last brought
+	// unbrought is whether a source went gone since the readers were last brought
 	// to the view: until the view resolves again, the tail reads none of them.
 	unbrought bool
 }
 
-// tracked is one stream as the tail knows it: the stream as the view last wanted
-// it, its file row, the tailer it holds, nil while it holds none, since when, and
-// unwatch, which stops telling the tail of that tailer's end, and its watermark,
-// past every line it sent of the row. A stream that ended on its own has no tailer,
-// and records the generation it ended at, with the cluster's refusal when that is how
-// it ended. A stream whose tailer dropped is held for its backoff, then the next
-// reconcile attaches it again. drops is how many of its tailers dropped in a row.
-// restarted is set once the view sees a later instance of the container than the
-// one the tailer reads, whose end is then its log's, however the old instance stood.
-// recovering is set while the tail reads the rest of that old instance from the
-// cluster's previous log, having no tailer of it at the restart. filling is
-// set while a fill of its row's live gap is in flight, which no walk of it waits
-// on: its watermark stays at the gap until the fill ends. crossed and release are
-// what the walk after a fill takes: that the gap at its watermark was read, and the
-// hold on what the fill wrote. looked is set once the tail has sent a line of the
-// stream, the first looking back for its holes, and gap is the holes its walks
-// crossed since the last line it sent, which the next carries. missingAfter is
-// where the lines of an instance whose end the tail missed begin, which the next
-// line closes as a hole. skipped is the generation whose failure the tail last sent
-// a notice for, zero for none.
-type tracked struct {
-	st           stream
-	row          int64
-	h            *handle
-	attached     time.Time
-	unwatch      context.CancelFunc
-	wm           logstore.Pos
-	ended        bool
-	endedAt      generation
-	refused      string
-	held         bool
-	drops        int
-	restarted    bool
-	recovering   bool
-	filling      bool
-	crossed      bool
-	release      func()
-	looked       bool
-	gap          *logline.Gap
-	missingAfter *time.Time
-	skipped      generation
-}
-
-// tail is where tr's tailer reads on from, every gap past which is the tailer's;
-// nil with no tailer.
-func (tr *tracked) tail() *logstore.Pos {
-	if tr.h == nil {
-		return nil
-	}
-	start := tr.h.Start()
-	return &start
-}
-
-// committed is how far tr's tailer has written into the file, its start at least;
-// nil with no tailer, which leaves no gap tailed.
-func (tr *tracked) committed() *logstore.Pos {
-	if tr.h == nil {
-		return nil
-	}
-	c := tr.h.Committed()
-	return &c
-}
-
-// pageStream is tr's stream as a page's fill reads it.
-func (tr *tracked) pageStream() pageStream {
-	key := tr.st.key
-	return pageStream{
-		row: logstore.Stream{ID: tr.row, Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ContainerID: tr.st.gen.instance},
-		st:  &tr.st, key: key, place: tr.st.place,
-	}
-}
-
-// record is l, a line of tr's stream, as the tail sends it.
-func (tr *tracked) record(l logstore.Line) logline.Record {
-	return recordOf(l, tr.st.key, tr.st.place, tr.st.gen.instance)
-}
-
-// run reads the instances only the file holds, brings the target's streams up,
-// then follows the view's pods and walks its streams on every commit until an
+// run reads the instances only the file holds, brings the readers to the target,
+// then follows the view's pods and walks the readers on every commit until an
 // ending.
 func (f *cursorTail) run(ctx context.Context) error {
 	defer func() {
-		for _, tr := range f.streams {
-			f.detach(tr)
+		for rd := range f.readers() {
+			rd.letGo()
 		}
 		if f.pings != nil {
 			f.pings.Close()
@@ -570,6 +505,23 @@ func (f *cursorTail) run(ctx context.Context) error {
 	return f.relay(ctx)
 }
 
+// fileRead is what readOnly sent of one instance: its last line, and whether the file
+// lacked lines before the first that the cluster may hold.
+type fileRead struct {
+	last        logstore.Pos
+	missedStart bool
+}
+
+// passed is whether the caller has a line of the instance that runs after ps's, its
+// container's last one, so that ps's lines would take the container back.
+func (f *cursorTail) passed(ps pageStream) bool {
+	return slices.ContainsFunc(f.target.streams, func(st stream) bool {
+		before := st.run()
+		before.ContainerID = st.last
+		return before == ps.run() && st.gen.instance == st.current && f.start.holds(st.run())
+	})
+}
+
 // readOnly sends the lines of the instances only the file holds, from the start
 // cursor to their ends, then lets their rows go: one newer read through the page
 // engine, a page of MaxPageSize at a time, each going on from the last's edge as
@@ -582,6 +534,17 @@ func (f *cursorTail) readOnly(ctx context.Context) error {
 		f.releaseOnly()
 		f.releaseOnly = nil
 	}()
+	f.onlyRead = map[logline.Cursor]fileRead{}
+	missedStart := map[logline.Cursor]bool{}
+	for _, ps := range f.only {
+		// Before the read, since another view's page may fill the hole after it.
+		chunks, err := f.file.Chunks(ctx, ps.row.ID, "")
+		if err != nil { // coverage:ignore only the file failing between finding the rows and reading them
+			return err
+		}
+		first := segmentsFrom(logstore.CoverageOf(chunks, f.names, nil), f.start.keyFor(ps), logline.Newer)[0]
+		missedStart[ps.run()] = first.gap != nil && first.gap.Live()
+	}
 	cur := f.start
 	for {
 		q := pageQuery{scope: f.scope, grep: f.grep, mode: logline.Newer, cur: &cur, limit: MaxPageSize, grepAll: true}
@@ -599,6 +562,9 @@ func (f *cursorTail) readOnly(ctx context.Context) error {
 			if !f.sendLine(ctx, rec) {
 				return ctx.Err()
 			}
+			run := logline.CursorOf(rec)
+			run.Timestamp, run.Ordinal = time.Time{}, 0
+			f.onlyRead[run] = fileRead{last: lineOf(rec).Pos, missedStart: missedStart[run]}
 		}
 		if m.cut.IsZero() {
 			return nil
@@ -623,10 +589,11 @@ func (f *cursorTail) onlyGonePods() bool {
 	return true
 }
 
-// relay walks the streams each ping names and reconciles the streams on every event
+// relay walks the readers each ping names and reconciles the readers on every event
 // until an ending, which it answers.
 func (f *cursorTail) relay(ctx context.Context) error {
 	for {
+		f.startClocks(ctx)
 		var again bool
 		var err error
 		// A nil channel never delivers, so no frame is read while the watches are closed.
@@ -653,11 +620,13 @@ func (f *cursorTail) relay(ctx context.Context) error {
 			err = f.ended(ctx, h)
 		case d := <-f.filled:
 			err = f.filledGap(ctx, d)
-		case key := <-f.dueHub.Receiver().Chan():
-			if t := f.streams[key]; t != nil {
-				t.held = false
+		case w := <-f.dueHub.Receiver().Chan():
+			switch w {
+			case w.rd.hold:
+				w.rd.hold, again = nil, true
+			case w.rd.clock:
+				err = f.retire(ctx, w.rd)
 			}
-			again = true
 		case frame, ok := <-pods:
 			switch {
 			case !ok:
@@ -740,24 +709,51 @@ func send(ctx context.Context, out chan<- TailFrame, frame TailFrame) bool {
 	}
 }
 
-// track is what the tail knows of key's stream, new when nothing yet.
-func (f *cursorTail) track(key logline.StreamKey) *tracked {
-	t := f.streams[key]
-	if t == nil {
-		t = &tracked{}
-		f.streams[key] = t
+// readers is every reader the tail has.
+func (f *cursorTail) readers() iter.Seq[*instanceReader] {
+	return func(yield func(*instanceReader) bool) {
+		for _, c := range f.containers {
+			for _, rd := range c.readers {
+				if !yield(rd) {
+					return
+				}
+			}
+		}
 	}
-	return t
 }
 
-// attach holds st's tailer for tr, its row's, and tells endedHub once it ends.
-func (f *cursorTail) attach(ctx context.Context, tr *tracked) error {
-	h, err := f.tails.attach(ctx, tr.st, tr.row, tr.wm)
+// active is the readers that read, of the containers the view holds.
+func (f *cursorTail) active() []*instanceReader {
+	var out []*instanceReader
+	for _, c := range f.wanted {
+		for _, rd := range c.readers {
+			if rd.reading() {
+				out = append(out, rd)
+			}
+		}
+	}
+	return out
+}
+
+// after starts a wait of rd's, which dueHub carries once d has passed.
+func (f *cursorTail) after(ctx context.Context, rd *instanceReader, d time.Duration) *wait {
+	w := &wait{rd: rd}
+	w.timer = time.AfterFunc(d, func() {
+		due := f.dueHub.Sender()
+		defer due.Close()
+		_ = due.SendContext(ctx, w) // an error is the tail ending, which no longer reads it
+	})
+	return w
+}
+
+// attach holds rd's tailer, its row's, and tells endedHub once it ends.
+func (f *cursorTail) attach(ctx context.Context, rd *instanceReader) error {
+	h, err := f.tails.attach(ctx, rd.st, rd.row, rd.wm)
 	if err != nil {
 		return err
 	}
 	ctx, unwatch := context.WithCancel(ctx)
-	tr.h, tr.attached, tr.unwatch = h, f.s.now(), unwatch
+	rd.h, rd.attached, rd.unwatch, rd.failure = h, f.s.now(), unwatch, nil
 	ended := f.endedHub.Sender()
 	go func() {
 		defer ended.Close()
@@ -770,119 +766,132 @@ func (f *cursorTail) attach(ctx context.Context, tr *tracked) error {
 	return nil
 }
 
-// detach lets go of tr's tailer, if it holds one.
-func (f *cursorTail) detach(tr *tracked) {
-	if tr.h != nil {
-		tr.unwatch()
-		tr.h.Release()
-		tr.h, tr.unwatch = nil, nil
-	}
-}
-
 // ended takes the end of the tailer h: an ending of the tail when it was Kubetail
-// no longer connecting to the cluster, else the stream walked once more, since the
-// tailer's last lines are in the file, and judged by how the tailer ended. A log
-// that ended with its instance may have lines a page cached past the tailer's last,
-// which the walk under the tailer stops short of: once judged ended, the stream is
-// walked to its end as a finished instance is, filling what the file lacks.
+// no longer connecting to the cluster, else the reader walked once more, since the
+// tailer's last lines are in the file. The log of a finished instance may hold lines
+// past the tailer's last, so its reader reads on to the end with the request that
+// serves it now, however a tailer of the instance before the current ended. Any other
+// is judged by how the tailer ended.
 func (f *cursorTail) ended(ctx context.Context, h *handle) error {
-	var tr *tracked
-	for _, t := range f.streams {
-		if t.h == h {
-			tr = t
+	var rd *instanceReader
+	for r := range f.readers() {
+		if r.h == h {
+			rd = r
 		}
 	}
-	if tr == nil { // coverage:ignore only a tailer's end racing its stream's detach
+	if rd == nil { // coverage:ignore only a tailer's end racing its reader's detach
 		return nil
 	}
 	if f.claim.IsRevoked() { // coverage:ignore only a revocation racing a tailer's end, which relay takes first
 		return kubelet.ErrRevoked
 	}
-	if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {
+	if err := f.walkContainers(ctx, rd.c); err != nil {
 		return err
 	}
-	if err := f.failed(ctx, tr, h.Err()); err != nil {
-		return err
+	kind := kubelet.FailureKind(h.Err())
+	if kind != kubelet.FailFatal && rd.st.finished() && (kind == kubelet.FailNone || rd.st.ask() != askPlain) {
+		rd.dropTailer()
+		return f.walkContainers(ctx, rd.c)
 	}
-	if tr.ended && tr.st.finished() {
-		return f.walkStreams(ctx, []*tracked{tr})
-	}
-	return nil
+	return f.failed(ctx, rd, h.Err())
 }
 
-// failed takes how tr's stream stopped being read, by its tailer's end or a fill
-// that failed, letting its tailer go: an ending of the tail when it was the
-// cluster refusing the user's credentials. A stream the connection dropped, or the
-// server failed, is held for its backoff, and so is a clean end on a container the
-// view sees running, since a proxy or the API server can close an idle stream. Any
-// other end is the server's answer for this log: the stream is tailed again once the
-// view sees a later generation of it, and the view's end is judged again. One that
-// ended on an error says so in a stream-skipped notice, once a generation, unless
-// the server only answered that its container is waiting to start or its pod is
-// gone.
-func (f *cursorTail) failed(ctx context.Context, tr *tracked, err error) error {
+// failed takes how rd stopped being read, by its tailer's end or a fill that failed,
+// letting its tailer go: an ending of the tail when it was the cluster refusing the
+// user's credentials. A carried reader gives up. A read the connection dropped, or
+// the server failed, is held for its backoff, and so is a clean end on an instance
+// the view sees running, since a proxy or the API server can close an idle stream.
+// Any other end is the server's answer for this log, and stops the reader, on its turn
+// if it waits for one: its tailer's lines go out first. One that ended on an error says
+// so in a stream-skipped notice, unless the server only answered that its container is
+// waiting to start or its pod is gone.
+func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) error {
 	ran := time.Duration(0)
-	if tr.h != nil {
-		ran = f.s.now().Sub(tr.attached)
+	if rd.h != nil {
+		ran = f.s.now().Sub(rd.attached)
 	}
-	f.detach(tr)
+	rd.dropTailer()
 	kind := kubelet.FailureKind(err)
 	switch {
 	case kind == kubelet.FailFatal:
 		return kubelet.FatalError(err)
-	case kind == kubelet.FailTransient, kind == kubelet.FailNone && !tr.restarted && !tr.st.key.Previous && tr.st.gen.state == stateRunning:
-		f.hold(ctx, tr, ran)
+	case !rd.asked:
+		rd.giveUp()
+		return f.walkContainers(ctx, rd.c)
+	case kind == kubelet.FailTransient, kind == kubelet.FailNone && rd.st.gen.state == stateRunning:
+		rd.failure = err
+		rd.hold = f.after(ctx, rd, f.backoff(rd, ran))
+		return nil
+	case rd.c.turn() != rd:
+		rd.refuse(err)
 		return nil
 	}
-	refused := ""
-	if kind == kubelet.FailDenied {
-		refused = err.Error()
-	}
-	tr.ended, tr.endedAt, tr.refused = true, tr.st.gen, refused
+	rd.stop(err)
 	f.rejudge = true
 	// A waiting container's log is still to come, and a gone pod's is finished, so
 	// neither refusal is a skip.
-	waiting := kind == kubelet.FailEnded && tr.st.gen.state == stateWaiting
-	if kind == kubelet.FailNone || kind == kubelet.FailGone || waiting || tr.skipped == tr.st.gen {
-		return nil
+	waiting := kind == kubelet.FailEnded && rd.st.gen.state == stateWaiting
+	if kind != kubelet.FailNone && kind != kubelet.FailGone && !waiting {
+		f.notice(ctx, rd, err)
 	}
-	tr.skipped = tr.st.gen
-	send(ctx, f.out, TailFrame{Notice: &Notice{refusal.CodeStreamSkipped, skippedLine(tr.st.key, err)}}) // false is the tail ending, which the loop sees
-	return nil
+	return f.walkContainers(ctx, rd.c)
 }
 
-// hold keeps the dropped stream tr, which ran for ran, untailed for its backoff,
-// then sends its key on dueHub. A held stream is read again, so it is not ended,
-// though its tailer's end judged it so while a fill of it was in flight.
-func (f *cursorTail) hold(ctx context.Context, tr *tracked, ran time.Duration) {
-	wait := f.backoff(tr, ran)
-	tr.held, tr.ended = true, false
-	due := f.dueHub.Sender()
-	key := tr.st.key // read here: the tail's goroutine owns tr
-	time.AfterFunc(wait, func() {
-		defer due.Close()
-		_ = due.SendContext(ctx, key) // an error is the tail ending, which no longer reads it
-	})
+// notice says in a stream-skipped notice that rd failed on err. It goes out once a
+// generation, since rd has just stopped at this one, is retired or is new.
+func (f *cursorTail) notice(ctx context.Context, rd *instanceReader, err error) {
+	send(ctx, f.out, TailFrame{Notice: &Notice{refusal.CodeStreamSkipped, skippedLine(rd.st.key, err)}}) // false is the tail ending, which the loop sees
 }
 
-// backoff counts a drop of t's stream, which ran for ran, and is how long t waits:
-// the service's retry, doubled for each drop in a row, up to retryCap. A stream
-// that ran for retryCap or longer starts the count again, so an idle stream a proxy
-// closes now and then reopens after the retry alone.
-func (f *cursorTail) backoff(t *tracked, ran time.Duration) time.Duration {
+// backoff counts a drop of rd's read, which ran for ran, and is how long rd waits:
+// the service's retry, doubled for each drop in a row, up to retryCap. A read that ran
+// for retryCap or longer starts the count again, so an idle stream a proxy closes now
+// and then reopens after the retry alone.
+func (f *cursorTail) backoff(rd *instanceReader, ran time.Duration) time.Duration {
 	if ran >= f.s.retryCap {
-		t.drops = 0
+		rd.drops = 0
 	}
-	wait := min(f.s.retry<<min(t.drops, 16), f.s.retryCap)
-	t.drops++
+	wait := min(f.s.retry<<min(rd.drops, 16), f.s.retryCap)
+	rd.drops++
 	return wait
 }
 
-// A running container's state in the mirror, and one waiting to start.
-const (
-	stateRunning = "running"
-	stateWaiting = "waiting"
-)
+// startClocks runs the clock of each reader whose turn it is while a later instance
+// of its container waits for it, and no longer.
+func (f *cursorTail) startClocks(ctx context.Context) {
+	for _, c := range f.wanted {
+		rd := c.turn()
+		switch {
+		case rd == nil:
+		case !c.holdsUp(rd):
+			rd.resetClock()
+		case rd.clock == nil:
+			rd.clock = f.after(ctx, rd, f.s.instanceWait)
+		}
+	}
+}
+
+// retire ends the reading of rd, which held up a later instance with no progress for
+// the service's instanceWait: it asks the cluster for nothing more, and sends what the
+// file holds. One a source asks for says why when its last read failed, or never
+// answered with no line sent, which no gap would tell. An answer on its way to the
+// loop is progress, so it is taken instead.
+func (f *cursorTail) retire(ctx context.Context, rd *instanceReader) error {
+	if rd.fill != nil && rd.fill.answered.Load() {
+		rd.resetClock()
+		return nil
+	}
+	err := rd.failure
+	if err == nil && rd.fill != nil && !rd.begun {
+		err = errStalled
+	}
+	if rd.asked && err != nil {
+		f.notice(ctx, rd, err)
+	}
+	rd.letGo()
+	rd.state = readerFileOnly
+	return f.walkContainers(ctx, rd.c)
+}
 
 // podsMoved takes frame and every frame already waiting behind it, and is whether
 // the view is to be resolved again: when the watch's opening snapshot closed among
@@ -960,8 +969,8 @@ func filtersLabels(filters []ScopeFilter) bool {
 
 // runsOn is whether a stream the tail reads runs on node.
 func (f *cursorTail) runsOn(node string) bool {
-	for _, t := range f.streams {
-		if t.h != nil && t.st.place.NodeName == node {
+	for rd := range f.readers() {
+		if rd.h != nil && rd.st.place.NodeName == node {
 			return true
 		}
 	}
@@ -983,7 +992,7 @@ func placeOf(name, raw string) (logline.Place, bool) {
 	return logline.Place{NodeName: name, Region: l[labelRegion], Zone: l[labelZone], OS: l[labelOS], Arch: l[labelArch]}, true
 }
 
-// reconcile resolves the view and brings the streams to it. A mirror with no cache,
+// reconcile resolves the view and brings the readers to it. A mirror with no cache,
 // or still syncing, or holding no node a label filter reads, is asked again after
 // the service's retry, since its recovery sends no pod frame. Closed mirror watches
 // open again on the cache the view resolved against, nodes or none, since only
@@ -1002,209 +1011,202 @@ func (f *cursorTail) reconcile(ctx context.Context) error {
 	if !ok || t.noNodes != nil {
 		f.askAgain()
 		if f.unbrought {
-			return f.dropStreams()
+			return f.dropReaders()
 		}
 		return nil
 	}
 	return f.bring(ctx, t)
 }
 
-// dropStreams lets go of every stream, its tailer and any fill in flight, so
-// none of a gone source's lines reaches the view while it cannot be resolved to
-// say which streams the other sources read. The next bring takes up each stream
+// dropReaders lets go of every reader's tailer, and takes every container out of the
+// view, so none of a gone source's lines reaches it while it cannot be resolved to
+// say which instances the other sources lead to. The next bring takes up each reader
 // still wanted from its watermark, and fills what it missed. A tailer that has
 // ended has its end waiting for the loop, which a detach unhooks: when it was the
 // cluster refusing the user's credentials, the tail ends here instead.
-func (f *cursorTail) dropStreams() error {
-	for _, tr := range f.streams {
-		if tr.h == nil {
+func (f *cursorTail) dropReaders() error {
+	for rd := range f.readers() {
+		rd.resetClock()
+		if rd.h == nil {
 			continue
 		}
 		select {
-		case <-tr.h.Done():
-			if err := kubelet.FatalError(tr.h.Err()); err != nil {
+		case <-rd.h.Done():
+			if err := kubelet.FatalError(rd.h.Err()); err != nil {
 				return err
 			}
 		default:
 		}
-		f.detach(tr)
+		rd.detach()
 	}
-	f.wanted = f.wanted[:0]
+	f.wanted = nil
 	return nil
 }
 
-// bring brings the streams to t: each is filed in the file; a stream that left the
-// view lets go of its tailer, and so does one whose pod another of its name on
-// another node replaced, while a restarted container's tailer runs on until its log
-// ends. A stream the view wants is tailed unless it is tailed already, held for its
-// backoff, or ended at the generation the view sees; one that joins starts at the
-// tail's start. An instance that has finished gets no tailer: its log never grows,
-// so it is walked to its end once. Then each stream just tailed is walked, and every
-// one when the bus's receiver was made anew for the streams the view wants. A view whose every stream has ended, none of them
-// waiting to start or held and no container of it starting, ends the tail; one
-// with no stream waits for one.
-func (f *cursorTail) bring(ctx context.Context, t target) error {
-	rows, err := fileStreams(ctx, f.file, t.streams)
+// admit files streams, off one resolve, and brings the containers they are of into
+// the view: each instance the tail has no reader for gets one, from the tail's start
+// or past what readOnly sent of it, and every reader of the container that is not done
+// sees what the resolve says of it. asked is whether a source leads to each.
+func (f *cursorTail) admit(ctx context.Context, streams []stream, asked bool) error {
+	rows, err := fileStreams(ctx, f.file, streams)
 	if err != nil {
 		return err
 	}
-	for _, row := range rows {
-		if f.held[row.ID] == nil {
-			f.held[row.ID] = f.file.Hold(row.ID)
-		}
-	}
-	want := map[logline.StreamKey]int{}
-	for i, st := range t.streams {
-		want[st.key] = i
-	}
-	for key, tr := range f.streams {
-		if tr.h == nil {
-			continue
-		}
-		i, ok := want[key]
-		switch {
-		case !ok:
-			f.detach(tr)
-		case rows[i].ID == tr.row:
-			// The place a line carries follows the node's labels.
-			tr.st = t.streams[i]
-		case t.streams[i].place != tr.st.place:
-			// A pod of its name elsewhere replaced its pod, whose log is gone.
-			f.detach(tr)
-		default:
-			// A restarted container's old tailer runs on until its log ends.
-			tr.restarted = true
-		}
-	}
-	ids := rowIDs(rows)
-	// A restarted container's old tailer writes its own row until its log ends.
-	for _, tr := range f.streams {
-		if tr.h != nil && !slices.Contains(ids, tr.row) {
-			ids = append(ids, tr.row)
-		}
-	}
-	slices.Sort(ids)
-	resubscribed, err := f.subscribe(ids)
-	if err != nil { // coverage:ignore only the file closing between filing the streams and subscribing
-		return err
-	}
-	// Whole before the loop: a fill it starts takes its share of every stream wanted.
-	f.wanted, f.unbrought = f.wanted[:0], false
-	for _, st := range t.streams {
-		f.wanted = append(f.wanted, st.key)
-	}
-	var drain []*tracked
-	var attached []int64
-	for i, st := range t.streams {
-		tr := f.track(st.key)
-		if tr.h != nil || tr.held && tr.row == rows[i].ID || tr.ended && tr.endedAt == st.gen {
-			continue
-		}
-		if tr.row != rows[i].ID {
-			recovering, err := f.recoverPrevious(ctx, tr, st)
-			if err != nil {
-				return err
+	for i, st := range streams {
+		c := f.want(podContainer{st.gen.uid, st.key.ContainerName})
+		rd := c.reader(st.gen.instance)
+		if rd == nil {
+			rd = &instanceReader{st: st, row: rows[i].ID, wm: f.start.keyFor(pageStream{row: rows[i]}), begun: f.start.holds(st.run())}
+			if sent, ok := f.onlyRead[st.run()]; ok {
+				rd.wm, rd.begun = sent.last, true
+				if asked && sent.missedStart {
+					f.notice(ctx, rd, errMissedStart)
+				}
 			}
-			if recovering {
-				continue
-			}
-			tr.row, tr.wm = rows[i].ID, f.start.keyFor(pageStream{row: rows[i]})
-			tr.held, tr.restarted, tr.filling, tr.recovering = false, false, false, false
+			c.add(rd)
 		}
-		tr.st, tr.ended, tr.refused = st, false, ""
-		if st.finished() {
-			drain = append(drain, tr)
-			continue
+		rd.asked = asked
+		c.see(st)
+		if rd.state != readerDone && rd.releaseRow == nil {
+			rd.releaseRow = f.file.Hold(rd.row)
 		}
-		if err := f.attach(ctx, tr); err != nil {
-			return err
-		}
-		attached = append(attached, tr.row)
-	}
-	if err := f.drain(ctx, drain); err != nil {
-		return err
-	}
-	// A commit before a new receiver reached only the last, so every stream is walked
-	// then; otherwise only the ones just attached are new.
-	walk := attached
-	if resubscribed {
-		walk = f.pingRows
-	}
-	if err := f.walkRows(ctx, walk); err != nil {
-		return err
-	}
-	running, waiting := 0, t.starting
-	for _, st := range t.streams {
-		tr := f.streams[st.key]
-		switch {
-		case tr.h != nil:
-			running++
-		case tr.held, tr.filling:
-			waiting = true
-		case tr.ended && tr.endedAt == st.gen:
-			// A container waiting to start has a log to come, whatever its last read
-			// answered; a previous instance's never grows.
-			waiting = waiting || !st.key.Previous && st.gen.state == stateWaiting
-		}
-	}
-	if running == 0 && !waiting && len(t.streams) > 0 {
-		return f.stopped(t.streams)
 	}
 	return nil
 }
 
-// recoverPrevious reads the rest of the instance tr was not read to the end of, once
-// the view wants st, a later instance of the same container, and is whether that
-// read is still in flight. It reads on while each read brings lines: one that brings
-// none ends it, and what it did not deliver is missed.
-// Only the instance just before st has a log left to read: the end of an older one
-// is missed. A previous source of the container is another stream, which reads that
-// instance again.
-func (f *cursorTail) recoverPrevious(ctx context.Context, tr *tracked, st stream) (bool, error) {
-	if tr.row == 0 || tr.ended || tr.st.key.Previous || tr.st.gen.uid != st.gen.uid {
-		return false, nil
+// want is the container name, which it takes into the view. Until a stream of this
+// resolve leads to one of its readers, none is asked for.
+func (f *cursorTail) want(name podContainer) *containerTail {
+	c := f.containers[name]
+	if c == nil {
+		c = &containerTail{}
+		f.containers[name] = c
 	}
-	if st.previous == "" || st.previous != tr.st.gen.instance {
-		tr.missedEnd()
-		return false, nil
+	if !slices.Contains(f.wanted, c) {
+		f.wanted = append(f.wanted, c)
+		for _, rd := range c.readers {
+			rd.asked = false
+		}
 	}
-	if !tr.recovering {
-		// A fill of the current log started before the restart reads another
-		// instance: the walk starts one of the previous log from the watermark.
-		tr.recovering, tr.held, tr.filling = true, false, false
-	}
-	if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {
-		return false, err
-	}
-	return tr.filling, nil
+	return c
 }
 
-// missedEnd marks tr's watermark as where the lines the tail could not read begin,
-// unless an earlier restart marked one already.
-func (tr *tracked) missedEnd() {
-	if tr.missingAfter == nil {
-		tr.missingAfter = new(time.Unix(0, tr.wm.TS).UTC())
+// middles is the middle instance of each container the view holds that has one.
+func (f *cursorTail) middles() []stream {
+	var out []stream
+	for _, c := range f.wanted {
+		if st, ok := c.middle(); ok {
+			out = append(out, st)
+		}
 	}
+	return out
 }
 
-// takeMissed is the hole from the end tr missed to a line at pos, nil if it missed
-// none, and clears it.
-func (tr *tracked) takeMissed(pos logstore.Pos) *logline.Gap {
-	if tr.missingAfter == nil {
+// bring brings the readers to t, walks those with news, and ends the tail when the
+// view has nothing left to read: every reader ended, and no container waiting to
+// start with a source that reads its current log. A view with no container waits for
+// one.
+func (f *cursorTail) bring(ctx context.Context, t target) error {
+	f.wanted, f.unbrought = nil, false
+	if err := f.admit(ctx, t.streams, true); err != nil {
+		return err
+	}
+	if middles := f.middles(); len(middles) > 0 {
+		if err := f.admit(ctx, middles, false); err != nil { // coverage:ignore only the file failing between two filings
+			return err
+		}
+	}
+	f.pauseUnwanted()
+	// A walk that ends a reader lets the next out of its backoff, to be taken up too.
+	for again := true; again; again = f.rejudge {
+		f.rejudge = false
+		if err := f.readOn(ctx); err != nil {
+			return err
+		}
+	}
+	// A container waiting to start has a log to come, whatever its last read answered,
+	// when a source reads its current log.
+	toCome := func(st stream) bool { return st.fromCurrent && st.gen.state == stateWaiting }
+	if len(t.streams) == 0 || t.starting || len(f.active()) > 0 || slices.ContainsFunc(t.streams, toCome) {
 		return nil
 	}
-	// A clock set back between the instances puts the line before the watermark.
-	before := time.Unix(0, pos.TS).UTC()
-	g := &logline.Gap{After: minTime(*tr.missingAfter, before), Before: before}
-	tr.missingAfter = nil
-	return g
+	return f.stopped()
 }
 
-// subscribe makes the bus's receiver anew for ids, the rows of the streams the view
-// wants and of every tailer the tail holds, sorted, unless it has them already, and
-// is whether it did.
+// readOn takes up the readers the view holds, and walks those with news.
+func (f *cursorTail) readOn(ctx context.Context) error {
+	fresh, err := f.takeUp(ctx)
+	if err != nil {
+		return err
+	}
+	resubscribed, err := f.subscribe(f.activeRows())
+	if err != nil { // coverage:ignore only the file closing between filing the streams and subscribing
+		return err
+	}
+	// A commit before a new receiver reached only the last, so every container is
+	// walked then; otherwise only those with a reader just taken up have news.
+	if resubscribed {
+		fresh = f.wanted
+	}
+	return f.walkContainers(ctx, fresh...)
+}
+
+// pauseUnwanted lets go of the tailers of each container that left the view. Its
+// readers keep their watermarks, and hold up nothing while the view reads none of it.
+func (f *cursorTail) pauseUnwanted() {
+	for _, c := range f.containers {
+		if slices.Contains(f.wanted, c) {
+			continue
+		}
+		for _, rd := range c.readers {
+			rd.resetClock()
+			rd.detach()
+		}
+	}
+}
+
+// takeUp has each reader the view holds read, unless it is tailed already, held for
+// its backoff or not reading, and is the containers of those it took up. A stopped
+// reader reads on once the view sees its instance at another generation. An instance
+// that has finished gets no tailer: its log never grows, so it is walked to its end.
+// Nor does a refused one, which only has its saved lines to send.
+func (f *cursorTail) takeUp(ctx context.Context) ([]*containerTail, error) {
+	var fresh []*containerTail
+	for _, c := range f.wanted {
+		for _, rd := range c.readers {
+			rd.resume()
+			if !rd.reading() {
+				rd.detach()
+				continue
+			}
+			if rd.h != nil || rd.hold != nil {
+				continue
+			}
+			if rd.state != readerRefused && !rd.st.finished() {
+				if err := f.attach(ctx, rd); err != nil {
+					return nil, err
+				}
+			}
+			fresh = append(fresh, c)
+		}
+	}
+	return slices.Compact(fresh), nil
+}
+
+// activeRows is the row of each active reader, sorted.
+func (f *cursorTail) activeRows() []int64 {
+	var ids []int64
+	for _, rd := range f.active() {
+		ids = append(ids, rd.row)
+	}
+	slices.Sort(ids)
+	return ids
+}
+
+// subscribe makes the bus's receiver anew for ids, the sorted rows the view reads,
+// unless it covers them already, and is whether it did.
 func (f *cursorTail) subscribe(ids []int64) (bool, error) {
-	if f.pings != nil && slices.Equal(ids, f.pingRows) {
+	if f.pings != nil && !slices.ContainsFunc(ids, func(id int64) bool { return !slices.Contains(f.pingRows, id) }) {
 		return false, nil
 	}
 	pings, err := f.file.ListenForStreamChanges(ids...)
@@ -1218,116 +1220,156 @@ func (f *cursorTail) subscribe(ids []int64) (bool, error) {
 	return true, nil
 }
 
-// drain walks each of streams, finished instances, to its end, filling what the file
-// lacks of it, and ends each at its generation unless its walk held it or left a
-// fill in flight, whose end finishes the drain.
-func (f *cursorTail) drain(ctx context.Context, streams []*tracked) error {
-	if err := f.walkStreams(ctx, streams); err != nil {
-		return err
-	}
-	for _, tr := range streams {
-		f.drained(tr)
-	}
-	return nil
-}
-
-// drained ends tr, a finished instance walked to its end, at its generation unless
-// it is held, ended already, or filling.
-func (f *cursorTail) drained(tr *tracked) {
-	if !tr.held && !tr.ended && !tr.filling {
-		tr.ended, tr.endedAt = true, tr.st.gen
-	}
-}
-
-// walkRows walks each stream the tail reads whose row is in rows.
+// walkRows walks each container the view holds whose turn is a row of rows.
 func (f *cursorTail) walkRows(ctx context.Context, rows []int64) error {
-	var streams []*tracked
-	for _, key := range f.wanted {
-		if tr := f.streams[key]; tr.h != nil && slices.Contains(rows, tr.row) {
-			streams = append(streams, tr)
+	var containers []*containerTail
+	for _, c := range f.wanted {
+		if rd := c.turn(); rd != nil && slices.Contains(rows, rd.row) {
+			containers = append(containers, c)
 		}
 	}
-	return f.walkStreams(ctx, streams)
+	return f.walkContainers(ctx, containers...)
 }
 
-// walkStreams walks each of streams, one at a time, sends what they read in line
-// order, and walks again at once each that stopped with more to read.
-func (f *cursorTail) walkStreams(ctx context.Context, streams []*tracked) error {
-	for len(streams) > 0 {
+// ready is the reader of c to walk now, nil with none: the one whose turn it is, when
+// the view holds c, and it holds a tailer, reads a log that has ended or was refused,
+// not waiting out a backoff.
+func (f *cursorTail) ready(c *containerTail) *instanceReader {
+	rd := c.turn()
+	if rd == nil || rd.hold != nil || !slices.Contains(f.wanted, c) {
+		return nil
+	}
+	if rd.h == nil && !rd.st.finished() && rd.state != readerRefused {
+		return nil
+	}
+	return rd
+}
+
+// walkContainers walks the ready reader of each of containers, one at a time, and
+// sends what they read in line order, then walks on at once: a reader that stopped
+// with more to read, and, once an instance is read to its end, its container's next. A
+// batch holds one instance of a container, since line order would mix two.
+func (f *cursorTail) walkContainers(ctx context.Context, containers ...*containerTail) error {
+	for len(containers) > 0 {
 		f.lines, f.bytes = tailBatch, tailBatchBytes
-		var again []*tracked
-		for _, tr := range streams {
-			more, err := f.walk(ctx, tr)
+		var again []*containerTail
+		for _, c := range containers {
+			rd := f.ready(c)
+			if rd == nil {
+				continue
+			}
+			if rd.state == readerRefused && rd.saved == nil {
+				rd.state = readerAsking
+				if err := f.failed(ctx, rd, rd.failure); err != nil { // coverage:ignore a refusal is never the tail's end, so only the file failing in the next instance's walk
+					return err
+				}
+				continue
+			}
+			end, err := f.walk(ctx, rd)
 			if err != nil {
 				return err
 			}
-			if more {
-				again = append(again, tr)
+			switch {
+			case end == walkPart:
+				again = append(again, c)
+			case end == walkYields:
+				for _, earlier := range c.stoppedBefore(rd) {
+					earlier.state, earlier.failure = readerFileOnly, nil
+				}
+				again = append(again, c)
+			case rd.h == nil && rd.fill == nil:
+				rd.finish()
+				f.rejudge = true
+				again = append(again, c)
 			}
 		}
 		if !f.flush(ctx) {
 			return nil
 		}
-		streams = again
+		containers = again
 	}
 	return nil
 }
 
-// walk reads tr's stream from its watermark, in line order, as far as reach allows,
+// walkedLine is one line a walk read and its reader.
+type walkedLine struct {
+	rec logline.Record
+	rd  *instanceReader
+}
+
+// walkEnd is why a walk stopped.
+type walkEnd int
+
+const (
+	// walkWhole is a walk that read what it could, or left a fill in flight.
+	walkWhole walkEnd = iota
+	// walkPart is a walk with more to read at once.
+	walkPart
+	// walkYields is a walk that read nothing, since its first line would go out while
+	// an earlier instance is stopped: that one gives up first, so the container never
+	// goes back.
+	walkYields
+)
+
+// walk reads rd's row from its watermark, in line order, as far as reach allows,
 // keeping the lines the grep passes for the next send and moving the watermark to
 // the last line it read. At a live gap it holds the watermark and starts a fill of
-// the gap, then stops: the fill's end walks the stream again. A stream already
-// filling is not walked. It answers whether it stopped on the send's allowance of
-// lines or bytes with more to read.
-func (f *cursorTail) walk(ctx context.Context, tr *tracked) (bool, error) {
-	if tr.filling {
-		return false, nil
+// the gap, then stops: the fill's end walks the reader again. With no request left
+// that serves the instance, rd gives up there instead and is walked on. A reader
+// already filling is not walked.
+func (f *cursorTail) walk(ctx context.Context, rd *instanceReader) (walkEnd, error) {
+	if rd.fill != nil {
+		return walkWhole, nil
 	}
-	// A fill that read the gap from the watermark lets the walk cross it, lines or
-	// none. Its chunks are held, not stamped, until the walk has read them.
-	crossed := tr.crossed
-	if tr.release != nil {
-		defer tr.release()
-	}
-	tr.crossed, tr.release = false, nil
 	if f.lines <= 0 || f.bytes <= 0 {
-		return true, nil
+		return walkPart, nil
 	}
 	// Read before the snapshot, so the snapshot holds every line up to it.
-	committed := tr.committed()
+	committed := rd.committed()
+	names := f.names
+	if rd.state == readerPastGaps {
+		// No backend serves it, so every gap is lost and crossed.
+		names = nil
+	}
+	yields := !rd.looked && len(rd.c.stoppedBefore(rd)) > 0
 	var gap *logstore.Gap
-	reach, more := tr.wm, false
+	reach, hole, end := rd.wm, rd.c.gap, walkWhole
 	err := f.file.Read(ctx, func(r logstore.Reader) error {
-		chunks, err := r.Chunks(tr.row, f.scope.Grep)
+		chunks, err := r.Chunks(rd.row, f.scope.Grep)
 		if err != nil {
 			return err
 		}
-		cov := logstore.CoverageOf(chunks, f.names, tr.tail())
-		reach, gap = f.reach(cov, tr, crossed, committed)
+		cov := logstore.CoverageOf(chunks, names, rd.tail())
+		// A fill that read the gap from the watermark lets the walk cross it, lines or none.
+		reach, gap = f.reach(cov, rd, committed)
 		held := heldBy(chunks)
-		upto, first := tr.wm, -1
-		err = r.Lines(tr.row, tr.wm, reach, func(l logstore.Line) bool {
-			tr.gap, upto = joined(tr.gap, holesBetween(cov.Gaps, committed, upto, l.Pos)), l.Pos
+		upto, first := rd.wm, -1
+		err = r.Lines(rd.row, rd.wm, reach, func(l logstore.Line) bool {
+			hole, upto = joined(hole, holesBetween(cov.Gaps, committed, upto, l.Pos)), l.Pos
 			if held(l.Pos) && logline.Matches(f.grep, l.Message) {
-				rec := tr.record(l)
-				rec.Gap = joined(tr.gap, tr.takeMissed(l.Pos))
-				if !tr.looked {
+				if yields {
+					end = walkYields
+					return false
+				}
+				rec := rd.record(l)
+				rec.Gap = joined(hole, rd.c.takeMissed(l.Pos))
+				if !rd.looked {
 					first = len(f.batch)
 				}
-				tr.gap, tr.looked = nil, true
-				f.batch = append(f.batch, rec)
+				hole, rd.looked, rd.begun = nil, true, true
+				f.batch = append(f.batch, walkedLine{rec, rd})
 				f.bytes -= len(l.Message)
 			}
 			if f.lines--; f.lines <= 0 || f.bytes <= 0 {
-				reach, more = l.Pos, true
+				reach, end = l.Pos, walkPart
 				return false
 			}
 			return true
 		})
-		if err != nil {
+		if err != nil || end == walkYields {
 			return err
 		}
-		tr.gap = joined(tr.gap, holesBetween(cov.Gaps, committed, upto, reach))
+		hole = joined(hole, holesBetween(cov.Gaps, committed, upto, reach))
 		if first < 0 {
 			return nil
 		}
@@ -1335,37 +1377,56 @@ func (f *cursorTail) walk(ctx context.Context, tr *tracked) (bool, error) {
 		// page sent, or a moment past the hole. A look its bytes cut keeps what the
 		// walk crossed.
 		l := looker{
-			r: r, row: tr.row, cov: cov, committed: committed, held: held, keep: f.keep,
+			r: r, row: rd.row, cov: cov, committed: committed, held: held, keep: f.keep,
 			bytes: f.s.files.Retention().LookBytes,
 		}
-		found, err := l.back(lineOf(f.batch[first]).Pos)
-		f.batch[first].Gap = joined(f.batch[first].Gap, found)
+		rec := &f.batch[first].rec
+		found, err := l.back(lineOf(*rec).Pos)
+		rec.Gap = joined(rec.Gap, found)
 		return err
 	})
-	if err != nil {
-		return false, err
+	if err != nil || end == walkYields {
+		return end, err
 	}
-	tr.wm = logstore.MaxPos(tr.wm, reach)
-	if !more && gap != nil {
-		f.fill(ctx, tr, *gap)
+	if reach.Compare(rd.wm) > 0 {
+		rd.wm = reach
+		rd.resetClock()
 	}
-	return more, nil
+	rd.c.gap = hole
+	// The fill's chunks are held, not stamped, until the walk has read them.
+	rd.releaseFill()
+	switch {
+	case end == walkWhole && gap == nil && rd.saved != nil:
+		rd.saved = nil
+		return walkPart, nil
+	case end == walkPart || gap == nil:
+		return end, nil
+	case rd.state == readerRefused:
+		// The cluster refuses what the gap needs, and the saved lines are past it.
+		rd.saved = nil
+		return walkPart, nil
+	case rd.state != readerAsking || rd.st.ask() == askNone:
+		rd.giveUp()
+		return walkPart, nil
+	}
+	f.fill(ctx, rd, *gap)
+	return walkWhole, nil
 }
 
-// reach is how far from tr's watermark a walk may read: along the spans of cov,
+// reach is how far from rd's watermark a walk may read: along the spans of cov,
 // across every gap no fill may be offered, a lost gap or its tailer's, and, once a
 // fill read it, the gap the watermark sits in; and the live gap it stops at, nil for
 // none. A span past a tailer's gap that the tailer has not committed up to is a
 // page's, written ahead of it, and the lines before it are the tailer's, still to
 // come: the walk stops at the gap and waits for the tailer's ping. committed is what
 // the tailer had written before chunks were read.
-func (f *cursorTail) reach(cov logstore.Coverage, tr *tracked, crossed bool, committed *logstore.Pos) (logstore.Pos, *logstore.Gap) {
-	reach := tr.wm
-	for i, seg := range segmentsFrom(cov, tr.wm, logline.Newer) {
+func (f *cursorTail) reach(cov logstore.Coverage, rd *instanceReader, committed *logstore.Pos) (logstore.Pos, *logstore.Gap) {
+	reach := rd.wm
+	for i, seg := range segmentsFrom(cov, rd.wm, logline.Newer) {
 		switch {
 		case seg.span != nil:
 			reach = seg.span.To
-		case seg.gap.Live() && !(i == 0 && crossed):
+		case seg.gap.Live() && !(i == 0 && rd.release != nil):
 			return reach, seg.gap
 		case seg.gap.Tailed && seg.gap.Before != nil && committed.Compare(seg.gap.Before.Prev()) < 0:
 			return reach, nil
@@ -1374,47 +1435,55 @@ func (f *cursorTail) reach(cov logstore.Coverage, tr *tracked, crossed bool, com
 	return reach, nil
 }
 
+// errMissedStart is an instance the open read from a file that lacked its first lines.
+var errMissedStart = errors.New("logs: lines before the first one sent may be missing")
+
+// errStalled is a read given up with no answer: it held up a later instance.
+var errStalled = errors.New("logs: no answer in time, so its log was skipped")
+
 // errRowGone is a gap fill whose stream row the janitor took: the stream's pod is
-// gone, so the stream waits out its backoff until a reconcile drops it.
+// gone, so the reader waits out its backoff until a reconcile drops it.
 var errRowGone = errors.New("logs: the stream's row is gone from the log file")
 
-// fillDone is the end of a gap fill of tr's stream: the row it filled, whether it
-// read the previous log to recover a restarted instance, what it read
-// (with whether the janitor took the row first), the hold on what it wrote, and its
-// failure, fatal or the file's.
-type fillDone struct {
-	tr         *tracked
-	row        int64
-	recovering bool
-	out        streamFill
-	release    func()
-	err        error
+// gapFill is a gap fill of rd in flight: the request it reads with, and its cancel.
+// It is compared by identity, so the end of one its reader let go of is nothing.
+type gapFill struct {
+	rd     *instanceReader
+	ask    ask
+	cancel context.CancelFunc
+	// answered is whether the read ended, its end on its way to the tail's loop.
+	answered atomic.Bool
 }
 
-// fill starts a read of the live gap g of tr's stream from its watermark, as a newer
-// page's fill reads it, under the stream's share of one query's limits, and the write
-// of what it read. It runs on its own, so a slow read holds up no other stream, and
+// fillDone is the end of a gap fill: what it read (with whether the janitor took the
+// row first), the hold on what it wrote, and its failure, fatal or the file's.
+type fillDone struct {
+	fill    *gapFill
+	out     streamFill
+	release func()
+	err     error
+}
+
+// fill starts a read of the live gap g of rd's row from its watermark, as a newer
+// page's fill reads it, under the reader's share of one query's limits, and the write
+// of what it read. It runs on its own, so a slow read holds up no other container, and
 // its end comes back on filled. What it writes is unstamped, since a tail's lines
 // are in the viewer's window, and held until the walk after it has read them.
-func (f *cursorTail) fill(ctx context.Context, tr *tracked, g logstore.Gap) {
-	st := tr.st // the fill's own copy: the tail's goroutine owns tr
-	recovering := tr.recovering
-	if recovering {
-		st.key.Previous = true
-	}
-	ps := tr.pageStream()
-	ps.st = &st
+func (f *cursorTail) fill(ctx context.Context, rd *instanceReader, g logstore.Gap) {
 	fl := &filler{
-		file: f.file, clusters: f.s.clusters, id: f.id, ret: f.s.files.Retention(), ps: ps, backends: f.backends, names: f.names,
+		file: f.file, clusters: f.s.clusters, id: f.id, ret: f.s.files.Retention(), ps: rd.pageStream(), backends: f.backends, names: f.names,
 		q:      pageQuery{scope: f.scope, grep: f.grep, mode: logline.Newer, limit: MaxPageSize},
-		limits: kubelet.FollowLimits(f.s.caps, len(f.wanted)),
+		limits: kubelet.FollowLimits(f.s.caps, len(f.active())),
 	}
-	wm := tr.wm
-	tr.filling = true
+	wm := rd.wm
+	read, cancel := context.WithCancel(ctx)
+	fill := &gapFill{rd: rd, ask: rd.st.ask(), cancel: cancel}
+	rd.fill = fill
 	f.fills.Go(func() {
-		d := f.readGap(ctx, fl, g, wm)
-		d.recovering = recovering
-		d.tr = tr
+		defer cancel()
+		d := f.readGap(read, fl, g, wm)
+		d.fill = fill
+		fill.answered.Store(true)
 		select {
 		case f.filled <- d:
 		case <-ctx.Done():
@@ -1437,7 +1506,7 @@ func (f *cursorTail) readGap(ctx context.Context, fl *filler, g logstore.Gap, wm
 			r()
 		}
 	}
-	d := fillDone{row: fl.ps.row.ID, release: func() {}}
+	d := fillDone{release: func() {}}
 	if _, d.err = fl.fillGap(ctx, g, wm, true); d.err != nil {
 		release()
 		return d
@@ -1446,21 +1515,21 @@ func (f *cursorTail) readGap(ctx context.Context, fl *filler, g logstore.Gap, wm
 	return d
 }
 
-// filledGap takes the end of a gap fill. A fill of a row the stream no longer reads
-// is thrown away. One that read nothing lets the stream go, held or ended as its
-// failure says; a failure fatal or of the file ends the tail. Otherwise the stream
-// is walked on across the gap, unless it has left the view or lost its tailer in the
-// meantime, when the next attach walks it from its watermark; a finished instance's
-// walk to its end finishes its drain.
+// filledGap takes the end of a gap fill. One its reader let go of is thrown away. A
+// failure fatal or of the file ends the tail. A read that came back without the last
+// line sent found the instance's log rotated, so the reader gives up on it. One that
+// read nothing is judged as its failure says. Otherwise the reader is walked on across
+// the gap, unless it lost its tailer in the meantime, when the next attach walks it
+// from its watermark. Nothing of a container that left the view reaches it, but a
+// carried reader that failed is spent all the same, and a refusal is kept: neither log
+// is asked for again.
 func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
-	tr := d.tr
-	if tr.row != d.row || tr.recovering != d.recovering {
+	rd := d.fill.rd
+	if rd.fill != d.fill {
 		d.release()
 		return nil
 	}
-	tr.filling = false
-	// An untailed stream filling was judged waiting, so the view's end is judged again.
-	f.rejudge = f.rejudge || tr.h == nil
+	rd.fill = nil
 	if d.err != nil {
 		d.release()
 		return d.err
@@ -1468,76 +1537,65 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 	if d.out.wrote && f.s.afterFill != nil {
 		f.s.afterFill()
 	}
+	failed, cause := d.out.gone || !d.out.fromKey, d.out.err
 	switch {
-	case tr.recovering && !d.out.fromKey:
-		// A read of the previous log that brought nothing is never made again, though
-		// the view let the stream go meanwhile: only the cluster refusing the user's
-		// credentials is more than a missed end.
-		d.release()
-		if err := kubelet.FatalError(d.out.err); err != nil {
-			return err
-		}
-		tr.missedEnd()
-		tr.ended, tr.endedAt = true, tr.st.gen
-		return nil
-	case !slices.Contains(f.wanted, tr.st.key):
-		// The view let the stream go while it filled: nothing of it reaches the
-		// view but the cluster refusing the user's credentials, which ends the tail.
-		d.release()
-		if !d.out.fromKey && kubelet.FailureKind(d.out.err) == kubelet.FailFatal {
-			return kubelet.FatalError(d.out.err)
-		}
-		return nil
 	case d.out.gone: // coverage:ignore only a sweep between filing the row and the tail holding it
 		// The row went before the tail held it: its pod is gone.
+		cause = errRowGone
+	case failed && cause == nil:
+		// The connection's retirement cut the read before its first line.
+		cause = kubelet.ErrRetired
+	}
+	rotated := !failed && d.out.rotated && rd.st.finished()
+	switch {
+	case !slices.Contains(f.wanted, rd.c):
 		d.release()
-		return f.failed(ctx, tr, errRowGone)
-	case !d.out.fromKey:
-		d.release()
-		cause := d.out.err
-		if cause == nil {
-			// The connection's retirement cut the read before its first line.
-			cause = kubelet.ErrRetired
+		if failed && kubelet.FailureKind(cause) == kubelet.FailFatal {
+			return kubelet.FatalError(cause)
 		}
-		return f.failed(ctx, tr, cause)
-	case tr.h == nil && !tr.st.finished() && !tr.recovering:
+		switch {
+		case rotated || failed && !rd.asked:
+			rd.giveUp()
+		case failed && kubelet.FailureKind(cause) != kubelet.FailTransient:
+			rd.refuse(cause)
+		}
+		return nil
+	case failed:
+		d.release()
+		return f.failed(ctx, rd, cause)
+	case rd.h == nil && !rd.st.finished():
 		d.release()
 		return nil
-	case tr.recovering && d.out.rotated:
-		// The previous log came back without the last line read of it, so what the
-		// instance wrote after that line is lost.
-		tr.missedEnd()
+	case rotated:
+		rd.giveUp()
 	}
-	tr.crossed, tr.release = true, d.release
-	if err := f.walkStreams(ctx, []*tracked{tr}); err != nil {
-		return err
-	}
-	if tr.h == nil {
-		f.drained(tr)
-	}
-	return nil
+	rd.failure = nil
+	rd.release = d.release
+	return f.walkContainers(ctx, rd.c)
 }
 
 // flush sends the lines walked in line order. It is false once the tail's
 // context has ended.
 func (f *cursorTail) flush(ctx context.Context) bool {
-	slices.SortStableFunc(f.batch, logline.CompareLines)
-	for _, rec := range f.batch {
-		if !f.sendLine(ctx, rec) {
+	slices.SortStableFunc(f.batch, func(a, b walkedLine) int { return logline.CompareLines(a.rec, b.rec) })
+	for _, l := range f.batch {
+		if !f.sendLine(ctx, l.rec) {
 			return false
 		}
-		f.streams[rec.Stream].drops = 0
+		l.rd.drops = 0
 	}
 	f.batch = f.batch[:0]
 	return true
 }
 
-// stopped is the ending of a tail whose every stream ended: the cluster's
-// refusal when that is how one ended, since tailing again would end the same way.
-func (f *cursorTail) stopped(streams []stream) error {
-	for _, st := range streams {
-		if tr := f.streams[st.key]; tr.refused != "" {
-			return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: "+tr.refused)
+// stopped is the ending of a tail whose every reader ended: the cluster's refusal when
+// that is how one stopped, since tailing again would end the same way.
+func (f *cursorTail) stopped() error {
+	for _, c := range f.wanted {
+		for _, rd := range c.readers {
+			if rd.state == readerStopped && kubelet.FailureKind(rd.failure) == kubelet.FailDenied {
+				return refusal.New(refusal.CodeUnauthorized, "the cluster refused to show this log: "+rd.failure.Error())
+			}
 		}
 	}
 	return errStopped

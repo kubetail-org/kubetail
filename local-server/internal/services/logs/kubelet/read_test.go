@@ -99,7 +99,7 @@ func TestAForwardReadOfAFinishedInstanceSaysAtEnd(t *testing.T) {
 	assert.False(t, read(web, Options{}).AtEnd, "running")
 	assert.False(t, read(done, Options{Until: to(2 * time.Second)}).AtEnd, "until")
 	previous := web
-	previous.Key.Previous, previous.Finished = true, true
+	previous.Previous, previous.Finished = true, true
 	assert.True(t, read(previous, Options{}).AtEnd, "previous")
 }
 
@@ -154,7 +154,7 @@ func TestThePreviousInstanceIsSent(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web/app/previous", logstest.Stamped(0, "before the restart"))
 	src := web
-	src.Key.Previous, src.Finished = true, true
+	src.Key.Previous, src.Previous, src.Finished = true, true, true
 
 	r := readForward(t.Context(), s.Get, src, Options{})
 
