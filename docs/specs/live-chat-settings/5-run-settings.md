@@ -33,7 +33,7 @@ Today a run reads its chat's mode at each action and its chat's sandbox at each 
 
 The `## Sandbox` section a question, a notice or a subagent's brief carries says the run's record, as that transaction reads it. Its folders and cloud platforms are read before that transaction, as today: checking a folder reads the disk, which must not hold the writer.
 
-**A subagent's brief is built from the record its insert wrote.** Today the Agent tool reads the sandbox and builds the brief before the transaction that inserts the run. Its parent's record can change in between, so the insert reads the parent's row and the brief says what it read.
+**A subagent's brief is built from the record its insert wrote.** Today the Agent tool reads the sandbox and builds the brief before the transaction that inserts the run. Its parent's record can change in between, so the insert reads the parent's row and the brief says what it read. The folders are read before the insert, and only for a parent in the sandbox. A parent that comes into the sandbox in between has had none read, so the insert starts over once they are, as a send does (`errFoldersMoved` in `chat/service.go`).
 
 ### What the model is told
 
@@ -45,6 +45,12 @@ The `## Sandbox` section a question, a notice or a subagent's brief carries says
 | `bash/prompts/sandbox.md` | "Unless the user has switched this chat outside the sandbox" | "Unless the context says your commands run outside the sandbox" |
 | `bash/prompts/sandbox.md` | "The context says whether the user has switched this chat outside it." | "The context says where your commands run." |
 | `bash/prompts/sandbox_linux.md` | "needs this chat run outside the sandbox" | "needs to run outside the sandbox" |
+| `bash.go`, the refusal when the sandbox cannot be read | "could not read this chat's sandbox setting" | "could not read your commands' sandbox setting" |
+| `bash.go`, the refusal of a `workdir` outside the workspace | "ask the user to run this chat outside the sandbox" | "ask the user to let your commands run outside the sandbox" |
+| `bash.go`, the line on a result that ran elsewhere than the model was told | "the user changed the chat's sandbox setting" | "the user changed your commands' sandbox setting" |
+| `chat/sandbox.go`, the refusal of a withdrawn command | "The chat's sandbox setting changed" | "Your commands' sandbox setting changed" |
+
+The withdrawn command's refusal also says where commands run now. It reads that from the run's record, not the chat's.
 
 "Allowing it for this chat" stays: a `Chat` answer is a rule, and a rule is live for the chat's every run.
 
@@ -66,7 +72,19 @@ What the README lists as live is read where it is read today, by every run. A `C
 
 ### The setters
 
-The chat service gains `SetRunPermissionMode` and `SetRunSandbox`, each writing one run's record. `SetRunSandbox` takes the patch `SetSandbox` takes. A change of `enabled` withdraws that run's waiting commands, as `SetSandbox` does for a chat today; a set of a capability alone withdraws none. Step 6 puts both on the wire. Until then only the gate's tests call them, and nothing a user does changes an active run.
+The chat service gains `SetRunPermissionMode` and `SetRunSandbox`, each writing one run's record. `SetRunSandbox` takes the patch `SetSandbox` takes. A change of `enabled` withdraws that run's waiting commands, as `SetSandbox` does for a chat today; a set of a capability alone withdraws none.
+
+**The setters refuse what they cannot set**, so no caller has to check first. Each refusal is an error a caller can match, and writes nothing.
+
+| Asked | Refused as |
+| --- | --- |
+| A monitor's run, or an unknown id | Not found |
+| A run that is not active | Not active |
+| A mode `SetPermissionMode` refuses (`Auto`), an empty patch, `enabled: false` with no sandbox, network where it is unavailable | `ErrBadRequest`, as the chat's setters answer |
+
+**A run is active** while it is not finished, or while a background task it started still runs: a running command works under its run's record after the run's answer is written. The setter checks this in the transaction that writes the record. A set that lands as the run ends is written or refused.
+
+Step 6 puts both setters on the wire and gives each refusal its GraphQL error. Until then only tests call them, and nothing a user does changes an active run.
 
 `SetSandbox` and `SetPermissionMode` write the chat's row and notify the chat list. They reach no run.
 
@@ -79,6 +97,7 @@ One enum value takes a new name, and descriptions change. No field or mutation c
 | `Chat.sandbox`, `Chat.permissionMode`, `chatSandboxSet`, `chatPermissionModeSet` | The chat's next run starts with it. The sets reach no active run and withdraw nothing. |
 | `SandboxSettings.enabled`, `SandboxSettings.capabilities` | What the chat's next run starts with, not what is read as each command is authorized. |
 | `ToolCallNetwork` | `Chat` becomes `Sandbox`: the network of the call's run's sandbox record, which a chat's can differ from. `tool_calls.network` stores `sandbox` for `chat`. |
+| `ApprovalStatus`, on `Withdrawn` | The request ended because its run, not the chat, left the side of the sandbox it was made on. |
 
 ### The composer
 
@@ -103,8 +122,8 @@ One enum value takes a new name, and descriptions change. No field or mutation c
 ## Tasks
 
 1. **Planned.** Local-Server: the run's two columns, written by every insert of a run.
-2. **Planned.** Local-Server: `sessionFor` over the run, a subagent's own readers, a request's side compared with the run's, and the withdrawal by run; `SetRunPermissionMode` and `SetRunSandbox`; the chat's sets reach no run.
-3. **Planned.** Local-Server: the `## Sandbox` section and the briefing off the run's record, a subagent's from its insert; the model's words; the schema's descriptions; `make generate-desktop` and `make generate-local-server-prompts`.
+2. **Planned.** Local-Server: `sessionFor` over the run, a subagent's own readers, a request's side compared with the run's, and the withdrawal by run; `SetRunPermissionMode` and `SetRunSandbox`, with what each refuses; the chat's sets reach no run.
+3. **Planned.** Local-Server: the `## Sandbox` section and the briefing off the run's record, a subagent's from its insert; the model's words, in the prompts, the refusals and the command results; the schema's descriptions, `ApprovalStatus`'s included; `make generate-desktop` and `make generate-local-server-prompts`.
 4. **Planned.** The wire and the webview together, as step 4's tasks say: `ToolCallNetwork.Sandbox`, on the wire and in `tool_calls.network`; `make generate-desktop`; the webview where a call's network is drawn.
 5. **Planned.** The webview: the composer's words.
 
@@ -120,6 +139,7 @@ Each is a test named for its property, in Local-Server unless it says the webvie
 - **A notice turn does not inherit.** A background task of a run started at Manual ends after the chat moved to Read-only: its notice turn runs Read-only.
 - **A subagent starts with its parent run's record**, not the chat's: it takes no change the chat made after its parent started.
 - **A subagent's brief and record agree.** Its parent's mode and sandbox are set between the Agent tool's preparation and the run's insert: the row, the brief's Sandbox section and what the subagent is next told all say the set.
+- **A subagent's brief lists its folders when its parent comes into the sandbox.** The chat has a folder grant and the parent run is outside. The parent is set inside between the Agent tool's preparation and the run's insert: the subagent's first brief says the sandbox and lists the folder.
 - **A create's run has the settings the create names.**
 - **A monitor's run is read-only, sandboxed, with every capability off**, whatever any chat says.
 
@@ -132,6 +152,10 @@ Each is a test named for its property, in Local-Server unless it says the webvie
 - **An answer is decided again under the run's policy.** A request waits under Manual, the run is set Read-only, and Approve is refused.
 - **An answer is not decided under the chat's policy.** A request waits under Manual, the chat is set Read-only, and Approve runs the action.
 - **A background command's changes stay refused.** A set of its run to Manual, before or after the run ends, allows none.
+- **A set refuses a monitor's run and an unknown id** as not found, **and a run that is not active** as not active. Each writes nothing.
+- **A set refuses `Auto`, the machine's limits and an empty patch**, and writes nothing.
+- **A finished run whose background command still runs takes a set**, and refuses one once its last task has ended.
+- **A set racing the run's end is written or refused.** Once written, no command is authorized under the earlier record.
 - **An authorized command keeps its environment**, as in step 3.
 - **A call that ran with its run's network says `Sandbox`**, on the wire and in its row, and one the user approved says `Approved`.
 
@@ -145,6 +169,8 @@ Each is a test named for its property, in Local-Server unless it says the webvie
 - **A run's section says its own record**, the question's, a notice's and a subagent's brief's.
 - **A set on a run reaches its next model call**, and a chat's change reaches none.
 - **No prompt says "this chat" of where commands run.** The Sandbox section's `network` reads `on`, and the Bash sandbox prompts speak of the run's commands.
+- **No refusal or result says the chat's sandbox setting.** The four that *What the model is told* lists speak of the run's commands.
+- **A withdrawn command's refusal says where its run's commands run**, when the chat is on the other side.
 
 **The composer** (webview)
 
@@ -159,6 +185,6 @@ Each is a test named for its property, in Local-Server unless it says the webvie
   - [a chat's sandbox is one live record](../../../apps/desktop/docs/adr/2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md): the chat's record read per command, and a chat's set withdrawing a request.
 - **A security record** for the same, updating [a chat's settings are its session's](../../../apps/desktop/docs/security/2026-12-21-a-chats-settings-are-its-sessions.md) and [a chat's sandbox is one live record](../../../apps/desktop/docs/security/2026-12-22-a-chats-sandbox-is-one-live-record.md). It states the rule, where each run's record comes from and what stays live, and names the tests that pin each acceptance case.
 - **The security model**: wherever it states that a chat's mode or sandbox reaches a running turn or agent, the run's record in its place, each with its tests.
-- **The guides**: `local-server/internal/agent/CLAUDE.md` (the run's columns, the session over the run, the setters, what a chat's set no longer does), `local-server/internal/run/CLAUDE.md` (`Narrow`) and `apps/desktop/src/components/chat/CLAUDE.md` (what the composer's settings mean, the dialogs' words).
-- **`apps/desktop/docs/persisted-data.md`** for the columns, and the schema's docs for `Chat`, `SandboxSettings`, `ToolCallNetwork` and the chat's two sets.
+- **The guides**: `local-server/internal/agent/CLAUDE.md` (the run's columns, the session over the run, the setters and their refusals, what an active run is, what a chat's set no longer does), `local-server/internal/run/CLAUDE.md` (`Narrow`) and `apps/desktop/src/components/chat/CLAUDE.md` (what the composer's settings mean, the dialogs' words).
+- **`apps/desktop/docs/persisted-data.md`** for the columns, and the schema's docs for `Chat`, `SandboxSettings`, `ToolCallNetwork`, `ApprovalStatus` and the chat's two sets.
 - **The prompts' goldens** (`make generate-local-server-prompts`), for the Sandbox section's `network` and the Bash sandbox prompts.

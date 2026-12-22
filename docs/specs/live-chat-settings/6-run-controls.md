@@ -12,7 +12,7 @@ After step 5 an active run can be stopped but not seen whole or changed: nothing
 
 **A run's `status` is its row's**: `Queued`, `Running` and `WaitingApproval` while it works, then `Succeeded`, `Failed` or `Cancelled`, when it is finished and `finishedAt` is set.
 
-**A run is active** while it is not finished, or while a background task it started still runs: a running command works under its run's record after the run's answer is written.
+**A run is active** while it is not finished, or while a background task it started still runs: a running command works under its run's record after the run's answer is written. Step 5's setters check the same.
 
 ### The read
 
@@ -92,6 +92,8 @@ There is no query beside it: a watch delivers its whole state first, and nothing
 
 Each takes an active run, writes its record through step 5's setter and returns the run as `chatRunCollectionWatch` then delivers it. It reaches that run alone: its next action or command, a running foreground command's next request, and a subagent it starts afterwards. A subagent already started has its own run and its own set.
 
+Step 5's setters refuse what is asked wrongly. This step gives each refusal its error:
+
 | Asked | Answer |
 | --- | --- |
 | A monitor's run, or an unknown id | `KUBETAIL_RECORD_NOT_FOUND` |
@@ -101,7 +103,6 @@ Each takes an active run, writes its record through step 5's setter and returns 
 - **A set may loosen or tighten.** It is the user's own change to one run, made where they can see it.
 - **A set of `enabled` withdraws that run's waiting commands**, and the model's refusal says where the run's commands run now.
 - **The run's model is told**: its `## Sandbox` section goes again before its next model call.
-- A set that lands as the run ends is written or refused. Once written, every later command is authorized under the record it answered.
 
 ### The cancel
 
@@ -127,7 +128,7 @@ It stops one run by its id, whatever started it: a message's or a notice's run a
 
 ## Tasks
 
-1. **Planned.** Local-Server: what `active` reads, the chat service's `WatchRunCollection`, and the claim a cancel and a run's end share.
+1. **Planned.** Local-Server: `active` on each run, the chat service's `WatchRunCollection`, and the claim a cancel and a run's end share.
 2. **Planned.** Local-Server: `ChatRunID`, `ChatRun`, `ChatRunStatus`, `chatRunCollectionWatch`, the two sets and `chatRunCancel`; `make generate-desktop`.
 
 ## Acceptance cases
@@ -150,11 +151,9 @@ Each is a test named for its property, in Local-Server.
 **The sets**
 
 - **Each mutation writes through step 5's setter**: a set over the wire reaches the run's next action or command, and no other run or the chat.
-- **A monitor's run and an unknown id are refused** `KUBETAIL_RECORD_NOT_FOUND`, **and a run that is not active** `KUBETAIL_CONFLICT`. Each writes nothing.
+- **A monitor's run and an unknown id are refused** `KUBETAIL_RECORD_NOT_FOUND`, **and a run that is not active** `KUBETAIL_CONFLICT`.
 - **`Auto`, the machine's limits and an empty patch are refused** `KUBETAIL_VALIDATION_ERROR`.
 - **A set of the switch withdraws that run's waiting commands**, and its refusal says where the run's commands run.
-- **A finished run whose background command still runs takes a set**, and the command's changes stay refused.
-- **A set racing the run's end is written or refused.** Once written, no command is authorized under the earlier record.
 
 **The cancel**
 
@@ -169,5 +168,5 @@ Each is a test named for its property, in Local-Server.
 ## When it lands
 
 - **The ADR and the security record step 5 wrote** gain the read, the two sets and the cancel: who may change or stop a run, what a set reaches, and the tests that pin each case.
-- **The guides**: `local-server/internal/agent/CLAUDE.md` (the watch, what `active` is, the sets' refusals, the cancel).
+- **The guides**: `local-server/internal/agent/CLAUDE.md` (the watch, the sets' errors, the cancel).
 - **The schema's docs** for `ChatRun`, `ChatRunStatus`, the watch and the mutations.
