@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -101,10 +102,17 @@ type stream struct {
 	isDefault  bool
 	startedAt  int64
 	finishedAt int64
-	// previous and previousFinishedAt are the instance before the one read and when it
-	// finished, when the stream reads the current one and the container restarted.
-	previous           string
-	previousFinishedAt int64
+	// current and last are the container's two instances as the mirror holds them,
+	// whichever the stream reads: the one running or terminated now, empty while the
+	// container waits, and the one before the last restart, which started and finished
+	// at lastStartedAt and lastFinishedAt.
+	current        string
+	last           string
+	lastStartedAt  int64
+	lastFinishedAt int64
+	// fromCurrent is whether a source that asks for the current log leads to the
+	// instance, so a waiting container has a log to come.
+	fromCurrent bool
 	// owners is the UID of each controller above the pod, nearest first.
 	owners []string
 }
@@ -120,16 +128,60 @@ type generation struct {
 	state    string
 }
 
+// A container's states in the mirror.
+const (
+	stateRunning    = "running"
+	stateWaiting    = "waiting"
+	stateTerminated = "terminated"
+)
+
+// ask is the request that reads one instance's log from the kubelet, which serves
+// a container's current and previous logs and takes no instance's id.
+type ask int
+
+const (
+	// askPlain is a request with no previous: the current instance's log, or the last
+	// one's while the container waits.
+	askPlain ask = iota
+	// askPrevious is a request with previous=true: the log of the instance before
+	// the current one.
+	askPrevious
+	// askNone is an instance no request serves.
+	askNone
+)
+
+// ask is the request that serves the instance st reads, by its container's two ids.
+func (st stream) ask() ask {
+	switch st.gen.instance {
+	case cmp.Or(st.current, st.last):
+		return askPlain
+	case st.last:
+		return askPrevious
+	}
+	return askNone
+}
+
+// previous is whether a plain request serves another instance than the one st reads.
+// Each of its lines says so, and the source that led to it plays no part.
+func (st stream) previous() bool { return st.ask() != askPlain }
+
+// lineKey is st's key as a line carries it: with previous, as of st's resolve.
+func (st stream) lineKey() logline.StreamKey {
+	key := st.key
+	key.Previous = st.previous()
+	return key
+}
+
 // finished is whether the instance st reads has stopped, so its log never grows:
-// a previous instance, or a container terminated or waiting, whose log is the last
+// one before the current, or a container terminated or waiting, whose log is the last
 // instance's.
 func (st stream) finished() bool {
-	return st.key.Previous || st.gen.state == "terminated" || st.gen.state == "waiting"
+	return st.previous() || st.gen.state == stateTerminated || st.gen.state == stateWaiting
 }
 
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
-	return kubelet.Log{Key: st.key, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
+	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
 }
 
 // run is st's container and runtime id, at no moment: what orders its lines
@@ -194,7 +246,7 @@ func mirrorErr(err error) error {
 
 // serves is whether the pod st reads still runs the instance st was resolved as: the
 // pod of its name still the one of its UID, and the instance the kubelet serves for
-// st, the current one or with Previous the last, still st's.
+// its request, still st's.
 func (r reading) serves(st stream) (bool, error) {
 	rows, err := r.rows(`SELECT p.uid, coalesce(c.container_id, ''), coalesce(c.last_container_id, '')
 FROM objects p JOIN containers c ON c.pod_uid = p.uid
@@ -204,7 +256,7 @@ WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.namespace = ? AND p.name = ?
 		return false, err
 	}
 	served := cluster.CellText(rows[0][1])
-	if st.key.Previous || served == "" {
+	if st.ask() == askPrevious || served == "" {
 		served = cluster.CellText(rows[0][2])
 	}
 	return cluster.CellText(rows[0][0]) == st.gen.uid && served == st.gen.instance, nil
@@ -235,8 +287,9 @@ func (r reading) rows(sql string, args ...any) ([][]any, error) {
 	return res.Rows, nil
 }
 
-// streamsOf is every stream of view's sources, each once, in the order asked,
-// with the filters applied, and each source's state and UID.
+// streamsOf is every instance view's sources lead to, each once, in the order asked,
+// with the filters applied, and each source's state and UID. The stream of the first
+// source that leads to an instance stands.
 func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, error) {
 	if err := checkFilters(scope.Filters); err != nil {
 		return nil, nil, nil, err
@@ -251,7 +304,7 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 	var streams []stream
 	var states []SourceState
 	var uids []string
-	seen := map[logline.StreamKey]bool{}
+	seen := map[logline.Cursor]int{}
 	for i, src := range scope.Sources {
 		found, state, uid, err := r.streams(i, src, scope.Filters)
 		if err != nil {
@@ -259,10 +312,12 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		}
 		states, uids = append(states, state), append(uids, uid)
 		for _, s := range found {
-			if !seen[s.key] {
-				seen[s.key] = true
-				streams = append(streams, s)
+			if at, ok := seen[s.run()]; ok {
+				streams[at].fromCurrent = streams[at].fromCurrent || s.fromCurrent
+				continue
 			}
+			seen[s.run()] = len(streams)
+			streams = append(streams, s)
 		}
 		if len(streams) > MaxStreams {
 			return nil, nil, nil, ErrTooMany
@@ -352,10 +407,10 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 	}
 	streams := make([]stream, 0, len(rows))
 	for _, row := range rows {
-		instance := cluster.CellText(row[4])
-		last := src.Previous || instance == ""
-		if last {
-			instance = cluster.CellText(row[5])
+		current, last := cluster.CellText(row[4]), cluster.CellText(row[5])
+		instance, readsLast := current, src.Previous || current == ""
+		if readsLast {
+			instance = last
 		}
 		// The id is the cluster's text, and a page's cursor carries it.
 		if !logline.ValidContainerID(instance) {
@@ -365,24 +420,25 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 		if err := json.Unmarshal([]byte(cluster.CellText(row[10])), &owners); err != nil { // coverage:ignore SQLite's json_group_array always builds a list
 			return nil, 0, "", err
 		}
-		started, finished := instanceTimes(cluster.CellText(row[9]), last)
-		var previous string
-		var previousFinished int64
-		if !last {
-			previous = cluster.CellText(row[5])
-			_, previousFinished = instanceTimes(cluster.CellText(row[9]), true)
+		started, finished := instanceTimes(cluster.CellText(row[9]), false)
+		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
+		if readsLast {
+			started, finished = lastStarted, lastFinished
 		}
 		streams = append(streams, stream{
-			key:                logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1]), Previous: src.Previous},
-			place:              logline.Place{NodeName: cluster.CellText(row[2])},
-			gen:                generation{uid: cluster.CellText(row[3]), instance: instance, state: cluster.CellText(row[6])},
-			labels:             cluster.CellText(row[7]),
-			isDefault:          cluster.CellInteger(row[8]) == 1,
-			startedAt:          started,
-			finishedAt:         finished,
-			previous:           previous,
-			previousFinishedAt: previousFinished,
-			owners:             owners,
+			key:            logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
+			place:          logline.Place{NodeName: cluster.CellText(row[2])},
+			gen:            generation{uid: cluster.CellText(row[3]), instance: instance, state: cluster.CellText(row[6])},
+			labels:         cluster.CellText(row[7]),
+			isDefault:      cluster.CellInteger(row[8]) == 1,
+			startedAt:      started,
+			finishedAt:     finished,
+			current:        current,
+			last:           last,
+			lastStartedAt:  lastStarted,
+			lastFinishedAt: lastFinished,
+			fromCurrent:    !src.Previous,
+			owners:         owners,
 		})
 	}
 	if len(streams) == 0 {

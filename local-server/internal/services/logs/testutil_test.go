@@ -695,7 +695,7 @@ func cursorOf(c logline.Cursor) *string {
 func keysOf(t target) []logline.StreamKey {
 	keys := make([]logline.StreamKey, len(t.streams))
 	for i, s := range t.streams {
-		keys[i] = s.key
+		keys[i] = s.lineKey()
 	}
 	return keys
 }
@@ -989,10 +989,7 @@ func restartedWeb1() map[string]any {
 // that ran becomes the previous one, and a new one runs, writing lines.
 func restartWeb1(t *testing.T, f *fakeService, s *logstest.Server, lines ...string) {
 	f.store.Apply(t, webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"}))
-	s.Mu.Lock()
-	s.Logs["prod/web-1/app/previous"] = s.Logs["prod/web-1/app"]
-	s.Logs["prod/web-1/app"] = lines
-	s.Mu.Unlock()
+	s.Restart("prod/web-1/app", lines...)
 }
 
 // atOf is where the page cursor c goes on from, encoded as a line cursor: its at.
@@ -1054,4 +1051,40 @@ func breakFile(t *testing.T, dir string, f *fakeService, ddl string) {
 	defer db.Close()
 	_, err = db.ExecContext(t.Context(), ddl)
 	assert.NoError(t, err)
+}
+
+// web1At is web-1 with its app container running its nth instance, from 0, the one
+// before it as its last.
+func web1At(n int) map[string]any {
+	body := webPod("web-1", "node-a", container{name: "app", restarted: n > 0}, container{name: "istio-proxy"})
+	if n > 0 {
+		app := appStatus(body)
+		app["containerID"], app["restartCount"] = containerID("uid-web-1", "app", n), int64(n)
+		app["lastState"] = map[string]any{"terminated": map[string]any{"containerID": containerID("uid-web-1", "app", n-1)}}
+	}
+	return body
+}
+
+// appStatus is the status of body's first container.
+func appStatus(body map[string]any) map[string]any {
+	return body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+}
+
+// restartWeb1To has web-1's app container run its nth instance, writing lines, in f's
+// mirror and in s, where the log it had becomes its previous one, and tells the tail.
+func restartWeb1To(t *testing.T, f *fakeService, s *logstest.Server, n int, lines ...string) {
+	t.Helper()
+	restartWeb1(t, f, s, lines...)
+	f.store.Apply(t, web1At(n))
+	sendPod(t, f, "web-1")
+}
+
+// sendPod tells the tail the pod name changed.
+func sendPod(t *testing.T, f *fakeService, name string) {
+	t.Helper()
+	select {
+	case f.pods <- podFrame(cluster.CollectionWatchFrameModified, name):
+	case <-time.After(testutil.Timeout):
+		t.Fatal("timed out sending a pod's change")
+	}
 }

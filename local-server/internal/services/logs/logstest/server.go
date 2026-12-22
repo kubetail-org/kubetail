@@ -132,6 +132,14 @@ func (s *Server) Add(key string, lines ...string) {
 	s.Wake(key)
 }
 
+// Restart has key's container run its next instance, writing lines: the log it had
+// becomes its previous one. An open follow of the old instance stays open.
+func (s *Server) Restart(key string, lines ...string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.Logs[key+"/previous"], s.Logs[key] = s.Logs[key], lines
+}
+
 // Rotate drops key's lines before d past 10:00, as a rotation drops the oldest.
 func (s *Server) Rotate(key string, d time.Duration) {
 	s.Mu.Lock()

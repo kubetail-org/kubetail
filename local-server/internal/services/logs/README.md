@@ -47,6 +47,8 @@ cut, so a page for the model is cut on the redacted text.
 A response carries:
 
 - **Records**, oldest first, each with its timestamp, message, stream, and a line cursor.
+  The stream names the container. Its `Previous` says a plain log request would serve another
+  instance, as of the resolve the line was read under, whichever source led to it.
 - **Page**: `Prev`, `Next` and `Follow`, each a page cursor or nil.
   - `Prev` goes on toward older lines.
   - `Next` goes on toward newer lines.
@@ -146,4 +148,4 @@ refusal that ended it. `MaxMessageBytes` and `ForModel` cut each message as a pa
 response echoes the request as it ran, the cursor's scope on a cursor start, and `ResolvedAt`, the
 cursor's first page's clock or now, beside the frames. A tail hands out no
 cursor: to reopen one, send the same start and the last line you hold of each container as
-`Seen`. Lines are ordered per container only. See `CLAUDE.md` for how it works.
+`Seen`. Lines are ordered per container only, an earlier instance's before a later one's. See `CLAUDE.md` for how it works.

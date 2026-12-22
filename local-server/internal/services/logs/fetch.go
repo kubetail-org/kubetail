@@ -889,6 +889,12 @@ func (c pageCursor) farEdge() logline.Bound {
 	return c.start()
 }
 
+// holds is whether the caller has a line of the instance run names, by c's entries.
+func (c pageCursor) holds(run logline.Cursor) bool {
+	e, ok := c.seen[run.ContainerKey]
+	return ok && e.ContainerID == run.ContainerID
+}
+
 // keyFor is where ps's read starts: past its entry, else past at, else from the
 // window's edge that way, a counted edge still to be found read as its range
 // bound. A key short of the window's known near edge is clipped to it, so a page
@@ -1540,7 +1546,7 @@ func (s *Service) pageStreams(ctx context.Context, file *logstore.Store, t targe
 	releaseRows := file.Hold(rowIDs(rows)...)
 	out := make([]pageStream, len(t.streams))
 	for i, st := range t.streams {
-		out[i] = pageStream{row: rows[i], st: &t.streams[i], key: st.key, place: st.place}
+		out[i] = pageStream{row: rows[i], st: &t.streams[i], key: st.lineKey(), place: st.place}
 	}
 	only, releaseOnly, err := s.fileOnlyStreams(ctx, file, t, reads)
 	release = func() {
@@ -1693,12 +1699,17 @@ func podOf(t target, row logstore.Stream) podNow {
 // fileStream is row as a page reads it from the file: previous unless it is its
 // container's current instance.
 func fileStream(t target, row logstore.Stream) pageStream {
-	current := t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)]
 	return pageStream{
 		row:   row,
-		key:   logline.StreamKey{Namespace: row.Namespace, PodName: row.PodName, ContainerName: row.ContainerName, Previous: row.ContainerID != current},
+		key:   logline.StreamKey{Namespace: row.Namespace, PodName: row.PodName, ContainerName: row.ContainerName, Previous: t.previous(row)},
 		place: podOf(t, row).placeOf(row),
 	}
+}
+
+// previous is stream.previous for row, an instance read from the file: whether a plain
+// request serves another, by the one t.current holds for row's container.
+func (t target) previous(row logstore.Stream) bool {
+	return row.ContainerID != t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)]
 }
 
 // rowIDs is the id of each of rows.
@@ -1734,10 +1745,10 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 	}
 	var finished []logstore.Stream
 	for _, st := range streams {
-		if st.previous != "" && st.previousFinishedAt != 0 {
+		if st.last != "" && st.last != st.gen.instance && st.lastFinishedAt != 0 {
 			finished = append(finished, logstore.Stream{
 				Namespace: st.key.Namespace, PodName: st.key.PodName, ContainerName: st.key.ContainerName,
-				ContainerID: st.previous, FinishedAt: st.previousFinishedAt,
+				ContainerID: st.last, FinishedAt: st.lastFinishedAt,
 			})
 		}
 	}
@@ -1788,7 +1799,7 @@ func fileRows(t target, held []logstore.Stream, src ScopeSource, filters []Scope
 		switch {
 		case len(src.Containers) > 0 && !slices.Contains(src.Containers, row.ContainerName),
 			len(src.Containers) == 0 && !src.AllContainers && !pod.isDefault(row),
-			src.Previous && row.ContainerID == t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)],
+			src.Previous && !t.previous(row),
 			!keptByFilters(pod.placeOf(row), filters),
 			count[instances] == maxInstances:
 			continue
