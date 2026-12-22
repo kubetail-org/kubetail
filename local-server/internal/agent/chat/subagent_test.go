@@ -927,8 +927,8 @@ func TestStartFailsAStrandedSubagentAndKeepsItsLink(t *testing.T) {
 	setRunStatus(t, db, turn.Run, RunRunning)
 	subagent, call := appdb.NewID(), appdb.NewID()
 	for _, q := range []string{
-		`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
-		 VALUES ('` + subagent + `', '` + string(turn.Run) + `', 'general-purpose', 'test', 'agent', '` + string(c.ID) + `', 'fake', 'fake', 'fake', 'p', 'running', 0)`,
+		`INSERT INTO agent_runs (sandbox_json, permission_mode, id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
+		 VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', '` + subagent + `', '` + string(turn.Run) + `', 'general-purpose', 'test', 'agent', '` + string(c.ID) + `', 'fake', 'fake', 'fake', 'p', 'running', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('` + call + `', '` + string(turn.Run) + `', 0, 'fake', 'fake', 0)`,
 		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, spawned_run_id, status, created_at, started_at)
 		 VALUES ('` + appdb.NewID() + `', '` + call + `', 0, 'Agent', 'agent/v1', 'toolu_1', '{}', '` + subagent + `', 'running', 0, 0)`,
@@ -1497,8 +1497,8 @@ func TestAStrandedAgentIsLost(t *testing.T) {
 	settleSeededRun(t, db, turn.Run, RunSucceeded, time.UnixMilli(1_000).UTC())
 	sub := appdb.NewID()
 	for _, q := range []string{
-		`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
-		 VALUES ('` + sub + `', '` + string(turn.Run) + `', 'general-purpose', 'test', 'agent', '` + string(c.ID) + `', 'fake', 'fake', 'fake', 'p', 'running', 0)`,
+		`INSERT INTO agent_runs (sandbox_json, permission_mode, id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
+		 VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', '` + sub + `', '` + string(turn.Run) + `', 'general-purpose', 'test', 'agent', '` + string(c.ID) + `', 'fake', 'fake', 'fake', 'p', 'running', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at, finished_at) VALUES ('l', '` + string(turn.Run) + `', 0, 'fake', 'fake', 0, 0)`,
 		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, contract_name, tool_use_id, arguments_json, spawned_run_id, status, created_at, started_at, finished_at)
 		 VALUES ('a', 'l', 0, 'Agent', 'agent/v1', 'call-1', '{}', '` + sub + `', 'succeeded', 0, 0, 0)`,

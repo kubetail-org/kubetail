@@ -105,7 +105,7 @@ func TestAnAttachedFolderGrantsNothing(t *testing.T) {
 
 	assert.Equal(t, map[string]any{"folders": []any{code, ssh}}, attachmentsSectionOf(t, s, msg.ChatID))
 	assert.Zero(t, rowsIn(t, s.db, "folder_grants"))
-	assert.Empty(t, grantedFolders(t, s.sessionFor(msg.ChatID)))
+	assert.Empty(t, grantedFolders(t, s.sessionFor(msg.RunID, msg.ChatID, "1")))
 	assert.Nil(t, sandboxReadOf(t, s, msg.ChatID))
 }
 

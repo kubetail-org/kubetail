@@ -31,7 +31,8 @@ const IN = { enabled: true, capabilities: { network: false } };
 const IN_WITH_NETWORK = { enabled: true, capabilities: { network: true } };
 const OUTSIDE = { enabled: false, capabilities: { network: false } };
 
-const NETWORK_LINE = 'Sandboxed commands can reach the internet. Changes apply to newly authorized commands.';
+const NETWORK_LINE =
+  'Sandboxed commands can reach the internet. Applies from your next message, or sooner if background work finishes and the agent replies.';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -121,6 +122,13 @@ describe('SandboxPopover', () => {
     expect(row(await chatSwitch())).toHaveTextContent(/^SandboxCommands run in an isolated sandbox\.$/);
     expect(row(await networkSwitch())).toHaveTextContent(`Network${NETWORK_LINE}`);
     expect(screen.getAllByRole('switch')).toEqual([await chatSwitch(), await networkSwitch()]);
+  });
+
+  it('says running work keeps its settings', async () => {
+    const user = userEvent.setup();
+    render(<SandboxPopover {...props} sandbox={IN} />);
+    await user.click(trigger());
+    expect(await screen.findByText('Work already running keeps the settings it started with.')).toBeInTheDocument();
   });
 
   // A replay can clear a new chat's default under an open popup: unknown is neither.

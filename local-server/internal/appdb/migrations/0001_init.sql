@@ -70,18 +70,18 @@ CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_defaul
 -- is the clusters row it was started under, fixed at creation too. The cascade is the
 -- backstop: the sweeper empties a marked cluster before its row goes. A chat has no
 -- dialect of its own: each run records the one it ran on. title is NULL until
--- something sets one; the service reads it as ''. sandbox_json is the
--- chat's sandbox record, {"schemaVersion", "enabled", "capabilities": {"network"}}:
--- enabled false runs the chat's commands outside the sandbox, each asking first, and
--- a capability is what its sandboxed commands reach beyond it, kept while the chat is
--- outside. The record carries its own version and is always written whole; one
+-- something sets one; the service reads it as ''. sandbox_json and permission_mode
+-- are what the chat's next run starts with; an active run holds its own.
+-- sandbox_json is the sandbox record, {"schemaVersion", "enabled", "capabilities": {"network"}}:
+-- enabled false runs commands outside the sandbox, each asking first, and a
+-- capability is what sandboxed commands reach beyond it, kept while enabled is
+-- false. The record carries its own version and is always written whole; one
 -- Kubetail cannot use reads as in the sandbox. updated_at moves when a
 -- message is posted or a run settles, never on a reconcile or a switch. revision
 -- orders a read of the transcript against a commit: each transaction that inserts
--- or deletes a message row of the chat adds one to it, once. permission_mode is the
--- chat's permission mode, by name, as permission_modes.mode spells it: a cluster's
--- mode only starts a new chat, and a cloud account's mode still caps the chat's
--- actions on that account. The schema enumerates nothing: a mode Kubetail cannot
+-- or deletes a message row of the chat adds one to it, once. permission_mode is
+-- by name, as permission_modes.mode spells it: a cluster's mode only starts a new
+-- chat, and a cloud account's mode still caps a run's actions on that account. The schema enumerates nothing: a mode Kubetail cannot
 -- use reads as read-only. provider / model / effort are the chat's model, what a
 -- notice turn runs on; effort is NULL where the model has no such knob. Each run
 -- records its own model.
@@ -118,6 +118,11 @@ CREATE INDEX chats_cluster    ON chats (cluster_id);
 -- agent definition (prompt, tools) that ran, which lives in code; together they say
 -- what produced the run.
 --
+-- sandbox_json and permission_mode are what the run works under, each as chats
+-- holds it: its chat's when a send or a notice starts it, its parent run's for a
+-- child agent, and read-only in the sandbox with every capability off for a
+-- monitor. The insert names both, and only a set of the run changes them.
+--
 -- Lifecycle: queued -> running -> succeeded | failed | cancelled, and running <->
 -- waiting_approval once a mutating tool call can wait on the user. The chat turn's
 -- goroutine claims its own queued run (UPDATE ... WHERE status = 'queued'); there is
@@ -145,6 +150,8 @@ CREATE TABLE agent_runs (
   model           TEXT    NOT NULL,
   effort          TEXT,
   dialect         TEXT    NOT NULL CHECK (dialect <> ''),
+  sandbox_json    TEXT    NOT NULL CHECK (json_valid(sandbox_json) AND json_type(sandbox_json) = 'object'),
+  permission_mode TEXT    NOT NULL,
 
   task            TEXT,
   result          TEXT,
@@ -334,7 +341,7 @@ CREATE TABLE tool_calls (
   arguments_json    TEXT,
   working_directory TEXT    NOT NULL DEFAULT '',
   is_sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (is_sandboxed IN (0, 1)),
-  network           TEXT    CHECK (network IN ('chat', 'approved')),
+  network           TEXT    CHECK (network IN ('sandbox', 'approved')),
   result            TEXT,
   error_json        TEXT,
   shown_action_json TEXT,

@@ -84,6 +84,13 @@ describe('ModePopover', () => {
     expect(row(/^Read-only/)).toHaveAttribute('aria-pressed', 'false');
   });
 
+  it('says running work keeps its settings', async () => {
+    const user = userEvent.setup();
+    render(<ModePopover mode="Manual" onPick={onPick} onOpenSettings={onOpenSettings} />);
+    await open(user);
+    expect(screen.getByText('Work already running keeps the settings it started with.')).toBeInTheDocument();
+  });
+
   it("sets the chat's mode on a click, and closes", async () => {
     const user = userEvent.setup();
     render(<ModePopover mode="Manual" onPick={onPick} onOpenSettings={onOpenSettings} />);

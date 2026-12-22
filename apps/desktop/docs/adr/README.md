@@ -157,3 +157,4 @@ What differs here:
 | 2026-12-21 | [A chat's settings are its session's, and the Settings panel's modes start new chats](2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md) | cross-cutting | Accepted |
 | 2026-12-22 | [A chat's sandbox is one live record, and its options sleep outside it](2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md) | cross-cutting | Accepted |
 | 2026-12-22 | [A sandbox is one stored record of a switch and its capabilities](2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md) | cross-cutting | Accepted |
+| 2026-12-22 | [A run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md) | cross-cutting | Accepted |

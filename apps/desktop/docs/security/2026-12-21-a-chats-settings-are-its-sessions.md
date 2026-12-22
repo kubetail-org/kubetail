@@ -9,11 +9,15 @@ create's network. The decision is [ADR: a chat's settings are its session's, and
 panel's modes start new chats](../adr/2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md).
 The living model is [security-model.md](../security-model.md) (KUBE-60, MODEL-61).
 
+*Since 22 December 2026* a run holds the mode, network and sandbox it started with, and a chat's
+sets reach only its next run. → [a run holds the settings it started
+with](2026-12-22-a-run-holds-the-settings-it-started-with.md).
+
 ## What changes
 
 - **The chat's mode decides alone on its cluster.** `readPolicy` reads the chat's
   `permission_mode` and the rules; a cluster account's mode no longer caps it
-  (`TestReadPolicy_ChatModeLooserThanClusterDecides`). A cloud account's mode still does: with an
+  (`TestReadPolicy_RunModeLooserThanClusterDecides`). A cloud account's mode still does: with an
   AWS account at read-only, a chat at auto is refused an AWS write
   (`TestReadPolicy_CloudAccountModeStillCaps`).
 - **There is no ceiling.** `chatPermissionModeSet` takes a non-null mode and accepts Manual on a
@@ -31,7 +35,7 @@ The living model is [security-model.md](../security-model.md) (KUBE-60, MODEL-61
   and its running work as they were (`TestSettingsModeChangeReachesNoExistingChat`).
 - **A mode change reaches running work** at its next decision: the turn's and its subagent's next
   write is refused under read-only and runs unasked under auto
-  (`TestModeChangeReachesRunningWork`, `TestAChatsPermissionModeIsReadAtEachDecision`).
+  (`TestASetOfARunsModeReachesThatRunAlone`, `TestARunsPermissionModeIsReadAtEachDecision`).
 - **A send to an existing chat runs under the chat's mode and network**, whatever it names, and so
   does a resend, which names neither (`TestSend_ExistingChatRunsUnderChatModeAndNetwork`,
   `TestResend_RunsUnderChatModeAndNetwork`). `KUBETAIL_CHAT_PERMISSION_MODE_CHANGED` and
@@ -93,7 +97,7 @@ provider's models alone*). The picker does not say that a pick does this.
   rule (`TestAnAnswerThePolicyNowRefusesWritesNoRule`).
 - **A failed read fails closed.** A chat whose mode cannot be read, or that is gone, decides as
   read-only, and a policy whose read cannot begin refuses with its rules unread
-  (`TestAChatsPermissionModeThatCannotBeReadIsReadOnly`, `TestAPolicyWhoseReadCannotBeginRefuses`).
+  (`TestARunsPermissionModeThatCannotBeReadIsReadOnly`, `TestAPolicyWhoseReadCannotBeginRefuses`).
   A stored mode Kubetail cannot use reads as read-only (`TestAPermissionModeKubetailCannotUseIsReadOnly`).
 - **Monitor runs do not change**: read-only, with no network, asking nobody
   (`TestTheMonitorSessionIsReadOnlyAndAsksNobody`).

@@ -291,8 +291,8 @@ func TestARunDialectIsCheckedByTheColumn(t *testing.T) {
 	t.Parallel()
 
 	db := openTestDB(t, t.TempDir())
-	_, err := db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
-		VALUES ('r', 'monitor', 'test', 'monitor', '1', 'fake', 'fake', '', 0)`)
+	_, err := db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, cluster_id, provider, model, dialect, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', 'r', 'monitor', 'test', 'monitor', '1', 'fake', 'fake', '', 0)`)
 	assert.ErrorContains(t, err, "CHECK")
 }
 
@@ -332,8 +332,8 @@ func TestAMonitorRunIsFiledUnderItsClusterWithNoChat(t *testing.T) {
 		{"a monitor's run with no cluster", "monitor", nil, nil},
 		{"a chat's run with a cluster", "chat", string(c.ID), "7"},
 	} {
-		_, err := db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, cluster_id, provider, model, dialect, created_at)
-			VALUES (?, 'x', 'test', ?, ?, ?, 'fake', 'fake', 'fake', 0)`, appdb.NewID(), row.trigger, row.chat, row.cluster)
+		_, err := db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, chat_id, cluster_id, provider, model, dialect, created_at)
+			VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', ?, 'x', 'test', ?, ?, ?, 'fake', 'fake', 'fake', 0)`, appdb.NewID(), row.trigger, row.chat, row.cluster)
 		assert.ErrorContains(t, err, "CHECK", row.name)
 	}
 }
