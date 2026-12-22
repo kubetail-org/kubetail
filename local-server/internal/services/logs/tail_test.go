@@ -4331,10 +4331,10 @@ func TestATailReadsAContainersInstancesInRestartOrder(t *testing.T) {
 // line a lagging mirror filed under the old run once, under the new.
 func TestATailRepeatsNoLineOfARestartInsideTheFinishSecond(t *testing.T) {
 	t.Parallel()
-	for name, lagging := range laggingWeb1() {
+	for name, lagging := range laggingWeb1 {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			svc, s := restartInsideASecond(t, lagging)
+			svc, s := restartInsideASecond(t, lagging())
 
 			stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
 

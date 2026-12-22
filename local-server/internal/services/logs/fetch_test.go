@@ -3781,12 +3781,16 @@ func restartInsideASecond(t *testing.T, lagging map[string]any) (*Service, *logs
 	return svc, s
 }
 
-// laggingWeb1 is web-1 as a mirror behind a restart holds it: the old instance running,
-// or terminated at 10:00:05.
-func laggingWeb1() map[string]map[string]any {
-	terminated := finished(web1At(0))
-	appStatus(terminated)["state"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:05Z"
-	return map[string]map[string]any{"running": web1At(0), "terminated": terminated}
+// laggingWeb1 is web-1 as a mirror behind a restart may hold it, by the old instance's
+// state: running, or terminated at 10:00:05. Each call builds a body of its own, since
+// applying one writes to it.
+var laggingWeb1 = map[string]func() map[string]any{
+	"running": func() map[string]any { return web1At(0) },
+	"terminated": func() map[string]any {
+		body := finished(web1At(0))
+		appStatus(body)["state"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = "2026-10-08T10:00:05Z"
+		return body
+	},
 }
 
 // A line the next instance wrote in the second the one before it finished in, filed
@@ -3795,11 +3799,11 @@ func laggingWeb1() map[string]map[string]any {
 func TestARestartInsideTheFinishSecondRepeatsNoLine(t *testing.T) {
 	t.Parallel()
 	a, b := containerID("uid-web-1", "app", 0), containerID("uid-web-1", "app", 1)
-	for name, lagging := range laggingWeb1() {
+	for name, lagging := range laggingWeb1 {
 		for _, from := range []PageFrom{PageFromFirst, PageFromLast} {
 			t.Run(name+" "+string(from), func(t *testing.T) {
 				t.Parallel()
-				svc, _ := restartInsideASecond(t, lagging)
+				svc, _ := restartInsideASecond(t, lagging())
 
 				got := pages(t, svc, web1Scope, from, 2)
 
@@ -3815,7 +3819,7 @@ func TestARestartInsideTheFinishSecondRepeatsNoLine(t *testing.T) {
 // the page names the log it could not read.
 func TestARestartInsideTheFinishSecondIsSettledWithNoPreviousLog(t *testing.T) {
 	t.Parallel()
-	svc, s := restartInsideASecond(t, laggingWeb1()["running"])
+	svc, s := restartInsideASecond(t, laggingWeb1["running"]())
 	s.SetRefusal(web1Previous, &logstest.Denial{Code: http.StatusBadRequest, Message: "previous terminated container not found"})
 
 	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 10})
