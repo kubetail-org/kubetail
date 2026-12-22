@@ -41,12 +41,14 @@ Neither column has a default, so an insert that names no record fails.
 - **A set of a run's switch withdraws that run's waiting commands**, and no other run's
   (`TestAWaitingCommandIsWithdrawnWhenItsRunComesIn`, `TestASetOfARunWithdrawsItsOwnRequestsAlone`,
   `TestAWaitingNetworkRequestIsWithdrawnWhenItsRunLeaves`). A set of a capability withdraws none
-  (`TestWhatASetDoesNotWithdraw`).
+  (`TestWhatASetDoesNotWithdraw`). A run's sets go one at a time, each withdrawing before the next
+  commits, so a late one ends no newer request (`TestASetWithdrawsBeforeTheNextSetCommits`).
 - **An answer is decided again under the run's policy** (`TestAnAnswerThePolicyNowRefusesWritesNoRule`).
 - **A run that cannot be read fails closed**: its mode is read-only and its commands are refused
   (`TestARunsPermissionModeThatCannotBeReadIsReadOnly`, `TestARunsSessionReadsItsSandboxLive`).
 - **A background command's changes stay refused**, whatever its run's mode is set to
-  (`TestABackgroundGrantRefusesWrites`).
+  (`TestABackgroundGrantRefusesWrites`,
+  `TestABackgroundCommandsWriteIsRefusedOnceItsRunIsManual`).
 
 ## What a set refuses
 

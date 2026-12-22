@@ -16,6 +16,7 @@ package chat
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,12 +34,13 @@ import (
 // took them from what was set.
 var outsideReadOnly = RunSettings{Sandbox: SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, PermissionMode: permissions.ModeReadOnly}
 
-// setChatSettings sets the chat's mode and sandbox as the composer does.
+// setChatSettings sets the chat's mode and sandbox as the composer does. It fails
+// the test without ending it, as patchSandbox does.
 func setChatSettings(t *testing.T, s *service, id ChatID, to RunSettings) {
 	t.Helper()
 	patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: &to.Sandbox.Enabled, Capabilities: SandboxCapabilitiesPatch{Network: &to.Sandbox.Capabilities.Network}})
 	_, err := s.SetPermissionMode(context.Background(), id, to.PermissionMode)
-	require.NoError(t, err)
+	assert.NoError(t, err)
 }
 
 // runSettingsOf is the settings on the run's row, the mode as it is stored.
@@ -79,11 +81,12 @@ func patchRunSandbox(t *testing.T, s *service, id RunID, patch SandboxSettingsPa
 	assert.NoError(t, err)
 }
 
-// runAsking is the run that made the tool call open now.
+// runAsking is the run whose "sh" is running now. An Agent call can still be
+// running beside its subagent's first command.
 func runAsking(t *testing.T, s *service) RunID {
 	t.Helper()
 	var id string
-	assert.NoError(t, s.db.Read.QueryRow(`SELECT c.run_id FROM tool_calls t JOIN llm_calls c ON c.id = t.llm_call_id WHERE t.status = 'running'`).Scan(&id))
+	assert.NoError(t, s.db.Read.QueryRow(`SELECT c.run_id FROM tool_calls t JOIN llm_calls c ON c.id = t.llm_call_id WHERE t.status = 'running' AND t.tool_name = 'sh'`).Scan(&id))
 	return RunID(id)
 }
 
@@ -279,6 +282,40 @@ func TestAFinishedRunIsActiveWhileItsTaskRuns(t *testing.T) {
 	for name, set := range setEither {
 		assert.ErrorIs(t, set(s, msg.RunID), ErrRunNotActive, name)
 	}
+}
+
+// A set withdraws what its run left before the next set commits, so none withdraws
+// a request opened under a later one.
+func TestASetWithdrawsBeforeTheNextSetCommits(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	run := seedRun(t, s)
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false)})
+	next := make(chan struct{})
+	var hooked atomic.Bool
+	s.beforeWithdraw = func() {
+		if hooked.Swap(true) {
+			return // the next set's own
+		}
+		go func() {
+			defer close(next)
+			patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false)})
+		}()
+		// A bounded wait for what must not happen: the next set stays out until this
+		// one has withdrawn.
+		select {
+		case <-next:
+			t.Error("the next set committed before this one's withdrawal")
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true)})
+
+	testutil.Wait(t, next, "the next set")
+	assert.False(t, runSettingsOf(t, s, run).Sandbox.Enabled)
 }
 
 // A set the store refuses is the store's error, and writes nothing.

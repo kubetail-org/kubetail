@@ -157,6 +157,7 @@ export function OutsideModePopover({ onOpenSettings }: { onOpenSettings: () => v
             Outside the sandbox, every command asks you first, reads included, then runs as you. Turn the sandbox on to
             pick a mode.
           </p>
+          <p className="text-xs text-muted-foreground">{RUNNING_WORK_KEEPS}</p>
         </div>
         <SettingsLink
           pane="Permissions"

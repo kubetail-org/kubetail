@@ -329,6 +329,12 @@ type service struct {
 	// and a cloud account's, read only for a cloud target: a test's writes there
 	// show what one snapshot holds.
 	betweenPolicyReads func()
+	// setRunSandboxMu is held from a set of a run's sandbox to its withdrawal, and
+	// taken before turnsMu.
+	setRunSandboxMu sync.Mutex
+	// beforeWithdraw, when set, runs once a set of a run's sandbox has committed
+	// and before it withdraws what the run left: a test's window between the two.
+	beforeWithdraw func()
 	// beforeAnswer, when set, runs once a call's decision has arrived and before
 	// its write: a test's set there lands while the answer's waiter is claimed.
 	beforeAnswer func()

@@ -54,6 +54,9 @@ A command's request names its side, and stands while the chat's commands run the
   (`TestARequestStandsOnceItsRunIsBackOnItsSide`). It runs only once the user approves it, on the
   side it shows, which is the chat's. A withdrawal that runs late can also end a newer request, and
   the model asks again.
+  *Since the same day* the sets of a run's sandbox go one at a time, each withdrawing before the next
+  commits: a request stands only when its run returns before it opens. →
+  [a run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md).
 - **A build that meets a newer record drops its settings.** The chat is confined, and the next set
   overwrites the record at the older version. That loses a setting, never confinement.
 - **A script in the webview can call `chatSandboxSet`**, as before.

@@ -41,11 +41,12 @@ import (
 // withNetwork is a machine whose sandbox can give a command the internet.
 var withNetwork = sandbox.State{Available: true, NetworkAvailable: true}
 
-// patchSandbox sets the chat's sandbox as the user does, and answers the chat.
+// patchSandbox sets the chat's sandbox as the user does, and answers the chat. It
+// fails the test without ending it, so a tool may call it on its turn's goroutine.
 func patchSandbox(t *testing.T, s *service, id ChatID, patch SandboxSettingsPatch) Chat {
 	t.Helper()
 	c, err := s.SetSandbox(t.Context(), id, patch)
-	require.NoError(t, err)
+	assert.NoError(t, err)
 	return c
 }
 

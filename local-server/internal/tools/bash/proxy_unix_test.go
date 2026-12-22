@@ -33,6 +33,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -645,6 +646,53 @@ func TestABackgroundGrantRefusesWrites(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "kubetail: a background command cannot change the cluster. Run it in the foreground.")
 	assert.Empty(t, asker.asked)
+}
+
+// A background command's write stays refused once its run is set to Manual, though
+// it reads the run's policy live.
+func TestABackgroundCommandsWriteIsRefusedOnceItsRunIsManual(t *testing.T) {
+	t.Parallel()
+
+	api := newFakeAPI(t)
+	tl := proxyTool(t, &fakeLease{serverUID: "uid-1", conn: api.connection()})
+	rt := clusterRuntime(t)
+	var manual atomic.Bool
+	rt.Session.Policy = func(context.Context, permissions.Target, string) permissions.Policy {
+		if manual.Load() {
+			return permissions.Policy{Mode: permissions.ModeManual}
+		}
+		return permissions.Policy{Mode: permissions.ModeReadOnly}
+	}
+	asker := &fakeActionAsker{approve: true}
+	rt.ActionAsker = asker
+	tasks := newFakeTasks(t)
+	rt.Tasks = tasks
+	workspace := tools.WorkspacePath(rt.Dir)
+	require.NoError(t, os.MkdirAll(workspace, 0o700))
+	fifo := filepath.Join(workspace, "manual")
+	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	write := clientLine("delete")
+
+	text, isError := gated(t, tl, rt, background(write+"; read _ < manual; echo between; "+write))
+	require.False(t, isError, text)
+	require.Len(t, tasks.started, 1)
+	testutil.WaitReturn(t, func() {
+		f, err := os.OpenFile(fifo, os.O_WRONLY, 0) // returns once the command reads it
+		if !assert.NoError(t, err) {
+			return
+		}
+		manual.Store(true)
+		_, err = f.WriteString("\n")
+		assert.NoError(t, errors.Join(err, f.Close()))
+	}, "the command between its writes")
+	tasks.started[0].Wait()
+
+	out, err := os.ReadFile(filepath.Join(string(tasks.dir), "t1.output"))
+	require.NoError(t, err)
+	_, second, _ := strings.Cut(string(out), "between")
+	assert.Contains(t, second, refusedBackground)
+	assert.Empty(t, asker.asked)
+	assert.Empty(t, api.auths, "no write reached the server")
 }
 
 // The proxy's end returns while a handler is blocked reading a body its client

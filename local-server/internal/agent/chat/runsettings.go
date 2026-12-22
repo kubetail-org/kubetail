@@ -88,9 +88,15 @@ func (s *service) SetRunSandbox(ctx context.Context, id RunID, patch SandboxSett
 	if err := s.checkSandboxPatch(patch); err != nil {
 		return RunSettings{}, err
 	}
+	// A withdrawal that ran after a later set would end requests opened under it.
+	s.setRunSandboxMu.Lock()
+	defer s.setRunSandboxMu.Unlock()
 	set, err := s.setRunSettings(ctx, id, func(r *RunSettings) { r.Sandbox = patch.appliedTo(r.Sandbox) })
 	if err != nil {
 		return RunSettings{}, err
+	}
+	if s.beforeWithdraw != nil {
+		s.beforeWithdraw()
 	}
 	s.withdrawLeft(id, set.Sandbox)
 	return set, nil
