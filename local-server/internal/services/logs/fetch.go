@@ -671,7 +671,8 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 	}
 	m.reaches = reaches
 	// failed is the streams a failure kept from reading: one stopped at a loud
-	// second cut the page, and does not count toward refusing it.
+	// second, or whose read broke after some lines, cut the page, and does not count
+	// toward refusing it.
 	unread := unreadStreams{skipped: []string{}}
 	failed := 0
 	for i, f := range fills {
@@ -680,6 +681,9 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 			if kubelet.FailureKind(f.err) != kubelet.FailLimit {
 				failed++
 			}
+		}
+		if f.broke != nil && !done[i] {
+			unread.add(p.streams[i].key, f.broke)
 		}
 	}
 	m.skipped = unread.skipped
@@ -1581,6 +1585,10 @@ var errRestarted = errors.New("restarted while reading")
 // stream, and what the page and the walk need to know of the reads.
 type streamFill struct {
 	err error
+	// broke is the failure that ended a read after lines of it, when the next page may
+	// get past it. The page names the stream but does not skip it: it serves the lines,
+	// and is cut at the last of them.
+	broke error
 	// retired is whether the connection's retirement cut a read before its first
 	// line, which refuses the page as the merge refuses a live read so cut.
 	retired bool
@@ -1843,6 +1851,11 @@ func (f *filler) read(ctx context.Context, tier int, lower, upper, prev, next *l
 	if !p.whole && f.ps.st.unserved(p.r.Err) {
 		// The log broke off past the lines read: the page names it beside them.
 		f.out.err = p.r.Err
+	}
+	if !p.whole && !f.filled() && kubelet.FailureKind(p.r.Err) == kubelet.FailTransient {
+		// The next page reads on from the lines read. A failure past what the page
+		// needs is no news.
+		f.out.broke = p.r.Err
 	}
 	if ok, err := f.link(ctx, tier, p, prev, next); !ok {
 		return false, nil, err

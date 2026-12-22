@@ -135,7 +135,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
     (`streamFill.up`).
 - **A page never passes lines a stream did not read**: a short stop becomes the cut, and one with
   no edge is an internal error in `mergePage` unless the connection's retirement cut it
-  (`errReplaced`).
+  (`errReplaced`). A read a transient failure broke after some lines (`streamFill.broke`) is such a
+  stop, and the page names its stream.
 - **A change to a read path answers to `TestPagesJoinWithoutLossOrRepeat` and
   `TestTheFileKeepsItsInvariant`** (seeded; fewer seeds under `-short`).
 - **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
