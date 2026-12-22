@@ -82,7 +82,7 @@ This replaces, in earlier ADRs:
   nothing already approved or running.
 - A chat that comes back in has the network it left with, with no dialog. The trigger's globe shows
   it.
-- Another setting of the sandbox is a field of the record and follows the same rule.
+- Another setting of the sandbox is an option of the record and follows the same rule.
 - A mid-turn change adds a section to the run's next model call, so the prompt cache keeps its
   prefix.
 
