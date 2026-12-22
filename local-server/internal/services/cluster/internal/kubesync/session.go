@@ -343,9 +343,9 @@ func (sess *session) identityRefusal() (string, bool) {
 }
 
 // readDiscovery is this cache's discovery answer, and the one place it is assembled: the
-// sweep's, overruled by an identity refusal. It wakes the cache when the reason moved since the
-// last answer handed out. current is false for a session that has been replaced or torn down,
-// whose answer the caller drops.
+// sweep's, with the lease alone deciding an identity refusal. It wakes the cache when the reason
+// moved since the last answer handed out. current is false for a session that has been replaced
+// or torn down, whose answer the caller drops.
 func (sess *session) readDiscovery() (state DiscoveryState, ok, current bool) {
 	sess.announceMu.Lock()
 	defer sess.announceMu.Unlock()
@@ -355,6 +355,10 @@ func (sess *session) readDiscovery() (state DiscoveryState, ok, current bool) {
 	if message, refused := sess.identityRefusal(); refused {
 		state.Reason, state.Message = ReasonIdentityMismatch, message
 		ok = true
+	} else if state.Reason == ReasonIdentityMismatch {
+		// The sweep suspended on an answer the lease has moved past, or on a connection not
+		// identified yet. It runs again once the lease has a connection for it.
+		state.Reason, state.Message = ReasonDiscovering, ""
 	}
 
 	s := sess.s

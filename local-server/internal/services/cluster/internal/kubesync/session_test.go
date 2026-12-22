@@ -716,6 +716,27 @@ func TestAConnectionNotYetIdentifiedRefusesNoCache(t *testing.T) {
 	assert.Equal(t, ReasonDiscovered, state.Reason)
 }
 
+// A sweep suspended at the gate keeps the reason it was refused with until it runs again. Whether
+// the cache is refused is the lease's answer alone, so that reason is never served for it.
+func TestASuspendedSweepsOwnMismatchRefusesNoCache(t *testing.T) {
+	t.Parallel()
+
+	svc, pool := newTestService(t)
+	pool.lease("prod").refuse(fmt.Errorf("context %q: %w", "prod", kubeconn.ErrNotIdentified))
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	sess := svc.sessionOf(1)
+	require.Eventually(t, func() bool {
+		return sess.discoveryReason() == ReasonIdentityMismatch
+	}, testutil.Timeout, time.Millisecond, "the sweep suspends at the gate")
+
+	state, ok := svc.GetDiscoveryState(1)
+
+	require.True(t, ok)
+	assert.Equal(t, ReasonDiscovering, state.Reason)
+	assert.Empty(t, state.Message)
+}
+
 func TestAnIdentityRefusalHoldsAcrossAClear(t *testing.T) {
 	t.Parallel()
 

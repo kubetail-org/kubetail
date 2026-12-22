@@ -138,7 +138,7 @@ Speaks cache ids, contexts, server UIDs and GVRs; never records.
 - Two arming levels that AND: `TrackDiscovery` and `TrackKind`.
 - Nothing syncs into a cache whose connection does not vouch for its `ServerUID`.
   **`GetDiscoveryState` stores no verdict**: it reads the sweep off the supervisor and the
-  identity off the lease, through `readDiscovery` alone. → [ADR](../../../docs/adr/2026-12-18-read-a-caches-verdicts-when-asked.md)
+  identity off the lease alone, through `readDiscovery` alone. → [ADR](../../../docs/adr/2026-12-18-read-a-caches-verdicts-when-asked.md)
 - A verdict is a state watch; `false` from `Get*State` means not yet observed.
 - Snapshot `s.tracked` under `s.mu`, act outside it.
 - The sweep writes only on a changed kinds hash. → [ADR](../../../docs/adr/2026-09-02-discovery-sweep-rules.md).
