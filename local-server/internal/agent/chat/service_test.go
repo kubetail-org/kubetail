@@ -1543,7 +1543,7 @@ func TestARefusedClaimAsksNoModel(t *testing.T) {
 	msgs, err := listMessages(t.Context(), s.store.Stmts(), c.ID, testReaders)
 	require.NoError(t, err)
 
-	tr.briefing = s.newBriefing(c.ID, "", ChatSandbox{})
+	tr.briefing = s.newBriefing(c.ID, "", SandboxSettings{})
 	s.startTurn(tr, msgs[1])
 	testutil.Wait(t, tr.done, "the turn to end")
 
@@ -2742,12 +2742,12 @@ func TestEachSwitchMovesTheChatsRevision(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
 
-	network, err := s.SetSandbox(t.Context(), c.ID, ChatSandboxPatch{Network: new(true)})
+	network, err := s.SetSandbox(t.Context(), c.ID, networkPatch(true))
 	require.NoError(t, err)
 	assert.Equal(t, c.Revision+1, network.Revision)
 	assert.Equal(t, network.Revision, testutil.Recv(t, w.Frames, "the network switch").Chat.Revision)
 
-	outside, err := s.SetSandbox(t.Context(), c.ID, ChatSandboxPatch{Enabled: new(false)})
+	outside, err := s.SetSandbox(t.Context(), c.ID, SandboxSettingsPatch{Enabled: new(false)})
 	require.NoError(t, err)
 	assert.Equal(t, network.Revision+1, outside.Revision)
 	assert.Equal(t, outside.Revision, testutil.Recv(t, w.Frames, "the sandbox switch").Chat.Revision)
@@ -2820,7 +2820,7 @@ func TestAReplayIgnoresTheSwitch(t *testing.T) {
 	s := newTestService(t)
 	s.sandboxState = sandbox.State{Available: true}
 	first := sendAndSettle(t, s, nil, "1", "1", "hi")
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 
 	again, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", newChat)
 	require.NoError(t, err)
@@ -2835,7 +2835,7 @@ func TestSend_ExistingChatRunsUnderChatModeAndNetwork(t *testing.T) {
 	s := startServiceWithTool(t, &commandTool{name: "sh"})
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 	first := sendAndSettle(t, s, nil, "1", "1", "hi")
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Network: new(true)})
+	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
 	require.NoError(t, err)
 
@@ -2850,7 +2850,7 @@ func TestSend_ExistingChatRunsUnderChatModeAndNetwork(t *testing.T) {
 	stored, _, err := s.Get(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, permissions.ModeReadOnly, stored.PermissionMode)
-	assert.True(t, stored.Sandbox.Network)
+	assert.True(t, stored.Sandbox.Capabilities.Network)
 	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), first.ChatID, permissions.Kubernetes, "1").Mode, "the chat's mode, not the send's")
 }
 

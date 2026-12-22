@@ -70,12 +70,12 @@ CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_defaul
 -- is the clusters row it was started under, fixed at creation too. The cascade is the
 -- backstop: the sweeper empties a marked cluster before its row goes. A chat has no
 -- dialect of its own: each run records the one it ran on. title is NULL until
--- something sets one; the service reads it as ''. is_sandbox_enabled is the user's
--- switch: 0 runs the chat's commands outside the sandbox, each asking first.
--- is_network_enabled is the sandbox's option: 1 gives the chat's sandboxed commands
--- the internet, and is kept while the chat is outside. sandbox_generation adds one
--- each time is_sandbox_enabled changes: a command waiting on the user is good only
--- for the generation its request was made in. updated_at moves when a
+-- something sets one; the service reads it as ''. sandbox_json is the
+-- chat's sandbox record, {"schemaVersion", "enabled", "capabilities": {"network"}}:
+-- enabled false runs the chat's commands outside the sandbox, each asking first, and
+-- a capability is what its sandboxed commands reach beyond it, kept while the chat is
+-- outside. The record carries its own version and is always written whole; one
+-- Kubetail cannot use reads as in the sandbox. updated_at moves when a
 -- message is posted or a run settles, never on a reconcile or a switch. revision
 -- orders a read of the transcript against a commit: each transaction that inserts
 -- or deletes a message row of the chat adds one to it, once. permission_mode is the
@@ -90,9 +90,7 @@ CREATE TABLE chats (
   cluster_id          TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
   mode                TEXT    NOT NULL CHECK (mode IN ('chat', 'dashboard')),
   title               TEXT,
-  is_sandbox_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (is_sandbox_enabled IN (0, 1)),
-  is_network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (is_network_enabled IN (0, 1)),
-  sandbox_generation  INTEGER NOT NULL DEFAULT 0,
+  sandbox_json        TEXT    NOT NULL CHECK (json_valid(sandbox_json) AND json_type(sandbox_json) = 'object'),
   permission_mode     TEXT    NOT NULL,
   provider            TEXT    NOT NULL,
   model               TEXT    NOT NULL,

@@ -172,7 +172,12 @@ const { ChatOutboxProvider } = await import('@/lib/chat-outbox');
 const { ChatPane, NewChatPane } = await import('./chat-pane');
 const { RoutedChatProvider, useRoutedChatCluster } = await import('@/lib/routed-chat');
 
-const chat = (id: string, clusterID = '1', permissionMode = 'Manual', sandbox = { enabled: true, network: false }) => ({
+const chat = (
+  id: string,
+  clusterID = '1',
+  permissionMode = 'Manual',
+  sandbox = { enabled: true, capabilities: { network: false } },
+) => ({
   id,
   title: 'A chat',
   mode: 'Chat',
@@ -360,7 +365,10 @@ describe('NewChatPane, the sandbox default', () => {
     sandboxDefault.value = { sandboxDisabled: true, clusterOverride: false };
     sandboxDefault.changing = true;
     panes.fresh();
-    expect(props('composer')).toMatchObject({ sandbox: { enabled: false, network: false }, switching: true });
+    expect(props('composer')).toMatchObject({
+      sandbox: { enabled: false, capabilities: { network: false } },
+      switching: true,
+    });
   });
 });
 
@@ -440,12 +448,12 @@ describe('ChatPane', () => {
 
   it("hands the composer the chat's switch and both the machine's sandbox", () => {
     const panes = renderPanes();
-    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, network: true })] });
+    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: { network: true } })] });
     expect(props('composer')).toMatchObject({
       sandboxAvailable: true,
       networkAvailable: true,
       networkReason: '',
-      sandbox: { enabled: false, network: true },
+      sandbox: { enabled: false, capabilities: { network: true } },
       sandboxPending: false,
     });
     expect(props('transcript')).toMatchObject({ sandboxAvailable: true });
@@ -453,8 +461,11 @@ describe('ChatPane', () => {
     // A press out draws in the switch and leaves the side unconfirmed.
     sandboxSwitchState.switching = true;
     sandboxSwitchState.pending = { enabled: true };
-    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, network: true })] });
-    expect(props('composer')).toMatchObject({ sandbox: { enabled: true, network: true }, sandboxPending: true });
+    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: { network: true } })] });
+    expect(props('composer')).toMatchObject({
+      sandbox: { enabled: true, capabilities: { network: true } },
+      sandboxPending: true,
+    });
 
     // So do the rows a reconnecting list keeps.
     sandboxSwitchState.switching = false;

@@ -147,8 +147,8 @@ func aChat(clusterID apimeta.ClusterID, at time.Time) Chat {
 // seedChat writes c's row.
 func seedChat(t *testing.T, db *appdb.DB, c Chat) Chat {
 	t.Helper()
-	_, err := db.Write.Exec(`INSERT INTO chats (id, title, mode, cluster_id, permission_mode, provider, model, effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?)`,
-		string(c.ID), c.Title, string(c.Mode), string(c.ClusterID), string(c.PermissionMode), c.ProviderID, c.ModelID, c.Effort, millis(c.CreatedAt), millis(c.UpdatedAt))
+	_, err := db.Write.Exec(`INSERT INTO chats (id, title, mode, cluster_id, sandbox_json, permission_mode, provider, model, effort, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, nullif(?, ''), ?, ?)`,
+		string(c.ID), c.Title, string(c.Mode), string(c.ClusterID), marshalSandbox(c.Sandbox), string(c.PermissionMode), c.ProviderID, c.ModelID, c.Effort, millis(c.CreatedAt), millis(c.UpdatedAt))
 	require.NoError(t, err)
 	return c
 }
@@ -518,7 +518,7 @@ func reqID(name string) string {
 var newChat = SendContext{Sandbox: &inSandbox, PermissionMode: permissions.ModeManual}
 
 // inSandbox is the sandbox a chat starts with: on, with no network.
-var inSandbox = ChatSandbox{Enabled: true}
+var inSandbox = SandboxSettings{Enabled: true}
 
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {

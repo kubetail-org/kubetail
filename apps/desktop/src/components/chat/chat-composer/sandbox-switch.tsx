@@ -22,7 +22,7 @@ import { useState } from 'react';
 import { Dialog } from '@/components/primitives/dialog';
 
 type SandboxSwitchProps = {
-  /** `ChatSandbox.enabled`, undefined until the chat is known. */
+  /** `SandboxSettings.enabled`, undefined until the chat is known. */
   enabled: boolean | undefined;
   disabled: boolean;
   onSwitch: (enabled: boolean) => void;

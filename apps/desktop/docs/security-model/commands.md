@@ -12,7 +12,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-2 | Every command runs under the chat's sandbox and network as they are when it is authorized, whenever its turn or agent started. An authorized command keeps the environment it was authorized with. | **Enforced** | A set stops nothing already approved or running: a command approved outside runs outside though its process starts after the chat comes back in. |
 | CMD-3 | The model has no way out of the sandbox: `dangerouslyDisableSandbox` is bad input on every machine. | **Enforced** | — |
 | CMD-4 | Only the user moves a chat, open or new, or a new-chat default outside the sandbox, from the composer or Settings, after a dialog. | **Enforced** | — |
-| CMD-5 | A request to run a command is good for the side it was made on. A change of the chat's sandbox withdraws every command that waits, a subagent's included, and a withdrawn command never runs. | **Enforced** | — |
+| CMD-5 | A request to run a command is good for the side it was made on. A set of the chat's sandbox withdraws every command that waits for the other side, a subagent's included, and a withdrawn command never runs. | **Enforced** | A request stands when the chat leaves its side and comes back before the withdrawal runs or the request opens. It still runs only on the user's approval, on the side it shows. |
 | CMD-6 | Bash is offered to every turn on a model that takes tools, wherever a shell is found. | **Enforced** | — |
 | CMD-7 | An input of any other shape than Bash's own shows no request and runs nothing. | **Enforced** | — |
 | CMD-8 | A reply's requests are put to the user one at a time, in reply order. | **Enforced** | — |
@@ -117,9 +117,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-2
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/sandbox.go`
-- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md)
 - `TestAChatsSessionReadsItsSandboxLive`, `TestASetReachesTheTurnsNextCommand` — a set reaches the running turn's next command: in confines it, out makes it ask.
 - `TestASetReachesARunningSubagent` — it reaches the next command of a subagent that started before it.
+- `TestAnyStoredSandboxRecordReadsWhole`, `TestAnUnusableSandboxRecordConfinesTheCommand` — a stored record Kubetail cannot use reads as in the sandbox, and its command is confined.
 - `TestTheRunTakesTheApprovalsSide`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the side and network of its approval, whatever the chat says since.
 - `TestABackgroundCommandKeepsItsNetwork` — a background command keeps what it started with.
 
@@ -140,10 +141,10 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-5
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/sandbox.go`
-- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md), [a sandbox is one stored record](../security/2026-12-22-a-sandbox-is-one-stored-record.md)
 - `TestAWaitingCommandIsWithdrawnWhenTheChatComesIn`, `TestASubagentsWaitingCommandIsWithdrawn`, `TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves` — a set withdraws every command that waits.
 - `TestASetBetweenTheGateAndTheRequestOpensNone`, `TestASetWhileAnAnswerIsWrittenWithdrawsIt` — a set that lands as a request opens, or as its approval is written, withdraws it too.
-- `TestARequestDoesNotComeBackWithItsSide` — outside, in and outside again brings no request back.
+- `TestARequestStandsOnceTheChatIsBackOnItsSide`, `TestARequestStandsOnAMachineWithNoSandbox` — a request stands while the chat's commands run on its side.
 - `TestWhatASetDoesNotWithdraw`, `TestADenialIsNeverWithdrawn` — a set of network withdraws nothing, a request on no side of the sandbox stays, and a denial stays a denial.
 - `transcript.test.tsx` — a withdrawn request offers nothing and says why.
 

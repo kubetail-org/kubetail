@@ -174,8 +174,8 @@ const logWindows = {
 
 type HarnessProps = Props & { replaced?: boolean; offered?: AskedAgain | null };
 
-const IN = { enabled: true, network: false };
-const OUTSIDE = { enabled: false, network: false };
+const IN = { enabled: true, capabilities: { network: false } };
+const OUTSIDE = { enabled: false, capabilities: { network: false } };
 
 // The open chat's model as the list watch has it.
 const FAKE_HIGH: ModelPick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
@@ -476,7 +476,7 @@ describe('ChatComposer', () => {
     renderComposer({ sandboxAvailable: true, networkAvailable: true, onSwitchSandbox });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
-    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ network: true });
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { network: true } });
   });
 
   // Neither the old side nor the pressed one is sure until the watch shows the commit.
@@ -501,7 +501,7 @@ describe('ChatComposer', () => {
     renderComposer({ sandboxAvailable: true, networkAvailable: true, switching: true, onSwitchSandbox });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
-    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ network: true });
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { network: true } });
   });
 
   // A new chat keeps its sandbox on its entry, and the send that creates it names it whole.
@@ -516,7 +516,10 @@ describe('ChatComposer', () => {
 
     type('hello');
     await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, sandbox: { enabled: false, network: true } });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({
+      chatID: null,
+      sandbox: { enabled: false, capabilities: { network: true } },
+    });
     // The created chat has it now; the next new chat starts at the default.
     await waitFor(() => expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network'));
   });
@@ -538,7 +541,7 @@ describe('ChatComposer', () => {
 
     await click('Retry');
     expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
-    expect(sendMock.mock.calls[1][0]).toMatchObject({ sandbox: { enabled: true, network: true } });
+    expect(sendMock.mock.calls[1][0]).toMatchObject({ sandbox: { enabled: true, capabilities: { network: true } } });
   });
 
   // An open chat's commands run under its record as it is then, so a send names none.

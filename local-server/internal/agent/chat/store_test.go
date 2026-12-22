@@ -269,7 +269,7 @@ func TestAChatWithNoTitleReadsAsEmpty(t *testing.T) {
 
 	db := openTestDB(t, t.TempDir())
 	st := prepareOn(t, db).Stmts()
-	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'chat', 'manual', 'fake', 'fake', 0, 0)`)
+	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`)
 	require.NoError(t, err)
 
 	got, ok, err := getChat(t.Context(), st, "c")
@@ -282,7 +282,7 @@ func TestChatModeIsCheckedByTheColumn(t *testing.T) {
 	t.Parallel()
 
 	db := openTestDB(t, t.TempDir())
-	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'sideways', 'manual', 'fake', 'fake', 0, 0)`)
+	_, err := db.Write.Exec(`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', '1', 'sideways', '{}', 'manual', 'fake', 'fake', 0, 0)`)
 	assert.ErrorContains(t, err, "CHECK")
 }
 

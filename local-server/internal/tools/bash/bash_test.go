@@ -215,8 +215,8 @@ func TestAnUnreadSandboxRefusesTheCommand(t *testing.T) {
 	}
 }
 
-// The gate reads the chat's sandbox once, so the side, the network and the
-// generation of an approval are of one moment.
+// The gate reads the chat's sandbox once, so the side and the network
+// of an approval are of one moment.
 func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	t.Parallel()
 
@@ -224,7 +224,7 @@ func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	reads := 0
 	rt.Session.Sandbox = func(context.Context) (session.Sandbox, error) {
 		reads++
-		return session.Sandbox{Enabled: true, Network: true, Generation: 7}, nil
+		return session.Sandbox{Enabled: true, Network: true}, nil
 	}
 	tl := &Tool{home: "/home/ana", sandboxer: &fakeSandboxer{confines: true}}
 
@@ -233,7 +233,7 @@ func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, reads)
 	assert.Equal(t, tools.Approval{
-		Cwd: tools.WorkspacePath(rt.Dir), Side: tools.InSandbox, Generation: 7,
+		Cwd: tools.WorkspacePath(rt.Dir), Side: tools.InSandbox,
 		Sandboxed: true, Skip: true, Network: session.NetworkChat,
 	}, got)
 }

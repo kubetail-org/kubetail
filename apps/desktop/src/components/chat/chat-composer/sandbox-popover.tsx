@@ -23,7 +23,7 @@ import { Container, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
-import type { ChatSandbox } from '@/lib/chats';
+import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
 import { NetworkSwitch } from './network-switch';
 import { SandboxSwitch } from './sandbox-switch';
@@ -38,7 +38,7 @@ const UPDATING = {
 } as const;
 
 /** What the button says of a chat: its badge, the label drawn, its accessible name and its tooltip. */
-function buttonOf({ enabled, network }: ChatSandbox, networkAvailable: boolean | undefined) {
+function buttonOf({ enabled, capabilities }: SandboxSettings, networkAvailable: boolean | undefined) {
   if (!enabled) {
     return {
       badge: 'outside',
@@ -48,7 +48,7 @@ function buttonOf({ enabled, network }: ChatSandbox, networkAvailable: boolean |
     } as const;
   }
   const label = 'Sandbox';
-  if (!network) {
+  if (!capabilities.network) {
     return { badge: 'lock', label, name: 'Sandbox, no network', tooltip: 'Sandbox enabled · Network off' } as const;
   }
   if (networkAvailable === false) {
@@ -92,7 +92,7 @@ function Row({ name, line, children }: { name: string; line: string | undefined;
   );
 }
 
-function networkLineOf({ enabled }: ChatSandbox, networkAvailable: boolean | undefined, networkReason: string) {
+function networkLineOf({ enabled }: SandboxSettings, networkAvailable: boolean | undefined, networkReason: string) {
   if (!enabled) return 'Applies when the sandbox is on.';
   if (networkAvailable === false) return `No network on this machine: ${networkReason}`;
   return 'Sandboxed commands can reach the internet. Changes apply to newly authorized commands.';
@@ -100,7 +100,7 @@ function networkLineOf({ enabled }: ChatSandbox, networkAvailable: boolean | und
 
 type SandboxPopoverProps = {
   /** The open chat's sandbox, or what a chat not yet started is created with. Undefined until it is known. */
-  sandbox: ChatSandbox | undefined;
+  sandbox: SandboxSettings | undefined;
   /** Whether the stored sandbox may differ from `sandbox`: the button then says neither side. */
   pending?: boolean;
   /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
@@ -109,7 +109,7 @@ type SandboxPopoverProps = {
   networkReason: string;
   /** Whether a send holds what is drawn, so nothing here changes it. */
   locked: boolean;
-  onSwitch: (patch: Partial<ChatSandbox>) => void;
+  onSwitch: (patch: SandboxSettingsPatch) => void;
   /** Opens Settings › Sandbox. */
   onOpenSettings: () => void;
 };
@@ -164,10 +164,10 @@ export function SandboxPopover({
           </Row>
           <Row name="Network" line={sandbox && networkLineOf(sandbox, networkAvailable, networkReason)}>
             <NetworkSwitch
-              network={sandbox?.network}
+              network={sandbox?.capabilities.network}
               available={networkAvailable}
               disabled={locked || sandbox?.enabled === false}
-              onSwitch={(network) => onSwitch({ network })}
+              onSwitch={(network) => onSwitch({ capabilities: { network } })}
             />
           </Row>
         </div>

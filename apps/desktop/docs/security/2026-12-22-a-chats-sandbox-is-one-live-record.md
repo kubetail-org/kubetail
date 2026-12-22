@@ -8,6 +8,10 @@ its session's](2026-12-21-a-chats-settings-are-its-sessions.md). The decision is
 sandbox is one live record](../adr/2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md).
 The living model is [security-model.md](../security-model.md) (CMD-1, CMD-2, CMD-5, NET-3, NET-7).
 
+*Since the same day* the record is one stored value and network its first
+capability, and a request is good for its side, not for one generation. →
+[a sandbox is one stored record](2026-12-22-a-sandbox-is-one-stored-record.md).
+
 ## The invariant
 
 **Every command runs under the chat's sandbox and network as they are when it is authorized,

@@ -117,15 +117,14 @@ directory **before** reading the chats, since a send can commit before `Start`.
 The migrations are the only schema authority.
 
 - `mode` and `cluster_id` are fixed at creation; each mode and cluster lists only its own chats.
-- `is_sandbox_enabled` and `is_network_enabled` are the user's switches; a create names both, and
-  the chat service reads no default. Leaving the sandbox keeps network, which applies only in it.
-  Neither moves `updated_at`.
-- **A command's request is good for one `sandbox_generation`**, which each change of
-  `is_sandbox_enabled` moves. Opening the request, committing its approval and the set each compare
-  it; one left behind ends `Withdrawn`.
+- **`sandbox_json` is the sandbox record** (`sandboxsettings.go`), written whole. A capability is
+  declared once, in `sandboxCapabilities`, and kept outside the sandbox. A record Kubetail cannot
+  use is confined.
+- **A command's request is good while the chat is on its side** (`tools.SideOf`: outside with no sandbox).
+  Opening it, committing its approval and the set each compare; one left behind ends `Withdrawn`.
   → [ADR](../../../apps/desktop/docs/adr/2026-09-30-leaving-the-sandbox-is-the-users-switch-for-a-chat.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-10-04-network-is-the-users-switch.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md).
+  [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md),
+  [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md).
 - **Ids are UUIDv7 and identity alone**: transcript order is `messages.seq`, list order
   `chats.updated_at`.
 - **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction

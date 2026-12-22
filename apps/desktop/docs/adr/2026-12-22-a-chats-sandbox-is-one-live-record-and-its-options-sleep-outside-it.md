@@ -3,6 +3,7 @@ title: A chat's sandbox is one live record, and its options sleep outside it
 date: 2026-12-22
 scope: cross-cutting
 status: Accepted
+amended_by: 2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md
 ---
 
 # A chat's sandbox is one live record, and its options sleep outside it

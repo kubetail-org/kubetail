@@ -345,9 +345,9 @@ func TestNoFolderAppliesWithoutASandbox(t *testing.T) {
 
 	sess := s.sessionFor(c.ID)
 	s.sandboxState.Available = true
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 	assert.Empty(t, grantedFolders(t, sess), "a chat outside the sandbox gets none")
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)})
 	require.NotEmpty(t, grantedFolders(t, sess), "and has them again back in it")
 	s.grants = grantsOn(t, s.db, s.settings, false)
 	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID)))
@@ -484,7 +484,7 @@ func TestASendOutsideTheSandboxReadsNoFolders(t *testing.T) {
 	s := newTestService(t)
 	grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 	_, err := s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 

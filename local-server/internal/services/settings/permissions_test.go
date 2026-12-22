@@ -371,7 +371,7 @@ func TestAnEditIsRefusedAsAnAddIs(t *testing.T) {
 	assert.ErrorIs(t, err, ErrClusterGone)
 	_, err = s.UpdateRule(ctx, held.ID, rule("cloud/team-a"))
 	assert.ErrorIs(t, err, ErrNoKubeContext)
-	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'dev', 'chat', 'manual', 'fake', 'fake', 0, 0)`)
+	exec(t, db, `INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'dev', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`)
 	exec(t, db, `INSERT INTO permission_rules (id, chat_id, effect, access_level, principal, target, scope, service, operation, resource, created_at, updated_at)
 		VALUES ('theirs', 'h1', 'allow', 'write', '*', 'kubernetes', 'dev', '*', '*', '*', 0, 0)`)
 	_, err = s.UpdateRule(ctx, "theirs", rule("dev/team-b"))

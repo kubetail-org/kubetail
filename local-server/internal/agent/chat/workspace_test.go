@@ -68,7 +68,7 @@ func TestTheContextSaysWhereCommandsRun(t *testing.T) {
 	assert.Contains(t, context, sandboxed)
 	assert.Greater(t, strings.Index(context, sandboxed), strings.Index(context, "## Workspace"), "after the workspace")
 
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```")
 
@@ -85,8 +85,8 @@ func TestWithSandboxReplacedSwapsTheLastSection(t *testing.T) {
 
 	s := &service{sandboxState: sandbox.State{Available: true, NetworkAvailable: true}}
 	card := "## Cluster\n\n```json\n{}\n```"
-	off, chat := sandboxState{sandbox: inSandbox}, sandboxState{sandbox: ChatSandbox{Enabled: true, Network: true}}
-	outside := sandboxState{sandbox: ChatSandbox{}}
+	off, chat := sandboxState{sandbox: inSandbox}, sandboxState{sandbox: SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}}
+	outside := sandboxState{sandbox: SandboxSettings{}}
 
 	assert.Equal(t, s.withSandbox(card, outside), s.withSandboxReplaced(s.withSandbox(card, off), outside))
 	assert.Equal(t, s.withSandbox(card, off), s.withSandboxReplaced(s.withSandbox(card, outside), off))
@@ -126,11 +126,11 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
 	assert.Equal(t, "off", sandboxFieldsOf(t, s, first.ChatID)["network"])
 
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Network: new(true)})
+	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	assert.Equal(t, "on for this chat", sandboxFieldsOf(t, s, first.ChatID)["network"])
 
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
 	assert.Equal(t, map[string]string{"commands": "outside"}, sandboxFieldsOf(t, s, first.ChatID))
 
@@ -152,7 +152,7 @@ func TestTheSandboxSectionListsAtMostTwentyFolders(t *testing.T) {
 	assert.Len(t, section["read"], 10)
 	assert.Len(t, section["readWrite"], 10)
 	assert.EqualValues(t, 2, section["more"])
-	assert.Equal(t, map[string]any{"commands": "outside"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: ChatSandbox{}, folders: folders})),
+	assert.Equal(t, map[string]any{"commands": "outside"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: SandboxSettings{}, folders: folders})),
 		"a chat outside the sandbox lists none")
 	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: inSandbox})))
 }

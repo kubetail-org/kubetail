@@ -494,7 +494,7 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.ChatSandbox, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettings, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, providerID, modelID, effort, requestID, content, chat.SendContext{
 		Snapshot:       snapshotOf(snapshot),
 		Dashboard:      dashboardOf(dashboard),
@@ -553,7 +553,7 @@ func (r *mutationResolver) ChatRename(ctx context.Context, id apimeta.ChatID, ti
 }
 
 // ChatSandboxSet is the resolver for the chatSandboxSet field.
-func (r *mutationResolver) ChatSandboxSet(ctx context.Context, id apimeta.ChatID, patch chat.ChatSandboxPatch) (*chat.Chat, error) {
+func (r *mutationResolver) ChatSandboxSet(ctx context.Context, id apimeta.ChatID, patch chat.SandboxSettingsPatch) (*chat.Chat, error) {
 	chat, err := r.ChatSvc.SetSandbox(ctx, id, patch)
 	if err != nil {
 		return nil, chatErr(err)

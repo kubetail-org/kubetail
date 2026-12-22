@@ -25,18 +25,19 @@ import { graphql } from '@/gql';
 import type { ChatAttachmentInput, LogsViewSnapshotInput, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf } from '@/lib/chats';
-import type { ChatSandbox } from '@/lib/chats';
 import { NONE_REMOVED } from '@/lib/dashboard-view';
 import type { DashboardSend, RemovedChips } from '@/lib/dashboard-view';
 import { showsOwnRefusals } from '@/lib/graphql/refusal';
 import type { ModelPick, ModelRef } from '@/lib/models';
+import { patchSandbox } from '@/lib/sandbox-settings';
+import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
 const ChatSendMutation = graphql(`
   mutation ChatSend(
     $chatID: ChatID
     $mode: ChatMode!
     $clusterID: ClusterID!
-    $sandbox: ChatSandboxInput
+    $sandbox: SandboxSettingsInput
     $providerID: String!
     $modelID: String!
     $effort: String!
@@ -114,7 +115,7 @@ export const NO_ATTACHMENTS: Attachment[] = [];
 export const MAX_ATTACHMENTS = 10;
 
 /** The mode and sandbox a chat a send creates starts with. */
-type CreateSettings = { permissionMode: PermissionMode; sandbox: ChatSandbox };
+type CreateSettings = { permissionMode: PermissionMode; sandbox: SandboxSettings };
 
 /**
  * What a send carries beside its text: the snapshot of the focused log view, the
@@ -268,7 +269,7 @@ type Entry = {
   pick: ModelPick | null;
   pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
-  sandbox: Partial<ChatSandbox>;
+  sandbox: SandboxSettingsPatch;
   refusal: Refusal | null;
   refusedAskAgain: AskedAgain | null;
   rewind: Rewind | null;
@@ -669,10 +670,10 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     },
     /** What the user set of the sandbox of a chat not yet started; the rest is its cluster's default. */
     sandbox: entry.sandbox,
-    setSandbox: (next: Partial<ChatSandbox>) =>
+    setSandbox: (next: SandboxSettingsPatch) =>
       setEntries((current) => {
         const waiting = current[key] ?? EMPTY;
-        return { ...current, [key]: { ...waiting, sandbox: { ...waiting.sandbox, ...next } } };
+        return { ...current, [key]: { ...waiting, sandbox: patchSandbox(waiting.sandbox, next) } };
       }),
     /**
      * Sends the draft on `picked`, the model the composer draws, with `snapshot`, what

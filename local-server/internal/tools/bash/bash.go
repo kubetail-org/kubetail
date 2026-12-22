@@ -688,10 +688,7 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 		slog.Warn("chat sandbox not read", "err", err)
 		return tools.Approval{}, &tools.Refusal{Result: "Kubetail could not read this chat's sandbox setting, so the command did not run. Try again."}
 	}
-	side := tools.InSandbox
-	if t.sandboxer == nil || !sandbox.Enabled {
-		side = tools.OutsideSandbox
-	}
+	side := tools.SideOf(t.sandboxer != nil, sandbox.Enabled)
 	cwd, err := t.startDir(in, rt, side)
 	if errors.Is(err, errOutsideWorkspace) {
 		return tools.Approval{}, &tools.Refusal{Result: outsideWorkspace(tools.WorkspacePath(rt.Dir))}
@@ -699,7 +696,7 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	if err != nil {
 		return tools.Approval{}, err
 	}
-	a := tools.Approval{Cwd: cwd, Side: side, Generation: sandbox.Generation}
+	a := tools.Approval{Cwd: cwd, Side: side}
 	if side == tools.OutsideSandbox {
 		env, err := t.userEnvFor(ctx, rt, false)
 		if err != nil {

@@ -47,7 +47,7 @@ func TestANoticeTurnSaysWhereCommandsRunWhenTheSwitchMoved(t *testing.T) {
 	first, ft := startTaskTurn(t, s, tt, nil, "1")
 	sandboxed := newestContextOf(t, s, first.ChatID)
 
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
@@ -69,7 +69,7 @@ func TestANoticeTurnSaysTheNetworkWhenTheSwitchMoved(t *testing.T) {
 	first, ft := startTaskTurn(t, s, tt, nil, "1")
 	off := newestContextOf(t, s, first.ChatID)
 
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Network: new(true)})
+	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
@@ -310,7 +310,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 			require.Contains(t, before, attachmentsHeading)
 
 			if leave {
-				patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+				patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 			}
 			seen := answersOf(t, s, first.ChatID)
 			ft.exit(0)
@@ -318,7 +318,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			q := questionOf(t, s, answer)
 			require.Equal(t, llm.BlockContext, q[0].Type)
-			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{sandbox: ChatSandbox{Enabled: !leave}}), newestContextOf(t, s, first.ChatID))
+			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{sandbox: SandboxSettings{Enabled: !leave}}), newestContextOf(t, s, first.ChatID))
 			assert.NotContains(t, newestContextOf(t, s, first.ChatID), attached.Path)
 		})
 	}
@@ -441,7 +441,7 @@ func TestANoticeTurnTakesTheSandboxItsTransactionReads(t *testing.T) {
 	switched := make(chan error, 1)
 	s.onFoldersRead = func() {
 		once.Do(func() {
-			_, err := s.SetSandbox(t.Context(), first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+			_, err := s.SetSandbox(t.Context(), first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 			switched <- err
 		})
 	}
@@ -460,7 +460,7 @@ func TestANoticeTurnOutsideTheSandboxReadsNoFolders(t *testing.T) {
 	s := newTestService(t)
 	grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 	_, err := s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 

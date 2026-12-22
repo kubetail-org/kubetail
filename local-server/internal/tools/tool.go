@@ -126,6 +126,15 @@ const (
 	OutsideSandbox
 )
 
+// SideOf is the side a sandbox's switch gives on this machine: outside where it
+// has no sandbox, whatever the switch says.
+func SideOf(hasSandbox, enabled bool) Side {
+	if hasSandbox && enabled {
+		return InSandbox
+	}
+	return OutsideSandbox
+}
+
 // Approval is what the gate records on a gated call's row once its tool has
 // read the input: Cwd, where it will start, exactly as it starts there, empty
 // for a tool that runs nowhere.
@@ -134,9 +143,6 @@ type Approval struct {
 	// Side is where the call runs, which its run takes from here alone; zero for
 	// a tool that runs no command.
 	Side Side
-	// Generation is the chat's sandbox generation the gate read Side at. A
-	// request with a side is over once the chat's has moved.
-	Generation int64
 	// Sandboxed is whether a sandbox confines the call, recorded whether or not
 	// it asks. False in a sandbox that confines nothing.
 	Sandboxed bool

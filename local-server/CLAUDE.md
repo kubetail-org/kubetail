@@ -346,7 +346,8 @@ each kind of change. Local-Server's side:
   `kubestore` table a trigger names** fails at `ALTER TABLE … RENAME`: drop the triggers first and
   recreate them after. **Every name in a schema follows
   [`docs/schema-naming.md`](../apps/desktop/docs/schema-naming.md).**
-- **A JSON column** rides `app.db`'s version, so its change is an `app.db` migration.
+- **A JSON column** rides `app.db`'s version, so its change is an `app.db` migration;
+  `chats.sandbox_json` has its own.
 - **A path under `<data>` or `<cache>`** is never renamed, moved or removed; a new path is its
   owner's to create.
 

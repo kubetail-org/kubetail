@@ -295,7 +295,7 @@ func TestResend_RunsUnderChatModeAndNetwork(t *testing.T) {
 	first := settledTurn(t, s, nil, "1", "hi")
 	_, err := s.SetPermissionMode(t.Context(), first.ChatID, permissions.ModeReadOnly)
 	require.NoError(t, err)
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Network: new(true)})
+	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	question := transcriptOf(t, s, first.ChatID)[0]
 
 	got := resend(t, s, first.ChatID, question.ID, "2", "hello")

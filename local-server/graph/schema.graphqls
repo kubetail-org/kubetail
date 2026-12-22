@@ -1266,8 +1266,8 @@ type Chat {
   updatedAt: Time!
   "Whether any run of the chat waits on the user: its answers' own, or an agent's under one of them."
   awaitingApproval: Boolean!
-  "Where the chat's commands run: its turns', its subagents' and its background agents'. A new chat starts where its creating send says."
-  sandbox: ChatSandbox!
+  "Where the chat's commands run: its turns', its subagents' and its background agents'. It is read as each command is authorized. A new chat starts where its creating send says."
+  sandbox: SandboxSettings!
   "The chat's permission mode, read at each decision of its turns, its subagents and its background work. A cluster's mode only starts a new chat; a cloud account's mode still caps the chat's actions on that account. A stored mode Kubetail cannot use reads as `ReadOnly`."
   permissionMode: PermissionMode!
   "The chat's model: what its notice turns run on. A send names its own and leaves this alone; only `chatModelSet` changes it."
@@ -1276,23 +1276,39 @@ type Chat {
   revision: Int!
 }
 
-"A chat's sandbox: its switch, and the options of its sandboxed commands."
-type ChatSandbox {
-  "Whether the chat's commands run in the sandbox, read as each command is authorized. Off, each runs outside it, asking first."
+"A sandbox record: its switch and its capabilities."
+type SandboxSettings {
+  "Whether commands run in the sandbox. Off, each runs outside it, asking first. A stored value Kubetail cannot use reads as `true`."
   enabled: Boolean!
-  "Whether sandboxed commands reach the internet, read as each command is authorized. Stored whatever `enabled` says; it applies only in the sandbox."
+  "What the sandboxed commands reach beyond the sandbox. Stored whatever `enabled` says; it applies only in the sandbox."
+  capabilities: SandboxCapabilities!
+}
+
+"What sandboxed commands reach beyond the sandbox itself, each on or off."
+type SandboxCapabilities {
+  "The internet."
   network: Boolean!
 }
 
-"The sandbox a new chat starts with."
-input ChatSandboxInput {
+"A sandbox record, named whole."
+input SandboxSettingsInput {
   enabled: Boolean!
+  capabilities: SandboxCapabilitiesInput!
+}
+
+"A sandbox record's capabilities, named whole."
+input SandboxCapabilitiesInput {
   network: Boolean!
 }
 
-"A change to a chat's sandbox: a field left out keeps its value."
-input ChatSandboxPatch {
+"A change to a sandbox record: a field left out keeps its value."
+input SandboxSettingsPatch {
   enabled: Boolean
+  capabilities: SandboxCapabilitiesPatch
+}
+
+"A change to a sandbox record's capabilities: a field left out keeps its value."
+input SandboxCapabilitiesPatch {
   network: Boolean
 }
 
@@ -1819,8 +1835,8 @@ before anyone answered: the record of a question nobody answered. An `Approved` 
 is `NotRun` was approved and never started. `Abandoned` is a cluster write whose wait ended with no
 decision while its call ran on; a call's own approval never takes it. `Allowed` and `Refused`
 are cluster writes the permissions engine decided with nobody asked. `Withdrawn` is a command's
-request that ended because the chat's sandbox was turned on or off before an approval committed:
-the command did not run.
+request that ended because the chat left the side of the sandbox it was made on before an approval
+committed: the command did not run.
 """
 enum ApprovalStatus {
   Pending
@@ -3172,7 +3188,7 @@ type Mutation {
 
   # --- Chat ---
   "Save a user message and start the assistant's turn. Returns the assistant's message as accepted, not as finished — the answer arrives on chatMessageCollectionWatch. A null `chatID` creates the chat, whose model is the one this send names; a chat already running a turn is refused. The turn runs on `providerID`, `modelID` and `effort`, which leave the chat's `model` alone. `requestID` makes the send idempotent for as long as its chat lives, and a repeat is answered by that id alone: this call's `chatID`, `model`, `effort` and `content` are ignored. The key goes with the chat, so a repeat after its delete is a new send. A repeat whose question a `chatResend` has since deleted is refused with `KUBETAIL_RECORD_NOT_FOUND` and runs nothing. A null `chatID` creates the chat in `mode` and under `clusterID`, which must name an existing cluster; otherwise both are ignored, and on a `requestID` replay they are ignored like `chatID` and `content`. `sandbox` is what a chat the send creates starts with, which the chat stores whole; a create naming none is refused with `KUBETAIL_VALIDATION_ERROR`, and so is one naming what `chatSandboxSet` refuses. A send to an existing chat ignores it and runs under the chat's, and a replay ignores it. `snapshot` is what the user's open log view shows, which rides the question as its context's View; a snapshot naming no `LogsView`, `LogsRead` or `LogsWatch` call of this chat, or on a send that creates one, is refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. `permissionMode` is the mode a chat the send creates starts with, which the chat stores; a create naming none, or `Auto`, is refused with `KUBETAIL_VALIDATION_ERROR`. A send to an existing chat ignores it and runs under the chat's mode, and a replay ignores it. `dashboard` is what the user's dashboard shows, which rides the question in its context's View, a send that creates a chat included; one outside `Dashboard` mode and one that fails its input's rules are refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. An object the cache no longer holds is named not found. A kind the cache cannot say of, or not in time, is left out, as is all but an object's uid, and the View says it was cut; the send goes ahead. `attachments` are the files and folders the user picked, at most 10, each path once, which ride the question by path in its context's Attachments; nothing reads a file, and nothing is granted. A path the Read tool would not take as written refuses the whole send with `KUBETAIL_CHAT_ATTACHMENT_REFUSED`, whose `path` extension names it and whose message says why; more than 10, or a path named twice, is `KUBETAIL_VALIDATION_ERROR`. A replay ignores them."
-  chatSend(chatID: ChatID, mode: ChatMode!, clusterID: ClusterID!, sandbox: ChatSandboxInput, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, snapshot: LogsViewSnapshotInput, permissionMode: PermissionMode, dashboard: DashboardContextInput, attachments: [ChatAttachmentInput!]): ChatMessage!
+  chatSend(chatID: ChatID, mode: ChatMode!, clusterID: ClusterID!, sandbox: SandboxSettingsInput, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, snapshot: LogsViewSnapshotInput, permissionMode: PermissionMode, dashboard: DashboardContextInput, attachments: [ChatAttachmentInput!]): ChatMessage!
 
   "Ask a chat again from one of its questions: delete `fromID` and every message after it, with their runs, and save `content` in its place as a fresh turn. Returns the new answer as accepted, as `chatSend` does, and every window watching the chat sees the old rows go. The background tasks the deleted turns started are stopped first; what they ran, the files they wrote and the cluster changes they made stay done. Refused with `KUBETAIL_CONFLICT` while a turn is in flight, `KUBETAIL_VALIDATION_ERROR` for an answer's id, and `KUBETAIL_RECORD_NOT_FOUND` for a chat or a message it does not hold. `requestID` makes it idempotent as `chatSend`'s does: a repeat returns the first attempt's answer and deletes nothing, and one whose question a later `chatResend` deleted is refused with `KUBETAIL_RECORD_NOT_FOUND`. The model and `content` are checked as `chatSend` checks them; the turn runs on the model it names, under the chat's mode and sandbox. `attachments` are what the new question attaches, checked as `chatSend` checks them: a Reload sends its question's and an Edit none."
   chatResend(chatID: ChatID!, fromID: MessageID!, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, attachments: [ChatAttachmentInput!]): ChatMessage!
@@ -3189,8 +3205,8 @@ type Mutation {
   "Retitle a chat. Returns the record it committed, whose `updatedAt` the rename moves."
   chatRename(id: ChatID!, title: String!): Chat!
 
-  "Set the fields of a chat's sandbox the patch names, in one write that moves `revision` once. Takes effect from the chat's next command: a running turn's, its subagents' and its background agents' included. A command already authorized keeps the environment it was authorized with. A change of `enabled` ends every command of the chat waiting on the user `Withdrawn`, and leaves `network` as it is. Leaves `updatedAt` alone. Refused with `KUBETAIL_VALIDATION_ERROR` for an empty patch, for `enabled: false` on a machine with no sandbox and for `network: true` where network is unavailable, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Returns the record it committed."
-  chatSandboxSet(id: ChatID!, patch: ChatSandboxPatch!): Chat!
+  "Set the fields of a chat's sandbox the patch names, in one write that moves `revision` once. Takes effect from the chat's next command: a running turn's, its subagents' and its background agents' included. A command already authorized keeps the environment it was authorized with. A set ends `Withdrawn` every command of the chat that waits on the user for the side of the sandbox the chat is not on: outside is the only side on a machine with no sandbox. A change of `enabled` leaves the capabilities as they are. Leaves `updatedAt` alone. Refused with `KUBETAIL_VALIDATION_ERROR` for a patch that names no field, for `enabled: false` on a machine with no sandbox and for `network: true` where network is unavailable, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Returns the record it committed."
+  chatSandboxSet(id: ChatID!, patch: SandboxSettingsPatch!): Chat!
 
   "Set the chat's permission mode. Takes effect from the chat's next decision: a running turn's, its subagents' and its background work's included. Nothing caps it but a cloud account's mode, on that account's actions. Refused with `KUBETAIL_VALIDATION_ERROR` for `Auto`, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Leaves `updatedAt` alone. Returns the record it committed."
   chatPermissionModeSet(chatID: ChatID!, mode: PermissionMode!): Chat!

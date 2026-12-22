@@ -22,7 +22,7 @@ import { useState } from 'react';
 import { Dialog } from '@/components/primitives/dialog';
 
 type NetworkSwitchProps = {
-  /** `ChatSandbox.network`, undefined until the chat is known. */
+  /** `SandboxSettings.capabilities.network`, undefined until the chat is known. */
   network: boolean | undefined;
   /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
   available: boolean | undefined;

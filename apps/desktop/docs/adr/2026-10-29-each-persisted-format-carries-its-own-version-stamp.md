@@ -6,6 +6,7 @@ status: Accepted
 amended_by:
   - [A shipped schema changes only by a new migration](2026-11-08-a-shipped-schema-changes-only-by-a-new-migration.md)
   - [Keep every setting as rows in app.db](../../../../local-server/docs/adr/2026-11-24-settings-are-rows-in-app-db.md)
+  - [A sandbox is one stored record of a switch and its capabilities](2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md)
 ---
 
 # Each persisted format carries its own version stamp, and a downgrade is refused only where it would break

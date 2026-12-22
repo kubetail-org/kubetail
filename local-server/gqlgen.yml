@@ -779,14 +779,23 @@ models:
       model:
         resolver: true
 
-  ChatSandbox:
-    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatSandbox
+  SandboxSettings:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettings
 
-  ChatSandboxInput:
-    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatSandbox
+  SandboxSettingsInput:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettings
 
-  ChatSandboxPatch:
-    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatSandboxPatch
+  SandboxSettingsPatch:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
+
+  SandboxCapabilities:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilities
+
+  SandboxCapabilitiesInput:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilities
+
+  SandboxCapabilitiesPatch:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
 
   SandboxState:
     model: github.com/kubetail-org/kubetail/local-server/internal/run/sandbox.State
