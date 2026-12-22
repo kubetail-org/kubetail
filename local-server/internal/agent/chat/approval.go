@@ -38,15 +38,15 @@ import (
 // answered. Once the decision has committed it stands, and the loop decides what
 // a cancel after it means.
 //
-// A command's request is good for one generation of the chat's sandbox. One the
-// chat has moved past is withdrawn, and answers a *tools.Refusal saying where
-// commands run now.
+// A command's request is good while the chat is on the side of the sandbox it was
+// made on. One the chat has left is withdrawn, and answers a *tools.Refusal
+// saying where commands run now.
 //
 // A run with an unansweredLimit, a subagent's, is bounded too: past it the agent
 // is stopped, as the user's Stop would, and the wait ends on that stop's cancel.
 func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Approval) (bool, error) {
 	s := j.s
-	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, isCommand: shown.Side != 0, generation: shown.Generation})
+	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, side: shown.Side})
 	row := j.newToolCall(call)
 	row.Status, row.IsMutating, row.Cwd, row.Sandboxed = toolAwaitingApproval, true, shown.Cwd, shown.Sandboxed
 	if len(shown.Env) > 0 {
@@ -84,12 +84,12 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 
 // writeWaiting writes a pending, with row when it is a call's own first row,
 // and flips the run to waiting_approval, in one transaction on ctx without its
-// cancel. It writes nothing and answers errSandboxMoved when the chat's sandbox
-// moved past w's gate.
+// cancel. It writes nothing and answers errSandboxMoved when the chat has left
+// w's side.
 func (j *runJournal) writeWaiting(ctx context.Context, w *waiter, row *toolCallEntry, a approval) error {
 	wctx := context.WithoutCancel(ctx)
 	return j.s.store.InTx(wctx, func(st stmts) error {
-		if err := checkGeneration(wctx, st, w); err != nil {
+		if err := j.s.checkSide(wctx, st, w); err != nil {
 			return err
 		}
 		if row != nil {
@@ -133,15 +133,15 @@ func (j *runJournal) waitDecision(ctx context.Context, w *waiter) (decision, err
 
 // endApproval writes a's end as d and flips the run back to running, in one
 // transaction on ctx without its cancel, then publishes. An approving d is
-// written withdrawn when the chat's sandbox moved past w's gate. a takes the
-// end only once it has landed.
+// written withdrawn when the chat has left w's side. a takes the end only once it
+// has landed.
 func (j *runJournal) endApproval(ctx context.Context, w *waiter, a *approval, d decision) error {
 	ended := *a
 	ended.Status, ended.Duration, ended.Reason, ended.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
 	wctx := context.WithoutCancel(ctx)
 	err := j.s.store.InTx(wctx, func(st stmts) error {
 		if ended.Status == ApprovalApproved {
-			switch err := checkGeneration(wctx, st, w); {
+			switch err := j.s.checkSide(wctx, st, w); {
 			case errors.Is(err, errSandboxMoved):
 				ended.Status, ended.Duration = ApprovalWithdrawn, ""
 			case err != nil:
@@ -328,18 +328,17 @@ var durationOf = map[ApprovalDecision]permissions.Duration{
 
 // waiter is one request a turn waits on: its channel of one, buffered, so a
 // decision delivered before the turn reaches its select is kept for it; the
-// chat it is in; the action it asks about, nil for a call's own; and whether it
-// asks to run a command, with the sandbox generation that command's gate read.
+// chat it is in; the action it asks about, nil for a call's own; and the side of
+// the sandbox a command it asks to run is for, zero for any other request.
 // forgotten is set once the turn stops waiting, so a decision claimed
 // meanwhile never puts it back.
 type waiter struct {
-	id         ApprovalID
-	decided    chan decision
-	chatID     ChatID
-	request    *tools.ActionRequest
-	isCommand  bool
-	generation int64
-	forgotten  bool
+	id        ApprovalID
+	decided   chan decision
+	chatID    ChatID
+	request   *tools.ActionRequest
+	side      tools.Side
+	forgotten bool
 }
 
 // decide is the decision d is on w, or ErrBadRequest for one w does not take:

@@ -68,6 +68,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 ## Commands and the approval request
 
 - [CMD-2](commands.md#cmd-2), residual. A set stops nothing already approved or running: a command approved outside runs outside though its process starts after the chat comes back in.
+- [CMD-5](commands.md#cmd-5), residual. A request stands when the chat leaves its side and comes back before the withdrawal runs or the request opens. It still runs only on the user's approval, on the side it shows.
 - [CMD-10](commands.md#cmd-10), residual. A look-alike letter from another script is not made visible. That is the eye's.
 - [CMD-13](commands.md#cmd-13), residual. A user who reads the description and not the command approves what the command does. That is the eye's.
 - [CMD-32](commands.md#cmd-32), residual. By decision, the request does not show the bound. Cancel stops the command at once.

@@ -41,7 +41,7 @@ func (s *service) withWorkspace(card string, id ChatID) string {
 // and, in it, the folders its commands read and write and the cloud targets
 // they reach, by their words.
 type sandboxState struct {
-	sandbox        ChatSandbox
+	sandbox        SandboxSettings
 	folders        []session.Folder
 	cloudTargetsOn []string
 }
@@ -109,7 +109,7 @@ func (s *service) networkValue(state sandboxState) string {
 	switch {
 	case !s.sandboxState.NetworkAvailable:
 		return "unavailable on this machine"
-	case state.sandbox.Network:
+	case state.sandbox.Capabilities.Network:
 		return "on for this chat"
 	}
 	return "off"

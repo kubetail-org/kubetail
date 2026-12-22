@@ -134,17 +134,6 @@ const (
 	ModeDashboard Mode = "dashboard"
 )
 
-// ChatSandbox is a chat's sandbox: its switch, and the options of its sandboxed
-// commands.
-type ChatSandbox struct {
-	// Enabled is whether the chat's commands run in the sandbox. Off, each runs
-	// outside it, asking first.
-	Enabled bool
-	// Network is whether sandboxed commands reach the internet. Stored whatever
-	// Enabled says; it applies only in the sandbox.
-	Network bool
-}
-
 // Chat mirrors a chats row.
 type Chat struct {
 	ID    ChatID
@@ -153,10 +142,7 @@ type Chat struct {
 	// The cluster the chat was started under. Fixed at creation.
 	ClusterID apimeta.ClusterID
 	// Sandbox is where the chat's commands run, read as each is authorized.
-	Sandbox ChatSandbox
-	// SandboxGeneration moves up by one each time Sandbox.Enabled changes, so a
-	// request made on a side the chat has since left is known for what it is.
-	SandboxGeneration int64
+	Sandbox SandboxSettings
 	// PermissionMode is the chat's mode, read at each decision. A cloud
 	// account's mode still caps the chat's actions on that account. One
 	// Kubetail cannot use reads as read-only.

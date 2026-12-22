@@ -182,7 +182,7 @@ type SendContext struct {
 	Snapshot       *Snapshot
 	Dashboard      *DashboardContext
 	Attachments    []Attachment
-	Sandbox        *ChatSandbox
+	Sandbox        *SandboxSettings
 	PermissionMode permissions.Mode
 }
 
@@ -214,10 +214,10 @@ type Service interface {
 	Rename(ctx context.Context, chatID ChatID, title string) (Chat, error)
 	// SetSandbox sets the fields of the chat's sandbox the patch names, from its
 	// next command: a running turn's, its subagents' and its background agents'
-	// included. A command waiting on the user when Enabled changes is withdrawn.
-	// It is not activity, so UpdatedAt stays. ErrBadRequest for an empty patch
-	// and for what this machine cannot do.
-	SetSandbox(ctx context.Context, chatID ChatID, patch ChatSandboxPatch) (Chat, error)
+	// included. A command waiting on the user on a side the chat leaves is
+	// withdrawn. It is not activity, so UpdatedAt stays. ErrBadRequest for an
+	// empty patch and for what this machine cannot do.
+	SetSandbox(ctx context.Context, chatID ChatID, patch SandboxSettingsPatch) (Chat, error)
 	// SetPermissionMode sets the chat's permission mode from its next
 	// decision, a running turn's, its subagents' and its background work's
 	// included. It is not activity, so UpdatedAt stays. ErrBadRequest for a
@@ -786,7 +786,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 // sendChat is the cluster a send is under and its chat's mode: the chat's
 // stored ones, or for a create clusterID and mode, the send's arguments. A chat
 // that is gone is ErrChatGone here as it is inside the transaction.
-func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandbox *ChatSandbox) (runCluster apimeta.ClusterID, runMode Mode, inSandbox bool, err error) {
+func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandbox *SandboxSettings) (runCluster apimeta.ClusterID, runMode Mode, inSandbox bool, err error) {
 	if chatID == nil {
 		return clusterID, mode, sandbox.Enabled, nil
 	}

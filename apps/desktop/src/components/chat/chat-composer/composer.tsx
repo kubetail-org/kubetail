@@ -34,7 +34,7 @@ import type { AttachmentPick } from '@/lib/attachment-picker';
 import type { Created } from '@/lib/chat-outbox';
 import { AskAgainOfferedContext, MAX_ATTACHMENTS, useChatOutbox } from '@/lib/chat-outbox';
 import { chatModeOf, inFlight } from '@/lib/chats';
-import type { ChatMessage, ChatSandbox, ChatToolCall } from '@/lib/chats';
+import type { ChatMessage, ChatToolCall } from '@/lib/chats';
 import { displayName, useClusters } from '@/lib/clusters';
 import { useDashboardContext } from '@/lib/dashboard-view';
 import { useDialog } from '@/lib/dialog';
@@ -48,6 +48,8 @@ import { modelOf, seedPick, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { isMacOS, isWindows } from '@/lib/platform';
 import { useRightSidebar } from '@/lib/right-sidebar';
+import { patchSandbox } from '@/lib/sandbox-settings';
+import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
 import { AttachButton } from './attach-button';
 import { AttachmentNotes } from './attachment-notes';
@@ -116,7 +118,7 @@ type ChatComposerProps = {
    * The open chat's sandbox, or the default a chat that has not started is created
    * with, under what its outbox entry sets. Undefined until its watch delivers it.
    */
-  sandbox?: ChatSandbox;
+  sandbox?: SandboxSettings;
   /** Whether the open chat's stored sandbox may differ from the one drawn: a press is out, or the list is not live. */
   sandboxPending?: boolean;
   /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
@@ -132,7 +134,7 @@ type ChatComposerProps = {
   /** A switch or a default is in flight. Send waits for it, so the message runs under the press. */
   switching?: boolean;
   /** Sets the fields of the open chat's sandbox the patch names. */
-  onSwitchSandbox?: (patch: Partial<ChatSandbox>) => void;
+  onSwitchSandbox?: (patch: SandboxSettingsPatch) => void;
   /** Sets the open chat's permission mode. */
   onSwitchPermissionMode?: (mode: PermissionMode) => void;
   /** Draw a new chat's box one line high, as an open chat's is. */
@@ -278,7 +280,7 @@ export function ChatComposer({
   // Only what the user picks in the OS picker is attached, to the draft's entry,
   // which outlives the composer while the picker is open, and only as a path:
   // attaching grants nothing.
-  const chatSandbox = openChat ? sandbox : sandbox && { ...sandbox, ...newChatSandbox };
+  const chatSandbox = openChat ? sandbox : sandbox && patchSandbox(sandbox, newChatSandbox);
   const draftSandboxed = sandboxAvailable === true && chatSandbox?.enabled === true;
   const onPick = (want: AttachmentPick) => {
     void pickAttachments(want).then((answer) => attach(answer.attachments, answer.dropped));
@@ -340,7 +342,8 @@ export function ChatComposer({
       ? null
       : {
           permissionMode: startMode,
-          sandbox: { ...chatSandbox, network: chatSandbox.network && networkAvailable !== false },
+          sandbox:
+            networkAvailable === false ? patchSandbox(chatSandbox, { capabilities: { network: false } }) : chatSandbox,
         };
   // A held create is drawn as it left, since Retry resends it so.
   const heldCreate = send.status === 'held' ? send.create : null;

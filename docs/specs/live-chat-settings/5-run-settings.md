@@ -21,7 +21,7 @@ Today a run reads its chat's mode at each action and its chat's sandbox at each 
 
 ### The run's record
 
-`agent_runs` gains `permission_mode`, `sandbox_json` and `sandbox_generation`, each as `chats` holds it, the record's `schemaVersion` included. The first two have no default: every insert of a run names both. A run's generation starts at 0 and counts the changes of its own `enabled`. `chats.sandbox_generation` goes: a chat's set withdraws nothing, so no request reads it.
+`agent_runs` gains `permission_mode` and `sandbox_json`, each as `chats` holds it, the record's `schemaVersion` included. Neither has a default: every insert of a run names both.
 
 **Each run's record is written in the transaction that inserts the run, as that transaction reads its source.**
 
@@ -58,7 +58,7 @@ The `## Sandbox` section a question, a notice or a subagent's brief carries says
 
 A subagent's session reads its own run's row, not its parent's: `session.Narrow` keeps its kind and its readers are the subagent's. A background command reads the run that started it, for as long as it runs, the run's own end included. Its changes are refused in every mode, as today.
 
-**A waiting answer is decided again under the run's policy** (`confirmAnswer`), and a command's request is good for one generation of its run's sandbox, where step 4 left it good for one of its chat's.
+**A waiting answer is decided again under the run's policy** (`confirmAnswer`), and a command's request is good while its run is on the side it was made on, where step 4 compares its chat's.
 
 ### What stays live
 
@@ -66,7 +66,7 @@ What the README lists as live is read where it is read today, by every run. A `C
 
 ### The setters
 
-The chat service gains `SetRunPermissionMode` and `SetRunSandbox`, each writing one run's record. `SetRunSandbox` takes the patch `SetSandbox` takes. A change of `enabled` moves the run's generation and withdraws that run's waiting commands, as `SetSandbox` does for a chat today; a set of a capability alone withdraws none. Step 6 puts both on the wire. Until then only the gate's tests call them, and nothing a user does changes an active run.
+The chat service gains `SetRunPermissionMode` and `SetRunSandbox`, each writing one run's record. `SetRunSandbox` takes the patch `SetSandbox` takes. A change of `enabled` withdraws that run's waiting commands, as `SetSandbox` does for a chat today; a set of a capability alone withdraws none. Step 6 puts both on the wire. Until then only the gate's tests call them, and nothing a user does changes an active run.
 
 `SetSandbox` and `SetPermissionMode` write the chat's row and notify the chat list. They reach no run.
 
@@ -102,8 +102,8 @@ One enum value takes a new name, and descriptions change. No field or mutation c
 
 ## Tasks
 
-1. **Planned.** Local-Server: the run's three columns, the first two written by every insert of a run.
-2. **Planned.** Local-Server: `sessionFor` over the run, a subagent's own readers, a request's generation and the withdrawal read from the run, with `chats.sandbox_generation` removed; `SetRunPermissionMode` and `SetRunSandbox`; the chat's sets reach no run.
+1. **Planned.** Local-Server: the run's two columns, written by every insert of a run.
+2. **Planned.** Local-Server: `sessionFor` over the run, a subagent's own readers, a request's side compared with the run's, and the withdrawal by run; `SetRunPermissionMode` and `SetRunSandbox`; the chat's sets reach no run.
 3. **Planned.** Local-Server: the `## Sandbox` section and the briefing off the run's record, a subagent's from its insert; the model's words; the schema's descriptions; `make generate-desktop` and `make generate-local-server-prompts`.
 4. **Planned.** The wire and the webview together, as step 4's tasks say: `ToolCallNetwork.Sandbox`, on the wire and in `tool_calls.network`; `make generate-desktop`; the webview where a call's network is drawn.
 5. **Planned.** The webview: the composer's words.
@@ -128,7 +128,7 @@ Each is a test named for its property, in Local-Server unless it says the webvie
 - **A set on a run reaches its next action and command.** `SetRunPermissionMode` refuses or allows the run's next write; `SetRunSandbox` confines or releases its next command, and gives or takes its network.
 - **A set on a run reaches that run alone.** Its parent, its subagents already started and the chat keep theirs.
 - **A subagent started after a set on its parent takes the set.**
-- **A set of a run's switch withdraws that run's waiting commands**, and no other run's. A set of a capability withdraws none. Step 4's cases for a request's generation hold with the run's, the run that leaves a side and comes back included.
+- **A set of a run's switch withdraws that run's waiting commands**, and no other run's. A set of a capability withdraws none. Step 4's cases for a request's side hold with the run's.
 - **An answer is decided again under the run's policy.** A request waits under Manual, the run is set Read-only, and Approve is refused.
 - **An answer is not decided under the chat's policy.** A request waits under Manual, the chat is set Read-only, and Approve runs the action.
 - **A background command's changes stay refused.** A set of its run to Manual, before or after the run ends, allows none.

@@ -27,9 +27,9 @@ const onSwitch = vi.fn();
 const onOpenSettings = vi.fn();
 const props = { networkAvailable: true, networkReason: '', locked: false, onSwitch, onOpenSettings };
 
-const IN = { enabled: true, network: false };
-const IN_WITH_NETWORK = { enabled: true, network: true };
-const OUTSIDE = { enabled: false, network: false };
+const IN = { enabled: true, capabilities: { network: false } };
+const IN_WITH_NETWORK = { enabled: true, capabilities: { network: true } };
+const OUTSIDE = { enabled: false, capabilities: { network: false } };
 
 const NETWORK_LINE = 'Sandboxed commands can reach the internet. Changes apply to newly authorized commands.';
 
@@ -60,7 +60,7 @@ describe('SandboxPopover', () => {
     ],
     [
       'outside it',
-      { enabled: false, network: true },
+      { enabled: false, capabilities: { network: true } },
       true,
       'triangle-alert',
       'Sandbox disabled',
@@ -152,17 +152,17 @@ describe('SandboxPopover', () => {
     await user.click(await networkSwitch());
     expect(onSwitch).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Turn network on' }));
-    expect(onSwitch).toHaveBeenCalledExactlyOnceWith({ network: true });
+    expect(onSwitch).toHaveBeenCalledExactlyOnceWith({ capabilities: { network: true } });
 
     view.rerender(<SandboxPopover {...props} sandbox={IN_WITH_NETWORK} />);
     await user.click(await networkSwitch());
-    expect(onSwitch).toHaveBeenLastCalledWith({ network: false });
+    expect(onSwitch).toHaveBeenLastCalledWith({ capabilities: { network: false } });
   });
 
-  // An option sleeps outside the sandbox: its stored value shows, and coming back in asks nothing.
+  // A capability sleeps outside the sandbox: its stored value shows, and coming back in asks nothing.
   it("holds the network's stored value while the chat is outside", async () => {
     const user = userEvent.setup();
-    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, network: true }} />);
+    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, capabilities: { network: true } }} />);
     await user.click(trigger());
     expect(row(await chatSwitch())).toHaveTextContent(/^SandboxCommands run on your machine as you\.$/);
     expect(await networkSwitch()).toBeChecked();
@@ -187,7 +187,7 @@ describe('SandboxPopover', () => {
 
     view.rerender(<SandboxPopover {...unavailable} sandbox={IN_WITH_NETWORK} />);
     await user.click(await networkSwitch());
-    expect(onSwitch).toHaveBeenCalledExactlyOnceWith({ network: false });
+    expect(onSwitch).toHaveBeenCalledExactlyOnceWith({ capabilities: { network: false } });
   });
 
   it('holds both switches while locked', async () => {
