@@ -105,8 +105,6 @@ type stream struct {
 	// waiting container has a log to come, and fromPrevious whether one with it does.
 	fromCurrent  bool
 	fromPrevious bool
-	// owners is the UID of each controller above the pod, nearest first.
-	owners []string
 }
 
 // generation is which log a stream's path serves now: the pod's UID, since a pod
@@ -407,10 +405,6 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 	}
 	streams := make([]stream, 0, len(rows))
 	for _, row := range rows {
-		var owners []string
-		if err := json.Unmarshal([]byte(cluster.CellText(row[10])), &owners); err != nil { // coverage:ignore SQLite's json_group_array always builds a list
-			return nil, 0, "", err
-		}
 		started, finished := instanceTimes(cluster.CellText(row[9]), false)
 		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
 		current := stream{
@@ -421,12 +415,11 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 			isDefault:    cluster.CellInteger(row[8]) == 1,
 			startedAt:    started,
 			finishedAt:   finished,
-			podCreated:   time.UnixMilli(cluster.CellInteger(row[11])),
+			podCreated:   time.UnixMilli(cluster.CellInteger(row[10])),
 			current:      cluster.CellText(row[4]),
 			last:         cluster.CellText(row[5]),
 			fromCurrent:  !src.Previous,
 			fromPrevious: src.Previous,
-			owners:       owners,
 		}
 		last := current
 		last.gen.instance, last.startedAt, last.finishedAt = last.last, lastStarted, lastFinished
@@ -498,13 +491,11 @@ FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+c
 // podsStatement is the statement of src's pods' containers, each row the pod's
 // name, the container's name, the pod's node, the pod's UID, the container's
 // runtime id and its last one, its state, the pod's labels, whether it is the pod's
-// default container, its status off the pod's body, the controllers above the pod
-// as a JSON array of UIDs, nearest first, and when the pod was created in unix
-// milliseconds, init containers first, as they run and as
-// kubectl lists them. The containers src names, having a log the
-// kubelet serves — a previous instance when src asks for one, else any instance — and
-// the filters narrow it, so the row cap counts only what the view reads, and nothing
-// else applies them.
+// default container, its status off the pod's body, and when the pod was created in
+// unix milliseconds, init containers first, as they run and as kubectl lists them. The
+// containers src names, having a log the kubelet serves — a previous instance when src
+// asks for one, else any instance — and the filters narrow it, so the row cap counts
+// only what the view reads, and nothing else applies them.
 func podsStatement(src ScopeSource, kind mirrorKind, filters []ScopeFilter) (string, []any) {
 	sql, args := containersSelect(`p.name, c.name, p.node_name, p.uid, c.container_id, c.last_container_id, c.state,
 coalesce(p.body -> '$.metadata.labels', '{}'),
@@ -512,21 +503,13 @@ c.name = `+defaultContainer+`,
 (SELECT s.value FROM json_each(p.body,
 	CASE c.is_init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
 WHERE s.value ->> '$.name' = c.name),
-`+podOwners+`, p.created_at`, src, kind, filters)
+p.created_at`, src, kind, filters)
 	hasLog := "c.container_id <> '' OR c.last_container_id <> ''"
 	if src.Previous {
 		hasLog = "c.last_container_id <> ''"
 	}
 	return sql + " WHERE " + hasLog + fmt.Sprintf(` ORDER BY p.name, c.is_init DESC, c.position LIMIT %d`, MaxStreams+1), args
 }
-
-// podOwners is the controllers above the pod p as a JSON array of UIDs, nearest
-// first: the walk podsOf makes down, read up, to the same depth.
-const podOwners = `(SELECT json_group_array(uid) FROM (WITH RECURSIVE up(uid, depth) AS (
-SELECT r.owner_uid, 1 FROM owners r WHERE r.object_uid = p.uid AND r.is_controller = 1
-UNION ALL
-SELECT r.owner_uid, up.depth + 1 FROM up JOIN owners r ON r.object_uid = up.uid WHERE r.is_controller = 1 AND up.depth < 8
-) SELECT uid FROM up ORDER BY depth))`
 
 // containersSelect is the SELECT of columns from the containers c that src reads
 // of the pods p that it reads and the filters keep, with the args it binds. It has

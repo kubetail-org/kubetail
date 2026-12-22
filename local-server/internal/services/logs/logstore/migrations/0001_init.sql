@@ -26,11 +26,10 @@
 --
 -- pod_uid is the pod the instance ran in, '' when unknown, which tells a gone pod's
 -- streams from a later pod of its name. is_default is 1 for the pod's default
--- container as kubectl picks it, which a view naming no container reads once the pod
--- is gone. container_id is the runtime instance, '' for a backend that knows only the
--- name. started_at is when the instance started, NULL when unknown; finished_at is when
--- it stopped, NULL while it runs. labels_json is the pod's labels as a JSON object,
--- '{}' when unknown.
+-- container as kubectl picks it. container_id is the runtime instance, '' for a
+-- backend that knows only the name. started_at is when the instance started, NULL when
+-- unknown; finished_at is when it stopped, NULL while it runs. labels_json is the pod's
+-- labels as a JSON object, '{}' when unknown.
 CREATE TABLE streams (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   namespace      TEXT    NOT NULL,
@@ -48,20 +47,6 @@ CREATE TABLE streams (
   arch           TEXT    NOT NULL,
   labels_json    TEXT    NOT NULL,
   UNIQUE (namespace, pod_name, container_name, container_id)
-) STRICT;
-
--- A workload's streams through pod_owners, in that read's order, and the janitor's sweep
--- of pod_owners.
-CREATE INDEX streams_pod_uid ON streams (pod_uid, container_name, started_at DESC, id DESC);
-
--- pod_owners: each controller above a pod, walked up its controller references in the
--- mirror, so a workload finds the streams of a pod it no longer runs. A pair is filed
--- with the pod's streams and never removed while the pod has one: the mirror can show
--- a pod before its ReplicaSet, and a later filing adds what that one could not.
-CREATE TABLE pod_owners (
-  pod_uid   TEXT NOT NULL,
-  owner_uid TEXT NOT NULL,
-  PRIMARY KEY (owner_uid, pod_uid)
 ) STRICT;
 
 -- chunks: the unit of coverage and of eviction. A chunk states a fact: every line the

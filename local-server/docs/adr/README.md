@@ -178,3 +178,4 @@ What differs here:
 | 2026-12-21 | [Share the macOS folder watch through internal/lib/kqueue](2026-12-21-share-the-macos-folder-watch-through-kqueue.md) | local-server | Accepted |
 | 2026-12-22 | [A tail reads by instance, in restart order](2026-12-22-a-tail-reads-by-instance-in-restart-order.md) | local-server | Accepted |
 | 2026-12-22 | [Show the previous and current runs of living pods](2026-12-22-show-the-previous-and-current-runs-of-living-pods.md) | local-server | Accepted |
+| 2026-12-22 | [Saved logs leave the file only through the byte budget](2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md) | local-server | Accepted |
