@@ -34,6 +34,11 @@ progress. What it could not read is a `Gap` on the container's next line.
 
 **The order comes from the pod's status alone**: the last instance comes before the current one.
 
+**A line's `previous` flag describes its instance, and names nothing.** It is true when a plain
+request would serve another instance, as of the resolve the line was read under
+(`stream.previous`), on a page and a tail alike. The source that led to the line plays no part. So
+the lines of one instance say `false` before a restart and `true` after it.
+
 ## Alternatives considered
 
 - **Order by start time or by file row.** A start time has whole seconds and can be missing, and

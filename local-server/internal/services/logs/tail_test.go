@@ -1762,7 +1762,7 @@ func TestRestartDuringBackoff(t *testing.T) {
 				rec := recvLine(t, stream, "last old line")
 				require.Equal(t, "during backoff", rec.Message)
 				assert.Equal(t, containerID("uid-web-1", "app", 0), rec.ContainerID)
-				assert.False(t, rec.Stream.Previous)
+				assert.True(t, rec.Stream.Previous)
 			}
 			rec := recvLine(t, stream, "new instance")
 			assert.Equal(t, "after", rec.Message)
@@ -4358,6 +4358,30 @@ func TestALaterInstanceWaitsForTheEarlier(t *testing.T) {
 	close(release)
 
 	assert.Equal(t, []string{"a2", "b1"}, recvLines(t, stream, 2))
+}
+
+// An instance's lines sent before a restart are not previous and the ones after are,
+// under one container's name.
+func TestARestartMakesAnInstancesNextLinesPrevious(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	f := webMirror(t)
+	svc, _ := serviceOver(t, f, s)
+	svc.retry, svc.retryCap = time.Hour, time.Hour
+	stream, first := firstWeb1Line(t, svc, f, s, webScope)
+	dropWeb1IntoBackoff(t, svc, f, s)
+	s.Add(web1Log, logstest.Stamped(time.Hour+2*time.Second, "a2"))
+
+	restartWeb1To(t, f, s, 1, logstest.Stamped(time.Hour+3*time.Second, "b1"))
+
+	recs := recvRecords(t, stream, 2)
+	require.Equal(t, []string{"a2", "b1"}, messages(recs))
+	assert.Equal(t, web1Key(), first.Stream)
+	after := web1Key()
+	after.Previous = true
+	assert.Equal(t, after, recs[0].Stream)
+	assert.Equal(t, first.ContainerID, recs[0].ContainerID)
+	assert.Equal(t, web1Key(), recs[1].Stream)
 }
 
 // A later instance whose read the cluster refuses while it waits its turn still sends

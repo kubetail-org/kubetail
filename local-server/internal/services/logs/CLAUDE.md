@@ -45,6 +45,8 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
 - **Every `Record` carries its own cursor.** A line cursor is versioned JSON in base64url; one with
   no runtime id is a moment. → [ADR: a log read is a window over a
   range](../../../../apps/desktop/docs/adr/2026-10-23-a-log-read-is-a-window-over-a-range.md).
+- **`Stream.Previous` names nothing.** It says a plain request serves another instance by the
+  line's resolve (`stream.previous`).
 - **Every message goes through `KeepColor` before the file and the wire**: every control dropped
   but SGR sequences. Grep and `ForModel` read a stored line through `StripControl`, which drops
   those too; a refusal's message goes through `StripControl` alone.
@@ -156,14 +158,14 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   they never grow. The open defers
   `NoNodes` as a page does, refusing only with no such instance to read; a scope of gone pods
   alone then ends with it.
-- **A tail has one reader per instance** (`reader.go`), whichever sources lead to it. The request
-  that serves an instance (`stream.ask`) is worked out from the latest resolve each time, never kept.
-- **A container's instances are sent in restart order**, which only the pod's status tells: one
-  reader has the turn. Once a later instance sends a line, no earlier one does.
+- **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
+  worked out from the latest resolve, never kept.
+- **A container's instances are sent in restart order**, which only the pod's status tells. Once a
+  later instance sends a line, no earlier one does.
 - **A done reader stays done; a stopped one keeps its watermark** and reads on at another
   generation. One that holds up a later instance for `instanceWait` with no progress is retired.
-- An asked-for reader that ends on an error says so once a generation, in a `stream-skipped` notice,
-  unless it is waiting to start or gone. A carried one, which no source leads to now, leaves a `Gap`.
+- A reader ended by an error sends one `stream-skipped` notice a generation, unless
+  waiting to start or gone. One that no source leads to leaves a `Gap`.
 - **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
   the file's registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's
   writer (`logstore/writer.go`) in batches; a tailer the writer cannot take from within

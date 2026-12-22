@@ -161,16 +161,27 @@ func (st stream) ask() ask {
 	return askNone
 }
 
+// previous is whether a plain request serves another instance than the one st reads.
+// Each of its lines says so, and the source that led to it plays no part.
+func (st stream) previous() bool { return st.ask() != askPlain }
+
+// lineKey is st's key as a line carries it: with previous, as of st's resolve.
+func (st stream) lineKey() logline.StreamKey {
+	key := st.key
+	key.Previous = st.previous()
+	return key
+}
+
 // finished is whether the instance st reads has stopped, so its log never grows:
 // one before the current, or a container terminated or waiting, whose log is the last
 // instance's.
 func (st stream) finished() bool {
-	return st.ask() != askPlain || st.gen.state == stateTerminated || st.gen.state == stateWaiting
+	return st.previous() || st.gen.state == stateTerminated || st.gen.state == stateWaiting
 }
 
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
-	return kubelet.Log{Key: st.key, Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
+	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
 }
 
 // run is st's container and runtime id, at no moment: what orders its lines
@@ -415,7 +426,7 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 			started, finished = lastStarted, lastFinished
 		}
 		streams = append(streams, stream{
-			key:            logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1]), Previous: src.Previous},
+			key:            logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
 			place:          logline.Place{NodeName: cluster.CellText(row[2])},
 			gen:            generation{uid: cluster.CellText(row[3]), instance: instance, state: cluster.CellText(row[6])},
 			labels:         cluster.CellText(row[7]),

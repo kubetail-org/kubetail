@@ -10,19 +10,15 @@ instance: the same instance is current before a restart and previous after it.
 
 ## Steps
 
-Built one after another on `wip/tail-by-instance`.
-
-| Step | Spec | Builds |
-| --- | --- | --- |
-| 2 | [`2-wire-and-viewer.md`](2-wire-and-viewer.md) | What `previous` says on a line, on the wire, in the viewer and to the model |
-
-Step 1, a resolve that hands out each instance once and a reader per instance, is built:
+Both steps are built, on `wip/tail-by-instance`. Step 1 is a resolve that hands out each
+instance once, and a reader per instance. Step 2 is what `previous` says on a line. The
+decisions are in
 [the ADR](../../../local-server/docs/adr/2026-12-22-a-tail-reads-by-instance-in-restart-order.md).
 
 ## What stays as it is
 
 - **The page engine and the page cursor.** A page's one repeat, a waiting container asked
-  for through both sources, is ended in the resolve, in step 1. Step 2 changes what a page's
+  for through both sources, is ended in the resolve, in step 1. Step 2 changed what a page's
   lines' `previous` says.
 - **`seen`.** One line per container, on the wire and in a page cursor.
 - **The viewer's check for repeated lines.** It handles the overlap at the edge a page or a

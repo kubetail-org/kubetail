@@ -379,7 +379,7 @@ func (rd *instanceReader) committed() *logstore.Pos {
 // goroutine reads rd.
 func (rd *instanceReader) pageStream() pageStream {
 	st := rd.st
-	key := st.key
+	key := st.lineKey()
 	return pageStream{
 		row: logstore.Stream{ID: rd.row, Namespace: key.Namespace, PodName: key.PodName, ContainerName: key.ContainerName, ContainerID: st.gen.instance},
 		st:  &st, key: key, place: st.place,
@@ -388,7 +388,7 @@ func (rd *instanceReader) pageStream() pageStream {
 
 // record is l, a line of rd's instance, as the tail sends it.
 func (rd *instanceReader) record(l logstore.Line) logline.Record {
-	return recordOf(l, rd.st.key, rd.st.place, rd.st.gen.instance)
+	return recordOf(l, rd.st.lineKey(), rd.st.place, rd.st.gen.instance)
 }
 
 // wait is a timer of rd's, compared by identity: one its reader has let go of may

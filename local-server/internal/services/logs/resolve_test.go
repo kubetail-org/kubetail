@@ -779,7 +779,7 @@ func TestAStreamCarriesItsContainersIDs(t *testing.T) {
 }
 
 // A waiting container's current and previous logs are one instance, handed out once
-// as the first source's stream: each source keeps its state, and the stream says a
+// and served by a plain request: each source keeps its state, and the stream says a
 // current source leads to it, whichever comes first.
 func TestAnInstanceTwoSourcesLeadToIsHandedOutOnce(t *testing.T) {
 	t.Parallel()
@@ -789,7 +789,7 @@ func TestAnInstanceTwoSourcesLeadToIsHandedOutOnce(t *testing.T) {
 
 		require.NoError(t, err)
 		require.Len(t, got.streams, 1)
-		assert.Equal(t, previousFirst, got.streams[0].key.Previous)
+		assert.False(t, got.streams[0].lineKey().Previous)
 		assert.True(t, got.streams[0].fromCurrent)
 		assert.Equal(t, []SourceState{Reading, Reading}, got.states)
 	}

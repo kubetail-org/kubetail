@@ -47,8 +47,10 @@ type Gap struct {
 	Before time.Time `json:"before"`
 }
 
-// StreamKey names one log a line came from: a pod's container, and whether it is
-// the instance before the last restart.
+// StreamKey is the pod's container a line came from. Previous is whether a plain log
+// request would serve another instance than the line's, when the line was read. It
+// turns true at a restart, so it names nothing: a record's ContainerID names the
+// instance.
 type StreamKey struct {
 	Namespace     string
 	PodName       string

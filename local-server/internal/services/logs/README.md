@@ -47,6 +47,8 @@ cut, so a page for the model is cut on the redacted text.
 A response carries:
 
 - **Records**, oldest first, each with its timestamp, message, stream, and a line cursor.
+  The stream names the container. Its `Previous` says a plain log request would serve another
+  instance, as of the resolve the line was read under, whichever source led to it.
 - **Page**: `Prev`, `Next` and `Follow`, each a page cursor or nil.
   - `Prev` goes on toward older lines.
   - `Next` goes on toward newer lines.
