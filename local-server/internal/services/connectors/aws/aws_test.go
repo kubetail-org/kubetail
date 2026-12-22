@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -47,13 +48,33 @@ func TestAStoredSessionIsConnectedAsItsPrincipal(t *testing.T) {
 	require.NotZero(t, st.Session)
 }
 
+// desktop/v0.1.2 stamped the entry `v`: an upgrade keeps the connection.
+func TestAnEntryStampedVIsRestored(t *testing.T) {
+	r := newRig(t)
+	value := jsonEntry(t, entry{SchemaVersion: 1, Refresh: "refresh-1", DPoPKey: encodeKey(newDPoPKey()), ARN: testARN})
+	r.keyring.put(sessionAccount, strings.Replace(value, `"schemaVersion"`, `"v"`, 1))
+
+	st := r.restart().State()
+	require.Equal(t, connectors.Connected, st.Phase)
+	require.Equal(t, testARN, st.Subject)
+}
+
+// The raw entry is what a later build reads, so its keys are pinned here.
+func TestASavedEntryIsStampedSchemaVersion(t *testing.T) {
+	k := newFakeKeyring()
+	require.NoError(t, saveEntry(k, entry{Refresh: "refresh-1", DPoPKey: "pem", ARN: testARN}))
+	raw, err := k.Get(sessionAccount)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"schemaVersion":1,"refresh":"refresh-1","dpopKey":"pem","arn":"`+testARN+`"}`, raw)
+}
+
 func TestAnEntryThisBuildCannotUseIsDeleted(t *testing.T) {
 	for name, value := range map[string]string{
-		"no JSON":    "{",
-		"no refresh": jsonEntry(t, entry{V: entryVersion, DPoPKey: encodeKey(newDPoPKey()), ARN: testARN}),
-		"no key":     jsonEntry(t, entry{V: entryVersion, Refresh: "r", DPoPKey: "junk", ARN: testARN}),
-		"no account": jsonEntry(t, entry{V: entryVersion, Refresh: "r", DPoPKey: encodeKey(newDPoPKey()), ARN: "nobody"}),
-		"an old v":   jsonEntry(t, entry{V: 0, Refresh: "r", DPoPKey: encodeKey(newDPoPKey()), ARN: testARN}),
+		"no JSON":        "{",
+		"no refresh":     jsonEntry(t, entry{SchemaVersion: entryVersion, DPoPKey: encodeKey(newDPoPKey()), ARN: testARN}),
+		"no key":         jsonEntry(t, entry{SchemaVersion: entryVersion, Refresh: "r", DPoPKey: "junk", ARN: testARN}),
+		"no account":     jsonEntry(t, entry{SchemaVersion: entryVersion, Refresh: "r", DPoPKey: encodeKey(newDPoPKey()), ARN: "nobody"}),
+		"an old version": jsonEntry(t, entry{SchemaVersion: 0, Refresh: "r", DPoPKey: encodeKey(newDPoPKey()), ARN: testARN}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newRig(t)
@@ -75,7 +96,7 @@ func TestAnUnusableEntryTheKeyringWillNotDeleteIsStillSignedOut(t *testing.T) {
 
 func TestANewerKubetailsEntryIsLeft(t *testing.T) {
 	r := newRig(t)
-	value := jsonEntry(t, entry{V: entryVersion + 1, Refresh: "r", DPoPKey: encodeKey(newDPoPKey()), ARN: testARN})
+	value := jsonEntry(t, entry{SchemaVersion: entryVersion + 1, Refresh: "r", DPoPKey: encodeKey(newDPoPKey()), ARN: testARN})
 	r.keyring.put(sessionAccount, value)
 
 	require.Equal(t, connectors.SignedOut, r.restart().State().Phase)
@@ -86,7 +107,7 @@ func TestANewerKubetailsEntryIsLeft(t *testing.T) {
 
 func TestANewerKubetailsEntryOfAnotherShapeIsLeft(t *testing.T) {
 	r := newRig(t)
-	value := fmt.Sprintf(`{"v":%d,"refresh":{"token":"r"}}`, entryVersion+1)
+	value := fmt.Sprintf(`{"schemaVersion":%d,"refresh":{"token":"r"}}`, entryVersion+1)
 	r.keyring.put(sessionAccount, value)
 
 	require.Equal(t, connectors.SignedOut, r.restart().State().Phase)

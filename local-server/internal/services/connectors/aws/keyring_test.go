@@ -27,7 +27,7 @@ import (
 
 func TestAnEntryReadsBackAsItWasSaved(t *testing.T) {
 	k := newFakeKeyring()
-	want := entry{V: entryVersion, Refresh: "refresh-1", DPoPKey: "pem", ARN: "arn:aws:iam::123456789012:user/alice"}
+	want := entry{SchemaVersion: entryVersion, Refresh: "refresh-1", DPoPKey: "pem", ARN: "arn:aws:iam::123456789012:user/alice"}
 	require.NoError(t, saveEntry(k, want))
 
 	got, found, err := parseEntry(k.Get(sessionAccount))

@@ -18,7 +18,7 @@ the plan was the Kubetail Cloud connector spec ([#1057](https://github.com/kstac
 ## What holds
 
 - **The keyring holds the refresh token alone**, account `kubetail-cloud-refresh-token`, as
-  `{"v":1,"token","session"}`. The access and ID tokens are memory's. Before, all three were in
+  `{"schemaVersion":1,"token","session"}`. The access and ID tokens are memory's. Before, all three were in
   the entry.
 - **The ID token's nonce is checked.** Before, it was not sent.
 - **No token is logged**: each is registered with `safe.AddSecret`.

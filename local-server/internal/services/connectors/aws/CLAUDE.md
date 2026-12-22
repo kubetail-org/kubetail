@@ -8,7 +8,7 @@ neither it nor `lib/oauth`.
 → [ADR](../../../../docs/adr/2026-11-19-the-aws-connector-is-aws-login-with-a-dpop-bound-session.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-aws-connector.md).
 
-- **Its keyring entry** is account `aws-session`, `{"v":1,"refresh","dpopKey","arn"}`.
+- **Its keyring entry** is account `aws-session`, `{"schemaVersion":1,"refresh","dpopKey","arn"}`.
 - **While `Restoring`**, `Retrieve` waits.
 - **Every change runs under one lock against one generation.** `Connect`, `Cancel`, `Disconnect`
   and a session's end bump it; tokens that arrive for an ended generation are dropped.

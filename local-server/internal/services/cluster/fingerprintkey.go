@@ -26,6 +26,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/atomicjson"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/schemaversion"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/internal/kubestore"
 )
 
@@ -39,8 +40,8 @@ const (
 
 // fingerprintKeyEntry is the fingerprint key file's content.
 type fingerprintKeyEntry struct {
-	V   int    `json:"v"`
-	Key string `json:"key"`
+	SchemaVersion int    `json:"schemaVersion"`
+	Key           string `json:"key"`
 }
 
 // fingerprintKey is the install's key as the service holds it: its fingerprinter, nil when there
@@ -122,14 +123,12 @@ func makeOwnerOnly(path string, mode fs.FileMode) error {
 func parseFingerprintKey(data []byte) (key []byte, newer bool) {
 	// The stamp is read alone, so a newer shape is recognised before it fails to decode as
 	// this one.
-	var stamp struct {
-		V int `json:"v"`
-	}
-	if json.Unmarshal(data, &stamp) == nil && stamp.V > fingerprintKeyVersion {
+	version := schemaversion.Of(data)
+	if version > fingerprintKeyVersion {
 		return nil, true
 	}
 	var e fingerprintKeyEntry
-	if json.Unmarshal(data, &e) != nil || e.V != fingerprintKeyVersion {
+	if json.Unmarshal(data, &e) != nil || version != fingerprintKeyVersion {
 		return nil, false
 	}
 	key, err := base64.StdEncoding.DecodeString(e.Key)
@@ -144,7 +143,7 @@ func parseFingerprintKey(data []byte) (key []byte, newer bool) {
 func saveNewFingerprintKey(path string) []byte {
 	key := make([]byte, fingerprintKeySize)
 	rand.Read(key) // never fails: crypto/rand ends the process instead
-	entry := fingerprintKeyEntry{V: fingerprintKeyVersion, Key: base64.StdEncoding.EncodeToString(key)}
+	entry := fingerprintKeyEntry{SchemaVersion: fingerprintKeyVersion, Key: base64.StdEncoding.EncodeToString(key)}
 	if err := atomicjson.Save(path, entry); err != nil {
 		slog.Warn("cluster: could not save a new fingerprint key; caches store [redacted]", "err", err)
 		return nil
