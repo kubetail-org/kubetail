@@ -167,7 +167,7 @@ func startSandboxRig(t *testing.T) sandboxRig {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(runtime) })
 	api := newClusterAPI(t)
-	tool, ok := bash.New(bash.Paths{
+	tool, ok := bash.New(t.Context(), bash.Paths{
 		ShellDir: filepath.Join(runtime, "shell"), KubectlDir: filepath.Join(cache, "kubectl"),
 		DeniedDirs: []string{data, cache, runtime},
 	}, rundir.Paths{RunsDir: filepath.Join(runtime, "runs"), TmpDir: filepath.Join(cache, "tmp")}, 0, sb, nil, clusterService{api: api}, defaultPath, nil, bash.Cloud{})

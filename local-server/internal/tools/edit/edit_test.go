@@ -74,7 +74,7 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 	assert.Len(t, schema.Properties, 4)
 
 	assert.Contains(t, def.Description, "only when the change is part of what the user asked for")
-	assert.Empty(t, tl.Prompt())
+	assert.Empty(t, tl.Prompt(t.Context()))
 }
 
 // Reading, hashing and writing 8 MiB can pass the turn's default bound, so the

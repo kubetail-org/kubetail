@@ -72,7 +72,7 @@ func TestRunStreamsAnAnswer(t *testing.T) {
 	assert.Equal(t, Result{Blocks: answered.Blocks, StopReason: "end_turn"}, res)
 	require.Equal(t, 1, f.Asked())
 	assert.Equal(t, llm.Request{Provider: turn.Target.Provider, Model: turn.Target.Model, Effort: turn.Target.Effort,
-		SystemPrompt: SystemPrompt(turn), Messages: turn.Messages}, f.LastRequest(),
+		SystemPrompt: SystemPrompt(t.Context(), turn), Messages: turn.Messages}, f.LastRequest(),
 		"the provider, model and effort reach the request whole, under the assembled prompt")
 }
 
@@ -172,6 +172,35 @@ func snapshots(thought, sentence string) [][]llm.Block {
 		want = append(want, llm.AnswerBlocks(thought, sofar))
 	}
 	return want
+}
+
+// waitingTool is a tool whose prompt section waits until the turn ends.
+type waitingTool struct {
+	echoTool
+	waiting chan struct{}
+}
+
+func (w waitingTool) Prompt(ctx context.Context) string {
+	close(w.waiting)
+	<-ctx.Done()
+	return ""
+}
+
+// A cancel reaches a tool's prompt section, so a slow one holds no cancelled turn.
+func TestACancelEndsAWaitForAToolsPrompt(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	_, turn := fakeTurn()
+	tool := waitingTool{echoTool{name: "slow"}, make(chan struct{})}
+	turn.Tools = tools.NewBox([]tools.Tool{tool})
+	done := make(chan error, 1)
+	go func() {
+		_, err := Run(ctx, turn, &recording{}, &recording{})
+		done <- err
+	}()
+	testutil.Wait(t, tool.waiting, "the prompt to wait")
+
+	cancel()
+	assert.ErrorIs(t, testutil.Recv(t, done, "the run to return"), context.Canceled)
 }
 
 func TestCancelKeepsThePartialAnswer(t *testing.T) {
@@ -417,7 +446,7 @@ func TestARunWithNoSystemSendsTheAgentsSectionsAlone(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, 1, f.Asked())
-	assert.Equal(t, SystemPrompt(turn), f.LastRequest().SystemPrompt)
+	assert.Equal(t, SystemPrompt(t.Context(), turn), f.LastRequest().SystemPrompt)
 	assert.True(t, strings.HasPrefix(f.LastRequest().SystemPrompt, "# What you can do"))
 }
 

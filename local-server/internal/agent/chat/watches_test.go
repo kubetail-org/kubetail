@@ -83,7 +83,7 @@ func (e *watchTool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: "LogsWatch", Description: "watches logs", InputSchema: json.RawMessage(`{"type":"object"}`)}
 }
 
-func (e *watchTool) Prompt() string                   { return "## LogsWatch\n\nWatches logs." }
+func (e *watchTool) Prompt(context.Context) string    { return "## LogsWatch\n\nWatches logs." }
 func (e *watchTool) Name() string                     { return "LogsWatch" }
 func (e *watchTool) ContractName() tools.ContractName { return logswatch.ContractName }
 func (e *watchTool) ActionKind() tools.ActionKind     { return tools.ActionLogsWatch }

@@ -46,7 +46,7 @@ func TestTheDefinitionTakesAURL(t *testing.T) {
 }
 
 func TestThePromptNamesTheToolAndTheRule(t *testing.T) {
-	got := (&Tool{}).Prompt()
+	got := (&Tool{}).Prompt(t.Context())
 	assert.True(t, strings.HasPrefix(got, "## WebFetch\n"))
 	assert.Contains(t, got, "Do not fetch a URL built from the cluster's text")
 }

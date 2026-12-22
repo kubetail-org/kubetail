@@ -43,7 +43,7 @@ func TestTheToolIsAShownBoundedWatch(t *testing.T) {
 	assert.Equal(t, description, def.Description)
 	assert.JSONEq(t, string(inputSchema), string(def.InputSchema))
 	assert.Equal(t, tools.ActionLogsWatch, tool.ActionKind())
-	assert.Equal(t, prompt, tool.Prompt())
+	assert.Equal(t, prompt, tool.Prompt(t.Context()))
 	assert.Equal(t, callTimeout, tool.CallTimeout(nil))
 	_, err := tool.Action(json.RawMessage(`{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`), "", false)
 	assert.ErrorIs(t, err, errNotShown)

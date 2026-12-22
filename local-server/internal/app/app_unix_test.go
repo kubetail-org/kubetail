@@ -95,7 +95,7 @@ func TestBashIsOfferedWithTheSandbox(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, sb, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	var schema struct {
@@ -115,7 +115,7 @@ func TestBashIsOfferedWhenItIsFound(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
 	require.NoError(t, err)
@@ -134,7 +134,7 @@ func TestEveryGatedToolCanBeShown(t *testing.T) {
 	withBash := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(withBash, "bash"), []byte("#!/bin/sh\n"), 0o755))
 	t.Setenv("PATH", withBash)
-	shell, found := bash.New(bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
+	shell, found := bash.New(t.Context(), bash.Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, bash.Cloud{})
 	require.True(t, found)
 
 	box, err := chatTools(toolDeps{shell: shell, fenced: []string{t.TempDir()}, umask: 0o022})
@@ -575,6 +575,27 @@ func TestAQuitDuringTheProbeReleasesTheLock(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	cfg := withDirs(t, Config{})
+
+	_, err := build(ctx, cfg)
+	require.ErrorIs(t, err, context.Canceled)
+	requireUnlocked(t, cfg.Folders.Data)
+}
+
+// A quit during the search for the shell fails the build with the quit, not
+// with a runtime that has no shell.
+func TestAQuitDuringTheShellSearchFailsTheBuild(t *testing.T) {
+	t.Parallel()
+
+	ctx, quit := context.WithCancel(t.Context())
+	cfg := withDirs(t, Config{
+		probeSandbox: func(context.Context) (*sandbox.Sandbox, sandbox.State, error) {
+			return &sandbox.Sandbox{}, sandbox.State{Reason: "a test's"}, nil
+		},
+		trustedShell: func(string) bool {
+			quit()
+			return false
+		},
+	})
 
 	_, err := build(ctx, cfg)
 	require.ErrorIs(t, err, context.Canceled)
