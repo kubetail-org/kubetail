@@ -32,7 +32,7 @@ is a JSON object in one provider's own shape (ChatGPT's host id). The next provi
 **Each sign-in mints a random session id, written to the keyring entry beside the refresh token
 and to the row.** A session exists only when the two match, and a NULL `session_id` is signed
 out. An entry that names no session the row holds is ignored and deleted at launch. The entry is
-a versioned JSON object, `{"v":1,"token":…,"session":…}`.
+a versioned JSON object, `{"schemaVersion":1,"token":…,"session":…}`.
 
 **One engine runs every such sign-in.** `services/connectors/internal/oauthconn` holds the flow, the generations and
 both stores, with no provider's name in it. A provider is a `Provider` value: its issuer, API

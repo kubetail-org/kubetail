@@ -59,7 +59,7 @@ func TestSaveTrimsAndKeepsTheKey(t *testing.T) {
 	k := oskeyringtest.New()
 	s := newService(t, Config{Keyring: k})
 	require.NoError(t, s.Save(twinID, "  "+key+"\n"))
-	assert.Equal(t, map[string]string{account(twinID): `{"v":1,"key":"` + key + `"}`}, k.Entries())
+	assert.Equal(t, map[string]string{account(twinID): `{"schemaVersion":1,"key":"` + key + `"}`}, k.Entries())
 	assert.Equal(t, SourceSavedKey, state(t, s, twinID).Source)
 	assert.True(t, safe.HasSecret(key))
 
@@ -107,7 +107,7 @@ func TestDeleteFallsBack(t *testing.T) {
 // With no key held, Delete leaves the entry: it is a newer Kubetail's.
 func TestDeleteLeavesAnEntryItDoesNotHold(t *testing.T) {
 	t.Parallel()
-	const entry = `{"v":2,"key":"newer"}`
+	const entry = `{"schemaVersion":2,"key":"newer"}`
 	k := oskeyringtest.New()
 	require.NoError(t, k.Set(account(twinID), entry))
 	s := newService(t, Config{Keyring: k})

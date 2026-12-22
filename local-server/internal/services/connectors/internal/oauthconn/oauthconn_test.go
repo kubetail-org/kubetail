@@ -62,15 +62,16 @@ func TestNewRestoresWhatTheStoresHold(t *testing.T) {
 				wantSession string // the row's session afterwards
 				wantEntry   bool   // the entry still there
 			}{
-				"a session":                        {row: &signedIn, entry: `{"v":1,"token":"refresh-stored","session":"s1"}`, want: connectors.Connected, wantSession: "s1", wantEntry: true},
+				"a session":                        {row: &signedIn, entry: `{"schemaVersion":1,"token":"refresh-stored","session":"s1"}`, want: connectors.Connected, wantSession: "s1", wantEntry: true},
+				"a session desktop/v0.1.2 saved":   {row: &signedIn, entry: `{"v":1,"token":"refresh-stored","session":"s1"}`, want: connectors.Connected, wantSession: "s1", wantEntry: true},
 				"a session and no entry":           {row: &signedIn, want: connectors.SignedOut},
-				"an entry beside a signed-out row": {row: &registered, entry: `{"v":1,"token":"refresh-stored","session":"s1"}`, want: connectors.SignedOut},
-				"an entry of another sign-in":      {row: &signedIn, entry: `{"v":1,"token":"refresh-stored","session":"s2"}`, want: connectors.SignedOut},
-				"an entry naming no session":       {row: &registered, entry: `{"v":1,"token":"refresh-stored","session":""}`, want: connectors.SignedOut},
-				"an entry with no token":           {row: &signedIn, entry: `{"v":1,"token":"","session":"s1"}`, want: connectors.SignedOut},
-				"an entry of another version":      {row: &signedIn, entry: `{"v":2,"token":"refresh-stored","session":"s1"}`, want: connectors.SignedOut},
+				"an entry beside a signed-out row": {row: &registered, entry: `{"schemaVersion":1,"token":"refresh-stored","session":"s1"}`, want: connectors.SignedOut},
+				"an entry of another sign-in":      {row: &signedIn, entry: `{"schemaVersion":1,"token":"refresh-stored","session":"s2"}`, want: connectors.SignedOut},
+				"an entry naming no session":       {row: &registered, entry: `{"schemaVersion":1,"token":"refresh-stored","session":""}`, want: connectors.SignedOut},
+				"an entry with no token":           {row: &signedIn, entry: `{"schemaVersion":1,"token":"","session":"s1"}`, want: connectors.SignedOut},
+				"an entry of another version":      {row: &signedIn, entry: `{"schemaVersion":2,"token":"refresh-stored","session":"s1"}`, want: connectors.SignedOut},
 				"an entry that is no object":       {row: &signedIn, entry: `refresh-stored`, want: connectors.SignedOut},
-				"an entry and no row":              {entry: `{"v":1,"token":"refresh-stored","session":"s1"}`, want: connectors.SignedOut},
+				"an entry and no row":              {entry: `{"schemaVersion":1,"token":"refresh-stored","session":"s1"}`, want: connectors.SignedOut},
 			} {
 				t.Run(name, func(t *testing.T) {
 					r := p.newRig(t)
@@ -92,6 +93,15 @@ func TestNewRestoresWhatTheStoresHold(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The raw entry is what a later build reads, so its keys are pinned here.
+func TestASavedEntryIsStampedSchemaVersion(t *testing.T) {
+	k := newFakeKeyring()
+	require.NoError(t, saveEntry(k, refreshAccount, "s1", "refresh-1"))
+	raw, err := k.Get(refreshAccount)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"schemaVersion":1,"token":"refresh-1","session":"s1"}`, raw)
 }
 
 // A session needs a client. A provider that registers one has no session

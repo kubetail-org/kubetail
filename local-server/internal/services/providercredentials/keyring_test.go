@@ -53,7 +53,7 @@ func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	t.Parallel()
 	const key = "restored-key-0123456789abcdef"
 	k := oskeyringtest.New()
-	require.NoError(t, k.Set(account(twinID), `{"v":1,"key":"`+key+`"}`))
+	require.NoError(t, k.Set(account(twinID), `{"schemaVersion":1,"key":"`+key+`"}`))
 	s := newService(t, Config{Keyring: k})
 	st := state(t, s, twinID)
 	assert.Equal(t, SourceSavedKey, st.Source)
@@ -62,9 +62,18 @@ func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	assert.Equal(t, SourceNone, state(t, s, routerID).Source)
 }
 
+// desktop/v0.1.2 stamped the entry `v`: an upgrade keeps the saved key.
+func TestAnEntryStampedVIsRestored(t *testing.T) {
+	t.Parallel()
+	k := oskeyringtest.New()
+	require.NoError(t, k.Set(account(twinID), `{"v":1,"key":"`+savedKey+`"}`))
+	s := newService(t, Config{Keyring: k})
+	assert.True(t, state(t, s, twinID).HasSavedKey)
+}
+
 func TestANewerEntryIsLeft(t *testing.T) {
 	t.Parallel()
-	const entry = `{"v":2,"key":"newer-key-0123456789abcdef"}`
+	const entry = `{"schemaVersion":2,"key":"newer-key-0123456789abcdef"}`
 	k := oskeyringtest.New()
 	require.NoError(t, k.Set(account(twinID), entry))
 	s := newService(t, Config{Keyring: k})
@@ -76,10 +85,10 @@ func TestAnEntryThatDoesNotParseIsDeleted(t *testing.T) {
 	t.Parallel()
 	for _, entry := range []string{
 		`not json`,
-		`{"v":0,"key":"k-0123456789abcdef"}`,
-		`{"v":1,"key":""}`,
-		`{"v":1,"key":"too-short"}`,
-		`{"v":1,"key":"k-0123456789\nabcdef"}`,
+		`{"schemaVersion":0,"key":"k-0123456789abcdef"}`,
+		`{"schemaVersion":1,"key":""}`,
+		`{"schemaVersion":1,"key":"too-short"}`,
+		`{"schemaVersion":1,"key":"k-0123456789\nabcdef"}`,
 	} {
 		k := oskeyringtest.New()
 		require.NoError(t, k.Set(account(twinID), entry))

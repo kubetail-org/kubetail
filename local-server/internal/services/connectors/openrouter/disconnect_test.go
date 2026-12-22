@@ -97,7 +97,7 @@ func TestDisconnectWithNoKeyDeletesNothing(t *testing.T) {
 	require.NoError(t, r.svc.Connect(t.Context()))
 
 	r.keyring.failDelete(keyAccount, nil)
-	r.keyring.put(keyAccount, `{"v":2,"key":"sk-or-v1-newer"}`)
+	r.keyring.put(keyAccount, `{"schemaVersion":2,"key":"sk-or-v1-newer"}`)
 	s := r.restart()
 	require.NoError(t, s.Disconnect())
 	_, ok := r.keyring.entry(keyAccount)

@@ -21,6 +21,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/schemaversion"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/connectors"
 )
 
@@ -40,15 +41,15 @@ const entryVersion = 1
 // entry is the refresh account's value: the refresh token and the sign-in it
 // belongs to, which the registration's row names too.
 type entry struct {
-	V       int    `json:"v"`
-	Token   string `json:"token"`
-	Session string `json:"session"`
+	SchemaVersion int    `json:"schemaVersion"`
+	Token         string `json:"token"`
+	Session       string `json:"session"`
 }
 
 // saveEntry writes account's entry: the refresh token of the sign-in sessionID
 // names.
 func saveEntry(k oskeyring.Keyring, account, sessionID, token string) error {
-	data, _ := json.Marshal(entry{V: entryVersion, Token: token, Session: sessionID}) // a struct of strings and an int encodes
+	data, _ := json.Marshal(entry{SchemaVersion: entryVersion, Token: token, Session: sessionID}) // a struct of strings and an int encodes
 	return k.Set(account, string(data))
 }
 
@@ -61,7 +62,7 @@ func parseEntry(v string, err error) (e entry, found bool, _ error) {
 	if err != nil {
 		return entry{}, false, err
 	}
-	if json.Unmarshal([]byte(v), &e) != nil || e.V != entryVersion {
+	if json.Unmarshal([]byte(v), &e) != nil || schemaversion.Of([]byte(v)) != entryVersion {
 		return entry{}, true, nil
 	}
 	return e, true, nil

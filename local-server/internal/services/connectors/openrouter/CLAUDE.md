@@ -8,7 +8,7 @@ and `lib/oauth/browser` with the OAuth engine, and imports neither it nor `lib/o
 [ADR: a connector is an OAuth session or a granted key](../../../../docs/adr/2026-11-19-a-connector-is-an-oauth-session-or-a-granted-key.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-openrouter-connector.md).
 
-- **Its keyring entry** is account `openrouter-api-key`, `{"v":1,"key"}`; the saved key's entry is
+- **Its keyring entry** is account `openrouter-api-key`, `{"schemaVersion":1,"key"}`; the saved key's entry is
   `providercredentials`'.
 - **While `Restoring`**, `Sign` waits and `Bind` answers a `signer.Pending` of the restored key.
   Outside it, `Bind` answers

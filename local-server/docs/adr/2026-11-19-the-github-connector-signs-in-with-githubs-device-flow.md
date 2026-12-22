@@ -28,7 +28,7 @@ token, and revoking it also takes the client secret.
 `workflow`, shows the user code on the state, and opens the browser on the verification page.
 It then polls `github.com/login/oauth/access_token` once an interval, as RFC 8628 says.
 
-**The token is a granted key.** One keyring entry, `{"v":1,"token","login"}` under account
+**The token is a granted key.** One keyring entry, `{"schemaVersion":1,"token","login"}` under account
 `github-token`; an entry present is connected. The login, from `GET api.github.com/user`, is
 display only.
 

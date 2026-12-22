@@ -64,7 +64,7 @@ func TestARefusedDeleteIsRetried(t *testing.T) {
 // nothing: any entry is a newer Kubetail's.
 func TestDisconnectWithNoTokenDeletesNothing(t *testing.T) {
 	r := newRig(t)
-	newer := `{"v":2,"token":"x"}`
+	newer := `{"schemaVersion":2,"token":"x"}`
 	r.keyring.put(tokenAccount, newer)
 	r.restart()
 	holdGrant(t, r)

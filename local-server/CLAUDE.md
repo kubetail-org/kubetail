@@ -230,7 +230,7 @@ closes once it has published, a credential asked for meanwhile waits, and a chan
 `ErrRestoring`. The restore reaches no network, and `Close` leaves a keyring call that never
 answers behind. → [ADR](../apps/desktop/docs/adr/2026-11-20-a-launch-restores-keyring-credentials-in-the-background.md).
 **A connector outside `oauthconn` (`openrouter`, `github`, `aws`) keeps one keyring entry, and an
-entry present is connected**: a newer `v` is left in place, an entry this build cannot use is
+entry present is connected**: a newer `schemaVersion` is left, an entry this build cannot use is
 deleted, and an unreadable keyring writes nothing. Its `Connect` checks the keyring before any
 browser opens, and is refused during an attempt, while connected and in `Failed{NotDeleted}`. Its
 `Disconnect` drops the credential from memory first, then deletes the entry; a refused delete is

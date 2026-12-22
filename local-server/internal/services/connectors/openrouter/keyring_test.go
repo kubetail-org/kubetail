@@ -25,7 +25,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/connectors"
 )
 
-const storedEntry = `{"v":1,"key":"stored-openrouter-key-0001"}`
+const storedEntry = `{"schemaVersion":1,"key":"stored-openrouter-key-0001"}`
 
 // assertUnpublished fails if s's restore has published.
 func assertUnpublished(t *testing.T, s *Service) {
