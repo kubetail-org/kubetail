@@ -157,6 +157,8 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 	// reload finds nothing changed. Reading first would drop anything written in
 	// that window until the backstop tick, half an hour later.
 	fsw, changes := s.newNotifier(s.resolvePaths())
+	links := newLinkWatch()
+	links.add(s.loadingRules.GetLoadingPrecedence())
 
 	// Subscribed before the first read for the same reason the watch is: a poke in the
 	// gap would otherwise wake nothing.
@@ -173,6 +175,7 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 		ticker := time.NewTicker(s.interval)
 		defer ticker.Stop()
 		defer cancelPokes()
+		defer links.close()
 		if fsw != nil {
 			defer fsw.Close()
 		}
@@ -206,6 +209,7 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 				}
 				syncDirs(fsw, paths)
 			}
+			links.add(s.loadingRules.GetLoadingPrecedence())
 			replaced = false
 			s.poll()
 		}
@@ -219,6 +223,8 @@ func (s *Service) Start(context.Context) (func(context.Context) error, error) {
 				settle.Reset(s.settle)
 			case wasReplaced := <-changes:
 				replaced = replaced || wasReplaced
+				settle.Reset(s.settle)
+			case <-links.changes:
 				settle.Reset(s.settle)
 			case <-settle.C:
 				reload()
@@ -335,7 +341,7 @@ type watchedPaths map[string]struct{}
 // writes straight through the link).
 //
 // Recomputed per reload rather than once, so re-pointing the link is picked up: the
-// replacement is itself an event on the link, which is already watched.
+// replacement is an event on the link's directory, through fsnotify or, on macOS, linkWatch.
 func (s *Service) resolvePaths() watchedPaths {
 	paths := watchedPaths{}
 	for _, pathname := range s.loadingRules.GetLoadingPrecedence() {
