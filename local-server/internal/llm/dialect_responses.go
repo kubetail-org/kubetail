@@ -175,8 +175,9 @@ func (w responsesWire) tools(defs []ToolDefinition) ([]responses.ToolUnionParam,
 // payload is its item verbatim, which is what the API pairs a round by; a call
 // without one is rebuilt from the app's fields; a result is a
 // function_call_output; each run of context and text is one message of the
-// row's role. A message left with no text is left out. Every call goes under
-// the id replayIDs gives it, a kept item with that call_id set.
+// row's role, but a context told among an answer's rounds, which is the user's.
+// A message left with no text is left out. Every call goes under the id
+// replayIDs gives it, a kept item with that call_id set.
 func (w responsesWire) input(msgs []Message) responses.ResponseInputParam {
 	var out responses.ResponseInputParam
 	var ids replayIDs
@@ -213,6 +214,9 @@ func (w responsesWire) input(msgs []Message) responses.ResponseInputParam {
 				result := responses.ResponseInputItemParamOfFunctionCallOutput(b.Text)
 				result.OfFunctionCallOutput.CallID = openai.String(ids.of(b.ID))
 				out = append(out, result)
+			case b.Type == BlockContext && m.Role == "assistant":
+				flush()
+				out = append(out, responses.ResponseInputItemParamOfMessage(b.wireText(), responses.EasyInputMessageRoleUser))
 			case b.Type == BlockText, b.Type == BlockContext, b.Type == BlockTaskNotification:
 				text = append(text, b)
 			}

@@ -475,7 +475,7 @@ Editing a rule from Settings is reviewed in [the Permissions pane is reachable](
 - `TestSend_CreateWithoutModeIsRefused`, `TestAModeIsRefusedForAnAccountSettingsCannotList`, `TestAPermissionRefusalCarriesItsCode` — a create and Settings' mode writes refuse `Auto` too.
 - `TestAStoredAutoIsReadAsAuto` — an `auto` already stored is still decided as auto.
 - `TestSend_CreateWithoutModeIsRefused`, `TestSend_CreateStoresManualOnReadOnlyCluster` — a create names its mode, which the chat stores.
-- `TestSend_ExistingChatRunsUnderChatModeAndNetwork`, `TestResend_RunsUnderChatModeAndNetwork`, `TestTheStaleModeAndNetworkRefusalsAreGone` — a send runs under the chat's mode, whatever it names.
+- `TestSend_ExistingChatRunsUnderChatModeAndNetwork`, `TestResend_RunsUnderChatModeAndNetwork`, `TestASendProvesNoSetting` — a send runs under the chat's mode, whatever it names.
 - `TestAPolicyIsReadFromOneSnapshot` — the modes and rules a decision reads come from one snapshot.
 - `TestAPolicyWhoseReadCannotBeginRefuses` — a policy that cannot be read is read-only with its rules unread.
 - `TestAnAnswerThePolicyNowRefusesWritesNoRule` — a mode set stricter or a deny rule added while a request waits refuses what any answer approved, an ask rule added refuses every answer but Once, each with the policy's reason, an allow rule or auto mode holds every answer once, and none writes a rule.

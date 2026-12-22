@@ -3,6 +3,7 @@ title: A new chat starts where its switch says
 date: 2026-12-19
 scope: cross-cutting
 status: Accepted
+amended_by: 2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md
 ---
 
 # A new chat starts where its switch says

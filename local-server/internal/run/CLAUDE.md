@@ -54,9 +54,10 @@ and surfaces as `sandboxPathFaultGet`.
 ## The session (`session`)
 
 **A `session.Session` is one agent run's policy**, a leaf a proxy imports, never the reverse. Its
-`Policy`, `Network` and `Folders` are live readers: a failed `Network` read is `NoNetwork`; `Folders`
-is read only through `GrantedFolders`, and a failed read is an error, never none. What a kind may do
-is the boundary's, never the session's. **`session.Narrow`** builds a subagent's from a chat's (any
+`Policy`, `Sandbox` and `Folders` are live readers: a failed `Sandbox` read refuses the command;
+`Folders` is read only through `GrantedFolders`, none outside the sandbox, or `SandboxedFolders`, a
+command's approved in it, and a failed read is an error, never none. What a
+kind may do is the boundary's, never the session's. **`session.Narrow`** builds a subagent's from a chat's (any
 other kind keeps its own): identity copied at spawn, each live field handed on or tightened, never
 widened. A new field is classed by that rule and gets its line in
 `TestNarrowKeepsTheParentsIdentity`.

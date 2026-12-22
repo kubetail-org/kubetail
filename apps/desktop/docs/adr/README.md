@@ -155,3 +155,4 @@ What differs here:
 | 2026-12-19 | [A new chat starts where its switch says](2026-12-19-a-new-chat-starts-where-its-switch-says.md) | cross-cutting | Accepted |
 | 2026-12-20 | [Draw a window's first times in the last timestamp settings seen](2026-12-20-draw-a-windows-first-times-in-the-last-timestamp-settings-seen.md) | frontend | Accepted |
 | 2026-12-21 | [A chat's settings are its session's, and the Settings panel's modes start new chats](2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md) | cross-cutting | Accepted |
+| 2026-12-22 | [A chat's sandbox is one live record, and its options sleep outside it](2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md) | cross-cutting | Accepted |

@@ -85,9 +85,6 @@ var (
 	// ErrChatContextFull is a send into a chat longer than the model it named can
 	// read.
 	ErrChatContextFull = errors.New("chat: " + contextFullText)
-	// ErrChatSandboxChanged is a send whose sender saw the chat's switch the
-	// other way.
-	ErrChatSandboxChanged = errors.New("chat: the chat's sandbox switch changed")
 	// ErrNoSandbox is a monitor run on a machine where no sandbox confines one.
 	ErrNoSandbox = errors.New("chat: no sandbox confines a monitor run")
 	// ErrMonitoringOff is a monitor run its caller's admit refused.
@@ -175,28 +172,17 @@ type ToolLists interface {
 	AlwaysOn(name string) bool
 }
 
-// SendSwitches is where a send's commands run. SandboxDisabled is the chat's
-// switch as the sender saw it, or where a created chat starts.
-// NetworkThisTurn gives this turn's commands the internet and
-// SandboxDisabledThisTurn runs them outside the sandbox, the two never
-// together.
-type SendSwitches struct {
-	SandboxDisabled         bool
-	NetworkThisTurn         bool
-	SandboxDisabledThisTurn bool
-}
-
-// SendContext is what a send carries beside its text and switches. Snapshot is
+// SendContext is what a send carries beside its text. Snapshot is
 // what the user's open log view showed and Dashboard what their dashboard
 // showed, each nil with none. Attachments are the files and folders the user
-// attached, which ride the question by path and grant nothing. NetworkEnabled
-// and PermissionMode are where a created chat starts, and are ignored
-// otherwise: the chat's own are read at each command and decision.
+// attached, which ride the question by path and grant nothing. Sandbox and
+// PermissionMode are where a created chat starts, which needs both, and are
+// ignored otherwise: the chat's own are read at each command and decision.
 type SendContext struct {
 	Snapshot       *Snapshot
 	Dashboard      *DashboardContext
 	Attachments    []Attachment
-	NetworkEnabled bool
+	Sandbox        *ChatSandbox
 	PermissionMode permissions.Mode
 }
 
@@ -211,32 +197,27 @@ type Service interface {
 	// and a create stores them as the chat's model.
 	// requestID is the client's key for this send, a UUID it minted; a repeat
 	// returns the first attempt's message and starts nothing. sc is what the
-	// send carries beside content and switches; a replay ignores it.
-	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error)
+	// send carries beside content; a replay ignores it.
+	Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error)
 	// Resend asks the chat again from its question from: it deletes that question
 	// and every message after it, with their runs, once the tasks those runs
 	// started have stopped, and files content in their place as Send does.
 	// Refused while a turn is in flight. A repeat of requestID returns the first
 	// attempt's message and deletes nothing. attachments are what the new
 	// question attaches: a Reload's are its question's, an Edit's none.
-	Resend(ctx context.Context, chatID ChatID, from MessageID, sandboxDisabled bool, providerID, modelID, effort, requestID, content string, attachments []Attachment) (ChatMessage, error)
+	Resend(ctx context.Context, chatID ChatID, from MessageID, providerID, modelID, effort, requestID, content string, attachments []Attachment) (ChatMessage, error)
 	// Cancel stops the in-flight turn, keeping the partial answer. A no-op when
 	// nothing is running.
 	Cancel(ctx context.Context, chatID ChatID) error
 	// Rename retitles a chat. The title is trimmed, and one empty, over
 	// maxTitleLen or holding a line break is refused.
 	Rename(ctx context.Context, chatID ChatID, title string) (Chat, error)
-	// SetSandboxDisabled is the user's switch: the chat's commands from its next
-	// turn run outside the sandbox, or back in it. Leaving the sandbox turns
-	// the network switch off. It is not activity, so UpdatedAt stays.
-	// ErrBadRequest on a machine with no sandbox.
-	SetSandboxDisabled(ctx context.Context, chatID ChatID, disabled bool) (Chat, error)
-	// SetNetworkEnabled is the user's network switch: the chat's sandboxed
-	// commands reach the internet from their next start, a running turn's
-	// included. It is not activity, so UpdatedAt stays. ErrBadRequest turning
-	// it on where network is unavailable or while the chat is outside the
-	// sandbox.
-	SetNetworkEnabled(ctx context.Context, chatID ChatID, enabled bool) (Chat, error)
+	// SetSandbox sets the fields of the chat's sandbox the patch names, from its
+	// next command: a running turn's, its subagents' and its background agents'
+	// included. A command waiting on the user when Enabled changes is withdrawn.
+	// It is not activity, so UpdatedAt stays. ErrBadRequest for an empty patch
+	// and for what this machine cannot do.
+	SetSandbox(ctx context.Context, chatID ChatID, patch ChatSandboxPatch) (Chat, error)
 	// SetPermissionMode sets the chat's permission mode from its next
 	// decision, a running turn's, its subagents' and its background work's
 	// included. It is not activity, so UpdatedAt stays. ErrBadRequest for a
@@ -327,11 +308,6 @@ type service struct {
 	// turnsMu too. It takes no turn but the resend's own and starts no task, so
 	// nothing joins the tail the resend deletes once it has stopped what ran there.
 	rewinding map[ChatID]*rewindHold
-	// switching counts each chat's SetSandboxDisabled calls in progress, under
-	// turnsMu too. A chat a resend holds takes none, and a resend takes no chat
-	// while one writes, so the sandbox switch the resend checks stays put until it
-	// lands.
-	switching map[ChatID]int
 	// sending is the request key of each Send and Resend running, under turnsMu too.
 	sending map[string]struct{}
 	// pending is the waiter of each command put to the user, under turnsMu too.
@@ -340,6 +316,9 @@ type service struct {
 	// and a cloud account's, read only for a cloud target: a test's writes there
 	// show what one snapshot holds.
 	betweenPolicyReads func()
+	// beforeAnswer, when set, runs once a call's decision has arrived and before
+	// its write: a test's set there lands while the answer's waiter is claimed.
+	beforeAnswer func()
 	// confirm confirms an approving answer to an action: confirmAnswer, or a
 	// test's stand-in.
 	confirm func(ctx context.Context, w *waiter, d ApprovalDecision, out decision) (decision, error)
@@ -382,7 +361,7 @@ type service struct {
 	// Hooks a test sets to see or step into a moment; nil in production.
 	onSwept       chan struct{} // receives after every sweep
 	onRecorded    func()        // runs once a task's rows land, before it starts
-	onFoldersRead func()        // runs once a notice turn has read the folders, before its transaction
+	onFoldersRead func()        // runs once a turn is past its folder read, before its transaction
 	onSlotsCopied func()        // runs once a monitor sweep has copied the slots, before it reads the live clusters
 	onLiveRead    func()        // runs once a monitor sweep has read the live clusters
 }
@@ -435,7 +414,6 @@ func newService(db *appdb.DB, chatsDir, monitorDir string, llmSvc *llm.Service, 
 		turns:              map[ChatID]*turn{},
 		deleting:           map[ChatID]int{},
 		rewinding:          map[ChatID]*rewindHold{},
-		switching:          map[ChatID]int{},
 		sending:            map[string]struct{}{},
 		pending:            map[ApprovalID]*waiter{},
 		tasks:              map[ChatID]map[TaskID]*task{},
@@ -558,7 +536,7 @@ func (s *service) notify(key string) { s.db.Notify(key) }
 // Send saves the question and starts its answer. The key is looked up before every
 // other check, so a retry of the send that started the running turn is answered
 // rather than refused as a second one; on a hit the key is the whole identity.
-func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error) {
+func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, providerID, modelID, effort, requestID, content string, sc SendContext) (ChatMessage, error) {
 	if err := s.enter(); err != nil {
 		return ChatMessage{}, err
 	}
@@ -569,7 +547,7 @@ func (s *service) Send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		return ChatMessage{}, ErrRequestInFlight
 	}
 	defer s.releaseRequest(requestID)
-	return s.send(ctx, chatID, mode, clusterID, switches, providerID, modelID, effort, requestID, content, sc, nil)
+	return s.send(ctx, chatID, mode, clusterID, providerID, modelID, effort, requestID, content, sc, nil)
 }
 
 // claimRequest marks a send under requestID running, or is false when one is.
@@ -593,7 +571,7 @@ func (s *service) releaseRequest(requestID string) {
 // send is Send's body, whose caller has entered the service's WaitGroup. A
 // non-nil rewind is a resend's hold on the chat: the transaction deletes the
 // chat's messages from its seq on before it writes the turn.
-func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, switches SendSwitches, providerID, modelID, effort, requestID, content string, sc SendContext, rewind *rewindHold) (ChatMessage, error) {
+func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, providerID, modelID, effort, requestID, content string, sc SendContext, rewind *rewindHold) (ChatMessage, error) {
 	snap, dash := sc.Snapshot, sc.Dashboard
 	if appdb.ValidateUUID(requestID) != nil {
 		return ChatMessage{}, ErrBadRequest
@@ -618,18 +596,8 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if err := checkAttachments(sc.Attachments); err != nil {
 		return ChatMessage{}, err
 	}
-	// After the lookup: a replay is answered by its key whatever the machine
-	// offers now.
-	if switches.NetworkThisTurn && !s.sandboxState.NetworkAvailable {
-		return ChatMessage{}, ErrBadRequest
-	}
-	// Network is the sandbox's: outside it a command has the machine's, so
-	// a turn asking for both asks for nothing the override would honour.
-	if switches.SandboxDisabledThisTurn && (!s.sandboxState.Available || switches.NetworkThisTurn) {
-		return ChatMessage{}, ErrBadRequest
-	}
 	if chatID == nil {
-		if err := s.checkCreate(switches.SandboxDisabled, sc); err != nil {
+		if err := s.checkCreate(sc); err != nil {
 			return ChatMessage{}, err
 		}
 	}
@@ -642,9 +610,9 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	} else if target, err = s.llmSvc.Resolve(providerID, modelID, effort); err != nil {
 		return ChatMessage{}, err
 	}
-	// The chat's stored cluster and mode, never the send's arguments, which only
-	// a create files under.
-	runCluster, runMode, err := s.sendChat(ctx, chatID, mode, clusterID)
+	// The chat's stored cluster, mode and sandbox, never the send's arguments,
+	// which only a create files under.
+	runCluster, runMode, inSandbox, err := s.sendChat(ctx, chatID, mode, clusterID, sc.Sandbox)
 	if err != nil {
 		return ChatMessage{}, err
 	}
@@ -683,27 +651,24 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 	if dash != nil {
 		dashboard = dashboardPart(*dash, reading)
 	}
-	// Where the turn's commands run as the sender saw it: the transaction
-	// refuses a switch that differs, so it is the turn's too.
-	outside := switches.SandboxDisabled || switches.SandboxDisabledThisTurn
-	// Read outside the transaction too, since checking each reads the disk. A
-	// turn outside the sandbox takes none. The cloud platform switches are read
-	// here too, so the transaction never holds the writer while it waits for a
-	// reader.
-	var (
-		folders []session.Folder
-		cloudOn []string
-	)
-	if !outside {
-		var existing ChatID
-		if chatID != nil {
-			existing = *chatID
-		}
-		if folders, err = s.grants.ForRun(ctx, runCluster, existing); err != nil {
-			return ChatMessage{}, err
-		}
-		cloudOn = s.cloudTargetsOn(ctx)
+	var existing ChatID
+	if chatID != nil {
+		existing = *chatID
 	}
+	// Read outside the transaction too, since checking each reads the disk, and
+	// only in the sandbox, where alone they apply. The error refuses the send only
+	// once the transaction finds the chat in the sandbox. The cloud platform
+	// switches are read here too, so the transaction never holds the writer while
+	// it waits for a reader.
+	var folders []session.Folder
+	foldersErr := errFoldersMoved
+	if inSandbox {
+		folders, foldersErr = s.grants.ForRun(ctx, runCluster, existing)
+	}
+	if s.onFoldersRead != nil {
+		s.onFoldersRead()
+	}
+	cloudOn := s.cloudTargetsOn(ctx)
 	timeBlock := s.timeBlock(ctx)
 	at := normalizeTime(s.now())
 
@@ -712,7 +677,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		seen      bool
 		t         *turn
 	)
-	err = s.store.InTx(ctx, func(st stmts) (err error) {
+	write := func(st stmts) (err error) {
 		// Again, inside: a retry racing the first attempt.
 		if assistant, seen, err = s.seenBefore(ctx, st, requestID); err != nil || seen {
 			return err
@@ -740,19 +705,15 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 			}
 			logs = &logView{toolUseID: toolUseID, action: view, snap: *snap}
 		}
-		// Read in the transaction that pins it to the turn, so the turn runs on
-		// the side of the sandbox the sender saw, whichever window switched
-		// meanwhile. The mode and network are read at each decision and command,
-		// so the chat's apply, whatever the send names. A create has no row to
-		// differ from: it starts where its sender chose.
 		if chatID == nil {
 			c = Chat{
 				ID: newChatID(), Title: titleFrom(content), Mode: mode, ClusterID: clusterID,
-				SandboxDisabled: switches.SandboxDisabled, NetworkEnabled: sc.NetworkEnabled, PermissionMode: sc.PermissionMode,
+				Sandbox: *sc.Sandbox, PermissionMode: sc.PermissionMode,
 				ProviderID: target.Provider.ID, ModelID: target.Model.ID, Effort: effort, CreatedAt: at, UpdatedAt: at,
 			}
-		} else if c.SandboxDisabled != switches.SandboxDisabled {
-			return ErrChatSandboxChanged
+		}
+		if c.Sandbox.Enabled && foldersErr != nil {
+			return foldersErr
 		}
 		off, err := disabledTools(ctx, st)
 		if err != nil {
@@ -760,10 +721,6 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		// Before anything is written. A chat not yet created has used nothing,
 		// and its question's attachments still have to fit.
-		var existing ChatID
-		if chatID != nil {
-			existing = *chatID
-		}
 		if err := roomFor(ctx, st, existing, wholeChat, target, s.boxFor(target, off), attachmentTokens(sc.Attachments)); err != nil {
 			return err
 		}
@@ -776,8 +733,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if t, err = s.reserveTurn(id, newRunID(), target, rewind); err != nil {
 			return err
 		}
-		// Pinned here, beside the context block that tells the model.
-		t.outsideSandbox, t.networkThisTurn, t.disabledTools = outside, switches.NetworkThisTurn, off
+		t.disabledTools = off
 		// The chat's id is known only now: a new chat has none when the card is
 		// rendered.
 		block := s.withWorkspace(contextText, id)
@@ -785,9 +741,9 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 			block = withView(block, logs, dashboard)
 		}
 		block = withAttachments(block, sc.Attachments)
-		question, err := questionBlocks(ctx, st, id, s.withSandbox(block, sandboxState{
-			outside: outside, networkEnabled: c.NetworkEnabled, networkThisTurn: switches.NetworkThisTurn, folders: folders, cloudTargetsOn: cloudOn,
-		}), timeBlock, content, len(sc.Attachments) > 0)
+		block = s.withSandbox(block, sandboxState{sandbox: c.Sandbox, folders: folders, cloudTargetsOn: cloudOn})
+		t.briefing = s.newBriefing(id, block, c.Sandbox)
+		question, err := questionBlocks(ctx, st, id, block, timeBlock, content, len(sc.Attachments) > 0)
 		if err != nil {
 			return err
 		}
@@ -796,7 +752,13 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		assistant, err = s.writeTurnRows(ctx, st, t, requestID, effort, question, at)
 		return err
-	})
+	}
+	err = s.store.InTx(ctx, write)
+	if errors.Is(err, errFoldersMoved) {
+		// The chat came into the sandbox after it was read outside.
+		folders, foldersErr = s.grants.ForRun(ctx, runCluster, existing)
+		err = s.store.InTx(ctx, write)
+	}
 	if err != nil {
 		if t != nil {
 			s.abandonTurn(t)
@@ -824,15 +786,15 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 // sendChat is the cluster a send is under and its chat's mode: the chat's
 // stored ones, or for a create clusterID and mode, the send's arguments. A chat
 // that is gone is ErrChatGone here as it is inside the transaction.
-func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID) (apimeta.ClusterID, Mode, error) {
+func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandbox *ChatSandbox) (runCluster apimeta.ClusterID, runMode Mode, inSandbox bool, err error) {
 	if chatID == nil {
-		return clusterID, mode, nil
+		return clusterID, mode, sandbox.Enabled, nil
 	}
 	c, err := s.storedChat(ctx, *chatID)
 	if err != nil {
-		return "", "", err
+		return "", "", false, err
 	}
-	return c.ClusterID, c.Mode, nil
+	return c.ClusterID, c.Mode, c.Sandbox.Enabled, nil
 }
 
 // contextText is the context for the cluster the send is under — the card, then
@@ -850,17 +812,16 @@ func (s *service) contextText(ctx context.Context, clusterID apimeta.ClusterID, 
 	return s.withMemory(ctx, card, clusterID), true
 }
 
-// questionBlocks is the question as stored: the context block when its text
-// differs from the newest one in the chat's record or the question attaches,
-// since the Attachments section is its own message's; then the time block,
-// then the text. A new chat holds none, so its first question always carries
-// one.
+// questionBlocks is the question as stored: the context block, the time block,
+// then the text. The context block goes when its text differs from the chat's
+// newest one, when an answer has since told the model of a change, or when the
+// question attaches, the Attachments section being its own message's.
 func questionBlocks(ctx context.Context, st stmts, id ChatID, contextText string, timeBlock llm.Block, text string, attaches bool) ([]llm.Block, error) {
-	newest, err := newestContext(ctx, st, id)
+	newest, stale, err := newestContext(ctx, st, id)
 	if err != nil {
 		return nil, err
 	}
-	if contextText == newest && !attaches {
+	if contextText == newest && !stale && !attaches {
 		return []llm.Block{timeBlock, llm.TextBlock(text)}, nil
 	}
 	return []llm.Block{llm.ContextBlock(contextText), timeBlock, llm.TextBlock(text)}, nil
@@ -936,20 +897,16 @@ func resolveChat(ctx context.Context, st stmts, chatID *ChatID, c Chat, at time.
 }
 
 // checkCreate refuses where a send that creates a chat would start it: with no
-// mode or one Kubetail lacks, outside where there is no sandbox to leave, or
-// with network where none is available or outside the sandbox, where it would
-// change nothing.
-func (s *service) checkCreate(sandboxDisabled bool, sc SendContext) error {
+// mode or one Kubetail lacks, or with no sandbox record or one this machine
+// cannot do.
+func (s *service) checkCreate(sc SendContext) error {
 	if err := checkPermissionMode(sc.PermissionMode); err != nil {
 		return err
 	}
-	if sandboxDisabled && !s.sandboxState.Available {
+	if sc.Sandbox == nil {
 		return ErrBadRequest
 	}
-	if sc.NetworkEnabled && (!s.sandboxState.NetworkAvailable || sandboxDisabled) {
-		return ErrBadRequest
-	}
-	return nil
+	return s.checkSandbox(*sc.Sandbox)
 }
 
 // writeTurnRows writes what one accepted send owes, in the order their references
@@ -1042,77 +999,6 @@ func (s *service) Rename(ctx context.Context, chatID ChatID, title string) (Chat
 	}
 	s.notify(chatsKey)
 	return renamed, nil
-}
-
-// SetSandboxDisabled writes the chat's switch and returns the record it committed.
-// A chat a resend holds is refused with ErrTurnInFlight.
-func (s *service) SetSandboxDisabled(ctx context.Context, chatID ChatID, disabled bool) (Chat, error) {
-	if !s.sandboxState.Available {
-		return Chat{}, ErrBadRequest
-	}
-	if err := s.guardSwitch(chatID); err != nil {
-		return Chat{}, err
-	}
-	defer s.releaseSwitch(chatID)
-	var switched Chat
-	err := s.store.InTx(ctx, func(st stmts) error {
-		c, ok, err := setSandboxDisabled(ctx, st, chatID, disabled)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrChatGone
-		}
-		switched = c
-		return nil
-	})
-	if err != nil {
-		return Chat{}, err
-	}
-	s.notify(chatsKey)
-	return switched, nil
-}
-
-// SetNetworkEnabled writes the chat's network switch and returns the record it
-// committed. Where network is unavailable nothing turns it on, and neither does
-// a chat outside the sandbox, so the switch is on only where it applies and a
-// chat back in the sandbox starts without it. A resend does not hold it off: the
-// chat's network is read at each command, so the resend never checks it.
-func (s *service) SetNetworkEnabled(ctx context.Context, chatID ChatID, enabled bool) (Chat, error) {
-	if enabled && !s.sandboxState.NetworkAvailable {
-		return Chat{}, ErrBadRequest
-	}
-	var switched Chat
-	err := s.store.InTx(ctx, func(st stmts) error {
-		if enabled {
-			// In the transaction, so a sandbox switch cannot land between the read
-			// and the write.
-			c, ok, err := getChat(ctx, st, chatID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return ErrChatGone
-			}
-			if c.SandboxDisabled {
-				return ErrBadRequest
-			}
-		}
-		c, ok, err := setNetworkEnabled(ctx, st, chatID, enabled)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrChatGone
-		}
-		switched = c
-		return nil
-	})
-	if err != nil {
-		return Chat{}, err
-	}
-	s.notify(chatsKey)
-	return switched, nil
 }
 
 // SetModel checks the model as a send does, then writes it as the chat's and

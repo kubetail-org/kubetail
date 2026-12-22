@@ -95,10 +95,6 @@ function Line({ refusal, openChat, sentBy, askAgainOffered = false }: RefusalLin
         </>
       );
     }
-    case 'sandbox-changed':
-      return openChat
-        ? `This chat's sandbox switch changed. Check it${again}`
-        : `The sandbox default for new chats changed. Check it${again}`;
     case 'cluster-disabled':
       return `${cluster} is disabled. Enable it${again}`;
     case 'cluster-not-in-kubeconfig':

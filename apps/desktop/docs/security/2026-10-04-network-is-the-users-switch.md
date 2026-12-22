@@ -43,6 +43,10 @@ names it; leaving the sandbox turns it off, so coming back starts without networ
 unavailable, on is disabled and the composer says why; a switch already on can still be turned off
 (`composer.test.tsx`, `chat-outbox.test.tsx`).
 
+*Since 22 December 2026* the toggle for one message is gone, and leaving the sandbox keeps the
+chat's network, which applies again when the chat comes back in. Turning it on outside is stored
+and gives nothing until then. → [a chat's sandbox is one live record](2026-12-22-a-chats-sandbox-is-one-live-record.md).
+
 **The switch is read live, the decision is the gate's.** Each command's session reads the chat's
 switch as it starts, so a switch turned on or off mid-turn reaches the next command
 (`TestTheSwitchIsReadLive`). The run then takes the network its approval decided and never reads

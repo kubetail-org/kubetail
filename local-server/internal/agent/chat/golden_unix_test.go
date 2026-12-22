@@ -78,8 +78,8 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 		ObjectRead: DashboardFound,
 	}))
 	block = s.withSandbox(block, sandboxState{
-		networkThisTurn: true,
-		folders:         []session.Folder{{Path: "/home/ana/src/payments", Access: foldercheck.Write}, {Path: "/home/ana/notes"}},
+		sandbox: inSandbox,
+		folders: []session.Folder{{Path: "/home/ana/src/payments", Access: foldercheck.Write}, {Path: "/home/ana/notes"}},
 	})
 	// The chats' root is wherever the test runs; the golden names a home.
 	block = strings.ReplaceAll(block, root.Name(), "/home/ana/.local/share/kubetail/chats")

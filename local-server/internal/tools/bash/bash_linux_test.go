@@ -39,7 +39,7 @@ func TestNodeRunsUnderTheMemoryLimit(t *testing.T) {
 	tl.sandboxer = confining(t)
 	withTool(t, tl, "node")
 
-	text, isError := tl.Run(t.Context(), testRuntime(t), command(`node -e 'new WebAssembly.Memory({initial: 1})'`))
+	text, isError := gated(t, tl, testRuntime(t), command(`node -e 'new WebAssembly.Memory({initial: 1})'`))
 
 	require.False(t, isError, text)
 }
@@ -58,7 +58,7 @@ func TestANetworkCallRunsUnderPasta(t *testing.T) {
 	tl.sandboxer = s
 
 	text, isError := tl.RunApproved(t.Context(), testRuntime(t), command(`cat /etc/resolv.conf; grep CapEff /proc/self/status`),
-		tools.Approval{Sandboxed: true, Network: session.NetworkApproved})
+		tools.Approval{Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved})
 
 	require.False(t, isError, text)
 	assert.Equal(t, "nameserver "+sandbox.ResolverAddress+"\nCapEff:\t0000000000000000\n", text)
@@ -84,7 +84,7 @@ func TestARunStartsWithItsRuntimeDirUnderTmp(t *testing.T) {
 	tl.home = home
 	rt := testRuntime(t)
 	rt.Session.Folders = func(context.Context) ([]session.Folder, error) { return []session.Folder{{Path: p[0]}}, nil }
-	text, isError := tl.Run(t.Context(), rt, command("ls "+p[0]+" && echo ok"))
+	text, isError := gated(t, tl, rt, command("ls "+p[0]+" && echo ok"))
 	require.False(t, isError, text)
 	assert.Equal(t, "ok\n", text)
 }

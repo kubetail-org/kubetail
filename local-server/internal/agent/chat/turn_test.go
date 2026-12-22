@@ -34,8 +34,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rawjson"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
-	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
-	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/anthropicwebsearch"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/bash"
@@ -1545,7 +1543,7 @@ func (r runtimeTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMessag
 	if r.before != nil {
 		r.before(ctx, rt)
 	}
-	return fmt.Sprintf("%s %s/%s/%t", rt.Session.Kind, rt.ClusterID, rt.ChatID, rt.Session.Outside), false
+	return fmt.Sprintf("%s %s/%s", rt.Session.Kind, rt.ClusterID, rt.ChatID), false
 }
 
 // A turn's tools reach its chat's stored cluster, never the send's, and its chat.
@@ -1562,79 +1560,8 @@ func TestATurnsRuntimeIsItsChatsCluster(t *testing.T) {
 	for _, run := range []RunID{msg.RunID, again.RunID} {
 		rows := toolCallRows(t, s.db, run)
 		require.Len(t, rows, 1)
-		assert.Equal(t, "chat 2/"+string(msg.ChatID)+"/false", rows[0].result)
+		assert.Equal(t, "chat 2/"+string(msg.ChatID), rows[0].result)
 	}
-}
-
-// A turn reads the chat's switch once, as the send reserves it: a switch flipped
-// while it runs changes the next turn, never this one.
-func TestATurnsRuntimeCarriesItsChatsSwitch(t *testing.T) {
-	t.Parallel()
-
-	var s *service
-	flip := func(ctx context.Context, rt tools.Runtime) {
-		_, err := s.SetSandboxDisabled(ctx, rt.ChatID, false)
-		assert.NoError(t, err)
-	}
-	s = startServiceWithTool(t, runtimeTool{name: "where", before: flip})
-	s.sandboxState = sandbox.State{Available: true}
-	msg := sendAndSettle(t, s, nil, "1", "first", "hi")
-	_, err := s.SetSandboxDisabled(t.Context(), msg.ChatID, true)
-	require.NoError(t, err)
-
-	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
-	switched := sendAndSettle(t, s, &msg.ChatID, "1", "switched", "hi")
-	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
-	after := sendAndSettle(t, s, &msg.ChatID, "1", "after", "hi")
-
-	for run, want := range map[RunID]string{switched.RunID: "true", after.RunID: "false"} {
-		rows := toolCallRows(t, s.db, run)
-		require.Len(t, rows, 1)
-		assert.Equal(t, "chat 1/"+string(msg.ChatID)+"/"+want, rows[0].result)
-	}
-}
-
-// A message's override runs its turn alone outside the sandbox: the next turn
-// runs in it again, and the chat's switch never moves.
-func TestAMessagesOverrideRunsThatTurnAloneOutside(t *testing.T) {
-	t.Parallel()
-
-	s := startServiceWithTool(t, runtimeTool{name: "where"})
-	s.sandboxState = sandbox.State{Available: true}
-	first := sendAndSettle(t, s, nil, "1", "first", "hi")
-
-	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
-	overridden, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("overridden"), "hi", SendContext{})
-	require.NoError(t, err)
-	awaitSettled(t, s, overridden.ChatID, overridden.ID)
-	fakeOf(s).SetToolCalls(llm.StagedCall("where", `{}`))
-	after := sendAndSettle(t, s, &first.ChatID, "1", "after", "hi")
-
-	for run, want := range map[RunID]string{overridden.RunID: "true", after.RunID: "false"} {
-		rows := toolCallRows(t, s.db, run)
-		require.Len(t, rows, 1)
-		assert.Equal(t, "chat 1/"+string(first.ChatID)+"/"+want, rows[0].result)
-	}
-	c, _, err := s.Get(t.Context(), first.ChatID)
-	require.NoError(t, err)
-	assert.False(t, c.SandboxDisabled, "the override is never the chat's")
-}
-
-// The override exists only where a sandbox does, and outside it network is
-// the machine's: a send that also asks for this turn's network is refused.
-func TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork(t *testing.T) {
-	t.Parallel()
-
-	s := newTestService(t)
-	_, err := s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("1"), "hi", SendContext{PermissionMode: permissions.ModeManual})
-	assert.ErrorIs(t, err, ErrBadRequest, "no sandbox")
-
-	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{NetworkThisTurn: true, SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("2"), "hi", SendContext{PermissionMode: permissions.ModeManual})
-	assert.ErrorIs(t, err, ErrBadRequest, "with network")
-	list, err := s.List(t.Context())
-	require.NoError(t, err)
-	assert.Empty(t, list, "nothing written")
 }
 
 // A tool the user turned off leaves the next turn's offer and its section of
@@ -1740,7 +1667,7 @@ func TestASendThatCannotReadTheToolSettingsIsRefused(t *testing.T) {
 	_, err := s.db.Write.Exec(`DROP TABLE settings`)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("1"), "hi", newChat)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", newChat)
 	assert.ErrorContains(t, err, "disabled tools")
 	assert.Empty(t, fakeOf(s).Requests(), "no model asked")
 }

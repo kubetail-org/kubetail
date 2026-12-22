@@ -83,15 +83,15 @@ describe('RefusalLine', () => {
 
   // Above a draft, Ask again's line must not read as an instruction to send the draft,
   // nor name an Ask again that would send something else.
-  it.each<[Refusal, string]>([
-    [{ kind: 'sandbox-changed' }, "This chat's sandbox switch changed. Check it"],
-    [{ kind: 'cluster-disabled' }, "This chat's cluster is disabled. Enable it"],
-  ])('sends %o back to its own button', (refusal, said) => {
-    expect(line(refusal)).toBe(`${said}, then send again.`);
-    expect(line(refusal, 'rewind')).toBe(`${said}, then send again.`);
-    expect(line(refusal, 'ask-again', true)).toBe(`Ask again was not sent. ${said}, then press Ask again.`);
-    expect(line(refusal, 'ask-again', false)).toBe(`Ask again was not sent. ${said}.`);
-  });
+  it.each<[Refusal, string]>([[{ kind: 'cluster-disabled' }, "This chat's cluster is disabled. Enable it"]])(
+    'sends %o back to its own button',
+    (refusal, said) => {
+      expect(line(refusal)).toBe(`${said}, then send again.`);
+      expect(line(refusal, 'rewind')).toBe(`${said}, then send again.`);
+      expect(line(refusal, 'ask-again', true)).toBe(`Ask again was not sent. ${said}, then press Ask again.`);
+      expect(line(refusal, 'ask-again', false)).toBe(`Ask again was not sent. ${said}.`);
+    },
+  );
 
   // The path is the user's pick and the reason Local-Server's: each is drawn as it
   // is, an invisible character spelled out, so a name cannot pass for another.

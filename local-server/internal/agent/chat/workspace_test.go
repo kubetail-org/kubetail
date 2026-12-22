@@ -68,19 +68,9 @@ func TestTheContextSaysWhereCommandsRun(t *testing.T) {
 	assert.Contains(t, context, sandboxed)
 	assert.Greater(t, strings.Index(context, sandboxed), strings.Index(context, "## Workspace"), "after the workspace")
 
-	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
+	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```")
-
-	// A message's override says so for its turn alone.
-	other := sendAndSettle(t, s, nil, "1", "3", "three")
-	overridden, err := s.Send(t.Context(), &other.ChatID, ModeChat, "1", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", SendContext{})
-	require.NoError(t, err)
-	awaitSettled(t, s, other.ChatID, overridden.ID)
-	assert.Contains(t, newestContextOf(t, s, other.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```")
-	sendAndSettle(t, s, &other.ChatID, "1", "5", "five")
-	assert.Contains(t, newestContextOf(t, s, other.ChatID), sandboxed)
 
 	none := serviceWithClusterCards(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"})
 	msg := sendAndSettle(t, none, nil, "1", "1", "one")
@@ -95,8 +85,8 @@ func TestWithSandboxReplacedSwapsTheLastSection(t *testing.T) {
 
 	s := &service{sandboxState: sandbox.State{Available: true, NetworkAvailable: true}}
 	card := "## Cluster\n\n```json\n{}\n```"
-	off, chat := sandboxState{}, sandboxState{networkEnabled: true}
-	outside := sandboxState{outside: true}
+	off, chat := sandboxState{sandbox: inSandbox}, sandboxState{sandbox: ChatSandbox{Enabled: true, Network: true}}
+	outside := sandboxState{sandbox: ChatSandbox{}}
 
 	assert.Equal(t, s.withSandbox(card, outside), s.withSandboxReplaced(s.withSandbox(card, off), outside))
 	assert.Equal(t, s.withSandbox(card, off), s.withSandboxReplaced(s.withSandbox(card, outside), off))
@@ -105,7 +95,7 @@ func TestWithSandboxReplacedSwapsTheLastSection(t *testing.T) {
 	assert.Equal(t, s.withSandbox("", off), s.withSandboxReplaced(s.withSandbox("", chat), off), "the block's only section")
 	assert.Equal(t, card, s.withSandboxReplaced(card, outside), "no section to swap")
 
-	code := sandboxState{folders: []session.Folder{{Path: "/home/me/code"}}}
+	code := sandboxState{sandbox: inSandbox, folders: []session.Folder{{Path: "/home/me/code"}}}
 	assert.Equal(t, s.withSandbox(card, code), s.withSandboxReplaced(s.withSandbox(card, off), code), "the folders changed")
 	assert.Equal(t, s.withSandbox(card, off), s.withSandboxReplaced(s.withSandbox(card, code), off))
 	assert.Equal(t, s.withSandbox("", off), s.withSandboxReplaced(s.withSandbox("", code), off), "a block of the section alone")
@@ -114,8 +104,8 @@ func TestWithSandboxReplacedSwapsTheLastSection(t *testing.T) {
 	assert.Equal(t, card, none.withSandboxReplaced(card, outside), "no sandbox on this machine")
 }
 
-// sandboxSectionOf is the newest context's Sandbox section, decoded.
-func sandboxSectionOf(t *testing.T, s *service, chatID ChatID) map[string]string {
+// sandboxFieldsOf is the newest context's Sandbox section, decoded.
+func sandboxFieldsOf(t *testing.T, s *service, chatID ChatID) map[string]string {
 	t.Helper()
 	context := newestContextOf(t, s, chatID)
 	_, section, ok := strings.Cut(context, "## Sandbox\n\n```json\n")
@@ -126,9 +116,7 @@ func sandboxSectionOf(t *testing.T, s *service, chatID ChatID) map[string]string
 }
 
 // The Sandbox section says the network a sandboxed chat's commands have: the
-// chat's switch over the turn's toggle, off, or none on this machine at all.
-// It is sent again whenever it says something new, so a question after one
-// sent with the toggle says off.
+// chat's option, off, or none on this machine at all. Outside, it names none.
 func TestTheContextSaysTheNetwork(t *testing.T) {
 	t.Parallel()
 
@@ -136,35 +124,20 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
-	assert.Equal(t, "off", sandboxSectionOf(t, s, first.ChatID)["network"])
+	assert.Equal(t, "off", sandboxFieldsOf(t, s, first.ChatID)["network"])
 
-	toggled, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("2"), "two", SendContext{})
-	require.NoError(t, err)
-	awaitSettled(t, s, toggled.ChatID, toggled.ID)
-	assert.Equal(t, "on for this message", sandboxSectionOf(t, s, first.ChatID)["network"])
+	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Network: new(true)})
+	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
+	assert.Equal(t, "on for this chat", sandboxFieldsOf(t, s, first.ChatID)["network"])
 
+	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
-	assert.Equal(t, "off", sandboxSectionOf(t, s, first.ChatID)["network"], "the toggle was that message's alone")
-
-	_, err = s.SetNetworkEnabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
-	switched, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("4"), "four", SendContext{NetworkEnabled: true})
-	require.NoError(t, err)
-	awaitSettled(t, s, switched.ChatID, switched.ID)
-	assert.Equal(t, "on for this chat", sandboxSectionOf(t, s, first.ChatID)["network"])
-
-	_, err = s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
-	// Leaving the sandbox turned the switch off, so the sender sees off.
-	outside, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{SandboxDisabled: true}, "fake", "fake", "high", reqID("5"), "five", SendContext{})
-	require.NoError(t, err)
-	awaitSettled(t, s, outside.ChatID, outside.ID)
-	assert.Equal(t, map[string]string{"commands": "outside"}, sandboxSectionOf(t, s, first.ChatID), "outside, there is no network line")
+	assert.Equal(t, map[string]string{"commands": "outside"}, sandboxFieldsOf(t, s, first.ChatID))
 
 	none := serviceWithClusterCards(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"})
 	none.sandboxState = sandbox.State{Available: true, NetworkReason: "pasta not found"}
 	msg := sendAndSettle(t, none, nil, "1", "1", "one")
-	assert.Equal(t, "unavailable on this machine", sandboxSectionOf(t, none, msg.ChatID)["network"])
+	assert.Equal(t, "unavailable on this machine", sandboxFieldsOf(t, none, msg.ChatID)["network"])
 }
 
 func TestTheSandboxSectionListsAtMostTwentyFolders(t *testing.T) {
@@ -175,13 +148,13 @@ func TestTheSandboxSectionListsAtMostTwentyFolders(t *testing.T) {
 	for i := range 22 {
 		folders = append(folders, session.Folder{Path: fmt.Sprintf("/f/%02d", i), Access: []foldercheck.Access{foldercheck.Read, foldercheck.Write}[i%2]})
 	}
-	section := sectionOf(t, s.withSandbox("", sandboxState{folders: folders}))
+	section := sectionOf(t, s.withSandbox("", sandboxState{sandbox: inSandbox, folders: folders}))
 	assert.Len(t, section["read"], 10)
 	assert.Len(t, section["readWrite"], 10)
 	assert.EqualValues(t, 2, section["more"])
-	assert.Equal(t, map[string]any{"commands": "outside"}, sectionOf(t, s.withSandbox("", sandboxState{outside: true, folders: folders})),
+	assert.Equal(t, map[string]any{"commands": "outside"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: ChatSandbox{}, folders: folders})),
 		"a chat outside the sandbox lists none")
-	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine"}, sectionOf(t, s.withSandbox("", sandboxState{})))
+	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: inSandbox})))
 }
 
 // sectionOf is the one section block holds, decoded.
@@ -263,8 +236,8 @@ func TestTheSandboxSectionNamesTheCloudPlatformsOn(t *testing.T) {
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```")
 
-	off := sandboxState{}
-	on := sandboxState{cloudTargetsOn: []string{"gcp"}}
+	off := sandboxState{sandbox: inSandbox}
+	on := sandboxState{sandbox: inSandbox, cloudTargetsOn: []string{"gcp"}}
 	newest := s.withSandbox("## Cluster\n\n```json\n{}\n```", off)
 	assert.NotEqual(t, newest, s.withSandboxReplaced(newest, on), "a switch that moved sends the section again")
 }

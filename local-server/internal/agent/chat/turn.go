@@ -70,17 +70,13 @@ type turn struct {
 	// msg is the answer as it is now: the empty row a send wrote, then the rounds so
 	// far. Its ID is empty until startTurn, so a reserved turn overlays nothing.
 	msg ChatMessage
-	// clusterID is the chat's stored cluster, read before the run starts, and
-	// outsideSandbox its switch, read in the transaction that reserved the turn,
-	// so a send's runtime matches the context block it wrote: what its tools, and
-	// the subagents it spawns, run with. A switch flipped meanwhile changes the
-	// next turn. networkThisTurn is the send's toggle, pinned beside it.
-	clusterID       apimeta.ClusterID
-	outsideSandbox  bool
-	networkThisTurn bool
+	// clusterID is the chat's stored cluster, read before the run starts.
+	clusterID apimeta.ClusterID
 	// disabledTools is the tools the user turned off, read where the turn was
 	// reserved: the turn and its subagents are offered what was on then.
 	disabledTools []string
+	// briefing is what the turn's model was last told of the chat's sandbox.
+	briefing *briefing
 }
 
 // runJournal is one run's journal: the loop's Recorder and Approver, which
@@ -238,7 +234,7 @@ func (s *service) run(t *turn) (res loop.Result, err error) {
 	if err != nil {
 		return loop.Result{}, err
 	}
-	chat, err := s.chatOf(t)
+	chat, err := s.storedChat(t.ctx, t.chatID)
 	if err != nil {
 		return loop.Result{}, err
 	}
@@ -250,28 +246,16 @@ func (s *service) run(t *turn) (res loop.Result, err error) {
 			ClusterID: t.clusterID, ChatID: t.chatID, Session: t.session(),
 			Dir: s.chatDir(t.chatID), Tasks: s.chatTasks(t.chatID, t.runJournal), Files: s.chatFiles(t.chatID),
 			Agent: t, Watches: s.chatWatches(t.chatID, t.runJournal), ActionAsker: actionAsker{j: t.runJournal, run: t.ctx},
+			ToldSandbox: t.briefing.told,
 		},
-		MaxToolCalls: MaxToolCalls, DefaultToolTimeout: defaultToolTimeout,
+		Tell: t.briefing.update, MaxToolCalls: MaxToolCalls, DefaultToolTimeout: defaultToolTimeout,
 	}
 	return loop.Run(t.ctx, spec, t, t)
 }
 
-// session is the turn's session, fixed for the turn.
+// session is the session the turn and its subagents run in.
 func (t *turn) session() session.Session {
-	return t.s.sessionFor(t.clusterID, t.chatID, t.outsideSandbox, t.networkThisTurn)
-}
-
-// chatOf is the turn's chat as stored: its cluster, the one its tools reach, since
-// the send's cluster is only what a create files under.
-func (s *service) chatOf(t *turn) (Chat, error) {
-	c, ok, err := getChat(t.ctx, s.store.Stmts(), t.chatID)
-	if err != nil {
-		return Chat{}, err
-	}
-	if !ok {
-		return Chat{}, ErrChatGone
-	}
-	return c, nil
+	return t.s.sessionFor(t.chatID)
 }
 
 // boxFor is what a run on target is offered: the tools its list names that the

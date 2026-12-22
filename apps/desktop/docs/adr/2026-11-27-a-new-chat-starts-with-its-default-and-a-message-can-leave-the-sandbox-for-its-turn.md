@@ -3,7 +3,7 @@ title: A new chat starts with its default, and a message can leave the sandbox f
 date: 2026-11-27
 scope: cross-cutting
 status: Accepted
-amended_by: 2026-12-19-a-new-chat-starts-where-its-switch-says.md
+amended_by: [2026-12-19-a-new-chat-starts-where-its-switch-says.md, 2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md]
 ---
 
 # A new chat starts with its default, and a message can leave the sandbox for its turn

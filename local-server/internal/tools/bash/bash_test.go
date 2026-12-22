@@ -120,7 +120,7 @@ func TestTheFlagIsBadInput(t *testing.T) {
 		tl := &Tool{home: "/home/ana", sandboxer: boxer}
 		_, err = tl.Approval(t.Context(), rt, raw)
 		assert.ErrorIs(t, err, errInput)
-		text, isError := tl.Run(t.Context(), rt, raw)
+		text, isError := tl.RunApproved(t.Context(), rt, raw, tools.Approval{Side: tools.OutsideSandbox})
 		assert.Equal(t, badInput, text)
 		assert.True(t, isError)
 	}
@@ -150,35 +150,97 @@ func assertSandboxedCallsAskNoOne(t *testing.T, raw string) {
 	t.Helper()
 	rt := testRuntime(t)
 	outside := rt
-	outside.Session.Outside = true
+	outside.Session.Sandbox = inChat(session.Sandbox{})
 	ws := tools.WorkspacePath(rt.Dir)
-	asks := tools.Approval{Cwd: ws}
+	asks := tools.Approval{Cwd: ws, Side: tools.OutsideSandbox}
 	for _, c := range []struct {
 		boxer sandboxer
 		rt    tools.Runtime
 		want  tools.Approval
 	}{
-		{&fakeSandboxer{confines: true}, rt, tools.Approval{Cwd: ws, Sandboxed: true, Skip: true}},
+		{&fakeSandboxer{confines: true}, rt, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Skip: true}},
 		{&fakeSandboxer{confines: true}, outside, asks},
-		{&fakeSandboxer{confines: false}, rt, asks},
+		{&fakeSandboxer{confines: false}, rt, tools.Approval{Cwd: ws, Side: tools.InSandbox}},
 		{nil, rt, asks},
 		{nil, outside, asks},
 	} {
 		tl := &Tool{home: "/home/ana", sandboxer: c.boxer}
 		got, err := tl.Approval(t.Context(), c.rt, json.RawMessage(raw))
 		require.NoError(t, err)
-		assert.Equal(t, c.want, got, "sandbox=%v outside=%v", c.boxer != nil, c.rt.Session.Outside)
+		assert.Equal(t, c.want, got, "sandbox=%v outside=%v", c.boxer != nil, c.rt.Session.Sandbox != nil)
 	}
 }
 
-// sessionNetwork is a session's Network that always answers network.
-func sessionNetwork(network session.Network) func(context.Context) session.Network {
-	return func(context.Context) session.Network { return network }
+// inChat is the Sandbox of a chat's session whose sandbox is sandbox at every
+// read; the zero one is outside.
+func inChat(sandbox session.Sandbox) func(context.Context) (session.Sandbox, error) {
+	return func(context.Context) (session.Sandbox, error) { return sandbox, nil }
+}
+
+// gated runs a call as the loop does, once the gate has decided it and the user
+// has approved what asks: a refused one answers what the model reads.
+func gated(t *testing.T, tl *Tool, rt tools.Runtime, raw json.RawMessage) (string, bool) {
+	t.Helper()
+	return gatedUnder(t.Context(), t, tl, rt, raw)
+}
+
+// gatedUnder is gated with a call context of the test's own, which the gate's
+// decision does not wait on.
+func gatedUnder(ctx context.Context, t *testing.T, tl *Tool, rt tools.Runtime, raw json.RawMessage) (string, bool) {
+	t.Helper()
+	a, err := tl.Approval(t.Context(), rt, raw)
+	var refusal *tools.Refusal
+	switch {
+	case errors.As(err, &refusal):
+		return refusal.Result, true
+	case err != nil:
+		return badInput, true
+	}
+	return tl.RunApproved(ctx, rt, raw, a)
+}
+
+// A chat's sandbox that cannot be read refuses the command, on a machine with
+// a sandbox and on one without.
+func TestAnUnreadSandboxRefusesTheCommand(t *testing.T) {
+	t.Parallel()
+
+	rt := testRuntime(t)
+	rt.Session.Sandbox = func(context.Context) (session.Sandbox, error) { return session.Sandbox{}, errors.New("closed") }
+	for _, boxer := range []sandboxer{&fakeSandboxer{confines: true}, nil} {
+		tl := &Tool{home: "/home/ana", sandboxer: boxer}
+		_, err := tl.Approval(t.Context(), rt, command("ls"))
+		var refusal *tools.Refusal
+		require.ErrorAs(t, err, &refusal)
+		assert.Equal(t, "Kubetail could not read this chat's sandbox setting, so the command did not run. Try again.", refusal.Result)
+	}
+}
+
+// The gate reads the chat's sandbox once, so the side, the network and the
+// generation of an approval are of one moment.
+func TestTheGateReadsTheSandboxOnce(t *testing.T) {
+	t.Parallel()
+
+	rt := testRuntime(t)
+	reads := 0
+	rt.Session.Sandbox = func(context.Context) (session.Sandbox, error) {
+		reads++
+		return session.Sandbox{Enabled: true, Network: true, Generation: 7}, nil
+	}
+	tl := &Tool{home: "/home/ana", sandboxer: &fakeSandboxer{confines: true}}
+
+	got, err := tl.Approval(t.Context(), rt, command("ls"))
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, reads)
+	assert.Equal(t, tools.Approval{
+		Cwd: tools.WorkspacePath(rt.Dir), Side: tools.InSandbox, Generation: 7,
+		Sandboxed: true, Skip: true, Network: session.NetworkChat,
+	}, got)
 }
 
 // A sandboxed call's network is decided by the first row that matches: the
 // machine's network, then a session that never has it, then the chat's
-// switch and the turn's toggle, and a call that asks for it alone asks the
+// option, and a call that asks for it alone asks the
 // user. Outside the sandbox the argument changes nothing.
 func TestTheApprovalNamesTheNetwork(t *testing.T) {
 	t.Parallel()
@@ -186,32 +248,30 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 	rt := testRuntime(t)
 	ws := tools.WorkspacePath(rt.Dir)
 	skip := func(network session.Network) tools.Approval {
-		return tools.Approval{Cwd: ws, Sandboxed: true, Skip: true, Network: network}
+		return tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: network}
 	}
 	none := &fakeSandboxer{confines: true, networkReason: "pasta not found"}
 	box := &fakeSandboxer{confines: true}
 	for _, c := range []struct {
 		name    string
 		boxer   *fakeSandboxer
-		session func(context.Context) session.Network
+		session func(context.Context) (session.Sandbox, error)
 		asked   bool
 		want    tools.Approval
 		refusal string
 	}{
-		{"unavailable, not asked", none, sessionNetwork(session.NetworkChat), false, skip(session.NoNetwork), ""},
-		{"unavailable, asked", none, sessionNetwork(session.NetworkChat), true, tools.Approval{}, "This machine cannot give a sandboxed command the internet: pasta not found."},
+		{"unavailable, not asked", none, inChat(session.Sandbox{Enabled: true, Network: true}), false, skip(session.NoNetwork), ""},
+		{"unavailable, asked", none, inChat(session.Sandbox{Enabled: true, Network: true}), true, tools.Approval{}, "This machine cannot give a sandboxed command the internet: pasta not found."},
 		{"unavailable, asked by a monitor", none, nil, true, tools.Approval{}, "This machine cannot give a sandboxed command the internet: pasta not found."},
 		{"a monitor, not asked", box, nil, false, skip(session.NoNetwork), ""},
 		{"a monitor, asked", box, nil, true, tools.Approval{}, "This session never has network."},
-		{"the chat's switch", box, sessionNetwork(session.NetworkChat), false, skip(session.NetworkChat), ""},
-		{"the chat's switch, asked", box, sessionNetwork(session.NetworkChat), true, skip(session.NetworkChat), ""},
-		{"the turn's toggle", box, sessionNetwork(session.NetworkTurn), false, skip(session.NetworkTurn), ""},
-		{"the turn's toggle, asked", box, sessionNetwork(session.NetworkTurn), true, skip(session.NetworkTurn), ""},
-		{"neither", box, sessionNetwork(session.NoNetwork), false, skip(session.NoNetwork), ""},
-		{"neither, asked", box, sessionNetwork(session.NoNetwork), true, tools.Approval{Cwd: ws, Sandboxed: true, Network: session.NetworkApproved}, ""},
+		{"the chat's option", box, inChat(session.Sandbox{Enabled: true, Network: true}), false, skip(session.NetworkChat), ""},
+		{"the chat's option, asked", box, inChat(session.Sandbox{Enabled: true, Network: true}), true, skip(session.NetworkChat), ""},
+		{"neither", box, inChat(session.Sandbox{Enabled: true}), false, skip(session.NoNetwork), ""},
+		{"neither, asked", box, inChat(session.Sandbox{Enabled: true}), true, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}, ""},
 	} {
 		r := rt
-		r.Session.Network = c.session
+		r.Session.Sandbox = c.session
 		tl := &Tool{home: "/home/ana", sandboxer: c.boxer}
 		got, err := tl.Approval(t.Context(), r, json.RawMessage(fmt.Sprintf(`{"command":"curl -sI https://example.com","network":%t}`, c.asked)))
 		if c.refusal != "" {
@@ -225,10 +285,10 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 	}
 
 	outside := rt
-	outside.Session.Outside, outside.Session.Network = true, sessionNetwork(session.NetworkChat)
+	outside.Session.Sandbox = inChat(session.Sandbox{Network: true})
 	got, err := (&Tool{home: "/home/ana", sandboxer: box}).Approval(t.Context(), outside, json.RawMessage(`{"command":"curl x","network":true}`))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: ws}, got, "outside the sandbox a call asks, and its network is not this switch's")
+	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.OutsideSandbox}, got, "outside the sandbox a call asks, and its network is not this switch's")
 }
 
 // A workdir is a string of up to 4,096 bytes with no control character: each
@@ -329,11 +389,11 @@ func TestApprovalKeepsTheCwd(t *testing.T) {
 	tl := Tool{home: t.TempDir()}
 	got, err := tl.Approval(t.Context(), rt, json.RawMessage(`{"command":"ls","description":"List files","workdir":"src"}`))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: filepath.Join(ws, "src")}, got)
+	assert.Equal(t, tools.Approval{Cwd: filepath.Join(ws, "src"), Side: tools.OutsideSandbox}, got)
 
 	got, err = tl.Approval(t.Context(), rt, json.RawMessage(`{"command":"ls"}`))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: ws}, got)
+	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.OutsideSandbox}, got)
 }
 
 // A command outside the sandbox is shown the variables of its chat's cluster
@@ -354,7 +414,7 @@ func TestApprovalOutsideCarriesTheUsersVariables(t *testing.T) {
 	}
 	got, err := tl.Approval(t.Context(), rt, command("ls"))
 	require.NoError(t, err)
-	assert.Equal(t, tools.Approval{Cwd: ws, Env: []string{"HELM_NAMESPACE=apps"}}, got)
+	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.OutsideSandbox, Env: []string{"HELM_NAMESPACE=apps"}}, got)
 
 	tl.sandboxer = &fakeSandboxer{confines: true}
 	got, err = tl.Approval(t.Context(), rt, command("ls"))
@@ -380,7 +440,7 @@ func TestAnApprovedCommandGetsTheVariablesItWasShownWith(t *testing.T) {
 	tl.userEnv = func(context.Context, apimeta.ClusterID, bool) ([]string, error) {
 		return nil, errors.New("read again at the run")
 	}
-	shown := tools.Approval{Env: []string{"HELM_NAMESPACE=apps", "KUBETAIL_TEST_MARK=users", "KUBETAIL=users"}}
+	shown := tools.Approval{Side: tools.OutsideSandbox, Env: []string{"HELM_NAMESPACE=apps", "KUBETAIL_TEST_MARK=users", "KUBETAIL=users"}}
 	line := `echo "$HELM_NAMESPACE/$KUBETAIL_TEST_MARK/$KUBETAIL"`
 
 	text, isError := tl.RunApproved(t.Context(), testRuntime(t), command(line), shown)
@@ -419,7 +479,7 @@ func TestARefusedWorkdirIsNotShown(t *testing.T) {
 	assert.ErrorIs(t, err, errInput)
 
 	// No bash at all: a Run that got as far as starting one would say so.
-	text, isError := tl.Run(t.Context(), rt, raw)
+	text, isError := gated(t, &tl, rt, raw)
 	assert.Equal(t, `{"error":"bad-input"}`, text)
 	assert.True(t, isError)
 }
@@ -453,7 +513,7 @@ func TestAnEmptyCommandIsBadInput(t *testing.T) {
 	assert.Error(t, err)
 
 	// No bash at all: a Run that got as far as starting one would say so.
-	text, isError := tl.Run(t.Context(), rt, json.RawMessage(`{"command":""}`))
+	text, isError := gated(t, &tl, rt, json.RawMessage(`{"command":""}`))
 	assert.Equal(t, `{"error":"bad-input"}`, text)
 	assert.True(t, isError)
 }
@@ -546,11 +606,11 @@ func TestAFailedCommandLeadsWithItsExitCode(t *testing.T) {
 
 	rt := testRuntime(t)
 	tl := tool(t)
-	text, isError := tl.Run(t.Context(), rt, command("echo out; echo err >&2; exit 3"))
+	text, isError := gated(t, tl, rt, command("echo out; echo err >&2; exit 3"))
 	assert.Equal(t, "Exit code 3\nout\nerr\n", text)
 	assert.True(t, isError)
 
-	text, isError = tl.Run(t.Context(), rt, command("echo ok"))
+	text, isError = gated(t, tl, rt, command("echo ok"))
 	assert.Equal(t, "ok\n", text, "a success has no header")
 	assert.False(t, isError)
 }
@@ -863,7 +923,7 @@ func TestRunDoesNotStartPastACancelledContext(t *testing.T) {
 	tl := tool(t)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, isError := tl.Run(ctx, rt, command("echo ran > mark"))
+	_, isError := gatedUnder(ctx, t, tl, rt, command("echo ran > mark"))
 	assert.True(t, isError)
 	_, err := os.Stat(filepath.Join(tl.home, "mark"))
 	assert.True(t, os.IsNotExist(err), "the command ran")
@@ -877,12 +937,12 @@ func TestRunReportsAShellThatWillNotStart(t *testing.T) {
 
 	rt := testRuntime(t)
 	tl := &Tool{shell: filepath.Join(t.TempDir(), "no-such-bash"), home: t.TempDir(), scripts: t.TempDir(), statDir: os.Stat}
-	text, isError := tl.Run(t.Context(), rt, command("true"))
+	text, isError := gated(t, tl, rt, command("true"))
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)
 
 	tl = tool(t)
-	text, isError = tl.Run(t.Context(), rt, commandIn("true", filepath.Join(t.TempDir(), "gone")))
+	text, isError = gated(t, tl, rt, commandIn("true", filepath.Join(t.TempDir(), "gone")))
 	assert.True(t, isError)
 	assert.True(t, strings.HasPrefix(text, "could not start: "), text)
 }
@@ -905,7 +965,7 @@ func TestAMissingWorkdirIsNotStarted(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, nil, 0o600))
 
 	for _, dir := range []string{filepath.Join(t.TempDir(), "gone"), file} {
-		text, isError := tl.Run(t.Context(), rt, commandIn("touch '"+marker+"'", dir))
+		text, isError := gated(t, tl, rt, commandIn("touch '"+marker+"'", dir))
 		assert.True(t, isError)
 		assert.Equal(t, "could not start: "+dir+" is not a directory", text)
 	}
@@ -936,7 +996,7 @@ func TestAStuckDirectoryCheckHonoursTheCancel(t *testing.T) {
 	}
 	done := make(chan answer, 1)
 	go func() {
-		text, isError := tl.Run(ctx, rt, commandIn("touch '"+marker+"'", tl.home))
+		text, isError := gatedUnder(ctx, t, tl, rt, commandIn("touch '"+marker+"'", tl.home))
 		done <- answer{text, isError}
 	}()
 
@@ -957,7 +1017,7 @@ func TestTheApprovalAndRunReadTheInputTheSameWay(t *testing.T) {
 	rt := testRuntime(t)
 	tl := tool(t)
 	for _, raw := range append(badInputs, `{"command":"touch mark","Command":"touch mark"}`, `{"command":"touch mark","workdir":"~bob"}`) {
-		text, isError := tl.Run(t.Context(), rt, json.RawMessage(raw))
+		text, isError := gated(t, tl, rt, json.RawMessage(raw))
 		assert.Equal(t, `{"error":"bad-input"}`, text, raw)
 		assert.True(t, isError, raw)
 		_, err := ActionOf(json.RawMessage(raw), "", false)
@@ -971,7 +1031,7 @@ func TestTheApprovalAndRunReadTheInputTheSameWay(t *testing.T) {
 	action, err := ActionOf(raw, ws, false)
 	require.NoError(t, err)
 	require.Equal(t, "touch shown", action.Command.Text)
-	_, isError := tl.Run(t.Context(), rt, raw)
+	_, isError := gated(t, tl, rt, raw)
 	assert.False(t, isError)
 	_, err = os.Stat(filepath.Join(ws, "shown"))
 	assert.NoError(t, err, "the command shown is the one that ran")
@@ -1177,7 +1237,7 @@ func TestLargeOutputIsSavedWithAPreview(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "c1")
 	output := strings.Repeat("line\n", 8000)
 
-	text, isError := tl.Run(t.Context(), tools.Runtime{Dir: chatDir(dir)}, command("yes line | head -c 40000; exit 2"))
+	text, isError := gated(t, tl, tools.Runtime{Dir: chatDir(dir)}, command("yes line | head -c 40000; exit 2"))
 	assert.True(t, isError)
 
 	m := regexp.MustCompile(`Full output saved to: (.*)\n`).FindStringSubmatch(text)
@@ -1479,15 +1539,15 @@ func TestAFailedConfinedRunSaysWhereItRan(t *testing.T) {
 
 	tl := tool(t)
 	tl.sandboxer = &fakeSandboxer{confines: true}
-	text, isError := tl.Run(t.Context(), rt, command("exit 3"))
+	text, isError := gated(t, tl, rt, command("exit 3"))
 	assert.True(t, isError)
 	assert.Equal(t, "Exit code 3\n"+line, text)
 	outside := rt
-	outside.Session.Outside = true
-	text, _ = tl.Run(t.Context(), outside, command("exit 3"))
+	outside.Session.Sandbox = inChat(session.Sandbox{})
+	text, _ = gated(t, tl, outside, command("exit 3"))
 	assert.Equal(t, "Exit code 3\n", text, "a run outside the sandbox")
 	tl.sandboxer = &fakeSandboxer{}
-	text, _ = tl.Run(t.Context(), rt, command("exit 3"))
+	text, _ = gated(t, tl, rt, command("exit 3"))
 	assert.Equal(t, "Exit code 3\n", text, "a sandbox that confines nothing")
 }
 

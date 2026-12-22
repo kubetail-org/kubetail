@@ -26,7 +26,7 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 | MODEL-14 | A KubeQuery statement's temp disk is bounded by its deadline alone, a few hundred MB a call. | **By decision** | The row and byte limits trim the answer, not the work. No pragma caps a materialized subquery's temp storage. |
 | MODEL-15 | A KubeQuery result is redacted as a command's output is, a JSON cell by its structure, and a spec change's diff is masked when it is written. | **Enforced** | An env value under an ordinary name, ConfigMap data and annotations are not redacted, as stated in the record. |
 | MODEL-16 | A chat's KubeQuery reads its own cluster alone. | **Enforced** | — |
-| MODEL-17 | A subagent's session is never looser than its parent's. | **Enforced** | The sandbox switch is copied at spawn, so a subagent started outside keeps running outside after the user switches back, each command still asking. |
+| MODEL-17 | A subagent's session is never looser than its parent's. | **Enforced** | — |
 | MODEL-18 | The model hands a task it wrote after reading the cluster to a subagent through `Agent`. The task is prose in the subagent's one message, after the chat's newest card. | **By decision** | — |
 | MODEL-19 | The subagent holds every tool the parent holds but `Agent`, `Memory`, `LogsView` and `LogsWatch`, so depth is one. | **By decision** | — |
 | MODEL-20 | A subagent's run is a committed row before it runs, and a start that fails leaves nothing running and no row behind. | **By decision** | — |
@@ -181,11 +181,10 @@ The first subagent's review is [the general agent](../security/2026-09-17-spawn-
 ### MODEL-17
 
 - **Where:** `local-server/internal/run/session`, `local-server/internal/agent/chat/subagent.go`
-- **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
-- `TestNarrowKeepsTheParentsIdentity`, `TestASubagentsRuntimeCarriesItsParentsSwitch` — identity is copied at spawn, and policy is read live through the parent and never widened.
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
+- `TestNarrowKeepsTheParentsIdentity`, `TestASetReachesARunningSubagent` — identity is copied at spawn, and policy is read live through the parent and never widened.
 - Note: a subagent's session is `session.Narrow` of its parent turn's.
 - Note: policy the user can change is read live through the parent.
-- Note: the residual is the one in the linked record.
 
 ### MODEL-18
 

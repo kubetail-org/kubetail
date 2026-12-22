@@ -237,19 +237,19 @@ func resolverFields() map[string]map[string]bool {
 	return out
 }
 
-// A send proves only the sandbox it saw: the schema names no refusal for a
-// mode or network the sender saw differently, which a change in another
-// window reaches anyway.
-func TestTheStaleModeAndNetworkRefusalsAreGone(t *testing.T) {
-	gone := []string{"KUBETAIL_CHAT_NETWORK_CHANGED", "KUBETAIL_CHAT_PERMISSION_MODE_CHANGED"}
+// A send proves no setting and overrides none for its message: a chat's settings
+// are read as each command and decision is made, so the schema names no refusal
+// for one the sender saw differently.
+func TestASendProvesNoSetting(t *testing.T) {
+	gone := []string{
+		"KUBETAIL_CHAT_NETWORK_CHANGED", "KUBETAIL_CHAT_PERMISSION_MODE_CHANGED", "KUBETAIL_CHAT_SANDBOX_CHANGED",
+		"networkThisTurn", "sandboxDisabledThisTurn",
+	}
 	for _, src := range sources {
 		for _, code := range gone {
 			if strings.Contains(src.Input, code) {
 				t.Errorf("%s names %s", src.Name, code)
 			}
-		}
-		if !strings.Contains(src.Input, "KUBETAIL_CHAT_SANDBOX_CHANGED") {
-			t.Errorf("%s no longer names the sandbox's refusal", src.Name)
 		}
 	}
 	for _, r := range chatRefusals {

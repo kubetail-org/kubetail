@@ -29,7 +29,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -280,7 +279,7 @@ func (e *e2e) ask(t *testing.T, question string, calls ...llm.Block) string {
 	t.Helper()
 	e.fake.Route(question).SetToolCalls(calls...)
 	raw := graphql(t, e.url, `mutation { chatSend(mode: Chat, clusterID: "`+e.clusterID+
-		`", sandboxDisabled: false, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
+		`", sandbox: { enabled: true, network: false }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
 		`", content: "`+question+`") { chatID } }`)
 	var resp struct {
 		Data struct {
@@ -296,8 +295,8 @@ func (e *e2e) ask(t *testing.T, question string, calls ...llm.Block) string {
 
 // askAgain sends a second question into the chat ask started with first, once
 // its turn has settled, whose turn asks for calls: the fake still routes the
-// chat by its first question. outside is the chat's switch as the sender saw it.
-func (e *e2e) askAgain(t *testing.T, chatID string, disabled bool, first string, calls ...llm.Block) {
+// chat by its first question.
+func (e *e2e) askAgain(t *testing.T, chatID, first string, calls ...llm.Block) {
 	t.Helper()
 	require.Eventually(t, func() bool {
 		var n int
@@ -306,7 +305,7 @@ func (e *e2e) askAgain(t *testing.T, chatID string, disabled bool, first string,
 	}, e2eConverge, 10*time.Millisecond, "the first turn settled")
 	e.fake.Route(first).SetToolCalls(calls...)
 	send := `mutation { chatSend(chatID: "` + chatID + `", mode: Chat, clusterID: "` + e.clusterID +
-		`", sandboxDisabled: ` + strconv.FormatBool(disabled) + `, networkEnabled: false, networkThisTurn: false, sandboxDisabledThisTurn: false, providerID: "fake", modelID: "fake", effort: "low", requestID: "` + appdb.NewID() +
+		`", providerID: "fake", modelID: "fake", effort: "low", requestID: "` + appdb.NewID() +
 		`", content: "again") { chatID } }`
 	// A turn settles its row before it lets go of the chat, so a send in
 	// between is refused as a turn in flight, which writes nothing.

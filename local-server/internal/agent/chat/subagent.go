@@ -47,13 +47,19 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		return "", errNoOpenCall
 	}
 	s := t.s
-	card, err := newestContext(ctx, s.store.Stmts(), t.chatID)
+	card, _, err := newestContext(ctx, s.store.Stmts(), t.chatID)
+	if err != nil {
+		return "", err
+	}
+	state, err := s.sandboxStateOf(ctx, t.chatID)
 	if err != nil {
 		return "", err
 	}
 	// The subagent answers its parent's task, not the user's screen nor what
 	// the user attached, which the parent hands on in the task when it needs.
-	card = withoutQuestionSections(card)
+	// The card is as old as its question, so its Sandbox section is said afresh.
+	card = s.withSandboxReplaced(withoutQuestionSections(card), state)
+	brief := s.newBriefing(t.chatID, card, state.sandbox)
 	run := agentRun{
 		ID: newRunID(), ParentID: t.runID, AgentType: d.Type, ChatID: t.chatID,
 		ProviderID: target.Provider.ID, ModelID: target.Model.ID, Effort: target.Effort,
@@ -78,8 +84,9 @@ func (t *turn) Start(ctx context.Context, d tools.Delegation) (string, error) {
 		Runtime: tools.Runtime{
 			ClusterID: t.clusterID, ChatID: chatID, Session: session.Narrow(t.session()),
 			Dir: s.chatDir(chatID), Tasks: s.chatTasks(chatID, c.runJournal), Files: runStamps{},
+			ToldSandbox: brief.told,
 		},
-		MaxToolCalls: MaxSubagentToolCalls, DefaultToolTimeout: defaultToolTimeout,
+		Tell: brief.update, MaxToolCalls: MaxSubagentToolCalls, DefaultToolTimeout: defaultToolTimeout,
 	}
 	rec := taskRecord{
 		write: func(ctx context.Context, st stmts) error {

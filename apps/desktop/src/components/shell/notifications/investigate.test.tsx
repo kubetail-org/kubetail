@@ -42,7 +42,6 @@ const { investigationDraft, useInvestigateInChat } = await import('./investigate
 const wrapper = ({ children }: { children: ReactNode }) => <ChatOutboxProvider>{children}</ChatOutboxProvider>;
 // The hook and the new chat's composer, on cluster 1, over the one outbox.
 const seed = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
-const OFF = { sandboxDisabled: false };
 const renderInvestigate = (clusterID = '1') =>
   renderHook(() => ({ ...useInvestigateInChat(clusterID), newChat: useChatOutbox('chat', null, clusterID, seed) }), {
     wrapper,
@@ -143,7 +142,7 @@ describe('useInvestigateInChat', () => {
     act(() => result.current.newChat.setDraft('typed'));
     let sent!: Promise<unknown>;
     act(() => {
-      sent = result.current.newChat.submit(result.current.newChat.pick, OFF);
+      sent = result.current.newChat.submit(result.current.newChat.pick);
     });
     expect(result.current.newChatIdle).toBe(false);
 
@@ -165,7 +164,7 @@ describe('useInvestigateInChat', () => {
     const { result } = renderInvestigate();
     act(() => result.current.newChat.setDraft('typed'));
     await act(async () => {
-      await result.current.newChat.submit(result.current.newChat.pick, OFF);
+      await result.current.newChat.submit(result.current.newChat.pick);
     });
     expect(result.current.newChatIdle).toBe(true);
   });

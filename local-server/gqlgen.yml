@@ -677,8 +677,6 @@ models:
     enum_values:
       Chat:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkChat
-      Turn:
-        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkTurn
       Approved:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ToolCallNetworkApproved
 
@@ -731,6 +729,8 @@ models:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalAllowed
       Refused:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalRefused
+      Withdrawn:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalWithdrawn
 
   BackgroundTask:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.BackgroundTask
@@ -778,6 +778,15 @@ models:
     fields:
       model:
         resolver: true
+
+  ChatSandbox:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatSandbox
+
+  ChatSandboxInput:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatSandbox
+
+  ChatSandboxPatch:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatSandboxPatch
 
   SandboxState:
     model: github.com/kubetail-org/kubetail/local-server/internal/run/sandbox.State
