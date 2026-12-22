@@ -43,6 +43,9 @@ type Service struct {
 	retry    time.Duration
 	retryCap time.Duration
 	settle   time.Duration
+	// instanceWait is how long a tail's read of one instance may hold up the lines of
+	// its container's next instance without making progress.
+	instanceWait time.Duration
 	// caps is the limits a page's and a tail's fills keep to: DefaultQuota, or a
 	// test's.
 	caps kubelet.Quota
@@ -75,7 +78,7 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 	files := logstore.NewManager(dir, ret)
 	s := &Service{
 		clusters: clusters, files: files, backends: []namedBackend{{"kubelet", kubelet.New}}, now: time.Now,
-		retry: tailRetry, retryCap: tailRetryCap, settle: tailSettle,
+		retry: tailRetry, retryCap: tailRetryCap, settle: tailSettle, instanceWait: tailInstanceWait,
 		caps: kubelet.DefaultQuota, walkBudget: maxWalkBudget, grace: ret.TailGrace,
 		tails: map[cluster.ClusterCacheID]*registry{},
 	}

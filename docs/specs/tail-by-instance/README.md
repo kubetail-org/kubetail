@@ -14,10 +14,10 @@ Built one after another on `wip/tail-by-instance`.
 
 | Step | Spec | Builds |
 | --- | --- | --- |
-| 1 | [`1-server-model.md`](1-server-model.md) | A resolve that hands out each instance once, and the tail's readers, keyed by instance |
 | 2 | [`2-wire-and-viewer.md`](2-wire-and-viewer.md) | What `previous` says on a line, on the wire, in the viewer and to the model |
 
-Step 2 needs step 1: it describes lines that step 1's readers send.
+Step 1, a resolve that hands out each instance once and a reader per instance, is built:
+[the ADR](../../../local-server/docs/adr/2026-12-22-a-tail-reads-by-instance-in-restart-order.md).
 
 ## What stays as it is
 

@@ -176,3 +176,4 @@ What differs here:
 | 2026-12-18 | [Read a cache's verdicts when asked](2026-12-18-read-a-caches-verdicts-when-asked.md) | local-server | Accepted |
 | 2026-12-20 | [Read the machine's time zone in Local-Server](2026-12-20-read-the-machines-time-zone-in-local-server.md) | local-server | Accepted |
 | 2026-12-21 | [Share the macOS folder watch through internal/lib/kqueue](2026-12-21-share-the-macos-folder-watch-through-kqueue.md) | local-server | Accepted |
+| 2026-12-22 | [A tail reads by instance, in restart order](2026-12-22-a-tail-reads-by-instance-in-restart-order.md) | local-server | Accepted |

@@ -100,7 +100,8 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
 change in `scope.go` bumps each tool's contract. "View" is the panel the user looks at. `Service`
 owns the log store and is the cluster service's `CacheFileOwner`.
 
-- **A scope resolves inside one `ReadActive`**; workloads walk down controller references. With no
+- **A scope resolves inside one `ReadActive`**, which hands out each instance once with its
+  container's two ids; workloads walk down controller references. With no
   container named, each pod's default: the `default-container` annotation, else the first, never
   an init container. A source with a `UID` reads that object alone (`boundTo`): one recreated
   under its name is `Missing`. A bound Pod source's file rows are its UID's; a workload's are read
@@ -151,30 +152,31 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   cursor with `Seen` merged in and its `Until` and `After` cleared, since a tail does not stop.
   Every stream, at open or joining later, starts at its `keyFor`.
 - **A tail whose start is not now reads the instances only the file holds first**
-  (`fileOnlyStreams`, then `pageOver` with `grepAll`, a page of `MaxPageSize` at a time): its
-  streams are keyed by `StreamKey` and cannot hold them, and they never grow. The open defers
+  (`fileOnlyStreams`, then `pageOver` with `grepAll`, a page of `MaxPageSize` at a time), since
+  they never grow. The open defers
   `NoNodes` as a page does, refusing only with no such instance to read; a scope of gone pods
   alone then ends with it.
-- A stream that ends on an error says so once a generation, in a `stream-skipped` notice, unless
-  it is waiting to start or gone.
-- **A tail walks the file from a watermark per stream.** One tailer per stream is shared through
+- **A tail has one reader per instance** (`reader.go`), whichever sources lead to it. The request
+  that serves an instance (`stream.ask`) is worked out from the latest resolve each time, never kept.
+- **A container's instances are sent in restart order**, which only the pod's status tells: one
+  reader has the turn. Once a later instance sends a line, no earlier one does.
+- **A done reader stays done; a stopped one keeps its watermark** and reads on at another
+  generation. One that holds up a later instance for `instanceWait` with no progress is retired.
+- An asked-for reader that ends on an error says so once a generation, in a `stream-skipped` notice,
+  unless it is waiting to start or gone. A carried one, which no source leads to now, leaves a `Gap`.
+- **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
   the file's registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's
   writer (`logstore/writer.go`) in batches; a tailer the writer cannot take from within
   `WriteWait` closes its chunk and reads from now, or ends with no tail. Every commit pings the
   file's bus. A walk crosses a tailer's gap only up to `Tail.Committed`. From now a tailer reads
   from `sinceTime`, never `tailLines=0`.
 - **A walk that meets a live gap starts its fill on a goroutine of its own and stops**
-  (`cursorTail.fill`); the fill's end comes back to the tail's loop (`filledGap`). Until then the
-  stream is `filling`: no walk reads it, its watermark waits at the gap, and the view counts it as
-  waiting.
-- **A tail's streams are one reconcile** (`cursorTail.reconcile`), run after every mirror event
-  (settled by `tailSettle`), node change, stream end or retry. A container is tailed unless it
-  ended at the `generation` the view sees now. A dropped container is held for a backoff up to
-  `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the view
-  resolves after, no stream is read (`dropStreams`).
-- **A restart with no tailer reads the previous log while each read brings lines**
-  (`recoverPrevious`). A read that brings none ends it, with no retry and no notice. One that
-  failed, or came back without the last line read, leaves a `Gap` on the next record.
+  (`cursorTail.fill`); the fill's end comes back to the tail's loop (`filledGap`). Until then no
+  walk reads it and its watermark waits at the gap.
+- **A tail's readers are one reconcile** (`cursorTail.reconcile`), run after every mirror event
+  (settled by `tailSettle`), node change, reader's end or retry. A dropped reader is held for a
+  backoff up to `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the
+  view resolves after, nothing is read (`dropReaders`).
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
   ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
 

@@ -3547,16 +3547,6 @@ func idsOf(recs []logline.Record) []string {
 	return out
 }
 
-// thirdRun is the pod web-1 of web's replica set whose app container runs its
-// third instance, the second before it.
-func thirdRun() map[string]any {
-	body := pod("web-1", "uid-web-1", "node-a", webReplicaSet(), container{name: "app", restarted: true}, container{name: "istio-proxy"})
-	app := body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
-	app["containerID"] = containerID("uid-web-1", "app", 2)
-	app["lastState"].(map[string]any)["terminated"].(map[string]any)["containerID"] = containerID("uid-web-1", "app", 1)
-	return body
-}
-
 // earlier is web-1's app instance n as an earlier page filed it, started n minutes
 // past 10:00, with one line at that moment saying "a<n>".
 func earlier(t *testing.T, svc *Service, f *fakeService, n int) {
@@ -3626,7 +3616,7 @@ func TestAPlainViewReadsEarlierInstancesFromTheFile(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(2*time.Minute, "a2"))
 	s.Add("prod/web-1/app/previous", logstest.Stamped(time.Minute, "a1"))
-	f := newMirror(t, append([]map[string]any{thirdRun()}, webNodes()...)...)
+	f := newMirror(t, append([]map[string]any{web1At(2)}, webNodes()...)...)
 	svc, _ := serviceOver(t, f, s)
 	earlier(t, svc, f, 0)
 
@@ -3640,7 +3630,7 @@ func TestAPlainViewReadsEarlierInstancesFromTheFile(t *testing.T) {
 	assert.Equal(t, []string{"a0", "a1"}, messages(page.Records))
 	assert.Equal(t, []bool{true, true}, []bool{page.Records[0].Stream.Previous, page.Records[1].Stream.Previous})
 
-	f.store.Delete(t, thirdRun())
+	f.store.Delete(t, web1At(2))
 	for _, previous := range []bool{false, true} {
 		page, err = svc.Fetch(t.Context(), "7", FetchRequest{Scope: podSource("web-1", previous, "app"), PageFrom: PageFromFirst, PageSize: 10})
 		require.NoError(t, err)
@@ -3670,7 +3660,7 @@ func TestTheTwoSourceViewReadsEachInstanceOnce(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(2*time.Minute, "a2"))
 	s.Add("prod/web-1/app/previous", logstest.Stamped(time.Minute, "a1"))
-	f := newMirror(t, append([]map[string]any{thirdRun()}, webNodes()...)...)
+	f := newMirror(t, append([]map[string]any{web1At(2)}, webNodes()...)...)
 	svc, _ := serviceOver(t, f, s)
 	earlier(t, svc, f, 0)
 	view := podSource("web-1", false, "app")
@@ -3755,7 +3745,7 @@ func TestAHeldPodsFileRowsAreFilteredByItsPlaceNow(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add("prod/web-1/app", logstest.Stamped(0, "a0"))
-	f := newMirror(t, append([]map[string]any{thirdRun()}, webNodes()...)...)
+	f := newMirror(t, append([]map[string]any{web1At(2)}, webNodes()...)...)
 	svc, _ := serviceOver(t, f, s)
 	earlier(t, svc, f, 0)
 
@@ -6218,4 +6208,22 @@ func TestASkippedLineNamesItsStream(t *testing.T) {
 	t.Parallel()
 	err := kubelet.LoudAt(at(2*time.Second + 300*time.Millisecond))
 	assert.Equal(t, "web-1/app: "+err.Error(), skippedLine(logline.StreamKey{Namespace: "prod", PodName: "web-1", ContainerName: "app"}, err))
+}
+
+// A waiting container's current and previous logs are one instance: a page of both
+// sources holds each of its lines once, and so do two pages joined by Next.
+func TestAPageReadsAnInstanceTwoSourcesLeadToOnce(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{10, 2} {
+		s := newLogServer()
+		lines := logstest.LineEvery(4)
+		s.Add("prod/crash/app", lines...)
+		s.Add("prod/crash/app/previous", lines...)
+		f := newMirror(t, waiting(pod("crash", "uid-crash", "node-a", nil, container{name: "app", restarted: true})))
+		svc, _ := serviceOver(t, f, s)
+
+		got := pages(t, svc, bothSources("crash", false), PageFromFirst, size)
+
+		assert.Equal(t, []string{"0", "1", "2", "3"}, recordsOf(got, PageFromFirst))
+	}
 }
