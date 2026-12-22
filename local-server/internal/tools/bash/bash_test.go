@@ -1524,5 +1524,5 @@ func typedDefaultPath(context.Context) (settings.RunPath, error) {
 // A bash that cannot be started has no version.
 func TestAMissingBashHasNoVersion(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, readVersion(filepath.Join(t.TempDir(), "bash")))
+	assert.Empty(t, readVersion(t.Context(), filepath.Join(t.TempDir(), "bash")))
 }
