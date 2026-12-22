@@ -66,6 +66,11 @@ var (
 	ErrRequestInFlight = errors.New("chat: a send under this request key is still running")
 	// ErrChatGone is a send or rename naming a chat that does not exist.
 	ErrChatGone = errors.New("chat: chat not found")
+	// ErrRunGone is a run that does not exist.
+	ErrRunGone = errors.New("chat: run not found")
+	// ErrRunNotActive is a set of a run with nothing left working under it: it has
+	// finished, and so has every task it started.
+	ErrRunNotActive = errors.New("chat: run is not active")
 	// ErrMessageGone is a resend from a message the chat does not hold.
 	ErrMessageGone = errors.New("chat: message not found")
 	// ErrTurnRewound is a retry of a send whose question a resend has since
@@ -212,17 +217,25 @@ type Service interface {
 	// Rename retitles a chat. The title is trimmed, and one empty, over
 	// maxTitleLen or holding a line break is refused.
 	Rename(ctx context.Context, chatID ChatID, title string) (Chat, error)
-	// SetSandbox sets the fields of the chat's sandbox the patch names, from its
-	// next command: a running turn's, its subagents' and its background agents'
-	// included. A command waiting on the user on a side the chat leaves is
-	// withdrawn. It is not activity, so UpdatedAt stays. ErrBadRequest for an
-	// empty patch and for what this machine cannot do.
+	// SetSandbox sets the fields of the chat's sandbox the patch names, which its
+	// next run starts with. It reaches no active run and withdraws nothing. It is
+	// not activity, so UpdatedAt stays. ErrBadRequest for an empty patch and for
+	// what this machine cannot do.
 	SetSandbox(ctx context.Context, chatID ChatID, patch SandboxSettingsPatch) (Chat, error)
-	// SetPermissionMode sets the chat's permission mode from its next
-	// decision, a running turn's, its subagents' and its background work's
-	// included. It is not activity, so UpdatedAt stays. ErrBadRequest for a
-	// mode Kubetail lacks.
+	// SetPermissionMode sets the chat's permission mode, which its next run
+	// starts with. It reaches no active run. It is not activity, so UpdatedAt
+	// stays. ErrBadRequest for a mode Kubetail lacks.
 	SetPermissionMode(ctx context.Context, chatID ChatID, mode permissions.Mode) (Chat, error)
+	// SetRunSandbox sets the fields of one active run's sandbox the patch names,
+	// from its next command. The run's commands waiting on the user for the side
+	// it leaves are withdrawn. ErrRunGone for a monitor's run and one that does
+	// not exist, ErrRunNotActive for one that has ended, its tasks included, and
+	// ErrBadRequest as SetSandbox.
+	SetRunSandbox(ctx context.Context, id RunID, patch SandboxSettingsPatch) (RunSettings, error)
+	// SetRunPermissionMode sets one active run's permission mode from its next
+	// decision. It refuses a run as SetRunSandbox does, and a mode as
+	// SetPermissionMode.
+	SetRunPermissionMode(ctx context.Context, id RunID, mode permissions.Mode) (RunSettings, error)
 	// SetModel sets the chat's model, what its next notice turn runs on; a send
 	// names its own. It is not activity, so UpdatedAt stays. llm's refusal for
 	// a model the catalog cannot run.
@@ -312,10 +325,16 @@ type service struct {
 	sending map[string]struct{}
 	// pending is the waiter of each command put to the user, under turnsMu too.
 	pending map[ApprovalID]*waiter
-	// betweenPolicyReads, when set, runs in readPolicy between the chat's mode
+	// betweenPolicyReads, when set, runs in readPolicy between the run's mode
 	// and a cloud account's, read only for a cloud target: a test's writes there
 	// show what one snapshot holds.
 	betweenPolicyReads func()
+	// setRunSandboxMu is held from a set of a run's sandbox to its withdrawal, and
+	// taken before turnsMu.
+	setRunSandboxMu sync.Mutex
+	// beforeWithdraw, when set, runs once a set of a run's sandbox has committed
+	// and before it withdraws what the run left: a test's window between the two.
+	beforeWithdraw func()
 	// beforeAnswer, when set, runs once a call's decision has arrived and before
 	// its write: a test's set there lands while the answer's waiter is claimed.
 	beforeAnswer func()
@@ -742,7 +761,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		}
 		block = withAttachments(block, sc.Attachments)
 		block = s.withSandbox(block, sandboxState{sandbox: c.Sandbox, folders: folders, cloudTargetsOn: cloudOn})
-		t.briefing = s.newBriefing(id, block, c.Sandbox)
+		t.briefing = s.newBriefing(t.runID, id, runCluster, block, c.Sandbox)
 		question, err := questionBlocks(ctx, st, id, block, timeBlock, content, len(sc.Attachments) > 0)
 		if err != nil {
 			return err
@@ -750,7 +769,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if question, err = s.takeNotices(ctx, st, id, t.runID, question, at); err != nil {
 			return err
 		}
-		assistant, err = s.writeTurnRows(ctx, st, t, requestID, effort, question, at)
+		assistant, err = s.writeTurnRows(ctx, st, t, requestID, effort, runSettingsOfChat(c), question, at)
 		return err
 	}
 	err = s.store.InTx(ctx, write)
@@ -911,8 +930,9 @@ func (s *service) checkCreate(sc SendContext) error {
 
 // writeTurnRows writes what one accepted send owes, in the order their references
 // run: the question carrying the request key, the queued run answering it, and the
-// empty answer the run produces. It returns the answer as the read will serve it.
-func (s *service) writeTurnRows(ctx context.Context, st stmts, t *turn, requestID, effort string, question []llm.Block, at time.Time) (ChatMessage, error) {
+// empty answer the run produces. settings is what the run starts with. It returns
+// the answer as the read will serve it.
+func (s *service) writeTurnRows(ctx context.Context, st stmts, t *turn, requestID, effort string, settings RunSettings, question []llm.Block, at time.Time) (ChatMessage, error) {
 	providerID, modelID := t.target.Provider.ID, t.target.Model.ID
 	seq, err := nextSeq(ctx, st, t.chatID)
 	if err != nil {
@@ -934,7 +954,7 @@ func (s *service) writeTurnRows(ctx context.Context, st stmts, t *turn, requestI
 	run := agentRun{
 		ID: t.runID, ChatID: t.chatID, TriggerMessageID: user.ID,
 		ProviderID: providerID, ModelID: modelID, Effort: effort, Dialect: t.target.Provider.Dialect,
-		AppVersion: version.Version, CreatedAt: at,
+		RunSettings: settings, AppVersion: version.Version, CreatedAt: at,
 	}
 	if err := insertRun(ctx, st, run); err != nil {
 		return ChatMessage{}, err

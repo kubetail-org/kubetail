@@ -1543,7 +1543,7 @@ func TestARefusedClaimAsksNoModel(t *testing.T) {
 	msgs, err := listMessages(t.Context(), s.store.Stmts(), c.ID, testReaders)
 	require.NoError(t, err)
 
-	tr.briefing = s.newBriefing(c.ID, "", SandboxSettings{})
+	tr.briefing = s.newBriefing(turn.Run, c.ID, c.ClusterID, "", SandboxSettings{})
 	s.startTurn(tr, msgs[1])
 	testutil.Wait(t, tr.done, "the turn to end")
 
@@ -2846,12 +2846,12 @@ func TestSend_ExistingChatRunsUnderChatModeAndNetwork(t *testing.T) {
 
 	rows := toolCallRows(t, s.db, sent.RunID)
 	require.Len(t, rows, 1)
-	assert.Equal(t, "ran in the sandbox, network=chat", rows[0].result, "the chat's network, not the send's")
+	assert.Equal(t, "ran in the sandbox, network=sandbox", rows[0].result, "the chat's network, not the send's")
 	stored, _, err := s.Get(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, permissions.ModeReadOnly, stored.PermissionMode)
 	assert.True(t, stored.Sandbox.Capabilities.Network)
-	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), first.ChatID, permissions.Kubernetes, "1").Mode, "the chat's mode, not the send's")
+	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), sent.RunID, first.ChatID, permissions.Kubernetes, "1").Mode, "the chat's mode, not the send's")
 }
 
 // A send that creates a chat names its mode: one with none, auto, which
@@ -2881,7 +2881,7 @@ func TestSend_CreateStoresManualOnReadOnlyCluster(t *testing.T) {
 	created, _, err := s.Get(ctx, msg.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, permissions.ModeManual, created.PermissionMode)
-	assert.Equal(t, permissions.ModeManual, s.policyFor(ctx, msg.ChatID, permissions.Kubernetes, "1").Mode)
+	assert.Equal(t, permissions.ModeManual, s.policyFor(ctx, msg.RunID, msg.ChatID, permissions.Kubernetes, "1").Mode)
 }
 
 // A create stores the model it names as the chat's.
@@ -3296,8 +3296,8 @@ func seedSubagentCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID strin
 	turn := seedTurn(t, db, chatID, at)
 	settleSeededRun(t, db, turn.Run, RunSucceeded, at)
 	sub, llmCall, id := appdb.NewID(), appdb.NewID(), ToolCallID(appdb.NewID())
-	_, err := db.Write.Exec(`INSERT INTO agent_runs (id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
-		VALUES (?, ?, 'general-purpose', 'test', 'agent', ?, 'fake', 'fake', 'fake', 'p', 'succeeded', ?)`, sub, string(turn.Run), string(chatID), millis(at))
+	_, err := db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, parent_run_id, agent_type, app_version, trigger, chat_id, provider, model, dialect, task, status, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', ?, ?, 'general-purpose', 'test', 'agent', ?, 'fake', 'fake', 'fake', 'p', 'succeeded', ?)`, sub, string(turn.Run), string(chatID), millis(at))
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES (?, ?, 0, 'fake', 'fake', ?)`, llmCall, sub, millis(at))
 	require.NoError(t, err)

@@ -3695,10 +3695,10 @@ describe('ChatTranscript', () => {
       expect(screen.queryByRole('group', { name: 'Command awaiting approval' })).toBeNull();
     });
 
-    it("says a sandboxed command's directory had network", () => {
+    it.each(['Sandbox', 'Approved'] as const)("says a sandboxed command's directory had network (%s)", (network) => {
       const networked = settled('curl -sI https://example.com', '');
       networked.action!.command!.sandboxed = true;
-      networked.network = 'Approved';
+      networked.network = network;
       draw([msg({ toolCalls: [networked] })]);
       expect(ranIn().textContent).toBe('Ran in /Users/ana · sandboxed, with network');
     });

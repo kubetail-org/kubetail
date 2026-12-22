@@ -325,14 +325,14 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 			return err
 		}
 		t.disabledTools = off
-		t.briefing = s.newBriefing(chatID, replaced, c.Sandbox)
+		t.briefing = s.newBriefing(t.runID, chatID, c.ClusterID, replaced, c.Sandbox)
 		if err := markNotified(ctx, st, chatID, t.runID, at); err != nil {
 			return err
 		}
 		if err := touchChat(ctx, st, chatID, at); err != nil {
 			return err
 		}
-		assistant, err = s.writeTurnRows(ctx, st, t, "", c.Effort, withNotices(question, waiting), at)
+		assistant, err = s.writeTurnRows(ctx, st, t, "", c.Effort, runSettingsOfChat(c), withNotices(question, waiting), at)
 		return err
 	})
 	if err != nil {

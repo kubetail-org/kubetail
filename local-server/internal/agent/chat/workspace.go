@@ -37,7 +37,7 @@ func (s *service) withWorkspace(card string, id ChatID) string {
 	return withSection(card, "Workspace", map[string]any{"path": tools.WorkspacePath(s.chatDir(id))})
 }
 
-// sandboxState is what the Sandbox section tells the model: the chat's sandbox
+// sandboxState is what the Sandbox section tells the model: its run's sandbox
 // and, in it, the folders its commands read and write and the cloud targets
 // they reach, by their words.
 type sandboxState struct {
@@ -70,11 +70,11 @@ func (s *service) cloudTargetsOn(ctx context.Context) []string {
 // count says how many it left out.
 const maxListedFolders = 20
 
-// withSandbox is card with where the chat's commands run appended as its own
+// withSandbox is card with where a run's commands run appended as its own
 // section, on a machine with a sandbox: in it, with the network they have and
 // the folders they read and write and the cloud platforms they reach, or
-// outside it once the user switched the chat, where none applies. The block
-// goes again when what it says changes.
+// outside it, where none applies. The block goes again when what it says
+// changes.
 func (s *service) withSandbox(card string, state sandboxState) string {
 	if !s.sandboxState.Available {
 		return card
@@ -103,14 +103,14 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 	return withSection(card, "Sandbox", fields)
 }
 
-// networkValue is the section's network key: the network a sandboxed chat's
+// networkValue is the section's network key: the network the run's sandboxed
 // commands have.
 func (s *service) networkValue(state sandboxState) string {
 	switch {
 	case !s.sandboxState.NetworkAvailable:
 		return "unavailable on this machine"
 	case state.sandbox.Capabilities.Network:
-		return "on for this chat"
+		return "on"
 	}
 	return "off"
 }

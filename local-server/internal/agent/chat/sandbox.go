@@ -19,19 +19,16 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
 // SetSandbox writes the fields of the chat's sandbox the patch names and
-// returns the record it committed. Once the write commits, the commands waiting
-// on a side the chat left are withdrawn.
+// returns the record it committed, which the chat's next run starts with. It
+// reaches no active run.
 func (s *service) SetSandbox(ctx context.Context, chatID ChatID, patch SandboxSettingsPatch) (Chat, error) {
-	if patch == (SandboxSettingsPatch{}) {
-		return Chat{}, ErrBadRequest
-	}
-	// A field the patch leaves out asks nothing of the machine.
-	if err := s.checkSandbox(patch.appliedTo(SandboxSettings{Enabled: true})); err != nil {
+	if err := s.checkSandboxPatch(patch); err != nil {
 		return Chat{}, err
 	}
 	var set Chat
@@ -42,9 +39,17 @@ func (s *service) SetSandbox(ctx context.Context, chatID ChatID, patch SandboxSe
 	if err != nil {
 		return Chat{}, err
 	}
-	s.withdrawLeft(set)
 	s.notify(chatsKey)
 	return set, nil
+}
+
+// checkSandboxPatch refuses a patch that names nothing or what this machine
+// cannot do. A field it leaves out asks nothing of the machine.
+func (s *service) checkSandboxPatch(patch SandboxSettingsPatch) error {
+	if patch == (SandboxSettingsPatch{}) {
+		return ErrBadRequest
+	}
+	return s.checkSandbox(patch.appliedTo(SandboxSettings{Enabled: true}))
 }
 
 // checkSandbox refuses what this machine cannot do: to leave a sandbox it does
@@ -56,21 +61,21 @@ func (s *service) checkSandbox(sandbox SandboxSettings) error {
 	return nil
 }
 
-// errSandboxMoved is a command whose chat has left the side its gate read.
-var errSandboxMoved = errors.New("chat: the chat left the command's side of the sandbox")
+// errSandboxMoved is a command whose run has left the side its gate read.
+var errSandboxMoved = errors.New("chat: the run left the command's side of the sandbox")
 
-// checkSide is errSandboxMoved when w is a command's and its chat has left its
+// checkSide is errSandboxMoved when w is a command's and its run has left its
 // side. Read in the transaction that writes what it allows, so a set lands
 // before both or after both.
 func (s *service) checkSide(ctx context.Context, st stmts, w *waiter) error {
 	if w.side == 0 {
 		return nil
 	}
-	c, err := requireChat(ctx, st, w.chatID)
+	run, err := requireRunSettings(ctx, st, w.runID)
 	if err != nil {
 		return err
 	}
-	if w.side != s.sideOf(c.Sandbox) {
+	if w.side != s.sideOf(run.Sandbox) {
 		return errSandboxMoved
 	}
 	return nil
@@ -81,14 +86,14 @@ func (s *service) sideOf(sandbox SandboxSettings) tools.Side {
 	return tools.SideOf(s.sandboxState.Available, sandbox.Enabled)
 }
 
-// withdrawLeft ends the wait of every command of c for the side c is not on, a
-// subagent's included.
-func (s *service) withdrawLeft(c Chat) {
-	side := s.sideOf(c.Sandbox)
+// withdrawLeft ends the wait of every command of the run for a side sandbox does
+// not put it on.
+func (s *service) withdrawLeft(runID RunID, sandbox SandboxSettings) {
+	side := s.sideOf(sandbox)
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	for id, w := range s.pending {
-		if w.chatID == c.ID && w.side != 0 && w.side != side {
+		if w.runID == runID && w.side != 0 && w.side != side {
 			delete(s.pending, id)
 			w.decided <- decision{status: ApprovalWithdrawn} // buffered, and claimed as Approve claims
 		}
@@ -96,55 +101,61 @@ func (s *service) withdrawLeft(c Chat) {
 }
 
 // withdrawn is the refusal a withdrawn command's model reads: why it did not
-// run, and where the chat's commands run now.
-func (s *service) withdrawn(ctx context.Context, chatID ChatID) error {
+// run, and where its run's commands run now.
+func (s *service) withdrawn(ctx context.Context, runID RunID) error {
 	where := ""
-	c, err := s.storedChat(context.WithoutCancel(ctx), chatID)
+	run, err := s.storedRunSettings(context.WithoutCancel(ctx), runID)
 	switch {
 	case err != nil:
-		slog.Warn("chat sandbox not read for a withdrawn command", "chat", chatID, "err", err)
-	case s.sideOf(c.Sandbox) == tools.InSandbox:
+		slog.Warn("run sandbox not read for a withdrawn command", "run", runID, "err", err)
+	case s.sideOf(run.Sandbox) == tools.InSandbox:
 		where = "Commands now run in the sandbox. "
 	default:
 		where = "Commands now run outside the sandbox, each after the user approves it. "
 	}
-	return &tools.Refusal{Result: "The chat's sandbox setting changed before this command was approved, so it did not run. " +
+	return &tools.Refusal{Result: "Your commands' sandbox setting changed before this command was approved, so it did not run. " +
 		where + "Send it again if it is still needed."}
 }
 
-// sandboxStateOf is what the Sandbox section says of the chat now.
-func (s *service) sandboxStateOf(ctx context.Context, chatID ChatID) (sandboxState, error) {
-	c, err := s.storedChat(ctx, chatID)
-	if err != nil || !c.Sandbox.Enabled {
-		return sandboxState{sandbox: c.Sandbox}, err
+// sandboxStateOf is what the Sandbox section says of a run under sandbox now.
+func (s *service) sandboxStateOf(ctx context.Context, sandbox SandboxSettings, chatID ChatID, clusterID apimeta.ClusterID) (sandboxState, error) {
+	if !sandbox.Enabled {
+		return sandboxState{sandbox: sandbox}, nil
 	}
-	folders, err := s.grants.ForRun(ctx, c.ClusterID, chatID)
-	return sandboxState{sandbox: c.Sandbox, folders: folders, cloudTargetsOn: s.cloudTargetsOn(ctx)}, err
+	folders, err := s.grants.ForRun(ctx, clusterID, chatID)
+	return sandboxState{sandbox: sandbox, folders: folders, cloudTargetsOn: s.cloudTargetsOn(ctx)}, err
 }
 
-// briefing is what one run's model was last told of its chat's sandbox: the
+// briefing is what one run's model was last told of its own sandbox: the
 // Sandbox section, "" for none, and the sandbox it says. The run's own goroutine
 // alone reads and writes it.
 type briefing struct {
-	s       *service
-	chatID  ChatID
-	section string
-	sandbox SandboxSettings
+	s         *service
+	runID     RunID
+	chatID    ChatID
+	clusterID apimeta.ClusterID
+	section   string
+	sandbox   SandboxSettings
 }
 
 // newBriefing is the briefing of a run that starts from the context block text,
 // whose Sandbox section says sandbox.
-func (s *service) newBriefing(chatID ChatID, text string, sandbox SandboxSettings) *briefing {
-	return &briefing{s: s, chatID: chatID, section: sandboxSectionOf(text), sandbox: sandbox}
+func (s *service) newBriefing(runID RunID, chatID ChatID, clusterID apimeta.ClusterID, text string, sandbox SandboxSettings) *briefing {
+	return &briefing{s: s, runID: runID, chatID: chatID, clusterID: clusterID, section: sandboxSectionOf(text), sandbox: sandbox}
 }
 
 // update is the Sandbox section when it says something else than the run was
 // last told, and "" otherwise. A read that fails tells nothing: the gate reads
 // the sandbox for itself.
 func (b *briefing) update(ctx context.Context) string {
-	state, err := b.s.sandboxStateOf(ctx, b.chatID)
+	run, err := b.s.storedRunSettings(ctx, b.runID)
 	if err != nil {
-		slog.Warn("chat sandbox not read before a model call", "chat", b.chatID, "err", err)
+		slog.Warn("run sandbox not read before a model call", "run", b.runID, "err", err)
+		return ""
+	}
+	state, err := b.s.sandboxStateOf(ctx, run.Sandbox, b.chatID, b.clusterID)
+	if err != nil {
+		slog.Warn("run folders not read before a model call", "run", b.runID, "err", err)
 		return ""
 	}
 	section := b.s.withSandbox("", state)

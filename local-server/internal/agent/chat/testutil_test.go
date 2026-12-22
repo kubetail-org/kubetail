@@ -169,8 +169,8 @@ func seedTurn(t *testing.T, db *appdb.DB, chatID ChatID, at time.Time) seededTur
 	_, err := db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES (?, ?, ?, 'user', ?, ?, ?)`,
 		string(turn.User), string(chatID), seq, `[{"type":"text","text":"hi"}]`, appdb.NewID(), millis(at))
 	require.NoError(t, err)
-	_, err = db.Write.Exec(`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, effort, created_at)
-		VALUES (?, 'chat', 'test', 'chat', ?, ?, 'fake', 'fake', 'fake', 'high', ?)`,
+	_, err = db.Write.Exec(`INSERT INTO agent_runs (sandbox_json, permission_mode, id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, effort, created_at)
+		VALUES ('{"schemaVersion":1,"enabled":true,"capabilities":{}}', 'manual', ?, 'chat', 'test', 'chat', ?, ?, 'fake', 'fake', 'fake', 'high', ?)`,
 		string(turn.Run), string(chatID), string(turn.User), millis(at))
 	require.NoError(t, err)
 	_, err = db.Write.Exec(`INSERT INTO messages (id, chat_id, seq, role, content_json, run_id, created_at) VALUES (?, ?, ?, 'assistant', '[]', ?, ?)`,

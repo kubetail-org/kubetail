@@ -51,8 +51,8 @@ describe('SandboxSwitch', () => {
     expect(
       screen.getByText(
         'Every command will run as you, with your files, your credentials and the network, after you approve it. ' +
-          "Kubetail's sandbox will not confine it. This applies from the next command, for agents already working in this chat too. " +
-          'Commands already approved or running keep their current access.',
+          "Kubetail's sandbox will not confine it. This applies from your next message, or sooner if background work finishes and the agent replies. " +
+          'Work already running keeps the settings it started with.',
       ),
     ).toBeInTheDocument();
     expect(onSwitch).not.toHaveBeenCalled();

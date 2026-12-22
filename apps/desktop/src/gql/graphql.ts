@@ -34,7 +34,7 @@ export type ApprovalDuration =
  * is `NotRun` was approved and never started. `Abandoned` is a cluster write whose wait ended with no
  * decision while its call ran on; a call's own approval never takes it. `Allowed` and `Refused`
  * are cluster writes the permissions engine decided with nobody asked. `Withdrawn` is a command's
- * request that ended because the chat left the side of the sandbox it was made on before an approval
+ * request that ended because its run left the side of the sandbox it was made on before an approval
  * committed: the command did not run.
  */
 export type ApprovalStatus =
@@ -656,10 +656,10 @@ export type ToolActionKind =
   | 'Stop'
   | 'Write';
 
-/** Why a sandboxed call reached the internet: the chat's `sandbox.network`, or its own request the user approved. */
+/** Why a sandboxed call reached the internet: `Sandbox`, the network of its run's sandbox record, which the chat's can differ from, or `Approved`, its own request the user approved. */
 export type ToolCallNetwork =
   | 'Approved'
-  | 'Chat';
+  | 'Sandbox';
 
 /** Who ran a tool call: Local-Server, on the user's machine, or the model's provider, on its own servers. */
 export type ToolCallRunsOn =

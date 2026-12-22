@@ -685,8 +685,8 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	}
 	sandbox, err := rt.Session.ReadSandbox(ctx)
 	if err != nil {
-		slog.Warn("chat sandbox not read", "err", err)
-		return tools.Approval{}, &tools.Refusal{Result: "Kubetail could not read this chat's sandbox setting, so the command did not run. Try again."}
+		slog.Warn("run sandbox not read", "err", err)
+		return tools.Approval{}, &tools.Refusal{Result: "Kubetail could not read your commands' sandbox setting, so the command did not run. Try again."}
 	}
 	side := tools.SideOf(t.sandboxer != nil, sandbox.Enabled)
 	cwd, err := t.startDir(in, rt, side)
@@ -717,7 +717,7 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 
 // networkFor is the network a sandboxed call runs with, decided in order: the
 // machine's network, read first, so an option left on where it is gone gives
-// none; a session that never has it; the chat's option; then a call that asks
+// none; a session that never has it; the sandbox's option; then a call that asks
 // for it alone asks the user.
 func networkFor(boxer sandboxer, s session.Session, enabled, asked bool) (session.Network, error) {
 	refusal := ""
@@ -732,7 +732,7 @@ func networkFor(boxer sandboxer, s session.Session, enabled, asked bool) (sessio
 	case refusal != "":
 		return session.NoNetwork, nil
 	case enabled:
-		return session.NetworkChat, nil
+		return session.NetworkSandbox, nil
 	case asked:
 		return session.NetworkApproved, nil
 	}
@@ -749,7 +749,7 @@ func (t *Tool) startDir(in input, rt tools.Runtime, side tools.Side) (string, er
 // outsideWorkspace is the refusal of a sandboxed call whose workdir leaves the
 // workspace ws.
 func outsideWorkspace(ws string) string {
-	return "A sandboxed command starts in its workspace, " + ws + ", or a directory under it. Name one there, or ask the user to run this chat outside the sandbox."
+	return "A sandboxed command starts in its workspace, " + ws + ", or a directory under it. Name one there, or ask the user to let your commands run outside the sandbox."
 }
 
 // makeWorkspace makes the chat's workspace, so a call has somewhere to start.
@@ -1432,7 +1432,7 @@ func sandboxLine(internet bool) string {
 
 // whereLine is the line saying where a command ran under its approval a, verb
 // first, when that is not where its run's model was last told: the user changed
-// the chat's sandbox since. "" when it is, and when the model was told nothing.
+// the run's sandbox since. "" when it is, and when the model was told nothing.
 func whereLine(verb string, rt tools.Runtime, a tools.Approval) string {
 	if rt.ToldSandbox == nil {
 		return ""
@@ -1443,8 +1443,8 @@ func whereLine(verb string, rt tools.Runtime, a tools.Approval) string {
 	}
 	inside := a.Side == tools.InSandbox
 	sideMoved := inside != told.Enabled
-	// Network the command asked for itself is no change of the chat's.
-	networkMoved := inside && a.Network != session.NetworkApproved && (a.Network == session.NetworkChat) != told.Network
+	// Network the command asked for itself is no change of the sandbox's.
+	networkMoved := inside && a.Network != session.NetworkApproved && (a.Network == session.NetworkSandbox) != told.Network
 	if !sideMoved && !networkMoved {
 		return ""
 	}
@@ -1455,7 +1455,7 @@ func whereLine(verb string, rt tools.Runtime, a tools.Approval) string {
 			where = "in the sandbox, with network"
 		}
 	}
-	return "\n(" + verb + " " + where + ": the user changed the chat's sandbox setting.)"
+	return "\n(" + verb + " " + where + ": the user changed your commands' sandbox setting.)"
 }
 
 // headerOf is Local-Server's first line on a result, newline included, or "" for

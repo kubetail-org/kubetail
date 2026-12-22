@@ -57,10 +57,9 @@ and surfaces as `sandboxPathFaultGet`.
 `Policy`, `Sandbox` and `Folders` are live readers: a failed `Sandbox` read refuses the command;
 `Folders` is read only through `GrantedFolders`, none outside the sandbox, or `SandboxedFolders`, a
 command's approved in it, and a failed read is an error, never none. What a
-kind may do is the boundary's, never the session's. **`session.Narrow`** builds a subagent's from a chat's (any
-other kind keeps its own): identity copied at spawn, each live field handed on or tightened, never
-widened. A new field is classed by that rule and gets its line in
-`TestNarrowKeepsTheParentsIdentity`.
+kind may do is the boundary's, never the session's. **`session.Narrow`** makes the session of a
+subagent's own run a subagent's (any other kind keeps its own): it hands on each field or tightens it,
+never widens it. A new field gets its line in `TestNarrowKeepsTheParentsIdentity`.
 
 ## Folder grants (`foldercheck`)
 

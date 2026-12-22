@@ -22,42 +22,41 @@ import (
 	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
 )
 
-// policyFor is the policy chatID's action on target's account is decided
+// policyFor is the policy an action of the run on target's account is decided
 // under, read in one snapshot and never cached, so a mode or rule written
 // while a command runs applies to its next request.
-func (s *service) policyFor(ctx context.Context, chatID ChatID, target permissions.Target, account string) permissions.Policy {
+func (s *service) policyFor(ctx context.Context, runID RunID, chatID ChatID, target permissions.Target, account string) permissions.Policy {
 	var p permissions.Policy
 	err := s.store.InReadTx(ctx, func(st stmts) error {
-		p = s.readPolicy(ctx, st, chatID, target, account)
+		p = s.readPolicy(ctx, st, runID, chatID, target, account)
 		return nil
 	})
 	if err != nil {
-		slog.Warn("chat policy not read", "chat", chatID, "err", err)
+		slog.Warn("run policy not read", "run", runID, "err", err)
 		return permissions.Policy{Mode: permissions.ModeReadOnly, Rules: permissions.Unread()}
 	}
 	return p
 }
 
-// readPolicy is chatID's policy for target's account as st reads it: the
-// chat's own mode, and on a cloud account the stricter of it and the
-// account's, then the chat's rules ahead of the always rules. A cluster
-// account's mode only starts a new chat, so it never reaches one here. A mode
-// that fails to read, or a chat that is gone, is read-only; rules that fail to
-// read may have hidden a deny, so they read as permissions.Unread, which
-// refuses the chat's writes and data reads until a read succeeds.
-func (s *service) readPolicy(ctx context.Context, st stmts, chatID ChatID, target permissions.Target, account string) permissions.Policy {
+// readPolicy is the run's policy for target's account as st reads it: the run's
+// own mode, and on a cloud account the stricter of it and the account's, then
+// its chat's rules ahead of the always rules. A cluster account's mode only
+// starts a new chat, so it never reaches one here. A mode that fails to read, or
+// a run that is gone, is read-only; rules that fail to read may have hidden a
+// deny, so they read as permissions.Unread, which refuses the run's writes and
+// data reads until a read succeeds.
+func (s *service) readPolicy(ctx context.Context, st stmts, runID RunID, chatID ChatID, target permissions.Target, account string) permissions.Policy {
 	mode := permissions.ModeReadOnly
-	c, ok, err := getChat(ctx, st, chatID)
-	switch {
-	case err != nil:
-		slog.Warn("chat permission mode not read", "chat", chatID, "err", err)
-	case ok:
-		mode = c.PermissionMode
+	if run, err := requireRunSettings(ctx, st, runID); err != nil {
+		slog.Warn("run permission mode not read", "run", runID, "err", err)
+	} else {
+		mode = run.PermissionMode
 	}
 	if target != permissions.Kubernetes {
 		if s.betweenPolicyReads != nil {
@@ -258,30 +257,26 @@ func (s *service) ListenForGrantChanges(chatID ChatID) GrantChangeNotifications 
 	return s.db.ListenForChanges(grantsKey(chatID))
 }
 
-// sessionFor is a chat's session. Every part is read live, so a change reaches
-// the next decision or command of a running turn and of its subagents: the
-// policy at every decision (policyFor), the sandbox as each command is
-// authorized, and the folders at each use. The folders are the chat's, then its
-// cluster's, then every cluster's.
-func (s *service) sessionFor(chatID ChatID) session.Session {
+// sessionFor is a run's session, in its chat on the chat's cluster. Every part is
+// read live: the policy at every decision (policyFor) and the sandbox as each
+// command is authorized, both off the run's row, so a set of the run reaches its
+// next decision or command and a set of its chat reaches neither; and the
+// folders at each use, the chat's, then its cluster's, then every cluster's.
+func (s *service) sessionFor(runID RunID, chatID ChatID, clusterID apimeta.ClusterID) session.Session {
 	return session.Session{
 		Kind: session.Chat,
 		Sandbox: func(ctx context.Context) (session.Sandbox, error) {
-			c, err := s.storedChat(ctx, chatID)
+			run, err := s.storedRunSettings(ctx, runID)
 			if err != nil {
 				return session.Sandbox{}, err
 			}
-			return session.Sandbox{Enabled: c.Sandbox.Enabled, Network: c.Sandbox.Capabilities.Network}, nil
+			return session.Sandbox{Enabled: run.Sandbox.Enabled, Network: run.Sandbox.Capabilities.Network}, nil
 		},
 		Folders: func(ctx context.Context) ([]session.Folder, error) {
-			c, err := s.storedChat(ctx, chatID)
-			if err != nil {
-				return nil, err
-			}
-			return s.grants.ForRun(ctx, c.ClusterID, chatID)
+			return s.grants.ForRun(ctx, clusterID, chatID)
 		},
 		Policy: func(ctx context.Context, target permissions.Target, account string) permissions.Policy {
-			return s.policyFor(ctx, chatID, target, account)
+			return s.policyFor(ctx, runID, chatID, target, account)
 		},
 	}
 }

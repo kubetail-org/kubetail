@@ -344,7 +344,7 @@ func TestARunThatCannotBeSetUpEndsIt(t *testing.T) {
 			}
 			rt := clusterRuntime(t)
 
-			_, err := tl.sandboxedRunFor(t.Context(), &fakeSandboxer{needsResolver: true}, rt, tools.WorkspacePath(rt.Dir), false, session.NetworkChat)
+			_, err := tl.sandboxedRunFor(t.Context(), &fakeSandboxer{needsResolver: true}, rt, tools.WorkspacePath(rt.Dir), false, session.NetworkSandbox)
 
 			assert.Error(t, err)
 			assert.Equal(t, int32(1), lease.released.Load())

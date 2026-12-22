@@ -12,14 +12,16 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The chat's switch between its sandboxed commands reaching the internet and not.
-// Turning it on is said in a dialog before it is done; turning it off needs no
-// warning. It draws the value it is handed and never its own.
+// The switch between the sandboxed commands of the chat's next run reaching the
+// internet and not. Turning it on is said in a dialog before it is done; turning
+// it off needs no warning. It draws the value it is handed and never its own.
 import { Button } from '@kubetail/ui/elements/button';
 import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { Dialog } from '@/components/primitives/dialog';
+
+import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
 
 type NetworkSwitchProps = {
   /** `SandboxSettings.capabilities.network`, undefined until the chat is known. */
@@ -54,7 +56,8 @@ export function NetworkSwitch({ network, available, disabled, onSwitch }: Networ
         description={
           'Commands in this chat can reach any server on the internet, and send it what they read: ' +
           'cluster data and your workspace. They still hold no credential and cannot read your private files. ' +
-          'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself.'
+          'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself. ' +
+          `This applies ${APPLIES_FROM} ${RUNNING_WORK_KEEPS}`
         }
       >
         <div className="flex justify-end gap-2">

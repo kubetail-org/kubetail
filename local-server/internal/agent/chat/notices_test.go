@@ -75,7 +75,7 @@ func TestANoticeTurnSaysTheNetworkWhenTheSwitchMoved(t *testing.T) {
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, llm.BlockContext, q[0].Type)
-	on := strings.Replace(off, `"network":"off"`, `"network":"on for this chat"`, 1)
+	on := strings.Replace(off, `"network":"off"`, `"network":"on"`, 1)
 	assert.Equal(t, on, newestContextOf(t, s, first.ChatID))
 }
 

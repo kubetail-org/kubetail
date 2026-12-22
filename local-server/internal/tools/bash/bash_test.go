@@ -199,7 +199,7 @@ func gatedUnder(ctx context.Context, t *testing.T, tl *Tool, rt tools.Runtime, r
 	return tl.RunApproved(ctx, rt, raw, a)
 }
 
-// A chat's sandbox that cannot be read refuses the command, on a machine with
+// A run's sandbox that cannot be read refuses the command, on a machine with
 // a sandbox and on one without.
 func TestAnUnreadSandboxRefusesTheCommand(t *testing.T) {
 	t.Parallel()
@@ -211,11 +211,11 @@ func TestAnUnreadSandboxRefusesTheCommand(t *testing.T) {
 		_, err := tl.Approval(t.Context(), rt, command("ls"))
 		var refusal *tools.Refusal
 		require.ErrorAs(t, err, &refusal)
-		assert.Equal(t, "Kubetail could not read this chat's sandbox setting, so the command did not run. Try again.", refusal.Result)
+		assert.Equal(t, "Kubetail could not read your commands' sandbox setting, so the command did not run. Try again.", refusal.Result)
 	}
 }
 
-// The gate reads the chat's sandbox once, so the side and the network
+// The gate reads the run's sandbox once, so the side and the network
 // of an approval are of one moment.
 func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	t.Parallel()
@@ -234,7 +234,7 @@ func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	assert.Equal(t, 1, reads)
 	assert.Equal(t, tools.Approval{
 		Cwd: tools.WorkspacePath(rt.Dir), Side: tools.InSandbox,
-		Sandboxed: true, Skip: true, Network: session.NetworkChat,
+		Sandboxed: true, Skip: true, Network: session.NetworkSandbox,
 	}, got)
 }
 
@@ -265,8 +265,8 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 		{"unavailable, asked by a monitor", none, nil, true, tools.Approval{}, "This machine cannot give a sandboxed command the internet: pasta not found."},
 		{"a monitor, not asked", box, nil, false, skip(session.NoNetwork), ""},
 		{"a monitor, asked", box, nil, true, tools.Approval{}, "This session never has network."},
-		{"the chat's option", box, inChat(session.Sandbox{Enabled: true, Network: true}), false, skip(session.NetworkChat), ""},
-		{"the chat's option, asked", box, inChat(session.Sandbox{Enabled: true, Network: true}), true, skip(session.NetworkChat), ""},
+		{"the sandbox's option", box, inChat(session.Sandbox{Enabled: true, Network: true}), false, skip(session.NetworkSandbox), ""},
+		{"the sandbox's option, asked", box, inChat(session.Sandbox{Enabled: true, Network: true}), true, skip(session.NetworkSandbox), ""},
 		{"neither", box, inChat(session.Sandbox{Enabled: true}), false, skip(session.NoNetwork), ""},
 		{"neither, asked", box, inChat(session.Sandbox{Enabled: true}), true, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}, ""},
 	} {
@@ -1334,7 +1334,7 @@ func TestThePromptOpensWithTheSandboxWhenThereIsOne(t *testing.T) {
 	assert.True(t, strings.HasPrefix(got, "## Bash\n\n"+sandboxPrompt), got)
 	assert.Contains(t, got, sandboxPrompt+"\n"+shared)
 	assert.NotContains(t, got, "Every command waits")
-	assert.True(t, strings.HasPrefix(sandboxPrompt, "Unless the user has switched this chat outside the sandbox, commands run in a sandbox"+
+	assert.True(t, strings.HasPrefix(sandboxPrompt, "Unless the context says your commands run outside the sandbox, commands run in a sandbox"+
 		" and wait for nobody, but for a change."), sandboxPrompt)
 	assert.Contains(t, sandboxPrompt, "A command outside the sandbox waits for the user's approval.")
 	assert.Contains(t, got, "`could not start`")
@@ -1358,7 +1358,7 @@ func TestThePromptOpensWithTheSandboxWhenThereIsOne(t *testing.T) {
 	assert.Contains(t, sandboxPrompt, "Every helm command asks; allowing it for this chat stops the asking.")
 	assert.Contains(t, sandboxPrompt, "Change a Secret with `kubectl apply --server-side`.")
 	assert.NotContains(t, sandboxPrompt, "reaches no network")
-	assert.NotContains(t, sandboxPrompt, "or this chat switched outside the sandbox", "one folder is never a reason to leave the sandbox")
+	assert.Contains(t, sandboxPrompt, "The context says where your commands run.")
 	assert.NotContains(t, sandboxPrompt, "you can leave")
 	assert.Equal(t, 1, strings.Count(got, "## Bash"))
 	assert.NotContains(t, got, "snap")
@@ -1393,7 +1393,7 @@ func TestTheLinuxPromptSaysASnapRunsOutside(t *testing.T) {
 
 	assert.True(t, strings.HasPrefix(got, "## Bash\n\n"+sandboxPrompt+sandboxLinuxPrompt), got)
 	assert.Contains(t, sandboxLinuxPrompt, "snap")
-	assert.Contains(t, sandboxLinuxPrompt, "A command that runs one needs this chat run outside the sandbox.")
+	assert.Contains(t, sandboxLinuxPrompt, "A command that runs one needs to run outside the sandbox.")
 	assert.NotContains(t, (&Tool{kind: "bash", platform: "linux"}).Prompt(t.Context()), "snap")
 }
 
@@ -1603,4 +1603,16 @@ func TestATrustCheckOutOfTimeIsNotARefusal(t *testing.T) {
 	}
 	_, err := readVersion(ctx, trusted, "bash")
 	require.ErrorIs(t, err, context.Canceled)
+}
+
+// Where commands run is said of the run's own commands: a run can differ from
+// its chat.
+func TestNoSandboxPromptSaysWhereAChatsCommandsRun(t *testing.T) {
+	for _, prompt := range []string{sandboxPrompt, sandboxLinuxPrompt} {
+		for line := range strings.Lines(prompt) {
+			if strings.Contains(line, "outside") {
+				assert.NotContains(t, line, "this chat")
+			}
+		}
+	}
 }

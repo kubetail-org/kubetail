@@ -4,11 +4,10 @@ This sequence covers [issue #2723](https://github.com/kubetail-org/kubetail/issu
 
 The draft PR from `wip/live-chat-settings` into `main` shows the integrated change, is where the integrated review happens, and lands the sequence.
 
-Steps 1 to 4 have landed on the branch.
+Steps 1 to 5 have landed on the branch.
 
 | Step | Spec | Builds |
 | --- | --- | --- |
-| 5 | [A run's settings](5-run-settings.md) | Each run's own permission mode and sandbox record, copied when it is created. A chat's change reaches no active run |
 | 6 | [Run controls, the backend](6-run-controls.md) | The read of a chat's runs, the set of one active run's mode or sandbox, and the cancel of one run |
 | 7 | [Cloud platforms and defaults](7-cloud-platforms-and-defaults.md) | Each cloud platform as a capability of the sandbox record, and every capability starting at its scope's default |
 

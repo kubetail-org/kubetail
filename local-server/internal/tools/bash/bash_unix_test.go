@@ -1612,7 +1612,7 @@ func TestASandboxedWorkdirOutsideTheWorkspaceIsRefused(t *testing.T) {
 		_, err := tl.Approval(t.Context(), rt, commandIn("ls", workdir))
 		var refusal *tools.Refusal
 		require.ErrorAs(t, err, &refusal, workdir)
-		assert.Equal(t, "A sandboxed command starts in its workspace, "+ws+", or a directory under it. Name one there, or ask the user to run this chat outside the sandbox.", refusal.Result)
+		assert.Equal(t, "A sandboxed command starts in its workspace, "+ws+", or a directory under it. Name one there, or ask the user to let your commands run outside the sandbox.", refusal.Result)
 
 		text, isError := tl.RunApproved(t.Context(), rt, commandIn("ls", workdir), tools.Approval{Side: tools.InSandbox})
 		assert.Equal(t, badInput, text)
@@ -1891,7 +1891,7 @@ func TestTheRunTakesTheApprovalsNetwork(t *testing.T) {
 }
 
 // A run takes its side from its approval, in the foreground and the background,
-// whatever the chat's sandbox says by then: one approved outside runs outside a
+// whatever its run's sandbox says by then: one approved outside runs outside a
 // chat that has come in, and one approved in the sandbox runs in it once the
 // chat has left.
 func TestTheRunTakesTheApprovalsSide(t *testing.T) {
@@ -1970,7 +1970,7 @@ func TestTheRunWritesItsResolver(t *testing.T) {
 	tl.sandboxer = fake
 	rt := testRuntime(t)
 
-	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkChat}, "none": {Side: tools.InSandbox}})
+	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkSandbox}, "none": {Side: tools.InSandbox}})
 
 	resolver := runs["net"].Policy.Network.Resolver
 	assert.Equal(t, "resolv.conf", filepath.Base(resolver))
@@ -1980,7 +1980,7 @@ func TestTheRunWritesItsResolver(t *testing.T) {
 	assert.Empty(t, runs["none"].Policy.Network.Resolver)
 
 	fake.needsResolver = false
-	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkChat}})
+	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"net": {Side: tools.InSandbox, Network: session.NetworkSandbox}})
 	assert.True(t, runs["net"].Policy.Network.Internet)
 	assert.Empty(t, runs["net"].Policy.Network.Resolver)
 }
@@ -1998,7 +1998,7 @@ func TestABackgroundCommandKeepsItsNetwork(t *testing.T) {
 	rt.Tasks = tasks
 	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true})
 
-	text, isError := tl.RunApproved(t.Context(), rt, background("true"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: session.NetworkChat})
+	text, isError := tl.RunApproved(t.Context(), rt, background("true"), tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: session.NetworkSandbox})
 	require.False(t, isError, text)
 	for _, tk := range tasks.started {
 		tk.Wait()
@@ -2097,12 +2097,12 @@ func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
 		approval tools.Approval
 		where    string
 	}{
-		"told outside, ran outside":            {toldOutside, outside, ""},
-		"told in, ran outside":                 {toldIn, outside, "outside the sandbox"},
-		"told outside, ran in":                 {toldOutside, inside(session.NoNetwork), "in the sandbox, with no network"},
-		"told network, ran with none":          {toldNetwork, inside(session.NoNetwork), "in the sandbox, with no network"},
-		"told no network, ran with the chat's": {toldIn, inside(session.NetworkChat), "in the sandbox, with network"},
-		"ran with network it asked for":        {toldIn, inside(session.NetworkApproved), ""},
+		"told outside, ran outside":               {toldOutside, outside, ""},
+		"told in, ran outside":                    {toldIn, outside, "outside the sandbox"},
+		"told outside, ran in":                    {toldOutside, inside(session.NoNetwork), "in the sandbox, with no network"},
+		"told network, ran with none":             {toldNetwork, inside(session.NoNetwork), "in the sandbox, with no network"},
+		"told no network, ran with the sandbox's": {toldIn, inside(session.NetworkSandbox), "in the sandbox, with network"},
+		"ran with network it asked for":           {toldIn, inside(session.NetworkApproved), ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -2123,8 +2123,8 @@ func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
 					assert.NotContains(t, started, "the user changed")
 					continue
 				}
-				assert.Equal(t, "hi\n\n(Ran "+c.where+": the user changed the chat's sandbox setting.)", ran)
-				assert.True(t, strings.HasSuffix(started, "\n(Runs "+c.where+": the user changed the chat's sandbox setting.)"), started)
+				assert.Equal(t, "hi\n\n(Ran "+c.where+": the user changed your commands' sandbox setting.)", ran)
+				assert.True(t, strings.HasSuffix(started, "\n(Runs "+c.where+": the user changed your commands' sandbox setting.)"), started)
 			}
 			for _, tk := range tasks.started {
 				tk.Wait()

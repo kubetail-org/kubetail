@@ -42,6 +42,10 @@ func exec(t *testing.T, db *appdb.DB, q string, args ...any) {
 	require.NoError(t, err)
 }
 
+// kubeWrite is a chat's write on cluster 1.
+var kubeWrite = permissions.Action{Principal: permissions.Chat, Target: permissions.Kubernetes, AccessLevel: permissions.Write,
+	Scope: "1/web", AccountName: "ctx-1", Operation: "patch", Resource: "deployments"}
+
 // kubeRule is a rule of effect over writes on cluster 1.
 func kubeRule(id string, effect permissions.Effect) permissions.Rule {
 	return permissions.Rule{ID: id, Effect: effect, AccessLevel: permissions.Write, Principal: "*", Target: "kubernetes",
@@ -123,7 +127,7 @@ func withSettingsOnItsDB(t *testing.T, s *service) {
 	s.settings = settings.NewService(settingsStore(t, s.db), nil, nil, nil, "")
 }
 
-// A session's policy is the chat's mode, read live, capped on a cloud account
+// A session's policy is its run's mode, read live, capped on a cloud account
 // by that account's mode, then the chat's rules and the always rules.
 func TestASessionReadsItsModeAndRules(t *testing.T) {
 	t.Parallel()
@@ -133,12 +137,12 @@ func TestASessionReadsItsModeAndRules(t *testing.T) {
 	ctx := t.Context()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	setChatMode(t, s, c.ID, string(permissions.ModeAuto))
-	sess := s.sessionFor(c.ID)
+	sess := sessionOf(t, s, c)
 	k8s := permissions.Kubernetes
 
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, k8s, "dev").Mode)
 	require.NoError(t, s.settings.SetMode(ctx, k8s, "prod", permissions.ModeReadOnly))
-	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, k8s, "prod").Mode, "a cluster's mode never reaches the chat")
+	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, k8s, "prod").Mode, "a cluster's mode never reaches the run")
 	assert.Equal(t, permissions.ModeManual, sess.Policy(ctx, permissions.AWS, "123456789012").Mode, "a cloud account caps it")
 	setAccountMode(t, s, permissions.AWS, "123456789012", permissions.ModeAuto)
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, permissions.AWS, "123456789012").Mode)
@@ -170,7 +174,7 @@ func TestAPolicyThatCannotBeReadRefuses(t *testing.T) {
 		exec(t, s.db, `DROP TABLE `+table)
 	}
 
-	sess := s.sessionFor(c.ID)
+	sess := sessionOf(t, s, c)
 	assert.Equal(t, permissions.ModeReadOnly, sess.Policy(t.Context(), permissions.AWS, "123456789012").Mode, "an account mode that cannot be read")
 	p := sess.Policy(t.Context(), permissions.Kubernetes, "dev")
 	for _, level := range []permissions.AccessLevel{permissions.Write, permissions.DataRead} {
@@ -316,7 +320,7 @@ func TestAChatsSessionReadsItsFoldersLive(t *testing.T) {
 	for _, d := range []string{prod, staging} {
 		require.NoError(t, os.MkdirAll(d, 0o755))
 	}
-	sess := s.sessionFor(c.ID)
+	sess := sessionOf(t, s, c)
 
 	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
 	assert.Equal(t, []session.Folder{{Path: code, Access: foldercheck.Read}}, grantedFolders(t, sess), "a chat's grant is read live")
@@ -332,7 +336,7 @@ func TestAChatsSessionReadsItsFoldersLive(t *testing.T) {
 	assert.Equal(t, []session.Folder{{Path: prod, Access: foldercheck.Read}, {Path: svc, Access: foldercheck.Write}}, grantedFolders(t, sess))
 }
 
-// A chat switched outside the sandbox takes no folders, nor does any chat on
+// A run set outside the sandbox takes no folders, nor does any run on
 // a machine with no sandbox.
 func TestNoFolderAppliesWithoutASandbox(t *testing.T) {
 	t.Parallel()
@@ -341,16 +345,17 @@ func TestNoFolderAppliesWithoutASandbox(t *testing.T) {
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	grantFolder(t, s.grants, "", home, foldercheck.Read)
-	require.NotEmpty(t, grantedFolders(t, s.sessionFor(c.ID)))
+	require.NotEmpty(t, grantedFolders(t, sessionOf(t, s, c)))
 
-	sess := s.sessionFor(c.ID)
+	run := startRun(t, s, c.ID)
+	sess := s.sessionFor(run, c.ID, c.ClusterID)
 	s.sandboxState.Available = true
-	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
-	assert.Empty(t, grantedFolders(t, sess), "a chat outside the sandbox gets none")
-	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)})
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false)})
+	assert.Empty(t, grantedFolders(t, sess), "a run outside the sandbox gets none")
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true)})
 	require.NotEmpty(t, grantedFolders(t, sess), "and has them again back in it")
 	s.grants = grantsOn(t, s.db, s.settings, false)
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID)))
+	assert.Empty(t, grantedFolders(t, sessionOf(t, s, c)))
 }
 
 func TestFoldersForAnswersNoneWithNoSnapshot(t *testing.T) {
@@ -361,7 +366,7 @@ func TestFoldersForAnswersNoneWithNoSnapshot(t *testing.T) {
 	s.grants = grantsOn(t, s.db, s.settings, true)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	seedFolderGrant(t, s.db, "", "stored", testutil.GrantableDir(t), "read")
-	assert.Empty(t, grantedFolders(t, s.sessionFor(c.ID)), "a service with no boundaries checks no folder")
+	assert.Empty(t, grantedFolders(t, sessionOf(t, s, c)), "a service with no boundaries checks no folder")
 }
 
 // A read of the folder grants that fails is an error wherever a chat reads
@@ -375,7 +380,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 	grantFolder(t, s.grants, "", home, foldercheck.Read)
 	exec(t, s.db, `DROP TABLE folder_grants`)
 
-	_, err := s.sessionFor(c.ID).GrantedFolders(t.Context())
+	_, err := sessionOf(t, s, c).GrantedFolders(t.Context())
 	assert.Error(t, err)
 	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorContains(t, err, "folder_grants", "a turn does not start")
@@ -393,7 +398,7 @@ func TestAFailedFolderCheckReadFailsTheRun(t *testing.T) {
 	seedFolderGrant(t, s.db, c.ID, "stored", svc, "write")
 	exec(t, s.db, `DROP TABLE shell_path`)
 
-	_, err := s.sessionFor(c.ID).GrantedFolders(t.Context())
+	_, err := sessionOf(t, s, c).GrantedFolders(t.Context())
 	assert.Error(t, err)
 	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorContains(t, err, "shell_path", "a turn does not start")
@@ -406,8 +411,8 @@ func TestAChatsSessionAsksAndReadsSecretData(t *testing.T) {
 
 	s := newTestService(t)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	assert.Equal(t, session.Chat, s.sessionFor(c.ID).Kind)
-	assert.Equal(t, session.Subagent, session.Narrow(s.sessionFor(c.ID)).Kind)
+	assert.Equal(t, session.Chat, sessionOf(t, s, c).Kind)
+	assert.Equal(t, session.Subagent, session.Narrow(sessionOf(t, s, c)).Kind)
 }
 
 // The monitor's session holds less than any chat's: no switch, no policy (the
@@ -507,37 +512,34 @@ func setAccountMode(t *testing.T, s *service, target permissions.Target, account
 	ON CONFLICT (target, account) DO UPDATE SET mode = excluded.mode`, string(target), account, string(mode))
 }
 
-// A chat's mode is read at each decision, so a set reaches a running turn's
-// next action, and it caps every account the chat acts on, another target's
-// included.
-func TestAChatsPermissionModeIsReadAtEachDecision(t *testing.T) {
+// A run's mode is read at each decision, so a set of the run reaches its next
+// action, and it caps every account the run acts on, another target's included.
+func TestARunsPermissionModeIsReadAtEachDecision(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
 	ctx := t.Context()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	setAccountMode(t, s, permissions.AWS, "123456789012", permissions.ModeAuto)
-	sess := s.sessionFor(c.ID)
+	run := startRun(t, s, c.ID)
+	sess := s.sessionFor(run, c.ID, c.ClusterID)
 	require.Equal(t, permissions.ModeManual, sess.Policy(ctx, permissions.Kubernetes, "1").Mode)
 
-	_, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeReadOnly)
+	_, err := s.SetRunPermissionMode(ctx, run, permissions.ModeReadOnly)
 	require.NoError(t, err)
 
 	assert.Equal(t, permissions.ModeReadOnly, sess.Policy(ctx, permissions.Kubernetes, "1").Mode)
 	assert.Equal(t, permissions.ModeReadOnly, sess.Policy(ctx, permissions.AWS, "123456789012").Mode)
-	got, _ := sess.Policy(ctx, permissions.Kubernetes, "1").Authorize(permissions.Action{Principal: permissions.Chat, Target: permissions.Kubernetes,
-		AccessLevel: permissions.Write, Scope: "1/web", AccountName: "ctx-1", Operation: "patch", Resource: "deployments"})
-	assert.Equal(t, permissions.Deny, got.Effect)
 
-	setChatMode(t, s, c.ID, string(permissions.ModeAuto))
+	setRunMode(t, s, run, string(permissions.ModeAuto))
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, permissions.Kubernetes, "1").Mode)
 	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, permissions.AWS, "123456789012").Mode)
 }
 
-// A decision on a cloud account reads the chat's mode, the account's and the
-// rules from one snapshot, so it never pairs a chat mode from before a write
-// with an account mode from after another. With the chat at auto and the
-// account read-only, the chat going read-only and then the account going auto
+// A decision on a cloud account reads the run's mode, the account's and the
+// rules from one snapshot, so it never pairs a run mode from before a write
+// with an account mode from after another. With the run at auto and the
+// account read-only, the run going read-only and then the account going auto
 // between the two reads leave read-only in effect throughout; reads apart
 // would answer auto.
 func TestAPolicyIsReadFromOneSnapshot(t *testing.T) {
@@ -547,15 +549,16 @@ func TestAPolicyIsReadFromOneSnapshot(t *testing.T) {
 	ctx := t.Context()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	setChatMode(t, s, c.ID, string(permissions.ModeAuto))
+	run := startRun(t, s, c.ID)
 	require.NoError(t, s.settings.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeReadOnly))
 	s.betweenPolicyReads = func() {
 		s.betweenPolicyReads = nil
-		_, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeReadOnly)
+		_, err := s.SetRunPermissionMode(ctx, run, permissions.ModeReadOnly)
 		require.NoError(t, err)
 		setAccountMode(t, s, permissions.AWS, "123456789012", permissions.ModeAuto)
 	}
 
-	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(ctx, c.ID, permissions.AWS, "123456789012").Mode)
+	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(ctx, run, c.ID, permissions.AWS, "123456789012").Mode)
 	assert.Nil(t, s.betweenPolicyReads, "the writes ran between the reads")
 }
 
@@ -568,32 +571,33 @@ func TestAPolicyWhoseReadCannotBeginRefuses(t *testing.T) {
 	s := newTestService(t)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	setChatMode(t, s, c.ID, string(permissions.ModeAuto))
+	run := startRun(t, s, c.ID)
 	read := permissions.Action{Principal: permissions.Chat, Target: permissions.Kubernetes, AccessLevel: permissions.DataRead,
 		Scope: "1/web", AccountName: "ctx-1", Operation: "get", Resource: "secrets"}
-	v, _ := s.policyFor(t.Context(), c.ID, permissions.Kubernetes, "1").Authorize(read)
+	v, _ := s.policyFor(t.Context(), run, c.ID, permissions.Kubernetes, "1").Authorize(read)
 	require.Equal(t, permissions.Allow, v.Effect, "the stored policy allows it")
 
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	p := s.policyFor(cancelled, c.ID, permissions.Kubernetes, "1")
+	p := s.policyFor(cancelled, run, c.ID, permissions.Kubernetes, "1")
 
 	assert.Equal(t, permissions.Policy{Mode: permissions.ModeReadOnly, Rules: permissions.Unread()}, p)
 	v, _ = p.Authorize(read)
 	assert.Equal(t, permissions.Deny, v.Effect)
 }
 
-// A chat's mode that cannot be read, or a chat that is gone, decides as
+// A run's mode that cannot be read, or a run that is gone, decides as
 // read-only.
-func TestAChatsPermissionModeThatCannotBeReadIsReadOnly(t *testing.T) {
+func TestARunsPermissionModeThatCannotBeReadIsReadOnly(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
-	gone := s.sessionFor(ChatID(appdb.NewID()))
-	assert.Equal(t, permissions.ModeReadOnly, gone.Policy(t.Context(), permissions.Kubernetes, "1").Mode, "a chat that is gone")
+	gone := s.sessionFor(newRunID(), ChatID(appdb.NewID()), "1")
+	assert.Equal(t, permissions.ModeReadOnly, gone.Policy(t.Context(), permissions.Kubernetes, "1").Mode, "a run that is gone")
 
-	broken := startServiceOn(t, swapped(map[stmtID]string{stmtSelectChat: `SELECT 1, 2`}))
+	broken := startServiceOn(t, swapped(map[stmtID]string{stmtSelectRunSettings: `SELECT 1`}))
 	c := seedChat(t, broken.db, aChat("1", time.Now()))
-	p := broken.sessionFor(c.ID).Policy(t.Context(), permissions.Kubernetes, "1")
+	p := sessionOf(t, broken, c).Policy(t.Context(), permissions.Kubernetes, "1")
 	assert.Equal(t, permissions.ModeReadOnly, p.Mode, "a read that fails")
 }
 
@@ -619,7 +623,6 @@ func TestSetPermissionMode_HasNoCeilingAndRefusesAuto(t *testing.T) {
 	assert.Equal(t, c.UpdatedAt, set.UpdatedAt)
 	f := testutil.Recv(t, w.Frames, "the set")
 	assert.Equal(t, permissions.ModeManual, f.Chat.PermissionMode)
-	assert.Equal(t, permissions.ModeManual, s.policyFor(ctx, c.ID, permissions.Kubernetes, "1").Mode)
 
 	for _, mode := range []permissions.Mode{permissions.ModeAuto, "", "bogus"} {
 		_, err = s.SetPermissionMode(ctx, c.ID, mode)
@@ -672,14 +675,14 @@ func TestAPermissionModeKubetailCannotUseIsReadOnly(t *testing.T) {
 			stored, _, err := s.Get(t.Context(), c.ID)
 			require.NoError(t, err)
 			assert.Equal(t, permissions.ModeReadOnly, stored.PermissionMode)
-			assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), c.ID, permissions.Kubernetes, "1").Mode)
+			assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), startRun(t, s, c.ID), c.ID, permissions.Kubernetes, "1").Mode)
 		})
 	}
 }
 
-// A chat's action on its cluster is decided under the chat's mode alone: a
+// A run's action on its cluster is decided under the run's mode alone: a
 // cluster account's mode is where a new chat starts, never a ceiling.
-func TestReadPolicy_ChatModeLooserThanClusterDecides(t *testing.T) {
+func TestReadPolicy_RunModeLooserThanClusterDecides(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
@@ -687,14 +690,14 @@ func TestReadPolicy_ChatModeLooserThanClusterDecides(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	setChatMode(t, s, c.ID, string(permissions.ModeManual))
 	require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, "1", permissions.ModeReadOnly))
-	sess := s.sessionFor(c.ID)
+	sess := sessionOf(t, s, c)
 
 	assert.Equal(t, permissions.ModeManual, sess.Policy(ctx, permissions.Kubernetes, "1").Mode)
-	assert.Equal(t, permissions.ModeManual, session.Narrow(sess).Policy(ctx, permissions.Kubernetes, "1").Mode, "a subagent's too")
+	assert.Equal(t, permissions.ModeManual, session.Narrow(sess).Policy(ctx, permissions.Kubernetes, "1").Mode, "narrowing keeps it")
 }
 
-// A cloud account's mode still caps every chat: with an AWS account at
-// read-only, a chat at auto is refused an AWS write.
+// A cloud account's mode still caps every run: with an AWS account at
+// read-only, a run at auto is refused an AWS write.
 func TestReadPolicy_CloudAccountModeStillCaps(t *testing.T) {
 	t.Parallel()
 
@@ -704,14 +707,14 @@ func TestReadPolicy_CloudAccountModeStillCaps(t *testing.T) {
 	setChatMode(t, s, c.ID, string(permissions.ModeAuto))
 	setAccountMode(t, s, permissions.AWS, "*", permissions.ModeAuto)
 	require.NoError(t, s.settings.SetMode(ctx, permissions.AWS, "123456789012", permissions.ModeReadOnly))
-	sess := s.sessionFor(c.ID)
+	sess := sessionOf(t, s, c)
 
 	p := sess.Policy(ctx, permissions.AWS, "123456789012")
 	assert.Equal(t, permissions.ModeReadOnly, p.Mode)
 	got, _ := p.Authorize(permissions.Action{Principal: permissions.Chat, Target: permissions.AWS, AccessLevel: permissions.Write,
 		Scope: "123456789012/us-east-1", AccountName: "123456789012", Service: "s3", Operation: "PutObject", Resource: "bucket"})
 	assert.Equal(t, permissions.Deny, got.Effect)
-	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, permissions.AWS, "210987654321").Mode, "an account at auto leaves the chat's")
+	assert.Equal(t, permissions.ModeAuto, sess.Policy(ctx, permissions.AWS, "210987654321").Mode, "an account at auto leaves the run's")
 }
 
 // A cluster's mode in Settings is a default for new chats: setting it changes
@@ -723,9 +726,7 @@ func TestSettingsModeChangeReachesNoExistingChat(t *testing.T) {
 	s := newTestService(t)
 	ctx := t.Context()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	sess := s.sessionFor(c.ID)
-	write := permissions.Action{Principal: permissions.Chat, Target: permissions.Kubernetes, AccessLevel: permissions.Write,
-		Scope: "1/web", AccountName: "ctx-1", Operation: "patch", Resource: "deployments"}
+	sess := sessionOf(t, s, c)
 
 	for _, account := range []string{"1", "*"} {
 		require.NoError(t, s.settings.SetMode(ctx, permissions.Kubernetes, account, permissions.ModeReadOnly))
@@ -736,37 +737,55 @@ func TestSettingsModeChangeReachesNoExistingChat(t *testing.T) {
 	assert.Equal(t, permissions.ModeManual, stored.PermissionMode)
 	p := sess.Policy(ctx, permissions.Kubernetes, "1")
 	assert.Equal(t, permissions.ModeManual, p.Mode)
-	got, _ := p.Authorize(write)
+	got, _ := p.Authorize(kubeWrite)
 	assert.Equal(t, permissions.Ask, got.Effect, "a write still asks")
 }
 
-// A mode change reaches running work at its next decision: the turn's session
-// and its subagent's, which background work runs under too, read the chat's
-// mode at each action. Read-only refuses the next write, and auto runs it
+// A set of a run's mode reaches that run at its next decision, and another run
+// of the chat keeps its own. Read-only refuses the next write, and auto runs it
 // without asking.
-func TestModeChangeReachesRunningWork(t *testing.T) {
+func TestASetOfARunsModeReachesThatRunAlone(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
 	ctx := t.Context()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	turn := s.sessionFor(c.ID)
-	subagent := session.Narrow(turn)
-	write := permissions.Action{Principal: permissions.Chat, Target: permissions.Kubernetes, AccessLevel: permissions.Write,
-		Scope: "1/web", AccountName: "ctx-1", Operation: "patch", Resource: "deployments"}
+	run, other := startRun(t, s, c.ID), startRun(t, s, c.ID)
+	set, kept := s.sessionFor(run, c.ID, c.ClusterID), s.sessionFor(other, c.ID, c.ClusterID)
 	next := func(sess session.Session) permissions.Effect {
-		v, _ := sess.Policy(ctx, permissions.Kubernetes, "1").Authorize(write)
+		v, _ := sess.Policy(ctx, permissions.Kubernetes, "1").Authorize(kubeWrite)
 		return v.Effect
 	}
-	require.Equal(t, permissions.Ask, next(turn), "manual asks")
-	require.Equal(t, permissions.Ask, next(subagent))
+	require.Equal(t, permissions.Ask, next(set), "manual asks")
 
-	_, err := s.SetPermissionMode(ctx, c.ID, permissions.ModeReadOnly)
+	_, err := s.SetRunPermissionMode(ctx, run, permissions.ModeReadOnly)
 	require.NoError(t, err)
-	assert.Equal(t, permissions.Deny, next(turn))
-	assert.Equal(t, permissions.Deny, next(subagent))
+	assert.Equal(t, permissions.Deny, next(set))
+	assert.Equal(t, permissions.Ask, next(kept))
 
-	setChatMode(t, s, c.ID, string(permissions.ModeAuto))
-	assert.Equal(t, permissions.Allow, next(turn))
-	assert.Equal(t, permissions.Allow, next(subagent))
+	setRunMode(t, s, run, string(permissions.ModeAuto))
+	assert.Equal(t, permissions.Allow, next(set))
+	assert.Equal(t, permissions.Ask, next(kept))
+}
+
+// A rule reaches every run: one added mid-run decides the next matching action
+// of a run already going, whichever run it was answered in.
+func TestARuleReachesEveryRun(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	ctx := t.Context()
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	runs := []session.Session{sessionOf(t, s, c), sessionOf(t, s, c)}
+	all := func(want permissions.Effect) {
+		for _, sess := range runs {
+			v, _ := sess.Policy(ctx, permissions.Kubernetes, "1").Authorize(kubeWrite)
+			assert.Equal(t, want, v.Effect)
+		}
+	}
+	all(permissions.Ask)
+	seedRule(t, s.db, c.ID, kubeRule("allow", permissions.Allow))
+	all(permissions.Allow)
+	seedRule(t, s.db, c.ID, kubeRule("deny", permissions.Deny))
+	all(permissions.Deny)
 }

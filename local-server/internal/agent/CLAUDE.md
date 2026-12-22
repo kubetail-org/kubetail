@@ -99,9 +99,11 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
   each back as the wire's `failure`, which the webview branches on, never `error`.
 - A subagent's model resolves afresh under its parent (`ResolveUnder`), never onto the parent's
   provider, so it signs under the parent's session.
-- A turn reads `clusterID` once. **The chat's sandbox is read as each command is authorized**
-  (`sandbox.go`), a subagent's included; an approval keeps its side and network. A run's
-  `briefing` is the `## Sandbox` section it was last sent, sent again when it changed.
+- **A run works under its own row's mode and sandbox** (`runsettings.go`), read at each decision and
+  command. Its insert copies the chat's, or its parent run's; a chat's set reaches no active run.
+  `SetRunSandbox` and `SetRunPermissionMode` set one that is active: unfinished, or a task it
+  started still runs. A run's `briefing` is the `## Sandbox` section it was last sent, sent again
+  when it changed. → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-run-holds-the-settings-it-started-with.md)
 - **`roomFor` (`context.go`) refuses a send the chat cannot fit** (`ErrChatContextFull`). →
   [ADR](../../docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
 - **A chat's model is what its notice turns run on**; only `SetModel` moves it. Each run records its
@@ -120,11 +122,9 @@ The migrations are the only schema authority.
 - **`sandbox_json` is the sandbox record** (`sandboxsettings.go`), written whole. A capability is
   declared once, in `sandboxCapabilities`, and kept outside the sandbox. A record Kubetail cannot
   use is confined.
-- **A command's request is good while the chat is on its side** (`tools.SideOf`: outside with no sandbox).
-  Opening it, committing its approval and the set each compare; one left behind ends `Withdrawn`.
-  → [ADR](../../../apps/desktop/docs/adr/2026-09-30-leaving-the-sandbox-is-the-users-switch-for-a-chat.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md).
+- **A command's request is good while its run is on its side** (`tools.SideOf`: outside with no sandbox).
+  Opening it, committing its approval and the run's set each compare; one left behind ends `Withdrawn`.
+  → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md).
 - **Ids are UUIDv7 and identity alone**: transcript order is `messages.seq`, list order
   `chats.updated_at`.
 - **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction
@@ -285,7 +285,7 @@ refuses is `refused` with its reason, and one it now allows holds once. Neither 
 
 - A chat's rules are read on every decision (`settings.ScanRules`); `agent/chat` writes no row
   whose `chat_id` is NULL. Each write or removal notifies `grants/<chatID>` after its commit.
-- **A session's policy is read live, in one snapshot** (`policyFor`): the chat's `permission_mode`,
+- **A session's policy is read live, in one snapshot** (`policyFor`): the run's `permission_mode`,
   on a cloud account the stricter of it and the account's (a failed read is read-only), then the
   chat's and the always rules (a failed read is `permissions.Unread`). A cluster's mode only starts
   a new chat. The boundary limits the monitor.

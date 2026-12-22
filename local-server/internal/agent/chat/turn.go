@@ -75,7 +75,7 @@ type turn struct {
 	// disabledTools is the tools the user turned off, read where the turn was
 	// reserved: the turn and its subagents are offered what was on then.
 	disabledTools []string
-	// briefing is what the turn's model was last told of the chat's sandbox.
+	// briefing is what the turn's model was last told of its run's sandbox.
 	briefing *briefing
 }
 
@@ -253,9 +253,9 @@ func (s *service) run(t *turn) (res loop.Result, err error) {
 	return loop.Run(t.ctx, spec, t, t)
 }
 
-// session is the session the turn and its subagents run in.
+// session is the session the turn's own run works in.
 func (t *turn) session() session.Session {
-	return t.s.sessionFor(t.chatID)
+	return t.s.sessionFor(t.runID, t.chatID, t.clusterID)
 }
 
 // boxFor is what a run on target is offered: the tools its list names that the

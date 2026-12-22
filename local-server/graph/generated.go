@@ -49971,11 +49971,11 @@ func (ec *executionContext) marshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetail�
 
 var (
 	unmarshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork = map[string]chat.ToolCallNetwork{
-		"Chat":     chat.ToolCallNetworkChat,
+		"Sandbox":  chat.ToolCallNetworkSandbox,
 		"Approved": chat.ToolCallNetworkApproved,
 	}
 	marshalOToolCallNetwork2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallNetwork = map[chat.ToolCallNetwork]string{
-		chat.ToolCallNetworkChat:     "Chat",
+		chat.ToolCallNetworkSandbox:  "Sandbox",
 		chat.ToolCallNetworkApproved: "Approved",
 	}
 )

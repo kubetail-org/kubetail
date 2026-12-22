@@ -1043,7 +1043,7 @@ func TestASkippedCallReportsItsApproval(t *testing.T) {
 // run as ever.
 func TestTheRunTakesTheGatesApproval(t *testing.T) {
 	for _, approval := range []tools.Approval{
-		{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkChat},
+		{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkSandbox},
 		{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
 		{Skip: true, Folder: &session.Folder{Path: "/home/me/code", Access: foldercheck.Write}},
 	} {

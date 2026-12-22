@@ -42,8 +42,8 @@ A command's request names its side, and stands while the chat's commands run the
   `TestASetWhileAnAnswerIsWrittenWithdrawsIt`). So no command runs on a side the chat is not on when
   its approval commits.
 - **A set ends every waiting command of the other side**
-  (`TestAWaitingCommandIsWithdrawnWhenTheChatComesIn`, `TestASubagentsWaitingCommandIsWithdrawn`,
-  `TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves`).
+  (`TestAWaitingCommandIsWithdrawnWhenItsRunComesIn`, `TestASetOfARunWithdrawsItsOwnRequestsAlone`,
+  `TestAWaitingNetworkRequestIsWithdrawnWhenItsRunLeaves`).
 - **With no sandbox the side is outside**, whatever the record says, so a request there stands
   (`TestARequestStandsOnAMachineWithNoSandbox`).
 
@@ -51,9 +51,13 @@ A command's request names its side, and stands while the chat's commands run the
 
 - **A request can outlive a round trip.** When a chat leaves a side and comes back before the first
   set's withdrawal runs, or before the request opens, the request stands
-  (`TestARequestStandsOnceTheChatIsBackOnItsSide`). It runs only once the user approves it, on the
+  (`TestARequestStandsOnceItsRunIsBackOnItsSide`). It runs only once the user approves it, on the
   side it shows, which is the chat's. A withdrawal that runs late can also end a newer request, and
   the model asks again.
+  *Since the same day* the sets of a run's sandbox go one at a time, each withdrawing before the next
+  commits. A request outlives a round trip made before it waits, or while its approval is being
+  written. →
+  [a run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md).
 - **A build that meets a newer record drops its settings.** The chat is confined, and the next set
   overwrites the record at the older version. That loses a setting, never confinement.
 - **A script in the webview can call `chatSandboxSet`**, as before.

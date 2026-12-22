@@ -158,4 +158,5 @@ What differs here:
 | 2026-12-21 | [Open a chat's log views only in log windows](2026-12-21-open-a-chats-log-views-only-in-log-windows.md) | cross-cutting | Accepted |
 | 2026-12-22 | [A chat's sandbox is one live record, and its options sleep outside it](2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md) | cross-cutting | Accepted |
 | 2026-12-22 | [A sandbox is one stored record of a switch and its capabilities](2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md) | cross-cutting | Accepted |
+| 2026-12-22 | [A run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md) | cross-cutting | Accepted |
 | 2026-12-23 | [Draw the log viewer in a chat's newest live card](2026-12-23-draw-the-log-viewer-in-a-chats-newest-live-card.md) | frontend | Accepted |

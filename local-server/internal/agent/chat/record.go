@@ -82,7 +82,7 @@ const (
 	// engine decided with nobody asked.
 	ApprovalAllowed ApprovalStatus = "allowed"
 	ApprovalRefused ApprovalStatus = "refused"
-	// ApprovalWithdrawn is a command's request whose chat left the side of the
+	// ApprovalWithdrawn is a command's request whose run left the side of the
 	// sandbox it was made on before an approval committed.
 	ApprovalWithdrawn ApprovalStatus = "withdrawn"
 )
@@ -141,11 +141,10 @@ type Chat struct {
 	Mode  Mode
 	// The cluster the chat was started under. Fixed at creation.
 	ClusterID apimeta.ClusterID
-	// Sandbox is where the chat's commands run, read as each is authorized.
+	// Sandbox is the sandbox the chat's next run starts with.
 	Sandbox SandboxSettings
-	// PermissionMode is the chat's mode, read at each decision. A cloud
-	// account's mode still caps the chat's actions on that account. One
-	// Kubetail cannot use reads as read-only.
+	// PermissionMode is the mode the chat's next run starts with. One Kubetail
+	// cannot use reads as read-only.
 	PermissionMode permissions.Mode
 	// ProviderID, ModelID and Effort are the chat's model: what a notice turn
 	// runs on. A send names its own, and only a set changes these.
@@ -330,7 +329,7 @@ const (
 type ToolCallNetwork string
 
 const (
-	ToolCallNetworkChat     ToolCallNetwork = "Chat"
+	ToolCallNetworkSandbox  ToolCallNetwork = "Sandbox"
 	ToolCallNetworkApproved ToolCallNetwork = "Approved"
 )
 
@@ -338,8 +337,8 @@ const (
 func toolCallNetworkOf(network session.Network) *ToolCallNetwork {
 	var n ToolCallNetwork
 	switch network {
-	case session.NetworkChat:
-		n = ToolCallNetworkChat
+	case session.NetworkSandbox:
+		n = ToolCallNetworkSandbox
 	case session.NetworkApproved:
 		n = ToolCallNetworkApproved
 	default:

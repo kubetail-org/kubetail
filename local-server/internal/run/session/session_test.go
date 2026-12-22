@@ -92,7 +92,7 @@ func TestAFoldersReadThatFailsIsAnError(t *testing.T) {
 	assert.ErrorIs(t, err, failed)
 }
 
-// A subagent decides by its parent's mode and rules.
+// A narrowed session decides by the mode and rules it was built with.
 func TestNarrowKeepsThePolicy(t *testing.T) {
 	policy := permissions.Policy{Mode: permissions.ModeAuto, Rules: []permissions.Rule{permissions.Refused}}
 	var read []string
@@ -107,9 +107,8 @@ func TestNarrowKeepsThePolicy(t *testing.T) {
 	assert.Equal(t, []string{"aws:123456789012"}, read)
 }
 
-// A subagent reads its parent's sandbox as it is at each read, not as it was at
-// the spawn.
-func TestNarrowReadsTheParentsSandboxLive(t *testing.T) {
+// A subagent's sandbox is read at each read, not once at the spawn.
+func TestNarrowKeepsTheSandboxLive(t *testing.T) {
 	now := Sandbox{Enabled: true}
 	got := Narrow(Session{Kind: Chat, Sandbox: func(context.Context) (Sandbox, error) { return now, nil }})
 
