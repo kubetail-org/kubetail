@@ -134,7 +134,7 @@ func count(n int) sql.NullInt64 { return sql.NullInt64{Int64: int64(n), Valid: t
 
 func insertChat(ctx context.Context, st stmts, c Chat) error {
 	_, err := st.Exec(ctx, stmtInsertChat,
-		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), c.Sandbox.Enabled, c.Sandbox.Network, string(c.PermissionMode),
+		string(c.ID), nullString(c.Title), string(c.Mode), string(c.ClusterID), marshalSandbox(c.Sandbox), string(c.PermissionMode),
 		c.ProviderID, c.ModelID, nullString(c.Effort), millis(c.CreatedAt), millis(c.UpdatedAt))
 	if err != nil {
 		return fmt.Errorf("insert chat: %w", err)
@@ -163,17 +163,19 @@ func renameChat(ctx context.Context, st stmts, id ChatID, title string, at time.
 	return c, true, nil
 }
 
-// setSandbox writes the fields of a chat's sandbox the patch names and returns
-// the row it wrote. No row means no chat.
-func setSandbox(ctx context.Context, st stmts, id ChatID, patch ChatSandboxPatch) (Chat, bool, error) {
-	c, err := scanChat(st.QueryRow(ctx, stmtSetSandbox, string(id), patch.Enabled, patch.Network))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Chat{}, false, nil
-	}
+// setSandbox writes a chat's sandbox record with the fields the patch names
+// changed, and returns the row it wrote. The caller's transaction holds the read
+// and the write.
+func setSandbox(ctx context.Context, st stmts, id ChatID, patch SandboxSettingsPatch) (Chat, error) {
+	c, err := requireChat(ctx, st, id)
 	if err != nil {
-		return Chat{}, false, fmt.Errorf("set sandbox: %w", err)
+		return Chat{}, err
 	}
-	return c, true, nil
+	c, err = scanChat(st.QueryRow(ctx, stmtSetSandbox, marshalSandbox(patch.appliedTo(c.Sandbox)), string(id)))
+	if err != nil {
+		return Chat{}, fmt.Errorf("set sandbox: %w", err)
+	}
+	return c, nil
 }
 
 // setPermissionMode writes a chat's permission mode and returns the row it
@@ -257,14 +259,14 @@ func deleteChat(ctx context.Context, st stmts, id ChatID) (bool, error) {
 func scanChat(s scanner) (Chat, error) {
 	var (
 		c                    Chat
-		mode                 string
+		sandbox, mode        string
 		createdAt, updatedAt int64
 	)
-	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &c.Sandbox.Enabled, &c.Sandbox.Network, &c.SandboxGeneration, &mode,
+	if err := s.Scan(&c.ID, &c.Title, &c.Mode, &c.ClusterID, &sandbox, &mode,
 		&c.ProviderID, &c.ModelID, &c.Effort, &c.Revision, &createdAt, &updatedAt, &c.AwaitingApproval); err != nil {
 		return Chat{}, err
 	}
-	c.PermissionMode = storedPermissionMode(mode)
+	c.Sandbox, c.PermissionMode = storedSandbox(sandbox), storedPermissionMode(mode)
 	c.CreatedAt, c.UpdatedAt = fromMillis(createdAt), fromMillis(updatedAt)
 	return c, nil
 }

@@ -23,87 +23,72 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
-// ChatSandboxPatch is a change to a chat's sandbox: nil leaves a field as it is.
-type ChatSandboxPatch struct {
-	Enabled *bool
-	Network *bool
-}
-
 // SetSandbox writes the fields of the chat's sandbox the patch names and
 // returns the record it committed. Once the write commits, the commands waiting
 // on a side the chat left are withdrawn.
-func (s *service) SetSandbox(ctx context.Context, chatID ChatID, patch ChatSandboxPatch) (Chat, error) {
-	if patch == (ChatSandboxPatch{}) {
+func (s *service) SetSandbox(ctx context.Context, chatID ChatID, patch SandboxSettingsPatch) (Chat, error) {
+	if patch == (SandboxSettingsPatch{}) {
 		return Chat{}, ErrBadRequest
 	}
 	// A field the patch leaves out asks nothing of the machine.
-	asked := ChatSandbox{
-		Enabled: patch.Enabled == nil || *patch.Enabled,
-		Network: patch.Network != nil && *patch.Network,
-	}
-	if err := s.checkSandbox(asked); err != nil {
+	if err := s.checkSandbox(patch.appliedTo(SandboxSettings{Enabled: true})); err != nil {
 		return Chat{}, err
 	}
 	var set Chat
-	err := s.store.InTx(ctx, func(st stmts) error {
-		c, ok, err := setSandbox(ctx, st, chatID, patch)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return ErrChatGone
-		}
-		set = c
-		return nil
+	err := s.store.InTx(ctx, func(st stmts) (err error) {
+		set, err = setSandbox(ctx, st, chatID, patch)
+		return err
 	})
 	if err != nil {
 		return Chat{}, err
 	}
-	s.withdrawStale(set)
+	s.withdrawLeft(set)
 	s.notify(chatsKey)
 	return set, nil
 }
 
 // checkSandbox refuses what this machine cannot do: to leave a sandbox it does
 // not have, or network where none is available.
-func (s *service) checkSandbox(sandbox ChatSandbox) error {
-	if !sandbox.Enabled && !s.sandboxState.Available || sandbox.Network && !s.sandboxState.NetworkAvailable {
+func (s *service) checkSandbox(sandbox SandboxSettings) error {
+	if !sandbox.Enabled && !s.sandboxState.Available || sandbox.Capabilities.Network && !s.sandboxState.NetworkAvailable {
 		return ErrBadRequest
 	}
 	return nil
 }
 
-// errSandboxMoved is a command whose chat's sandbox was turned on or off after
-// its gate read it.
-var errSandboxMoved = errors.New("chat: the chat's sandbox moved past the command's gate")
+// errSandboxMoved is a command whose chat has left the side its gate read.
+var errSandboxMoved = errors.New("chat: the chat left the command's side of the sandbox")
 
-// checkGeneration is errSandboxMoved when w is a command's and its chat's sandbox
-// has moved past the generation its gate read. Read in the transaction that
-// writes what it allows, so a set lands before both or after both.
-func checkGeneration(ctx context.Context, st stmts, w *waiter) error {
-	if !w.isCommand {
+// checkSide is errSandboxMoved when w is a command's and its chat has left its
+// side. Read in the transaction that writes what it allows, so a set lands
+// before both or after both.
+func (s *service) checkSide(ctx context.Context, st stmts, w *waiter) error {
+	if w.side == 0 {
 		return nil
 	}
 	c, err := requireChat(ctx, st, w.chatID)
 	if err != nil {
 		return err
 	}
-	if w.stale(c) {
+	if w.side != s.sideOf(c.Sandbox) {
 		return errSandboxMoved
 	}
 	return nil
 }
 
-// stale is whether w is a command's request that c's sandbox has moved past.
-func (w *waiter) stale(c Chat) bool { return w.isCommand && w.generation < c.SandboxGeneration }
+// sideOf is where commands under sandbox run on this machine.
+func (s *service) sideOf(sandbox SandboxSettings) tools.Side {
+	return tools.SideOf(s.sandboxState.Available, sandbox.Enabled)
+}
 
-// withdrawStale ends the wait of every command of c that waits on an older
-// generation, a subagent's included.
-func (s *service) withdrawStale(c Chat) {
+// withdrawLeft ends the wait of every command of c for the side c is not on, a
+// subagent's included.
+func (s *service) withdrawLeft(c Chat) {
+	side := s.sideOf(c.Sandbox)
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	for id, w := range s.pending {
-		if w.chatID == c.ID && w.stale(c) {
+		if w.chatID == c.ID && w.side != 0 && w.side != side {
 			delete(s.pending, id)
 			w.decided <- decision{status: ApprovalWithdrawn} // buffered, and claimed as Approve claims
 		}
@@ -118,7 +103,7 @@ func (s *service) withdrawn(ctx context.Context, chatID ChatID) error {
 	switch {
 	case err != nil:
 		slog.Warn("chat sandbox not read for a withdrawn command", "chat", chatID, "err", err)
-	case c.Sandbox.Enabled:
+	case s.sideOf(c.Sandbox) == tools.InSandbox:
 		where = "Commands now run in the sandbox. "
 	default:
 		where = "Commands now run outside the sandbox, each after the user approves it. "
@@ -144,12 +129,12 @@ type briefing struct {
 	s       *service
 	chatID  ChatID
 	section string
-	sandbox ChatSandbox
+	sandbox SandboxSettings
 }
 
 // newBriefing is the briefing of a run that starts from the context block text,
 // whose Sandbox section says sandbox.
-func (s *service) newBriefing(chatID ChatID, text string, sandbox ChatSandbox) *briefing {
+func (s *service) newBriefing(chatID ChatID, text string, sandbox SandboxSettings) *briefing {
 	return &briefing{s: s, chatID: chatID, section: sandboxSectionOf(text), sandbox: sandbox}
 }
 
@@ -176,6 +161,6 @@ func (b *briefing) told() (session.Sandbox, bool) {
 	if b.section == "" {
 		return session.Sandbox{}, false
 	}
-	network := b.sandbox.Enabled && b.sandbox.Network && b.s.sandboxState.NetworkAvailable
+	network := b.sandbox.Enabled && b.sandbox.Capabilities.Network && b.s.sandboxState.NetworkAvailable
 	return session.Sandbox{Enabled: b.sandbox.Enabled, Network: network}, true
 }

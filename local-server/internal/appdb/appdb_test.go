@@ -68,7 +68,7 @@ func TestOpenReturnsAWriterAndAReader(t *testing.T) {
 
 	_, err = db.Write.Exec(`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('c', 'cloud', 0, 0)`)
 	require.NoError(t, err)
-	const insert = `INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES (?, 'c', 'chat', 'manual', 'fake', 'fake', 0, 0)`
+	const insert = `INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES (?, 'c', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`
 	_, err = db.Read.Exec(insert, "r")
 	require.ErrorContains(t, err, "attempt to write a readonly database")
 	_, err = db.Write.Exec(insert, "w")
@@ -91,7 +91,7 @@ func TestDeletingAChatTakesItsMessagesAndRuns(t *testing.T) {
 
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES ('u', 'c', 0, 'user', '[]', 'key', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`,
@@ -119,7 +119,7 @@ func TestMessagesAndRunsAreKeyedForOneTurn(t *testing.T) {
 
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('u', 'c', 0, 'user', '[]', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`,
@@ -314,7 +314,7 @@ func TestTheCallTablesCascadeOffTheRun(t *testing.T) {
 
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES ('u', 'c', 0, 'user', '[]', 'key', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r', 'chat', 'dev', 'chat', 'c', 'u', 'p', 'm', 'fake', 0)`,
@@ -360,7 +360,7 @@ func TestMemoriesHangOffTheirClusterAndOutliveTheirChat(t *testing.T) {
 
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO memories (id, cluster_id, name, body, written_by, chat_id, created_at, updated_at)
 		 VALUES ('m1', 'k', 'n', 'b', 'model', 'c', 0, 0)`,
 		`INSERT INTO memories (id, cluster_id, name, body, written_by, created_at, updated_at)
@@ -413,7 +413,7 @@ func TestTheChecksRefuseValuesOutsideTheirLists(t *testing.T) {
 	t.Cleanup(func() { _ = db.Close() })
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k', 'cloud', 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c', 'k', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, provider, model, dialect, created_at) VALUES ('r', 'chat', 'dev', 'chat', 'c', 'p', 'm', 'fake', 0)`,
 		`INSERT INTO llm_calls (id, run_id, seq, provider, model, started_at) VALUES ('l', 'r', 0, 'p', 'm', 0)`,
 		`INSERT INTO tool_calls (id, llm_call_id, position, tool_name, created_at) VALUES ('t', 'l', 0, 'list', 0)`,
@@ -424,7 +424,7 @@ func TestTheChecksRefuseValuesOutsideTheirLists(t *testing.T) {
 	for _, q := range []string{
 		`INSERT INTO clusters (id, source, created_at, updated_at) VALUES ('k2', 'file', 0, 0)`,
 		`INSERT INTO clusters (id, source, is_enabled, created_at, updated_at) VALUES ('k2', 'cloud', 2, 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('c2', 'k', 'monitor', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('c2', 'k', 'monitor', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, created_at) VALUES ('m', 'c', 0, 'system', '[]', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, provider, model, dialect, created_at) VALUES ('r2', 'chat', 'dev', 'cron', 'c', 'p', 'm', 'fake', 0)`,
 		`UPDATE agent_runs SET status = 'done' WHERE id = 'r'`,
@@ -613,11 +613,26 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "779b48583cbbe01b189adc02874543680e05ba8dcb92a87be5c35222dd6fdf9c",
+	"0001_init.sql": "4e1bc7e3fa87eb3d4f22de328f0bb75ab31702634face1fc66fdd10a58f0c7ad",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {
 	assert.Equal(t, shippedMigrations, sqlitemigratetest.Checksums(t, migrationsFS, "migrations"))
+}
+
+// A chat names its sandbox record, which is a JSON object.
+func TestAChatsSandboxIsAnObject(t *testing.T) {
+	db, _ := openTestDB(t)
+	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('k', 'kubeconfig', 'k', 0, 0)`)
+	require.NoError(t, err)
+	const insert = `INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES (?, 'k', 'chat', ?, 'manual', 'fake', 'fake', 0, 0)`
+
+	for _, refused := range []any{nil, "", "{", "[]", "true"} {
+		_, err := db.Write.Exec(insert, "c", refused)
+		assert.Error(t, err, "%v", refused)
+	}
+	_, err = db.Write.Exec(insert, "c", "{}")
+	assert.NoError(t, err)
 }
 
 func TestEveryTableIsStrict(t *testing.T) {
@@ -663,7 +678,7 @@ func TestTheUsersVariablesHoldOneNamePerScope(t *testing.T) {
 	db := h.Write
 	for _, seed := range []string{
 		`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('c1', 'kubeconfig', 'ctx', 0, 0)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'c1', 'chat', 'manual', 'fake', 'fake', 0, 0)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'c1', 'chat', '{}', 'manual', 'fake', 'fake', 0, 0)`,
 		`INSERT INTO messages (id, chat_id, seq, role, content_json, request_key, created_at) VALUES ('m1', 'h1', 0, 'user', '[]', 'key', 0)`,
 		`INSERT INTO agent_runs (id, agent_type, app_version, trigger, chat_id, trigger_message_id, provider, model, dialect, created_at)
 		 VALUES ('r1', 'chat', 'dev', 'chat', 'h1', 'm1', 'p', 'm', 'fake', 0)`,
@@ -756,7 +771,7 @@ func TestTheSettingsTablesHoldWhatTheirChecksAllow(t *testing.T) {
 	db := h.Write
 	for _, seed := range []string{
 		`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('c1', 'kubeconfig', 'ctx', 1, 2)`,
-		`INSERT INTO chats (id, cluster_id, mode, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'c1', 'chat', 'manual', 'fake', 'fake', 3, 4)`,
+		`INSERT INTO chats (id, cluster_id, mode, sandbox_json, permission_mode, provider, model, created_at, updated_at) VALUES ('h1', 'c1', 'chat', '{}', 'manual', 'fake', 'fake', 3, 4)`,
 	} {
 		_, err := db.ExecContext(ctx, seed)
 		require.NoError(t, err, seed)

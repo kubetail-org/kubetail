@@ -20,15 +20,18 @@ import { useMutation } from 'urql';
 
 import { graphql } from '@/gql';
 import { useChatSwitch } from '@/lib/chat-switch';
-import type { ChatSandbox } from '@/lib/chats';
+import { patchSandbox } from '@/lib/sandbox-settings';
+import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
 const ChatSandboxSetMutation = graphql(`
-  mutation ChatSandboxSet($id: ChatID!, $patch: ChatSandboxPatch!) {
+  mutation ChatSandboxSet($id: ChatID!, $patch: SandboxSettingsPatch!) {
     chatSandboxSet(id: $id, patch: $patch) {
       id
       sandbox {
         enabled
-        network
+        capabilities {
+          network
+        }
       }
       revision
     }
@@ -39,21 +42,21 @@ export type ChatSandboxSwitching = {
   /** Whether a set of the chat's sandbox is in flight, or committed and not yet watched. */
   switching: boolean;
   /** The chat's sandbox with the presses still out over it; undefined until the watch delivers the chat. */
-  sandbox: ChatSandbox | undefined;
-  setSandbox: (patch: Partial<ChatSandbox>) => void;
+  sandbox: SandboxSettings | undefined;
+  setSandbox: (patch: SandboxSettingsPatch) => void;
 };
 
 /** The chat's sandbox switch, given the chat's revision and sandbox as the pane's list watch shows them. */
 export function useChatSandboxSwitch(
   chatID: string,
-  chat: { revision: number; sandbox: ChatSandbox } | undefined,
+  chat: { revision: number; sandbox: SandboxSettings } | undefined,
 ): ChatSandboxSwitching {
   const [, set] = useMutation(ChatSandboxSetMutation);
-  const { switching, pending, switchTo } = useChatSwitch<Partial<ChatSandbox>>(
+  const { switching, pending, switchTo } = useChatSwitch<SandboxSettingsPatch>(
     `sandbox:${chatID}`,
     chat?.revision,
     async (patch) => (await set({ id: chatID, patch })).data?.chatSandboxSet.revision,
-    (before, next) => ({ ...before, ...next }),
+    patchSandbox,
   );
-  return { switching, sandbox: chat && { ...chat.sandbox, ...pending }, setSandbox: switchTo };
+  return { switching, sandbox: chat && patchSandbox(chat.sandbox, pending ?? {}), setSandbox: switchTo };
 }

@@ -102,7 +102,7 @@ const (
 // chatColumns is the projection every chat read scans, in the
 // order scanChat scans it. title and effort are nullable in the table and
 // strings in Go. The last is whether any run of the chat waits on the user.
-const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_enabled, is_network_enabled, sandbox_generation, permission_mode,
+const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, sandbox_json, permission_mode,
 	provider, model, COALESCE(effort, ''), revision, created_at, updated_at,
 	EXISTS (SELECT 1 FROM agent_runs w WHERE w.chat_id = chats.id AND w.status = 'waiting_approval')`
 
@@ -172,20 +172,15 @@ const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.tr
 // miss the transaction's own writes. statements_test.go refuses a write filed as a
 // read.
 var statements = []sqlstmt.Statement{
-	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_enabled, is_network_enabled, permission_mode, provider, model, effort, created_at, updated_at)
-	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, sandbox_json, permission_mode, provider, model, effort, created_at, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtTouchChat: sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
 	// RETURNING, so the renamed row comes back from the write itself: a read beside it
 	// is a second statement a concurrent delete can land between.
 	stmtRenameChat: sqlstmt.OnWriter(`UPDATE chats SET title = ?, updated_at = ? WHERE id = ? RETURNING ` + chatColumns),
 	// A set bumps the revision, so a window that made it knows its list watch
-	// holds the write once it shows that revision or a later one. A NULL field is
-	// one the patch does not name. Every right-hand side reads the row as it was.
-	stmtSetSandbox: sqlstmt.OnWriter(`UPDATE chats SET
-	is_sandbox_enabled = COALESCE(?2, is_sandbox_enabled),
-	is_network_enabled = COALESCE(?3, is_network_enabled),
-	sandbox_generation = sandbox_generation + (COALESCE(?2, is_sandbox_enabled) <> is_sandbox_enabled),
-	revision = revision + 1 WHERE id = ?1 RETURNING ` + chatColumns),
+	// holds the write once it shows that revision or a later one.
+	stmtSetSandbox:        sqlstmt.OnWriter(`UPDATE chats SET sandbox_json = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	stmtSetPermissionMode: sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	stmtSetModel:          sqlstmt.OnWriter(`UPDATE chats SET provider = ?, model = ?, effort = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	// The messages and runs go with the chat: ON DELETE CASCADE, and

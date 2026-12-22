@@ -53,9 +53,6 @@ type Sandbox struct {
 	// Network is whether its sandboxed commands reach the internet. It applies
 	// only in the sandbox.
 	Network bool
-	// Generation moves up with each change of Enabled, so a request opened at an
-	// older one is over.
-	Generation int64
 }
 
 // Session is one agent run's policy: what its tools and the proxies its runs

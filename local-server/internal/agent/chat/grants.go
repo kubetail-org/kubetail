@@ -271,7 +271,7 @@ func (s *service) sessionFor(chatID ChatID) session.Session {
 			if err != nil {
 				return session.Sandbox{}, err
 			}
-			return session.Sandbox{Enabled: c.Sandbox.Enabled, Network: c.Sandbox.Network, Generation: c.SandboxGeneration}, nil
+			return session.Sandbox{Enabled: c.Sandbox.Enabled, Network: c.Sandbox.Capabilities.Network}, nil
 		},
 		Folders: func(ctx context.Context) ([]session.Folder, error) {
 			c, err := s.storedChat(ctx, chatID)

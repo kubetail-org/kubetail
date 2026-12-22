@@ -41,11 +41,30 @@ import (
 var withNetwork = sandbox.State{Available: true, NetworkAvailable: true}
 
 // patchSandbox sets the chat's sandbox as the user does, and answers the chat.
-func patchSandbox(t *testing.T, s *service, id ChatID, patch ChatSandboxPatch) Chat {
+func patchSandbox(t *testing.T, s *service, id ChatID, patch SandboxSettingsPatch) Chat {
 	t.Helper()
 	c, err := s.SetSandbox(t.Context(), id, patch)
 	require.NoError(t, err)
 	return c
+}
+
+// networkPatch is a set of the chat's network alone.
+func networkPatch(on bool) SandboxSettingsPatch {
+	return SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{Network: &on}}
+}
+
+// sandboxJSON is the chat's record as its row holds it.
+func sandboxJSON(t *testing.T, s *service, id ChatID) string {
+	t.Helper()
+	var stored string
+	require.NoError(t, s.db.Read.QueryRow(`SELECT sandbox_json FROM chats WHERE id = ?`, string(id)).Scan(&stored))
+	return stored
+}
+
+// storeSandboxJSON gives the chat a record Kubetail did not write.
+func storeSandboxJSON(t *testing.T, s *service, id ChatID, stored string) {
+	t.Helper()
+	exec(t, s.db, `UPDATE chats SET sandbox_json = ? WHERE id = ?`, stored, string(id))
 }
 
 // commandTool is Bash as the chat sees it: gated by one read of the session's
@@ -65,7 +84,7 @@ func (c *commandTool) Approval(ctx context.Context, rt tools.Runtime, input json
 	if err != nil {
 		return tools.Approval{}, &tools.Refusal{Result: "unread"}
 	}
-	a := tools.Approval{Cwd: "/work", Side: tools.OutsideSandbox, Generation: sb.Generation}
+	a := tools.Approval{Cwd: "/work", Side: tools.OutsideSandbox}
 	if sb.Enabled {
 		a.Side, a.Sandboxed, a.Skip = tools.InSandbox, true, true
 		switch {
@@ -135,9 +154,9 @@ func TestSetSandbox_IsWrittenAndWatched(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
 
-	both := patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false), Network: new(true)})
+	both := patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
 
-	assert.Equal(t, ChatSandbox{Network: true}, both.Sandbox)
+	assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, both.Sandbox)
 	assert.Equal(t, c.Revision+1, both.Revision)
 	assert.Equal(t, c.UpdatedAt, both.UpdatedAt)
 	f := testutil.Recv(t, w.Frames, "the set")
@@ -147,7 +166,7 @@ func TestSetSandbox_IsWrittenAndWatched(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, both, stored)
 
-	_, err = s.SetSandbox(t.Context(), ChatID(appdb.NewID()), ChatSandboxPatch{Enabled: new(true)})
+	_, err = s.SetSandbox(t.Context(), ChatID(appdb.NewID()), SandboxSettingsPatch{Enabled: new(true)})
 	assert.ErrorIs(t, err, ErrChatGone)
 }
 
@@ -158,44 +177,51 @@ func TestSetSandbox_LeavesTheOtherFieldAlone(t *testing.T) {
 
 	s := newTestService(t)
 	s.sandboxState = withNetwork
-	out, on := ChatSandboxPatch{Enabled: new(false)}, ChatSandboxPatch{Network: new(true)}
-	for _, order := range [][]ChatSandboxPatch{{out, on}, {on, out}} {
+	out, on := SandboxSettingsPatch{Enabled: new(false)}, networkPatch(true)
+	for _, order := range [][]SandboxSettingsPatch{{out, on}, {on, out}} {
 		c := seedChat(t, s.db, aChat("1", time.Now()))
 		patchSandbox(t, s, c.ID, order[0])
-		assert.Equal(t, ChatSandbox{Network: true}, patchSandbox(t, s, c.ID, order[1]).Sandbox)
-		assert.Equal(t, ChatSandbox{Enabled: true, Network: true}, patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)}).Sandbox)
+		assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, patchSandbox(t, s, c.ID, order[1]).Sandbox)
+		assert.Equal(t, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)}).Sandbox)
 	}
 }
 
-// The generation moves with each change of the side and with nothing else.
-func TestSetSandbox_MovesTheGenerationWithTheSide(t *testing.T) {
+// A set writes the record whole at this build's version, whatever the row held:
+// what the row lacks at its default, and what the build does not know gone.
+func TestSetSandbox_WritesTheRecordWhole(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
 	s.sandboxState = withNetwork
-	c := seedChat(t, s.db, aChat("1", time.Now()))
-	for _, step := range []struct {
-		patch ChatSandboxPatch
-		want  int64
+	for name, tc := range map[string]struct {
+		stored string
+		patch  SandboxSettingsPatch
+		want   SandboxSettings
 	}{
-		{ChatSandboxPatch{Network: new(true)}, 0},
-		{ChatSandboxPatch{Enabled: new(true)}, 0},
-		{ChatSandboxPatch{Enabled: new(false), Network: new(false)}, 1},
-		{ChatSandboxPatch{Enabled: new(false)}, 1},
-		{ChatSandboxPatch{Enabled: new(true)}, 2},
+		"a capability":                {`{"schemaVersion":1,"enabled":false,"capabilities":{}}`, networkPatch(true), SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}},
+		"a key the build lacks":       {`{"schemaVersion":1,"enabled":true,"capabilities":{"gpu":true}}`, networkPatch(true), SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}},
+		"a version past this one":     {`{"schemaVersion":2,"enabled":false,"capabilities":{"network":true}}`, networkPatch(false), inSandbox},
+		"no version, set to its side": {`{"enabled":false}`, SandboxSettingsPatch{Enabled: new(true)}, inSandbox},
+		"no version, set outside":     {`{"enabled":false}`, SandboxSettingsPatch{Enabled: new(false)}, SandboxSettings{}},
 	} {
-		assert.Equal(t, step.want, patchSandbox(t, s, c.ID, step.patch).SandboxGeneration)
+		c := seedChat(t, s.db, aChat("1", time.Now()))
+		storeSandboxJSON(t, s, c.ID, tc.stored)
+
+		set := patchSandbox(t, s, c.ID, tc.patch)
+
+		assert.Equal(t, tc.want, set.Sandbox, name)
+		assert.Equal(t, marshalSandbox(tc.want), sandboxJSON(t, s, c.ID), name)
 	}
 }
 
 // refusedSandboxes is what a machine cannot do, on a set and on a create.
 var refusedSandboxes = map[string]struct {
 	state sandbox.State
-	patch ChatSandboxPatch
+	patch SandboxSettingsPatch
 }{
-	"outside with no sandbox to leave": {sandbox.State{}, ChatSandboxPatch{Enabled: new(false), Network: new(false)}},
-	"network where it is unavailable":  {sandbox.State{Available: true}, ChatSandboxPatch{Enabled: new(true), Network: new(true)}},
-	"that network while outside":       {sandbox.State{Available: true}, ChatSandboxPatch{Enabled: new(false), Network: new(true)}},
+	"outside with no sandbox to leave": {sandbox.State{}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(false)}}},
+	"network where it is unavailable":  {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}}},
+	"that network while outside":       {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}}},
 }
 
 // A set that names nothing, and one the machine cannot do, write nothing.
@@ -205,7 +231,7 @@ func TestSetSandbox_RefusesWhatTheMachineCannotDo(t *testing.T) {
 
 	s := newTestService(t)
 	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
-	_, err := s.SetSandbox(t.Context(), c.ID, ChatSandboxPatch{})
+	_, err := s.SetSandbox(t.Context(), c.ID, SandboxSettingsPatch{})
 	assert.ErrorIs(t, err, ErrBadRequest, "an empty patch")
 	for name, tc := range refusedSandboxes {
 		s.sandboxState = tc.state
@@ -217,7 +243,7 @@ func TestSetSandbox_RefusesWhatTheMachineCannotDo(t *testing.T) {
 	assert.Equal(t, c, stored)
 
 	s.sandboxState = sandbox.State{Available: true, NetworkReason: "pasta not found"}
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Network: new(false)})
+	patchSandbox(t, s, c.ID, networkPatch(false))
 }
 
 // A set the store refuses is the store's error, not a missing chat, and writes
@@ -230,7 +256,7 @@ func TestSetSandbox_StoreErrorIsNotAMissingChat(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
 	refuse(t, s, "UPDATE", "chats")
 
-	_, err := s.SetSandbox(t.Context(), c.ID, ChatSandboxPatch{Enabled: new(false)})
+	_, err := s.SetSandbox(t.Context(), c.ID, SandboxSettingsPatch{Enabled: new(false)})
 
 	assert.ErrorContains(t, err, "refused")
 	assert.NotErrorIs(t, err, ErrChatGone)
@@ -247,13 +273,14 @@ func TestSend_CreateStoresItsSandbox(t *testing.T) {
 	s := newTestService(t)
 	s.sandboxState = withNetwork
 	setSandboxDefault(t, s, "1", true)
-	for key, want := range map[string]ChatSandbox{"1": {Enabled: true}, "2": {Enabled: true, Network: true}, "3": {}, "4": {Network: true}} {
+	for key, want := range map[string]SandboxSettings{"1": {Enabled: true}, "2": {Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, "3": {}, "4": {Capabilities: SandboxCapabilities{Network: true}}} {
 		msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(key), "hi", SendContext{Sandbox: &want, PermissionMode: permissions.ModeManual})
 		require.NoError(t, err)
 		awaitSettled(t, s, msg.ChatID, msg.ID)
 		c, _, err := s.Get(t.Context(), msg.ChatID)
 		require.NoError(t, err)
 		assert.Equal(t, want, c.Sandbox)
+		assert.Equal(t, marshalSandbox(want), sandboxJSON(t, s, msg.ChatID))
 	}
 }
 
@@ -266,11 +293,42 @@ func TestSend_CreateRefusesItsSandbox(t *testing.T) {
 	assert.ErrorIs(t, err, ErrBadRequest, "no record")
 	for name, tc := range refusedSandboxes {
 		s.sandboxState = tc.state
+		asked := tc.patch.appliedTo(SandboxSettings{})
 		_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(name), "hi",
-			SendContext{Sandbox: &ChatSandbox{Enabled: *tc.patch.Enabled, Network: *tc.patch.Network}, PermissionMode: permissions.ModeManual})
+			SendContext{Sandbox: &asked, PermissionMode: permissions.ModeManual})
 		assert.ErrorIs(t, err, ErrBadRequest, name)
 	}
 	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
+}
+
+// A record Kubetail cannot use confines its chat's command, with no network, and
+// its item in the chat list is whole.
+func TestAnUnusableSandboxRecordConfinesTheCommand(t *testing.T) {
+	t.Parallel()
+
+	for name, stored := range map[string]string{
+		"no version":             `{"enabled":false,"capabilities":{"network":true}}`,
+		"a version past this":    `{"schemaVersion":2,"enabled":false,"capabilities":{"network":true}}`,
+		"no usable enabled":      `{"schemaVersion":1,"enabled":"no","capabilities":{}}`,
+		"no network in a record": `{"schemaVersion":1,"enabled":true,"capabilities":{}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			s := startServiceWithTool(t, &commandTool{name: "sh"})
+			s.sandboxState = withNetwork
+			c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
+			storeSandboxJSON(t, s, c.ID, stored)
+			w, err := s.WatchCollection(t.Context())
+			require.NoError(t, err)
+			assert.Equal(t, []Chat{c}, collectChatSnapshot(t, w.Frames))
+			fakeOf(s).SetToolCalls(commandCall)
+
+			msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+
+			assert.Equal(t, []string{"ran in the sandbox, network="}, resultsOf(t, s, msg.RunID))
+		})
+	}
 }
 
 // --- the live switch ---
@@ -284,11 +342,11 @@ func TestAChatsSessionReadsItsSandboxLive(t *testing.T) {
 	s.sandboxState = withNetwork
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	sess := s.sessionFor(c.ID)
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false), Network: new(true)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
 
 	got, err := sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, session.Sandbox{Network: true, Generation: 1}, got)
+	assert.Equal(t, session.Sandbox{Network: true}, got)
 
 	failed, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -315,14 +373,14 @@ func TestASetReachesTheTurnsNextCommand(t *testing.T) {
 			var s *service
 			sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
 				if n == 0 {
-					_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: &in})
+					_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: &in})
 					assert.NoError(t, err)
 				}
 			}}
 			s = startServiceWithTool(t, sh)
 			s.sandboxState = withNetwork
 			c := seedChat(t, s.db, aChat("1", time.Now()))
-			patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(!in)})
+			patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(!in)})
 			fakeOf(s).SetToolCalls(commandCall)
 			fakeOf(s).QueueToolCalls([]llm.Block{commandCall})
 
@@ -348,7 +406,7 @@ func TestASetReachesARunningSubagent(t *testing.T) {
 	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
 		if n == 0 {
 			subagentFake(s, "Look.").SetToolCalls(commandCall)
-			_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Network: new(true)})
+			_, err := s.SetSandbox(context.Background(), rt.ChatID, networkPatch(true))
 			assert.NoError(t, err)
 		}
 	}}
@@ -373,7 +431,7 @@ func TestAChatBackInTheSandboxHasItsNetworkAgain(t *testing.T) {
 	s := startServiceWithTool(t, &commandTool{name: "sh"})
 	s.sandboxState = withNetwork
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	for _, p := range []ChatSandboxPatch{{Network: new(true)}, {Enabled: new(false)}, {Enabled: new(true)}} {
+	for _, p := range []SandboxSettingsPatch{networkPatch(true), {Enabled: new(false)}, {Enabled: new(true)}} {
 		patchSandbox(t, s, c.ID, p)
 	}
 	fakeOf(s).SetToolCalls(commandCall)
@@ -392,7 +450,7 @@ func TestTheBoxDoesNotFollowTheSwitch(t *testing.T) {
 	s.sandboxState = withNetwork
 	first := sendAndSettle(t, s, nil, "1", "1", "hi")
 	in := fakeOf(s).LastRequest()
-	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "hi")
 	out := fakeOf(s).LastRequest()
 
@@ -413,7 +471,7 @@ func TestAResendAndASetDoNotExcludeEachOther(t *testing.T) {
 	var during sync.Once
 	s.finishWrite = func(ctx context.Context, id TaskID, end taskEnd) error {
 		during.Do(func() {
-			_, err := s.SetSandbox(context.Background(), first.ChatID, ChatSandboxPatch{Enabled: new(false)})
+			_, err := s.SetSandbox(context.Background(), first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 			assert.NoError(t, err)
 		})
 		return s.finishRow(ctx, id, end)
@@ -425,7 +483,7 @@ func TestAResendAndASetDoNotExcludeEachOther(t *testing.T) {
 	assert.Equal(t, map[string]string{"commands": "outside"}, sandboxFieldsOf(t, s, first.ChatID))
 }
 
-// --- a request is good for one generation ---
+// --- a request is good for the side it was made on ---
 
 // withdrawnIn and withdrawnOutside are what the model reads for a withdrawn
 // command, by where the chat's commands run now.
@@ -438,7 +496,7 @@ const (
 func outsideChat(t *testing.T, s *service) Chat {
 	t.Helper()
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	return patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	return patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 }
 
 // assertWithdrawn is that the run's one call never ran: its approval is
@@ -466,7 +524,7 @@ func TestAWaitingCommandIsWithdrawnWhenTheChatComesIn(t *testing.T) {
 	msg := send(t, s, &c.ID, "1", "hi")
 	_, id := awaitRequest(t, s, msg)
 
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)})
 
 	settled := awaitSettled(t, s, c.ID, msg.ID)
 	assertWithdrawn(t, s, msg, withdrawnIn)
@@ -493,7 +551,7 @@ func TestASubagentsWaitingCommandIsWithdrawn(t *testing.T) {
 	awaitSettled(t, s, c.ID, msg.ID)
 	awaitCall(t, s, c.ID, msg.ID, "sh", ToolCallAwaitingApproval)
 
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)})
 
 	awaitTasks(t, s, c.ID)
 	runs := subagentRuns(t, s.db, msg.RunID)
@@ -514,7 +572,7 @@ func TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves(t *testing.T) {
 	msg := send(t, s, nil, "1", "hi")
 	awaitRequest(t, s, msg)
 
-	patchSandbox(t, s, msg.ChatID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, msg.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	assertWithdrawn(t, s, msg, withdrawnOutside)
@@ -528,7 +586,7 @@ func TestASetBetweenTheGateAndTheRequestOpensNone(t *testing.T) {
 
 	var s *service
 	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: new(true)})
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: new(true)})
 		assert.NoError(t, err)
 	}}
 	s = startServiceWithTool(t, sh)
@@ -554,7 +612,7 @@ func TestAnApprovalWhoseChatIsGoneIsNotWritten(t *testing.T) {
 	j := &runJournal{s: s}
 	a := approval{Status: ApprovalPending}
 
-	err := j.endApproval(t.Context(), &waiter{chatID: "gone", isCommand: true}, &a, decision{status: ApprovalApproved})
+	err := j.endApproval(t.Context(), &waiter{chatID: "gone", side: tools.OutsideSandbox}, &a, decision{status: ApprovalApproved})
 
 	require.ErrorIs(t, err, ErrChatGone)
 	assert.Equal(t, ApprovalPending, a.Status)
@@ -574,7 +632,7 @@ func TestAWithdrawnCommandWhoseChatIsGoneIsToldNoSide(t *testing.T) {
 }
 
 // An approving answer whose waiter is already claimed when a set commits is
-// written withdrawn: the answer's own transaction compares the generation.
+// written withdrawn: the answer's own transaction compares the side.
 func TestASetWhileAnAnswerIsWrittenWithdrawsIt(t *testing.T) {
 	t.Parallel()
 
@@ -583,7 +641,7 @@ func TestASetWhileAnAnswerIsWrittenWithdrawsIt(t *testing.T) {
 	s.sandboxState = withNetwork
 	c := outsideChat(t, s)
 	s.beforeAnswer = func() {
-		_, err := s.SetSandbox(context.Background(), c.ID, ChatSandboxPatch{Enabled: new(true)})
+		_, err := s.SetSandbox(context.Background(), c.ID, SandboxSettingsPatch{Enabled: new(true)})
 		assert.NoError(t, err)
 	}
 	fakeOf(s).SetToolCalls(commandCall)
@@ -605,7 +663,7 @@ func TestADenialIsNeverWithdrawn(t *testing.T) {
 	s.sandboxState = withNetwork
 	c := outsideChat(t, s)
 	s.beforeAnswer = func() {
-		_, err := s.SetSandbox(context.Background(), c.ID, ChatSandboxPatch{Enabled: new(true)})
+		_, err := s.SetSandbox(context.Background(), c.ID, SandboxSettingsPatch{Enabled: new(true)})
 		assert.NoError(t, err)
 	}
 	fakeOf(s).SetToolCalls(commandCall)
@@ -618,15 +676,15 @@ func TestADenialIsNeverWithdrawn(t *testing.T) {
 	assert.Equal(t, ApprovalDenied, approvalRows(t, s.db)[0].status)
 }
 
-// A request does not come back with its side: outside, in, then outside again
-// leaves the first request withdrawn, though the chat is where its gate read it.
-func TestARequestDoesNotComeBackWithItsSide(t *testing.T) {
+// A request is good while the chat is on its side: outside, in, then outside
+// again before it opens leaves it standing, and it runs where it says.
+func TestARequestStandsOnceTheChatIsBackOnItsSide(t *testing.T) {
 	t.Parallel()
 
 	var s *service
 	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
 		for _, in := range []bool{true, false} {
-			_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: &in})
+			_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: &in})
 			assert.NoError(t, err)
 		}
 	}}
@@ -635,10 +693,31 @@ func TestARequestDoesNotComeBackWithItsSide(t *testing.T) {
 	c := outsideChat(t, s)
 	fakeOf(s).SetToolCalls(commandCall)
 
-	msg := sendAndSettle(t, s, &c.ID, "1", "1", "hi")
+	msg := send(t, s, &c.ID, "1", "hi")
+	_, id := awaitRequest(t, s, msg)
+	approve(t, s, id, true)
 
-	assert.Equal(t, []string{withdrawnOutside}, resultsOf(t, s, msg.RunID))
-	assert.Zero(t, sh.runs)
+	awaitSettled(t, s, c.ID, msg.ID)
+	assert.Equal(t, []string{"ran outside"}, resultsOf(t, s, msg.RunID))
+}
+
+// With no sandbox every command runs outside, whatever the chat's switch says, so
+// its request stands.
+func TestARequestStandsOnAMachineWithNoSandbox(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithTool(t, approvingTool{name: "sh", approval: tools.Approval{Cwd: "/work", Side: tools.OutsideSandbox}})
+	s.sandboxState = sandbox.State{}
+	fakeOf(s).SetToolCalls(commandCall)
+	msg := send(t, s, nil, "1", "hi")
+	_, id := awaitRequest(t, s, msg)
+
+	patchSandbox(t, s, msg.ChatID, SandboxSettingsPatch{Enabled: new(true)})
+	approve(t, s, id, true)
+
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+	assert.Equal(t, ApprovalApproved, approvalRows(t, s.db)[0].status)
+	assert.True(t, toolCallRows(t, s.db, msg.RunID)[0].hasStarted)
 }
 
 // A set of network withdraws nothing, and a request that runs on no side of the
@@ -650,10 +729,10 @@ func TestWhatASetDoesNotWithdraw(t *testing.T) {
 	for name, tc := range map[string]struct {
 		tool  tools.Tool
 		call  llm.Block
-		patch ChatSandboxPatch
+		patch SandboxSettingsPatch
 	}{
-		"a network request, on a set of network": {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), ChatSandboxPatch{Network: new(true)}},
-		"a file request, on a set of the switch": {readFile, llm.StagedCall("file", `{}`), ChatSandboxPatch{Enabled: new(false)}},
+		"a network request, on a set of network": {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), networkPatch(true)},
+		"a file request, on a set of the switch": {readFile, llm.StagedCall("file", `{}`), SandboxSettingsPatch{Enabled: new(false)}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -711,10 +790,10 @@ func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 	}{
 		"nothing": {func(*testing.T, *service, ChatID, string) {}, ""},
 		"the side": {func(t *testing.T, s *service, id ChatID, _ string) {
-			patchSandbox(t, s, id, ChatSandboxPatch{Enabled: new(false)})
+			patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: new(false)})
 		}, `{"commands":"outside"}`},
 		"the network": {func(t *testing.T, s *service, id ChatID, _ string) {
-			patchSandbox(t, s, id, ChatSandboxPatch{Network: new(true)})
+			patchSandbox(t, s, id, networkPatch(true))
 		}, `"network":"on for this chat"`},
 		"a folder grant": {func(t *testing.T, s *service, id ChatID, home string) {
 			grantFolder(t, s.grants, id, home, foldercheck.Read)
@@ -764,7 +843,7 @@ func TestEveryChangeIsToldTheReturnIncluded(t *testing.T) {
 
 	var s *service
 	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, n int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: new(n > 0)})
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: new(n > 0)})
 		assert.NoError(t, err)
 	}}
 	s = startServiceWithTool(t, sh)
@@ -791,7 +870,7 @@ func TestASubagentIsToldOfAChange(t *testing.T) {
 
 	var s *service
 	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Network: new(true)})
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, networkPatch(true))
 		assert.NoError(t, err)
 	}}
 	s = startServiceWithAgent(t, sh)
@@ -813,7 +892,7 @@ func TestASubagentStartsFromTheSandboxAsItIs(t *testing.T) {
 
 	var s *service
 	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) {
-		_, err := s.SetSandbox(context.Background(), rt.ChatID, ChatSandboxPatch{Enabled: new(false)})
+		_, err := s.SetSandbox(context.Background(), rt.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 		assert.NoError(t, err)
 	}}
 	s = startServiceWithAgent(t, sh)
@@ -836,13 +915,13 @@ func TestARunKnowsTheSandboxItWasTold(t *testing.T) {
 
 	for name, tc := range map[string]struct {
 		state sandbox.State
-		chat  ChatSandbox
+		chat  SandboxSettings
 		want  session.Sandbox
 		ok    bool
 	}{
-		"in, with network":           {withNetwork, ChatSandbox{Enabled: true, Network: true}, session.Sandbox{Enabled: true, Network: true}, true},
-		"in, network unavailable":    {sandbox.State{Available: true}, ChatSandbox{Enabled: true, Network: true}, session.Sandbox{Enabled: true}, true},
-		"outside":                    {withNetwork, ChatSandbox{Network: true}, session.Sandbox{}, true},
+		"in, with network":           {withNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, session.Sandbox{Enabled: true, Network: true}, true},
+		"in, network unavailable":    {sandbox.State{Available: true}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, session.Sandbox{Enabled: true}, true},
+		"outside":                    {withNetwork, SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, session.Sandbox{}, true},
 		"no sandbox on this machine": {sandbox.State{}, inSandbox, session.Sandbox{}, false},
 	} {
 		s := &service{sandboxState: tc.state}
@@ -888,7 +967,7 @@ func TestASendOutsideTheSandboxChecksNoFolder(t *testing.T) {
 	s := newTestService(t)
 	home := grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 	checks := &countingChecker{Checker: s.settings}
 	s.grants = grantsOn(t, s.db, checks, true)
 	grantFolder(t, s.grants, "", filepath.Join(home, "code"), foldercheck.Read)
@@ -896,7 +975,7 @@ func TestASendOutsideTheSandboxChecksNoFolder(t *testing.T) {
 
 	sendAndSettle(t, s, &c.ID, "1", "1", "hi")
 	msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("2"), "hi",
-		SendContext{Sandbox: &ChatSandbox{}, PermissionMode: permissions.ModeManual})
+		SendContext{Sandbox: &SandboxSettings{}, PermissionMode: permissions.ModeManual})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 
@@ -911,9 +990,9 @@ func TestASendReadsTheFoldersOfAChatThatComesIn(t *testing.T) {
 	s := newTestService(t)
 	code := filepath.Join(grantable(t, s), "code")
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
-	s.onFoldersRead = func() { patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(true)}) }
+	s.onFoldersRead = func() { patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)}) }
 
 	sendAndSettle(t, s, &c.ID, "1", "1", "hi")
 
@@ -933,7 +1012,7 @@ func TestAnApprovedCommandKeepsItsFolders(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	grantFolder(t, s.grants, c.ID, code, foldercheck.Read)
 	sess := s.sessionFor(c.ID)
-	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false)})
 
 	folders, err := sess.SandboxedFolders(t.Context())
 	require.NoError(t, err)
