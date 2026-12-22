@@ -102,7 +102,7 @@ describe('formatRowsForCopy', () => {
     const gap = { after: '2024-06-15T10:00:00.000Z', before: '2024-06-15T10:30:02.000Z' };
     const holed = [lines[0], { ...lines[1], gap }];
     expect(formatRowsForCopy(holed, ['Message'], STYLE)).toBe(
-      `line one\n[Lines may be missing from default/my-pod-abc/my-container between ${formatTimeOfDay(gap.after, STYLE)} and ${formatTimeOfDay(gap.before, STYLE)}: the cluster no longer holds them.]\nline two`,
+      `line one\n[Lines may be missing from default/my-pod-abc/my-container between ${formatTimeOfDay(gap.after, STYLE)} and ${formatTimeOfDay(gap.before, STYLE)}.]\nline two`,
     );
     expect(formatCellsForCopy(new Map([[1, new Set(['Message' as const])]]), ['Message'], () => holed[1], STYLE)).toBe(
       'line two',

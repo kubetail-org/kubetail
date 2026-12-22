@@ -21,11 +21,15 @@ import (
 	"errors"
 	"io"
 	"math"
+	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/amorey/gochan/spsc"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logline"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
@@ -637,12 +641,44 @@ func (r *reader) firstTimestamp() (time.Time, error) {
 		return time.Time{}, r.cleanEnd(err)
 	}
 	defer body.Close()
-	buf, err := io.ReadAll(io.LimitReader(counted{body, r.o.Limits}, firstBytes))
+	src := counted{body, r.o.Limits}
+	buf, err := io.ReadAll(io.LimitReader(src, firstBytes))
 	if err != nil {
 		return time.Time{}, r.cleanEnd(err)
 	}
-	rec, _ := ParseLine(buf)
-	return rec.Timestamp, nil
+	if rec, ok := ParseLine(buf); ok {
+		return rec.Timestamp, nil
+	}
+	// A failure's message is no part of the log, so limitBytes did not cut it.
+	rest, err := io.ReadAll(io.LimitReader(src, maxStatusBody))
+	if err != nil {
+		return time.Time{}, r.cleanEnd(err)
+	}
+	return time.Time{}, r.lateFailure(append(buf, rest...))
+}
+
+// lateFailures is how the messages open that a kubelet ends a body with when it cannot
+// read a log, or read on, once its 200 has gone out.
+var lateFailures = []string{
+	"unable to retrieve container logs for ",
+	"failed to try resolving symlinks in path ",
+	"failed to open log file ",
+	"failed to tail ",
+	"failed to seek ",
+	"failed to read log file ",
+	"failed to get parse function: ",
+}
+
+// lateFailure is the failure rest, what a previous log's body ends in past its last whole
+// line, holds: the 400 it was meant to be. Nil for none. The wording tells it from the rest
+// of a line the runtime split, which has no timestamp either.
+func (r *reader) lateFailure(rest []byte) error {
+	text := string(rest)
+	opens := func(failure string) bool { return strings.HasPrefix(text, failure) }
+	if !r.previous || !slices.ContainsFunc(lateFailures, opens) {
+		return nil
+	}
+	return &StatusError{Code: http.StatusBadRequest, Message: logline.StripControl(safe.String(text))}
 }
 
 // cleanEnd is err, or nil once the read's context has ended: a read its context
@@ -745,7 +781,7 @@ func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec loglin
 	}
 	for {
 		line, size, err := readLine(br, count)
-		if rec, ok := ParseLine(line); ok {
+		if rec, ok := ParseLine(line); ok && err == nil {
 			rec.Stream, rec.Place, rec.ContainerID = r.Key, r.place, r.instance
 			rec.Ordinal = ordinalAt(rec.Timestamp)
 			moment, ordinal = rec.Timestamp, rec.Ordinal
@@ -767,7 +803,9 @@ func (r *reader) lines(q url.Values, o Options, loud int64, each func(rec loglin
 		switch {
 		case err == nil:
 			continue
-		case errors.Is(err, io.EOF), errors.Is(err, errPastUntil):
+		case errors.Is(err, io.EOF):
+			return read, r.lateFailure(line)
+		case errors.Is(err, errPastUntil):
 			return read, nil
 		case r.ctx.Err() != nil:
 			return read, nil
@@ -785,7 +823,8 @@ func logPath(key logline.StreamKey) string {
 // readLine is the next whole line without its newline, at most maxLine of it,
 // valid until br's next read, and the bytes of the body it took, its newline and
 // the part past maxLine included. A last line with no newline is not a line, as
-// kubetail's reader has it: a follow can end inside one. part, when set, is told
+// kubetail's reader has it: a follow can end inside one. It comes with the error that
+// ended it. part, when set, is told
 // each part of the line as it is read, with the time the line opens with, zero for
 // none, and ends the read with its error.
 func readLine(br *bufio.Reader, part func(ts time.Time, n int) error) ([]byte, int, error) {
@@ -814,7 +853,7 @@ func readLine(br *bufio.Reader, part func(ts time.Time, n int) error) ([]byte, i
 		case errors.Is(err, bufio.ErrBufferFull):
 			line = append(line, chunk...)
 		default:
-			return nil, size, err
+			return append(line, chunk...), size, err
 		}
 	}
 }

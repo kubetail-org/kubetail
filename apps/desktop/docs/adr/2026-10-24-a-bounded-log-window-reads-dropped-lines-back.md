@@ -3,6 +3,7 @@ title: A bounded log window reads its dropped lines back from a moment
 date: 2026-10-24
 scope: cross-cutting
 status: Accepted
+amended_by: [Show the previous and current runs of living pods](../../../../local-server/docs/adr/2026-12-22-show-the-previous-and-current-runs-of-living-pods.md)
 ---
 
 # A bounded log window reads its dropped lines back from a moment

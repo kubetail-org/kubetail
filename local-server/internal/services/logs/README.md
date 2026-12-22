@@ -13,7 +13,10 @@ A request is either a **first page** or a **continuation**. Never both.
 A **first page** names:
 
 - **Scope.** What to read: one or more sources (a pod or a workload), which of their containers,
-  optional filters on the node a line ran on, and an optional grep over each message.
+  optional filters on the node a line ran on, and an optional grep over each message. A source
+  reads each container's previous run and its current one, or with `Previous` the previous alone.
+  If a container ran A, then B, and runs C now, a page has B and C. It has no line of A, or of a
+  deleted pod, though the file may still hold some.
 - **Window.** When to read. `Since` and `Until` bound the range. Each includes every line at that
   exact moment. Either can be open. `Before` and `After` pad the range: a number of lines, or a
   span of time, never both. The grep does not apply to padding.
@@ -105,8 +108,9 @@ as `cursor-invalid`.
 
 **The pages**
 
-11. Along one direction, no line is repeated and no line is skipped, whatever each page's caps.
-    The one exception is a second too loud to read, named in a `stream-skipped` notice.
+11. Along one direction, no line is repeated, whatever each page's caps. None is skipped but
+    what a `stream-skipped` notice names: a second too loud to read, and a previous run whose
+    log failed while the page went on with the current one (rule 14).
 12. `Prev` is set only when a line is known to lie older inside the window, `Next` only when one
     is known to lie newer.
 13. A late line, stamped among lines already delivered, arrives on the next `Next` or `Follow`
@@ -115,11 +119,12 @@ as `cursor-invalid`.
 14. A container that fails to read on one page is skipped and named in a notice. The page is
     still served. That container resumes where it stopped on the next `Next`. A container whose
     pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
-    notice names it.
+    notice names it. A previous run whose log cannot be read is always named, unless it finished before
+    the page's start: the page serves what the file holds of it. Once a page goes on with the current run past one skipped on a failure that may
+    pass, the pages after it do not read it: read the view again for its lines.
 15. The scope is resolved again on every page. A scope that is now refused keeps the refusal's
-    code. A workload's pods the mirror no longer holds are read from the file, found by the
-    controller chain filed with their streams, so a replaced pod's lines read as previous on any
-    page, a landing's included. A workload the mirror no longer holds reads none.
+    code. A pod deleted or a run replaced since the last page gives no more lines, and a cursor
+    whose last line is of one goes on with the runs in scope now.
 
 **The refusals**
 

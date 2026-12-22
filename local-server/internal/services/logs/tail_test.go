@@ -342,40 +342,6 @@ func TestATailReadsEachSeenStreamPastItsLine(t *testing.T) {
 	assert.ElementsMatch(t, []string{"a2", "b1", "b2"}, recvLines(t, stream, 3))
 }
 
-// A workload's follow reads a pod deleted since, Seen naming a line of it, from the
-// file past its line.
-func TestATailReadsAGonePodSeenNames(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web-1/app", logstest.Stamped(time.Second, "a1"), logstest.Stamped(2*time.Second, "a2"))
-	s.Add("prod/web-2/app", logstest.Stamped(time.Second, "b1"))
-	svc, f := serviceOver(t, webMirror(t), s)
-	page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-	require.Equal(t, []string{"a1", "b1", "a2"}, messages(page.Records))
-	f.store.Delete(t, web1())
-
-	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0), Seen: seenAt("web-1", "app", time.Second)})
-
-	assert.ElementsMatch(t, []string{"a2", "b1"}, recvLines(t, stream, 2))
-}
-
-// A workload's follow from a moment reads the pods it no longer runs from the file
-// first, found by their chain though nothing names them, then follows the live ones.
-func TestATailReadsAWorkloadsGonePodsFirst(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add("prod/web-1/app", logstest.Stamped(time.Second, "a1"), logstest.Stamped(3*time.Second, "a3"))
-	s.Add("prod/web-2/app", logstest.Stamped(2*time.Second, "b2"))
-	svc, f := serviceOver(t, webMirror(t), s)
-	page := fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-	require.Equal(t, []string{"a1", "b2", "a3"}, messages(page.Records))
-	f.store.Delete(t, web1())
-
-	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0)})
-
-	assert.Equal(t, []string{"a1", "a3", "b2"}, recvLines(t, stream, 3))
-}
-
 // A tail from a page's Follow reads each stream where the page left it: one
 // the page passed past its last line, one it did not from the window's start.
 func TestATailFromAPagesFollow(t *testing.T) {
@@ -1001,14 +967,29 @@ func TestATailEndsNamingEachGoneSource(t *testing.T) {
 	assert.Equal(t, refusal.New(refusal.CodeFinished, "pod prod/web-1, deployment prod/web were deleted"), endedWith(t, stream))
 }
 
+// tailOfWebWithNoNodes is a tail of the web Deployment, bound to its UID and filtered by
+// zone, that read a line before the mirror lost its nodes.
+func tailOfWebWithNoNodes(t *testing.T, svc *Service, f *fakeService, s *logstest.Server) *cluster.Stream[TailFrame] {
+	t.Helper()
+	stream := startTail(t, t.Context(), svc, TailRequest{
+		Since:   moment(0),
+		Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}},
+		Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}},
+	})
+	s.Add(web1Log, logstest.Stamped(time.Second, "from web-1"))
+	recvLine(t, stream, "web-1's line")
+	for _, n := range webNodes() {
+		f.store.Delete(t, n)
+	}
+	return stream
+}
+
 // A tail of a workload bound to a UID ends once it is deleted while the tail
 // runs: by the workload watch's Deleted frame, or by a snapshot that lacks it.
 // With a zone filter and no nodes left the tail reads no stream, and still ends.
 func TestATailOfABoundWorkloadEndsWhenItIsDeletedLater(t *testing.T) {
 	t.Parallel()
 	view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}}}
-	noNodes := view
-	noNodes.Filters = []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}
 	// Each starts a tail over f and returns once it reads a line.
 	withNodes := func(t *testing.T, f *fakeService, s *logstest.Server, svc *Service) *cluster.Stream[TailFrame] {
 		stream, _ := openTailOf(t, svc, f, view)
@@ -1016,33 +997,27 @@ func TestATailOfABoundWorkloadEndsWhenItIsDeletedLater(t *testing.T) {
 		recvLine(t, stream, "web-1's line")
 		return stream
 	}
-	withNoNodes := func(t *testing.T, f *fakeService, _ *logstest.Server, svc *Service) *cluster.Stream[TailFrame] {
-		row := rowOf("old-1", "app")
-		row.Owners = []string{"dep-web"}
-		seed(t, svc, f, row, logstore.Fill{Lines: fileLines(0)})
-		stream := startTail(t, t.Context(), svc, TailRequest{Scope: noNodes, Since: moment(-time.Second)})
-		recvLine(t, stream, "the gone pod's line")
-		return stream
+	withNoNodes := func(t *testing.T, f *fakeService, s *logstest.Server, svc *Service) *cluster.Stream[TailFrame] {
+		return tailOfWebWithNoNodes(t, svc, f, s)
 	}
 	for name, c := range map[string]struct {
-		mirror func(t testing.TB) *fakeService
-		open   func(*testing.T, *fakeService, *logstest.Server, *Service) *cluster.Stream[TailFrame]
+		open func(*testing.T, *fakeService, *logstest.Server, *Service) *cluster.Stream[TailFrame]
 		// end is what says the workload is gone: its Deleted frame, the pods
 		// watch's snapshot, or the deployments watch's own, which opens after
 		// the deletion.
 		end string
 	}{
-		"by a frame":                             {webMirror, withNodes, "frame"},
-		"at the pods' snapshot":                  {webMirror, withNodes, "pods"},
-		"at the deployments' snapshot":           {webMirror, withNodes, "deployments"},
-		"by a frame with no nodes":               {noNodesMirror, withNoNodes, "frame"},
-		"at the pods' snapshot with no nodes":    {noNodesMirror, withNoNodes, "pods"},
-		"at the deployments' snapshot, no nodes": {noNodesMirror, withNoNodes, "deployments"},
+		"by a frame":                             {withNodes, "frame"},
+		"at the pods' snapshot":                  {withNodes, "pods"},
+		"at the deployments' snapshot":           {withNodes, "deployments"},
+		"by a frame with no nodes":               {withNoNodes, "frame"},
+		"at the pods' snapshot with no nodes":    {withNoNodes, "pods"},
+		"at the deployments' snapshot, no nodes": {withNoNodes, "deployments"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			s := newLogServer()
-			f := c.mirror(t)
+			f := webMirror(t)
 			svc, _ := serviceOver(t, f, s)
 			stream := c.open(t, f, s, svc)
 			deployments := f.workload("deployments")
@@ -1157,17 +1132,9 @@ func TestABoundWorkloadGoneWhileTheMirrorSyncsPausesTheView(t *testing.T) {
 // again, so the snapshot after it ends a tail of a workload deleted meanwhile.
 func TestATailWithNoNodesWatchesAgainAfterACacheClear(t *testing.T) {
 	t.Parallel()
-	f := noNodesMirror(t)
-	svc, _ := serviceOver(t, f, newLogServer())
-	row := rowOf("old-1", "app")
-	row.Owners = []string{"dep-web"}
-	seed(t, svc, f, row, logstore.Fill{Lines: fileLines(0)})
-	view := Scope{
-		Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web", UID: "dep-web"}},
-		Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}},
-	}
-	stream := startTail(t, t.Context(), svc, TailRequest{Scope: view, Since: moment(-time.Second)})
-	recvLine(t, stream, "the gone pod's line")
+	s := newLogServer()
+	svc, f := serviceOver(t, webMirror(t), s)
+	stream := tailOfWebWithNoNodes(t, svc, f, s)
 	closeSnapshot(t, f, f.pods)
 	pods := make(chan cluster.ClusterCachedDataObjectCollectionWatchFrame)
 	opened := testutil.NewProbe[struct{}](1)
@@ -1710,6 +1677,10 @@ func TestRestartDuringBackoff(t *testing.T) {
 			dir := t.TempDir()
 			svc, _ := serviceIn(t, f, s, dir, testRetention)
 			svc.retry, svc.retryCap = time.Hour, time.Hour
+			if scenario == "failing" {
+				// The retry is an hour off, so the instance wait gives up on the read first.
+				svc.instanceWait = 50 * time.Millisecond
+			}
 			stream, _ := openTail(t, svc, f)
 			const key = "prod/web-1/app"
 			s.Add(key, logstest.Stamped(time.Hour+time.Second, "before"))
@@ -1724,7 +1695,6 @@ func TestRestartDuringBackoff(t *testing.T) {
 				case "unauthorized":
 					denial = logstest.Denial{Code: http.StatusUnauthorized, Message: "unauthorized"}
 				case "failing":
-					// Read once: a failure a tailer would retry is a gap here.
 					denial = logstest.Denial{Code: http.StatusServiceUnavailable, Message: "unavailable"}
 				}
 				s.Mu.Lock()
@@ -1763,6 +1733,8 @@ func TestRestartDuringBackoff(t *testing.T) {
 				require.Equal(t, "during backoff", rec.Message)
 				assert.Equal(t, containerID("uid-web-1", "app", 0), rec.ContainerID)
 				assert.True(t, rec.Stream.Previous)
+			case "unavailable", "failing", "clock set back":
+				assert.Equal(t, refusal.CodeStreamSkipped, recvNotice(t, stream, "the previous log named").Code)
 			}
 			rec := recvLine(t, stream, "new instance")
 			assert.Equal(t, "after", rec.Message)
@@ -3035,98 +3007,11 @@ func TestAFillReadsABigSecondWhole(t *testing.T) {
 	}
 }
 
-// ===== The instances only the file holds =====
-
-// ranBefore has web-1's app run its len(earlier)+1-th instance in f's mirror and
-// on s, writing now, with each earlier instance in svc's file alone, holding its
-// fills.
-func ranBefore(t *testing.T, svc *Service, f *fakeService, s *logstest.Server, earlier [][]logstore.Fill, now ...string) {
-	t.Helper()
-	for i, fills := range earlier {
-		row := rowOf("web-1", "app")
-		row.ContainerID = containerID("uid-web-1", "app", i)
-		seed(t, svc, f, row, fills...)
-	}
-	f.store.Apply(t, web1At(len(earlier)))
-	s.Add("prod/web-1/app", now...)
-}
+// ===== The previous instance =====
 
 // whole is one fill holding lines, its instance's whole log.
 func whole(lines []logstore.Line) []logstore.Fill {
 	return []logstore.Fill{{Lines: lines, AtBeginning: true}}
-}
-
-// A tail whose start is not now reads the instances of a Pod source only the
-// file holds first, through the page engine, from where a poll would: a page's
-// Next cut inside the earlier instance delivers its rest, then the later
-// instance's lines from its tailer, each once, as the poll does (rule 7).
-func TestATailReadsTheInstancesOnlyTheFileHolds(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	f := webMirror(t)
-	svc, _ := serviceOver(t, f, s)
-	ranBefore(t, svc, f, s, [][]logstore.Fill{whole(fileLines(0, time.Second, 2*time.Second, 3*time.Second))},
-		logstest.Stamped(10*time.Second, "10"), logstest.Stamped(11*time.Second, "11"))
-	page := fetch(t, svc, FetchRequest{Scope: podView("web-1"), Since: moment(0), PageFrom: PageFromFirst, PageSize: 2})
-	require.Equal(t, []string{"0", "1"}, messages(page.Records))
-	poll := goOn(t, svc, page.Page.Next, 10)
-
-	stream := startTail(t, t.Context(), svc, TailRequest{Cursor: page.Page.Next})
-
-	assert.Equal(t, messages(poll.Records), recvLines(t, stream, 4))
-	assert.Equal(t, []string{"2", "3", "10", "11"}, messages(poll.Records))
-	s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "tailed"))
-	assert.Equal(t, "tailed", recvLine(t, stream, "the tailer's next line").Message, "nothing again")
-}
-
-// An earlier instance is read whole from the tail's start: past a window's
-// past Until, over more than a page, with a hole carried on its record and no
-// backend read, two earlier instances in order; from a Since, none older; with a
-// Seen line inside, past it; and from now, not at all.
-func TestATailReadsEveryEarlierInstanceFromItsStart(t *testing.T) {
-	t.Parallel()
-	many := make([]time.Duration, MaxPageSize+50)
-	for i := range many {
-		many[i] = time.Duration(i) * time.Millisecond
-	}
-	holed := []logstore.Fill{{Lines: fileLines(0), AtBeginning: true}, {Lines: fileLines(2 * time.Second), AtBeginning: true}}
-	since := func(d time.Duration, seen ...string) func(*Service) TailRequest {
-		return func(*Service) TailRequest {
-			return TailRequest{Scope: podView("web-1"), Since: moment(d), Seen: seen}
-		}
-	}
-	untilOne := func(svc *Service) TailRequest {
-		page := fetch(t, svc, FetchRequest{Scope: podView("web-1"), Since: moment(0), Until: moment(time.Second), PageFrom: PageFromFirst, PageSize: 1})
-		return TailRequest{Cursor: page.Page.Next}
-	}
-	threeLines := [][]logstore.Fill{whole(fileLines(0, time.Second, 2*time.Second))}
-	for name, tc := range map[string]struct {
-		earlier [][]logstore.Fill
-		q       func(*Service) TailRequest
-		want    []string
-	}{
-		"past a past until": {threeLines, untilOne, []string{"1", "2", "60"}},
-		"over a page":       {[][]logstore.Fill{whole(fileLines(many...))}, since(0), append(slices.Repeat([]string{"0"}, len(many)), "60")},
-		"with a hole":       {[][]logstore.Fill{holed}, since(0), []string{"0", "2 (0s-2s)", "60"}},
-		"two earlier":       {[][]logstore.Fill{whole(fileLines(0)), whole(fileLines(time.Second))}, since(0), []string{"0", "1", "60"}},
-		"from a since":      {threeLines, since(time.Second), []string{"1", "2", "60"}},
-		"past a seen line":  {threeLines, since(0, seenAt("web-1", "app", time.Second)...), []string{"2", "60"}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newLogServer()
-			f := webMirror(t)
-			svc, _ := serviceOver(t, f, s)
-			ranBefore(t, svc, f, s, tc.earlier, logstest.Stamped(time.Minute, "60"))
-
-			stream := startTail(t, t.Context(), svc, tc.q(svc))
-
-			assert.Equal(t, tc.want, marks(recvRecords(t, stream, len(tc.want))))
-			for _, r := range s.Requests() {
-				assert.NotEqual(t, "true", r.Get("previous"), "no backend read of an earlier instance")
-			}
-		})
-	}
 }
 
 // recvRecords waits for stream's next n lines and answers them.
@@ -3139,59 +3024,308 @@ func recvRecords(t *testing.T, stream *cluster.Stream[TailFrame], n int) []logli
 	return out
 }
 
-// A tail from now reads no earlier instance: nothing of it is stamped after now.
-func TestATailFromNowReadsNoEarlierInstance(t *testing.T) {
+// A tail reads each container's previous instance, then its current one, and none the
+// file holds of one before them, nor of a deleted pod.
+func TestATailReadsThePreviousAndCurrentInstancesAlone(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Minute, "a1"))
+	s.Add(web1Log, logstest.Stamped(2*time.Minute, "a2"))
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
-	ranBefore(t, svc, f, s, [][]logstore.Fill{whole(fileLines(0))})
-	stream, _ := tailWeb1(t, svc, TailRequest{})
+	f.store.Apply(t, web1At(2))
+	earlier(t, svc, f, 0)
+	old := rowOf("old-1", "app")
+	old.Owners = []string{"dep-web"}
+	seed(t, svc, f, old, logstore.Fill{Lines: fileLines(0)})
 
-	s.Add("prod/web-1/app", logstest.Stamped(time.Hour+time.Second, "new"))
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0)})
 
-	assert.Equal(t, "new", recvLine(t, stream, "the later instance's line").Message)
+	assert.Equal(t, []string{"a1", "a2"}, recvLines(t, stream, 2))
 }
 
-// An earlier instance's read neither ends a tail nor keeps it open: once the
-// later instance has stopped, the tail sends both and ends.
-func TestAnEarlierInstanceDoesNotHoldTheTailOpen(t *testing.T) {
+// A tail from now asks for no previous log that finished before now, and for one with
+// no finish time it does.
+func TestATailFromNowAsksForNoPreviousLogFinishedBefore(t *testing.T) {
+	t.Parallel()
+	for name, finished := range map[string]bool{"finished before": true, "no finish time": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(web1Previous, logstest.Stamped(time.Second, "a1"))
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, s)
+			body := web1At(1)
+			if finished {
+				body = restartedWeb1()
+			}
+			f.store.Apply(t, body)
+			stream, _ := tailWeb1(t, svc, TailRequest{})
+			s.Add(web1Log, logstest.Stamped(time.Hour+time.Second, "b1"))
+
+			assert.Equal(t, "b1", recvLine(t, stream, "the current instance's line").Message)
+			assert.Equal(t, finished, len(s.RequestsOf(web1Previous)) == 0)
+		})
+	}
+}
+
+// A tail always says why a previous log could not be read, whatever the refusal and
+// whether or not the file holds part of it, which goes out after the notice.
+func TestATailAlwaysNamesAPreviousLogItCannotRead(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		refusal  logstest.Denial
+		saved    bool
+		previous bool
+		want     []string
+	}{
+		"lost, none saved":   {refusal: previousLost, want: []string{"b1"}},
+		"lost, part saved":   {refusal: previousLost, saved: true, want: []string{"1", "b1"}},
+		"late, none saved":   {refusal: previousLostLate, want: []string{"b1"}},
+		"late, part saved":   {refusal: previousLostLate, saved: true, want: []string{"1", "b1"}},
+		"asked for, in part": {refusal: previousLost, saved: true, previous: true, want: []string{"1"}},
+		"asked for, in none": {refusal: previousLost, previous: true, want: []string{}},
+		"forbidden":          {refusal: logstest.Denial{Code: http.StatusForbidden, Message: "forbidden"}, want: []string{"b1"}},
+		"refused":            {refusal: logstest.Denial{Code: http.StatusMethodNotAllowed, Message: "not allowed"}, want: []string{"b1"}},
+		"refused, saved":     {refusal: logstest.Denial{Code: http.StatusMethodNotAllowed, Message: "not allowed"}, saved: true, want: []string{"1", "b1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(web1Log, logstest.Stamped(time.Minute, "b1"))
+			s.SetRefusal(web1Previous, &c.refusal)
+			f := webMirror(t)
+			svc, _ := serviceOver(t, f, s)
+			f.store.Apply(t, web1At(1))
+			if c.saved {
+				seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second)})
+			}
+
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: podSource("web-1", c.previous, "app"), Since: moment(0)})
+
+			assert.Contains(t, recvNotice(t, stream, "the notice").Message, c.refusal.Message)
+			assert.Equal(t, c.want, recvLines(t, stream, len(c.want)))
+		})
+	}
+}
+
+// A previous log the tail opened on, some of whose saved lines it has sent, still says why
+// the rest could not be read, and the hole goes on the next line.
+func TestAPreviousLogThatFailsPartWaySaysSo(t *testing.T) {
+	t.Parallel()
+	for name, refusal := range map[string]logstest.Denial{
+		"lost":      previousLost,
+		"forbidden": {Code: http.StatusForbidden, Message: "forbidden"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(web1Log, logstest.Stamped(time.Minute, "b1"))
+			s.SetRefusal(web1Previous, &refusal)
+			stream := tailPastSavedStart(t, s)
+
+			assert.Equal(t, "1", recvLine(t, stream, "the saved line").Message)
+			assert.Contains(t, recvNotice(t, stream, "the notice").Message, refusal.Message)
+			next := recvLine(t, stream, "the current instance's line")
+			assert.Equal(t, "b1", next.Message)
+			gapped(t, next, at(time.Second))
+		})
+	}
+}
+
+// A previous log the tail opened on is asked for again after a failure that passes, though
+// some of its saved lines were sent.
+func TestAPreviousLogThatFailsPartWayIsReadAgain(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Second, "1"), logstest.Stamped(2*time.Second, "2"))
+	s.SetRefusal(web1Previous, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "busy"})
+	stream := tailPastSavedStart(t, s)
+	require.Equal(t, "1", recvLine(t, stream, "the saved line").Message)
+	require.Eventually(t, func() bool { return len(s.RequestsOf(web1Previous)) >= 2 }, testutil.Timeout, time.Millisecond, "the previous log asked for again")
+
+	s.SetRefusal(web1Previous, nil)
+
+	next := recvLine(t, stream, "the rest of the previous log")
+	assert.Equal(t, "2", next.Message)
+	assert.Nil(t, next.Gap)
+}
+
+// A previous log that breaks off after lines a tail read of it is named, and the lines
+// are sent.
+func TestATailNamesAPreviousLogThatBreaksOffPartWay(t *testing.T) {
+	t.Parallel()
+	const broken = `failed to read log file "/var/log/pods/app/0.log": input/output error`
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(time.Minute, "a1"))
+	s.Add(web1Log, logstest.Stamped(2*time.Minute, "b1"))
+	s.SetRefusal(web1Previous, &logstest.Denial{Late: true, Message: broken})
+	svc, _ := serviceOver(t, newMirror(t, append(webObjects(), web1At(1))...), s)
+
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+
+	assert.Equal(t, "web-1/app: "+broken, recvNotice(t, stream, "the broken log").Message)
+	assert.Equal(t, "a1", recvLine(t, stream, "the line read before the break").Message)
+	assert.Equal(t, "b1", recvLine(t, stream, "the current run's line").Message)
+}
+
+// tailPastSavedStart tails web-1's app container from the start, once restarted, over a
+// file that holds the first line of its previous log and not the rest.
+func tailPastSavedStart(t *testing.T, s *logstest.Server) *cluster.Stream[TailFrame] {
+	t.Helper()
+	f := newMirror(t, append(webObjects(), web1At(1))...)
+	svc, _ := serviceOver(t, f, s)
+	seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second), AtBeginning: true})
+	return startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+}
+
+// A run the tail opened on as the previous one is left where it stands once another
+// restart takes it out of the view: the lines saved past its hole are not sent, and the
+// next line carries the hole.
+func TestAnOvertakenPreviousLogSendsNoMoreSavedLines(t *testing.T) {
+	t.Parallel()
+	for name, begun := range map[string]bool{"some of it sent": true, "none of it sent": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			asked, release := holdFill(t, s, web1Previous)
+			t.Cleanup(func() { close(release) })
+			s.Add(web1Log, logstest.Stamped(time.Hour, "b1"))
+			f := newMirror(t, append(webObjects(), web1At(1))...)
+			svc, _ := serviceOver(t, f, s)
+			if begun {
+				seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Second), AtBeginning: true})
+			}
+			seed(t, svc, f, rowOf("web-1", "app"), logstore.Fill{Lines: fileLines(time.Minute)})
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+			closeSnapshot(t, f, f.pods)
+			if begun {
+				require.Equal(t, "1", recvLine(t, stream, "the saved line").Message)
+			}
+			asked.Wait(t, "the previous log's fill")
+			current := rowID(t, svc, f, "web-1", "app", 1)
+			require.Eventually(t, func() bool {
+				chunks, err := fileOf(t, svc, f).Chunks(t.Context(), current, "")
+				return err == nil && slices.ContainsFunc(chunks, func(c logstore.Chunk) bool { return c.To.TS >= at(time.Hour).UnixNano() })
+			}, testutil.Timeout, time.Millisecond, "the current instance's line saved")
+
+			restartWeb1To(t, f, s, 2, logstest.Stamped(2*time.Hour, "c1"))
+
+			next := recvLine(t, stream, "the line of the run after it")
+			assert.Equal(t, "b1", next.Message)
+			if begun {
+				gapped(t, next, at(time.Second))
+			} else {
+				assert.Nil(t, next.Gap, "the tail sent no line before")
+			}
+		})
+	}
+}
+
+// A previous log that never answers holds the current instance's lines up only for
+// instanceWait, and is named.
+func TestAPreviousLogThatNeverAnswersIsSkipped(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	_, release := holdFill(t, s, web1Previous)
+	t.Cleanup(func() { close(release) })
+	s.Add(web1Previous, logstest.Stamped(0, "a1"))
+	s.Add(web1Log, logstest.Stamped(time.Minute, "b1"))
 	f := webMirror(t)
 	svc, _ := serviceOver(t, f, s)
-	ranBefore(t, svc, f, s, [][]logstore.Fill{whole(fileLines(0))}, logstest.Stamped(time.Second, "1"))
-	body := finished(web1())
-	status := body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
-	status["containerID"] = containerID("uid-web-1", "app", 1)
-	f.store.Apply(t, body)
-	s.End("prod/web-1/app")
+	svc.instanceWait = 100 * time.Millisecond
+	f.store.Apply(t, web1At(1))
+
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+
+	assert.Contains(t, recvNotice(t, stream, "the notice").Message, errStalled.Error())
+	assert.Equal(t, "b1", recvLine(t, stream, "the current instance's line").Message)
+}
+
+// A tail from a cursor whose last line is of an instance no longer current or previous
+// goes on with the two that are, the first line carrying the hole that instance's end may
+// have left.
+func TestATailGoesOnFromALineOfAnInstanceNoLongerRead(t *testing.T) {
+	t.Parallel()
+	svc, page := pageThenTwoRestarts(t)
+
+	stream := startTail(t, t.Context(), svc, TailRequest{Cursor: page.Page.Follow})
+
+	recs := recvRecords(t, stream, 2)
+	assert.Equal(t, []string{"b1", "c1"}, messages(recs))
+	gapped(t, recs[0], at(0))
+	assert.Nil(t, recs[1].Gap)
+}
+
+// A tail that goes on from a line of an instance out of reach marks a hole only for what
+// the view missed of that pod: none for a pod replaced under its name, nor when the
+// instance after it finished before the tail starts. The hole begins no earlier than the
+// tail does.
+func TestATailMarksOnlyWhatItMissedOfAnInstanceOutOfReach(t *testing.T) {
+	t.Parallel()
+	const start = time.Hour
+	for name, c := range map[string]struct {
+		created  time.Duration
+		finished time.Duration
+		seen     time.Duration
+		after    time.Duration
+		want     bool
+	}{
+		"in the tail's range":               {seen: start + time.Minute, finished: start + 2*time.Minute, after: start + time.Minute, want: true},
+		"before the tail's range":           {seen: time.Minute, finished: start + 2*time.Minute, after: start, want: true},
+		"all of it before the tail's range": {seen: time.Minute, finished: 2 * time.Minute},
+		"another pod's":                     {created: start + 90*time.Second, seen: start + time.Minute, finished: start + 2*time.Minute},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newLogServer()
+			s.Add(web1Log, logstest.Stamped(start+3*time.Minute, "c1"))
+			pod := web1At(2)
+			pod["metadata"].(map[string]any)["creationTimestamp"] = at(c.created).Format(time.RFC3339)
+			appStatus(pod)["lastState"].(map[string]any)["terminated"].(map[string]any)["finishedAt"] = at(c.finished).Format(time.RFC3339)
+			svc, _ := serviceOver(t, newMirror(t, append(webObjects(), pod)...), s)
+
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(start), Seen: seenAt("web-1", "app", c.seen)})
+
+			rec := recvLine(t, stream, "the current instance's line")
+			require.Equal(t, "c1", rec.Message)
+			if c.want {
+				gapped(t, rec, at(c.after))
+			} else {
+				assert.Nil(t, rec.Gap)
+			}
+		})
+	}
+}
+
+// A tail whose label filter has no nodes to apply it over is refused at its open.
+func TestATailWithNoNodesIsRefused(t *testing.T) {
+	t.Parallel()
+	svc, _ := serviceOver(t, noNodesMirror(t), newLogServer())
+	view := webScope
+	view.Filters = []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}
+
+	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: view, Since: moment(0)})
+
+	assert.Equal(t, refusal.CodeNoNodes, codeOf(err))
+}
+
+// A previous instance's read neither ends a tail nor keeps it open: once the
+// current instance has stopped, the tail sends both and ends.
+func TestAPreviousInstanceDoesNotHoldTheTailOpen(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Previous, logstest.Stamped(0, "0"))
+	s.Add(web1Log, logstest.Stamped(time.Second, "1"))
+	s.End(web1Log)
+	f := webMirror(t)
+	f.store.Apply(t, finished(web1At(1)))
+	svc, _ := serviceOver(t, f, s)
 
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: podView("web-1"), Since: moment(0)})
 
 	assert.Equal(t, []string{"0", "1"}, recvLines(t, stream, 2))
 	assert.Equal(t, refusal.CodeFinished, endedWith(t, stream).Code)
-}
-
-// A tail defers NoNodes as a page does: a zone filter over a gone pod with no
-// nodes left delivers the file's rows, then ends no-nodes, since no node can bring
-// the pod back; with no row it is refused no-nodes.
-func TestATailOfAGonePodIsFilteredWithNoNodesLeft(t *testing.T) {
-	t.Parallel()
-	f := newMirror(t)
-	f.store.Mirror(t, "v1", "Pod")
-	svc, _ := serviceOver(t, f, newLogServer())
-	seed(t, svc, f, rowOf("old-1", "app"), logstore.Fill{Lines: fileLines(0)})
-	view := podSource("old-1", false)
-	view.Filters = []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}
-
-	stream := startTail(t, t.Context(), svc, TailRequest{Scope: view, Since: moment(-time.Second)})
-	assert.Equal(t, "0", recvLine(t, stream, "the cached row's line").Message)
-	assert.Equal(t, refusal.CodeNoNodes, endedWith(t, stream).Code)
-
-	view.Filters[0].Values = []string{"eu-1b"}
-	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: view, Since: moment(-time.Second)})
-	assert.Equal(t, refusal.CodeNoNodes, codeOf(err))
 }
 
 // A tail from a cursor over a scope whose one container is still starting
@@ -3992,36 +4126,24 @@ func awaitOpens(t *testing.T, backend *fakeBackend, n int) {
 	}
 }
 
-// A tail is refused when its log file fails as it opens: the file closed, or its
-// workload's gone pods unreadable.
+// A tail is refused when its log file is closed as it opens.
 func TestATailWhoseFileFailsAsItOpensIsRefused(t *testing.T) {
 	t.Parallel()
 	svc, _ := serviceOver(t, webMirror(t), newLogServer())
 	require.NoError(t, svc.files.Close())
 	_, err := svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope})
 	assert.ErrorIs(t, err, logstore.ErrClosed)
-
-	dir := t.TempDir()
-	svc, f := serviceIn(t, webMirror(t), newLogServer(), dir, testRetention)
-	fileOf(t, svc, f)
-	breakFile(t, dir, f, `DROP TABLE pod_owners`)
-	_, err = svc.TailFromCursor(t.Context(), "7", TailRequest{Scope: webScope, Since: moment(0)})
-	assert.ErrorContains(t, err, "no such table: pod_owners")
 }
 
-// A tail fails with its log file wherever the file fails under it: reading the
-// pods only the file holds, starting a tailer, walking a finished instance, or
-// walking on past what a fill wrote, its chunks or its lines.
+// A tail fails with its log file wherever the file fails under it: starting a
+// tailer, walking a finished instance, or walking on past what a fill wrote, its chunks or its lines.
 func TestATailFailsWithItsFile(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		view      Scope
-		since     *time.Time
-		gone      bool
 		afterFill bool
 		table     string
 	}{
-		"reading a gone pod":          {view: webScope, since: moment(0), gone: true},
 		"starting a tailer":           {view: webScope},
 		"walking a finished instance": {view: podView("done")},
 		"walking past a fill":         {view: podView("done"), afterFill: true},
@@ -4036,10 +4158,6 @@ func TestATailFailsWithItsFile(t *testing.T) {
 			svc, f := serviceIn(t, webMirror(t), s, dir, testRetention)
 			f.store.Apply(t, donePod())
 			fileOf(t, svc, f)
-			if c.gone {
-				fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-				f.store.Delete(t, web1())
-			}
 			table := cmp.Or(c.table, "chunks")
 			if c.afterFill {
 				svc.afterFill = func() { breakFile(t, dir, f, `DROP TABLE `+table) }
@@ -4047,7 +4165,7 @@ func TestATailFailsWithItsFile(t *testing.T) {
 				breakFile(t, dir, f, `DROP TABLE `+table)
 			}
 
-			stream := startTail(t, t.Context(), svc, TailRequest{Scope: c.view, Since: c.since})
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: c.view})
 
 			assert.ErrorContains(t, failsWith(t, stream), "no such table: "+table)
 		})
@@ -4068,45 +4186,29 @@ func TestATailWhoseWatchesCannotOpenAgainFails(t *testing.T) {
 	assert.EqualError(t, failsWith(t, stream), "no watch")
 }
 
-// A tail whose context ends while it sends ends there: in the lines of a pod only
-// the file holds, and in a walk's. The stream holds one frame, so with the first
-// read and nothing more, the tail waits on the third when the cancel lands.
+// A tail whose context ends while a walk sends ends there. The stream holds one frame,
+// so with the first read and nothing more, the tail waits on the third when the cancel
+// lands.
 func TestATailEndsWhileItSends(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
-		view Scope
-		gone bool
-	}{
-		"a gone pod's lines": {view: webScope, gone: true},
-		"a walk's lines":     {view: podView("done")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newLogServer()
-			s.Add("prod/web-1/app", logstest.Stamped(time.Second, "1"), logstest.Stamped(2*time.Second, "2"), logstest.Stamped(3*time.Second, "3"))
-			s.Add("prod/done/app", logstest.Stamped(time.Second, "1"), logstest.Stamped(2*time.Second, "2"), logstest.Stamped(3*time.Second, "3"))
-			svc, f := serviceOver(t, webMirror(t), s)
-			f.store.Apply(t, donePod())
-			if c.gone {
-				fetch(t, svc, FetchRequest{Scope: webScope, PageFrom: PageFromFirst, PageSize: 10})
-				f.store.Delete(t, web1())
-			}
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			released := f.lease.released.Load()
-			stream := startTail(t, ctx, svc, TailRequest{Scope: c.view, Since: moment(0)})
+	s := newLogServer()
+	s.Add("prod/done/app", logstest.Stamped(time.Second, "1"), logstest.Stamped(2*time.Second, "2"), logstest.Stamped(3*time.Second, "3"))
+	svc, f := serviceOver(t, webMirror(t), s)
+	f.store.Apply(t, donePod())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	released := f.lease.released.Load()
+	stream := startTail(t, ctx, svc, TailRequest{Scope: podView("done"), Since: moment(0)})
 
-			assert.Equal(t, "1", recvLine(t, stream, "the first line").Message)
-			// The tail may still be between lines: cancelled then, it never sends the second.
-			require.Eventually(t, func() bool { return len(stream.Frames) == 1 }, testutil.Timeout, time.Millisecond, "the second line to fill the buffer")
-			cancel()
-			// The tail lets its claim go once it has ended.
-			require.Eventually(t, func() bool { return f.lease.released.Load() > released }, testutil.Timeout, time.Millisecond)
+	assert.Equal(t, "1", recvLine(t, stream, "the first line").Message)
+	// The tail may still be between lines: cancelled then, it never sends the second.
+	require.Eventually(t, func() bool { return len(stream.Frames) == 1 }, testutil.Timeout, time.Millisecond, "the second line to fill the buffer")
+	cancel()
+	// The tail lets its claim go once it has ended.
+	require.Eventually(t, func() bool { return f.lease.released.Load() > released }, testutil.Timeout, time.Millisecond)
 
-			assert.Equal(t, "2", recvLine(t, stream, "the line the stream held").Message)
-			assert.NoError(t, failsWith(t, stream), "a cancel ends a tail with no error")
-		})
-	}
+	assert.Equal(t, "2", recvLine(t, stream, "the line the stream held").Message)
+	assert.NoError(t, failsWith(t, stream), "a cancel ends a tail with no error")
 }
 
 // A finished instance whose fill the connection's retirement cut before its first
@@ -4121,28 +4223,6 @@ func TestAFillARetirementCutIsReadAgain(t *testing.T) {
 
 	backend.reads.Await(t, "the fill")
 	backend.reads.Await(t, "the fill again")
-}
-
-// A tail from a moment over a workload with a label filter and no nodes to judge
-// it by reads its gone pods from the file first, then waits for nodes rather than
-// ending: a workload may run new pods.
-func TestATailOfAWorkloadWithNoNodesReadsItsGonePodsAndWaits(t *testing.T) {
-	t.Parallel()
-	f := newMirror(t, workload("apps/v1", "Deployment", "web", "dep-web", nil))
-	f.store.Mirror(t, "v1", "Pod")
-	svc, _ := serviceOver(t, f, newLogServer())
-	row := rowOf("old-1", "app")
-	row.Owners = []string{"dep-web"}
-	seed(t, svc, f, row, logstore.Fill{Lines: fileLines(0)})
-	view := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceDeployment, Name: "web"}}, Filters: []ScopeFilter{{Field: FilterZone, Values: []string{"eu-1a"}}}}
-	read := testutil.NewProbe[struct{}](64)
-	f.set(func() { f.mirrorRead = read })
-
-	stream := startTail(t, t.Context(), svc, TailRequest{Scope: view, Since: moment(-time.Second)})
-
-	assert.Equal(t, "0", recvLine(t, stream, "the gone pod's line").Message)
-	read.Await(t, "the open's resolve")
-	read.Await(t, "the resolve asked again")
 }
 
 // A walk of streams one at a time stops each later stream once an earlier one spent
@@ -4413,7 +4493,7 @@ func tailOfTwoInstances(t *testing.T, s *logstest.Server) (f *cursorTail, previo
 		line := logstore.Line{TS: at(time.Hour + time.Duration(instance+1)*time.Second).UnixNano(), Message: message}
 		seed(t, svc, fake, row, logstore.Fill{Lines: []logstore.Line{line}, AtBeginning: true, AtEnd: instance == 0})
 	}
-	require.NoError(t, f.admit(t.Context(), tg.streams, true))
+	require.NoError(t, f.admit(t.Context(), tg.streams))
 	out = make(chan TailFrame, 8)
 	f.out, f.maxMessage, f.names = out, 1024, []string{"kubelet"}
 	readers := f.wanted[0].readers
@@ -4515,32 +4595,6 @@ func TestAReconcileThatPassesTheTurnTakesUpTheNext(t *testing.T) {
 	assert.NotNil(t, current.h)
 }
 
-// A previous log a source starts to lead to once the running instance has sent a line
-// is not read: its lines would come after a later instance's.
-func TestAPreviousLogThatJoinsLateIsNotRead(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add(web1Previous, logstest.Stamped(time.Second, "a1"))
-	orphan := web1At(1)
-	orphan["metadata"].(map[string]any)["ownerReferences"] = []any{controller("apps/v1", "ReplicaSet", "other", "uid-other")}
-	f := newMirror(t, append(webObjects(), orphan)...)
-	svc, _ := serviceOver(t, f, s)
-	previousOfWeb := webScope.Sources[0]
-	previousOfWeb.Previous = true
-	stream := startTail(t, t.Context(), svc, TailRequest{Sources: []ScopeSource{web1Scope.Sources[0], previousOfWeb}, Since: moment(0)})
-	closeSnapshot(t, f, f.pods)
-	s.Add(web1Log, logstest.Stamped(time.Hour, "b1"))
-	require.Equal(t, "b1", recvLine(t, stream, "the running instance's line").Message)
-
-	resolveWeb1(t, f, web1At(1))
-	s.Add(web1Log, logstest.Stamped(time.Hour+time.Second, "b2"))
-
-	assert.Equal(t, "b2", recvLine(t, stream, "the next line").Message)
-	// A negative assertion, so a bounded window: a read of a log this short is at once.
-	testutil.NoRecv(t, stream.Frames, 100*time.Millisecond, "a line of the instance before")
-	assert.Empty(t, s.RequestsOf(web1Previous))
-}
-
 // The running instance is read only while a source leads to it, though another leads
 // to the instance before it.
 func TestARunningInstanceNoSourceLeadsToIsNotRead(t *testing.T) {
@@ -4568,7 +4622,7 @@ func TestARunningInstanceNoSourceLeadsToIsNotRead(t *testing.T) {
 }
 
 // An instance the caller holds a line of leaves a hole when its end is lost, though
-// this tail sent none of it.
+// this tail sent none of it, and the tail says why.
 func TestTheLostEndOfAnInstanceTheCallerHoldsIsAGap(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
@@ -4583,6 +4637,7 @@ func TestTheLostEndOfAnInstanceTheCallerHoldsIsAGap(t *testing.T) {
 
 	restartWeb1To(t, f, s, 1, logstest.Stamped(time.Hour+3*time.Second, "b1"))
 
+	assert.Contains(t, recvNotice(t, stream, "the notice").Message, "forbidden")
 	gapped(t, recvLine(t, stream, "the new instance's line"), at(time.Hour))
 }
 
@@ -4715,7 +4770,7 @@ func TestARetiredPreviousLogThatFailedSaysSo(t *testing.T) {
 	mirror.store.Apply(t, web1At(1))
 	svc, fake := serviceOver(t, mirror, newLogServer())
 	f, tg, _ := resolvedTail(t, t.Context(), svc, fake, bothSources("web-1", true))
-	require.NoError(t, f.admit(t.Context(), tg.streams, true))
+	require.NoError(t, f.admit(t.Context(), tg.streams))
 	previous := f.wanted[0].turn()
 	previous.failure = &kubelet.StatusError{Code: http.StatusServiceUnavailable, Message: "busy"}
 	previous.hold = &wait{rd: previous}
@@ -4737,7 +4792,7 @@ func TestAWalkPastLinesStartsTheClockAgain(t *testing.T) {
 	f, tg, _ := resolvedTail(t, t.Context(), svc, fake, web1Scope)
 	f.scope.Grep, f.grep = "nothing", regexp.MustCompile("nothing")
 	seed(t, svc, fake, rowOf("web-1", "app"), whole(fileLines(time.Hour+time.Second))...)
-	require.NoError(t, f.admit(t.Context(), tg.streams, true))
+	require.NoError(t, f.admit(t.Context(), tg.streams))
 	rd := f.wanted[0].turn()
 	rd.clock = &wait{rd: rd}
 	f.lines, f.bytes = tailBatch, tailBatchBytes
@@ -4841,6 +4896,9 @@ func TestSavedLinesPastAStretchNoReadServedAreSent(t *testing.T) {
 
 			restartWeb1To(t, f, s, 1, logstest.Stamped(half+time.Minute, "b1"))
 
+			if !stalled {
+				assert.Contains(t, recvNotice(t, stream, "the notice").Message, "gone")
+			}
 			saved := recvLine(t, stream, "the saved line")
 			assert.Equal(t, strconv.Itoa(int(half/time.Second)), saved.Message)
 			gapped(t, saved, first.Timestamp)
@@ -4873,83 +4931,6 @@ func TestATailLetsGoOfTheRowOfAnInstanceItHasRead(t *testing.T) {
 	assert.Equal(t, "on", recvLine(t, stream, "web-2's line").Message)
 }
 
-// tailOfALatePrevious is a tail of web-1's running app container and of a workload's
-// previous logs, which leads to web-1 only once resolveWeb1 gives the pod its owner.
-// The previous instance's file row holds fill.
-func tailOfALatePrevious(t *testing.T, s *logstest.Server, fill logstore.Fill) (*fakeService, *cluster.Stream[TailFrame]) {
-	t.Helper()
-	orphan := web1At(1)
-	orphan["metadata"].(map[string]any)["ownerReferences"] = []any{controller("apps/v1", "ReplicaSet", "other", "uid-other")}
-	f := newMirror(t, append(webObjects(), orphan)...)
-	svc, _ := serviceOver(t, f, s)
-	seed(t, svc, f, rowOf("web-1", "app"), fill)
-	previousOfWeb := webScope.Sources[0]
-	previousOfWeb.Previous = true
-	scope := Scope{Sources: []ScopeSource{web1Scope.Sources[0], previousOfWeb}}
-	return f, startTail(t, t.Context(), svc, TailRequest{Scope: scope, Since: moment(0)})
-}
-
-// An instance the file read passed at the open is read on from there once a source
-// leads to it, so no line of it is sent twice.
-func TestAnInstanceReadFromTheFileAtOpenIsReadOnFromThere(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	a1 := logstore.Line{TS: at(time.Second).UnixNano(), Message: "a1"}
-	f, stream := tailOfALatePrevious(t, s, logstore.Fill{Lines: []logstore.Line{a1}, AtBeginning: true, AtEnd: true})
-	require.Equal(t, "a1", recvLine(t, stream, "the line only the file holds").Message)
-	closeSnapshot(t, f, f.pods)
-
-	resolveWeb1(t, f, web1At(1))
-	require.Eventually(t, func() bool { return len(s.RequestsOf(web1Log)) > 0 }, testutil.Timeout, time.Millisecond, "the running instance read")
-	s.Add(web1Log, logstest.Stamped(time.Hour, "b1"))
-
-	assert.Equal(t, "b1", recvLine(t, stream, "the running instance's line").Message)
-}
-
-// The lines the file lacked before those read at the open are not read late, out of
-// order, so a notice says they may be missing.
-func TestLinesTheFileLackedAtTheOpenAreNoticed(t *testing.T) {
-	t.Parallel()
-	s := newLogServer()
-	s.Add(web1Previous, logstest.Stamped(time.Second, "a1"), logstest.Stamped(2*time.Second, "a2"), logstest.Stamped(3*time.Second, "a3"))
-	a2 := logstore.Line{TS: at(2 * time.Second).UnixNano(), Message: "a2"}
-	f, stream := tailOfALatePrevious(t, s, logstore.Fill{Lines: []logstore.Line{a2}})
-	require.Equal(t, "a2", recvLine(t, stream, "the line only the file holds").Message)
-	closeSnapshot(t, f, f.pods)
-
-	resolveWeb1(t, f, web1At(1))
-
-	frame := testutil.Recv(t, stream.Frames, "the notice")
-	require.NotNil(t, frame.Notice)
-	assert.Contains(t, frame.Notice.Message, errMissedStart.Error())
-	assert.Equal(t, "a3", recvLine(t, stream, "the line past those of the file").Message)
-}
-
-// Two pods whose runtimes gave the same id are two instances: what the file read sent
-// of one, or the caller has of it, says nothing of the other.
-func TestAnInstanceIsNamedByItsPodToo(t *testing.T) {
-	t.Parallel()
-	svc, fake := serviceOver(t, webMirror(t), newLogServer())
-	f, tg, rows := resolvedTail(t, t.Context(), svc, fake, web1Scope)
-	st := tg.streams[0]
-	other := st.run()
-	other.PodName = "web-9"
-	f.onlyRead = map[logline.Cursor]fileRead{other: {last: logstore.Pos{TS: at(24 * time.Hour).UnixNano()}}}
-
-	require.NoError(t, f.admit(t.Context(), tg.streams, true))
-	assert.Equal(t, f.start.keyFor(pageStream{row: rows[0]}), f.wanted[0].readers[0].wm)
-	f.wanted[0].readers[0].letGo()
-
-	st.last = "before"
-	f.target.streams = []stream{st}
-	f.start.seen = map[logline.ContainerKey]logline.RunPlace{st.run().ContainerKey: {ContainerID: st.gen.instance}}
-	previous := rows[0]
-	previous.ContainerID = "before"
-	assert.True(t, f.passed(pageStream{row: previous}))
-	previous.PodName = "web-9"
-	assert.False(t, f.passed(pageStream{row: previous}))
-}
-
 // A clock that runs out with the fill's answer on its way leaves the reader to take it:
 // the answer is progress.
 func TestAReadThatAnsweredIsNotRetired(t *testing.T) {
@@ -4972,9 +4953,9 @@ func TestAReadThatAnsweredIsNotRetired(t *testing.T) {
 func TestATailFromALineOfAnInstanceReadsNoneBeforeIt(t *testing.T) {
 	t.Parallel()
 	for name, scope := range map[string]Scope{
-		"previous first":         bothSources("web-1", true),
-		"current first":          bothSources("web-1", false),
-		"only the file holds it": web1Scope,
+		"previous first": bothSources("web-1", true),
+		"current first":  bothSources("web-1", false),
+		"a plain source": web1Scope,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -5048,6 +5029,28 @@ func TestARefusalOutOfTheViewIsKept(t *testing.T) {
 	assert.Empty(t, s.RequestsOf(web1Log))
 }
 
+// A log that broke off past lines read, while its container was out of the view, is
+// kept as a refusal is: the reader asks for no more of it.
+func TestALogThatBrokeOffOutOfTheViewIsKept(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	svc, fake := serviceOver(t, newMirror(t, append(webObjects(), web1At(1))...), s)
+	f, tg, _ := resolvedTail(t, t.Context(), svc, fake, web1Scope)
+	require.NoError(t, f.admit(t.Context(), tg.streams))
+	rd := f.wanted[0].readers[0]
+	require.Equal(t, askPrevious, rd.st.ask())
+	rd.fill = &gapFill{rd: rd, ask: rd.st.ask(), cancel: func() {}}
+	t.Cleanup(rd.letGo)
+	f.wanted = nil
+
+	require.NoError(t, f.filledGap(t.Context(), fillDone{
+		fill: rd.fill, out: streamFill{fromKey: true, err: &kubelet.StatusError{Code: http.StatusBadRequest, Message: "failed to read log file"}}, release: func() {},
+	}))
+
+	assert.Equal(t, readerRefused, rd.state)
+	assert.ErrorContains(t, rd.failure, "failed to read log file")
+}
+
 // A read that dropped out of the view is not held against the reader: it reads on.
 func TestADropOutOfTheViewIsForgotten(t *testing.T) {
 	t.Parallel()
@@ -5066,7 +5069,7 @@ func tailOfAFill(t *testing.T, s *logstest.Server) (*cursorTail, target, *instan
 	t.Helper()
 	svc, fake := serviceOver(t, webMirror(t), s)
 	f, tg, _ := resolvedTail(t, t.Context(), svc, fake, web1Scope)
-	require.NoError(t, f.admit(t.Context(), tg.streams, true))
+	require.NoError(t, f.admit(t.Context(), tg.streams))
 	out := make(chan TailFrame, 8)
 	f.out, f.maxMessage, f.names = out, 1024, []string{"kubelet"}
 	rd := f.wanted[0].readers[0]

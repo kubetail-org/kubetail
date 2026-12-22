@@ -32,10 +32,12 @@ type Scope struct {
 
 // ScopeSource is one resource a scope reads, in its Namespace, by Kind and Name: its
 // Containers by exact name; with none named, every container when AllContainers
-// is set, else each pod's default container; and Previous for the instance
-// before the last restart, which is finished. UID, when set, binds the source to
-// the object of that UID: one recreated under the name is another object, which
-// the source reads as missing.
+// is set, else each pod's default container. It reads the current and the previous
+// instance of each, the previous being the one before the last restart, or with
+// Previous the previous alone. A pod the cluster no longer runs, and an instance
+// before the previous, are not read. UID, when set, binds the source to the object of
+// that UID: one recreated under the name is another object, which the source reads as
+// missing.
 type ScopeSource struct {
 	Namespace     string     `json:"namespace"`
 	Kind          SourceKind `json:"kind"`

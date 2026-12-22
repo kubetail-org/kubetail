@@ -21,7 +21,6 @@ import (
 	"errors"
 	"fmt"
 	"iter"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -107,8 +106,10 @@ const (
 // writes, shared by every tail of it. The tail has one reader per instance, whichever
 // sources lead to it, walked from its own watermark on every commit, so a line goes out
 // once. Lines are ordered per container: an instance's in line order, after every
-// earlier instance's. A scope with no container yet — a Job not
-// scheduled, a Deployment at zero — waits for its pods.
+// earlier instance's. An instance that restarts twice while it is read is sent as far
+// as the file holds it whole; a Gap marks the rest when a line of its container was
+// sent. A scope with no container yet — a Job
+// not scheduled, a Deployment at zero — waits for its pods.
 //
 //  1. A tail starts from now, from Since, a moment whose lines are in, or from
 //     Cursor, a page's Next or Follow, whose scope it reads. Cursor beside Since,
@@ -123,14 +124,10 @@ const (
 //     ForModel, cut after logline.ForModel.
 //  5. A stream the server refuses, ends or finds too loud sends a stream-skipped
 //     Notice once, unless the server ends it because its container is waiting to
-//     start. The rest of an instance no source leads to since a restart is a Gap
+//     start. The rest of an instance that lost its place to a restart is a Gap
 //     instead, when it cannot be read.
 //  6. A tail hands out no cursor: what a caller needs to go on is its start
 //     and the lines it saw, sent back as Seen.
-//  7. A tail whose start is not now first reads the instances only the file
-//     holds, its Pod sources' and its workloads' pods the mirror no longer holds,
-//     from its start to their ends, then tails. A scope of gone pods alone under
-//     a label filter the mirror has no nodes for then ends no-nodes.
 //
 // A tail that ends for a reason the user can read — the claim revoked, the
 // cluster refusing the user's credentials, every container of the scope stopped,
@@ -168,7 +165,7 @@ func (s *Service) TailFromCursor(ctx context.Context, id cluster.ClusterID, q Ta
 		dueHub: mpsc.New[*wait](0, mpsc.WithKeepOpen()), endedHub: mpsc.New[*handle](0, mpsc.WithKeepOpen()),
 		filled: make(chan fillDone),
 	}
-	if err := f.open(owned, q.Since == nil && q.Cursor == nil); err != nil {
+	if err := f.open(owned); err != nil {
 		stop()
 		f.close()
 		return openFailed(ctx, q, err)
@@ -247,12 +244,12 @@ func cursorStart(s string, seen []string) (pageCursor, error) {
 }
 
 // open takes what the tail reads over: a claim on the cluster, the cache's log
-// file, the rows of the instances only the file holds, which it reads first, and
-// its mirror watches. A tail from now reads no such instance, since nothing of
-// one is stamped after now. A label filter the mirror has no nodes for is refused
-// here only with no such instance to read; with one, run reads it first.
-func (f *cursorTail) open(ctx context.Context, fromNow bool) error {
+// file and its mirror watches. A label filter the mirror has no nodes for is refused.
+func (f *cursorTail) open(ctx context.Context) error {
 	t := f.target
+	if t.noNodes != nil {
+		return t.noNodes
+	}
 	var err error
 	if f.claim, err = kubelet.Open(ctx, f.s.clusters, f.id, t.serverUID, f.s.retry); err != nil {
 		return err
@@ -263,17 +260,8 @@ func (f *cursorTail) open(ctx context.Context, fromNow bool) error {
 	if f.file, err = f.s.files.OpenOrCreate(int64(t.cacheID)); err != nil {
 		return err
 	}
-	if !fromNow {
-		start := pageQuery{scope: f.scope, mode: logline.Newer, cur: &f.start}
-		if f.only, f.releaseOnly, err = f.s.fileOnlyStreams(ctx, f.file, t, []pageQuery{start}); err != nil {
-			return err
-		}
-		f.only = slices.DeleteFunc(f.only, f.passed)
-	}
-	if t.noNodes != nil && len(f.only) == 0 {
-		return t.noNodes
-	}
-	f.notePods(t)
+	_, index := f.live()
+	f.notePods(index, t)
 	return f.watch(ctx, t.cacheID)
 }
 
@@ -283,9 +271,6 @@ func (f *cursorTail) close() {
 		if rd.releaseRow != nil {
 			rd.releaseRow()
 		}
-	}
-	if f.releaseOnly != nil {
-		f.releaseOnly()
 	}
 	if f.file != nil {
 		f.file.Close()
@@ -409,13 +394,6 @@ type cursorTail struct {
 	backends []kubelet.Backend
 	names    []string
 	target   target
-	// only is the instances of the scope's Pod sources only the file holds, read
-	// once before anything is tailed, and releaseOnly lets go of their rows.
-	only        []pageStream
-	releaseOnly func()
-	// onlyRead is what was sent of each of those instances: a source that leads to one
-	// later reads on from there.
-	onlyRead map[logline.Cursor]fileRead
 	out      chan<- TailFrame
 	// w is the tail's mirror watches, nil while they are to be opened again.
 	w *watches
@@ -476,9 +454,8 @@ type cursorTail struct {
 	unbrought bool
 }
 
-// run reads the instances only the file holds, brings the readers to the target,
-// then follows the view's pods and walks the readers on every commit until an
-// ending.
+// run brings the readers to the target, then follows the view's pods and walks the
+// readers on every commit until an ending.
 func (f *cursorTail) run(ctx context.Context) error {
 	defer func() {
 		for rd := range f.readers() {
@@ -488,105 +465,10 @@ func (f *cursorTail) run(ctx context.Context) error {
 			f.pings.Close()
 		}
 	}()
-	if err := f.readOnly(ctx); err != nil {
-		return err
-	}
-	if f.target.noNodes != nil {
-		// A scope of gone pods alone has nothing a node could bring back: it ends
-		// no-nodes, as a page is refused.
-		if f.onlyGonePods() {
-			return f.target.noNodes
-		}
-		f.askAgain()
-	}
 	if err := f.bring(ctx, f.target); err != nil {
 		return err
 	}
 	return f.relay(ctx)
-}
-
-// fileRead is what readOnly sent of one instance: its last line, and whether the file
-// lacked lines before the first that the cluster may hold.
-type fileRead struct {
-	last        logstore.Pos
-	missedStart bool
-}
-
-// passed is whether the caller has a line of the instance that runs after ps's, its
-// container's last one, so that ps's lines would take the container back.
-func (f *cursorTail) passed(ps pageStream) bool {
-	return slices.ContainsFunc(f.target.streams, func(st stream) bool {
-		before := st.run()
-		before.ContainerID = st.last
-		return before == ps.run() && st.gen.instance == st.current && f.start.holds(st.run())
-	})
-}
-
-// readOnly sends the lines of the instances only the file holds, from the start
-// cursor to their ends, then lets their rows go: one newer read through the page
-// engine, a page of MaxPageSize at a time, each going on from the last's edge as
-// a Next does. They never grow, so they are read once, and no backend serves them.
-func (f *cursorTail) readOnly(ctx context.Context) error {
-	if len(f.only) == 0 {
-		return nil
-	}
-	defer func() {
-		f.releaseOnly()
-		f.releaseOnly = nil
-	}()
-	f.onlyRead = map[logline.Cursor]fileRead{}
-	missedStart := map[logline.Cursor]bool{}
-	for _, ps := range f.only {
-		// Before the read, since another view's page may fill the hole after it.
-		chunks, err := f.file.Chunks(ctx, ps.row.ID, "")
-		if err != nil { // coverage:ignore only the file failing between finding the rows and reading them
-			return err
-		}
-		first := segmentsFrom(logstore.CoverageOf(chunks, f.names, nil), f.start.keyFor(ps), logline.Newer)[0]
-		missedStart[ps.run()] = first.gap != nil && first.gap.Live()
-	}
-	cur := f.start
-	for {
-		q := pageQuery{scope: f.scope, grep: f.grep, mode: logline.Newer, cur: &cur, limit: MaxPageSize, grepAll: true}
-		ms, err := f.s.pageOver(ctx, f.id, f.target, f.file, f.only, "", q)
-		if err != nil {
-			return err
-		}
-		m := ms[0]
-		for _, line := range m.skipped { // coverage:ignore a stream only the file holds is never filled, so never skipped
-			if !send(ctx, f.out, TailFrame{Notice: &Notice{refusal.CodeStreamSkipped, line}}) {
-				return ctx.Err()
-			}
-		}
-		for _, rec := range m.records {
-			if !f.sendLine(ctx, rec) {
-				return ctx.Err()
-			}
-			run := logline.CursorOf(rec)
-			run.Timestamp, run.Ordinal = time.Time{}, 0
-			f.onlyRead[run] = fileRead{last: lineOf(rec).Pos, missedStart: missedStart[run]}
-		}
-		if m.cut.IsZero() {
-			return nil
-		}
-		next, _ := cur.edges(m)
-		// A cut page that moves no stream would be read again forever.
-		if maps.Equal(next.seen, cur.seen) { // coverage:ignore a guard: a cut page moves the stream it cut
-			return errors.New("tail: a page of the instances only the file holds did not move")
-		}
-		cur = next
-	}
-}
-
-// onlyGonePods is whether every source of the scope is a Pod source whose pod the
-// mirror no longer holds.
-func (f *cursorTail) onlyGonePods() bool {
-	for _, src := range f.scope.Sources {
-		if _, live := f.target.pods[src.Namespace+"/"+src.Name]; src.Kind != SourcePod || live {
-			return false
-		}
-	}
-	return true
 }
 
 // relay walks the readers each ping names and reconciles the readers on every event
@@ -798,13 +680,14 @@ func (f *cursorTail) ended(ctx context.Context, h *handle) error {
 
 // failed takes how rd stopped being read, by its tailer's end or a fill that failed,
 // letting its tailer go: an ending of the tail when it was the cluster refusing the
-// user's credentials. A carried reader gives up. A read the connection dropped, or
-// the server failed, is held for its backoff, and so is a clean end on an instance
-// the view sees running, since a proxy or the API server can close an idle stream.
-// Any other end is the server's answer for this log, and stops the reader, on its turn
-// if it waits for one: its tailer's lines go out first. One that ended on an error says
-// so in a stream-skipped notice, unless the server only answered that its container is
-// waiting to start or its pod is gone.
+// user's credentials. A reader no source leads to gives up. A read the connection
+// dropped, or the server failed, is held for its backoff, and so is a clean end on an
+// instance the view sees running, since a proxy or the API server can close an idle
+// stream. Any other end is the server's answer for this log, and stops the reader, on
+// its turn if it waits for one: its tailer's lines go out first. One that ended on an
+// error says so in a stream-skipped notice, unless the server only answered that its
+// container is waiting to start or its pod is gone. A previous log the server does not
+// serve never will be, so its reader gives up instead: what the file holds of it is sent.
 func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) error {
 	ran := time.Duration(0)
 	if rd.h != nil {
@@ -825,6 +708,11 @@ func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) 
 	case rd.c.turn() != rd:
 		rd.refuse(err)
 		return nil
+	case rd.st.unserved(err):
+		f.notice(ctx, rd, err)
+		rd.giveUp()
+		f.rejudge = true
+		return f.walkContainers(ctx, rd.c)
 	}
 	rd.stop(err)
 	f.rejudge = true
@@ -838,7 +726,7 @@ func (f *cursorTail) failed(ctx context.Context, rd *instanceReader, err error) 
 }
 
 // notice says in a stream-skipped notice that rd failed on err. It goes out once a
-// generation, since rd has just stopped at this one, is retired or is new.
+// generation, since rd has just stopped at this one, given up or been retired.
 func (f *cursorTail) notice(ctx context.Context, rd *instanceReader, err error) {
 	send(ctx, f.out, TailFrame{Notice: &Notice{refusal.CodeStreamSkipped, skippedLine(rd.st.key, err)}}) // false is the tail ending, which the loop sees
 }
@@ -1044,10 +932,11 @@ func (f *cursorTail) dropReaders() error {
 }
 
 // admit files streams, off one resolve, and brings the containers they are of into
-// the view: each instance the tail has no reader for gets one, from the tail's start
-// or past what readOnly sent of it, and every reader of the container that is not done
-// sees what the resolve says of it. asked is whether a source leads to each.
-func (f *cursorTail) admit(ctx context.Context, streams []stream, asked bool) error {
+// the view: each instance the tail has no reader for gets one, from the tail's start,
+// and every reader of the container that is not done sees what the resolve says of it. A
+// previous instance no source asks for that finished before the start has nothing to
+// send, so it is done.
+func (f *cursorTail) admit(ctx context.Context, streams []stream) error {
 	rows, err := fileStreams(ctx, f.file, streams)
 	if err != nil {
 		return err
@@ -1057,15 +946,17 @@ func (f *cursorTail) admit(ctx context.Context, streams []stream, asked bool) er
 		rd := c.reader(st.gen.instance)
 		if rd == nil {
 			rd = &instanceReader{st: st, row: rows[i].ID, wm: f.start.keyFor(pageStream{row: rows[i]}), begun: f.start.holds(st.run())}
-			if sent, ok := f.onlyRead[st.run()]; ok {
-				rd.wm, rd.begun = sent.last, true
-				if asked && sent.missedStart {
-					f.notice(ctx, rd, errMissedStart)
-				}
+			// A finish time has whole seconds.
+			finishedBefore := st.finishedAt != 0 && st.finishedAt+int64(time.Second) <= rd.wm.TS
+			if finishedBefore && st.optional() {
+				rd.state = readerDone
+			}
+			if len(c.readers) == 0 && !finishedBefore && f.start.lostEnd(st) {
+				c.markMissed(rd.wm)
 			}
 			c.add(rd)
 		}
-		rd.asked = asked
+		rd.asked = true
 		c.see(st)
 		if rd.state != readerDone && rd.releaseRow == nil {
 			rd.releaseRow = f.file.Hold(rd.row)
@@ -1091,30 +982,14 @@ func (f *cursorTail) want(name podContainer) *containerTail {
 	return c
 }
 
-// middles is the middle instance of each container the view holds that has one.
-func (f *cursorTail) middles() []stream {
-	var out []stream
-	for _, c := range f.wanted {
-		if st, ok := c.middle(); ok {
-			out = append(out, st)
-		}
-	}
-	return out
-}
-
 // bring brings the readers to t, walks those with news, and ends the tail when the
 // view has nothing left to read: every reader ended, and no container waiting to
 // start with a source that reads its current log. A view with no container waits for
 // one.
 func (f *cursorTail) bring(ctx context.Context, t target) error {
 	f.wanted, f.unbrought = nil, false
-	if err := f.admit(ctx, t.streams, true); err != nil {
+	if err := f.admit(ctx, t.streams); err != nil {
 		return err
-	}
-	if middles := f.middles(); len(middles) > 0 {
-		if err := f.admit(ctx, middles, false); err != nil { // coverage:ignore only the file failing between two filings
-			return err
-		}
 	}
 	f.pauseUnwanted()
 	// A walk that ends a reader lets the next out of its backoff, to be taken up too.
@@ -1315,8 +1190,8 @@ const (
 // keeping the lines the grep passes for the next send and moving the watermark to
 // the last line it read. At a live gap it holds the watermark and starts a fill of
 // the gap, then stops: the fill's end walks the reader again. With no request left
-// that serves the instance, rd gives up there instead and is walked on. A reader
-// already filling is not walked.
+// that serves the instance, rd leaves there instead. A reader already filling is not
+// walked.
 func (f *cursorTail) walk(ctx context.Context, rd *instanceReader) (walkEnd, error) {
 	if rd.fill != nil {
 		return walkWhole, nil
@@ -1405,7 +1280,11 @@ func (f *cursorTail) walk(ctx context.Context, rd *instanceReader) (walkEnd, err
 		// The cluster refuses what the gap needs, and the saved lines are past it.
 		rd.saved = nil
 		return walkPart, nil
-	case rd.state != readerAsking || rd.st.ask() == askNone:
+	case rd.st.ask() == askNone:
+		rd.leave()
+		f.rejudge = true
+		return walkPart, nil
+	case rd.state != readerAsking:
 		rd.giveUp()
 		return walkPart, nil
 	}
@@ -1434,9 +1313,6 @@ func (f *cursorTail) reach(cov logstore.Coverage, rd *instanceReader, committed 
 	}
 	return reach, nil
 }
-
-// errMissedStart is an instance the open read from a file that lacked its first lines.
-var errMissedStart = errors.New("logs: lines before the first one sent may be missing")
 
 // errStalled is a read given up with no answer: it held up a later instance.
 var errStalled = errors.New("logs: no answer in time, so its log was skipped")
@@ -1521,8 +1397,8 @@ func (f *cursorTail) readGap(ctx context.Context, fl *filler, g logstore.Gap, wm
 // read nothing is judged as its failure says. Otherwise the reader is walked on across
 // the gap, unless it lost its tailer in the meantime, when the next attach walks it
 // from its watermark. Nothing of a container that left the view reaches it, but a
-// carried reader that failed is spent all the same, and a refusal is kept: neither log
-// is asked for again.
+// reader no source leads to that failed is spent all the same, and a refusal is kept:
+// neither log is asked for again.
 func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 	rd := d.fill.rd
 	if rd.fill != d.fill {
@@ -1537,7 +1413,9 @@ func (f *cursorTail) filledGap(ctx context.Context, d fillDone) error {
 	if d.out.wrote && f.s.afterFill != nil {
 		f.s.afterFill()
 	}
-	failed, cause := d.out.gone || !d.out.fromKey, d.out.err
+	// A log that broke off past the lines read failed as one that gave none: the
+	// lines are the file's.
+	failed, cause := d.out.gone || !d.out.fromKey || rd.st.unserved(d.out.err), d.out.err
 	switch {
 	case d.out.gone: // coverage:ignore only a sweep between filing the row and the tail holding it
 		// The row went before the tail held it: its pod is gone.
@@ -1668,11 +1546,12 @@ func (f *cursorTail) live() (Scope, []int) {
 }
 
 // notePods keeps the UID of each unbound Pod source's pod t holds, unless one is
-// kept.
-func (f *cursorTail) notePods(t target) {
-	for i, src := range f.scope.Sources {
+// kept: t is resolved over the sources at index in scope.
+func (f *cursorTail) notePods(index []int, t target) {
+	for j, i := range index {
+		src := f.scope.Sources[i]
 		if src.Kind == SourcePod && src.UID == "" && f.podUIDs[i] == "" {
-			f.podUIDs[i] = t.pods[src.Namespace+"/"+src.Name]
+			f.podUIDs[i] = t.sourceUIDs[j]
 		}
 	}
 }
@@ -1693,11 +1572,7 @@ func (f *cursorTail) sourcesGone(index []int, t target) (bool, error) {
 		delete(f.deleted, i)
 		var gone bool
 		if src.Kind == SourcePod {
-			held, first := t.pods[src.Namespace+"/"+src.Name], cmp.Or(src.UID, f.podUIDs[i])
-			if src.UID != "" && held != src.UID {
-				// Another source's read of a pod of its name.
-				held = ""
-			}
+			held, first := t.sourceUIDs[j], cmp.Or(src.UID, f.podUIDs[i])
 			gone = deleted && (held == "" || held != uid) ||
 				first != "" && held != "" && held != first ||
 				first != "" && held == "" && f.snapshot
@@ -1708,7 +1583,7 @@ func (f *cursorTail) sourcesGone(index []int, t target) (bool, error) {
 			f.gone[i], newly, f.unbrought = true, true, true
 		}
 	}
-	f.notePods(t)
+	f.notePods(index, t)
 	var names, podNames []string
 	for i, src := range f.scope.Sources {
 		if !f.gone[i] {
