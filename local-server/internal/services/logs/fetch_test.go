@@ -3349,8 +3349,8 @@ func TestAPreviousLogThatBreaksOffPartWayIsNamedOnItsPage(t *testing.T) {
 	}
 }
 
-// breaksOnce serves s, but the first request for the previous log gets sent, then a
-// body that ends short of its length.
+// breaksOnce serves s, but answers the first request for the previous log with sent
+// alone, in a body that ends short of its length: io.ErrUnexpectedEOF on every run.
 func breaksOnce(s *logstest.Server, sent string) http.Handler {
 	var broke atomic.Bool
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -3363,10 +3363,10 @@ func breaksOnce(s *logstest.Server, sent string) http.Handler {
 	})
 }
 
-// A read whose connection drops after some lines names its stream, and the page is
-// cut at the last of them: the current run's lines wait for the ones still owed, and
-// the next page has every line left, once.
-func TestAReadThatBreaksAfterSomeLinesIsNamedAndCutsThePage(t *testing.T) {
+// A read whose connection drops part way names its stream, and the page is cut at
+// the last line read: the current run's lines wait for the ones still owed, and the
+// next page has every line left, once.
+func TestAReadThatFailsPartWayIsNamedAndCutsThePage(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	a1 := logstest.Stamped(time.Minute, "a1")
@@ -3383,15 +3383,29 @@ func TestAReadThatBreaksAfterSomeLinesIsNamedAndCutsThePage(t *testing.T) {
 	assert.Empty(t, next.Notices)
 }
 
-// A broken read none of whose lines pass the grep leaves the page empty but not
-// refused: it moved on, so its Next reads the rest.
-func TestABrokenReadWithNoMatchIsNotRefused(t *testing.T) {
+// A read that fails past the lines its page needs is not named: the page has them.
+func TestAReadThatFailsPastWhatThePageNeedsIsNotNamed(t *testing.T) {
+	t.Parallel()
+	backend := newFakeBackend()
+	// A page needs one line past its size, to tell that it was cut.
+	backend.set("web-1/app", fakeRead{lines: web1Lines(time.Second, 2*time.Second), err: errors.New("connection reset")})
+	svc, _ := serviceOn(t, backend)
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 1})
+	assert.Equal(t, []string{"1"}, messages(page.Records))
+	assert.Empty(t, page.Notices)
+}
+
+// A read that fails part way, none of whose lines pass the grep, leaves the page
+// empty but not refused: it moved on, so its Next reads the rest.
+func TestAReadThatFailsPartWayWithNoMatchIsNotRefused(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	a1 := logstest.Stamped(time.Minute, "a1")
 	s.Add(web1Previous, a1, logstest.Stamped(2*time.Minute, "a2"))
 	svc, _ := serviceOver(t, newMirror(t, append([]map[string]any{web1At(1)}, webNodes()...)...), breaksOnce(s, a1))
-	scope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", Previous: true}}, Grep: "a2"}
+	scope := podSource("web-1", true)
+	scope.Grep = "a2"
 
 	page := fetch(t, svc, FetchRequest{Scope: scope, PageFrom: PageFromFirst, PageSize: 10})
 	assert.Empty(t, page.Records)
@@ -3400,9 +3414,9 @@ func TestABrokenReadWithNoMatchIsNotRefused(t *testing.T) {
 	assert.Equal(t, []string{"a2"}, messages(goOn(t, svc, page.Page.Next, 10).Records))
 }
 
-// A page read newest first names a stream whose read breaks between its windows too,
+// A page read newest first names a stream whose read fails between its windows too,
 // and its Prev reads on from the last window that completed.
-func TestABackwardReadThatBreaksAfterAWindowIsNamed(t *testing.T) {
+func TestABackwardReadThatFailsAfterAWindowIsNamed(t *testing.T) {
 	t.Parallel()
 	s := newLogServer()
 	s.Add(web1Log, logstest.LineEvery(60)...)
