@@ -290,7 +290,8 @@ func TestARunningConsoleCommandStreamsAndStops(t *testing.T) {
 	rx := tl.WatchConsoleState()
 	defer rx.Close()
 
-	number, err := tl.StartConsoleCommand(ConsoleRequest{Command: "echo first; printf partial; " + h.command("; wait")})
+	// blocked, not wait: a bash that outlives the sleep would report its kill in the output.
+	number, err := tl.StartConsoleCommand(ConsoleRequest{Command: "echo first; printf partial; " + h.command(blocked(t))})
 	require.NoError(t, err)
 	h.awaitStarted(t)
 	for {
