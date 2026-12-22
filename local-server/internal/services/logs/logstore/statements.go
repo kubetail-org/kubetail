@@ -42,6 +42,10 @@ const (
 	stmtTrimChunks
 	stmtCutChunks
 	stmtClearAtEnd
+	stmtSelectRestart
+	stmtSelectRestarted
+	stmtDropUnprovenLines
+	stmtDropUnprovenChunks
 	stmtWalkForward
 	stmtWalkBackward
 	stmtEvictLines
@@ -87,7 +91,7 @@ var statements = []sqlstmt.Statement{
 		UPDATE streams SET is_default = (container_name = ?4)
 		WHERE namespace = ?1 AND pod_name = ?2 AND pod_uid = ?3 AND is_default <> (container_name = ?4)`),
 	stmtSelectStreamState: sqlstmt.OnBoth(`
-		SELECT id, finished_at FROM streams
+		SELECT id, started_at, finished_at FROM streams
 		WHERE namespace = ? AND pod_name = ? AND container_name = ? AND container_id = ?`),
 	stmtSelectStream: sqlstmt.OnReader(`
 		SELECT ` + streamColumns + ` FROM streams
@@ -157,6 +161,29 @@ var statements = []sqlstmt.Statement{
 		)
 		WHERE stream_id = ?1 AND to_ns > ?2`),
 	stmtClearAtEnd: sqlstmt.OnWriter(`UPDATE chunks SET at_end = 0 WHERE stream_id = ?`),
+	// The container's last instance, when it finished in the second its current one started in.
+	stmtSelectRestart: sqlstmt.OnWriter(`
+		SELECT l.id, l.finished_at FROM streams l JOIN streams c
+			ON c.namespace = l.namespace AND c.pod_name = l.pod_name AND c.container_name = l.container_name
+				AND c.started_at / 1000000000 = l.finished_at / 1000000000
+		WHERE l.namespace = ?1 AND l.pod_name = ?2 AND l.container_name = ?3 AND l.container_id = ?4 AND c.container_id = ?5`),
+	// Whether a later instance started in the second p finished in. Two that started in one
+	// second go by id, since the file holds the earlier first, and so does a p whose start is
+	// unknown.
+	stmtSelectRestarted: sqlstmt.OnWriter(`
+		SELECT p.finished_at FROM streams p JOIN streams n
+			ON n.namespace = p.namespace AND n.pod_name = p.pod_name AND n.container_name = p.container_name
+				AND n.pod_uid = p.pod_uid AND n.started_at / 1000000000 = p.finished_at / 1000000000
+				AND (n.started_at, n.id) > (coalesce(p.started_at, n.started_at), p.id)
+		WHERE p.id = ? LIMIT 1`),
+	// A chunk from before the second may run into it, and claims its lines there. With no
+	// such chunk the comparison is NULL, and every line goes.
+	stmtDropUnprovenLines: sqlstmt.OnWriter(`
+		DELETE FROM lines WHERE stream_id = ?1 AND ts_ns >= ?2 AND ((ts_ns, ord) <= (
+			SELECT to_ns, to_ord FROM chunks WHERE stream_id = ?1 AND from_ns < ?2
+			ORDER BY to_ns DESC, to_ord DESC LIMIT 1
+		)) IS NOT TRUE`),
+	stmtDropUnprovenChunks: sqlstmt.OnWriter(`DELETE FROM chunks WHERE stream_id = ?1 AND from_ns >= ?2`),
 	// One walk of lines_stream_position each way, which the index answers in order.
 	stmtWalkForward: sqlstmt.OnReader(`
 		SELECT ts_ns, ord, message FROM lines

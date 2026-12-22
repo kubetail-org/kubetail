@@ -155,4 +155,8 @@ refusal that ended it. `MaxMessageBytes` and `ForModel` cut each message as a pa
 response echoes the request as it ran, the cursor's scope on a cursor start, and `ResolvedAt`, the
 cursor's first page's clock or now, beside the frames. A tail hands out no
 cursor: to reopen one, send the same start and the last line you hold of each container as
-`Seen`. Lines are ordered per container only, an earlier instance's before a later one's. See `CLAUDE.md` for how it works.
+`Seen`. Lines are ordered per container only, an earlier instance's before a later one's.
+
+A tail takes no line back. When a container restarts within one second, an open tail may send a line
+under both runs, or miss one of the earlier run's. Reading the view again corrects it, as long as the
+previous log can still be read. See `CLAUDE.md` for how it works.

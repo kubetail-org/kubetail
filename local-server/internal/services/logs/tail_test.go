@@ -4327,6 +4327,44 @@ func TestATailReadsAContainersInstancesInRestartOrder(t *testing.T) {
 	}
 }
 
+// A tail over both runs of a container that restarted in the second it finished sends a
+// line a lagging mirror filed under the old run once, under the new.
+func TestATailRepeatsNoLineOfARestartInsideTheFinishSecond(t *testing.T) {
+	t.Parallel()
+	for name, lagging := range laggingWeb1() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			svc, s := restartInsideASecond(t, lagging)
+
+			stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+
+			assert.Equal(t, []string{"a0", "a1", "a2", "b1", "b2"}, recvLines(t, stream, 5))
+			s.Add(web1Log, logstest.Stamped(time.Hour, "b3"))
+			assert.Equal(t, "b3", recvLine(t, stream, "the next line, nothing repeated before it").Message)
+		})
+	}
+}
+
+// A tailer a lagging mirror left on the old run, following the new one's log, keeps no
+// line of the old run from a page read after the restart is known.
+func TestAPageReadsAPreviousRunPastTheTailerLeftOnIt(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.Add(web1Log, logstest.Stamped(0, "a0"), logstest.Stamped(5100*time.Millisecond, "a1"))
+	svc, f := serviceOver(t, webMirror(t), s)
+	f.store.Apply(t, web1At(0))
+	s.Restart(web1Log, logstest.Stamped(5800*time.Millisecond, "b1"), logstest.Stamped(6*time.Second, "b2"))
+	stream := startTail(t, t.Context(), svc, TailRequest{Scope: web1Scope, Since: moment(0)})
+	require.Equal(t, []string{"b1", "b2"}, recvLines(t, stream, 2), "read as the old run's")
+
+	caughtUp := restartedWeb1()
+	appStatus(caughtUp)["state"] = map[string]any{"running": map[string]any{"startedAt": "2026-10-08T10:00:05Z"}}
+	f.store.Apply(t, caughtUp)
+
+	page := fetch(t, svc, FetchRequest{Scope: web1Scope, PageFrom: PageFromFirst, PageSize: 10})
+	assert.Equal(t, []string{"a0", "a1", "b1", "b2"}, messages(page.Records))
+}
+
 // tailOfWaitingWeb1 opens a tail of both logs of web-1's app container while it waits
 // to restart, from the start, and has it deliver the last instance's one line, a1.
 func tailOfWaitingWeb1(t *testing.T, previousFirst bool) (*logstest.Server, *fakeService, *cluster.Stream[TailFrame]) {

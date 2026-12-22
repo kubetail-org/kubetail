@@ -478,7 +478,11 @@ func (s *Service) page(ctx context.Context, id cluster.ClusterID, serverUID stri
 		return nil, err
 	}
 	for i := range streams {
-		streams[i].tail, streams[i].committed = s.tailOf(t.cacheID, streams[i].row.ID)
+		// A tailer reads the plain log, which is not a previous instance's: its gaps are the
+		// page's to fill.
+		if !streams[i].st.previous() {
+			streams[i].tail, streams[i].committed = s.tailOf(t.cacheID, streams[i].row.ID)
+		}
 	}
 	p := &page{s: s, id: id, t: t, file: file, streams: streams, walkShare: s.walkBudget / int64(len(streams)), serverUID: serverUID}
 	for _, b := range s.backends {
@@ -1526,7 +1530,7 @@ type pageStream struct {
 	// gone is whether a fill found the row gone, so no read fills its gaps.
 	gone bool
 	// tail is the start of the tailer running on the stream and committed how far it
-	// had written when the page began, both nil with none.
+	// had written when the page began, both nil with none or for a previous instance.
 	tail      *logstore.Pos
 	committed *logstore.Pos
 }
@@ -1563,6 +1567,7 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 		rows[i] = logstore.Stream{
 			Namespace: st.key.Namespace, PodName: st.key.PodName, PodUID: st.gen.uid,
 			ContainerName: st.key.ContainerName, Default: st.isDefault, ContainerID: st.gen.instance,
+			LastID: st.last, CurrentID: st.current,
 			StartedAt: st.startedAt, FinishedAt: st.finishedAt,
 			NodeName: st.place.NodeName, Region: st.place.Region, Zone: st.place.Zone, OS: st.place.OS, Arch: st.place.Arch,
 			Labels: st.labels,

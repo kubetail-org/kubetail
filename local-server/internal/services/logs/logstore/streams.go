@@ -26,7 +26,9 @@ import (
 // Stream is one streams row: a runtime instance of a container, named by its namespace,
 // pod, container and ContainerID, and the snapshot of it taken from the mirror while the
 // pod was there. StartedAt and FinishedAt are unix nanoseconds, zero when unknown, and
-// FinishedAt zero while the instance runs.
+// FinishedAt zero while the instance runs. LastID and CurrentID are the container's two
+// instances by the pod's status, which alone tells their order, either empty with none.
+// The file keeps neither, so a row read back has none.
 type Stream struct {
 	ID            int64
 	Namespace     string
@@ -35,6 +37,8 @@ type Stream struct {
 	ContainerName string
 	Default       bool
 	ContainerID   string
+	LastID        string
+	CurrentID     string
 	StartedAt     int64
 	FinishedAt    int64
 	NodeName      string
@@ -49,8 +53,9 @@ type Stream struct {
 // the place, the labels, the default mark and the times of the rest, and answers each
 // row's id, in order. A row filed as its pod's default moves the mark onto every
 // instance of its container and off the pod's other containers. A stream whose
-// finished_at it sets is trimmed to it. Rows the file already holds as they are take
-// no write.
+// finished_at it sets is trimmed to it. The write that first gives the file both sides of
+// a restart, when the last instance finished and the current one started, runs
+// dropUnproven on it. Rows the file already holds as they are take no write.
 func (s *Store) PutStreams(ctx context.Context, rows []Stream) ([]int64, error) {
 	ids, filed, err := s.filed(ctx, rows)
 	switch {
@@ -60,8 +65,9 @@ func (s *Store) PutStreams(ctx context.Context, rows []Stream) ([]int64, error) 
 		return ids, nil
 	}
 	err = s.inTx(ctx, func(ctx context.Context, st stmts) error {
+		restarts := map[restart]struct{}{}
 		for i, row := range rows {
-			id, finished, err := putStream(ctx, st, row)
+			id, started, finished, err := putStream(ctx, st, row)
 			if err != nil {
 				return err
 			}
@@ -71,10 +77,19 @@ func (s *Store) PutStreams(ctx context.Context, rows []Stream) ([]int64, error) 
 				}
 			}
 			ids[i] = id
+			if started && row.ContainerID == row.CurrentID || finished && row.ContainerID == row.LastID {
+				restarts[restart{row.Namespace, row.PodName, row.ContainerName, row.LastID, row.CurrentID}] = struct{}{}
+			}
 			if finished {
 				if _, err := trim(ctx, st, id, row.FinishedAt); err != nil {
 					return err
 				}
+			}
+		}
+		// Once every row is filed, so a restart is found whichever side is filed first.
+		for r := range restarts {
+			if err := dropUnproven(ctx, st, r); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -132,22 +147,23 @@ func current(held, row Stream) bool {
 		(held.StartedAt != 0 || row.StartedAt == 0) && (held.FinishedAt != 0 || row.FinishedAt == 0)
 }
 
-// putStream files row and answers its id, and whether this write set its finished_at.
-func putStream(ctx context.Context, st stmts, row Stream) (id int64, finished bool, err error) {
+// putStream files row and answers its id, and whether this write set its started_at and
+// its finished_at.
+func putStream(ctx context.Context, st stmts, row Stream) (id int64, started, finished bool, err error) {
 	name := []any{row.Namespace, row.PodName, row.ContainerName, row.ContainerID}
-	var was sql.NullInt64
-	err = st.QueryRow(ctx, stmtSelectStreamState, name...).Scan(&id, &was)
+	var wasStarted, wasFinished sql.NullInt64
+	err = st.QueryRow(ctx, stmtSelectStreamState, name...).Scan(&id, &wasStarted, &wasFinished)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		err = st.QueryRow(ctx, stmtInsertStream, row.Namespace, row.PodName, row.PodUID, row.ContainerName, row.Default, row.ContainerID,
 			nullable(row.StartedAt), nullable(row.FinishedAt), row.NodeName, row.Region, row.Zone, row.OS, row.Arch, row.Labels).Scan(&id)
-		return id, err == nil && row.FinishedAt != 0, err
+		return id, err == nil && row.StartedAt != 0, err == nil && row.FinishedAt != 0, err
 	case err != nil: // coverage:ignore filed just read the same row; only the file failing between reaches it
-		return 0, false, err
+		return 0, false, false, err
 	}
 	_, err = st.Exec(ctx, stmtUpdateStream, append(name, row.NodeName, row.Region, row.Zone, row.OS, row.Arch, row.Labels,
 		nullable(row.StartedAt), nullable(row.FinishedAt), row.Default)...)
-	return id, err == nil && !was.Valid && row.FinishedAt != 0, err
+	return id, err == nil && !wasStarted.Valid && row.StartedAt != 0, err == nil && !wasFinished.Valid && row.FinishedAt != 0, err
 }
 
 // PodStreams is every stream the file holds of the pod namespace/pod, of the pod podUID

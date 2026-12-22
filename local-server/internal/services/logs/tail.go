@@ -105,7 +105,10 @@ const (
 // The lines are read from the cluster cache's log file, which a tailer per stream
 // writes, shared by every tail of it. The tail has one reader per instance, whichever
 // sources lead to it, walked from its own watermark on every commit, so a line goes out
-// once. Lines are ordered per container: an instance's in line order, after every
+// once per instance. A line sent under the old instance while the mirror lagged a restart
+// is not taken back: it may go out again under the new one, and a line of the old one
+// behind the watermark is not sent.
+// Lines are ordered per container: an instance's in line order, after every
 // earlier instance's. An instance that restarts twice while it is read is sent as far
 // as the file holds it whole; a Gap marks the rest when a line of its container was
 // sent. A scope with no container yet — a Job
