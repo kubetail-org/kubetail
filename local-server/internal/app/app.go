@@ -43,7 +43,8 @@ type App struct {
 
 // New builds the runtime and the GraphQL and gRPC servers over it, which share
 // one h2c socket. ctx is startup's: once it has ended, New stops and answers its
-// error.
+// error. It must last as long as the App: the first prompt reads
+// bash's version under it.
 func New(ctx context.Context, cfg Config) (*App, error) {
 	rt, err := build(ctx, cfg)
 	if err != nil {

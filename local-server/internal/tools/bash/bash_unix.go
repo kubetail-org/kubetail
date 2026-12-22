@@ -117,16 +117,6 @@ func findShell(trusted func(shell string) bool) (path, kind string, ok bool) {
 // systemBin is where the system keeps its own shells.
 const systemBin = "/bin"
 
-// trustedWithin reports whether trusted passes shell before ctx ends, since
-// it reads folders a stalled mount can hang. A nil trusted passes every shell.
-func trustedWithin(ctx context.Context, trusted func(shell string) bool, shell string) bool {
-	if trusted == nil {
-		return true
-	}
-	ok, err := sandbox.Bounded(ctx, func() (bool, error) { return trusted(shell), nil })
-	return err == nil && ok
-}
-
 // executable reports whether file is a regular file this user may execute.
 func executable(file string) bool {
 	info, err := os.Stat(file)

@@ -72,7 +72,7 @@ func (r recontracted) ContractName() ContractName { return r.contract }
 // custom is a tool of the app's.
 type custom struct{ reader }
 
-func (c custom) Prompt() string                 { return "## " + c.name }
+func (c custom) Prompt(context.Context) string  { return "## " + c.name }
 func (c custom) Definition() llm.ToolDefinition { return llm.ToolDefinition{Name: c.name} }
 func (c custom) Run(context.Context, Runtime, json.RawMessage) (string, bool) {
 	return c.name, false
@@ -84,16 +84,16 @@ type server struct {
 	maxUses int
 }
 
-func (s server) Prompt() string             { return "## " + s.name }
-func (s server) ContractName() ContractName { return "acme_" + ContractName(s.name) }
-func (s server) MaxUses() int               { return s.maxUses }
-func (s server) Allowance() int             { return s.maxUses * 1_000 }
+func (s server) Prompt(context.Context) string { return "## " + s.name }
+func (s server) ContractName() ContractName    { return "acme_" + ContractName(s.name) }
+func (s server) MaxUses() int                  { return s.maxUses }
+func (s server) Allowance() int                { return s.maxUses * 1_000 }
 
 // client is a vendor's tool Local-Server runs.
 type client struct{ reader }
 
-func (c client) Prompt() string             { return "## " + c.name }
-func (c client) ContractName() ContractName { return "acme_" + ContractName(c.name) }
+func (c client) Prompt(context.Context) string { return "## " + c.name }
+func (c client) ContractName() ContractName    { return "acme_" + ContractName(c.name) }
 func (c client) Run(context.Context, Runtime, json.RawMessage) (string, bool) {
 	return c.name, false
 }
@@ -109,12 +109,12 @@ type (
 // quiet is an app tool with no section.
 type quiet struct{ custom }
 
-func (quiet) Prompt() string { return "" }
+func (quiet) Prompt(context.Context) string { return "" }
 
-func (b bare) Prompt() string     { return "" }
-func (customTwin) MaxUses() int   { return 1 }
-func (customTwin) Allowance() int { return 1_000 }
-func (u unrun) Prompt() string    { return "" }
+func (b bare) Prompt(context.Context) string  { return "" }
+func (customTwin) MaxUses() int               { return 1 }
+func (customTwin) Allowance() int             { return 1_000 }
+func (u unrun) Prompt(context.Context) string { return "" }
 func (serverRunner) Run(context.Context, Runtime, json.RawMessage) (string, bool) {
 	return "", false
 }
@@ -234,11 +234,11 @@ func TestTheBoxAnswersForItsTools(t *testing.T) {
 	box := NewBox([]Tool{echo, search, shell})
 
 	assert.Equal(t, []Budgeted{search}, box.Budgeted())
-	assert.Equal(t, []string{"## echo", "## " + search.name, "## " + shell.name}, box.Prompts())
+	assert.Equal(t, []string{"## echo", "## " + search.name, "## " + shell.name}, box.Prompts(t.Context()))
 	assert.False(t, box.Empty())
 	assert.True(t, NewBox(nil, reader{"bash", ActionCommand}).Empty())
 	assert.True(t, Box{}.Empty())
-	assert.Empty(t, NewBox([]Tool{quiet{custom{reader{"quiet", ActionRead}}}}).Prompts(), "a tool with no section gives none")
+	assert.Empty(t, NewBox([]Tool{quiet{custom{reader{"quiet", ActionRead}}}}).Prompts(t.Context()), "a tool with no section gives none")
 }
 
 // A row is read by the tool of its name, a tool or a reader alike, the
@@ -408,7 +408,7 @@ func TestATurnIsOfferedItsList(t *testing.T) {
 	defs, native := turn.Offer()
 	assert.Equal(t, []llm.ToolDefinition{{Name: "echo"}}, defs, "stop is not listed, and bash is a reader alone")
 	assert.Equal(t, []llm.NativeOffer{{Tool: search, Server: true, MaxUses: 5}}, native, "in box order, whatever the list's")
-	assert.Equal(t, []string{"## echo", "## " + search.name}, turn.Prompts())
+	assert.Equal(t, []string{"## echo", "## " + search.name}, turn.Prompts(t.Context()))
 	_, ok := turn.Action("bash", "bash/v1", json.RawMessage(`ls`), "", false)
 	assert.False(t, ok)
 
@@ -448,7 +448,7 @@ func TestWithoutNamesDropsTheNamedTools(t *testing.T) {
 	defs, native := turn.Offer()
 	assert.Equal(t, []llm.ToolDefinition{{Name: "read"}}, defs)
 	assert.Empty(t, native)
-	assert.Len(t, turn.Prompts(), 1)
+	assert.Len(t, turn.Prompts(t.Context()), 1)
 	_, ok := turn.Runner("echo")
 	assert.False(t, ok, "a call to a tool turned off is an unknown tool")
 	assert.False(t, turn.Has("echo"))

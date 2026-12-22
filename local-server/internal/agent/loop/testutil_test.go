@@ -159,7 +159,9 @@ func (searchTool) ContractName() tools.ContractName { return anthropicwebsearch.
 func (searchTool) ActionKind() tools.ActionKind     { return tools.ActionSearch }
 func (searchTool) MaxUses() int                     { return 5 }
 func (searchTool) Allowance() int                   { return 10_000 }
-func (searchTool) Prompt() string                   { return "## Searching the web\n\nThe provider searches for you." }
+func (searchTool) Prompt(context.Context) string {
+	return "## Searching the web\n\nThe provider searches for you."
+}
 func (searchTool) Action(json.RawMessage, string, bool) (tools.Action, error) {
 	return tools.Action{Search: &tools.SearchAction{}}, nil
 }
@@ -175,7 +177,9 @@ func (e echoTool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: e.name, Description: "says it back", InputSchema: json.RawMessage(`{"type":"object"}`)}
 }
 
-func (e echoTool) Prompt() string { return "## " + e.name + "\n\nSays back what it is given." }
+func (e echoTool) Prompt(context.Context) string {
+	return "## " + e.name + "\n\nSays back what it is given."
+}
 
 func (e echoTool) Name() string { return e.name }
 func (e echoTool) ContractName() tools.ContractName {

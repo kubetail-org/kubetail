@@ -15,6 +15,7 @@
 package tools
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -191,10 +192,10 @@ func (b Box) Budgeted() []Budgeted {
 }
 
 // Prompts is the section of every tool that has one, in box order.
-func (b Box) Prompts() []string {
+func (b Box) Prompts(ctx context.Context) []string {
 	out := make([]string, 0, len(b.tools))
 	for _, t := range b.tools {
-		if p := t.Prompt(); p != "" {
+		if p := t.Prompt(ctx); p != "" {
 			out = append(out, p)
 		}
 	}

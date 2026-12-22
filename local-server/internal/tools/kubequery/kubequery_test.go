@@ -408,13 +408,13 @@ func TestARenderStopsAtTheDeadline(t *testing.T) {
 // than calling its zone unknown. kubestore's TestTheDocumentedTimeIsUTC runs
 // the same expression.
 func TestTheSectionRendersATimeInUTC(t *testing.T) {
-	assert.Contains(t, New(nil).Prompt(), "`strftime('%Y-%m-%dT%H:%M:%SZ', at / 1000, 'unixepoch')` renders one in UTC.")
+	assert.Contains(t, New(nil).Prompt(t.Context()), "`strftime('%Y-%m-%dT%H:%M:%SZ', at / 1000, 'unixepoch')` renders one in UTC.")
 }
 
 // The section lists the views that are built and nothing a later step adds: a view the
 // model is told of and cannot read costs it a failed call.
 func TestTheSectionListsTheBuiltViews(t *testing.T) {
-	section := New(nil).Prompt()
+	section := New(nil).Prompt(t.Context())
 	for _, view := range []string{"objects:", "deleted_objects:", "spec_changes:", "crash_loop_onsets:", "labels, annotations:", "owners:", "ancestors:", "events:", "phase_history:", "conditions:", "condition_history:", "container_status_history:", "kinds:", "containers:", "selects:", "refs:", "related:", "changed_at", "quantity("} {
 		assert.Contains(t, section, view)
 	}

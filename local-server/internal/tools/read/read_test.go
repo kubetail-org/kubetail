@@ -591,7 +591,7 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 
 	assert.Contains(t, def.Description, "waits for the user to approve it")
 	assert.Contains(t, def.Description, "What it returns is redacted.")
-	assert.Empty(t, tool(t, t.TempDir()).Prompt())
+	assert.Empty(t, tool(t, t.TempDir()).Prompt(t.Context()))
 }
 
 // Reading and redacting 8 MiB can pass the turn's default bound, so the tool

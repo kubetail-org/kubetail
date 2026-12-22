@@ -101,7 +101,7 @@ func (t *Tool) Definition() llm.ToolDefinition {
 }
 
 // Prompt is empty: the description says it all.
-func (t *Tool) Prompt() string { return "" }
+func (t *Tool) Prompt(context.Context) string { return "" }
 
 // CallTimeout is the loop's bound on one call, whatever it asks for.
 func (t *Tool) CallTimeout(json.RawMessage) time.Duration { return callTimeout }
