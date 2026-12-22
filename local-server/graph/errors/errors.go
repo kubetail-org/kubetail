@@ -30,7 +30,6 @@ var (
 	ErrWatchError         = NewError("KUBETAIL_WATCH_ERROR", "Watch error")
 	ErrServiceUnavailable = NewError("KUBETAIL_SERVICE_UNAVAILABLE", "Service unavailable")
 	ErrChatContextFull    = NewError("KUBETAIL_CHAT_CONTEXT_FULL", "Chat is longer than the model can read")
-	ErrChatSandboxChanged = NewError("KUBETAIL_CHAT_SANDBOX_CHANGED", "Chat's sandbox switch changed")
 	ErrMemoryNameTaken    = NewError("KUBETAIL_MEMORY_NAME_TAKEN", "Memory name taken")
 	ErrMemoryFull         = NewError("KUBETAIL_MEMORY_FULL", "Not enough room for this memory")
 	ErrMemorySecret       = NewError("KUBETAIL_MEMORY_SECRET", "Memory holds a credential")

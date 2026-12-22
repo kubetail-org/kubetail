@@ -29,6 +29,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
@@ -37,21 +38,14 @@ import (
 // nothing.
 var errNothingToTell = errors.New("chat: no notice that starts a turn is waiting")
 
-// errFoldersMoved is a notice turn whose folder grants, or whose sandbox
-// switch, changed between their read and its transaction: it reads them again.
+// errFoldersMoved is a turn whose folder grants, or whose sandbox switch,
+// changed between their read and its transaction: it reads them again.
 var errFoldersMoved = errors.New("chat: the chat's folder grants changed")
 
 // storedChat is chatID's row as it is now: ErrChatGone for a chat that is
 // gone.
 func (s *service) storedChat(ctx context.Context, chatID ChatID) (Chat, error) {
-	c, ok, err := getChat(ctx, s.store.Stmts(), chatID)
-	if err != nil {
-		return Chat{}, err
-	}
-	if !ok {
-		return Chat{}, ErrChatGone
-	}
-	return c, nil
+	return requireChat(ctx, s.store.Stmts(), chatID)
 }
 
 // noticeLineMax is how many characters of a line a notice keeps.
@@ -216,9 +210,9 @@ func (s *service) kick(chatID ChatID) {
 
 // startNoticeTurn is a send without a sender: a question of the waiting notices
 // alone, no request key and no cluster card, on the chat's model, with every
-// check a send makes. It carries a context block only when the switch moved or
-// the folders changed since the newest one, so the model knows where its
-// commands run and what they read. One transaction reserves the turn, files the
+// check a send makes. It carries a context block only when the chat's sandbox or
+// folders changed since the model was last told, so it knows where its commands
+// run and what they read. One transaction reserves the turn, files the
 // message, marks the notices told and moves the chat up its list.
 func (s *service) startNoticeTurn(chatID ChatID) error {
 	if err := s.enter(); err != nil {
@@ -251,27 +245,24 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 	case notInKubeconfig:
 		return ErrClusterNotInKubeconfig
 	}
-	outside := stored.SandboxDisabled
-	// Outside the sandbox a turn takes no folder.
-	var grants []foldergrants.Grant
-	if !outside {
-		if grants, err = s.grants.Stored(ctx, stored.ClusterID, chatID); err != nil {
-			return err
+	// Outside the sandbox no folder applies, so none is checked. The error stops
+	// the turn only once the transaction finds the chat in the sandbox.
+	var (
+		grants     []foldergrants.Grant
+		folders    []session.Folder
+		foldersErr = errFoldersMoved
+	)
+	if stored.Sandbox.Enabled {
+		if grants, foldersErr = s.grants.Stored(ctx, stored.ClusterID, chatID); foldersErr == nil {
+			folders, foldersErr = s.grants.Folders(ctx, chatID, grants)
 		}
-	}
-	folders, err := s.grants.Folders(ctx, chatID, grants)
-	if err != nil {
-		return err
 	}
 	if s.onFoldersRead != nil {
 		s.onFoldersRead()
 	}
 	// Read before the transaction, which would hold the writer while it waits
 	// for a reader.
-	var cloudOn []string
-	if !outside {
-		cloudOn = s.cloudTargetsOn(ctx)
-	}
+	cloudOn := s.cloudTargetsOn(ctx)
 	timeBlock := s.timeBlock(ctx)
 
 	var (
@@ -290,17 +281,17 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if err != nil {
 			return err
 		}
-		if c.SandboxDisabled != outside {
-			return errFoldersMoved
-		}
-		var again []foldergrants.Grant
-		if !outside {
-			if again, err = s.grants.StoredIn(ctx, st.Tx(), c.ClusterID, chatID); err != nil { // coverage:ignore the same read answered just before the transaction; only a race fails it here
+		if c.Sandbox.Enabled {
+			if foldersErr != nil {
+				return foldersErr
+			}
+			again, err := s.grants.StoredIn(ctx, st.Tx(), c.ClusterID, chatID)
+			if err != nil { // coverage:ignore the same read answered just before the transaction; only a race fails it here
 				return err
 			}
-		}
-		if !slices.Equal(again, grants) {
-			return errFoldersMoved
+			if !slices.Equal(again, grants) {
+				return errFoldersMoved
+			}
 		}
 		// The chat's model as the user last picked it: one that cannot run
 		// starts nothing, and the notices ride the next question.
@@ -308,7 +299,7 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if err != nil {
 			return err
 		}
-		newest, err := newestContext(ctx, st, chatID)
+		newest, stale, err := newestContext(ctx, st, chatID)
 		if err != nil {
 			return err
 		}
@@ -316,10 +307,11 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		// reaches the model by re-sending the newest context with its Sandbox
 		// section replaced. It has no screen behind it, so it drops the View,
 		// and the user attached nothing to it, so it drops the Attachments,
-		// which ride their own message. Its turn has no toggle.
+		// which ride their own message.
 		question := []llm.Block{timeBlock}
-		state := sandboxState{outside: c.SandboxDisabled, networkEnabled: c.NetworkEnabled, folders: folders, cloudTargetsOn: cloudOn}
-		if replaced := s.withSandboxReplaced(withoutQuestionSections(newest), state); replaced != newest {
+		state := sandboxState{sandbox: c.Sandbox, folders: folders, cloudTargetsOn: cloudOn}
+		replaced := s.withSandboxReplaced(withoutQuestionSections(newest), state)
+		if replaced != newest || stale {
 			question = []llm.Block{llm.ContextBlock(replaced), timeBlock}
 		}
 		off, err := disabledTools(ctx, st)
@@ -332,7 +324,8 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 		if t, err = s.reserveTurn(chatID, newRunID(), target, nil); err != nil {
 			return err
 		}
-		t.outsideSandbox, t.disabledTools = c.SandboxDisabled, off
+		t.disabledTools = off
+		t.briefing = s.newBriefing(chatID, replaced, c.Sandbox)
 		if err := markNotified(ctx, st, chatID, t.runID, at); err != nil {
 			return err
 		}

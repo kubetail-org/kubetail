@@ -25,6 +25,7 @@ import { graphql } from '@/gql';
 import type { ChatAttachmentInput, LogsViewSnapshotInput, PermissionMode } from '@/gql/graphql';
 import type { AppMode } from '@/lib/app-mode';
 import { chatModeOf } from '@/lib/chats';
+import type { ChatSandbox } from '@/lib/chats';
 import { NONE_REMOVED } from '@/lib/dashboard-view';
 import type { DashboardSend, RemovedChips } from '@/lib/dashboard-view';
 import { showsOwnRefusals } from '@/lib/graphql/refusal';
@@ -35,10 +36,7 @@ const ChatSendMutation = graphql(`
     $chatID: ChatID
     $mode: ChatMode!
     $clusterID: ClusterID!
-    $sandboxDisabled: Boolean!
-    $networkEnabled: Boolean!
-    $networkThisTurn: Boolean!
-    $sandboxDisabledThisTurn: Boolean!
+    $sandbox: ChatSandboxInput
     $providerID: String!
     $modelID: String!
     $effort: String!
@@ -53,10 +51,7 @@ const ChatSendMutation = graphql(`
       chatID: $chatID
       mode: $mode
       clusterID: $clusterID
-      sandboxDisabled: $sandboxDisabled
-      networkEnabled: $networkEnabled
-      networkThisTurn: $networkThisTurn
-      sandboxDisabledThisTurn: $sandboxDisabledThisTurn
+      sandbox: $sandbox
       providerID: $providerID
       modelID: $modelID
       effort: $effort
@@ -80,7 +75,6 @@ const ChatResendMutation = graphql(`
   mutation ChatResend(
     $chatID: ChatID!
     $fromID: MessageID!
-    $sandboxDisabled: Boolean!
     $providerID: String!
     $modelID: String!
     $effort: String!
@@ -91,7 +85,6 @@ const ChatResendMutation = graphql(`
     chatResend(
       chatID: $chatID
       fromID: $fromID
-      sandboxDisabled: $sandboxDisabled
       providerID: $providerID
       modelID: $modelID
       effort: $effort
@@ -109,20 +102,6 @@ const ChatResendMutation = graphql(`
 `);
 
 /**
- * What every send names of its chat's settings: the sandbox switch as the sender
- * sees it, which Local-Server checks a send against. A send runs under the chat's
- * own mode and network.
- */
-export type Switches = { sandboxDisabled: boolean };
-
-/**
- * What changes one message's turn alone: the internet for its sandboxed
- * commands, or running them outside the sandbox. One at most, since network
- * is the sandbox's.
- */
-export type ThisTurn = 'network' | 'outside' | null;
-
-/**
  * A file or a folder the user picked in the OS picker to send with the draft, by
  * its path alone. Only the picker's answer makes one: nothing a page, a command or
  * the model prints does. Attaching grants nothing.
@@ -134,17 +113,14 @@ export const NO_ATTACHMENTS: Attachment[] = [];
 /** How many files and folders one send attaches: Local-Server refuses more. */
 export const MAX_ATTACHMENTS = 10;
 
-/**
- * The mode and network a chat a send creates starts with. A null mode leaves the
- * chat at its cluster's.
- */
-type CreateSettings = { permissionMode: PermissionMode | null; networkEnabled: boolean };
+/** The mode and sandbox a chat a send creates starts with. */
+type CreateSettings = { permissionMode: PermissionMode; sandbox: ChatSandbox };
 
 /**
- * What a send carries beside its text and switches: the snapshot of the focused log
- * view, the dashboard context, the attachments, and `create`, null for an open
- * chat. Ask again and a resend carry none of the draft's: a Reload carries its
- * question's attachments.
+ * What a send carries beside its text: the snapshot of the focused log view, the
+ * dashboard context, the attachments, and `create`, null for an open chat. Ask
+ * again and a resend carry none of the draft's: a Reload carries its question's
+ * attachments.
  */
 type Carried = {
   snapshot: LogsViewSnapshotInput | null;
@@ -173,9 +149,9 @@ export type Send =
     }
   /**
    * No answer came. It may have committed, so Retry resends the same id, cluster,
-   * pick, switches, turn's toggle, snapshot, dashboard context, attachments, a
-   * create's mode and network, and question it asks again from — and under the same
-   * ownership, since a held Ask again is still not the draft's send.
+   * pick, snapshot, dashboard context, attachments, a create's mode and sandbox,
+   * and question it asks again from — and under the same ownership, since a held
+   * Ask again is still not the draft's send.
    * `edit` is whether a resend is an Edit, whose text the user typed, or a Reload.
    * `failedID` is the failed answer an Ask again asks the question of.
    */
@@ -185,8 +161,6 @@ export type Send =
       content: string;
       clusterID: string;
       pick: ModelPick;
-      switches: Switches;
-      thisTurn: ThisTurn;
       snapshot: LogsViewSnapshotInput | null;
       dashboard: DashboardSend | null;
       attachments: Attachment[];
@@ -210,16 +184,14 @@ const IDLE: Send = { status: 'idle' };
  * Why the last send was refused, when the composer has something to say about it.
  * A refusal of the model carries what the send named: the composer's pick can move
  * on — or an Ask again can have run on another — and the refusal is still that
- * model's. A changed switch means the chat's sandbox switch was not what the
- * sender saw. `no-model` is the webview's own: a submit with no pick,
- * which the composer allows only once the catalog has answered empty.
+ * model's. `no-model` is the webview's own: a submit with no pick, which the
+ * composer allows only once the catalog has answered empty.
  */
 export type Refusal =
   | { kind: 'context-full'; model: ModelRef }
   | { kind: 'model-unavailable'; model: ModelRef }
   | { kind: 'effort-unavailable'; model: ModelRef; effort: string }
   | { kind: 'provider-has-no-models'; model: ModelRef }
-  | { kind: 'sandbox-changed' }
   | { kind: 'cluster-disabled' }
   | { kind: 'cluster-not-in-kubeconfig' }
   | { kind: 'attachment-refused'; path: string; reason: string }
@@ -237,7 +209,6 @@ const REFUSALS: Record<string, (pick: ModelPick, error: SendError) => Refusal> =
   KUBETAIL_MODEL_UNAVAILABLE: (pick) => ({ kind: 'model-unavailable', model: pick.model }),
   KUBETAIL_MODEL_EFFORT_UNAVAILABLE: (pick) => ({ kind: 'effort-unavailable', model: pick.model, effort: pick.effort }),
   KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS: (pick) => ({ kind: 'provider-has-no-models', model: pick.model }),
-  KUBETAIL_CHAT_SANDBOX_CHANGED: () => ({ kind: 'sandbox-changed' }),
   KUBETAIL_CHAT_CLUSTER_DISABLED: () => ({ kind: 'cluster-disabled' }),
   KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG: () => ({ kind: 'cluster-not-in-kubeconfig' }),
   KUBETAIL_CHAT_ATTACHMENT_REFUSED: (_, error) => ({
@@ -277,11 +248,9 @@ export type Rewind = {
 type PermissionModePick = { clusterID: string; mode: PermissionMode };
 
 /**
- * `thisTurn` changes the next send's turn: the entry's, so it survives the
- * composer unmounting, and cleared once a send is accepted. `permissionMode` is
- * the pick for a chat not yet started, which rides its first send and goes with it;
- * `sandboxDisabled` is its sandbox switch, null while it follows the cluster's default,
- * and `networkEnabled` its network switch, on only in the sandbox.
+ * `permissionMode` is the pick for a chat not yet started, which rides its first
+ * send and goes with it, and `sandbox` what the user set of its sandbox: a field
+ * left out follows its cluster's default.
  * `focus` asks the chat's box for focus, from text joined onto its draft before
  * the box was drawn. `removedChips` are the dashboard's parts the chat's sends leave
  * out, and `attachments` what the user picked to send with the draft, each kept with
@@ -299,12 +268,10 @@ type Entry = {
   pick: ModelPick | null;
   pickFromSeed: boolean;
   permissionMode: PermissionModePick | null;
-  sandboxDisabled: boolean | null;
-  networkEnabled: boolean;
+  sandbox: Partial<ChatSandbox>;
   refusal: Refusal | null;
   refusedAskAgain: AskedAgain | null;
   rewind: Rewind | null;
-  thisTurn: ThisTurn;
   focus: boolean;
   removedChips: RemovedChips;
   attachments: Attachment[];
@@ -317,12 +284,10 @@ const EMPTY: Entry = {
   pick: null,
   pickFromSeed: false,
   permissionMode: null,
-  sandboxDisabled: null,
-  networkEnabled: false,
+  sandbox: {},
   refusal: null,
   refusedAskAgain: null,
   rewind: null,
-  thisTurn: null,
   focus: false,
   removedChips: NONE_REMOVED,
   attachments: NO_ATTACHMENTS,
@@ -470,17 +435,15 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     });
 
   // `own` is whether the draft is what is being sent: askAgain and resend send a
-  // question off a row instead, and clearing the draft or its toggle then would
-  // take what the user set up for a follow-up. `fromID` is the question a resend
-  // asks the chat again from, which only an open chat has, `edit` whether
-  // the user typed its text, and `failedID` the failed answer Ask again asks of.
+  // question off a row instead, and clearing the draft then would take what the
+  // user set up for a follow-up. `fromID` is the question a resend asks the chat
+  // again from, which only an open chat has, `edit` whether the user typed its
+  // text, and `failedID` the failed answer Ask again asks of.
   const run = async (
     requestID: string,
     content: string,
     cluster: string,
     pick: ModelPick,
-    switches: Switches,
-    thisTurn: ThisTurn,
     { snapshot, dashboard, attachments, create }: Carried,
     own = true,
     fromID: string | null = null,
@@ -495,8 +458,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       content,
       clusterID: cluster,
       pick,
-      switches,
-      thisTurn,
       snapshot,
       dashboard,
       attachments,
@@ -523,7 +484,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       };
     });
     const turn = {
-      sandboxDisabled: switches.sandboxDisabled,
       providerID: pick.model.providerID,
       modelID: pick.model.id,
       effort: pick.effort,
@@ -542,11 +502,8 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
               chatID,
               mode: chatModeOf(mode),
               clusterID: cluster,
-              networkThisTurn: thisTurn === 'network',
-              sandboxDisabledThisTurn: thisTurn === 'outside',
-              // A chat the send creates starts with the network its switch showed;
-              // an open chat's send runs under the chat's own.
-              networkEnabled: create?.networkEnabled ?? false,
+              // An open chat's send runs under the chat's own sandbox and mode.
+              sandbox: create?.sandbox ?? null,
               snapshot,
               permissionMode: create?.permissionMode ?? null,
               dashboard: dashboard?.input ?? null,
@@ -585,16 +542,14 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       return { status: 'refused' };
     }
     // Only the text and the attachments sent leave the draft: what was moved or
-    // picked onto it meanwhile stays. A new chat's mode and switches are the created
-    // chat's now, so the next starts at its cluster's, with no network.
+    // picked onto it meanwhile stays. A new chat's mode and sandbox are the created
+    // chat's now, so the next starts at its cluster's.
     const sent = (current: Entry): Entry =>
       own
         ? {
             ...withDraft(current, unsent(current.draft, content), seed),
-            thisTurn: null,
             permissionMode: null,
-            sandboxDisabled: null,
-            networkEnabled: false,
+            sandbox: {},
             attachments: withoutPaths(current.attachments, attachments),
           }
         : current;
@@ -623,14 +578,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     });
     // The cluster rides back with the id: the window may be on another by now.
     return { status: 'accepted', created: { chatID: message.chatID, clusterID: cluster } };
-  };
-
-  // A held send's toggle is the one Retry resends, so it is the one shown. The
-  // draft's own goes on underneath it, for after a Discard.
-  const thisTurn = entry.send.status === 'held' ? entry.send.thisTurn : entry.thisTurn;
-  const setThisTurn = (toggle: 'network' | 'outside', on: boolean) => {
-    if (on) patch({ thisTurn: toggle });
-    else if (entry.thisTurn === toggle) patch({ thisTurn: null });
   };
 
   // Text joined from outside had no seed to pin, so the box pins it once drawn.
@@ -666,8 +613,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     refusedAskAgain: entry.refusedAskAgain,
     rewind: entry.rewind,
     pick,
-    networkThisTurn: thisTurn === 'network',
-    sandboxDisabledThisTurn: thisTurn === 'outside',
     setDraft: (draft: string) =>
       setEntries((current) => ({ ...current, [key]: withDraft(current[key] ?? EMPTY, draft, seed) })),
     /** Whether text joined from outside waits for the box to take focus. */
@@ -722,37 +667,21 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
     setPermissionMode: (picked: PermissionMode) => {
       if (clusterID) patch({ permissionMode: { clusterID, mode: picked } });
     },
-    /** A chat not yet started's sandbox switch, null while it follows the cluster's default. */
-    sandboxDisabled: entry.sandboxDisabled,
+    /** What the user set of the sandbox of a chat not yet started; the rest is its cluster's default. */
+    sandbox: entry.sandbox,
+    setSandbox: (next: Partial<ChatSandbox>) =>
+      setEntries((current) => {
+        const waiting = current[key] ?? EMPTY;
+        return { ...current, [key]: { ...waiting, sandbox: { ...waiting.sandbox, ...next } } };
+      }),
     /**
-     * Sets where a chat not yet started is created: in the sandbox or outside it.
-     * Leaving takes its network, so coming back starts with none.
-     */
-    setSandboxDisabled: (disabled: boolean) =>
-      patch(disabled ? { sandboxDisabled: true, networkEnabled: false } : { sandboxDisabled: false }),
-    /** A chat not yet started's network switch. */
-    networkEnabled: entry.networkEnabled,
-    /**
-     * Sets a chat not yet started's network. On pins it in the sandbox, so a
-     * default moved outside meanwhile cannot leave a network on that the chat
-     * would never be created with.
-     */
-    setNetworkEnabled: (on: boolean) =>
-      patch(on ? { networkEnabled: true, sandboxDisabled: false } : { networkEnabled: false }),
-    // Turning one on takes the other's place; turning one off leaves the other.
-    setNetworkThisTurn: (on: boolean) => setThisTurn('network', on),
-    setSandboxDisabledThisTurn: (on: boolean) => setThisTurn('outside', on),
-    /**
-     * Sends the draft on `picked`, the model the composer draws, under `switches`, the
-     * chat's switches as the composer shows them, with the turn's toggle,
-     * `snapshot`, what the chat's log window shows, `dashboard`, what the dashboard
-     * shows, the draft's attachments, and `create`, the mode and network a chat it
-     * creates starts with, null for an open chat. With no model it sends nothing and
-     * lands `no-model`.
+     * Sends the draft on `picked`, the model the composer draws, with `snapshot`, what
+     * the chat's log window shows, `dashboard`, what the dashboard shows, the draft's
+     * attachments, and `create`, the mode and sandbox a chat it creates starts with,
+     * null for an open chat. With no model it sends nothing and lands `no-model`.
      */
     submit: (
       picked: ModelPick | null,
-      switches: Switches,
       snapshot: LogsViewSnapshotInput | null = null,
       dashboard: DashboardSend | null = null,
       create: CreateSettings | null = null,
@@ -762,7 +691,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         patch({ refusal: { kind: 'no-model' }, refusedAskAgain: null });
         return Promise.resolve(null);
       }
-      return run(crypto.randomUUID(), entry.draft, clusterID, picked, switches, entry.thisTurn, {
+      return run(crypto.randomUUID(), entry.draft, clusterID, picked, {
         snapshot,
         dashboard,
         attachments: entry.attachments,
@@ -776,8 +705,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
             entry.send.content,
             entry.send.clusterID,
             entry.send.pick,
-            entry.send.switches,
-            entry.send.thisTurn,
             entry.send,
             entry.send.own,
             entry.send.fromID,
@@ -789,26 +716,15 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
      * Asks the question of the failed answer `failedID` again: a fresh send under a
      * new id, carrying what the failed row ran on. It is the user asking twice, which is theirs to
      * do — Local-Server never retries a turn — and it rides the entry's one send, so
-     * a press while anything is in flight sends nothing. It never sends the toggle:
-     * it is the draft's, and the user gave it for the message they are typing.
-     * Nor a snapshot, a dashboard context or attachments: the screen now does not
-     * describe an earlier question, and the draft's attachments are for the draft.
+     * a press while anything is in flight sends nothing. It sends no snapshot,
+     * dashboard context or attachments: the screen now does not describe an earlier
+     * question, and the draft's attachments are for the draft.
      */
-    askAgain: (content: string, ran: ModelPick, switches: Switches, failedID: string) =>
+    askAgain: (content: string, ran: ModelPick, failedID: string) =>
       clusterID && entry.send.status === 'idle'
-        ? run(
-            crypto.randomUUID(),
-            content,
-            clusterID,
-            ran,
-            switches,
-            null,
-            NOTHING_CARRIED,
-            false,
-            null,
-            false,
-            failedID,
-          ).then(createdOf)
+        ? run(crypto.randomUUID(), content, clusterID, ran, NOTHING_CARRIED, false, null, false, failedID).then(
+            createdOf,
+          )
         : Promise.resolve(null),
     /** Opens the Reload or Edit dialog on the question `fromID`, whose text is `text`. */
     openRewind,
@@ -824,11 +740,11 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
      * and everything after it, and files the dialog's text in its place, as an
      * Edit typed it or as the question was. Like Ask again, it is a fresh send
      * under a new id that carries the pick it names, rides the entry's one send,
-     * and sends no toggle, snapshot or dashboard context. A Reload sends
-     * `attachments`, its question's; an Edit attaches none. Accepted or held, it
-     * closes the dialog; refused, the dialog holds the text and why.
+     * and sends no snapshot or dashboard context. A Reload sends `attachments`, its
+     * question's; an Edit attaches none. Accepted or held, it closes the dialog;
+     * refused, the dialog holds the text and why.
      */
-    resend: async (ran: ModelPick, switches: Switches, attachments: Attachment[] = NO_ATTACHMENTS) => {
+    resend: async (ran: ModelPick, attachments: Attachment[] = NO_ATTACHMENTS) => {
       const { rewind } = entry;
       if (!clusterID || !rewind || entry.send.status !== 'idle') return;
       const content = rewind.edit ? rewind.text.trim() : rewind.text;
@@ -837,8 +753,6 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
         content,
         clusterID,
         ran,
-        switches,
-        null,
         { ...NOTHING_CARRIED, attachments: rewind.edit ? NO_ATTACHMENTS : attachments },
         false,
         rewind.fromID,

@@ -84,6 +84,8 @@ provider's models alone*). The picker does not say that a pick does this.
   fixed when it starts, so a send or resend naming another sandbox than the chat's is refused with
   `KUBETAIL_CHAT_SANDBOX_CHANGED` and starts no turn outside (`TestASendThatSawTheOtherSwitchIsRefused`,
   `TestARefusedResendDeletesNothing`).
+  *Since 22 December 2026* the sandbox is read as each command is authorized, and that refusal is
+  gone → [a chat's sandbox is one live record](2026-12-22-a-chats-sandbox-is-one-live-record.md).
 - **Network is read as each command starts**, and a background command keeps what it started
   with (`TestTheSwitchIsReadLive`, `TestABackgroundCommandKeepsItsNetwork`).
 - **Rules stay live.** An answer to a pending request is decided again under the chat's mode and

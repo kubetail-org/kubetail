@@ -352,10 +352,10 @@ func TestASwitchedChatAsks(t *testing.T) {
 
 	e := startE2E(t)
 	chatID := e.ask(t, "switch this chat")
-	raw := graphql(t, e.url, `mutation { chatSandboxDisabledSet(id: "`+chatID+`", sandboxDisabled: true) { sandboxDisabled } }`)
-	require.Contains(t, raw, `"sandboxDisabled":true`, raw)
+	raw := graphql(t, e.url, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { enabled: false }) { sandbox { enabled } } }`)
+	require.Contains(t, raw, `"enabled":false`, raw)
 
-	e.askAgain(t, chatID, true, "switch this chat", llm.StagedCall("Bash", bashInput("kubectl delete pod x")))
+	e.askAgain(t, chatID, "switch this chat", llm.StagedCall("Bash", bashInput("kubectl delete pod x")))
 
 	row := e.bashCall(t, "awaiting_approval")
 	assert.False(t, row.sandboxed)
@@ -715,7 +715,7 @@ func TestASandboxedCommandReachesACloudPlatformThroughTheDoor(t *testing.T) {
 	require.Contains(t, raw, `{"target":"AWS","on":false}`, raw)
 	// A run started while it is off mounts nothing, so the route is the door's.
 	// The door's port is the run's own, read from its kubeconfig.
-	e.askAgain(t, chatID, false, "reach the cloud platform", llm.StagedCall("Bash", bashInput(
+	e.askAgain(t, chatID, "reach the cloud platform", llm.StagedCall("Bash", bashInput(
 		`door=$(grep -o '127\.0\.0\.1:[0-9]*' "$KUBECONFIG" | head -n 1); `+
 			`curl -s -o /dev/null -w '%{http_code}' -H "X-Fake-Token: none" "http://$door/read"; echo " $FAKE_CLOUD_URL"`)))
 	result := e.lastBashResult(t, "401")
@@ -969,7 +969,7 @@ func TestASandboxedCommandReachesAWS(t *testing.T) {
 
 	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, on: false) { target on } }`)
 	require.Contains(t, raw, `{"target":"AWS","on":false}`, raw)
-	e.askAgain(t, chatID, false, "reach AWS", llm.StagedCall("Bash", bashInput(`echo "aws names: $(env | grep -c '^AWS_')"`)))
+	e.askAgain(t, chatID, "reach AWS", llm.StagedCall("Bash", bashInput(`echo "aws names: $(env | grep -c '^AWS_')"`)))
 	e.lastBashResult(t, "aws names: 0")
 	assert.Empty(t, seen)
 }

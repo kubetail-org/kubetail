@@ -40,7 +40,7 @@ vi.mock('@/routes/_app', async () => {
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
         />
-        <button type="button" onClick={() => void submit(pick, { sandboxDisabled: false })}>
+        <button type="button" onClick={() => void submit(pick)}>
           Send
         </button>
       </>

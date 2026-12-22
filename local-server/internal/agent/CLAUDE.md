@@ -99,10 +99,9 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
   each back as the wire's `failure`, which the webview branches on, never `error`.
 - A subagent's model resolves afresh under its parent (`ResolveUnder`), never onto the parent's
   provider, so it signs under the parent's session.
-- `clusterID`, the sandbox switch, the message's override and the network toggle are read once per
-  turn, so a mid-turn flip changes the next turn; subagents and tasks inherit them. The override
-  (`sandboxDisabledThisTurn`) is never stored, and is refused with no sandbox or beside
-  `networkThisTurn`.
+- A turn reads `clusterID` once. **The chat's sandbox is read as each command is authorized**
+  (`sandbox.go`), a subagent's included; an approval keeps its side and network. A run's
+  `briefing` is the `## Sandbox` section it was last sent, sent again when it changed.
 - **`roomFor` (`context.go`) refuses a send the chat cannot fit** (`ErrChatContextFull`). →
   [ADR](../../docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
 - **A chat's model is what its notice turns run on**; only `SetModel` moves it. Each run records its
@@ -118,13 +117,15 @@ directory **before** reading the chats, since a send can commit before `Start`.
 The migrations are the only schema authority.
 
 - `mode` and `cluster_id` are fixed at creation; each mode and cluster lists only its own chats.
-- `is_sandbox_disabled` and `is_network_enabled` are the user's switches; a create writes the
-  first as its sender chose, and the chat service reads no default. Leaving the
-  sandbox clears network in the same statement, and network cannot go on outside it. Neither
-  moves `updated_at`.
+- `is_sandbox_enabled` and `is_network_enabled` are the user's switches; a create names both, and
+  the chat service reads no default. Leaving the sandbox keeps network, which applies only in it.
+  Neither moves `updated_at`.
+- **A command's request is good for one `sandbox_generation`**, which each change of
+  `is_sandbox_enabled` moves. Opening the request, committing its approval and the set each compare
+  it; one left behind ends `Withdrawn`.
   → [ADR](../../../apps/desktop/docs/adr/2026-09-30-leaving-the-sandbox-is-the-users-switch-for-a-chat.md),
   [ADR](../../../apps/desktop/docs/adr/2026-10-04-network-is-the-users-switch.md),
-  [ADR](../../../apps/desktop/docs/adr/2026-12-19-a-new-chat-starts-where-its-switch-says.md).
+  [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-chats-sandbox-is-one-live-record-and-its-options-sleep-outside-it.md).
 - **Ids are UUIDv7 and identity alone**: transcript order is `messages.seq`, list order
   `chats.updated_at`.
 - **`chats.revision` orders a read against a commit**: `writeTurnRows` adds one per transaction
@@ -144,9 +145,9 @@ The migrations are the only schema authority.
 
 ### Writes
 
-**A send is one transaction** (`writeTurnRows`): it refuses a sandbox switch that differs from the
-row (`ErrChatSandboxChanged`; mode and network are the chat's) and a disabled cluster, then the turn is reserved and the question, run and
-answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
+**A send is one transaction** (`writeTurnRows`): it refuses a disabled cluster (an existing chat's
+mode and sandbox are its own, whatever the send names), then the turn is reserved and the question,
+run and answer inserted, in that order. `Send` and `Resend` claim their `requestID` first
 (`claimRequest`): a retry overlapping its first attempt is `ErrRequestInFlight`. **A send is idempotent on its `requestID`** (`seenBefore`, one joined statement, run
 first and again in the transaction). On a hit the key is the whole
 identity; a retry after the chat's delete is a fresh send, after a resend's `ErrTurnRewound`.
@@ -194,10 +195,9 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   `reserveTurn` refuses a send meanwhile. Its write runs on the service's context, not the caller's.
 - **`Resend` (`resend.go`) holds the chat `rewinding`** (its own): no turn, no task. It
   refuses what `Send` would (`checkResend`), stops and joins the tail's tasks, then, on the
-  service's context, deletes the tail (requeuing by `notified_run_id`) and files the turn. A held
-  chat refuses `SetSandboxDisabled`, and a resend is refused while one is writing (`switching`).
-  **A resend is admitted in `checkResend`**, since a stopped task cannot be restarted: a model or
-  cluster that changes after it refuses it no more.
+  service's context, deletes the tail (requeuing by `notified_run_id`) and files the turn. **A resend
+  is admitted in `checkResend`**, since a stopped task cannot be restarted: a model or cluster that
+  changes after it refuses it no more.
 - **Work that outlives its caller joins the service's `WaitGroup` through `enter()`**, never a bare
   `wg.Add`, which races stop's `Wait`. Once stopping, `Send`, `Resend` and `Delete` answer `ErrStopping`. A
   failed `Start` joins the watches that arrived before it.

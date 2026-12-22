@@ -117,13 +117,28 @@ type Budgeted interface {
 	Allowance() int
 }
 
+// Side is where a command runs. The zero value names no side, and a command
+// approved with it starts nothing.
+type Side int
+
+const (
+	InSandbox Side = iota + 1
+	OutsideSandbox
+)
+
 // Approval is what the gate records on a gated call's row once its tool has
 // read the input: Cwd, where it will start, exactly as it starts there, empty
 // for a tool that runs nowhere.
 type Approval struct {
 	Cwd string
+	// Side is where the call runs, which its run takes from here alone; zero for
+	// a tool that runs no command.
+	Side Side
+	// Generation is the chat's sandbox generation the gate read Side at. A
+	// request with a side is over once the chat's has moved.
+	Generation int64
 	// Sandboxed is whether a sandbox confines the call, recorded whether or not
-	// it asks.
+	// it asks. False in a sandbox that confines nothing.
 	Sandboxed bool
 	// Skip runs the call without asking. The zero value asks.
 	Skip bool
@@ -720,6 +735,9 @@ type Runtime struct {
 	Agent       Spawner
 	Watches     Watches
 	ActionAsker ActionAsker
+	// ToldSandbox is the sandbox the run's model was last told its commands run
+	// under, false when it was told none; nil where it never is.
+	ToldSandbox func() (session.Sandbox, bool)
 	ServerUID   string
 	// OnServerMoved ends the run; nil where ServerUID is "".
 	OnServerMoved func()

@@ -673,72 +673,80 @@ func (t *Tool) Prompt(ctx context.Context) string {
 	return b.String()
 }
 
-// Approval is the directory the command starts in, resolved against the chat's
-// workspace and the home the tool has now, whether a sandbox confines it, and
-// the network it runs with. Run resolves the directory the same way and takes
-// the network from here. A sandboxed call whose workdir leaves the workspace
-// is refused in words the model reads. A call a sandbox confines runs unasked
-// unless it asks for the internet the session does not give it; every other
-// call asks. A call with no sandbox carries the user's variables, read here and
-// never again, so its request shows what it runs with.
+// Approval decides the command's side of the sandbox and its network off one
+// read of the session's sandbox, and the run takes them from here. A sandbox that
+// cannot be read refuses the call, on a machine with none too. A call outside
+// the sandbox carries the user's variables, read here and never again, so its
+// request shows what it runs with.
 func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (tools.Approval, error) {
 	in, err := parse(raw)
 	if err != nil {
 		return tools.Approval{}, err
 	}
-	cwd, err := t.startDir(in, rt)
+	sandbox, err := rt.Session.ReadSandbox(ctx)
+	if err != nil {
+		slog.Warn("chat sandbox not read", "err", err)
+		return tools.Approval{}, &tools.Refusal{Result: "Kubetail could not read this chat's sandbox setting, so the command did not run. Try again."}
+	}
+	side := tools.InSandbox
+	if t.sandboxer == nil || !sandbox.Enabled {
+		side = tools.OutsideSandbox
+	}
+	cwd, err := t.startDir(in, rt, side)
 	if errors.Is(err, errOutsideWorkspace) {
 		return tools.Approval{}, &tools.Refusal{Result: outsideWorkspace(tools.WorkspacePath(rt.Dir))}
 	}
 	if err != nil {
 		return tools.Approval{}, err
 	}
-	boxer := t.sandboxerFor(rt)
-	if boxer == nil {
+	a := tools.Approval{Cwd: cwd, Side: side, Generation: sandbox.Generation}
+	if side == tools.OutsideSandbox {
 		env, err := t.userEnvFor(ctx, rt, false)
 		if err != nil {
 			return tools.Approval{}, &tools.Refusal{Result: "The user's environment variables could not be read."}
 		}
-		return tools.Approval{Cwd: cwd, Env: env}, nil
+		a.Env = env
+		return a, nil
 	}
-	if !boxer.Confines() {
-		return tools.Approval{Cwd: cwd}, nil
+	if !t.sandboxer.Confines() {
+		return a, nil
 	}
-	network, err := networkFor(ctx, boxer, rt.Session.Network, in.Network)
-	if err != nil {
+	if a.Network, err = networkFor(t.sandboxer, rt.Session, sandbox.Network, in.Network); err != nil {
 		return tools.Approval{}, err
 	}
-	return tools.Approval{Cwd: cwd, Sandboxed: true, Skip: network != session.NetworkApproved, Network: network}, nil
+	a.Sandboxed, a.Skip = true, a.Network != session.NetworkApproved
+	return a, nil
 }
 
 // networkFor is the network a sandboxed call runs with, decided in order: the
-// machine's network, read first, so a switch left on where it is gone gives
-// none; a session that never has it; the chat's switch and the turn's toggle;
-// then a call that asks for it alone asks the user.
-func networkFor(ctx context.Context, boxer sandboxer, sessionNetwork func(context.Context) session.Network, asked bool) (session.Network, error) {
+// machine's network, read first, so an option left on where it is gone gives
+// none; a session that never has it; the chat's option; then a call that asks
+// for it alone asks the user.
+func networkFor(boxer sandboxer, s session.Session, enabled, asked bool) (session.Network, error) {
+	refusal := ""
 	if available, reason := boxer.NetworkStatus(); !available {
-		if asked {
-			return session.NoNetwork, &tools.Refusal{Result: "This machine cannot give a sandboxed command the internet: " + reason + "."}
-		}
+		refusal = "This machine cannot give a sandboxed command the internet: " + reason + "."
+	} else if s.NeverHasNetwork() {
+		refusal = "This session never has network."
+	}
+	switch {
+	case refusal != "" && asked:
+		return session.NoNetwork, &tools.Refusal{Result: refusal}
+	case refusal != "":
 		return session.NoNetwork, nil
+	case enabled:
+		return session.NetworkChat, nil
+	case asked:
+		return session.NetworkApproved, nil
 	}
-	if sessionNetwork == nil {
-		if asked {
-			return session.NoNetwork, &tools.Refusal{Result: "This session never has network."}
-		}
-		return session.NoNetwork, nil
-	}
-	if network := sessionNetwork(ctx); network != session.NoNetwork || !asked {
-		return network, nil
-	}
-	return session.NetworkApproved, nil
+	return session.NoNetwork, nil
 }
 
-// startDir is the directory a call starts in. A call is sandboxed when it runs
-// through the tool's sandbox, whether or not that confines it: that is what the
-// model was told.
-func (t *Tool) startDir(in input, rt tools.Runtime) (string, error) {
-	return resolveWorkdir(t.home, tools.WorkspacePath(rt.Dir), in.Workdir, t.sandboxerFor(rt) != nil)
+// startDir is the directory a call on side starts in. A call in the sandbox
+// starts in its workspace whether or not the sandbox confines it: that is what
+// the model was told.
+func (t *Tool) startDir(in input, rt tools.Runtime, side tools.Side) (string, error) {
+	return resolveWorkdir(t.home, tools.WorkspacePath(rt.Dir), in.Workdir, side == tools.InSandbox)
 }
 
 // outsideWorkspace is the refusal of a sandboxed call whose workdir leaves the
@@ -779,13 +787,25 @@ func (t *Tool) userEnvFor(ctx context.Context, rt tools.Runtime, sandboxed bool)
 	return t.userEnv(ctx, rt.ClusterID, sandboxed)
 }
 
-// sandboxerFor is the sandboxer a call of rt's chat runs through: the tool's,
-// unless the user switched the chat outside it; nil for none.
-func (t *Tool) sandboxerFor(rt tools.Runtime) sandboxer {
-	if rt.Session.Outside {
-		return nil
+// errNoSide and errNoSandbox are the runs that start nothing: one whose
+// approval names no side, and one approved in a sandbox the machine lacks.
+var (
+	errNoSide    = errors.New("the command was not approved to run anywhere")
+	errNoSandbox = errors.New("the command was approved to run in the sandbox, and this machine has none")
+)
+
+// sandboxerFor is the sandboxer a call approved on side runs through, nil only
+// for one approved outside the sandbox.
+func (t *Tool) sandboxerFor(side tools.Side) (sandboxer, error) {
+	switch {
+	case side == tools.OutsideSandbox:
+		return nil, nil
+	case side != tools.InSandbox:
+		return nil, errNoSide
+	case t.sandboxer == nil:
+		return nil, errNoSandbox
 	}
-	return t.sandboxer
+	return t.sandboxer, nil
 }
 
 // Reader reads bash's rows: the tool's own reading, and alone on a machine that
@@ -822,37 +842,41 @@ func ActionOf(raw json.RawMessage, cwd string, sandboxed bool) (tools.Action, er
 	}, nil
 }
 
-// Run runs one command no gate decided, so a sandboxed one has no network.
+// Run refuses its command: no gate decided its side.
 func (t *Tool) Run(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (string, bool) {
 	return t.RunApproved(ctx, rt, raw, tools.Approval{})
 }
 
-// RunApproved runs one command with the network its approval decided, never
-// read again from the session, saving output too large to come back whole in
-// the chat's results. A background command is started as the chat's task
-// instead, and the call answers at once.
+// RunApproved runs one command on the side and with the network its approval
+// decided, never read again from the session, saving output too large to come
+// back whole in the chat's results. A background command is started as the
+// chat's task instead, and the call answers at once.
 func (t *Tool) RunApproved(ctx context.Context, rt tools.Runtime, raw json.RawMessage, a tools.Approval) (string, bool) {
 	in, err := parse(raw)
 	if err != nil {
 		return badInput, true
 	}
-	if in.Background {
-		return t.runTask(ctx, rt, in, a)
+	boxer, err := t.sandboxerFor(a.Side)
+	if err != nil {
+		return "could not start: " + err.Error(), true
 	}
-	return t.runCall(ctx, in, rt, a)
+	if in.Background {
+		return t.runTask(ctx, rt, in, boxer, a)
+	}
+	return t.runCall(ctx, in, rt, boxer, a)
 }
 
 // badInput answers a call whose input parse or startDir refused. The loop
 // asks Approval first, so a gated call never gets this far with one.
 const badInput = `{"error":"bad-input"}`
 
-// runCall runs one command as its approval decided, with its network and,
-// outside the sandbox, the user's variables it was shown with. It answers with
-// the output as resultText renders it, saving it in results when it is too
-// large to come back whole.
-func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, a tools.Approval) (string, bool) {
+// runCall runs one command as its approval decided: through boxer, nil for
+// outside the sandbox, with its network and, outside, the user's variables it
+// was shown with. It answers with the output as resultText renders it, saving
+// it in results when it is too large to come back whole.
+func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, boxer sandboxer, a tools.Approval) (string, bool) {
 	dir := rt.Dir
-	cwd, err := t.startDir(in, rt)
+	cwd, err := t.startDir(in, rt, a.Side)
 	if err != nil {
 		return badInput, true
 	}
@@ -864,7 +888,6 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, a tools.
 	if err := t.checkDir(ctx, cwd); err != nil {
 		return resultText(result{Error: err.Error()}, in.Timeout, nil, unconfined), true
 	}
-	boxer := t.sandboxerFor(rt)
 	snapshot, err := t.snapshotFor(ctx, boxer != nil)
 	if err != nil {
 		return resultText(result{Error: err.Error()}, in.Timeout, nil, unconfined), true
@@ -885,6 +908,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, a tools.
 		s.sandboxedRun = sandboxedRun
 	}
 	r := run(ctx, s)
+	r.Where = whereLine("Ran", rt, a)
 	return resultText(r, in.Timeout, tools.SaveTo(dir), confinementOf(boxer, a.Network)), r.failed()
 }
 
@@ -1058,7 +1082,7 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 	}
 	built := make(chan build, 1)
 	go func() {
-		granted, err := rt.Session.GrantedFolders(ctx)
+		granted, err := rt.Session.SandboxedFolders(ctx)
 		if err != nil {
 			built <- build{err: errors.New(tools.FoldersUnread(Name, err).Result)}
 			return
@@ -1340,6 +1364,8 @@ type result struct {
 	Stop stop
 	// CodeUnknown is set when bash ran but how it ended could not be read.
 	CodeUnknown bool
+	// Where says where the command ran when its model was told otherwise.
+	Where string
 	// Error is why bash could not be started, and empty once it ran.
 	Error string
 }
@@ -1357,12 +1383,12 @@ func (r result) failed() bool {
 // past it, it is saved, or cut when the save fails. A bash that never started is
 // the reason alone, so the model can tell a command that never began from one
 // that failed. A confined run that failed on its own ends with sandboxLine, so
-// the model knows the sandbox may be why.
+// the model knows the sandbox may be why; any other ends with r.Where.
 func resultText(r result, timeout time.Duration, save tools.Saver, c confinement) string {
 	if r.Error != "" {
 		return tools.Cut("could not start: "+safe.String(r.Error), 0, tools.InlineLimit, "")
 	}
-	trailer := ""
+	trailer := r.Where
 	if c != unconfined && r.Stop == stopNone && (r.ExitCode != 0 || r.CodeUnknown) {
 		trailer = sandboxLine(c == confinedWithInternet)
 		if r.ExitCode == exitCPULimit {
@@ -1405,6 +1431,34 @@ func sandboxLine(internet bool) string {
 		network = "with network"
 	}
 	return "\n(Ran in the sandbox: " + network + ", no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"
+}
+
+// whereLine is the line saying where a command ran under its approval a, verb
+// first, when that is not where its run's model was last told: the user changed
+// the chat's sandbox since. "" when it is, and when the model was told nothing.
+func whereLine(verb string, rt tools.Runtime, a tools.Approval) string {
+	if rt.ToldSandbox == nil {
+		return ""
+	}
+	told, ok := rt.ToldSandbox()
+	if !ok {
+		return ""
+	}
+	inside := a.Side == tools.InSandbox
+	sideMoved := inside != told.Enabled
+	// Network the command asked for itself is no change of the chat's.
+	networkMoved := inside && a.Network != session.NetworkApproved && (a.Network == session.NetworkChat) != told.Network
+	if !sideMoved && !networkMoved {
+		return ""
+	}
+	where := "outside the sandbox"
+	if inside {
+		where = "in the sandbox, with no network"
+		if a.Network != session.NoNetwork {
+			where = "in the sandbox, with network"
+		}
+	}
+	return "\n(" + verb + " " + where + ": the user changed the chat's sandbox setting.)"
 }
 
 // headerOf is Local-Server's first line on a result, newline included, or "" for

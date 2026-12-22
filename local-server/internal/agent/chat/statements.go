@@ -28,8 +28,7 @@ const (
 	stmtInsertChat stmtID = iota
 	stmtTouchChat
 	stmtRenameChat
-	stmtSetSandboxDisabled
-	stmtSetNetworkEnabled
+	stmtSetSandbox
 	stmtSetPermissionMode
 	stmtSetModel
 	stmtDeleteChat
@@ -103,7 +102,7 @@ const (
 // chatColumns is the projection every chat read scans, in the
 // order scanChat scans it. title and effort are nullable in the table and
 // strings in Go. The last is whether any run of the chat waits on the user.
-const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode,
+const chatColumns = `id, COALESCE(title, ''), mode, cluster_id, is_sandbox_enabled, is_network_enabled, sandbox_generation, permission_mode,
 	provider, model, COALESCE(effort, ''), revision, created_at, updated_at,
 	EXISTS (SELECT 1 FROM agent_runs w WHERE w.chat_id = chats.id AND w.status = 'waiting_approval')`
 
@@ -173,19 +172,22 @@ const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.tr
 // miss the transaction's own writes. statements_test.go refuses a write filed as a
 // read.
 var statements = []sqlstmt.Statement{
-	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_disabled, is_network_enabled, permission_mode, provider, model, effort, created_at, updated_at)
+	stmtInsertChat: sqlstmt.OnWriter(`INSERT INTO chats (id, title, mode, cluster_id, is_sandbox_enabled, is_network_enabled, permission_mode, provider, model, effort, created_at, updated_at)
 	VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 	stmtTouchChat: sqlstmt.OnWriter(`UPDATE chats SET updated_at = ? WHERE id = ?`),
 	// RETURNING, so the renamed row comes back from the write itself: a read beside it
 	// is a second statement a concurrent delete can land between.
 	stmtRenameChat: sqlstmt.OnWriter(`UPDATE chats SET title = ?, updated_at = ? WHERE id = ? RETURNING ` + chatColumns),
-	// A switch bumps the revision, so a window that set it knows its list watch
-	// holds the write once it shows that revision or a later one.
-	// Leaving the sandbox turns the network switch off: it is on only in the sandbox.
-	stmtSetSandboxDisabled: sqlstmt.OnWriter(`UPDATE chats SET is_sandbox_disabled = ?1, is_network_enabled = is_network_enabled AND NOT ?1, revision = revision + 1 WHERE id = ?2 RETURNING ` + chatColumns),
-	stmtSetNetworkEnabled:  sqlstmt.OnWriter(`UPDATE chats SET is_network_enabled = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
-	stmtSetPermissionMode:  sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
-	stmtSetModel:           sqlstmt.OnWriter(`UPDATE chats SET provider = ?, model = ?, effort = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	// A set bumps the revision, so a window that made it knows its list watch
+	// holds the write once it shows that revision or a later one. A NULL field is
+	// one the patch does not name. Every right-hand side reads the row as it was.
+	stmtSetSandbox: sqlstmt.OnWriter(`UPDATE chats SET
+	is_sandbox_enabled = COALESCE(?2, is_sandbox_enabled),
+	is_network_enabled = COALESCE(?3, is_network_enabled),
+	sandbox_generation = sandbox_generation + (COALESCE(?2, is_sandbox_enabled) <> is_sandbox_enabled),
+	revision = revision + 1 WHERE id = ?1 RETURNING ` + chatColumns),
+	stmtSetPermissionMode: sqlstmt.OnWriter(`UPDATE chats SET permission_mode = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
+	stmtSetModel:          sqlstmt.OnWriter(`UPDATE chats SET provider = ?, model = ?, effort = ?, revision = revision + 1 WHERE id = ? RETURNING ` + chatColumns),
 	// The messages and runs go with the chat: ON DELETE CASCADE, and
 	// foreign_keys(on) is in the writer's DSN. One statement, so the two tables'
 	// references to each other are checked once both are gone.
@@ -235,10 +237,13 @@ var statements = []sqlstmt.Statement{
 	WHERE u.request_key = ?`),
 	// The context block is always its question's first: that is where it is read.
 	// A block that opens with ?2, the Time section's heading, holds that alone.
-	stmtSelectNewestContext: sqlstmt.OnBoth(`SELECT json_extract(content_json, '$[0].text') FROM messages
-	WHERE chat_id = ?1 AND role = 'user' AND json_extract(content_json, '$[0].type') = 'context'
-	AND instr(json_extract(content_json, '$[0].text'), ?2) != 1
-	ORDER BY seq DESC LIMIT 1`),
+	stmtSelectNewestContext: sqlstmt.OnBoth(`SELECT json_extract(q.content_json, '$[0].text'),
+	EXISTS (SELECT 1 FROM messages a, json_each(a.content_json) b
+		WHERE a.chat_id = ?1 AND a.role = 'assistant' AND a.seq > q.seq AND json_extract(b.value, '$.type') = 'context')
+	FROM messages q
+	WHERE q.chat_id = ?1 AND q.role = 'user' AND json_extract(q.content_json, '$[0].type') = 'context'
+	AND instr(json_extract(q.content_json, '$[0].text'), ?2) != 1
+	ORDER BY q.seq DESC LIMIT 1`),
 	// A resend's: the question it asks again from, the runs it deletes, then the
 	// tail itself.
 	stmtSelectQuestion: sqlstmt.OnReader(`SELECT seq, role FROM messages WHERE id = ? AND chat_id = ?`),

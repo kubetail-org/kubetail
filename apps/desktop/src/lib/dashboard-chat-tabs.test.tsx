@@ -49,8 +49,7 @@ const chat = (id: string, clusterID = '1', mode = 'Dashboard') => ({
   createdAt: '2026-09-01T00:00:00Z',
   updatedAt: '2026-09-01T10:00:00Z',
   awaitingApproval: false,
-  sandboxDisabled: false,
-  networkEnabled: false,
+  sandbox: { enabled: true, network: false },
 });
 
 // One reader of the set: the strip, the History popover and the pane each are one.

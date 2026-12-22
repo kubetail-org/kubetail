@@ -43,8 +43,10 @@ const ChatCollectionWatchDocument = graphql(`
         createdAt
         updatedAt
         awaitingApproval
-        sandboxDisabled
-        networkEnabled
+        sandbox {
+          enabled
+          network
+        }
         permissionMode
         model {
           providerID
@@ -361,6 +363,8 @@ const ChatMessageCollectionWatchDocument = graphql(`
 `);
 
 export type Chat = NonNullable<ChatCollectionWatchSubscription['chatCollectionWatch']['chat']>;
+/** A chat's sandbox: its switch, and the options of its sandboxed commands. */
+export type ChatSandbox = Pick<Chat['sandbox'], 'enabled' | 'network'>;
 export type ChatMessage = NonNullable<ChatMessageCollectionWatchSubscription['chatMessageCollectionWatch']['message']>;
 export type ChatToolCall = ChatMessage['toolCalls'][number];
 export type ChatSandboxAction = ChatToolCall['sandboxActions'][number];

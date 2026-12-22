@@ -12,89 +12,164 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The composer's sandbox button. It names where the chat's commands run: an
-// open chat's switch as the list watch has it, or where a new chat will start.
-// Its popup holds the chat's switch, which confirms leaving the sandbox in a
-// dialog, and a way to Settings › Sandbox.
+// The composer's sandbox button and its popup. The button says what the chat's
+// next command gets: the sandbox, with network or without, or the user's machine.
+// The popup sets the chat's sandbox and its network, each confirming what widens
+// it in a dialog, and holds a way to Settings › Sandbox.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
-import { BadgeCheck, Container, TriangleAlert } from 'lucide-react';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
+import { Container, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 
+import type { ChatSandbox } from '@/lib/chats';
+
+import { NetworkSwitch } from './network-switch';
 import { SandboxSwitch } from './sandbox-switch';
 import { SettingsLink } from './settings-link';
 
-// A warning while the chat runs outside the sandbox; else a container, sealed
-// with a check once the chat is known to run inside.
-function SandboxIcon({ sandboxDisabled }: { sandboxDisabled: boolean | undefined }) {
-  if (sandboxDisabled === true) return <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />;
+/** What the button says while a change of the chat's sandbox is unconfirmed. */
+const UPDATING = {
+  badge: undefined,
+  label: 'Sandbox',
+  name: 'Sandbox, updating',
+  tooltip: 'Sandbox · Updating',
+} as const;
+
+/** What the button says of a chat: its badge, the label drawn, its accessible name and its tooltip. */
+function buttonOf({ enabled, network }: ChatSandbox, networkAvailable: boolean | undefined) {
+  if (!enabled) {
+    return {
+      badge: 'outside',
+      label: 'Sandbox disabled',
+      name: 'Sandbox disabled',
+      tooltip: 'Sandbox disabled · Commands run on your machine',
+    } as const;
+  }
+  const label = 'Sandbox';
+  if (!network) {
+    return { badge: 'lock', label, name: 'Sandbox, no network', tooltip: 'Sandbox enabled · Network off' } as const;
+  }
+  if (networkAvailable === false) {
+    return {
+      badge: 'lock',
+      label,
+      name: 'Sandbox, network unavailable',
+      tooltip: 'Sandbox enabled · Network unavailable',
+    } as const;
+  }
+  return { badge: 'globe', label, name: 'Sandbox, network on', tooltip: 'Sandbox enabled · Network on' } as const;
+}
+
+// A warning while the chat runs outside the sandbox; else a container, badged once
+// the chat is known with whether its commands reach the internet.
+function SandboxIcon({ badge }: { badge: ReturnType<typeof buttonOf>['badge'] | undefined }) {
+  if (badge === 'outside') return <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />;
   return (
     <span className="relative size-4 shrink-0" aria-hidden>
       <Container className="size-4" />
-      {sandboxDisabled === false && (
-        // The seal's outline in the background's colour is the ring that parts it from the container.
-        <BadgeCheck className="absolute -right-1 -bottom-1 size-2.5 fill-success text-background" />
+      {badge && (
+        // The background's colour round the badge parts it from the container.
+        <span className="absolute -right-1 -bottom-1 rounded-full bg-background p-px">
+          {badge === 'globe' ? <Globe className="size-2.5 text-info" /> : <Lock className="size-2.5 text-success" />}
+        </span>
       )}
     </span>
   );
 }
 
+/** A switch under its name, over the line that says what it does. */
+function Row({ name, line, children }: { name: string; line: string | undefined; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-medium">{name}</p>
+        {children}
+      </div>
+      {line !== undefined && <p className="text-xs text-muted-foreground">{line}</p>}
+    </div>
+  );
+}
+
+function networkLineOf({ enabled }: ChatSandbox, networkAvailable: boolean | undefined, networkReason: string) {
+  if (!enabled) return 'Applies when the sandbox is on.';
+  if (networkAvailable === false) return `No network on this machine: ${networkReason}`;
+  return 'Sandboxed commands can reach the internet. Changes apply to newly authorized commands.';
+}
+
 type SandboxPopoverProps = {
-  /**
-   * The open chat's switch, or where a chat that has not started is created.
-   * Undefined until its watch delivers it.
-   */
-  sandboxDisabled: boolean | undefined;
-  switching: boolean;
-  onSwitch: (disabled: boolean) => void;
-  /**
-   * What is drawn is a held send's, which Retry resends as it is, so nothing
-   * here changes it until Retry or Discard.
-   */
-  held?: boolean;
+  /** The open chat's sandbox, or what a chat not yet started is created with. Undefined until it is known. */
+  sandbox: ChatSandbox | undefined;
+  /** Whether the stored sandbox may differ from `sandbox`: the button then says neither side. */
+  pending?: boolean;
+  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
+  networkAvailable: boolean | undefined;
+  /** Why it cannot, in Local-Server's words. */
+  networkReason: string;
+  /** Whether a send holds what is drawn, so nothing here changes it. */
+  locked: boolean;
+  onSwitch: (patch: Partial<ChatSandbox>) => void;
   /** Opens Settings › Sandbox. */
   onOpenSettings: () => void;
 };
 
 export function SandboxPopover({
-  sandboxDisabled,
-  switching,
+  sandbox,
+  pending = false,
+  networkAvailable,
+  networkReason,
+  locked,
   onSwitch,
-  held = false,
   onOpenSettings,
 }: SandboxPopoverProps) {
   const [open, setOpen] = useState(false);
-  const label = sandboxDisabled === true ? 'Sandbox disabled' : 'Sandbox';
+  const button = sandbox && (pending ? UPDATING : buttonOf(sandbox, networkAvailable));
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 gap-1.5 px-1.75 text-sm font-normal text-muted-foreground"
-          />
-        }
-        disabled={sandboxDisabled === undefined}
-      >
-        <SandboxIcon sandboxDisabled={sandboxDisabled} />
-        {/* Read, not drawn, where the composer's settings row is narrow: the icon says it. */}
-        <span className="@max-[15rem]/settings:sr-only">{label}</span>
-      </PopoverTrigger>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 gap-1.5 px-1.75 text-sm font-normal text-muted-foreground"
+                />
+              }
+              disabled={sandbox === undefined}
+            />
+          }
+          aria-label={button?.name}
+        >
+          <SandboxIcon badge={button?.badge} />
+          {/* Read, not drawn, where the composer's settings row is narrow: the icon says it. */}
+          <span className="@max-[15rem]/settings:sr-only">{button?.label ?? 'Sandbox'}</span>
+        </TooltipTrigger>
+        {button && <TooltipContent>{button.tooltip}</TooltipContent>}
+      </Tooltip>
       <PopoverContent align="start" sideOffset={8} className="flex w-80 flex-col p-0">
-        <div className="flex flex-col gap-1 px-4 pt-3.5 pb-3">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-medium">Sandbox</p>
-            <SandboxSwitch sandboxDisabled={sandboxDisabled} switching={switching || held} onSwitch={onSwitch} />
-          </div>
-          {/* Only what holds whatever the network switch, the machine or the user's imports say, and
-              nothing while a replay leaves the switch unknown. */}
-          {sandboxDisabled !== undefined && (
-            <p className="text-xs text-muted-foreground">
-              {sandboxDisabled ? 'Commands run on your machine as you.' : 'Commands run in an isolated sandbox.'}
-            </p>
-          )}
+        <div className="flex flex-col gap-3 px-4 pt-3.5 pb-3">
+          {/* Only what holds whatever the network, the machine or the user's imports say. */}
+          <Row
+            name="Sandbox"
+            line={
+              sandbox &&
+              (sandbox.enabled ? 'Commands run in an isolated sandbox.' : 'Commands run on your machine as you.')
+            }
+          >
+            <SandboxSwitch enabled={sandbox?.enabled} disabled={locked} onSwitch={(enabled) => onSwitch({ enabled })} />
+          </Row>
+          <Row name="Network" line={sandbox && networkLineOf(sandbox, networkAvailable, networkReason)}>
+            <NetworkSwitch
+              network={sandbox?.network}
+              available={networkAvailable}
+              disabled={locked || sandbox?.enabled === false}
+              onSwitch={(network) => onSwitch({ network })}
+            />
+          </Row>
         </div>
         <SettingsLink
           pane="Sandbox"

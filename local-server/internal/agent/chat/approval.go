@@ -38,11 +38,15 @@ import (
 // answered. Once the decision has committed it stands, and the loop decides what
 // a cancel after it means.
 //
+// A command's request is good for one generation of the chat's sandbox. One the
+// chat has moved past is withdrawn, and answers a *tools.Refusal saying where
+// commands run now.
+//
 // A run with an unansweredLimit, a subagent's, is bounded too: past it the agent
 // is stopped, as the user's Stop would, and the wait ends on that stop's cancel.
 func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Approval) (bool, error) {
 	s := j.s
-	w := s.await(newApprovalID(), j.chatID, nil)
+	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, isCommand: shown.Side != 0, generation: shown.Generation})
 	row := j.newToolCall(call)
 	row.Status, row.IsMutating, row.Cwd, row.Sandboxed = toolAwaitingApproval, true, shown.Cwd, shown.Sandboxed
 	if len(shown.Env) > 0 {
@@ -50,8 +54,11 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 		row.Env = string(env)
 	}
 	a := &approval{ID: w.id, ToolCallID: row.ID, Status: ApprovalPending, CreatedAt: row.CreatedAt}
-	if err := j.writeWaiting(ctx, row, *a); err != nil {
+	if err := j.writeWaiting(ctx, w, row, *a); err != nil {
 		s.forget(w)
+		if errors.Is(err, errSandboxMoved) {
+			return false, s.withdrawn(ctx, j.chatID)
+		}
 		return false, err
 	}
 	row.Approval = a
@@ -63,18 +70,28 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 	if err != nil {
 		return false, err
 	}
-	if err := j.endApproval(ctx, a, d); err != nil {
+	if s.beforeAnswer != nil {
+		s.beforeAnswer()
+	}
+	if err := j.endApproval(ctx, w, a, d); err != nil {
 		return false, err
 	}
-	return d.status == ApprovalApproved, nil
+	if a.Status == ApprovalWithdrawn {
+		return false, s.withdrawn(ctx, j.chatID)
+	}
+	return a.Status == ApprovalApproved, nil
 }
 
 // writeWaiting writes a pending, with row when it is a call's own first row,
 // and flips the run to waiting_approval, in one transaction on ctx without its
-// cancel.
-func (j *runJournal) writeWaiting(ctx context.Context, row *toolCallEntry, a approval) error {
+// cancel. It writes nothing and answers errSandboxMoved when the chat's sandbox
+// moved past w's gate.
+func (j *runJournal) writeWaiting(ctx context.Context, w *waiter, row *toolCallEntry, a approval) error {
 	wctx := context.WithoutCancel(ctx)
 	return j.s.store.InTx(wctx, func(st stmts) error {
+		if err := checkGeneration(wctx, st, w); err != nil {
+			return err
+		}
 		if row != nil {
 			if err := upsertToolCall(wctx, st, *row); err != nil {
 				return err
@@ -115,13 +132,22 @@ func (j *runJournal) waitDecision(ctx context.Context, w *waiter) (decision, err
 }
 
 // endApproval writes a's end as d and flips the run back to running, in one
-// transaction on ctx without its cancel, then publishes. a takes the end only
-// once it has landed.
-func (j *runJournal) endApproval(ctx context.Context, a *approval, d decision) error {
+// transaction on ctx without its cancel, then publishes. An approving d is
+// written withdrawn when the chat's sandbox moved past w's gate. a takes the
+// end only once it has landed.
+func (j *runJournal) endApproval(ctx context.Context, w *waiter, a *approval, d decision) error {
 	ended := *a
 	ended.Status, ended.Duration, ended.Reason, ended.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
 	wctx := context.WithoutCancel(ctx)
 	err := j.s.store.InTx(wctx, func(st stmts) error {
+		if ended.Status == ApprovalApproved {
+			switch err := checkGeneration(wctx, st, w); {
+			case errors.Is(err, errSandboxMoved):
+				ended.Status, ended.Duration = ApprovalWithdrawn, ""
+			case err != nil:
+				return err
+			}
+		}
 		if err := upsertApproval(wctx, st, ended); err != nil {
 			return err
 		}
@@ -218,7 +244,7 @@ func (j *runJournal) askAction(ctx context.Context, r tools.ActionRequest) (tool
 	if waitErr != nil {
 		d = decision{status: ApprovalAbandoned}
 	}
-	if err := j.closeAction(ctx, a, d); err != nil {
+	if err := j.closeAction(ctx, w, a, d); err != nil {
 		return tools.Answer{}, err
 	}
 	return tools.Answer{Approved: d.status == ApprovalApproved, Duration: d.duration, Reason: d.reason}, waitErr
@@ -235,9 +261,9 @@ func (j *runJournal) openAction(ctx context.Context, r tools.ActionRequest) (*ap
 	if call == nil {
 		return nil, nil, errNoRunningCall
 	}
-	w := s.await(newApprovalID(), j.chatID, &r)
+	w := s.await(&waiter{id: newApprovalID(), chatID: j.chatID, request: &r})
 	a := &approval{ID: w.id, ToolCallID: call.ID, Status: ApprovalPending, CreatedAt: normalizeTime(s.now()), Request: &r}
-	if err := j.writeWaiting(ctx, nil, *a); err != nil {
+	if err := j.writeWaiting(ctx, w, nil, *a); err != nil {
 		s.forget(w)
 		return nil, nil, err
 	}
@@ -251,11 +277,11 @@ func (j *runJournal) openAction(ctx context.Context, r tools.ActionRequest) (*ap
 // closeAction writes a's end as d under journalMu. An end the store refuses
 // still comes down, since the command runs on: the journal takes it, and the
 // settle writes it whole.
-func (j *runJournal) closeAction(ctx context.Context, a *approval, d decision) error {
+func (j *runJournal) closeAction(ctx context.Context, w *waiter, a *approval, d decision) error {
 	j.journalMu.Lock()
 	defer j.journalMu.Unlock()
 	j.asking = false
-	err := j.endApproval(ctx, a, d)
+	err := j.endApproval(ctx, w, a, d)
 	if err != nil {
 		a.Status, a.Duration, a.Reason, a.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
 		j.publish(StatusStreaming)
@@ -302,15 +328,18 @@ var durationOf = map[ApprovalDecision]permissions.Duration{
 
 // waiter is one request a turn waits on: its channel of one, buffered, so a
 // decision delivered before the turn reaches its select is kept for it; the
-// chat it is in; and the action it asks about, nil for a call's own.
+// chat it is in; the action it asks about, nil for a call's own; and whether it
+// asks to run a command, with the sandbox generation that command's gate read.
 // forgotten is set once the turn stops waiting, so a decision claimed
 // meanwhile never puts it back.
 type waiter struct {
-	id        ApprovalID
-	decided   chan decision
-	chatID    ChatID
-	request   *tools.ActionRequest
-	forgotten bool
+	id         ApprovalID
+	decided    chan decision
+	chatID     ChatID
+	request    *tools.ActionRequest
+	isCommand  bool
+	generation int64
+	forgotten  bool
 }
 
 // decide is the decision d is on w, or ErrBadRequest for one w does not take:
@@ -332,11 +361,11 @@ func (w *waiter) decide(d ApprovalDecision) (decision, error) {
 	return decision{status: ApprovalApproved, duration: durationOf[d]}, nil
 }
 
-// await registers a waiter for id.
-func (s *service) await(id ApprovalID, chatID ChatID, request *tools.ActionRequest) *waiter {
-	w := &waiter{id: id, decided: make(chan decision, 1), chatID: chatID, request: request}
+// await registers w.
+func (s *service) await(w *waiter) *waiter {
+	w.decided = make(chan decision, 1)
 	s.turnsMu.Lock()
-	s.pending[id] = w
+	s.pending[w.id] = w
 	s.turnsMu.Unlock()
 	return w
 }

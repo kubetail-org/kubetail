@@ -34,6 +34,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/rundir"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/shellread"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
@@ -258,12 +259,12 @@ func TestTheKillShimsRefuseKubetail(t *testing.T) {
 				"pkill -e -f 'sleep 31337'",
 				"pkill -q 1 -f 'sleep 31338'",
 			} {
-				text, isError := tl.Run(t.Context(), rt, command(line))
+				text, isError := gated(t, tl, rt, command(line))
 				assert.True(t, isError, line)
 				assert.Equal(t, "Exit code 1\nrefused: that would stop Kubetail\n", text, line)
 			}
 			// pgrep rejects a cluster holding pkill's -e, and cannot answer.
-			text, isError := tl.Run(t.Context(), rt, command("pkill -ef 'sleep 31337'"))
+			text, isError := gated(t, tl, rt, command("pkill -ef 'sleep 31337'"))
 			assert.True(t, isError)
 			assert.Equal(t, "Exit code 1\nrefused: pgrep could not check what that would stop\n", text)
 			assert.True(t, alive(server), "the server's stand-in was killed")
@@ -272,17 +273,17 @@ func TestTheKillShimsRefuseKubetail(t *testing.T) {
 			// Each Wait blocks until the command stops other, so a failed one
 			// ends the subtest and leaves other to stand's cleanup.
 			other := stand(t, "31339")
-			text, isError = tl.Run(t.Context(), rt, command("kill "+strconv.Itoa(other.Process.Pid)))
+			text, isError = gated(t, tl, rt, command("kill "+strconv.Itoa(other.Process.Pid)))
 			require.False(t, isError, text)
 			_ = other.Wait()
 			other = stand(t, "31339")
 			// The bracket keeps the pattern from matching this command's own line.
-			text, isError = tl.Run(t.Context(), rt, command("pkill -f 'sleep 3133[9]'"))
+			text, isError = gated(t, tl, rt, command("pkill -f 'sleep 3133[9]'"))
 			require.False(t, isError, text)
 			_ = other.Wait()
 			if pkillEchoes() {
 				other = stand(t, "31339")
-				text, isError = tl.Run(t.Context(), rt, command("pkill -e -f 'sleep 3133[9]'"))
+				text, isError = gated(t, tl, rt, command("pkill -e -f 'sleep 3133[9]'"))
 				require.False(t, isError, text)
 				_ = other.Wait()
 			}
@@ -290,11 +291,11 @@ func TestTheKillShimsRefuseKubetail(t *testing.T) {
 			// A job spec is the builtin's alone; zsh's command kill is /bin/kill.
 			// %% rather than %1: under zsh's eval the job is not number one.
 			// macOS's bash 3.2 reports the job's end on stderr before the status.
-			text, _ = tl.Run(t.Context(), rt, command("sleep 60 & kill %%; wait $!; echo $?"))
+			text, _ = gated(t, tl, rt, command("sleep 60 & kill %%; wait $!; echo $?"))
 			assert.True(t, strings.HasSuffix(text, "143\n"), "kill %% stops the job: %q", text)
 
 			// With no pgrep to ask, pkill is left to fail as pkill does.
-			text, _ = tl.Run(t.Context(), rt, command("PATH=/nowhere; pkill -f x; echo $?"))
+			text, _ = gated(t, tl, rt, command("PATH=/nowhere; pkill -f x; echo $?"))
 			assert.NotContains(t, text, "refused")
 			assert.True(t, strings.HasSuffix(text, "127\n"), text)
 		})
@@ -309,7 +310,7 @@ func TestTheZshSnapshotReadsOptionsUnderKshOptionPrint(t *testing.T) {
 	tl := profileTool(t, "zsh", "setopt kshoptionprint\n")
 	snap := snapshotOf(t, tl)
 	assert.NotContains(t, snap, " off\n")
-	text, isError := tl.Run(t.Context(), rt, command("echo ran"))
+	text, isError := gated(t, tl, rt, command("echo ran"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "ran\n", text)
 }
@@ -329,7 +330,7 @@ func TestAFailedSnapshotOffersTheToolAnyway(t *testing.T) {
 			tl.snapTimeout, tl.snapLimit = 250*time.Millisecond, 1000
 			snap := snapshotOf(t, tl)
 			assert.Equal(t, shims, snap)
-			text, isError := tl.Run(t.Context(), rt, command("echo ok"))
+			text, isError := gated(t, tl, rt, command("echo ok"))
 			assert.False(t, isError)
 			assert.Equal(t, "ok\n", text)
 		})
@@ -345,7 +346,7 @@ func TestACommandSeesTheProfile(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			tl := profileTool(t, kind, profile)
 			snapshotOf(t, tl)
-			text, isError := tl.Run(t.Context(), rt, command(`greet you; ll -d /; echo "$PATH"`))
+			text, isError := gated(t, tl, rt, command(`greet you; ll -d /; echo "$PATH"`))
 			require.False(t, isError, text)
 			lines := strings.Split(text, "\n")
 			assert.Equal(t, "hi from you", lines[0])
@@ -370,7 +371,7 @@ export PATH="bin:$PATH:"
 		t.Run(kind, func(t *testing.T) {
 			tl := profileTool(t, kind, rc)
 			snapshotOf(t, tl)
-			text, isError := tl.Run(t.Context(), rt, command(`kubetail-tool; echo "$PATH"`))
+			text, isError := gated(t, tl, rt, command(`kubetail-tool; echo "$PATH"`))
 			require.False(t, isError, text)
 			lines := strings.Split(text, "\n")
 			assert.Equal(t, "found", lines[0])
@@ -391,7 +392,7 @@ func TestRunKillsWhatACommandLeftBehindUnderZsh(t *testing.T) {
 	tl := profileTool(t, "zsh", "setopt monitor\n")
 	snapshotOf(t, tl)
 	h := newHolder(t)
-	text, isError := tl.Run(t.Context(), rt, command(h.command("")))
+	text, isError := gated(t, tl, rt, command(h.command("")))
 	assert.False(t, isError, text)
 	h.awaitStarted(t)
 	h.awaitGone(t)
@@ -426,16 +427,16 @@ func TestACallWaitsForTheSnapshot(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	tl.onSnapshotWait = cancel
-	_, isError := tl.Run(ctx, rt, command("true"))
+	_, isError := gatedUnder(ctx, t, tl, rt, command("true"))
 	assert.True(t, isError, "a cancelled call stops waiting")
 
 	tl.onSnapshotWait = func() { close(release) }
-	text, isError := tl.Run(t.Context(), rt, command("greet"))
+	text, isError := gated(t, tl, rt, command("greet"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "hi\n", text)
 
 	tl.onSnapshotWait = func() { t.Error("a call waited on a snapshot already taken") }
-	text, isError = tl.Run(t.Context(), rt, command("greet"))
+	text, isError = gated(t, tl, rt, command("greet"))
 	assert.False(t, isError, text)
 	assert.Equal(t, "hi\n", text)
 }
@@ -476,7 +477,7 @@ func TestASnapshotThatCannotBeWrittenIsLeftOut(t *testing.T) {
 	tl.launch = heldLaunch(closed(), "greet() { echo hi; }\n")
 	tl.takeSnapshot(t.Context())
 	assert.Empty(t, tl.snapshot)
-	text, isError := tl.Run(t.Context(), rt, command("echo ok"))
+	text, isError := gated(t, tl, rt, command("echo ok"))
 	assert.False(t, isError)
 	assert.Equal(t, "ok\n", text)
 }
@@ -494,7 +495,7 @@ func TestACallDoesNotWaitForASnapshotNeverStarted(t *testing.T) {
 	rt := testRuntime(t)
 	tl := tool(t)
 	tl.onSnapshotWait = func() { t.Error("a call waited on a snapshot nobody started") }
-	text, isError := tl.Run(t.Context(), rt, command("echo ok"))
+	text, isError := gated(t, tl, rt, command("echo ok"))
 	assert.False(t, isError)
 	assert.Equal(t, "ok\n", text)
 }
@@ -550,7 +551,7 @@ func TestAnExtglobFunctionSurvivesTheSnapshot(t *testing.T) {
 	rc := "shopt -s extglob\nisnum() { case \"$1\" in +([0-9])) echo num ;; *) echo not ;; esac; }\n" + profile
 	tl := profileTool(t, "bash", rc)
 	snapshotOf(t, tl)
-	text, isError := tl.Run(t.Context(), rt, command(`isnum 42; greet you; type kill | head -1`))
+	text, isError := gated(t, tl, rt, command(`isnum 42; greet you; type kill | head -1`))
 	assert.False(t, isError, text)
 	assert.Equal(t, "num\nhi from you\nkill is a function\n", text)
 }
@@ -582,7 +583,7 @@ func TestASandboxedRunSourcesNoSnapshot(t *testing.T) {
 	fake := &fakeSandboxer{}
 	tl.sandboxer = fake
 
-	text, isError := tl.Run(t.Context(), rt, command("type greet >/dev/null 2>&1 && echo found || echo none"))
+	text, isError := gated(t, tl, rt, command("type greet >/dev/null 2>&1 && echo found || echo none"))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "none\n", text)
@@ -606,12 +607,12 @@ func TestASandboxedRunDoesNotWaitForTheSnapshot(t *testing.T) {
 	tl.sandboxer = &fakeSandboxer{}
 	tl.onSnapshotWait = func() { t.Error("a sandboxed run waited on the snapshot") }
 
-	text, isError := tl.Run(t.Context(), rt, command("echo ran"))
+	text, isError := gated(t, tl, rt, command("echo ran"))
 	require.False(t, isError, text)
 	assert.Equal(t, "ran\n", text)
 
 	tasks := newFakeTasks(t)
-	text, isError = tl.Run(t.Context(), tools.Runtime{Dir: rt.Dir, Tasks: tasks}, background("true"))
+	text, isError = gated(t, tl, tools.Runtime{Dir: rt.Dir, Tasks: tasks}, background("true"))
 	require.False(t, isError, text)
 	require.Len(t, tasks.started, 1)
 	assert.Equal(t, 0, tasks.started[0].Wait().Code)
@@ -623,7 +624,7 @@ func TestTheSnapshotIsTakenOnTheFirstRunOutside(t *testing.T) {
 	t.Parallel()
 
 	rt := testRuntime(t)
-	rt.Session.Outside = true
+	rt.Session.Sandbox = inChat(session.Sandbox{})
 	tl := tool(t)
 	tl.sandboxer = &fakeSandboxer{}
 	release := make(chan struct{})
@@ -643,7 +644,7 @@ func TestTheSnapshotIsTakenOnTheFirstRunOutside(t *testing.T) {
 	texts := make(chan string, 2)
 	for range 2 {
 		go func() {
-			text, _ := tl.Run(t.Context(), rt, command("greet"))
+			text, _ := gated(t, tl, rt, command("greet"))
 			texts <- text
 		}()
 	}
@@ -662,7 +663,7 @@ func TestTheStopReapsASnapshotStartedLate(t *testing.T) {
 	t.Parallel()
 
 	rt := testRuntime(t)
-	rt.Session.Outside = true
+	rt.Session.Sandbox = inChat(session.Sandbox{})
 	tl := tool(t)
 	tl.sandboxer = &fakeSandboxer{}
 	launched := testutil.NewSignal()
@@ -678,7 +679,7 @@ func TestTheStopReapsASnapshotStartedLate(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = tl.Run(t.Context(), rt, command("true"))
+		_, _ = gated(t, tl, rt, command("true"))
 	}()
 	launched.Wait(t, "the snapshot to start")
 
@@ -699,7 +700,7 @@ func TestNoSnapshotStartsAfterTheStop(t *testing.T) {
 	t.Parallel()
 
 	rt := testRuntime(t)
-	rt.Session.Outside = true
+	rt.Session.Sandbox = inChat(session.Sandbox{})
 	tl := tool(t)
 	tl.sandboxer = &fakeSandboxer{}
 	tl.launch = func(context.Context) ([]byte, string, int) {
@@ -710,7 +711,7 @@ func TestNoSnapshotStartsAfterTheStop(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, stop(t.Context()))
 
-	text, isError := tl.Run(t.Context(), rt, command("echo ok"))
+	text, isError := gated(t, tl, rt, command("echo ok"))
 
 	require.False(t, isError, text)
 	assert.Equal(t, "ok\n", text)

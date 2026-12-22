@@ -67,6 +67,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## Commands and the approval request
 
+- [CMD-2](commands.md#cmd-2), residual. A set stops nothing already approved or running: a command approved outside runs outside though its process starts after the chat comes back in.
 - [CMD-10](commands.md#cmd-10), residual. A look-alike letter from another script is not made visible. That is the eye's.
 - [CMD-13](commands.md#cmd-13), residual. A user who reads the description and not the command approves what the command does. That is the eye's.
 - [CMD-32](commands.md#cmd-32), residual. By decision, the request does not show the bound. Cancel stops the command at once.
@@ -225,7 +226,6 @@ Every row of the model that no test enforces, and every residual an enforced row
 - [MODEL-10](model-providers.md#model-10), By decision. The model reads the chat's cluster's cache, bodies included, unasked, through `KubeQuery`: up to 30,000 bytes inline and 8 MiB saved a call. Residual: An off switch lands before a release build.
 - [MODEL-14](model-providers.md#model-14), By decision. A KubeQuery statement's temp disk is bounded by its deadline alone, a few hundred MB a call. Residual: The row and byte limits trim the answer, not the work. No pragma caps a materialized subquery's temp storage.
 - [MODEL-15](model-providers.md#model-15), residual. An env value under an ordinary name, ConfigMap data and annotations are not redacted, as stated in the record.
-- [MODEL-17](model-providers.md#model-17), residual. The sandbox switch is copied at spawn, so a subagent started outside keeps running outside after the user switches back, each command still asking.
 - [MODEL-18](model-providers.md#model-18), By decision. The model hands a task it wrote after reading the cluster to a subagent through `Agent`. The task is prose in the subagent's one message, after the chat's newest card.
 - [MODEL-19](model-providers.md#model-19), By decision. The subagent holds every tool the parent holds but `Agent`, `Memory`, `LogsView` and `LogsWatch`, so depth is one.
 - [MODEL-20](model-providers.md#model-20), By decision. A subagent's run is a committed row before it runs, and a start that fails leaves nothing running and no row behind.
@@ -293,6 +293,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## The sandbox: network and the run's door
 
+- [NET-3](sandbox-network.md#net-3), residual. A chat that leaves the sandbox with network on has it again on coming back, with no dialog. The dialog that turned it on says so.
 - [NET-14](sandbox-network.md#net-14), By decision. A sandboxed command with network can send what it read to any server: cluster data short of Secret values the user has not allowed showing, and its workspace.
 - [NET-15](sandbox-network.md#net-15), By decision. With network, a sandboxed command reaches the local network: on macOS any other machine's IPv4 address; on Linux any host address but loopback and the one `pasta` copies, a Docker bridge's among them.
 - [NET-16](sandbox-network.md#net-16), By decision. On macOS, with network, a command can have the trust daemon send a GET, to a host and path it chooses, the loopback and the local network included.

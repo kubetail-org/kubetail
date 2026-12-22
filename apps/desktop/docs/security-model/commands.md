@@ -8,11 +8,11 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| CMD-1 | A command outside the sandbox runs only after the user approves that exact command, in the transcript. That is any command in a chat outside it, any in the turn of a message the user sent outside it, or any on a machine with no sandbox. No setting, no allowlist and no read is exempt. | **Enforced** | — |
-| CMD-2 | A turn's session carries the switch it reserved under, or its message's override, and a subagent's carries its parent turn's. A switch flipped mid-turn changes the next turn, and an override changes its own turn alone. | **Enforced** | — |
+| CMD-1 | A command outside the sandbox runs only after the user approves that exact command, in the transcript. That is any command in a chat outside it, or any on a machine with no sandbox. No setting, no allowlist and no read is exempt, and nothing falls back to an unconfined run: a sandbox that cannot be read, an approval that names no side and a sandboxed run that cannot be made each start nothing. | **Enforced** | — |
+| CMD-2 | Every command runs under the chat's sandbox and network as they are when it is authorized, whenever its turn or agent started. An authorized command keeps the environment it was authorized with. | **Enforced** | A set stops nothing already approved or running: a command approved outside runs outside though its process starts after the chat comes back in. |
 | CMD-3 | The model has no way out of the sandbox: `dangerouslyDisableSandbox` is bad input on every machine. | **Enforced** | — |
-| CMD-4 | Only the user moves a chat, open or new, or a new-chat default outside the sandbox, from the composer or Settings, after a dialog. The composer offers no override for one message. | **Enforced** | — |
-| CMD-5 | A send carries the switch its sender saw, for a new chat the one its switch shows, and a send whose value differs from its chat's is refused. | **Enforced** | — |
+| CMD-4 | Only the user moves a chat, open or new, or a new-chat default outside the sandbox, from the composer or Settings, after a dialog. | **Enforced** | — |
+| CMD-5 | A request to run a command is good for the side it was made on. A change of the chat's sandbox withdraws every command that waits, a subagent's included, and a withdrawn command never runs. | **Enforced** | — |
 | CMD-6 | Bash is offered to every turn on a model that takes tools, wherever a shell is found. | **Enforced** | — |
 | CMD-7 | An input of any other shape than Bash's own shows no request and runs nothing. | **Enforced** | — |
 | CMD-8 | A reply's requests are put to the user one at a time, in reply order. | **Enforced** | — |
@@ -97,7 +97,6 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 | CMD-87 | A background command's output file is raw on disk and redacted when `Read` opens it. | **By decision** | — |
 | CMD-88 | A sandboxed command ends with Local-Server however it dies, through the lifeline its forwarder watches. | **By decision** | On macOS a process that left the run's group survives the lifeline too. |
 | CMD-89 | A new chat's switch starts at its default: its cluster's, else every cluster's, else sandboxed. A value Kubetail cannot read is sandboxed. A machine with no sandbox ignores a stored default and refuses a create outside. | **Enforced** | A default set outside starts every new chat's switch outside; each command there still asks. |
-| CMD-90 | A message's override is refused on a machine with no sandbox and beside this turn's network, which only the sandbox can give or take. | **Enforced** | — |
 | CMD-91 | An import from the login shell offers and writes only variables a sandboxed command may have (`envvars.Check`), with a UTF-8 value. The mutation takes names alone and reads each value from the shell again. | **Enforced** | A credential is offered and, once ticked, written: the user decides what a command may have. None is ticked by default. The webview masks every value until the user shows it, which hides it from the screen alone. |
 | CMD-92 | The import's read of the login shell runs outside the sandbox, as the launch's does, on macOS and Linux alike. Local-Server keeps its values for the request alone, and a name every cluster's list holds keeps its value. Its lookup of the shell holds a `sandbox.Bounded` slot until it returns. No list of variables carries a value: the webview reads one at a time to show it, keeps it in no cache, and drops it on Hide or once the variable's `updatedAt` moves. | **Enforced** | A dropped value stays in the webview's memory until the engine reuses it: JavaScript cannot erase a string. |
 | CMD-93 | A command outside the sandbox, in the foreground or the background, ends with Local-Server however it dies, and so do `bash --version`, `az`, `gh`, `gcloud`, a `credential_process` and the account lookups. Each starts through `outside.Command`, whose forwarder kills the command's process group once the command exits, once it is stopped, and once Local-Server's end of its control pipe closes. | **Enforced** | On macOS and Linux a process that left the group survives, as does the group if its forwarder is killed first, but for the command on Linux. The browser opener (`open`, `xdg-open`) and a kubeconfig's exec plugins start outside it, and can outlive Local-Server. A kill during an exec stalled on a mount lands once the exec returns, and a Bash command's lookup of its program on a stalled mount holds the call past its deadline. On Windows a Bash command ends through its Job Object, and `bash --version`, `az`, `gh` and `gcloud` have no such tie. |
@@ -107,19 +106,22 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-1
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [the permissions engine](../security/2026-10-02-the-permissions-engine.md), [the bash tool](../security/2026-09-18-bash-tool.md)
+- **Records:** [the permissions engine](../security/2026-10-02-the-permissions-engine.md), [the bash tool](../security/2026-09-18-bash-tool.md), [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
 - `TestASandboxedCallAsksNoOne`, `TestASandboxedBackgroundCallAsksNoOne` — a call in a chat switched outside, one through a sandbox that does not confine, and one with no sandbox ask.
 - `TestASwitchedChatAsks` — the same, end to end.
+- `TestAnUnreadSandboxRefusesTheCommand` — a sandbox that cannot be read refuses the command, on a machine with a sandbox and on one without.
+- `TestNothingFallsBackToAnUnconfinedRun` — an approval that names no side, and a sandboxed run that cannot be made, start nothing.
 - Note: a command the sandbox confines runs unasked. Its cluster writes are decided by the user's mode and rules (the sandbox's rows and the permissions engine).
 - Note: Bash is one custom function on every dialect, with one command and one approval request per call.
 
 ### CMD-2
 
-- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- `TestATurnsRuntimeCarriesItsChatsSwitch` — a turn's session carries the switch it reserved under.
-- `TestASubagentsRuntimeCarriesItsParentsSwitch` — a subagent's session carries its parent turn's switch.
-- `TestAMessagesOverrideRunsThatTurnAloneOutside` — a message's override runs its turn outside and leaves the chat's switch.
-- `TestASubagentOfAnOverriddenTurnRunsOutside` — a subagent of that turn runs outside.
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/sandbox.go`
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
+- `TestAChatsSessionReadsItsSandboxLive`, `TestASetReachesTheTurnsNextCommand` — a set reaches the running turn's next command: in confines it, out makes it ask.
+- `TestASetReachesARunningSubagent` — it reaches the next command of a subagent that started before it.
+- `TestTheRunTakesTheApprovalsSide`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the side and network of its approval, whatever the chat says since.
+- `TestABackgroundCommandKeepsItsNetwork` — a background command keeps what it started with.
 
 ### CMD-3
 
@@ -130,17 +132,20 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
 - **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md), [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md)
-- `TestTheSwitchIsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, open or new, from the composer, after a dialog.
-- `composer.test.tsx` — a new chat starts where its switch says, and the next new chat follows the default again.
+- `TestSetSandbox_IsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, open or new, from the composer, after a dialog.
+- `TestSend_CreateStoresItsSandbox`, `composer.test.tsx` — a new chat starts where its switch says, and the next new chat follows the default again.
 - `sandbox-card.test.tsx`, `sandbox-new-chats.test.tsx` — every cluster's default and a cluster's go outside, a reset included, only through their dialog.
 - `TestASandboxDefaultResetThatLandsElsewhereIsRefused` — a reset lands only on the default its caller saw, so no reset skips the confirm.
 
 ### CMD-5
 
-- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md)
-- `TestASendThatSawTheOtherSwitchIsRefused` — a send whose switch differs from the chat's is refused.
-- `TestANewChatStartsWhereItsSenderChose` — a create starts where its sender chose, never where a default another window set says.
+- **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`, `local-server/internal/agent/chat/sandbox.go`
+- **Records:** [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
+- `TestAWaitingCommandIsWithdrawnWhenTheChatComesIn`, `TestASubagentsWaitingCommandIsWithdrawn`, `TestAWaitingNetworkRequestIsWithdrawnWhenTheChatLeaves` — a set withdraws every command that waits.
+- `TestASetBetweenTheGateAndTheRequestOpensNone`, `TestASetWhileAnAnswerIsWrittenWithdrawsIt` — a set that lands as a request opens, or as its approval is written, withdraws it too.
+- `TestARequestDoesNotComeBackWithItsSide` — outside, in and outside again brings no request back.
+- `TestWhatASetDoesNotWithdraw`, `TestADenialIsNeverWithdrawn` — a set of network withdraws nothing, a request on no side of the sandbox stays, and a denial stays a denial.
+- `transcript.test.tsx` — a withdrawn request offers nothing and says why.
 
 ### CMD-6
 
@@ -690,13 +695,7 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 - **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md)
 - `sandbox-default.test.tsx` — the default is where a new chat's switch starts: its cluster's, else every cluster's, else the sandbox.
 - `TestASandboxDefaultKubetailCannotReadIsSandboxed` — a value Kubetail cannot read is sandboxed.
-- `TestACreateOutsideIsRefusedWithoutASandbox`, `TestASandboxDefaultWithoutASandbox` — a machine with no sandbox refuses a create outside and a default's write.
-
-### CMD-90
-
-- **Where:** `local-server/internal/agent/chat/service.go`
-- **Records:** [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md)
-- `TestAnOverrideIsRefusedWithoutASandboxOrWithNetwork` — the override is refused with no sandbox and beside this turn's network.
+- `TestSend_CreateRefusesItsSandbox`, `TestASandboxDefaultWithoutASandbox` — a machine with no sandbox refuses a create outside and a default's write.
 
 ### CMD-91
 

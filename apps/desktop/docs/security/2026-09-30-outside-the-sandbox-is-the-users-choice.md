@@ -42,6 +42,11 @@ approved it ([Bash runs in a sandbox](2026-09-28-bash-runs-in-a-sandbox.md)).
   *Run this command outside the sandbox?*, never keyed on the chat's switch
   (`chat-transcript.test.tsx`).
 
+*Since 22 December 2026* the switch is read as each command is authorized, so a change reaches the
+next command of the running turn and its subagents, and a send no longer proves the switch it saw.
+A command that waits when the switch moves is withdrawn. →
+[a chat's sandbox is one live record](2026-12-22-a-chats-sandbox-is-one-live-record.md).
+
 End to end, with the real sandbox and `kubectl`: a chat switched through the mutation asks for a
 delete that a sandboxed chat runs unasked, and a denial runs nothing (`TestASwitchedChatAsks`).
 

@@ -84,7 +84,7 @@ func searching(folders ...settings.PathFolder) func(context.Context) (settings.R
 // runPathOf runs echo "$PATH" sandboxed and answers it and the run.
 func (f *pathFixture) runPathOf(t *testing.T) (string, sandbox.Run) {
 	t.Helper()
-	text, isError := f.tl.Run(t.Context(), testRuntime(t), command(`echo "$PATH"`))
+	text, isError := gated(t, f.tl, testRuntime(t), command(`echo "$PATH"`))
 	require.False(t, isError, text)
 	runs := f.fake.seen()
 	require.NotEmpty(t, runs)
@@ -127,7 +127,7 @@ func TestARunWhosePathCannotBeReadDoesNotStart(t *testing.T) {
 		settings.PathRefusal("Your PATH setting cannot be used."): "Your PATH setting cannot be used.",
 	} {
 		f.tl.pathList = func(context.Context) (settings.RunPath, error) { return settings.RunPath{}, err }
-		text, isError := f.tl.Run(t.Context(), testRuntime(t), command(`echo hi`))
+		text, isError := gated(t, f.tl, testRuntime(t), command(`echo hi`))
 		assert.True(t, isError)
 		assert.Contains(t, text, says)
 		assert.NotContains(t, text, "disk I/O", "the reason is logged, never shown")
@@ -206,11 +206,11 @@ func TestAClosedShellFolderIsFoundOnceTyped(t *testing.T) {
 	require.NoError(t, err)
 	f.tl.pathList = svc.RunPath
 
-	text, isError := f.tl.Run(t.Context(), testRuntime(t), command("command -v hello"))
+	text, isError := gated(t, f.tl, testRuntime(t), command("command -v hello"))
 	assert.True(t, isError, text)
 
 	require.NoError(t, svc.SetPath(t.Context(), "$PATH:"+scripts))
-	text, isError = f.tl.Run(t.Context(), testRuntime(t), command("command -v hello"))
+	text, isError = gated(t, f.tl, testRuntime(t), command("command -v hello"))
 	require.False(t, isError, text)
 	assert.Equal(t, filepath.Join(scripts, "hello")+"\n", text)
 }

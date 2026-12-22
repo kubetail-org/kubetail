@@ -115,8 +115,6 @@ type ChatTranscriptProps = {
   approveArmMs?: number;
   /** Whether the machine offers a sandbox. Undefined until Local-Server says. */
   sandboxAvailable?: boolean;
-  /** The chat's switch, which Ask again sends as what the user saw. Undefined until the list watch delivers the chat. */
-  sandboxDisabled?: boolean;
   /** The chat's permission mode, which Ask again, Reload and Edit run under. Undefined until the list is live. */
   permissionMode?: PermissionMode;
   /** One of the chat's switches is in flight, which Ask again waits for. */
@@ -297,7 +295,7 @@ function toolCallTag(call: ChatToolCall): string {
     case 'Denied':
       return 'denied';
     case 'NotRun':
-      return 'not run';
+      return call.approval?.status === 'Withdrawn' ? 'withdrawn: the sandbox changed' : 'not run';
     case 'Running':
       return 'running…';
     case 'Interrupted':
@@ -880,6 +878,8 @@ function sandboxActionTag(a: ChatSandboxAction): string {
       return 'allowed';
     case 'Refused':
       return 'refused';
+    // Only a command's own request is ever withdrawn.
+    case 'Withdrawn':
     case 'Pending':
     case 'Abandoned':
       return 'not answered';
@@ -1747,7 +1747,6 @@ export function ChatTranscript({
   clusterID,
   approveArmMs = APPROVE_ARM_MS,
   sandboxAvailable,
-  sandboxDisabled,
   permissionMode,
   switching = false,
   footer,
@@ -1865,16 +1864,12 @@ export function ChatTranscript({
   const failed = last?.role === 'Assistant' && last.status === 'Failed' && last.provider !== null;
   const question = failed ? questionOf(messages, last) : null;
   // What Ask again, Reload and Edit each wait for: the window's cluster, the entry's one
-  // send, the sandbox switch a send names, and the chat's mode each runs under, drawn
-  // current.
-  const canResend =
-    ready && send.status === 'idle' && !switching && sandboxDisabled !== undefined && permissionMode !== undefined;
+  // send, any switch still in flight, and the chat's mode each runs under, drawn current.
+  const canResend = ready && send.status === 'idle' && !switching && permissionMode !== undefined;
   // A question is asked again on what its answer ran on, as it is: a model that has
   // left the catalog is the server's to refuse, and the composer draws why.
   const onAskAgain =
-    failed && question !== null && canResend
-      ? () => askAgain(question, pickOf(last)!, { sandboxDisabled }, last.id)
-      : undefined;
+    failed && question !== null && canResend ? () => askAgain(question, pickOf(last)!, last.id) : undefined;
 
   // Reload and Edit also wait for no turn running: one turn per chat.
   const canRewind = canResend && !(last && inFlight(last.status));
@@ -1900,7 +1895,7 @@ export function ChatTranscript({
   const confirmRewind = () => {
     /* v8 ignore next -- Send is disabled while `unavailable` is set, which every case here sets */
     if (!asking || !canRewind || unavailable !== null) return;
-    void resend(asking.pick, { sandboxDisabled }, askingAttachments);
+    void resend(asking.pick, askingAttachments);
   };
 
   let body;

@@ -32,6 +32,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/foldergrants"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools/logswatch"
 )
 
 // A notice turn renders no card, so it carries a context block only when the
@@ -46,8 +47,7 @@ func TestANoticeTurnSaysWhereCommandsRunWhenTheSwitchMoved(t *testing.T) {
 	first, ft := startTaskTurn(t, s, tt, nil, "1")
 	sandboxed := newestContextOf(t, s, first.ChatID)
 
-	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
+	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
@@ -69,8 +69,7 @@ func TestANoticeTurnSaysTheNetworkWhenTheSwitchMoved(t *testing.T) {
 	first, ft := startTaskTurn(t, s, tt, nil, "1")
 	off := newestContextOf(t, s, first.ChatID)
 
-	_, err := s.SetNetworkEnabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
+	patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Network: new(true)})
 	ft.exit(0)
 	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
 
@@ -223,7 +222,7 @@ func TestANoticeTurnListsTheGrantsWhenTheyChanged(t *testing.T) {
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
 	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 1)
 	after := newestContextOf(t, s, first.ChatID)
-	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{folders: []session.Folder{{Path: code}}}), after)
+	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{sandbox: inSandbox, folders: []session.Folder{{Path: code}}}), after)
 	assert.Contains(t, after, `"read":[`)
 }
 
@@ -264,7 +263,7 @@ func TestANoticeTurnListsAGrantMadeAsItStarts(t *testing.T) {
 	q := questionOf(t, s, answer)
 	require.Len(t, q, 2, "a context block, then the notice")
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
-	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{folders: []session.Folder{{Path: code}}}), newestContextOf(t, s, first.ChatID))
+	assert.Equal(t, s.withSandboxReplaced(before, sandboxState{sandbox: inSandbox, folders: []session.Folder{{Path: code}}}), newestContextOf(t, s, first.ChatID))
 }
 
 // answersOf is the chat's answers so far, which a notice turn's is not.
@@ -301,7 +300,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			fakeOf(s).SetToolCalls(taskCall())
 			attached := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "values.yaml")}
-			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("2"), "what's this?",
+			msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", "fake", "fake", "high", reqID("2"), "what's this?",
 				SendContext{Snapshot: &Snapshot{CallID: call, Lines: 1}, Attachments: []Attachment{attached}})
 			require.NoError(t, err)
 			ft := testutil.Recv(t, tt.ready, "the task to start")
@@ -311,8 +310,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 			require.Contains(t, before, attachmentsHeading)
 
 			if leave {
-				_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-				require.NoError(t, err)
+				patchSandbox(t, s, first.ChatID, ChatSandboxPatch{Enabled: new(false)})
 			}
 			seen := answersOf(t, s, first.ChatID)
 			ft.exit(0)
@@ -320,7 +318,7 @@ func TestANoticeTurnDropsTheView(t *testing.T) {
 
 			q := questionOf(t, s, answer)
 			require.Equal(t, llm.BlockContext, q[0].Type)
-			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{outside: leave}), newestContextOf(t, s, first.ChatID))
+			assert.Equal(t, s.withSandboxReplaced(withoutQuestionSections(before), sandboxState{sandbox: ChatSandbox{Enabled: !leave}}), newestContextOf(t, s, first.ChatID))
 			assert.NotContains(t, newestContextOf(t, s, first.ChatID), attached.Path)
 		})
 	}
@@ -353,7 +351,7 @@ func TestANoticeTurnDropsTheDashboardView(t *testing.T) {
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, llm.BlockContext, q[0].Type)
-	assert.Equal(t, s.withSandboxReplaced(withoutView(before), sandboxState{}), newestContextOf(t, s, first.ChatID))
+	assert.Equal(t, s.withSandboxReplaced(withoutView(before), sandboxState{sandbox: inSandbox}), newestContextOf(t, s, first.ChatID))
 	assert.NotContains(t, newestContextOf(t, s, first.ChatID), "webapp-1")
 }
 
@@ -399,11 +397,11 @@ func TestANoticeTurnWhoseFoldersCannotBeReadDoesNotStart(t *testing.T) {
 
 	s := newTestService(t)
 	grantable(t, s)
-	c := seedChat(t, s.db, aChat("1", time.Now()))
+	chatID, _ := seedWatch(t, s.db, string(logswatch.ContractName), `{"lines":[]}`)
 	_, err := s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 
-	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), c.ID), "folder_grants")
+	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), chatID), "folder_grants")
 }
 
 // A notice turn whose grant's check cannot read the PATH does not start
@@ -413,17 +411,17 @@ func TestANoticeTurnWhoseGrantCheckCannotReadThePathDoesNotStart(t *testing.T) {
 
 	s := newTestService(t)
 	svc := filepath.Join(grantable(t, s), "code", "svc")
-	c := seedChat(t, s.db, aChat("1", time.Now()))
-	seedFolderGrant(t, s.db, c.ID, "stored", svc, "write")
+	chatID, _ := seedWatch(t, s.db, string(logswatch.ContractName), `{"lines":[]}`)
+	seedFolderGrant(t, s.db, chatID, "stored", svc, "write")
 	_, err := s.db.Write.Exec(`DROP TABLE shell_path`)
 	require.NoError(t, err)
 
-	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), c.ID), "shell")
+	assert.ErrorContains(t, s.tryNoticeTurn(t.Context(), chatID), "shell")
 }
 
-// A chat switched outside the sandbox between a notice turn's folder read and
-// its transaction reads again, and its turn takes no folders.
-func TestANoticeTurnRereadsAfterTheSwitchMoves(t *testing.T) {
+// A chat that leaves the sandbox between a notice turn's folder read and its
+// transaction starts the turn outside, with no folders.
+func TestANoticeTurnTakesTheSandboxItsTransactionReads(t *testing.T) {
 	t.Parallel()
 
 	tt := newTaskTool()
@@ -443,7 +441,7 @@ func TestANoticeTurnRereadsAfterTheSwitchMoves(t *testing.T) {
 	switched := make(chan error, 1)
 	s.onFoldersRead = func() {
 		once.Do(func() {
-			_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
+			_, err := s.SetSandbox(t.Context(), first.ChatID, ChatSandboxPatch{Enabled: new(false)})
 			switched <- err
 		})
 	}
@@ -462,9 +460,8 @@ func TestANoticeTurnOutsideTheSandboxReadsNoFolders(t *testing.T) {
 	s := newTestService(t)
 	grantable(t, s)
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	_, err := s.SetSandboxDisabled(t.Context(), c.ID, true)
-	require.NoError(t, err)
-	_, err = s.db.Write.Exec(`DROP TABLE folder_grants`)
+	patchSandbox(t, s, c.ID, ChatSandboxPatch{Enabled: new(false)})
+	_, err := s.db.Write.Exec(`DROP TABLE folder_grants`)
 	require.NoError(t, err)
 
 	assert.ErrorIs(t, s.tryNoticeTurn(t.Context(), c.ID), errNothingToTell)

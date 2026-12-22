@@ -613,7 +613,7 @@ func TestOpenRefusesANewerFile(t *testing.T) {
 // line in the PR that writes it. Once a desktop release carries a migration, every
 // installed app.db has run it, so its line never changes again.
 var shippedMigrations = map[string]string{
-	"0001_init.sql": "b2928bf50f6eecae92f763324e181bc280aa3b69adf2560a2f8c5f1f3eda32e7",
+	"0001_init.sql": "779b48583cbbe01b189adc02874543680e05ba8dcb92a87be5c35222dd6fdf9c",
 }
 
 func TestAShippedMigrationIsNeverEdited(t *testing.T) {

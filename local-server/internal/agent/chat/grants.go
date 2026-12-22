@@ -22,7 +22,6 @@ import (
 	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
-	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/settings"
@@ -186,7 +185,7 @@ func (s *service) addRuleIn(ctx context.Context, st stmts, chatID ChatID, rule p
 	if err := settings.CheckRule(rule); err != nil {
 		return rule, false, err
 	}
-	if err := requireChat(ctx, st, chatID); err != nil {
+	if _, err := requireChat(ctx, st, chatID); err != nil {
 		return rule, false, err
 	}
 	held, err := readRules(ctx, st, chatID)
@@ -225,18 +224,19 @@ func (s *service) RemoveChatRule(ctx context.Context, chatID ChatID, id string) 
 	return left, nil
 }
 
-// requireChat is ErrChatGone for a chat that is gone.
-func requireChat(ctx context.Context, st stmts, chatID ChatID) error {
-	if _, ok, err := getChat(ctx, st, chatID); err != nil || !ok {
-		return cmp.Or(err, ErrChatGone)
+// requireChat is chatID's row: ErrChatGone for a chat that is gone.
+func requireChat(ctx context.Context, st stmts, chatID ChatID) (Chat, error) {
+	c, ok, err := getChat(ctx, st, chatID)
+	if err != nil || !ok {
+		return Chat{}, cmp.Or(err, ErrChatGone)
 	}
-	return nil
+	return c, nil
 }
 
 // deleteChatRow deletes chatID's row id with stmt: ErrChatGone for a chat that
 // is gone, ErrGrantGone when it removed nothing.
 func deleteChatRow(ctx context.Context, st stmts, stmt stmtID, chatID ChatID, id string) error {
-	if err := requireChat(ctx, st, chatID); err != nil {
+	if _, err := requireChat(ctx, st, chatID); err != nil {
 		return err
 	}
 	res, err := st.Exec(ctx, stmt, string(chatID), id)
@@ -258,32 +258,30 @@ func (s *service) ListenForGrantChanges(chatID ChatID) GrantChangeNotifications 
 	return s.db.ListenForChanges(grantsKey(chatID))
 }
 
-// sessionFor is a chat's session: its policy read live on every decision, so
-// a mode or rule changed in Settings applies to the next one, a running turn's
-// and a running subagent's included (policyFor). Its network is the chat's switch, read at each command the
-// same way, else the turn's toggle. Its folders are read live too, the chat's,
-// then its cluster's, then every cluster's, and none applies outside the
-// sandbox. clusterID is the chat's stored cluster.
-func (s *service) sessionFor(clusterID apimeta.ClusterID, chatID ChatID, outside, networkThisTurn bool) session.Session {
-	folders := func(ctx context.Context) ([]session.Folder, error) { return s.grants.ForRun(ctx, clusterID, chatID) }
-	if outside {
-		folders = func(context.Context) ([]session.Folder, error) { return nil, nil }
-	}
+// sessionFor is a chat's session. Every part is read live, so a change reaches
+// the next decision or command of a running turn and of its subagents: the
+// policy at every decision (policyFor), the sandbox as each command is
+// authorized, and the folders at each use. The folders are the chat's, then its
+// cluster's, then every cluster's.
+func (s *service) sessionFor(chatID ChatID) session.Session {
 	return session.Session{
-		Kind:    session.Chat,
-		Outside: outside,
-		Folders: folders,
+		Kind: session.Chat,
+		Sandbox: func(ctx context.Context) (session.Sandbox, error) {
+			c, err := s.storedChat(ctx, chatID)
+			if err != nil {
+				return session.Sandbox{}, err
+			}
+			return session.Sandbox{Enabled: c.Sandbox.Enabled, Network: c.Sandbox.Network, Generation: c.SandboxGeneration}, nil
+		},
+		Folders: func(ctx context.Context) ([]session.Folder, error) {
+			c, err := s.storedChat(ctx, chatID)
+			if err != nil {
+				return nil, err
+			}
+			return s.grants.ForRun(ctx, c.ClusterID, chatID)
+		},
 		Policy: func(ctx context.Context, target permissions.Target, account string) permissions.Policy {
 			return s.policyFor(ctx, chatID, target, account)
-		},
-		Network: func(ctx context.Context) session.Network {
-			switch {
-			case s.networkEnabled(ctx, chatID):
-				return session.NetworkChat
-			case networkThisTurn:
-				return session.NetworkTurn
-			}
-			return session.NoNetwork
 		},
 	}
 }
@@ -291,19 +289,7 @@ func (s *service) sessionFor(clusterID apimeta.ClusterID, chatID ChatID, outside
 // monitorSession is the monitor's session: it reads the cluster through the
 // proxy and nothing else, which its kind's row of the boundary holds it to.
 // Every field it leaves zero is read by something: no Policy is read-only at
-// the proxy, no Network is none, no Folders is none.
+// the proxy, no Sandbox is always sandboxed with no network, no Folders is none.
 func monitorSession() session.Session {
 	return session.Session{Kind: session.Monitor}
-}
-
-// networkEnabled is the chat's network switch as stored now. A read that
-// fails, or a chat that is gone, answers false, so a broken read gives no
-// network.
-func (s *service) networkEnabled(ctx context.Context, chatID ChatID) bool {
-	c, ok, err := getChat(ctx, s.store.Stmts(), chatID)
-	if err != nil {
-		slog.Warn("chat network switch not read", "chat", chatID, "err", err)
-		return false
-	}
-	return ok && c.NetworkEnabled
 }

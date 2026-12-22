@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Network is the user's switch: the chat's switch behind a confirm, a toggle for one message, or a request that shows the one command. With network, a command reaches the internet and the local network but not the host's loopback, and it can send what it read to any server; it holds no credential. With or without network, a command cannot reach Local-Server's API. The forwarder's one relay leads to the run's door, which serves the cluster proxy and each cloud platform the user turned on, each behind its own token.
+A sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Network is the user's switch: the chat's switch behind a confirm, or a request that shows the one command. With network, a command reaches the internet and the local network but not the host's loopback, and it can send what it read to any server; it holds no credential. With or without network, a command cannot reach Local-Server's API. The forwarder's one relay leads to the run's door, which serves the cluster proxy and each cloud platform the user turned on, each behind its own token.
 
 ## Protections
 
@@ -10,11 +10,10 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 | --- | --- | --- | --- |
 | NET-1 | On Linux a sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Without it the command has a network namespace of its own and a seccomp filter admitting only IP sockets. | **Enforced** on Linux | — |
 | NET-2 | On macOS a sandboxed command reaches no network but the chat's cluster through its forwarder, unless the user turned network on. Without it the command reaches the profile's one TCP endpoint and socket. | **Enforced** on macOS | — |
-| NET-3 | The user turns network on by the chat's switch behind a confirm, a toggle for one message, or a request that shows the one command. The switch is the chat's row, on only while the chat is in the sandbox, and a send runs under it whatever it names. | **Enforced** | — |
-| NET-4 | The toggle is the turn's. | **Enforced** | — |
+| NET-3 | The user turns network on by the chat's switch behind a confirm, or by a request that shows the one command. The switch is an option of the chat's sandbox: it is kept while the chat is outside, applies only in the sandbox, and a send runs under it whatever it names. | **Enforced** | A chat that leaves the sandbox with network on has it again on coming back, with no dialog. The dialog that turned it on says so. |
 | NET-5 | A call that asks for network alone waits on the user. | **Enforced** | — |
 | NET-6 | A monitor never has network. | **Enforced** | — |
-| NET-7 | The run takes the network its gate decided, and its row says why. | **Enforced** | — |
+| NET-7 | The run takes the side of the sandbox and the network its gate decided, and its row says both. | **Enforced** | — |
 | NET-8 | Where network is unavailable nothing turns it on. | **Enforced** | — |
 | NET-9 | A sandboxed command with network reaches the internet but not the host's loopback. | **Enforced** | — |
 | NET-10 | On macOS a sandboxed command with network reaches none of the host's addresses, under any IPv4-mapped form, and reaches the internet over IPv4 alone. | **Enforced** on macOS | — |
@@ -47,16 +46,11 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 ### NET-3
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`, `src/components/chat/chat-composer/network-switch.tsx`, `src/components/chat/chat-composer/composer.tsx`, `src/lib/chat-outbox.tsx`
-- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's settings are its session's](../security/2026-12-21-a-chats-settings-are-its-sessions.md)
-- `TestTheNetworkSwitchIsTheChats`, `TestLeavingTheSandboxTurnsNetworkOff`, `TestSend_ExistingChatRunsUnderChatModeAndNetwork` — the switch is the chat's row, on only while the chat is in the sandbox, and a send runs under it whatever it names.
-- `network-switch.test.tsx`, `composer.test.tsx`, `chat-outbox.test.tsx` — the composer draws the switch in the sandbox, turns it on only through its confirm, keeps a new chat's to the sandbox, and names it on the create.
+- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md), [a chat's sandbox is one live record](../security/2026-12-22-a-chats-sandbox-is-one-live-record.md)
+- `TestSetSandbox_LeavesTheOtherFieldAlone`, `TestAChatBackInTheSandboxHasItsNetworkAgain` — leaving the sandbox keeps the switch, and back in the next command has network.
+- `TestASendProvesNoSetting`, `TestSend_ExistingChatRunsUnderChatModeAndNetwork` — a send runs under the chat's switch whatever it names.
+- `network-switch.test.tsx`, `composer.test.tsx`, `chat-outbox.test.tsx` — the composer turns the switch on only through its confirm, holds it outside the sandbox, and names a new chat's on the create.
 - Note: the scopes are the user's.
-
-### NET-4
-
-- **Where:** `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
-- **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
-- `TestTheTurnsToggleReachesItsCommandsAndItsSubagents` — the toggle is the turn's.
 
 ### NET-5
 
@@ -74,14 +68,14 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
-- `TestTheRunTakesTheGatesApproval`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the network its gate decided.
-- `TestTheRecordSaysTheNetworkOnceTheCallRuns` — the run's row says why.
+- `TestTheRunTakesTheGatesApproval`, `TestTheRunTakesTheApprovalsSide`, `TestTheRunTakesTheApprovalsNetwork` — the run takes the side and the network its gate decided.
+- `TestASandboxedCallIsRecordedAsSandboxed`, `TestTheRecordSaysTheNetworkOnceTheCallRuns` — the call's row says both.
 
 ### NET-8
 
 - **Where:** `local-server/internal/run/sandbox`, `local-server/internal/tools/bash/bash.go`, `local-server/internal/agent/chat`
 - **Records:** [Network is the user's switch](../security/2026-10-04-network-is-the-users-switch.md)
-- `TestNothingTurnsNetworkOnWhereItIsUnavailable`, `TestNoPastaNoNetwork` — where network is unavailable nothing turns it on.
+- `TestSetSandbox_RefusesWhatTheMachineCannotDo`, `TestSend_CreateRefusesItsSandbox`, `TestNoPastaNoNetwork` — where network is unavailable nothing turns it on.
 
 ### NET-9
 
@@ -121,7 +115,6 @@ A sandboxed command reaches no network but the chat's cluster through its forwar
 - `network-switch.test.tsx` — the dialog that turns the chat's switch on says the command holds no credential.
 - Note: the command holds no credential.
 - Note: a background command keeps the network it started with.
-- Note: a subagent started under the toggle keeps it for its whole life.
 
 ### NET-15
 

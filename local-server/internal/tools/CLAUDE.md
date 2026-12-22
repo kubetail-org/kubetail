@@ -207,8 +207,10 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
   Windows' from its install record, never `PATH` (WSL's launcher). Read the version with
   `--version`, never `-c` (sources `BASH_ENV`), and never in `New`, which holds up the start: the
   first `Prompt` starts one read for every turn, and a turn waits only until its own context ends.
-- **Sandboxed = the tool has a sandbox and `Session.Outside` is false**; the model has no say. A
-  sandboxed call on a sandbox that `Confines` runs unasked except for network (`networkFor`). →
+- **The gate picks the side**: sandboxed = the tool has a sandbox and `Session.Sandbox` is enabled;
+  the model has no say. A sandboxed call on a sandbox that `Confines` runs unasked except for
+  network (`networkFor`). **The run takes its side and network from the approval, never the
+  session**, and one naming no side starts nothing. →
   [ADR](../../../apps/desktop/docs/adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md),
   [network is the user's switch](../../../apps/desktop/docs/security/2026-10-04-network-is-the-users-switch.md).
 - **Input goes through one token-walking `parse`** for `Approval`, `Run`, `CallTimeout` and

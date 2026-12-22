@@ -494,16 +494,12 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandboxDisabled bool, networkEnabled bool, networkThisTurn bool, sandboxDisabledThisTurn bool, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
-	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, chat.SendSwitches{
-		SandboxDisabled:         sandboxDisabled,
-		NetworkThisTurn:         networkThisTurn,
-		SandboxDisabledThisTurn: sandboxDisabledThisTurn,
-	}, providerID, modelID, effort, requestID, content, chat.SendContext{
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.ChatSandbox, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, providerID, modelID, effort, requestID, content, chat.SendContext{
 		Snapshot:       snapshotOf(snapshot),
 		Dashboard:      dashboardOf(dashboard),
 		Attachments:    attachmentsOf(attachments),
-		NetworkEnabled: networkEnabled,
+		Sandbox:        sandbox,
 		PermissionMode: valueOf(permissionMode),
 	})
 	if err != nil {
@@ -513,8 +509,8 @@ func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID,
 }
 
 // ChatResend is the resolver for the chatResend field.
-func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, sandboxDisabled bool, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
-	msg, err := r.ChatSvc.Resend(ctx, chatID, fromID, sandboxDisabled, providerID, modelID, effort, requestID, content, attachmentsOf(attachments))
+func (r *mutationResolver) ChatResend(ctx context.Context, chatID apimeta.ChatID, fromID chat.MessageID, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+	msg, err := r.ChatSvc.Resend(ctx, chatID, fromID, providerID, modelID, effort, requestID, content, attachmentsOf(attachments))
 	if err != nil {
 		return nil, chatErr(err)
 	}
@@ -556,18 +552,9 @@ func (r *mutationResolver) ChatRename(ctx context.Context, id apimeta.ChatID, ti
 	return &chat, nil
 }
 
-// ChatSandboxDisabledSet is the resolver for the chatSandboxDisabledSet field.
-func (r *mutationResolver) ChatSandboxDisabledSet(ctx context.Context, id apimeta.ChatID, sandboxDisabled bool) (*chat.Chat, error) {
-	chat, err := r.ChatSvc.SetSandboxDisabled(ctx, id, sandboxDisabled)
-	if err != nil {
-		return nil, chatErr(err)
-	}
-	return &chat, nil
-}
-
-// ChatNetworkEnabledSet is the resolver for the chatNetworkEnabledSet field.
-func (r *mutationResolver) ChatNetworkEnabledSet(ctx context.Context, id apimeta.ChatID, enabled bool) (*chat.Chat, error) {
-	chat, err := r.ChatSvc.SetNetworkEnabled(ctx, id, enabled)
+// ChatSandboxSet is the resolver for the chatSandboxSet field.
+func (r *mutationResolver) ChatSandboxSet(ctx context.Context, id apimeta.ChatID, patch chat.ChatSandboxPatch) (*chat.Chat, error) {
+	chat, err := r.ChatSvc.SetSandbox(ctx, id, patch)
 	if err != nil {
 		return nil, chatErr(err)
 	}

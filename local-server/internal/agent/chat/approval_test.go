@@ -236,7 +236,7 @@ func TestAFastDecisionFindsItsWaiter(t *testing.T) {
 
 	s := newTestService(t)
 	id := newApprovalID()
-	w := s.await(id, "", nil)
+	w := s.await(&waiter{id: id})
 
 	ok, err := s.Approve(t.Context(), id, DecisionOnce)
 	require.NoError(t, err)
@@ -2047,7 +2047,6 @@ func TestTheRecordSaysTheNetworkOnceTheCallRuns(t *testing.T) {
 		wire     ToolCallNetwork
 	}{
 		{tools.Approval{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved}, "approved", ToolCallNetworkApproved},
-		{tools.Approval{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkTurn}, "turn", ToolCallNetworkTurn},
 		{tools.Approval{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkChat}, "chat", ToolCallNetworkChat},
 	} {
 		var s *service

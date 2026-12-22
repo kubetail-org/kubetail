@@ -26,7 +26,7 @@
 ## Sandbox
 
 ```json
-{"commands":"sandboxed","network":"on for this message","read":["/home/ana/notes"],"readWrite":["/home/ana/src/payments"]}
+{"commands":"sandboxed","network":"off","read":["/home/ana/notes"],"readWrite":["/home/ana/src/payments"]}
 ```
 </context>
 

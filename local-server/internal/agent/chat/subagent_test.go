@@ -33,8 +33,6 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
-	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
-	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/agent"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools/logsread"
@@ -1616,7 +1614,7 @@ func TestASubagentsRuntimeIsItsChatsCluster(t *testing.T) {
 	fakeOf(s).SetToolCalls(agentCall("Look."))
 	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
 
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{}, "fake", "fake", "high", reqID("k"), "look", newChat)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "2", "fake", "fake", "high", reqID("k"), "look", newChat)
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 	awaitTasks(t, s, msg.ChatID)
@@ -1625,95 +1623,7 @@ func TestASubagentsRuntimeIsItsChatsCluster(t *testing.T) {
 	require.Len(t, runs, 1)
 	rows := toolCallRows(t, s.db, runs[0].id)
 	require.Len(t, rows, 1)
-	assert.Equal(t, "subagent 2/"+string(msg.ChatID)+"/false", rows[0].result)
-}
-
-// A subagent's session is Narrow of its parent turn's: under the switch that
-// turn read.
-func TestASubagentsRuntimeCarriesItsParentsSwitch(t *testing.T) {
-	t.Parallel()
-
-	s := startServiceWithAgent(t, runtimeTool{name: "where"})
-	s.sandboxState = sandbox.State{Available: true}
-	first := sendAndSettle(t, s, nil, "2", "first", "hi")
-	_, err := s.SetSandboxDisabled(t.Context(), first.ChatID, true)
-	require.NoError(t, err)
-	fakeOf(s).SetToolCalls(agentCall("Look."))
-	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
-
-	msg := sendAndSettle(t, s, &first.ChatID, "2", "look", "look")
-	awaitTasks(t, s, msg.ChatID)
-
-	runs := subagentRuns(t, s.db, msg.RunID)
-	require.Len(t, runs, 1)
-	rows := toolCallRows(t, s.db, runs[0].id)
-	require.Len(t, rows, 1)
-	assert.Equal(t, "subagent 2/"+string(msg.ChatID)+"/true", rows[0].result)
-}
-
-// A subagent of a turn a message took outside the sandbox runs outside too.
-func TestASubagentOfAnOverriddenTurnRunsOutside(t *testing.T) {
-	t.Parallel()
-
-	s := startServiceWithAgent(t, runtimeTool{name: "where"})
-	s.sandboxState = sandbox.State{Available: true}
-	fakeOf(s).SetToolCalls(agentCall("Look."))
-	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("where", `{}`))
-
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{SandboxDisabledThisTurn: true}, "fake", "fake", "high", reqID("look"), "look", SendContext{PermissionMode: permissions.ModeManual})
-	require.NoError(t, err)
-	awaitSettled(t, s, msg.ChatID, msg.ID)
-	awaitTasks(t, s, msg.ChatID)
-
-	runs := subagentRuns(t, s.db, msg.RunID)
-	require.Len(t, runs, 1)
-	rows := toolCallRows(t, s.db, runs[0].id)
-	require.Len(t, rows, 1)
-	assert.Equal(t, "subagent 2/"+string(msg.ChatID)+"/true", rows[0].result)
-}
-
-// networkTool answers with its session's network, or nil for a session that
-// never has it.
-type networkTool struct{ testTool }
-
-func (networkTool) Run(ctx context.Context, rt tools.Runtime, _ json.RawMessage) (string, bool) {
-	if rt.Session.Network == nil {
-		return "nil", false
-	}
-	return "network=" + string(rt.Session.Network(ctx)), false
-}
-
-// The toggle is the turn's: its commands have network, and so does a subagent
-// it spawned, for its whole life; the next turn has none.
-func TestTheTurnsToggleReachesItsCommandsAndItsSubagents(t *testing.T) {
-	t.Parallel()
-
-	s := startServiceWithAgent(t, networkTool{testTool{name: "net"}})
-	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
-	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`), agentCall("Look."))
-	subagentFake(s, "Look.").SetToolCalls(llm.StagedCall("net", `{}`))
-
-	msg, err := s.Send(t.Context(), nil, ModeChat, "2", SendSwitches{NetworkThisTurn: true}, "fake", "fake", "high", reqID("k"), "look", SendContext{PermissionMode: permissions.ModeManual})
-	require.NoError(t, err)
-	awaitSettled(t, s, msg.ChatID, msg.ID)
-	awaitTasks(t, s, msg.ChatID)
-
-	rows := toolCallRows(t, s.db, msg.RunID)
-	require.NotEmpty(t, rows)
-	assert.Equal(t, "network=turn", rows[0].result)
-	runs := subagentRuns(t, s.db, msg.RunID)
-	require.Len(t, runs, 1)
-	sub := toolCallRows(t, s.db, runs[0].id)
-	require.Len(t, sub, 1)
-	assert.Equal(t, "network=turn", sub[0].result)
-	// The agent's end starts a turn of its own.
-	awaitNoticeTurnDone(t, s, msg.ChatID, msg.ID)
-
-	fakeOf(s).SetToolCalls(llm.StagedCall("net", `{}`))
-	next := sendAndSettle(t, s, &msg.ChatID, "2", "next", "and?")
-	rows = toolCallRows(t, s.db, next.RunID)
-	require.Len(t, rows, 1)
-	assert.Equal(t, "network=", rows[0].result)
+	assert.Equal(t, "subagent 2/"+string(msg.ChatID), rows[0].result)
 }
 
 // A subagent answers its parent's task, not the user's screen nor what the
@@ -1732,7 +1642,7 @@ func TestTheSubagentsBriefCarriesNoView(t *testing.T) {
 	sub := subagentFake(s, "Read the lines.")
 	fakeOf(s).SetToolCalls(agentCall("Read the lines."))
 	attached := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "values.yaml")}
-	msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", SendSwitches{}, "fake", "fake", "high", reqID("k2"), "what's this?",
+	msg, err := s.Send(t.Context(), &first.ChatID, ModeChat, "1", "fake", "fake", "high", reqID("k2"), "what's this?",
 		SendContext{Snapshot: &Snapshot{CallID: call, Lines: 1}, Attachments: []Attachment{attached}})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)

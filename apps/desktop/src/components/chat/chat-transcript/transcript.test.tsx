@@ -158,7 +158,6 @@ const draw = (
     phase?: SubscriptionPhase;
     approveArmMs?: number;
     sandboxAvailable?: boolean;
-    sandboxDisabled?: boolean;
     permissionMode?: PermissionMode;
     switching?: boolean;
     mode?: 'chat' | 'dashboard';
@@ -177,7 +176,6 @@ const draw = (
         clusterID="1"
         approveArmMs={props.approveArmMs ?? 0}
         sandboxAvailable={'sandboxAvailable' in props ? props.sandboxAvailable : false}
-        sandboxDisabled={'sandboxDisabled' in props ? props.sandboxDisabled : false}
         permissionMode={'permissionMode' in props ? props.permissionMode : 'Manual'}
         switching={props.switching}
         footer={props.footer}
@@ -254,7 +252,7 @@ function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
 }
 
 // A call the user has decided on, and whatever became of it after.
-const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' = 'Approved') =>
+const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' | 'Withdrawn' = 'Approved') =>
   call({
     action: {
       description: '',
@@ -1132,7 +1130,7 @@ describe('ChatTranscript', () => {
     // An answer's Reload asks its question again, on what the answer ran on, once
     // the user has read what goes.
     it("asks an answer's question again from that question", async () => {
-      draw(turns, { sandboxAvailable: true, sandboxDisabled: true });
+      draw(turns, { sandboxAvailable: true });
       fireEvent.click(reloads()[3]);
       expect(screen.getByRole('dialog')).toHaveAccessibleName('Ask again?');
       expect(sendMock).not.toHaveBeenCalled();
@@ -1143,7 +1141,6 @@ describe('ChatTranscript', () => {
         {
           chatID: 'c1',
           fromID: 'q2',
-          sandboxDisabled: true,
           providerID: 'fake',
           modelID: 'fake',
           effort: 'high',
@@ -1269,7 +1266,6 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
             permissionMode="Manual"
           />,
         ),
@@ -1291,7 +1287,7 @@ describe('ChatTranscript', () => {
       for (const button of [...reloads(), ...edits()]) expect(button).toBeDisabled();
       unmount();
 
-      for (const props of [{ switching: true }, { sandboxDisabled: undefined }, { permissionMode: undefined }]) {
+      for (const props of [{ switching: true }, { permissionMode: undefined }]) {
         const view = draw(turns, { sandboxAvailable: true, ...props });
         for (const button of reloads()) expect(button).toBeDisabled();
         view.unmount();
@@ -1343,7 +1339,6 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
             permissionMode="Manual"
           />,
         );
@@ -1468,7 +1463,6 @@ describe('ChatTranscript', () => {
               mode="chat"
               chatID="c1"
               clusterID="1"
-              sandboxDisabled={false}
               permissionMode="Manual"
             />
           ) : null,
@@ -1520,7 +1514,6 @@ describe('ChatTranscript', () => {
           mode="chat"
           chatID="c1"
           clusterID="1"
-          sandboxDisabled={false}
           permissionMode="Manual"
           footer={<Composer />}
         />,
@@ -1536,7 +1529,7 @@ describe('ChatTranscript', () => {
     };
     const refuseRetry = async () => {
       sendMock.mockResolvedValueOnce({
-        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_SANDBOX_CHANGED' } }] },
+        error: { graphQLErrors: [{ extensions: { code: 'KUBETAIL_CHAT_CLUSTER_DISABLED' } }] },
       });
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -1550,7 +1543,7 @@ describe('ChatTranscript', () => {
 
       expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('and a pod?');
       expect(
-        within(screen.getByRole('dialog')).getByText("This chat's sandbox switch changed. Check it, then send again."),
+        within(screen.getByRole('dialog')).getByText("This chat's cluster is disabled. Enable it, then send again."),
       ).toBeInTheDocument();
       expect(screen.getByTestId('draft')).toBeEmptyDOMElement();
     });
@@ -1578,7 +1571,6 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
             permissionMode="Manual"
           />,
         );
@@ -1607,15 +1599,7 @@ describe('ChatTranscript', () => {
 
       view.rerender(
         wrap(
-          <ChatTranscript
-            messages={[]}
-            phase="failed"
-            mode="chat"
-            chatID="c1"
-            clusterID="1"
-            sandboxDisabled={false}
-            permissionMode="Manual"
-          />,
+          <ChatTranscript messages={[]} phase="failed" mode="chat" chatID="c1" clusterID="1" permissionMode="Manual" />,
         ),
       );
       const dialog = screen.getByRole('dialog');
@@ -1639,7 +1623,6 @@ describe('ChatTranscript', () => {
             mode="chat"
             chatID="c1"
             clusterID="1"
-            sandboxDisabled={false}
             permissionMode="Manual"
           />,
         ),
@@ -1672,28 +1655,19 @@ describe('ChatTranscript', () => {
           providerID: 'fake',
           modelID: 'fake',
           effort: 'low',
-          sandboxDisabled: false,
         }),
         expect.anything(),
       );
     });
 
-    it('asks again with the switch the chat has', async () => {
-      draw(failed, { sandboxAvailable: true, sandboxDisabled: true });
-      await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
-      });
-      expect(sendMock).toHaveBeenCalledWith(expect.objectContaining({ sandboxDisabled: true }), expect.anything());
-    });
-
-    // Ask again runs under the chat's mode and network as they are then.
-    it('asks again naming no mode or network of the chat', async () => {
+    // Ask again runs under the chat's mode and sandbox as they are then.
+    it('asks again naming no mode or sandbox of the chat', async () => {
       draw(failed, { sandboxAvailable: true });
       await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: 'Ask again' }));
       });
       expect(sendMock).toHaveBeenCalledWith(
-        expect.objectContaining({ chatID: 'c1', permissionMode: null, networkEnabled: false }),
+        expect.objectContaining({ chatID: 'c1', permissionMode: null, sandbox: null }),
         expect.anything(),
       );
     });
@@ -1701,11 +1675,6 @@ describe('ChatTranscript', () => {
     it('is not offered before the cluster is ready', () => {
       readiness.ready = false;
       draw(failed);
-      expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
-    });
-
-    it('is not offered before the list delivers the switch', () => {
-      draw(failed, { sandboxAvailable: true, sandboxDisabled: undefined });
       expect(screen.queryByRole('button', { name: 'Ask again' })).toBeNull();
     });
 
@@ -2212,7 +2181,7 @@ describe('ChatTranscript', () => {
     // The turn read the switch when it started, so the heading must not follow a
     // switch flipped while the request waits.
     it("draws the heading whatever the chat's switch is now", () => {
-      draw([waiting(call())], { sandboxAvailable: true, sandboxDisabled: false });
+      draw([waiting(call())], { sandboxAvailable: true });
       expect(request()).toHaveTextContent('Run this command outside the sandbox?');
     });
 
@@ -3419,6 +3388,19 @@ describe('ChatTranscript', () => {
     it('tags a denied command', () => {
       draw([msg({ toolCalls: [decided({ status: 'Denied', output: '{"error":"denied"}' }, 'Denied')] })]);
       expect(summary('wc -l ~/.kube/config')).toHaveTextContent('denied');
+    });
+
+    it('says why a withdrawn command did not run, and offers nothing', () => {
+      draw([
+        msg({
+          status: 'Streaming',
+          awaitingApproval: false,
+          toolCalls: [decided({ status: 'NotRun', output: '{"error":"withdrawn"}' }, 'Withdrawn')],
+        }),
+      ]);
+      expect(summary('wc -l ~/.kube/config')).toHaveTextContent('withdrawn: the sandbox changed');
+      expect(screen.queryByRole('button', { name: 'Approve' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
     });
 
     it('draws an unrun and an interrupted command under a cancelled answer, and no request', () => {

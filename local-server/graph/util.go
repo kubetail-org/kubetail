@@ -128,9 +128,6 @@ var chatRefusals = []struct {
 	// A chat the model cannot read whole is the model's limit, not the chat's
 	// state: the composer names it so the user can pick another model.
 	{chat.ErrChatContextFull, gqlerrors.ErrChatContextFull},
-	// The sender saw the other switch, so the composer says it changed rather than
-	// running the turn where the user did not look.
-	{chat.ErrChatSandboxChanged, gqlerrors.ErrChatSandboxChanged},
 	{chat.ErrGrantGone, gqlerrors.ErrRecordNotFound},
 	{chat.ErrMessageGone, gqlerrors.ErrRecordNotFound},
 	// The turn the retry names is gone from the chat, as a deleted message is.

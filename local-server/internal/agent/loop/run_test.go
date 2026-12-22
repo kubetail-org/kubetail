@@ -1043,7 +1043,7 @@ func TestASkippedCallReportsItsApproval(t *testing.T) {
 // run as ever.
 func TestTheRunTakesTheGatesApproval(t *testing.T) {
 	for _, approval := range []tools.Approval{
-		{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkTurn},
+		{Cwd: "/work", Sandboxed: true, Skip: true, Network: session.NetworkChat},
 		{Cwd: "/work", Sandboxed: true, Network: session.NetworkApproved},
 		{Skip: true, Folder: &session.Folder{Path: "/home/me/code", Access: foldercheck.Write}},
 	} {
@@ -1133,6 +1133,112 @@ func TestADeniedCallIsAnsweredDenied(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, []Code{CodeDenied, ""}, rec.codes())
+	assert.Equal(t, []string{"call-2"}, startedIDs(rec))
+}
+
+// Before each model call the turn may tell the model what changed: past the
+// first round it rides after the results, as context, and stays in the run's
+// blocks. A call told nothing carries none.
+func TestATurnTellsTheModelWhatChanged(t *testing.T) {
+	f, turn := echoTurn(echoTool{name: "echo"})
+	told := []string{"", "the sandbox is off", ""}
+	turn.Tell = func(context.Context) string {
+		text := told[0]
+		told = told[1:]
+		return text
+	}
+	f.SetToolCalls(llm.StagedCall("echo", `{}`))
+	f.QueueToolCalls([]llm.Block{llm.StagedCall("echo", `{}`)})
+	rec := &recording{}
+
+	res, err := Run(t.Context(), turn, rec, rec)
+
+	require.NoError(t, err)
+	assert.Empty(t, told, "asked once a call")
+	var contexts []int
+	for i, b := range res.Blocks {
+		if b.Type == llm.BlockContext {
+			contexts = append(contexts, i)
+			assert.Equal(t, llm.ContextBlock("the sandbox is off"), b)
+			assert.Equal(t, llm.BlockToolResult, res.Blocks[i-1].Type)
+		}
+	}
+	require.Len(t, contexts, 1)
+	requests := f.Requests()
+	require.Len(t, requests, 3)
+	last := requests[1].Messages[len(requests[1].Messages)-1].Blocks
+	assert.Equal(t, llm.BlockContext, last[len(last)-1].Type)
+}
+
+// Before any result, what changed goes on the question, for every request of the
+// turn; the caller's messages and the run's blocks do not hold it.
+func TestAChangeBeforeTheFirstResultIsToldOnTheQuestion(t *testing.T) {
+	f, turn := echoTurn(searchTool{})
+	told := []string{"the sandbox is off", "the sandbox is on"}
+	turn.Tell = func(context.Context) string {
+		text := told[0]
+		told = told[1:]
+		return text
+	}
+	f.SetStop(llm.StopPauseTurn)
+	asked := slices.Clone(turn.Messages[len(turn.Messages)-1].Blocks)
+
+	res, err := Run(t.Context(), turn, &recording{}, &recording{})
+
+	require.NoError(t, err)
+	requests := f.Requests()
+	require.Len(t, requests, 2)
+	off, on := llm.ContextBlock("the sandbox is off"), llm.ContextBlock("the sandbox is on")
+	first := requests[0].Messages
+	assert.Equal(t, append(slices.Clone(asked), off), first[len(first)-1].Blocks)
+	resumed := requests[1].Messages
+	assert.Equal(t, append(slices.Clone(asked), off, on), resumed[len(resumed)-2].Blocks)
+	assert.Equal(t, llm.AnswerBlocks(thought, twelvePods), resumed[len(resumed)-1].Blocks, "the paused reply stays last, whole")
+	assert.Equal(t, asked, turn.Messages[len(turn.Messages)-1].Blocks)
+	assert.NotContains(t, res.Blocks, off)
+}
+
+// A change made while a reply after a round is paused goes with that round's
+// results, after what they were told already, and the paused reply stays last.
+func TestAPausedReplyStaysLastWhenAChangeIsTold(t *testing.T) {
+	f, turn := echoTurn(echoTool{name: "echo"}, searchTool{})
+	told := []string{"", "the sandbox is off", "the sandbox is on"}
+	turn.Tell = func(context.Context) string {
+		text := told[0]
+		told = told[1:]
+		return text
+	}
+	f.SetToolCalls(llm.StagedCall("echo", `{}`))
+	f.SetStop(llm.StopToolUse, llm.StopPauseTurn)
+
+	_, err := Run(t.Context(), turn, &recording{}, &recording{})
+
+	require.NoError(t, err)
+	assert.Empty(t, told)
+	last := f.LastRequest().Messages
+	blocks := last[len(last)-1].Blocks
+	at := slices.IndexFunc(blocks, func(b llm.Block) bool { return b.Type == llm.BlockToolResult })
+	require.GreaterOrEqual(t, at, 0)
+	assert.Equal(t, []llm.Block{llm.ContextBlock("the sandbox is off"), llm.ContextBlock("the sandbox is on")}, blocks[at+1:at+3])
+	assert.Equal(t, llm.BlockText, blocks[len(blocks)-1].Type)
+	assert.Greater(t, len(blocks), at+3)
+}
+
+// A call the approver refuses in its own words reads them, and the turn goes on.
+func TestACallTheApproverRefusesReadsItsWords(t *testing.T) {
+	f, turn := gatedTurn(gatedTool{})
+	f.SetToolCalls(llm.StagedCall("bash", `{"command":"one"}`), llm.StagedCall("bash", `{"command":"two"}`))
+	rec := &recording{approve: func(_ context.Context, call llm.Block, _ tools.Approval) (bool, error) {
+		if call.ID == "call-1" {
+			return false, &tools.Refusal{Result: "the sandbox moved"}
+		}
+		return true, nil
+	}}
+
+	res, err := Run(t.Context(), turn, rec, rec)
+
+	require.NoError(t, err)
+	assert.Contains(t, res.Blocks, llm.ToolResultBlock("call-1", "the sandbox moved", true))
 	assert.Equal(t, []string{"call-2"}, startedIDs(rec))
 }
 

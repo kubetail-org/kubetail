@@ -70,9 +70,12 @@ CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_defaul
 -- is the clusters row it was started under, fixed at creation too. The cascade is the
 -- backstop: the sweeper empties a marked cluster before its row goes. A chat has no
 -- dialect of its own: each run records the one it ran on. title is NULL until
--- something sets one; the service reads it as ''. is_sandbox_disabled is the user's
--- switch: 1 runs the chat's commands outside the sandbox, each asking first.
--- is_network_enabled is the other: 1 gives the chat's sandboxed commands the internet. updated_at moves when a
+-- something sets one; the service reads it as ''. is_sandbox_enabled is the user's
+-- switch: 0 runs the chat's commands outside the sandbox, each asking first.
+-- is_network_enabled is the sandbox's option: 1 gives the chat's sandboxed commands
+-- the internet, and is kept while the chat is outside. sandbox_generation adds one
+-- each time is_sandbox_enabled changes: a command waiting on the user is good only
+-- for the generation its request was made in. updated_at moves when a
 -- message is posted or a run settles, never on a reconcile or a switch. revision
 -- orders a read of the transcript against a commit: each transaction that inserts
 -- or deletes a message row of the chat adds one to it, once. permission_mode is the
@@ -87,8 +90,9 @@ CREATE TABLE chats (
   cluster_id          TEXT    NOT NULL REFERENCES clusters(id) ON DELETE CASCADE,
   mode                TEXT    NOT NULL CHECK (mode IN ('chat', 'dashboard')),
   title               TEXT,
-  is_sandbox_disabled INTEGER NOT NULL DEFAULT 0 CHECK (is_sandbox_disabled IN (0, 1)),
+  is_sandbox_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (is_sandbox_enabled IN (0, 1)),
   is_network_enabled  INTEGER NOT NULL DEFAULT 0 CHECK (is_network_enabled IN (0, 1)),
+  sandbox_generation  INTEGER NOT NULL DEFAULT 0,
   permission_mode     TEXT    NOT NULL,
   provider            TEXT    NOT NULL,
   model               TEXT    NOT NULL,
@@ -332,7 +336,7 @@ CREATE TABLE tool_calls (
   arguments_json    TEXT,
   working_directory TEXT    NOT NULL DEFAULT '',
   is_sandboxed      INTEGER NOT NULL DEFAULT 0 CHECK (is_sandboxed IN (0, 1)),
-  network           TEXT    CHECK (network IN ('chat', 'turn', 'approved')),
+  network           TEXT    CHECK (network IN ('chat', 'approved')),
   result            TEXT,
   error_json        TEXT,
   shown_action_json TEXT,
@@ -371,14 +375,15 @@ CREATE INDEX tool_calls_unfinished ON tool_calls (id) WHERE finished_at IS NULL 
 -- permissions engine decided with nobody asked is 'allowed' or 'refused', and
 -- reason names the mode or the rule that decided it. duration is how long an
 -- approval holds, what the user chose: set on 'approved' alone, and 'once' on
--- a call's own.
+-- a call's own. A command's request is 'withdrawn' when the chat's sandbox was turned
+-- on or off before an approval committed: it was made for the other side.
 CREATE TABLE approvals (
   id           TEXT    PRIMARY KEY,
   tool_call_id TEXT    NOT NULL REFERENCES tool_calls(id) ON DELETE CASCADE,
   kind         TEXT    NOT NULL DEFAULT 'call' CHECK (kind IN ('call', 'action')),
   request_json TEXT,
   status       TEXT    NOT NULL DEFAULT 'pending'
-                       CHECK (status IN ('pending', 'approved', 'denied', 'abandoned', 'allowed', 'refused')),
+                       CHECK (status IN ('pending', 'approved', 'denied', 'abandoned', 'allowed', 'refused', 'withdrawn')),
   duration     TEXT    CHECK (duration IN ('once', 'command', 'chat', 'always')),
   reason       TEXT,
   created_at   INTEGER NOT NULL,
@@ -386,6 +391,7 @@ CREATE TABLE approvals (
 
   CHECK ((kind = 'call') = (request_json IS NULL)),
   CHECK (status NOT IN ('abandoned', 'allowed', 'refused') OR kind = 'action'),
+  CHECK (status <> 'withdrawn' OR kind = 'call'),
   CHECK (duration IS NULL OR status = 'approved')
 ) STRICT, WITHOUT ROWID;
 

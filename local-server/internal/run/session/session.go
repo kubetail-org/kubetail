@@ -41,32 +41,43 @@ type Network string
 
 const (
 	NoNetwork       Network = ""
-	NetworkChat     Network = "chat"     // the chat's switch
-	NetworkTurn     Network = "turn"     // the turn's toggle
+	NetworkChat     Network = "chat"     // the chat's option
 	NetworkApproved Network = "approved" // the user approved the call's own request
 	NetworkConsole  Network = "console"  // the Sandbox console's Network checkbox
 )
+
+// Sandbox is a session's sandbox as one read found it.
+type Sandbox struct {
+	// Enabled is whether its commands run in the sandbox; outside it each asks.
+	Enabled bool
+	// Network is whether its sandboxed commands reach the internet. It applies
+	// only in the sandbox.
+	Network bool
+	// Generation moves up with each change of Enabled, so a request opened at an
+	// older one is over.
+	Generation int64
+}
 
 // Session is one agent run's policy: what its tools and the proxies its runs
 // serve read to decide what it may do. The chat and cluster it runs in are the
 // runtime's. chat builds a chat's at the start of each turn; a subagent's is
 // Narrow of its parent's.
 type Session struct {
-	Kind    Kind
-	Outside bool // the user switched the chat to run outside the sandbox
+	Kind Kind
 	// Policy is the mode and rules an action on target in account is decided
 	// by: the account's mode, and every rule. It is read live on every
 	// decision, so a mode or rule changed meanwhile applies to the next one.
 	// What a principal may never do is the boundary's, which no policy lifts.
 	Policy func(ctx context.Context, target permissions.Target, account string) permissions.Policy
-	// Network is the network a sandboxed command starting now has: NetworkChat
-	// while the chat's switch is on, read live, else NetworkTurn for the turn's
-	// toggle, else NoNetwork. Nil is a session that never has network.
-	Network func(context.Context) Network
+	// Sandbox is the chat's sandbox, read live at each command's gate. A read
+	// that fails is an error, never a side. Nil is a session always in the
+	// sandbox that never has network; every reader goes through ReadSandbox.
+	Sandbox func(context.Context) (Sandbox, error)
 	// Folders is the session's folder grants, the chat's joined with the always
-	// ones, each checked when read. A read that fails is an error, never an
-	// empty list. Nil reads none: only the chat's builder sets it, and every
-	// reader goes through GrantedFolders.
+	// ones, each checked when read, whichever side the chat is on. A read that
+	// fails is an error, never an empty list. Nil reads none: only the chat's
+	// builder sets it, and every reader goes through GrantedFolders or, for a
+	// command already approved in the sandbox, SandboxedFolders.
 	Folders func(context.Context) ([]Folder, error)
 }
 
@@ -85,8 +96,32 @@ func (s Session) PolicyFor(ctx context.Context, target permissions.Target, accou
 	return p
 }
 
-// GrantedFolders is the session's folders, none when it has no Folders.
+// ReadSandbox is the session's sandbox now: enabled with no network when it has
+// no Sandbox.
+func (s Session) ReadSandbox(ctx context.Context) (Sandbox, error) {
+	if s.Sandbox == nil {
+		return Sandbox{Enabled: true}, nil
+	}
+	return s.Sandbox(ctx)
+}
+
+// NeverHasNetwork is whether no command of the session may have network, the
+// user's approval included.
+func (s Session) NeverHasNetwork() bool { return s.Sandbox == nil }
+
+// GrantedFolders is the session's folders now: none outside the sandbox, or when
+// it has no Folders.
 func (s Session) GrantedFolders(ctx context.Context) ([]Folder, error) {
+	sandbox, err := s.ReadSandbox(ctx)
+	if err != nil || !sandbox.Enabled {
+		return nil, err
+	}
+	return s.SandboxedFolders(ctx)
+}
+
+// SandboxedFolders is the folders of a command approved in the sandbox: the
+// approval picked its side, so the switch is not read again.
+func (s Session) SandboxedFolders(ctx context.Context) ([]Folder, error) {
 	if s.Folders == nil {
 		return nil, nil
 	}
@@ -95,10 +130,9 @@ func (s Session) GrantedFolders(ctx context.Context) ([]Folder, error) {
 
 // Narrow is a subagent's session under parent: the parent's, as Kind Subagent
 // when the parent is a chat, the one kind that spawns one; any other keeps its
-// kind, so a narrowed monitor stays a monitor. The switch is copied at spawn, so a subagent started outside the sandbox
-// stays outside, and it decides by its parent's Policy and Network, and reads
-// its parent's Folders: one spawned in a turn with the toggle keeps it for its
-// whole life.
+// kind, so a narrowed monitor stays a monitor. It reads its parent's Policy,
+// Sandbox and Folders, so a change to the chat reaches a subagent already
+// working.
 func Narrow(parent Session) Session {
 	if parent.Kind == Chat {
 		parent.Kind = Subagent

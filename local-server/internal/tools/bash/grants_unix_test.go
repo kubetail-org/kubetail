@@ -44,7 +44,7 @@ func grantedRun(t *testing.T, tl *Tool, folders []session.Folder) sandbox.Policy
 	if folders != nil {
 		rt.Session.Folders = func(context.Context) ([]session.Folder, error) { return folders, nil }
 	}
-	text, isError := tl.Run(t.Context(), rt, command("true"))
+	text, isError := gated(t, tl, rt, command("true"))
 	require.False(t, isError, text)
 	require.Len(t, fake.seen(), 1)
 	return fake.seen()[0].Policy
@@ -127,7 +127,7 @@ func TestAGrantThatFailsTheCheckIsLeftOut(t *testing.T) {
 	rt.Session.Folders = func(context.Context) ([]session.Folder, error) {
 		return []session.Folder{{Path: svc}, {Path: homeLink}}, nil
 	}
-	text, isError := tl.Run(t.Context(), rt, command("true"))
+	text, isError := gated(t, tl, rt, command("true"))
 	require.False(t, isError, "the run starts: %s", text)
 	require.Len(t, fake.seen(), 1)
 	got := fake.seen()[0].Policy
@@ -163,7 +163,7 @@ func runIn(t *testing.T, tl *Tool, line string, folders ...session.Folder) (stri
 	t.Helper()
 	rt := testRuntime(t)
 	rt.Session.Folders = func(context.Context) ([]session.Folder, error) { return folders, nil }
-	return tl.Run(t.Context(), rt, command(line))
+	return gated(t, tl, rt, command(line))
 }
 
 // The note's first invariant, over a grant: a granted home opens, its
@@ -267,10 +267,34 @@ func TestAFoldersReadThatFailsFailsTheRun(t *testing.T) {
 	tl.sandboxer = fake
 	rt := testRuntime(t)
 	rt.Session.Folders = func(context.Context) ([]session.Folder, error) { return nil, errors.New("folders unread") }
-	text, isError := tl.Run(t.Context(), rt, command("true"))
+	text, isError := gated(t, tl, rt, command("true"))
 	assert.True(t, isError)
 	assert.Contains(t, text, "Kubetail could not read the folders granted.")
 	assert.Empty(t, fake.seen())
+}
+
+// A command approved in the sandbox keeps its folders though the chat leaves
+// before it starts: its approval picked its side.
+func TestAnApprovedRunKeepsItsFoldersWhenTheChatLeaves(t *testing.T) {
+	t.Parallel()
+
+	tl := tool(t)
+	fake := &fakeSandboxer{}
+	tl.sandboxer = fake
+	_, p := folders(t, "code")
+	rt := testRuntime(t)
+	enabled := true
+	rt.Session.Sandbox = func(context.Context) (session.Sandbox, error) { return session.Sandbox{Enabled: enabled}, nil }
+	rt.Session.Folders = func(context.Context) ([]session.Folder, error) { return []session.Folder{{Path: p[0]}}, nil }
+	a, err := tl.Approval(t.Context(), rt, command("true"))
+	require.NoError(t, err)
+
+	enabled = false
+	text, isError := tl.RunApproved(t.Context(), rt, command("true"), a)
+
+	require.False(t, isError, text)
+	require.Len(t, fake.seen(), 1)
+	assert.Contains(t, fake.seen()[0].Policy.Files.Read, p[0])
 }
 
 // A run reads its PATH once: a typed folder the user removes after the run's
