@@ -171,6 +171,10 @@ const (
 // MessagesKey: the chat's message rows changed. Re-read and diff.
 func MessagesKey(chatID string) string { return "messages/" + chatID }
 
+// RunsKey: a run of the chat was inserted, moved, set or deleted, or a task it
+// started ended. Re-read and diff.
+func RunsKey(chatID string) string { return "runs/" + chatID }
+
 // GrantsKey: the chat's permission_rules rows changed: a rule written or
 // removed. A cascade from a chat's delete notifies nothing here.
 func GrantsKey(chatID string) string { return "grants/" + chatID }

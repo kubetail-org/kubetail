@@ -67,6 +67,22 @@ func (f ChatMessageCollectionWatchFrame) ID() *MessageID {
 	return &f.Message.ID
 }
 
+// ChatRunCollectionWatchFrame is one frame on a chat's run watch. Run is nil on the
+// Bookmark.
+type ChatRunCollectionWatchFrame struct {
+	Type CollectionWatchFrameType
+	Run  *ChatRun
+}
+
+// ID is the item's id, nil on a Bookmark. It keys every change, a Deleted
+// included, whose item is not read.
+func (f ChatRunCollectionWatchFrame) ID() *RunID {
+	if f.Run == nil {
+		return nil
+	}
+	return &f.Run.ID
+}
+
 // Stream is a watch: its frames, and why they stopped. Frames closes on every exit,
 // so Err is what tells a failure from an ordinary teardown. The same shape as
 // cluster.Stream.
@@ -110,10 +126,44 @@ func newStream[T any](s *service, ctx context.Context, pump func(context.Context
 	return st
 }
 
-// One fold per watch. Chat and ChatMessage are comparable, so a change is !=.
+// pumpCollection is a collection watch over read: a snapshot, then a re-read and
+// a diff on each notice of key.
+func pumpCollection[K comparable, T, F any](
+	ctx context.Context, s *service, out chan<- F, key string, f *deltafold.Fold[K, T, F], read func(context.Context) ([]T, error),
+) error {
+	// Listen, then read: a snapshot taken first would miss a commit in between.
+	rx := s.db.ListenForChanges(key)
+	defer rx.Close()
+
+	items, err := read(ctx)
+	if err != nil {
+		return err
+	}
+	if !f.Snapshot(ctx, out, items) {
+		return nil
+	}
+	for {
+		// RecvContext, not Chan: the hub closes only after stop has joined the
+		// pumps, so a pump on the channel alone would outlive its consumer.
+		if _, err := rx.RecvContext(ctx); err != nil {
+			return nil
+		}
+		items, err := read(ctx)
+		if err != nil {
+			return err
+		}
+		if !f.Diff(ctx, out, items) {
+			return nil
+		}
+	}
+}
+
+// One fold per watch. Chat, ChatMessage and ChatRun are comparable, so a change
+// is !=.
 type (
 	chatFold    = deltafold.Fold[ChatID, Chat, ChatCollectionWatchFrame]
 	messageFold = deltafold.Fold[MessageID, ChatMessage, ChatMessageCollectionWatchFrame]
+	runFold     = deltafold.Fold[RunID, ChatRun, ChatRunCollectionWatchFrame]
 )
 
 func newChatFold() *chatFold {
@@ -122,6 +172,10 @@ func newChatFold() *chatFold {
 
 func newMessageFold() *messageFold {
 	return deltafold.New(messageKey, deltafold.Equal[ChatMessage], messageFrame)
+}
+
+func newRunFold() *runFold {
+	return deltafold.New(runKey, deltafold.Equal[ChatRun], runFrame)
 }
 
 func chatKey(c Chat) ChatID { return c.ID }
@@ -138,4 +192,13 @@ func messageKey(m ChatMessage) MessageID { return m.ID }
 // messageFrame builds a change's frame; pumpMessages sends the Bookmarks itself.
 func messageFrame(t CollectionWatchFrameType, m ChatMessage) ChatMessageCollectionWatchFrame {
 	return ChatMessageCollectionWatchFrame{Type: t, Message: &m}
+}
+
+func runKey(r ChatRun) RunID { return r.ID }
+
+func runFrame(t CollectionWatchFrameType, r ChatRun) ChatRunCollectionWatchFrame {
+	if t == CollectionWatchFrameBookmark {
+		return ChatRunCollectionWatchFrame{Type: t}
+	}
+	return ChatRunCollectionWatchFrame{Type: t, Run: &r}
 }

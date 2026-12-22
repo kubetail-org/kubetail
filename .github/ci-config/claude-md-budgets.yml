@@ -7,7 +7,7 @@ CLAUDE.md: 32768
 apps/desktop/CLAUDE.md: 10240
 apps/desktop/design/CLAUDE.md: 21504
 local-server/CLAUDE.md: 30208
-local-server/internal/agent/CLAUDE.md: 30208
+local-server/internal/agent/CLAUDE.md: 30720
 local-server/internal/llm/CLAUDE.md: 15360
 local-server/internal/run/CLAUDE.md: 29184
 local-server/internal/services/cluster/CLAUDE.md: 18432

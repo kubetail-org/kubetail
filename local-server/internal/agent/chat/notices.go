@@ -343,6 +343,6 @@ func (s *service) tryNoticeTurn(ctx context.Context, chatID ChatID) error {
 	}
 	s.startTurn(t, assistant)
 	s.notify(messagesKey(chatID))
-	s.notify(chatsKey)
+	s.notifyRunMoved(chatID)
 	return nil
 }

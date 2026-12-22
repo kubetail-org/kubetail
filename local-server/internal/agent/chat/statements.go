@@ -43,7 +43,8 @@ const (
 	stmtInsertSubagentRun
 	stmtInsertMonitorRun
 	stmtSelectRunSettings
-	stmtSelectChatRunSettings
+	stmtSelectChatRuns
+	stmtSelectChatRun
 	stmtSetRunSettings
 	stmtDeleteRun
 	stmtClaimRun
@@ -162,6 +163,20 @@ const messageReadColumns = `m.id, m.chat_id, m.seq, m.role, m.content_json, m.ru
 
 const messageReadFrom = ` FROM messages m LEFT JOIN agent_runs r ON r.id = m.run_id`
 
+// selectChatRuns selects the runs where matches, off agent_runs r, as scanChatRun
+// reads them; chat is the SQL for their chat's id. A run is active while it is
+// unfinished, or a task one of its calls started still runs. CROSS JOIN fixes the
+// order, so the read starts from the chat's few tasks and not its every call.
+func selectChatRuns(chat, where string) string {
+	return `SELECT r.id, r.chat_id, COALESCE(r.parent_run_id, ''),
+	COALESCE((SELECT t.id FROM tool_calls t WHERE t.spawned_run_id = r.id), ''), r.status,
+	r.finished_at IS NULL OR r.id IN (SELECT c.run_id FROM background_tasks b
+		CROSS JOIN tool_calls t ON t.id = b.tool_call_id CROSS JOIN llm_calls c ON c.id = t.llm_call_id
+		WHERE b.chat_id = ` + chat + ` AND b.status = 'running'),
+	r.provider, r.model, COALESCE(r.effort, ''), r.sandbox_json, r.permission_mode, r.created_at, r.started_at, r.finished_at
+	FROM agent_runs r WHERE ` + where
+}
+
 // tailRunIDs is every run under the chat ?1's messages from seq ?2 on: each
 // turn's, then its subagents'. Depth is one, since a subagent is offered no Agent.
 const tailRunIDs = `SELECT r.id FROM agent_runs r JOIN messages m ON m.id = r.trigger_message_id
@@ -213,12 +228,9 @@ var statements = []sqlstmt.Statement{
 	VALUES (?, 'monitor', ?, 'monitor', ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`),
 	// OnBoth, since a subagent's insert reads its parent's in its transaction.
 	stmtSelectRunSettings: sqlstmt.OnBoth(`SELECT sandbox_json, permission_mode FROM agent_runs WHERE id = ?`),
-	// A chat's run, with whether it is active: unfinished, or a task it started
-	// still runs, since a command works under its run's settings past the run's end.
-	stmtSelectChatRunSettings: sqlstmt.OnBoth(`SELECT r.sandbox_json, r.permission_mode, r.finished_at IS NULL OR EXISTS (SELECT 1 FROM background_tasks b
-	JOIN tool_calls t ON t.id = b.tool_call_id JOIN llm_calls c ON c.id = t.llm_call_id
-	WHERE c.run_id = r.id AND b.status = 'running')
-	FROM agent_runs r WHERE r.id = ? AND r.chat_id IS NOT NULL`),
+	stmtSelectChatRuns:    sqlstmt.OnReader(selectChatRuns(`?1`, `r.chat_id = ?1 ORDER BY r.created_at, r.id`)),
+	// OnBoth, since a set reads the run in its transaction.
+	stmtSelectChatRun:  sqlstmt.OnBoth(selectChatRuns(`r.chat_id`, `r.id = ?1 AND r.chat_id IS NOT NULL`)),
 	stmtSetRunSettings: sqlstmt.OnWriter(`UPDATE agent_runs SET sandbox_json = ?, permission_mode = ? WHERE id = ?`),
 	stmtDeleteRun:      sqlstmt.OnWriter(`DELETE FROM agent_runs WHERE id = ?`),
 	// Guarded on queued, so a run a cancel settled first is not restarted.
