@@ -695,7 +695,7 @@ func cursorOf(c logline.Cursor) *string {
 func keysOf(t target) []logline.StreamKey {
 	keys := make([]logline.StreamKey, len(t.streams))
 	for i, s := range t.streams {
-		keys[i] = s.key
+		keys[i] = s.lineKey()
 	}
 	return keys
 }
@@ -989,10 +989,7 @@ func restartedWeb1() map[string]any {
 // that ran becomes the previous one, and a new one runs, writing lines.
 func restartWeb1(t *testing.T, f *fakeService, s *logstest.Server, lines ...string) {
 	f.store.Apply(t, webPod("web-1", "node-a", container{name: "app", restarted: true}, container{name: "istio-proxy"}))
-	s.Mu.Lock()
-	s.Logs["prod/web-1/app/previous"] = s.Logs["prod/web-1/app"]
-	s.Logs["prod/web-1/app"] = lines
-	s.Mu.Unlock()
+	s.Restart("prod/web-1/app", lines...)
 }
 
 // atOf is where the page cursor c goes on from, encoded as a line cursor: its at.

@@ -1546,7 +1546,7 @@ func (s *Service) pageStreams(ctx context.Context, file *logstore.Store, t targe
 	releaseRows := file.Hold(rowIDs(rows)...)
 	out := make([]pageStream, len(t.streams))
 	for i, st := range t.streams {
-		out[i] = pageStream{row: rows[i], st: &t.streams[i], key: st.key, place: st.place}
+		out[i] = pageStream{row: rows[i], st: &t.streams[i], key: st.lineKey(), place: st.place}
 	}
 	only, releaseOnly, err := s.fileOnlyStreams(ctx, file, t, reads)
 	release = func() {
@@ -1699,12 +1699,17 @@ func podOf(t target, row logstore.Stream) podNow {
 // fileStream is row as a page reads it from the file: previous unless it is its
 // container's current instance.
 func fileStream(t target, row logstore.Stream) pageStream {
-	current := t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)]
 	return pageStream{
 		row:   row,
-		key:   logline.StreamKey{Namespace: row.Namespace, PodName: row.PodName, ContainerName: row.ContainerName, Previous: row.ContainerID != current},
+		key:   logline.StreamKey{Namespace: row.Namespace, PodName: row.PodName, ContainerName: row.ContainerName, Previous: t.previous(row)},
 		place: podOf(t, row).placeOf(row),
 	}
+}
+
+// previous is stream.previous for row, an instance read from the file: whether a plain
+// request serves another, by the one t.current holds for row's container.
+func (t target) previous(row logstore.Stream) bool {
+	return row.ContainerID != t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)]
 }
 
 // rowIDs is the id of each of rows.
@@ -1794,7 +1799,7 @@ func fileRows(t target, held []logstore.Stream, src ScopeSource, filters []Scope
 		switch {
 		case len(src.Containers) > 0 && !slices.Contains(src.Containers, row.ContainerName),
 			len(src.Containers) == 0 && !src.AllContainers && !pod.isDefault(row),
-			src.Previous && row.ContainerID == t.current[containerKey(row.Namespace, row.PodName, row.ContainerName)],
+			src.Previous && !t.previous(row),
 			!keptByFilters(pod.placeOf(row), filters),
 			count[instances] == maxInstances:
 			continue

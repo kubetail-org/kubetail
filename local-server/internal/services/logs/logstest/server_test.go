@@ -313,6 +313,21 @@ func TestRotateAndClearDropLines(t *testing.T) {
 	assert.Empty(t, get(t, s, query()))
 }
 
+// A restart keeps the log it ends as the previous one.
+func TestARestartKeepsThePreviousLog(t *testing.T) {
+	t.Parallel()
+	s := newServer()
+	lines := LineEvery(2)
+	s.Add(webKey, lines[0])
+
+	s.Restart(webKey, lines[1])
+
+	assert.Equal(t, body(lines[1]), get(t, s, query()))
+	previous := query()
+	previous.Set("previous", "true")
+	assert.Equal(t, body(lines[0]), get(t, s, previous))
+}
+
 // Next is a copy of the lines from the nth and a channel Add and End close,
 // with whether the follows have ended; Resume lets them run again.
 func TestNextWakesOnAddAndEnd(t *testing.T) {
