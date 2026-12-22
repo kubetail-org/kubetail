@@ -325,7 +325,9 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 	t.launch = t.launchDump
 	t.statDir = os.Stat
 	if kind == "bash" {
-		t.version = readVersion(shell)
+		ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
+		defer cancel()
+		t.version = readVersion(ctx, shell)
 	}
 	return t, true
 }
@@ -370,10 +372,8 @@ const versionTimeout = 2 * time.Second
 
 // readVersion asks bash for its version with --version, which exits before any
 // startup file is read — -c would source BASH_ENV first. "" on any failure,
-// a lookup of bash that a stalled mount hangs past versionTimeout among them.
-func readVersion(bash string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
-	defer cancel()
+// a lookup of bash that a stalled mount hangs until ctx ends among them.
+func readVersion(ctx context.Context, bash string) string {
 	version, _ := sandbox.Bounded(ctx, func() (string, error) {
 		cmd, err := outside.Command(ctx, "", bash, "--version")
 		if err != nil {

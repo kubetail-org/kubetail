@@ -429,7 +429,7 @@ func TestMain(m *testing.M) {
 			}
 		},
 		"version": func(program string) {
-			readVersion(program)
+			readVersion(context.Background(), program)
 		},
 	})
 	if len(os.Args) > 1 && os.Args[1] == clientCommand {
