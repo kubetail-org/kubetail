@@ -16,7 +16,6 @@ package logs
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -106,34 +105,4 @@ func TestAReaderThatJoinsBehindOneThatSentIsDone(t *testing.T) {
 	assert.Equal(t, []*instanceReader{a, b}, ct.readers)
 	assert.Equal(t, readerDone, a.state)
 	assert.Same(t, b, ct.turn())
-}
-
-// A middle instance whose id no cursor takes is not read.
-func TestAMiddleInstanceHasAnIDACursorTakes(t *testing.T) {
-	t.Parallel()
-	for name, c := range map[string]struct {
-		last string
-		want bool
-	}{
-		"an id":             {last: "b", want: true},
-		"none":              {},
-		"a control in it":   {last: "b\n"},
-		"longer than an id": {last: strings.Repeat("b", 257)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			current := runningAs("c", "c", c.last)
-			current.fromCurrent = true
-			ct := &containerTail{}
-			ct.add(&instanceReader{st: runningAs("a", "a", "")})
-			ct.add(&instanceReader{st: current})
-
-			middle, ok := ct.middle()
-
-			assert.Equal(t, c.want, ok)
-			if ok {
-				assert.Equal(t, c.last, middle.gen.instance)
-			}
-		})
-	}
 }

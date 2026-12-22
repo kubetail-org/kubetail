@@ -428,6 +428,7 @@ export type LogsViewSourceInput = {
   kind: LogsViewSourceKind;
   name: string;
   namespace: string;
+  /** The instance before the last restart alone: see LogsViewSource. */
   previous: boolean;
   /** The UID of the object the source reads: one recreated under its name reads as missing. Null for whichever holds the name. */
   uid?: string | null | undefined;

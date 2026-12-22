@@ -55,7 +55,7 @@ the lines of one instance say `false` before a restart and `true` after it.
 - A new instance's first lines can wait up to `instanceWait` for a previous log that stalls.
 - The kubelet names no instance in its answer, and the mirror hears of a restart a moment late. A
   plain request sent in between can file the new instance's lines under the old one's id. The check
-  before each write (`reading.serves`) and the trim at the old instance's end (`FinishStreams`)
+  before each write (`reading.serves`) and the trim at the old instance's end (`PutStreams`)
   narrow this and do not close it.
 
 ## Revisit when

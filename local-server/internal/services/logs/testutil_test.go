@@ -908,6 +908,12 @@ func prevFrom(scope Scope, pod, container string, d time.Duration, size int) Fet
 	return FetchRequest{Cursor: encoded(c), PageSize: size}
 }
 
+// previousLost is the kubelet's answer for web-1's previous log once the node holds none.
+var previousLost = logstest.Denial{Code: http.StatusBadRequest, Message: `previous terminated container "app" in pod "web-1" not found`}
+
+// previousLostLate is that answer when the kubelet finds out only once it has begun to answer.
+var previousLostLate = logstest.Denial{Late: true, Message: "unable to retrieve container logs for containerd://uid-web-1-app-0"}
+
 // seenAt is Seen naming pod/container's first line at d past 10:00: what a read
 // on past that line reads.
 func seenAt(pod, container string, d time.Duration) []string {

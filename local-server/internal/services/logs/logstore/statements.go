@@ -30,7 +30,6 @@ const (
 	stmtSelectStream
 	stmtDefaultUnsettled
 	stmtMoveDefault
-	stmtFinishStream
 	stmtSelectPodStreams
 	stmtInsertOwner
 	stmtOwnerFiled
@@ -86,11 +85,6 @@ var statements = []sqlstmt.Statement{
 			AND ((node_name, region, zone, os, arch, labels_json, is_default) IS NOT (?5, ?6, ?7, ?8, ?9, ?10, ?13)
 				OR started_at IS NULL AND ?11 IS NOT NULL
 				OR finished_at IS NULL AND ?12 IS NOT NULL)`),
-	// A time once known is kept, as stmtUpdateStream keeps it.
-	stmtFinishStream: sqlstmt.OnWriter(`
-		UPDATE streams SET finished_at = ?5
-		WHERE namespace = ?1 AND pod_name = ?2 AND container_name = ?3 AND container_id = ?4 AND finished_at IS NULL
-		RETURNING id`),
 	// A pod has one default container, so filing one moves the mark onto every
 	// instance of it and off every other container's.
 	stmtMoveDefault: sqlstmt.OnWriter(`

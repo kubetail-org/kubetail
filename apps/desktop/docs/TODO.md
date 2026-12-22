@@ -214,8 +214,8 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
     the file.
 
 - **Bound a log scope's size, then cap the page cursor.** A scope's sources and filter values have
-  no size limit, and `MaxStreams` bounds the streams the mirror resolves, not the cached streams of
-  gone pods read beside them. So a page cursor, which carries the scope and an entry per container
+  no size limit, and `MaxStreams` bounds the containers one page reads, not those a cursor names, which
+  grow as pods are replaced. So a page cursor, which carries the scope and an entry per container
   passed, has no bound either, and `decodePageCursor` caps only its inflation. **Shape:** a
   serialized scope budget and a total container limit, both checked before a page is served, so
   the decoder can refuse an oversized token without ever refusing one the service wrote.
@@ -775,17 +775,6 @@ Pending work across the three parts of the app. Grouped by area; detailed items 
   security change, recorded under `docs/security/`.
 
 - **The log viewer shows only the filters the model set.** Kubetail's sidebar lists each region, zone, OS, architecture and node the open sources span, with a count per value. That needs one query answering what a view's sources resolved to, which Local-Server's resolve already computes (`services/logs/resolve.go`) and the wire does not carry.
-- **A workload's log view has no switch to hide its gone pods or its earlier instances.** A
-  Deployment's view shows every pod the Deployment runs or ran within the log file's retention, a
-  replaced pod's lines marked previous (`services/logs/fetch.go`, `fileOnlyStreams`), and that is
-  the right default: a rollout's history is what the user came for. Two things it should let the
-  user turn off, each a filter on the scope Local-Server applies as it applies the node filters, with
-  a control in the viewer's filter bar: pods the mirror no longer holds, and instances before a
-  container's current one. The second also wants Local-Server to read a live workload pod's earlier
-  instances from the file as a Pod source's are read (`fileRows` with `t.current` filled for the
-  workload's pods, `podSources` fills it for Pod sources alone today), so that a workload's view
-  shows a restarted container's earlier instance by default and the filter has something to hide.
-  **Trigger:** the first user who wants a Deployment's live pods alone.
 - **The inline card reads an `At` window and keeps one half.** `src/lib/inline-log-lines.ts` asks
   for both halves of the moment and drops the other, a read for lines nobody uses. The library's
   `Since` and `Until` each read one half as one first page; the card still asks `At`.

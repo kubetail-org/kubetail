@@ -265,7 +265,6 @@ func TestUnchangedStreamsTakeNoWrite(t *testing.T) {
 	again, err := s.PutStreams(t.Context(), []Stream{finished, app(), sidecar})
 	require.NoError(t, err)
 	assert.Equal(t, ids, again)
-	require.NoError(t, s.FinishStreams(t.Context(), []Stream{finished}))
 	_, err = lock.ExecContext(t.Context(), "ROLLBACK")
 	require.NoError(t, err)
 }
@@ -307,39 +306,4 @@ func TestAFilingTheFileRefusesFails(t *testing.T) {
 			assert.ErrorContains(t, err, "refused")
 		})
 	}
-}
-
-// Finishing a stream fails when the file refuses to set its finished_at or to trim it.
-func TestAFinishTheFileRefusesFails(t *testing.T) {
-	t.Parallel()
-	done := app()
-	done.FinishedAt = second(5)
-	for name, c := range map[string]struct{ op, table string }{
-		"the finish": {"UPDATE", "streams"},
-		"the trim":   {"DELETE", "lines"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			s := newTestStore(t)
-			id := streamOf(t, s)
-			write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(6, 0))})
-			refuse(t, s, c.op, c.table)
-
-			err := s.FinishStreams(t.Context(), []Stream{done})
-			assert.ErrorContains(t, err, "finish streams: ")
-			assert.ErrorContains(t, err, "refused")
-		})
-	}
-}
-
-// Finishing a stream fails when the file cannot read its streams.
-func TestAFinishThatCannotReadTheFileFails(t *testing.T) {
-	t.Parallel()
-	s := newTestStore(t)
-	alter(t, s, `DROP TABLE streams`)
-
-	err := s.FinishStreams(t.Context(), []Stream{app()})
-
-	assert.ErrorContains(t, err, "finish streams: ")
-	assert.ErrorContains(t, err, "no such table")
 }

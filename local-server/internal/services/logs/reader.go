@@ -83,19 +83,6 @@ func (c *containerTail) see(st stream) {
 	}
 }
 
-// middle is the instance before c's current one, as a stream no source leads to, when
-// c restarted more than once since the tail saw it: a source reads its current
-// instance, the tail has a reader of an earlier one, and none of the last. One whose
-// id no cursor takes is left out, as the resolve leaves out its own.
-func (c *containerTail) middle() (stream, bool) {
-	st := c.readers[len(c.readers)-1].st
-	if !st.fromCurrent || !logline.ValidContainerID(st.last) || c.reader(st.last) != nil || len(c.readers) == 1 {
-		return stream{}, false
-	}
-	st.gen.instance, st.startedAt, st.finishedAt, st.fromCurrent = st.last, st.lastStartedAt, st.lastFinishedAt, false
-	return st, true
-}
-
 // turn is the one reader of c that may send: the first still reading, nil with none.
 func (c *containerTail) turn() *instanceReader {
 	for _, rd := range c.readers {
@@ -176,13 +163,12 @@ type instanceReader struct {
 	// next request asks for, and row its file row.
 	st  stream
 	row int64
-	// asked is whether a source leads to the instance now. A reader none does is
-	// carried: it only finishes what it began, and fails without a notice.
+	// asked is whether a source leads to the instance now.
 	asked bool
 	state readerState
 
-	// h is the tailer it holds, nil with none, since attached; unwatch stops telling
-	// the tail of that tailer's end.
+	// h is the tailer it holds, nil with none, since attached; unwatch stops telling the
+	// tail of that tailer's end.
 	h        *handle
 	attached time.Time
 	unwatch  context.CancelFunc
@@ -223,6 +209,19 @@ type instanceReader struct {
 // end to finish.
 func (rd *instanceReader) reading() bool {
 	return rd.state != readerStopped && rd.state != readerDone && (rd.asked || rd.st.finished())
+}
+
+// leave ends rd, whose instance no request serves, at the first stretch of its log the
+// file lacks. What it did not send is missed, from the container's last line the caller
+// has.
+func (rd *instanceReader) leave() {
+	for _, r := range slices.Backward(rd.c.readers[:slices.Index(rd.c.readers, rd)+1]) {
+		if r.begun {
+			rd.c.markMissed(r.wm)
+			break
+		}
+	}
+	rd.finish()
 }
 
 // see takes st, a stream of rd's container off the latest resolve: whole when it is

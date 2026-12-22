@@ -1636,7 +1636,7 @@ type LogsViewSource {
   containers: [String!]!
   "Every container of each pod, when no container is named."
   allContainers: Boolean!
-  "The instance before the last restart, rather than the running one. Finished: nothing arrives on it."
+  "The instance before the last restart alone. Finished: nothing arrives on it. False reads that instance and the current one."
   previous: Boolean!
   "The UID of the object the source reads, empty for whichever holds the name: see LogsViewSourceInput."
   uid: String!
@@ -1998,6 +1998,7 @@ input LogsViewSourceInput {
   name: String!
   containers: [String!]!
   allContainers: Boolean!
+  "The instance before the last restart alone: see LogsViewSource."
   previous: Boolean!
   "The UID of the object the source reads: one recreated under its name reads as missing. Null for whichever holds the name."
   uid: String

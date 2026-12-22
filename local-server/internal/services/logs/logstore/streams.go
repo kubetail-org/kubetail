@@ -93,40 +93,6 @@ func (s *Store) PutStreams(ctx context.Context, rows []Stream) ([]int64, error) 
 	return ids, nil
 }
 
-// FinishStreams sets each row's FinishedAt on the file's row of its instance, when
-// the file holds one with none yet, and trims it: an instance read as the current one
-// is learned finished by a resolve that reads the next, which files no row of it.
-// Rows the file holds finished already take no write.
-func (s *Store) FinishStreams(ctx context.Context, rows []Stream) error {
-	unfinished, err := s.unfinished(ctx, rows)
-	switch {
-	case err != nil:
-		return fmt.Errorf("finish streams: %w", err)
-	case !unfinished:
-		return nil
-	}
-	err = s.inTx(ctx, func(ctx context.Context, st stmts) error {
-		for _, row := range rows {
-			var id int64
-			err := st.QueryRow(ctx, stmtFinishStream, row.Namespace, row.PodName, row.ContainerName, row.ContainerID, row.FinishedAt).Scan(&id)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				continue
-			case err != nil:
-				return err
-			}
-			if _, err := trim(ctx, st, id, row.FinishedAt); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("finish streams: %w", err)
-	}
-	return nil
-}
-
 // filed is each row's id when the file already holds every row as PutStreams would
 // leave it, its pod's owners included, so a page over streams that did not change
 // takes no write lock.
@@ -179,31 +145,6 @@ func current(held, row Stream) bool {
 	return held.NodeName == row.NodeName && held.Region == row.Region && held.Zone == row.Zone &&
 		held.OS == row.OS && held.Arch == row.Arch && held.Labels == row.Labels && held.Default == row.Default &&
 		(held.StartedAt != 0 || row.StartedAt == 0) && (held.FinishedAt != 0 || row.FinishedAt == 0)
-}
-
-// unfinished is whether the file holds a row of one of rows' instances with no
-// finished_at, which FinishStreams would set.
-func (s *Store) unfinished(ctx context.Context, rows []Stream) (bool, error) {
-	unfinished := false
-	err := s.inReadTx(ctx, func(ctx context.Context, st stmts) error {
-		for _, row := range rows {
-			var id int64
-			var finished sql.NullInt64
-			err := st.QueryRow(ctx, stmtSelectStreamState, row.Namespace, row.PodName, row.ContainerName, row.ContainerID).Scan(&id, &finished)
-			switch {
-			case errors.Is(err, sql.ErrNoRows):
-				continue
-			case err != nil:
-				return err
-			}
-			if !finished.Valid {
-				unfinished = true
-				return nil
-			}
-		}
-		return nil
-	})
-	return unfinished, err
 }
 
 // putStream files row and answers its id, and whether this write set its finished_at.

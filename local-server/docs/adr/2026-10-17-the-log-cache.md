@@ -3,6 +3,7 @@ title: Keep a cluster cache's log lines in a file of its own, evicted by read
 date: 2026-10-17
 scope: local-server
 status: Accepted
+amended_by: [Show the previous and current runs of living pods](2026-12-22-show-the-previous-and-current-runs-of-living-pods.md)
 ---
 
 # Keep a cluster cache's log lines in a file of its own, evicted by read

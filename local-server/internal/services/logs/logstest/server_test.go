@@ -395,6 +395,13 @@ func TestServeHTTPReadsAndRefuses(t *testing.T) {
 	status, text = httpGet(t, srv.URL+webPath+"?"+query().Encode())
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.JSONEq(t, `{"kind":"Status","message":"pods \"web-1\" not found","reason":"NotFound","details":{"name":"web-1","kind":"pods"}}`, text)
+
+	s.SetRefusal(webKey, &Denial{Late: true, Message: "failed to read log file"})
+	for _, follow := range []string{"", "follow=true"} {
+		status, text = httpGet(t, srv.URL+webPath+"?"+query("tailLines=1", follow).Encode())
+		assert.Equal(t, http.StatusOK, status)
+		assert.Equal(t, body(lines[2])+"failed to read log file", text, "a failure ends a follow too")
+	}
 }
 
 // A broken read over HTTP sends its lines and drops the connection.
