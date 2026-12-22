@@ -3035,9 +3035,7 @@ func TestATailReadsThePreviousAndCurrentInstancesAlone(t *testing.T) {
 	svc, _ := serviceOver(t, f, s)
 	f.store.Apply(t, web1At(2))
 	earlier(t, svc, f, 0)
-	old := rowOf("old-1", "app")
-	old.Owners = []string{"dep-web"}
-	seed(t, svc, f, old, logstore.Fill{Lines: fileLines(0)})
+	seed(t, svc, f, rowOf("old-1", "app"), logstore.Fill{Lines: fileLines(0)})
 
 	stream := startTail(t, t.Context(), svc, TailRequest{Scope: webScope, Since: moment(0)})
 

@@ -33,10 +33,9 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   nothing. `Store.WriteHeld` holds a tail's gap fill from commit until its walk returns.
 - **The janitor** protects open, recently read and held chunks, evicts over-share streams first
   and never-read before read, then removes chunkless streams whose pod `PodsGone` says is gone (at
-  most `sweepPods` pods a sweep, round robin), then each chain whose pod has no stream left.
-- **A pod's controller chain is filed with its streams** (`pod_owners`): each filing adds the
-  pairs the file lacks, since the mirror can show a pod before its ReplicaSet, and none is removed
-  but with the pod.
+  most `sweepPods` pods a sweep, round robin). Lines no view reads go by eviction alone. → [ADR:
+  saved logs leave the file only through the byte
+  budget](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).
 - **Coverage is a pure function** (`CoverageOf`). **A `Fill` is one read of one gap.** **The trim**
   cuts a finished stream at the end of `finished_at`'s second (container times are whole seconds).
 

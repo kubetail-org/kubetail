@@ -1547,10 +1547,9 @@ func pageStreams(ctx context.Context, file *logstore.Store, t target) (_ []pageS
 	return out, file.Hold(ids...), nil
 }
 
-// fileStreams files streams in file, each as its instance's row with its pod's
-// controller chain, and answers the rows with their ids, in order. A restart the
-// mirror reported late may have filed the next instance's lines under the one before,
-// so filing that one with its end trims it.
+// fileStreams files streams in file, each as its instance's row, and answers the rows
+// with their ids, in order. A restart the mirror reported late may have filed the next
+// instance's lines under the one before, so filing that one with its end trims it.
 func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([]logstore.Stream, error) {
 	rows := make([]logstore.Stream, len(streams))
 	for i, st := range streams {
@@ -1559,7 +1558,7 @@ func fileStreams(ctx context.Context, file *logstore.Store, streams []stream) ([
 			ContainerName: st.key.ContainerName, Default: st.isDefault, ContainerID: st.gen.instance,
 			StartedAt: st.startedAt, FinishedAt: st.finishedAt,
 			NodeName: st.place.NodeName, Region: st.place.Region, Zone: st.place.Zone, OS: st.place.OS, Arch: st.place.Arch,
-			Labels: st.labels, Owners: st.owners,
+			Labels: st.labels,
 		}
 	}
 	ids, err := file.PutStreams(ctx, rows)
