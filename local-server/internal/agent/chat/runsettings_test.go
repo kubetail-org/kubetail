@@ -284,6 +284,25 @@ func TestAFinishedRunIsActiveWhileItsTaskRuns(t *testing.T) {
 	}
 }
 
+// The session a background command holds reads its run's mode after the run has
+// finished, so a set then reaches its next action.
+func TestAFinishedRunsSessionReadsItsModeLive(t *testing.T) {
+	t.Parallel()
+
+	tt := newTaskTool()
+	s := startServiceWithTool(t, tt)
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	setChatMode(t, s, c.ID, string(permissions.ModeReadOnly))
+	msg, _ := startTaskTurn(t, s, tt, &c.ID, "1")
+	require.Equal(t, RunSucceeded, runStatusOf(t, s.db, msg.RunID))
+	require.Equal(t, permissions.ModeReadOnly, tt.session.Policy(t.Context(), permissions.Kubernetes, "1").Mode)
+
+	_, err := s.SetRunPermissionMode(t.Context(), msg.RunID, permissions.ModeManual)
+	require.NoError(t, err)
+
+	assert.Equal(t, permissions.ModeManual, tt.session.Policy(t.Context(), permissions.Kubernetes, "1").Mode)
+}
+
 // A set withdraws what its run left before the next set commits, so none withdraws
 // a request opened under a later one.
 func TestASetWithdrawsBeforeTheNextSetCommits(t *testing.T) {
@@ -310,6 +329,7 @@ func TestASetWithdrawsBeforeTheNextSetCommits(t *testing.T) {
 			t.Error("the next set committed before this one's withdrawal")
 		case <-time.After(100 * time.Millisecond):
 		}
+		assert.True(t, runSettingsOf(t, s, run).Sandbox.Enabled, "what this set committed")
 	}
 
 	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true)})

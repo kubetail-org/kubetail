@@ -35,6 +35,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/rootdir"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
 )
 
@@ -103,6 +104,8 @@ type taskTool struct {
 	// holding, when set, receives once the task's row is written, and the start
 	// then waits for hold to close before the process exists.
 	holding, hold chan struct{}
+	// session is the last call's, set before its task starts.
+	session session.Session
 
 	mu      sync.Mutex
 	started []*fakeTask
@@ -129,6 +132,7 @@ func (e *taskTool) Run(_ context.Context, rt tools.Runtime, _ json.RawMessage) (
 		id, path string
 		err      error
 	)
+	e.session = rt.Session
 	around := e.around
 	if around == nil {
 		around = func(start func()) { start() }

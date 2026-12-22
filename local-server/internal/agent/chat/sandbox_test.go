@@ -684,28 +684,45 @@ func TestADenialIsNeverWithdrawn(t *testing.T) {
 	assert.Equal(t, ApprovalDenied, approvalRows(t, s.db)[0].status)
 }
 
-// A request is good while its run is on its side: outside, in, then outside
-// again before it opens leaves it standing, and it runs where it says.
+// A request is good while its run is on its side: a run that comes in and leaves
+// again before its request waits, or while its approval is written, leaves it
+// standing, and it runs where it says.
 func TestARequestStandsOnceItsRunIsBackOnItsSide(t *testing.T) {
 	t.Parallel()
 
-	var s *service
-	sh := &commandTool{name: "sh", gated: func(rt tools.Runtime, _ int) {
-		for _, in := range []bool{true, false} {
-			patchRunSandbox(t, s, s.turnOf(rt.ChatID).runID, SandboxSettingsPatch{Enabled: &in})
-		}
-	}}
-	s = startServiceWithTool(t, sh)
-	s.sandboxState = withNetwork
-	c := outsideChat(t, s)
-	fakeOf(s).SetToolCalls(commandCall)
+	for _, name := range []string{"before it waits", "while its approval is written"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-	msg := send(t, s, &c.ID, "1", "hi")
-	_, id := awaitRequest(t, s, msg)
-	approve(t, s, id, true)
+			var (
+				s    *service
+				chat ChatID
+			)
+			roundTrip := func() {
+				for _, in := range []bool{true, false} {
+					patchRunSandbox(t, s, s.turnOf(chat).runID, SandboxSettingsPatch{Enabled: &in})
+				}
+			}
+			sh := &commandTool{name: "sh"}
+			if name == "before it waits" {
+				sh.gated = func(tools.Runtime, int) { roundTrip() }
+			}
+			s = startServiceWithTool(t, sh)
+			if name == "while its approval is written" {
+				s.beforeAnswer = roundTrip
+			}
+			s.sandboxState = withNetwork
+			chat = outsideChat(t, s).ID
+			fakeOf(s).SetToolCalls(commandCall)
 
-	awaitSettled(t, s, c.ID, msg.ID)
-	assert.Equal(t, []string{"ran outside"}, resultsOf(t, s, msg.RunID))
+			msg := send(t, s, &chat, "1", "hi")
+			_, id := awaitRequest(t, s, msg)
+			approve(t, s, id, true)
+
+			awaitSettled(t, s, chat, msg.ID)
+			assert.Equal(t, []string{"ran outside"}, resultsOf(t, s, msg.RunID))
+		})
+	}
 }
 
 // With no sandbox every command runs outside, whatever the run's switch says, so

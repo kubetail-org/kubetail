@@ -46,9 +46,9 @@ Neither column has a default, so an insert that names no record fails.
 - **An answer is decided again under the run's policy** (`TestAnAnswerThePolicyNowRefusesWritesNoRule`).
 - **A run that cannot be read fails closed**: its mode is read-only and its commands are refused
   (`TestARunsPermissionModeThatCannotBeReadIsReadOnly`, `TestARunsSessionReadsItsSandboxLive`).
-- **A background command's changes stay refused**, whatever its run's mode is set to
-  (`TestABackgroundGrantRefusesWrites`,
-  `TestABackgroundCommandsWriteIsRefusedOnceItsRunIsManual`).
+- **A set reaches a finished run's session** while its background command runs
+  (`TestAFinishedRunsSessionReadsItsModeLive`). No mode lets that command change the cluster: its
+  write is refused before the policy is read (`TestABackgroundGrantRefusesWrites`).
 
 ## What a set refuses
 
