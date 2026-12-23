@@ -16,6 +16,8 @@ import { act, renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { capabilitiesOf } from '@/test-utils';
+
 const { setMock } = vi.hoisted(() => ({ setMock: vi.fn() }));
 vi.mock('urql', () => ({ useMutation: () => [{}, setMock] }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
@@ -29,7 +31,7 @@ type Chat = NonNullable<Parameters<typeof useChatSandboxSwitch>[1]>;
 
 const chat = (revision: number, enabled: boolean, network: boolean): Chat => ({
   revision,
-  sandbox: { enabled, capabilities: { network } },
+  sandbox: { enabled, capabilities: capabilitiesOf(network) },
 });
 const committed = (revision: number) => ({ data: { chatSandboxSet: { id: 'c1', revision } } });
 const failed = { error: { networkError: new Error('server unreachable'), graphQLErrors: [] } };
@@ -62,7 +64,7 @@ describe('useChatSandboxSwitch', () => {
     rerender({ watched: chat(1, true, false) });
     expect(result.current).toMatchObject({
       switching: false,
-      sandbox: { enabled: true, capabilities: { network: false } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(false) },
     });
   });
 
@@ -74,13 +76,13 @@ describe('useChatSandboxSwitch', () => {
     expect(setMock).toHaveBeenCalledExactlyOnceWith({ id: 'c1', patch: { enabled: false } });
     expect(result.current).toMatchObject({
       switching: true,
-      sandbox: { enabled: false, capabilities: { network: true } },
+      sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
     });
 
     rerender({ watched: chat(2, false, true) });
     expect(result.current).toMatchObject({
       switching: false,
-      sandbox: { enabled: false, capabilities: { network: true } },
+      sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
     });
   });
 
@@ -94,7 +96,7 @@ describe('useChatSandboxSwitch', () => {
     expect(setMock).toHaveBeenCalledOnce();
     expect(result.current).toMatchObject({
       switching: true,
-      sandbox: { enabled: true, capabilities: { network: true } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(true) },
     });
 
     await answer(committed(2));
@@ -102,10 +104,27 @@ describe('useChatSandboxSwitch', () => {
     rerender({ watched: chat(2, true, false) });
     expect(result.current).toMatchObject({
       switching: true,
-      sandbox: { enabled: true, capabilities: { network: true } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(true) },
     });
     rerender({ watched: chat(3, true, true) });
     expect(result.current.switching).toBe(false);
+  });
+
+  it('sets each of two capabilities pressed while a set is out', async () => {
+    const answer = deferred();
+    setMock.mockResolvedValueOnce(committed(3));
+    const { result } = renderSwitch(chat(1, true, false));
+
+    act(() => result.current.setSandbox({ enabled: false }));
+    act(() => result.current.setSandbox({ capabilities: { aws: false } }));
+    act(() => result.current.setSandbox({ capabilities: { gcp: true } }));
+    await answer(committed(2));
+
+    expect(setMock).toHaveBeenLastCalledWith({ id: 'c1', patch: { capabilities: { aws: false, gcp: true } } });
+    expect(result.current).toMatchObject({
+      switching: true,
+      sandbox: { enabled: false, capabilities: capabilitiesOf(false, { aws: false, gcp: true }) },
+    });
   });
 
   it('merges the presses made while a set is out into one patch', async () => {
@@ -132,13 +151,13 @@ describe('useChatSandboxSwitch', () => {
     await answer(committed(2));
     expect(result.current).toMatchObject({
       switching: true,
-      sandbox: { enabled: true, capabilities: { network: false } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(false) },
     });
 
     rerender({ watched: chat(2, true, false) });
     expect(result.current).toMatchObject({
       switching: false,
-      sandbox: { enabled: true, capabilities: { network: false } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(false) },
     });
   });
 
@@ -149,7 +168,7 @@ describe('useChatSandboxSwitch', () => {
     await act(async () => result.current.setSandbox({ enabled: false }));
     expect(result.current).toMatchObject({
       switching: false,
-      sandbox: { enabled: true, capabilities: { network: false } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(false) },
     });
   });
 });

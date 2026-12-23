@@ -50,15 +50,21 @@ func cloudTool(t *testing.T, sw *switches, platforms ...CloudPlatform) *Tool {
 	return tl
 }
 
-// chatRuntime is a fresh chat with no cluster, of kind, asking through asker.
+// everyPlatformOn is a run's sandbox with every cloud platform on.
+func everyPlatformOn(context.Context) (session.Sandbox, error) {
+	return session.Sandbox{Enabled: true, Platforms: everyPlatform}, nil
+}
+
+// chatRuntime is a fresh chat with no cluster, of kind, with every cloud platform
+// on, asking through asker.
 func chatRuntime(t *testing.T, kind session.Kind, asker tools.ActionAsker) tools.Runtime {
-	return tools.Runtime{Dir: testChatDir(t), Session: session.Session{Kind: kind, Policy: askSession.Policy}, ActionAsker: asker}
+	return tools.Runtime{Dir: testChatDir(t), Session: session.Session{Kind: kind, Policy: askSession.Policy, Sandbox: everyPlatformOn}, ActionAsker: asker}
 }
 
 // startRun makes a sandboxed run of rt, ended when the test ends.
 func startRun(t *testing.T, tl *Tool, rt tools.Runtime, background bool) *sandboxedRun {
 	t.Helper()
-	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), background, session.NoNetwork)
+	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), background, session.NoNetwork, everyPlatform)
 	require.NoError(t, err)
 	t.Cleanup(r.end)
 	return r
@@ -210,9 +216,9 @@ func TestARunStartedWhileOffNeverGetsARoute(t *testing.T) {
 	assert.Empty(t, p.mounts)
 }
 
-// A change asked before the switch turns off is still forwarded once
-// approved: it was already past the door.
-func TestARequestWaitingOnTheUserOutlivesTheSwitch(t *testing.T) {
+// A change asked before the switch turns off is not forwarded, though the user
+// approves it after.
+func TestSwitchingACloudPlatformOffStopsARequestWaitingOnTheUser(t *testing.T) {
 	t.Parallel()
 
 	sw := switchesOn(permissions.AWS)
@@ -235,9 +241,31 @@ func TestARequestWaitingOnTheUserOutlivesTheSwitch(t *testing.T) {
 	sw.set(permissions.AWS, false)
 	a.answers <- true
 	got := testutil.Recv(t, answered, "the change's answer")
-	assert.Equal(t, answer{http.StatusOK, "changed"}, got)
+	assert.Equal(t, http.StatusForbidden, got.code)
+	assert.NotContains(t, got.body, "changed")
 	code, _ := send(t, r, http.MethodGet, "127.0.0.1:6443", token)
 	assert.Equal(t, http.StatusUnauthorized, code, "the next request reads the switch")
+}
+
+// A command keeps the cloud platforms its approval read, whatever its run is set to
+// after, and mounts none the run had off.
+func TestACommandKeepsThePlatformsItsApprovalRead(t *testing.T) {
+	t.Parallel()
+
+	awsPlatform := newFakePlatform(permissions.AWS, "127.0.0.1:6443")
+	gcpPlatform := newFakePlatform(permissions.GCP, "storage.gcp.kubetail.invalid")
+	tl := cloudTool(t, switchesOn(permissions.AWS, permissions.GCP), awsPlatform, gcpPlatform)
+	tl.sandboxer = &fakeSandboxer{confines: true}
+	rt := chatRuntime(t, session.Chat, nil)
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Platforms: []permissions.Target{permissions.AWS}})
+	a, err := tl.Approval(t.Context(), rt, command("true"))
+	require.NoError(t, err)
+
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Platforms: []permissions.Target{permissions.GCP}})
+	_, _ = tl.RunApproved(t.Context(), rt, command("true"), a)
+
+	testutil.Recv(t, awsPlatform.mounts, "the mount")
+	assert.Empty(t, gcpPlatform.mounts)
 }
 
 // A mount that fails fails the run, ends every grant already mounted and
@@ -253,7 +281,7 @@ func TestAFailedMountEndsTheEarlierOnes(t *testing.T) {
 	tl.onRunDir = func(path string) { dir = path }
 	rt := chatRuntime(t, session.Chat, nil)
 
-	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork)
+	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
 
 	assert.ErrorContains(t, err, "no login")
 	m := testutil.Recv(t, first.mounts, "the first mount")
@@ -280,7 +308,7 @@ func TestAClashFailsTheRun(t *testing.T) {
 			first.env = []string{"SHARED=a"}
 			tl := cloudTool(t, switchesOn(permissions.AWS, permissions.GCP), first, second)
 			rt := chatRuntime(t, session.Chat, nil)
-			_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork)
+			_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
 			assert.Error(t, err)
 			m := testutil.Recv(t, first.mounts, "the first mount")
 			assert.False(t, m.grant.Holds(m.grant.Token()))
@@ -307,7 +335,7 @@ func TestTheRunEndsEveryGrant(t *testing.T) {
 	a := newAnsweringAsker()
 	tl := cloudTool(t, switchesOn(permissions.AWS), p)
 	rt := chatRuntime(t, session.Chat, a)
-	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork)
+	r, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
 	require.NoError(t, err)
 	m := testutil.Recv(t, p.mounts, "the mount")
 
@@ -403,7 +431,7 @@ func TestABundleThatCannotBeWrittenFailsTheRun(t *testing.T) {
 	p.onMount = func(run CloudRun) { _ = os.WriteFile(run.CAFile, nil, 0o600) }
 	tl := cloudTool(t, switchesOn(permissions.Azure), p)
 	rt := chatRuntime(t, session.Chat, nil)
-	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork)
+	_, err := tl.sandboxedRunFor(t.Context(), tl.sandboxer, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
 	require.Error(t, err)
 	m := testutil.Recv(t, p.mounts, "the mount")
 	assert.False(t, m.grant.Holds(m.grant.Token()))
@@ -448,7 +476,7 @@ func TestEveryCloudPlatformAndTheClusterAnswerInOneRun(t *testing.T) {
 		},
 		Switches: switchesOn(permissions.AWS, permissions.GitHub, permissions.GCP, permissions.Azure).read,
 	}
-	rt := tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Session: session.Session{Kind: session.Chat, Policy: askSession.Policy}}
+	rt := tools.Runtime{ClusterID: "7", Dir: testChatDir(t), Session: session.Session{Kind: session.Chat, Policy: askSession.Policy, Sandbox: everyPlatformOn}}
 
 	text, isError := gated(t, tl, rt, command(
 		`curl -sS --aws-sigv4 aws:amz:eu-west-1:ec2 -u "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" `+

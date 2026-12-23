@@ -1158,13 +1158,14 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   Wanted once a cloud platform's users approve the same change often: a cloud platform's own rules,
   and a read-only mode among them.
 
-- **Draw each cloud platform's switch in Settings.** `sandboxCloudAccessGet` and
-  `sandboxCloudAccessSet` are served, and nothing draws them: the switches wait for the new settings
+- **Draw each cloud platform's switch in Settings.** `sandboxCloudAccessStateWatch` and
+  `sandboxCloudAccessSet` are served, and no row sets one: the switches wait for the new settings
   panel. Each is on until the user turns it off
   ([ADR](../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)), so today only
   a `sandboxCloudAccessSet` call turns one off. Each row says, for the named cloud platform: sandboxed commands
   read your account without asking; what they read is sent to the model's provider; with network on
   a command can send it anywhere; a change asks first; nothing that answers a credential works.
+  Off, no run reaches the platform, whatever its chat's capability says.
   Then one line of the cloud platform's own, held by the webview beside its name. AWS's line: *An
   object's contents ask first.* GitHub's line: *Private repositories are read without asking.*
   Google's line: *Log entries are read without asking; an object's contents ask first.* Azure's

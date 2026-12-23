@@ -53,6 +53,9 @@ type Sandbox struct {
 	// Network is whether its sandboxed commands reach the internet. It applies
 	// only in the sandbox.
 	Network bool
+	// Platforms is the cloud platforms its sandboxed commands may reach, each
+	// while its switch is on. It applies only in the sandbox.
+	Platforms []permissions.Target
 }
 
 // Session is one agent run's policy: what its tools and the proxies its runs
@@ -68,7 +71,7 @@ type Session struct {
 	Policy func(ctx context.Context, target permissions.Target, account string) permissions.Policy
 	// Sandbox is the run's sandbox, read live at each command's gate. A read
 	// that fails is an error, never a side. Nil is a session always in the
-	// sandbox that never has network; every reader goes through ReadSandbox.
+	// sandbox that reaches nothing beyond it; every reader goes through ReadSandbox.
 	Sandbox func(context.Context) (Sandbox, error)
 	// Folders is the session's folder grants, the chat's joined with the always
 	// ones, each checked when read, whichever side the run is on. A read that
@@ -93,8 +96,8 @@ func (s Session) PolicyFor(ctx context.Context, target permissions.Target, accou
 	return p
 }
 
-// ReadSandbox is the session's sandbox now: enabled with no network when it has
-// no Sandbox.
+// ReadSandbox is the session's sandbox now: enabled, reaching nothing, when it
+// has no Sandbox.
 func (s Session) ReadSandbox(ctx context.Context) (Sandbox, error) {
 	if s.Sandbox == nil {
 		return Sandbox{Enabled: true}, nil

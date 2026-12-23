@@ -209,7 +209,7 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
   first `Prompt` starts one read for every turn, and a turn waits only until its own context ends.
 - **The gate picks the side**: sandboxed = the tool has a sandbox and `Session.Sandbox` is enabled;
   the model has no say. A sandboxed call on a sandbox that `Confines` runs unasked except for
-  network (`networkFor`). **The run takes its side and network from the approval, never the
+  network (`networkFor`). **The run takes its side, network and platforms from the approval, never the
   session**, and one naming no side starts nothing. →
   [ADR](../../../apps/desktop/docs/adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md),
   [network is the user's switch](../../../apps/desktop/docs/security/2026-10-04-network-is-the-users-switch.md).
@@ -267,7 +267,7 @@ engine](../../../apps/desktop/docs/security/2026-10-02-the-permissions-engine.md
 
 **A cloud platform joins a run through `CloudPlatform`** (`cloud.go`), a list `app` hands `bash.New`
 beside their switches (`app/cloudplatforms_unix.go`), and none on a machine with no sandbox. A run of
-a chat or a subagent mounts each cloud platform whose switch is on at its start (none if
+a chat or a subagent mounts each its approval names whose switch is on at its start (none if
 unreadable); a monitor's and the probe's mount none. Two routes on one host, two values for one
 variable, or a failed mount fail the run and end what was made; a proxy variable brings
 `NO_PROXY=127.0.0.1`. **A mount's rules**: every value comes from the mount, never Local-Server's

@@ -499,7 +499,7 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettings, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettingsPatch, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, providerID, modelID, effort, requestID, content, chat.SendContext{
 		Snapshot:       snapshotOf(snapshot),
 		Dashboard:      dashboardOf(dashboard),
@@ -620,27 +620,35 @@ func (r *mutationResolver) ChatDelete(ctx context.Context, id apimeta.ChatID) (b
 }
 
 // SandboxDefaultSet is the resolver for the sandboxDefaultSet field.
-func (r *mutationResolver) SandboxDefaultSet(ctx context.Context, clusterID *apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error) {
+func (r *mutationResolver) SandboxDefaultSet(ctx context.Context, clusterID *apimeta.ClusterID, patch chat.SandboxSettingsPatch) (*model.SandboxDefault, error) {
 	if clusterID != nil && *clusterID == "" {
 		return nil, emptyClusterID()
 	}
-	return sandboxDefaultAnswer(r.Settings.SetSandboxDefault(ctx, scopeOf(clusterID), sandboxDisabled))
+	defaults, err := r.sandboxDefaultPatch(patch)
+	if err != nil {
+		return nil, err
+	}
+	return r.sandboxDefaultAnswer(r.Settings.SetSandboxDefault(ctx, scopeOf(clusterID), defaults))
 }
 
-// SandboxDefaultReset is the resolver for the sandboxDefaultReset field.
-func (r *mutationResolver) SandboxDefaultReset(ctx context.Context, clusterID apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error) {
+// SandboxDefaultClear is the resolver for the sandboxDefaultClear field.
+func (r *mutationResolver) SandboxDefaultClear(ctx context.Context, clusterID apimeta.ClusterID, expected chat.SandboxSettingsPatch) (*model.SandboxDefault, error) {
 	if clusterID == "" {
 		return nil, emptyClusterID()
 	}
-	return sandboxDefaultAnswer(r.Settings.ResetSandboxDefault(ctx, clusterID, sandboxDisabled))
+	defaults, err := r.sandboxDefaultPatch(expected)
+	if err != nil {
+		return nil, err
+	}
+	return r.sandboxDefaultAnswer(r.Settings.ClearSandboxDefault(ctx, clusterID, defaults))
 }
 
 // SandboxCloudAccessSet is the resolver for the sandboxCloudAccessSet field.
-func (r *mutationResolver) SandboxCloudAccessSet(ctx context.Context, target permissions.Target, on bool) ([]*model.CloudAccess, error) {
+func (r *mutationResolver) SandboxCloudAccessSet(ctx context.Context, target permissions.Target, enabled bool) ([]*model.CloudAccess, error) {
 	if !slices.Contains(r.CloudTargets, target) {
 		return nil, gqlerrors.NewValidationError("sandbox-cloud", "This build has no switch for that target.")
 	}
-	if err := r.Settings.SetCloudPlatformSwitch(ctx, target, on); err != nil {
+	if err := r.Settings.SetCloudPlatformSwitch(ctx, target, enabled); err != nil {
 		return nil, err
 	}
 	return r.cloudAccess(ctx)
@@ -1196,11 +1204,6 @@ func (r *queryResolver) SandboxStateGet(ctx context.Context) (*sandbox.State, er
 	return &r.Resolver.SandboxState, nil
 }
 
-// SandboxCloudAccessGet is the resolver for the sandboxCloudAccessGet field.
-func (r *queryResolver) SandboxCloudAccessGet(ctx context.Context) ([]*model.CloudAccess, error) {
-	return r.cloudAccess(ctx)
-}
-
 // SandboxPathGet is the resolver for the sandboxPathGet field.
 func (r *queryResolver) SandboxPathGet(ctx context.Context) (*model.SandboxPath, error) {
 	return r.sandboxPath(ctx)
@@ -1313,6 +1316,26 @@ func (r *queryResolver) LogsFetch(ctx context.Context, id apimeta.ClusterID, req
 		return nil, logsErr(err)
 	}
 	return pageOf(resp), nil
+}
+
+// AWS is the resolver for the aws field.
+func (r *sandboxCapabilitiesResolver) AWS(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.AWS, obj.AWS), nil
+}
+
+// Github is the resolver for the github field.
+func (r *sandboxCapabilitiesResolver) Github(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.GitHub, obj.GitHub), nil
+}
+
+// GCP is the resolver for the gcp field.
+func (r *sandboxCapabilitiesResolver) GCP(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.GCP, obj.GCP), nil
+}
+
+// Azure is the resolver for the azure field.
+func (r *sandboxCapabilitiesResolver) Azure(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.Azure, obj.Azure), nil
 }
 
 // ObjectEventFeed is the resolver for the objectEventFeed field — the live event feed of any
@@ -1840,6 +1863,13 @@ func (r *subscriptionResolver) SandboxReadsStateWatch(ctx context.Context) (<-ch
 	return out, nil
 }
 
+// SandboxCloudAccessStateWatch is the resolver for the sandboxCloudAccessStateWatch
+// field.
+func (r *subscriptionResolver) SandboxCloudAccessStateWatch(ctx context.Context) (<-chan []*model.CloudAccess, error) {
+	st := r.Settings.WatchCloudPlatformSwitchesState(ctx)
+	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, st.Err()) }, r.cloudAccessOf), nil
+}
+
 // SandboxDefaultStateWatch is the resolver for the sandboxDefaultStateWatch field:
 // the scope's default, read once, then again on each write of a default in any
 // scope, since every cluster's reaches each cluster without its own. A read
@@ -1854,19 +1884,19 @@ func (r *subscriptionResolver) SandboxDefaultStateWatch(ctx context.Context, clu
 		defer close(out)
 		defer changes.Close()
 		changesC := changes.Chan()
-		var sent *model.SandboxDefault
+		var sent *settings.SandboxDefault
 		for {
-			d, err := sandboxDefaultAnswer(r.Settings.GetSandboxDefault(ctx, cluster))
+			d, err := r.Settings.GetSandboxDefault(ctx, cluster)
 			if err != nil {
 				recordSubscriptionFailure(ctx, fmt.Errorf("read the sandbox default: %w", err))
 				return
 			}
 			// A write in another scope wakes every watch, and most leave this
 			// scope's value as it was.
-			if sent == nil || *d != *sent {
+			if sent == nil || d != *sent {
 				select {
-				case out <- d:
-					sent = d
+				case out <- r.sandboxDefaultOf(d):
+					sent = &d
 				case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
 					return
 				}
@@ -2064,6 +2094,11 @@ func (r *Resolver) PermissionRule() PermissionRuleResolver { return &permissionR
 // Query returns QueryResolver implementation.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
+// SandboxCapabilities returns SandboxCapabilitiesResolver implementation.
+func (r *Resolver) SandboxCapabilities() SandboxCapabilitiesResolver {
+	return &sandboxCapabilitiesResolver{r}
+}
+
 // Subscription returns SubscriptionResolver implementation.
 func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionResolver{r} }
 
@@ -2099,6 +2134,7 @@ type (
 	permissionActionResolver             struct{ *Resolver }
 	permissionRuleResolver               struct{ *Resolver }
 	queryResolver                        struct{ *Resolver }
+	sandboxCapabilitiesResolver          struct{ *Resolver }
 	subscriptionResolver                 struct{ *Resolver }
 	toolCallResolver                     struct{ *Resolver }
 )

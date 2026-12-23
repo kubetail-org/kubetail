@@ -25,6 +25,11 @@ describe('patchSandbox', () => {
       enabled: true,
       capabilities: { network: false },
     });
+    const withAWS = { enabled: true, capabilities: { network: true, aws: true } };
+    expect(patchSandbox(withAWS, { capabilities: { aws: false } })).toEqual({
+      enabled: true,
+      capabilities: { network: true, aws: false },
+    });
     expect(patchSandbox(record, { capabilities: {} })).toEqual(record);
     expect(patchSandbox(record, {})).toEqual(record);
   });

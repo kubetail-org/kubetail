@@ -17,9 +17,11 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster/clustercard"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
@@ -38,29 +40,29 @@ func (s *service) withWorkspace(card string, id ChatID) string {
 }
 
 // sandboxState is what the Sandbox section tells the model: its run's sandbox
-// and, in it, the folders its commands read and write and the cloud targets
-// they reach, by their words.
+// and, in it, the folders its commands read and write, and the cloud targets
+// whose switch lets a run that has them on reach them.
 type sandboxState struct {
 	sandbox        SandboxSettings
 	folders        []session.Folder
-	cloudTargetsOn []string
+	cloudTargetsOn []permissions.Target
 }
 
-// cloudTargetsOn is the words of the cloud targets the build has whose switch
-// is on; none when the switches cannot be read, as a run then reaches none. A
-// machine with no sandbox draws no Sandbox section, so it reads nothing.
-func (s *service) cloudTargetsOn(ctx context.Context) []string {
+// cloudTargetsOn is the cloud targets the build has whose switch is on; none
+// when the switches cannot be read, as a run then reaches none. A machine with no
+// sandbox draws no Sandbox section, so it reads nothing.
+func (s *service) cloudTargetsOn(ctx context.Context) []permissions.Target {
 	if len(s.cloudTargets) == 0 || !s.sandboxState.Available {
 		return nil
 	}
-	sw, err := s.settings.CloudPlatformSwitches(ctx)
+	sw, err := s.settings.GetCloudPlatformSwitches(ctx)
 	if err != nil {
 		return nil
 	}
-	var on []string
+	var on []permissions.Target
 	for _, target := range s.cloudTargets {
 		if sw.On(target) {
-			on = append(on, string(target))
+			on = append(on, target)
 		}
 	}
 	return on
@@ -83,8 +85,8 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 		return withSection(card, "Sandbox", map[string]any{"commands": "outside"})
 	}
 	fields := map[string]any{"commands": "sandboxed", "network": s.networkValue(state)}
-	if len(state.cloudTargetsOn) > 0 {
-		fields["cloud"] = state.cloudTargetsOn
+	if cloud := state.cloudReached(); len(cloud) > 0 {
+		fields["cloud"] = cloud
 	}
 	if folders := state.folders; len(folders) > 0 {
 		read, readWrite := []string{}, []string{}
@@ -101,6 +103,14 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 		}
 	}
 	return withSection(card, "Sandbox", fields)
+}
+
+// cloudReached is the section's cloud key: the cloud targets on both in the run
+// and in Settings.
+func (state sandboxState) cloudReached() []permissions.Target {
+	return slices.DeleteFunc(state.sandbox.Capabilities.platformsOn(), func(t permissions.Target) bool {
+		return !slices.Contains(state.cloudTargetsOn, t)
+	})
 }
 
 // networkValue is the section's network key: the network the run's sandboxed

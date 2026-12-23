@@ -2,7 +2,7 @@
 
 [← Security model](../security-model.md)
 
-A sandboxed command reaches GitHub, Google Cloud, Azure and AWS as the user, through a proxy on the run's door, and holds none of the user's credentials. A request whose answer is a credential is refused, a change or a data read reaches the cloud platform only once a mode or rule the user set allows it or the user approves it, and any other read passes unasked. The rows defend against a model, or text it read, that tries to take a credential or change an account. They assume the user reads each request before approving it. Many rows are by decision: reads are as wide as the user's login, the lists of credential and secret routes are kept by hand, and every cloud platform whose login is on the machine is on until the user turns it off.
+A sandboxed command reaches GitHub, Google Cloud, Azure and AWS as the user, through a proxy on the run's door, and holds none of the user's credentials. A request whose answer is a credential is refused, a change or a data read reaches the cloud platform only once a mode or rule the user set allows it or the user approves it, and any other read passes unasked. The rows defend against a model, or text it read, that tries to take a credential or change an account. They assume the user reads each request before approving it. Many rows are by decision: reads are as wide as the user's login, the lists of credential and secret routes are kept by hand, and every cloud platform whose login is on the machine is on until the user turns it off, for a chat or for all.
 
 Each platform's proxy has its review: [a sandboxed command reaches AWS](../security/2026-11-17-sandboxed-aws.md), [Google Cloud through the proxy](../security/2026-11-17-google-cloud-through-the-proxy.md), [Azure through the proxy](../security/2026-11-17-azure-through-the-proxy.md) and [a sandboxed command reaches GitHub](../security/2026-11-17-a-sandboxed-command-reaches-github.md).
 
@@ -10,9 +10,9 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 
 | ID | Protection | Status | Residual |
 | --- | --- | --- | --- |
-| CLOUD-1 | Every cloud platform whose login is on the machine is reached by every chat's sandboxed commands unless the user turned its switch off. The switch is a `sandbox.<platform>.enabled` row of `app.db`'s `settings`. | **By decision** | — |
+| CLOUD-1 | Every cloud platform whose login is on the machine is reached by a chat's sandboxed commands unless the user turned it off, for the chat, for new chats in a cluster's or every cluster's default, or for every run with its switch in Settings. The switch is a `sandbox.<platform>.enabled` row of `app.db`'s `settings`. | **By decision** | — |
 | CLOUD-2 | Cloud platform switches that cannot be read are off. | **By decision** | — |
-| CLOUD-3 | A background command reads a cloud platform's account after its turn ends, until it ends or the user turns the switch off. | **By decision** | — |
+| CLOUD-3 | A command keeps the cloud platforms its run had when it was authorized. A running or background one reads a platform's account after its run or chat turned it off, until it ends or the user turns the platform's switch in Settings off. | **By decision** | — |
 | CLOUD-4 | A cloud platform's metadata is read unasked, so a secret a user put where no cloud platform's list names it reaches the model. | **By decision** | — |
 | CLOUD-5 | A cloud platform's request is approved on its method, host, path, media type and body. The summary and details are a reading of it, and an `Unshown` body is approved on the cloud platform's sentence for it. | **By decision** | — |
 | CLOUD-6 | A sandboxed command reaches GitHub holding no GitHub token. The run's environment and files hold the grant's token and a placeholder login alone. | **Enforced** | — |
@@ -88,8 +88,10 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-1
 
 - **Where:** `local-server/internal/services/settings/cloudplatform.go`, `local-server/internal/tools/bash/cloud.go`
-- **Records:** [every cloud platform is on until the user turns it off](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md)
-- `TestEachCloudPlatformStartsOn`, `TestSetCloudPlatformSwitchWritesOneSwitch` — the default and the off.
+- **Records:** [every cloud platform is on until the user turns it off](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md), [record](../security/2026-11-18-cloud-platforms-are-on-by-default.md), [a sandbox's capabilities start at their scope's default](../security/2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md)
+- `TestEachCloudPlatformStartsOn`, `TestSetCloudPlatformSwitchWritesOneSwitch` — the switch's default and the off.
+- `TestANewChatStartsAtTheDeclaredDefaults`, `TestAClustersSandboxDefaultOverridesEveryClusters` — where a new chat starts.
+- `TestACommandKeepsThePlatformsItsApprovalRead`, `TestAnyStoredSandboxRecordReadsWhole` — a run mounts only the platforms its record has on, and a record that lacks one's key has it on.
 - Note: Settings draws no switch yet, so off is a `sandbox.<platform>.enabled` row with value 0, inserted into `app.db`'s `settings`.
 
 ### CLOUD-2
@@ -104,11 +106,13 @@ Each platform's proxy has its review: [a sandboxed command reaches AWS](../secur
 ### CLOUD-3
 
 - **Where:** `local-server/internal/tools/bash/cloud.go`
-- **Records:** [the run's door](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md)
+- **Records:** [the run's door](../../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-a-cloud-platform-through-a-proxy-on-its-runs-one-relay.md), [a sandbox's capabilities start at their scope's default](../security/2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md)
+- `TestACommandKeepsThePlatformsItsApprovalRead` — the approval fixes the platforms.
 - `TestABackgroundCommandsGrantHasNoAsker` — its grant has no asker, so every change is refused.
 - `TestSwitchingACloudPlatformOffClosesItsRoute`, `TestASwitchedOffPlatformIsUnauthorized` — the switch stops its next request; the second is in each cloud platform's proxy.
 - Note: it reads the account as it reads the cluster.
-- Note: its grant reads the switch in `Enter`, after the token, and refuses `401`.
+- `TestAnApprovalAfterTheSwitchGoesOffForwardsNothing`, `TestSwitchingACloudPlatformOffStopsARequestWaitingOnTheUser` — a switch turned off while a request waits on the user stops it, approved or not.
+- Note: its grant reads the switch in `Enter`, after the token, and refuses `401`; `Decide` reads it again just before it forwards, and refuses `403`.
 
 ### CLOUD-4
 

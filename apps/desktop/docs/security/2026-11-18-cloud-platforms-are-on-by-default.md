@@ -4,6 +4,10 @@
 [ADR](../../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md). The living model
 is [security-model.md](../security-model.md).
 
+*Since 22 December 2026* each platform is also a capability of a chat, on unless its
+cluster's default or the user says otherwise, and its switch here caps every run. →
+[a sandbox's capabilities start at their scope's default](2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md).
+
 ## What it widens
 
 A sandboxed command in any chat reaches every cloud platform whose login is on the machine, as the

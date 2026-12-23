@@ -31,6 +31,10 @@ const ChatSandboxSetMutation = graphql(`
         enabled
         capabilities {
           network
+          aws
+          github
+          gcp
+          azure
         }
       }
       revision

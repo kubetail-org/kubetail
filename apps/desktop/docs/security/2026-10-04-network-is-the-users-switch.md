@@ -5,6 +5,10 @@ step 4C of Kstack's agent-security spec sequence. The living model is
 [security-model.md](../security-model.md); the decision is [network is the user's
 switch](../adr/2026-10-04-network-is-the-users-switch.md).
 
+*Since 22 December 2026* a new chat's network starts at its cluster's default, off
+unless the user confirmed it on there. →
+[a sandbox's capabilities start at their scope's default](2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md).
+
 ## What changed
 
 Until now a sandboxed command reached nothing past its loopback but the cluster proxy

@@ -17,6 +17,9 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { SandboxDefault } from '@/lib/sandbox-default';
+import { capabilitiesOf, sandboxDefaultOf } from '@/test-utils';
+
 const { useChatsMock, useChatMessagesMock } = vi.hoisted(() => ({
   useChatsMock: vi.fn(),
   useChatMessagesMock: vi.fn(),
@@ -71,8 +74,10 @@ const { useSandboxMock, sandboxRetry, sandboxSwitchState, modeSwitchState, model
       watched: undefined as { revision: number } | undefined,
     },
     sandboxDefault: {
-      value: undefined as { sandboxDisabled: boolean; clusterOverride: boolean } | undefined,
+      value: undefined as SandboxDefault | undefined,
       changing: false,
+      readFailed: false,
+      retry: vi.fn(),
       clusterID: undefined as string | null | undefined,
     },
   }));
@@ -95,10 +100,11 @@ vi.mock('@/lib/chat-model-switch', () => ({
     return modelSwitchState;
   },
 }));
-vi.mock('@/lib/sandbox-default', () => ({
+vi.mock('@/lib/sandbox-default', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/sandbox-default')>()),
   useSandboxDefault: (clusterID: string | null | undefined) => {
     sandboxDefault.clusterID = clusterID;
-    return sandboxDefault.value;
+    return { sandboxDefault: sandboxDefault.value, readFailed: sandboxDefault.readFailed, retry: sandboxDefault.retry };
   },
   useSandboxDefaultChanging: () => sandboxDefault.changing,
 }));
@@ -120,8 +126,11 @@ vi.mock('@/components/chat/chat-composer', async () => {
       onShowWaiting?: () => void;
       onSwitchSandbox?: (patch: { enabled: boolean }) => void;
       onSwitchPermissionMode?: (mode: 'ReadOnly') => void;
+      onRetrySandbox?: () => void;
+      onRetrySandboxDefault?: () => void;
     }) => {
       const { chatID, mode, clusterID, onShowWaiting, onSwitchSandbox, onSwitchPermissionMode } = props;
+      const { onRetrySandbox, onRetrySandboxDefault } = props;
       const { draft, setDraft, askAgain } = useChatOutbox(mode, chatID, clusterID);
       const ask = () => askAgain('hi', { model: { providerID: 'fake', id: 'fake' }, effort: 'high' }, 'f1');
       return (
@@ -146,6 +155,16 @@ vi.mock('@/components/chat/chat-composer', async () => {
           {onSwitchPermissionMode && (
             <button type="button" onClick={() => onSwitchPermissionMode('ReadOnly')}>
               make it read-only
+            </button>
+          )}
+          {onRetrySandbox && (
+            <button type="button" onClick={onRetrySandbox}>
+              read the sandbox again
+            </button>
+          )}
+          {onRetrySandboxDefault && (
+            <button type="button" onClick={onRetrySandboxDefault}>
+              read the default again
             </button>
           )}
         </>
@@ -176,7 +195,7 @@ const chat = (
   id: string,
   clusterID = '1',
   permissionMode = 'Manual',
-  sandbox = { enabled: true, capabilities: { network: false } },
+  sandbox = { enabled: true, capabilities: capabilitiesOf(false) },
 ) => ({
   id,
   title: 'A chat',
@@ -274,6 +293,7 @@ beforeEach(() => {
   modelSwitchState.switching = false;
   sandboxDefault.value = undefined;
   sandboxDefault.changing = false;
+  sandboxDefault.readFailed = false;
   kubeContexts.current = [{ clusterID: '1' }, { clusterID: '2' }];
 });
 
@@ -354,6 +374,24 @@ describe('NewChatPane', () => {
 });
 
 describe('NewChatPane, the sandbox default', () => {
+  it("hands the composer a failed read of the machine's sandbox, and its retry", async () => {
+    useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'reconnecting' });
+    useSandboxMock.mockReturnValue({ available: undefined, failed: true, retry: sandboxRetry });
+    renderPanes().fresh();
+    expect(props('composer')).toMatchObject({ sandboxReadFailed: true });
+    expect(sandboxRetry).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'read the sandbox again' }));
+    expect(sandboxRetry).toHaveBeenCalledOnce();
+  });
+
+  it('hands the composer a failed read of the default, and its retry', async () => {
+    sandboxDefault.readFailed = true;
+    renderPanes().fresh();
+    expect(props('composer')).toMatchObject({ sandboxDefaultReadFailed: true });
+    await userEvent.click(screen.getByRole('button', { name: 'read the default again' }));
+    expect(sandboxDefault.retry).toHaveBeenCalledOnce();
+  });
+
   // A chat that has not started is created with its cluster's default, which
   // the composer shows and sends, and a change to a default holds Send.
   it("hands the composer its cluster's default and a change in flight", () => {
@@ -362,11 +400,15 @@ describe('NewChatPane, the sandbox default', () => {
     expect(sandboxDefault.clusterID).toBe('1');
     expect(props('composer').sandbox).toBeUndefined();
 
-    sandboxDefault.value = { sandboxDisabled: true, clusterOverride: false };
+    sandboxDefault.value = sandboxDefaultOf({
+      enabled: { value: false, source: 'Global' },
+      network: { value: true, source: 'Cluster' },
+      gcp: { value: false, source: 'Global' },
+    });
     sandboxDefault.changing = true;
     panes.fresh();
     expect(props('composer')).toMatchObject({
-      sandbox: { enabled: false, capabilities: { network: false } },
+      sandbox: { enabled: false, capabilities: capabilitiesOf(true, { aws: true, gcp: false }) },
       switching: true,
     });
   });
@@ -448,12 +490,12 @@ describe('ChatPane', () => {
 
   it("hands the composer the chat's switch and both the machine's sandbox", () => {
     const panes = renderPanes();
-    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: { network: true } })] });
+    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: capabilitiesOf(true) })] });
     expect(props('composer')).toMatchObject({
       sandboxAvailable: true,
       networkAvailable: true,
       networkReason: '',
-      sandbox: { enabled: false, capabilities: { network: true } },
+      sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
       sandboxPending: false,
     });
     expect(props('transcript')).toMatchObject({ sandboxAvailable: true });
@@ -461,9 +503,9 @@ describe('ChatPane', () => {
     // A press out draws in the switch and leaves the side unconfirmed.
     sandboxSwitchState.switching = true;
     sandboxSwitchState.pending = { enabled: true };
-    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: { network: true } })] });
+    panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: capabilitiesOf(true) })] });
     expect(props('composer')).toMatchObject({
-      sandbox: { enabled: true, capabilities: { network: true } },
+      sandbox: { enabled: true, capabilities: capabilitiesOf(true) },
       sandboxPending: true,
     });
 

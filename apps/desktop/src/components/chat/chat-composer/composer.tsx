@@ -19,6 +19,7 @@
 import { Button } from '@kubetail/ui/elements/button';
 import { ArrowUp, Square, X } from 'lucide-react';
 import { useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import { useMutation } from 'urql';
 
 import { ContextChips } from '@/components/chat/context-chips';
@@ -118,12 +119,20 @@ type ChatComposerProps = {
    * with, under what its outbox entry sets. Undefined until its watch delivers it.
    */
   sandbox?: SandboxSettings;
+  /** Whether the read of the default a new chat's sandbox starts at failed. */
+  sandboxDefaultReadFailed?: boolean;
+  /** Reads it again. */
+  onRetrySandboxDefault?: () => void;
   /** Whether the open chat's stored sandbox may differ from the one drawn: a press is out, or the list is not live. */
   sandboxPending?: boolean;
   /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
   networkAvailable?: boolean;
   /** Why it cannot, in Local-Server's words. */
   networkReason?: string;
+  /** Whether the read of the machine's sandbox and network failed. */
+  sandboxReadFailed?: boolean;
+  /** Reads them again. */
+  onRetrySandbox?: () => void;
   /**
    * The open chat's permission mode, undefined until the list watch delivers the
    * chat and while it reconnects. A chat not yet started holds its pick in the
@@ -141,6 +150,12 @@ type ChatComposerProps = {
 };
 
 const noop = () => {};
+
+// A new chat starts with no network where the machine has none, whatever its
+// cluster's default says: Local-Server refuses a create that names it.
+function newChatSandboxOf(sandbox: SandboxSettings, networkAvailable: boolean | undefined): SandboxSettings {
+  return networkAvailable === false ? patchSandbox(sandbox, { capabilities: { network: false } }) : sandbox;
+}
 
 // A notice turn runs on the chat's model, so a pick sends the chat to its provider.
 
@@ -161,6 +176,18 @@ function viewLine(count: number, carried: number, riding: boolean): string {
   return `${view} and ${lines}`;
 }
 
+/** A read Send waits on that failed, and the way to ask again. */
+function ReadFailure({ onRetry, children }: { onRetry: () => void; children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2 text-xs text-destructive">
+      <span>{children}</span>
+      <Button type="button" size="xs" variant="outline" onClick={onRetry}>
+        Try again
+      </Button>
+    </p>
+  );
+}
+
 export function ChatComposer({
   chatID,
   mode,
@@ -175,9 +202,13 @@ export function ChatComposer({
   onCreated,
   sandboxAvailable,
   sandbox,
+  sandboxDefaultReadFailed = false,
+  onRetrySandboxDefault = noop,
   sandboxPending = false,
   networkAvailable,
   networkReason = '',
+  sandboxReadFailed = false,
+  onRetrySandbox = noop,
   permissionMode,
   switching = false,
   onSwitchSandbox = noop,
@@ -260,7 +291,8 @@ export function ChatComposer({
   // Only what the user picks in the OS picker is attached, to the draft's entry,
   // which outlives the composer while the picker is open, and only as a path:
   // attaching grants nothing.
-  const chatSandbox = openChat ? sandbox : sandbox && patchSandbox(sandbox, newChatSandbox);
+  const chatSandbox =
+    openChat || !sandbox ? sandbox : newChatSandboxOf(patchSandbox(sandbox, newChatSandbox), networkAvailable);
   const draftSandboxed = sandboxAvailable === true && chatSandbox?.enabled === true;
   const onPick = (want: AttachmentPick) => {
     void pickAttachments(want).then((answer) => attach(answer.attachments, answer.dropped));
@@ -313,18 +345,16 @@ export function ChatComposer({
     retry: retryClusterMode,
   } = useClusterMode(send.status === 'held' ? send.clusterID : clusterID, openChat);
   const startMode = newChatMode ?? clusterMode;
+  // Network on waits for the machine's word: until then the button that shows it is
+  // not drawn, and Local-Server refuses it where the machine has none.
+  const networkUnsettled = networkAvailable === undefined && chatSandbox?.capabilities.network === true;
   // What a send creates its chat with, null until both are known. An open chat's
   // send names neither: Local-Server reads the chat's own as each action and command
-  // starts. A network the machine cannot give goes as off, since Local-Server
-  // refuses it.
+  // starts.
   const create =
-    openChat || startMode === undefined || chatSandbox === undefined
+    openChat || startMode === undefined || chatSandbox === undefined || networkUnsettled
       ? null
-      : {
-          permissionMode: startMode,
-          sandbox:
-            networkAvailable === false ? patchSandbox(chatSandbox, { capabilities: { network: false } }) : chatSandbox,
-        };
+      : { permissionMode: startMode, sandbox: chatSandbox };
   // A held create is drawn as it left, since Retry resends it so.
   const heldCreate = send.status === 'held' ? send.create : null;
   const shownSandbox = heldCreate?.sandbox ?? chatSandbox;
@@ -468,12 +498,15 @@ export function ChatComposer({
       )}
       {/* A new chat's send names its mode, so Send waits on its cluster's, wherever the sandbox stands. */}
       {!openChat && startMode === undefined && clusterModeReadError !== null && (
-        <p className="flex items-center gap-2 text-xs text-destructive">
-          <span>The cluster&apos;s permission mode could not be read.</span>
-          <Button type="button" size="xs" variant="outline" onClick={retryClusterMode}>
-            Try again
-          </Button>
-        </p>
+        <ReadFailure onRetry={retryClusterMode}>The cluster&apos;s permission mode could not be read.</ReadFailure>
+      )}
+      {!openChat && sandbox === undefined && sandboxDefaultReadFailed && (
+        <ReadFailure onRetry={onRetrySandboxDefault}>The sandbox settings for new chats could not be read.</ReadFailure>
+      )}
+      {!openChat && networkUnsettled && sandboxReadFailed && (
+        <ReadFailure onRetry={onRetrySandbox}>
+          Whether this computer can give a chat network could not be read.
+        </ReadFailure>
       )}
       {shownView && (
         <p className="flex w-fit items-center gap-1 rounded-full border px-2 text-xs text-muted-foreground">

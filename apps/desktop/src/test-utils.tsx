@@ -22,6 +22,8 @@ import { setSubscriptionFlushScheduler } from '@/lib/graphql/use-folded-subscrip
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
 import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { Notification } from '@/lib/notifications';
+import type { SandboxDefault } from '@/lib/sandbox-default';
+import type { SandboxSettings } from '@/lib/sandbox-settings';
 
 export type FakeChannel = { onmessage?: (raw: string) => void };
 
@@ -494,6 +496,31 @@ export function fakeLogWindows() {
       shownViewOf: () => null,
       claimView: vi.fn(),
       releaseView: vi.fn(),
+    },
+  };
+}
+
+type Capabilities = SandboxSettings['capabilities'];
+
+/** A sandbox record's capabilities: `network`, and no cloud platform but those named. */
+export function capabilitiesOf(network: boolean, platforms: Partial<Capabilities> = {}): Capabilities {
+  return { network, aws: null, github: null, gcp: null, azure: null, ...platforms };
+}
+
+/** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, but those named. */
+export function sandboxDefaultOf({
+  enabled = { value: true, source: 'BuiltIn' },
+  ...capabilities
+}: { enabled?: SandboxDefault['enabled'] } & Partial<SandboxDefault['capabilities']> = {}): SandboxDefault {
+  return {
+    enabled,
+    capabilities: {
+      network: { value: false, source: 'BuiltIn' },
+      aws: { value: true, source: 'BuiltIn' },
+      github: null,
+      gcp: null,
+      azure: null,
+      ...capabilities,
     },
   };
 }

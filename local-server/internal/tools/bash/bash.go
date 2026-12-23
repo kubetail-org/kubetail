@@ -46,6 +46,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/outside"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/rundir"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/runproxy"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
@@ -673,11 +674,11 @@ func (t *Tool) Prompt(ctx context.Context) string {
 	return b.String()
 }
 
-// Approval decides the command's side of the sandbox and its network off one
-// read of the session's sandbox, and the run takes them from here. A sandbox that
-// cannot be read refuses the call, on a machine with none too. A call outside
-// the sandbox carries the user's variables, read here and never again, so its
-// request shows what it runs with.
+// Approval decides the command's side of the sandbox, its network and its cloud
+// platforms off one read of the session's sandbox, and the run takes them from
+// here. A sandbox that cannot be read refuses the call, on a machine with none
+// too. A call outside the sandbox carries the user's variables, read here and
+// never again, so its request shows what it runs with.
 func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessage) (tools.Approval, error) {
 	in, err := parse(raw)
 	if err != nil {
@@ -705,6 +706,7 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 		a.Env = env
 		return a, nil
 	}
+	a.Platforms = sandbox.Platforms
 	if !t.sandboxer.Confines() {
 		return a, nil
 	}
@@ -896,7 +898,7 @@ func (t *Tool) runCall(ctx context.Context, in input, rt tools.Runtime, boxer sa
 		hooks: hooks{after: t.after},
 	}
 	if boxer != nil {
-		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, false, a.Network)
+		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, false, a.Network, a.Platforms)
 		if err != nil {
 			return resultText(result{Error: err.Error()}, in.Timeout, nil, unconfined), true
 		}
@@ -953,14 +955,14 @@ func (r *sandboxedRun) end() {
 // sandboxedRunFor makes a sandboxed run's directory and builds its environment,
 // for a call of rt's chat starting in cwd: with the chat's cluster, its claim,
 // its grant, whose writes go as writesFor says, its kubeconfig and its kubectl
-// cache; with each cloud platform whose switch is on (platformsFor), its mount;
+// cache; with each of allowed whose switch is on (platformsFor), its mount;
 // with either, the door on the run's one relay; with the internet when network
 // is set, and the resolv.conf the sandbox needs for it. A cluster that is gone
 // fails it before anything is made, since a sandboxed kubectl aimed at nothing
 // would read as the cluster being down. A mount that fails, or routes or
 // variables that clash, fail it and end what was made. The caller calls end
 // when the run ends.
-func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Runtime, cwd string, background bool, network session.Network) (*sandboxedRun, error) {
+func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Runtime, cwd string, background bool, network session.Network, allowed []permissions.Target) (*sandboxedRun, error) {
 	internet := network != session.NoNetwork
 	limits := sandbox.Limits{MemoryBytes: limitMemory, OpenFiles: limitOpenFiles}
 	// A background run has no clock, so a long one must not die of CPU, nor of
@@ -985,7 +987,7 @@ func (t *Tool) sandboxedRunFor(ctx context.Context, boxer sandboxer, rt tools.Ru
 	r := &sandboxedRun{boxer: boxer}
 	var kube *target
 	var port int
-	platforms := t.cloud.platformsFor(ctx, rt)
+	platforms := t.cloud.platformsFor(ctx, rt, allowed)
 	if rt.ClusterID != "" {
 		tg, err := t.target(ctx, rt.ClusterID, rt.ServerUID)
 		if errors.Is(err, cluster.ErrIdentityMismatch) {

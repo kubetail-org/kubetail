@@ -2861,7 +2861,7 @@ func TestSend_CreateWithoutModeIsRefused(t *testing.T) {
 
 	s := newTestService(t)
 	for _, mode := range []permissions.Mode{"", permissions.ModeAuto, "bogus"} {
-		_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(string(mode)), "hi", SendContext{Sandbox: &inSandbox, PermissionMode: mode})
+		_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(string(mode)), "hi", SendContext{Sandbox: &createInSandbox, PermissionMode: mode})
 		assert.ErrorIs(t, err, ErrBadRequest, "%q", mode)
 	}
 	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
@@ -2926,7 +2926,7 @@ func seedViewCall(t *testing.T, db *appdb.DB, chatID ChatID, toolUseID string, s
 // sendWithView is a send into chatID carrying snap, on the fake's names.
 func sendWithView(t *testing.T, s *service, chatID *ChatID, key string, snap *Snapshot) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, ModeChat, "1", "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap, Sandbox: &inSandbox, PermissionMode: permissions.ModeManual})
+	return s.Send(t.Context(), chatID, ModeChat, "1", "fake", "fake", "high", reqID(key), "what's this?", SendContext{Snapshot: snap, Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual})
 }
 
 // A snapshot of this chat's view puts a View section in the question's context,
@@ -3023,7 +3023,7 @@ func TestTheViewSectionReSendsTheBlockWhenItChanges(t *testing.T) {
 // cluster 1, on the fake's names.
 func sendDashboard(t *testing.T, s *service, chatID *ChatID, mode Mode, key string, dash *DashboardContext) (ChatMessage, error) {
 	t.Helper()
-	return s.Send(t.Context(), chatID, mode, "1", "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash, Sandbox: &inSandbox, PermissionMode: permissions.ModeManual})
+	return s.Send(t.Context(), chatID, mode, "1", "fake", "fake", "high", reqID(key), "what's this?", SendContext{Dashboard: dash, Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual})
 }
 
 // viewSectionOf is the View section context holds, decoded.

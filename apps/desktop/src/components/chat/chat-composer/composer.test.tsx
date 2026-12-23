@@ -22,7 +22,8 @@ import type { LogLine } from '@/lib/log-viewer';
 import { createLogViewportHandle, EMPTY_LOG_VIEWPORT } from '@/lib/log-viewport';
 import type { ShownView } from '@/lib/log-windows';
 import type { ModelPick } from '@/lib/models';
-import { expectProseText, fakeLogWindows } from '@/test-utils';
+import type { CloudAccess } from '@/lib/sandbox-cloud-access';
+import { expectProseText, fakeLogWindows, capabilitiesOf } from '@/test-utils';
 
 // The outbox is the real one, since what the composer draws is its entry.
 const {
@@ -64,6 +65,11 @@ vi.mock('urql', () => ({
 vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
   useFoldedSubscription: () => ({ data: undefined, connected: true }),
+}));
+// The cloud platforms' switches, as their watch has them.
+const { cloudWatch } = vi.hoisted(() => ({ cloudWatch: { current: [] as CloudAccess[] } }));
+vi.mock('@/lib/sandbox-cloud-access', () => ({
+  useSandboxCloudAccess: () => ({ platforms: cloudWatch.current, readFailed: false }),
 }));
 // The cluster's permission mode, as Settings › Permissions gives it: Manual
 // unless a test says otherwise, and unknown while undefined. `readModes` sees
@@ -174,8 +180,8 @@ const logWindows = {
 
 type HarnessProps = Props & { replaced?: boolean; offered?: AskedAgain | null };
 
-const IN = { enabled: true, capabilities: { network: false } };
-const OUTSIDE = { enabled: false, capabilities: { network: false } };
+const IN = { enabled: true, capabilities: capabilitiesOf(false) };
+const OUTSIDE = { enabled: false, capabilities: capabilitiesOf(false) };
 
 // The open chat's model as the list watch has it.
 const FAKE_HIGH: ModelPick = { model: { providerID: 'fake', id: 'fake' }, effort: 'high' };
@@ -518,7 +524,7 @@ describe('ChatComposer', () => {
     await click('Send');
     expect(sendMock.mock.calls[0][0]).toMatchObject({
       chatID: null,
-      sandbox: { enabled: false, capabilities: { network: true } },
+      sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
     });
     // The created chat has it now; the next new chat starts at the default.
     await waitFor(() => expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network'));
@@ -541,7 +547,94 @@ describe('ChatComposer', () => {
 
     await click('Retry');
     expect(sendMock.mock.calls[1][0]).toEqual(sendMock.mock.calls[0][0]);
-    expect(sendMock.mock.calls[1][0]).toMatchObject({ sandbox: { enabled: true, capabilities: { network: true } } });
+    expect(sendMock.mock.calls[1][0]).toMatchObject({ sandbox: { enabled: true, capabilities: capabilitiesOf(true) } });
+  });
+
+  // Each change replaces one capability; the rest stay as the cluster's default left them.
+  it("merges a new chat's changes over its defaults, and creates with what the popover shows", async () => {
+    const user = userEvent.setup();
+    cloudWatch.current = [{ target: 'AWS', enabled: true }];
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: true, gcp: true }) };
+    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true, sandbox });
+    await user.click(sandboxButton()!);
+    await user.click(await screen.findByRole('switch', { name: "Let this chat's commands use AWS" }));
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({
+      sandbox: { enabled: true, capabilities: capabilitiesOf(true, { aws: false, gcp: true }) },
+    });
+  });
+
+  it('starts a default of network on as off where the machine has none', async () => {
+    const user = userEvent.setup();
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
+    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: false, sandbox });
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network');
+    await user.click(sandboxButton()!);
+    expect(await networkSwitch()).not.toBeChecked();
+    await user.keyboard('{Escape}');
+
+    type('hello');
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: IN });
+  });
+
+  it('holds a new chat with network on until the machine says whether it has any', async () => {
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
+    const view = renderComposer({ chatID: null, sandboxAvailable: undefined, networkAvailable: undefined, sandbox });
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+
+    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true, sandbox });
+    await click('Send');
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox });
+  });
+
+  it('says the network could not be read while a new chat waits on it, and reads it again', async () => {
+    const line = 'Whether this computer can give a chat network could not be read.';
+    const onRetrySandbox = vi.fn();
+    const props = { chatID: null, sandboxReadFailed: true, onRetrySandbox };
+    const view = renderComposer({ ...props, sandbox: { enabled: true, capabilities: capabilitiesOf(true) } });
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await click('Try again');
+    expect(onRetrySandbox).toHaveBeenCalledOnce();
+
+    // With network off nothing waits on it.
+    view.rerender({ ...props, sandbox: IN });
+    expect(screen.queryByText(line)).toBeNull();
+  });
+
+  it('says the default could not be read while a new chat waits on it, and reads it again', async () => {
+    const line = 'The sandbox settings for new chats could not be read.';
+    const onRetrySandboxDefault = vi.fn();
+    const props = { chatID: null, sandboxDefaultReadFailed: true, onRetrySandboxDefault };
+    const view = renderComposer({ ...props, sandbox: undefined });
+    type('hello');
+    expect(button('Send')).toBeDisabled();
+    expect(screen.getByText(line)).toBeInTheDocument();
+    await click('Try again');
+    expect(onRetrySandboxDefault).toHaveBeenCalledOnce();
+
+    view.rerender({ ...props, sandboxDefaultReadFailed: false, sandbox: IN });
+    expect(screen.queryByText(line)).toBeNull();
+    expect(button('Send')).toBeEnabled();
+  });
+
+  // Another cluster's new chat starts at its own defaults, not at what was set for this one.
+  it("keeps a new chat's capabilities to its cluster", async () => {
+    const user = userEvent.setup();
+    const props = { chatID: null, sandboxAvailable: true, networkAvailable: true };
+    const view = renderComposer(props);
+    await user.click(sandboxButton()!);
+    await turnNetworkOn(user);
+    await user.keyboard('{Escape}');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, network on');
+
+    view.rerender({ ...props, clusterID: '2' });
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network');
   });
 
   // An open chat's commands run under its record as it is then, so a send names none.

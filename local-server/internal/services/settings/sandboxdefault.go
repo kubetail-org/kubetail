@@ -17,62 +17,128 @@ package settings
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/appdb"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 )
 
-// SandboxDefault is where a new chat's sandbox switch starts, in one scope.
-// The new-chat composer reads it; nothing reads it for a chat that exists.
-type SandboxDefault struct {
-	// Disabled starts a new chat outside the sandbox.
-	Disabled bool
-	// Own is whether the cluster has a value of its own; false for every
-	// cluster.
-	Own bool
+// SettingDefault is a setting's value in one scope and where it comes from.
+type SettingDefault struct {
+	Value  bool
+	Source SettingSource
 }
 
-// ErrSandboxDefaultChanged is a reset that would land on a default other than
+// SandboxDefault is where a new chat's sandbox starts, in one scope: its switch
+// and each capability. The new-chat composer reads it; nothing reads it for a
+// chat that exists.
+type SandboxDefault struct {
+	Enabled                          SettingDefault
+	Network, AWS, GitHub, GCP, Azure SettingDefault
+}
+
+// SandboxDefaultPatch names some of a scope's defaults, nil leaving one out: the
+// values a set writes, or the ones a clear's caller saw it would land on.
+type SandboxDefaultPatch struct {
+	Enabled                          *bool
+	Network, AWS, GitHub, GCP, Azure *bool
+}
+
+// ErrSandboxDefaultChanged is a clear that would land on a default other than
 // the one its caller saw, so the caller would not have confirmed the one it
 // lands on. Nothing is written.
-var ErrSandboxDefaultChanged = errors.New("settings: the default a reset lands on changed")
+var ErrSandboxDefaultChanged = errors.New("settings: the default a clear lands on changed")
 
-// sandboxDefaultEntry is the default, sandboxed unless the user says
-// otherwise. Sandboxed is the strictest: a value Kubetail cannot use starts a
-// chat in the sandbox.
-var sandboxDefaultEntry = Entry[bool]{Key: "sandbox.disabled", Default: false, Strictest: new(false), PerCluster: true}
+// sandboxDefaultEntry is one default: its setting, and its field in a read and in
+// a patch.
+type sandboxDefaultEntry struct {
+	Entry[bool]
+	field func(*SandboxDefault) *SettingDefault
+	named func(SandboxDefaultPatch) *bool
+}
+
+// sandboxDefaultEntries is every default, each declared once. The strictest is
+// the confined one: in the sandbox, with a capability off.
+var sandboxDefaultEntries = []sandboxDefaultEntry{
+	{
+		Key: "sandbox.default.enabled", Default: true, Strictest: new(true), PerCluster: true,
+		field: func(d *SandboxDefault) *SettingDefault { return &d.Enabled },
+		named: func(p SandboxDefaultPatch) *bool { return p.Enabled },
+	},
+	sandboxCapabilityDefault("network", false,
+		func(d *SandboxDefault) *SettingDefault { return &d.Network },
+		func(p SandboxDefaultPatch) *bool { return p.Network }),
+	sandboxCapabilityDefault(string(permissions.AWS), true,
+		func(d *SandboxDefault) *SettingDefault { return &d.AWS },
+		func(p SandboxDefaultPatch) *bool { return p.AWS }),
+	sandboxCapabilityDefault(string(permissions.GitHub), true,
+		func(d *SandboxDefault) *SettingDefault { return &d.GitHub },
+		func(p SandboxDefaultPatch) *bool { return p.GitHub }),
+	sandboxCapabilityDefault(string(permissions.GCP), true,
+		func(d *SandboxDefault) *SettingDefault { return &d.GCP },
+		func(p SandboxDefaultPatch) *bool { return p.GCP }),
+	sandboxCapabilityDefault(string(permissions.Azure), true,
+		func(d *SandboxDefault) *SettingDefault { return &d.Azure },
+		func(p SandboxDefaultPatch) *bool { return p.Azure }),
+}
+
+// sandboxCapabilityDefault is a capability's default, under the key the sandbox
+// record stores it by.
+func sandboxCapabilityDefault(key string, value bool, field func(*SandboxDefault) *SettingDefault, named func(SandboxDefaultPatch) *bool) sandboxDefaultEntry {
+	return sandboxDefaultEntry{
+		Key: "sandbox.default.capabilities." + key, Default: value, Strictest: new(false), PerCluster: true,
+		field: field,
+		named: named,
+	}
+}
 
 // GetSandboxDefault is the default for cluster, "" for every cluster.
 func (s *Store) GetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID) (SandboxDefault, error) {
 	return readSandboxDefault(ctx, s.stmts.Stmts(), cluster)
 }
 
-// SetSandboxDefault writes the default for cluster, "" for every cluster, and
-// answers the default it left. A cluster that is gone or awaiting deletion is
-// ErrClusterGone.
-func (s *Store) SetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, disabled bool) (SandboxDefault, error) {
+// SetSandboxDefault writes each default patch names for cluster, "" for every
+// cluster, and answers the scope's defaults as it left them. A cluster that is
+// gone or awaiting deletion is ErrClusterGone.
+func (s *Store) SetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, patch SandboxDefaultPatch) (SandboxDefault, error) {
 	return s.writeSandboxDefault(ctx, cluster, func(st stmts) error {
-		return writeSetting(ctx, st, sandboxDefaultEntry, cluster, disabled, s.now().UnixMilli())
+		for _, e := range sandboxDefaultEntries {
+			if value := e.named(patch); value != nil {
+				if err := writeSetting(ctx, st, e.Entry, cluster, *value, s.now().UnixMilli()); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}, nil)
 }
 
-// ResetSandboxDefault takes cluster back to every cluster's default, or every
-// cluster's back to sandboxed, and answers the default it left. disabled is
-// the default the caller saw it would land on; a reset that lands elsewhere
-// is ErrSandboxDefaultChanged, since its caller confirmed a move outside, or
-// skipped confirming one, for a value that is no longer the one it lands on.
-func (s *Store) ResetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, disabled bool) (SandboxDefault, error) {
+// ClearSandboxDefault takes cluster back to every cluster's value of each
+// default expected names, and answers the scope's defaults as it left them. A
+// clear that lands on a value other than expected's is ErrSandboxDefaultChanged,
+// since its caller confirmed for another.
+func (s *Store) ClearSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, expected SandboxDefaultPatch) (SandboxDefault, error) {
 	return s.writeSandboxDefault(ctx, cluster, func(st stmts) error {
-		return resetSetting(ctx, st, sandboxDefaultEntry, cluster, s.now().UnixMilli())
+		for _, e := range sandboxDefaultEntries {
+			if e.named(expected) != nil {
+				if err := resetSetting(ctx, st, e.Entry, cluster, s.now().UnixMilli()); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
 	}, func(d SandboxDefault) error {
-		if d.Disabled != disabled {
-			return ErrSandboxDefaultChanged
+		for _, e := range sandboxDefaultEntries {
+			if value := e.named(expected); value != nil && e.field(&d).Value != *value {
+				return ErrSandboxDefaultChanged
+			}
 		}
 		return nil
 	})
 }
 
-// writeSandboxDefault runs fn against cluster's row and reads back the default
+// writeSandboxDefault runs fn against cluster's rows and reads back the default
 // it left, in one transaction, so the answer is the write's. A non-nil check
 // refuses the default it left, and the write with it.
 func (s *Store) writeSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, fn func(stmts) error, check func(SandboxDefault) error) (SandboxDefault, error) {
@@ -93,12 +159,43 @@ func (s *Store) writeSandboxDefault(ctx context.Context, cluster apimeta.Cluster
 	return d, err
 }
 
+// readSandboxDefault is cluster's defaults, every setting's rows in one read.
 func readSandboxDefault(ctx context.Context, st stmts, cluster apimeta.ClusterID) (SandboxDefault, error) {
-	disabled, scope, err := readSetting(ctx, st, sandboxDefaultEntry, cluster)
+	rows, err := st.Query(ctx, stmtSelectSandboxDefaults, cluster)
 	if err != nil {
-		return SandboxDefault{}, err
+		return SandboxDefault{}, fmt.Errorf("select sandbox defaults: %w", err)
 	}
-	return SandboxDefault{Disabled: disabled, Own: scope == scopeOwn}, nil
+	type row struct {
+		key     string
+		cluster apimeta.ClusterID
+		raw     any
+	}
+	all, err := scanAll(rows, func() (r row, err error) {
+		err = rows.Scan(&r.key, &r.cluster, &r.raw)
+		return r, err
+	})
+	if err != nil { // coverage:ignore the key and the cluster are STRICT TEXT, and value scans into any
+		return SandboxDefault{}, fmt.Errorf("scan sandbox defaults: %w", err)
+	}
+	stored := map[string]map[apimeta.ClusterID]any{}
+	for _, r := range all {
+		if stored[r.key] == nil {
+			stored[r.key] = map[apimeta.ClusterID]any{}
+		}
+		stored[r.key][r.cluster] = r.raw
+	}
+	return sandboxDefaultIn(stored, cluster), nil
+}
+
+// sandboxDefaultIn is cluster's defaults in stored, each setting's stored values
+// by key and cluster.
+func sandboxDefaultIn(stored map[string]map[apimeta.ClusterID]any, cluster apimeta.ClusterID) SandboxDefault {
+	var d SandboxDefault
+	for _, e := range sandboxDefaultEntries {
+		value, source := e.valueFor(stored[e.Key], cluster)
+		*e.field(&d) = SettingDefault{Value: value, Source: source}
+	}
+	return d
 }
 
 // ListenForSandboxDefaultChanges notifies after each write of a default, in
@@ -117,27 +214,27 @@ func requireCluster(ctx context.Context, st stmts, cluster apimeta.ClusterID) er
 	return err
 }
 
-// GetSandboxDefault is the default for cluster; every cluster's is sandboxed on
-// a machine with no sandbox, whatever a row says.
+// GetSandboxDefault is the default for cluster; on a machine with no sandbox
+// every scope's is the declared one, whatever a row says.
 func (s *Service) GetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID) (SandboxDefault, error) {
 	if s.boundaries == nil {
-		return SandboxDefault{}, nil
+		return sandboxDefaultIn(nil, cluster), nil
 	}
 	return s.Store.GetSandboxDefault(ctx, cluster)
 }
 
-// SetSandboxDefault writes the default, ErrNoSandbox on a machine with none.
-func (s *Service) SetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, disabled bool) (SandboxDefault, error) {
+// SetSandboxDefault writes the defaults, ErrNoSandbox on a machine with none.
+func (s *Service) SetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, patch SandboxDefaultPatch) (SandboxDefault, error) {
 	if s.boundaries == nil {
 		return SandboxDefault{}, ErrNoSandbox
 	}
-	return s.Store.SetSandboxDefault(ctx, cluster, disabled)
+	return s.Store.SetSandboxDefault(ctx, cluster, patch)
 }
 
-// ResetSandboxDefault resets the default, ErrNoSandbox on a machine with none.
-func (s *Service) ResetSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, disabled bool) (SandboxDefault, error) {
+// ClearSandboxDefault clears the defaults, ErrNoSandbox on a machine with none.
+func (s *Service) ClearSandboxDefault(ctx context.Context, cluster apimeta.ClusterID, expected SandboxDefaultPatch) (SandboxDefault, error) {
 	if s.boundaries == nil {
 		return SandboxDefault{}, ErrNoSandbox
 	}
-	return s.Store.ResetSandboxDefault(ctx, cluster, disabled)
+	return s.Store.ClearSandboxDefault(ctx, cluster, expected)
 }

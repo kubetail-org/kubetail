@@ -56,7 +56,7 @@ const {
     ruleListAnsweredFor: { current: undefined as string | undefined },
     ruleListFetchingState: { current: false },
     ruleListReexecuteMock: vi.fn(),
-    platformsState: { current: ['AWS'] as string[] | undefined },
+    platformsState: { current: [] as { target: string; enabled: boolean }[] | undefined },
   };
 });
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => ({ ...sandboxState.current, failed: false, retry: () => {} }) }));
@@ -168,7 +168,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   queryArgs.length = 0;
   sandboxState.current = { available: true };
-  platformsState.current = ['AWS'];
+  platformsState.current = [
+    { target: 'AWS', enabled: true },
+    { target: 'GCP', enabled: false },
+  ];
   settingsState.current = settings();
   watchErrorState.current = undefined;
   watchConnectedState.current = true;
@@ -661,7 +664,7 @@ describe('PermissionSettings', () => {
   // for it opens with its target.
   it('shows a cloud platform switched off, and says so', async () => {
     const user = userEvent.setup();
-    platformsState.current = [];
+    platformsState.current = [{ target: 'AWS', enabled: false }];
     settingsState.current = settings({
       rules: [{ ...allow, line: 'Allow writes in AWS 123456789012', target: 'AWS', scope: '123456789012/**' }],
     });

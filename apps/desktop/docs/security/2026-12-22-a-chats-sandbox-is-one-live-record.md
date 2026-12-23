@@ -13,6 +13,8 @@ capability, and a request is good for its side, not for one generation. →
 [a sandbox is one stored record](2026-12-22-a-sandbox-is-one-stored-record.md). The record read is
 the run's own, which starts as its chat's, and a chat's set withdraws nothing. →
 [a run holds the settings it started with](2026-12-22-a-run-holds-the-settings-it-started-with.md).
+Each cloud platform is a capability beside network, and each starts at its cluster's default. →
+[a sandbox's capabilities start at their scope's default](2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md).
 
 ## The invariant
 

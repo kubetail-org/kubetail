@@ -297,7 +297,7 @@ func TestTheGrantKeepsTheSession(t *testing.T) {
 	rt := clusterRuntime(t)
 	rt.Session = session.Session{Kind: session.Subagent}
 
-	r, err := tl.sandboxedRunFor(t.Context(), &fakeSandboxer{}, rt, tools.WorkspacePath(rt.Dir), false, "")
+	r, err := tl.sandboxedRunFor(t.Context(), &fakeSandboxer{}, rt, tools.WorkspacePath(rt.Dir), false, "", nil)
 	require.NoError(t, err)
 	t.Cleanup(r.end)
 
@@ -344,7 +344,7 @@ func TestARunThatCannotBeSetUpEndsIt(t *testing.T) {
 			}
 			rt := clusterRuntime(t)
 
-			_, err := tl.sandboxedRunFor(t.Context(), &fakeSandboxer{needsResolver: true}, rt, tools.WorkspacePath(rt.Dir), false, session.NetworkSandbox)
+			_, err := tl.sandboxedRunFor(t.Context(), &fakeSandboxer{needsResolver: true}, rt, tools.WorkspacePath(rt.Dir), false, session.NetworkSandbox, nil)
 
 			assert.Error(t, err)
 			assert.Equal(t, int32(1), lease.released.Load())

@@ -1243,7 +1243,7 @@ func TestARunThatCannotReadTheUsersVariablesFails(t *testing.T) {
 	made := false
 	tl.onRunDir = func(string) { made = true }
 
-	_, err := tl.sandboxedRunFor(t.Context(), fake, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork)
+	_, err := tl.sandboxedRunFor(t.Context(), fake, rt, tools.WorkspacePath(rt.Dir), false, session.NoNetwork, everyPlatform)
 
 	assert.ErrorIs(t, err, unread)
 	assert.False(t, made, "no run directory was made")

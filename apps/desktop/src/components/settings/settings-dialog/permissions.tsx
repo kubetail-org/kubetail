@@ -155,7 +155,7 @@ function PermissionPane() {
           key={modes.target}
           modes={modes}
           permissions={permissions}
-          off={platforms !== undefined && !platforms.includes(modes.target)}
+          off={platforms !== undefined && !platforms.some((p) => p.target === modes.target && p.enabled)}
         />
       ))}
 

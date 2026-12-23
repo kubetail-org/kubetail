@@ -59,9 +59,7 @@ func claimCancel(j *runJournal) bool {
 // cancelRun does.
 func cancelChatOf(t *testing.T, s *service, id RunID) {
 	t.Helper()
-	var chatID ChatID
-	assert.NoError(t, s.db.Read.QueryRow(`SELECT chat_id FROM agent_runs WHERE id = ?`, string(id)).Scan(&chatID))
-	assert.NoError(t, s.Cancel(context.Background(), chatID))
+	assert.NoError(t, s.Cancel(context.Background(), chatOfRun(t, s, id)))
 }
 
 // --- a chat's run ---

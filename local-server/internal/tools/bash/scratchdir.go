@@ -91,7 +91,7 @@ func (t *Tool) scratchRun(ctx context.Context, kind string, timeout time.Duratio
 	}
 	rt.Dir = dir
 	workspace = tools.WorkspacePath(dir)
-	sandboxed, err = t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, network)
+	sandboxed, err = t.sandboxedRunFor(setup, t.sandboxer, rt, workspace, false, network, nil)
 	if err != nil {
 		dir.removeLogged()
 		return nil, "", nil, setupErr(setup, cause, err)

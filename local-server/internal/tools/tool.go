@@ -151,6 +151,9 @@ type Approval struct {
 	// Network is the network a sandboxed call runs with. NetworkApproved holds
 	// only once the user approves the call.
 	Network session.Network
+	// Platforms is the cloud platforms a sandboxed call may reach, fixed here
+	// whatever its run is set to later. Each one's switch still stops it.
+	Platforms []permissions.Target
 	// Folder is the granted folder a skip rests on, nil for any other skip and
 	// for a call that asks. A tool reaches the call's path through it alone.
 	Folder *session.Folder

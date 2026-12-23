@@ -17,6 +17,8 @@ package chat
 import (
 	"encoding/json"
 	"strconv"
+
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 )
 
 // SandboxSettings is a sandbox record: its switch and its capabilities.
@@ -33,6 +35,8 @@ type SandboxSettings struct {
 type SandboxCapabilities struct {
 	// Network is the internet.
 	Network bool
+	// Each cloud platform is reached as the user, while its Settings switch is on.
+	AWS, GitHub, GCP, Azure bool
 }
 
 // SandboxSettingsPatch is a change to a sandbox record: nil leaves a field as it
@@ -45,7 +49,7 @@ type SandboxSettingsPatch struct {
 // SandboxCapabilitiesPatch is a change to a record's capabilities: nil leaves one
 // as it is.
 type SandboxCapabilitiesPatch struct {
-	Network *bool
+	Network, AWS, GitHub, GCP, Azure *bool
 }
 
 // appliedTo is s with the fields p names changed.
@@ -53,8 +57,10 @@ func (p SandboxSettingsPatch) appliedTo(s SandboxSettings) SandboxSettings {
 	if p.Enabled != nil {
 		s.Enabled = *p.Enabled
 	}
-	if p.Capabilities.Network != nil {
-		s.Capabilities.Network = *p.Capabilities.Network
+	for _, c := range sandboxCapabilities {
+		if value := c.patched(p.Capabilities); value != nil {
+			*c.field(&s.Capabilities) = *value
+		}
 	}
 	return s
 }
@@ -65,12 +71,59 @@ type sandboxCapability struct {
 	// byDefault is its value in a record that lacks the key.
 	byDefault bool
 	field     func(*SandboxCapabilities) *bool
+	patched   func(SandboxCapabilitiesPatch) *bool
+	// platform is the cloud platform it reaches, "" for network.
+	platform permissions.Target
 }
 
-// sandboxCapabilities is every capability, each declared once: the write and
-// the read both range over it.
+// sandboxCapabilities is every capability, each declared once: the write, the
+// read and the patch all range over it.
 var sandboxCapabilities = []sandboxCapability{
-	{key: "network", byDefault: false, field: func(c *SandboxCapabilities) *bool { return &c.Network }},
+	{
+		key: "network", byDefault: false,
+		field:   func(c *SandboxCapabilities) *bool { return &c.Network },
+		patched: func(p SandboxCapabilitiesPatch) *bool { return p.Network },
+	},
+	platformCapability(permissions.AWS,
+		func(c *SandboxCapabilities) *bool { return &c.AWS },
+		func(p SandboxCapabilitiesPatch) *bool { return p.AWS }),
+	platformCapability(permissions.GitHub,
+		func(c *SandboxCapabilities) *bool { return &c.GitHub },
+		func(p SandboxCapabilitiesPatch) *bool { return p.GitHub }),
+	platformCapability(permissions.GCP,
+		func(c *SandboxCapabilities) *bool { return &c.GCP },
+		func(p SandboxCapabilitiesPatch) *bool { return p.GCP }),
+	platformCapability(permissions.Azure,
+		func(c *SandboxCapabilities) *bool { return &c.Azure },
+		func(p SandboxCapabilitiesPatch) *bool { return p.Azure }),
+}
+
+// platformCapability is a cloud platform's capability, on by default and keyed by
+// its target.
+func platformCapability(platform permissions.Target, field func(*SandboxCapabilities) *bool, patched func(SandboxCapabilitiesPatch) *bool) sandboxCapability {
+	return sandboxCapability{key: string(platform), byDefault: true, field: field, patched: patched, platform: platform}
+}
+
+// platformsOn is the cloud platforms c has on.
+func (c SandboxCapabilities) platformsOn() []permissions.Target {
+	var on []permissions.Target
+	for _, capability := range sandboxCapabilities {
+		if capability.platform != "" && *capability.field(&c) {
+			on = append(on, capability.platform)
+		}
+	}
+	return on
+}
+
+// Platforms is the cloud platforms p names, on or off.
+func (p SandboxCapabilitiesPatch) Platforms() []permissions.Target {
+	var named []permissions.Target
+	for _, capability := range sandboxCapabilities {
+		if capability.platform != "" && capability.patched(p) != nil {
+			named = append(named, capability.platform)
+		}
+	}
+	return named
 }
 
 // sandboxSchemaVersion is the version every write stamps. It moves up with a

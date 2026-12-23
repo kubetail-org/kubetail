@@ -63,7 +63,7 @@ func (t *Tool) runTask(ctx context.Context, rt tools.Runtime, in input, boxer sa
 			return startTask(ctx, s, out)
 		}
 		// Made here, with the process, so a start the chat refuses makes nothing.
-		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, true, a.Network)
+		sandboxedRun, err := t.sandboxedRunFor(ctx, boxer, rt, cwd, true, a.Network, a.Platforms)
 		if err != nil {
 			return nil, err
 		}

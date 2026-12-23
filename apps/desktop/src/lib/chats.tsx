@@ -47,6 +47,10 @@ const ChatCollectionWatchDocument = graphql(`
           enabled
           capabilities {
             network
+            aws
+            github
+            gcp
+            azure
           }
         }
         permissionMode

@@ -115,7 +115,7 @@ func (b *builder) buildRun(ctx context.Context) error {
 	if b.sandbox != nil {
 		trusted = b.trusted
 	}
-	bashTool, found := bash.New(ctx, p.Bash, p.Runs, cfg.HostPID, b.sandbox, trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
+	bashTool, found := bash.New(ctx, p.Bash, p.Runs, cfg.HostPID, b.sandbox, trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.GetCloudPlatformSwitches})
 	// A quit ends the search for the shell, which then finds none.
 	if err := ctx.Err(); err != nil {
 		return err

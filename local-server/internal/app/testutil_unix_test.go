@@ -44,6 +44,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/shellread"
 	"github.com/kubetail-org/kubetail/local-server/internal/tools"
+	"github.com/kubetail-org/kubetail/local-server/internal/tools/bash"
 )
 
 // e2eConverge bounds each wait of an end-to-end test: the probes, the mirror,
@@ -165,6 +166,7 @@ type e2e struct {
 	cluster   *fakeCluster
 	db        *sql.DB
 	clusterID string
+	platforms []bash.CloudPlatform // what the app was built with
 }
 
 // shortTemp is a temp directory for one test, short enough for a run's socket
@@ -247,7 +249,7 @@ func startE2E(t *testing.T, with ...func(*Config)) *e2e {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = db.Close() })
 
-	e := &e2e{url: srv.URL, fake: fake, cluster: cluster, db: db}
+	e := &e2e{url: srv.URL, fake: fake, cluster: cluster, db: db, platforms: cfg.cloudPlatforms}
 	require.Eventually(t, func() bool {
 		clusters, err := clusterSnapshot(srv.URL, `status { server { uid } }`)
 		if err != nil {
@@ -272,14 +274,18 @@ func startE2E(t *testing.T, with ...func(*Config)) *e2e {
 	return e
 }
 
-// ask starts a chat on the cluster with question, whose turn asks for calls,
+// ask starts a chat on the cluster, every cloud platform on, with question, whose turn asks for calls,
 // and answers the chat's id: the fake answers a chat whose first question is
 // question on a route of its own, so each test stages its own.
 func (e *e2e) ask(t *testing.T, question string, calls ...llm.Block) string {
 	t.Helper()
 	e.fake.Route(question).SetToolCalls(calls...)
+	capabilities := "network: false"
+	for _, p := range e.platforms {
+		capabilities += ", " + string(p.Target()) + ": true"
+	}
 	raw := graphql(t, e.url, `mutation { chatSend(mode: Chat, clusterID: "`+e.clusterID+
-		`", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
+		`", sandbox: { enabled: true, capabilities: { `+capabilities+` } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
 		`", content: "`+question+`") { chatID } }`)
 	var resp struct {
 		Data struct {

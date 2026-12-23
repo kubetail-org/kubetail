@@ -16,7 +16,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SandboxPopover } from './sandbox-popover';
+import type { SandboxCloudAccess } from '@/lib/sandbox-cloud-access';
+import { capabilitiesOf } from '@/test-utils';
+
+const { cloud } = vi.hoisted(() => ({ cloud: { current: {} as SandboxCloudAccess } }));
+vi.mock('@/lib/sandbox-cloud-access', () => ({ useSandboxCloudAccess: () => cloud.current }));
+
+const { SandboxPopover } = await import('./sandbox-popover');
 
 // The popover's trigger, the first button drawn.
 const trigger = () => screen.getAllByRole('button')[0];
@@ -27,15 +33,26 @@ const onSwitch = vi.fn();
 const onOpenSettings = vi.fn();
 const props = { networkAvailable: true, networkReason: '', locked: false, onSwitch, onOpenSettings };
 
-const IN = { enabled: true, capabilities: { network: false } };
-const IN_WITH_NETWORK = { enabled: true, capabilities: { network: true } };
-const OUTSIDE = { enabled: false, capabilities: { network: false } };
+const IN = { enabled: true, capabilities: capabilitiesOf(false) };
+const IN_WITH_NETWORK = { enabled: true, capabilities: capabilitiesOf(true) };
+const OUTSIDE = { enabled: false, capabilities: capabilitiesOf(false) };
 
 const NETWORK_LINE =
   'Sandboxed commands can reach the internet. Applies from your next message, or sooner if background work finishes and the agent replies.';
 
+const cloudSwitch = (name: string) => screen.findByRole('switch', { name: `Let this chat's commands use ${name}` });
+const cloudLine = (name: string) =>
+  `Sandboxed commands can use ${name} as you. Applies from your next message, or sooner if background work finishes and the agent replies.`;
+
 beforeEach(() => {
   vi.clearAllMocks();
+  cloud.current = {
+    platforms: [
+      { target: 'AWS', enabled: true },
+      { target: 'GCP', enabled: true },
+    ],
+    readFailed: false,
+  };
 });
 
 describe('SandboxPopover', () => {
@@ -61,7 +78,7 @@ describe('SandboxPopover', () => {
     ],
     [
       'outside it',
-      { enabled: false, capabilities: { network: true } },
+      { enabled: false, capabilities: capabilitiesOf(true) },
       true,
       'triangle-alert',
       'Sandbox disabled',
@@ -170,7 +187,7 @@ describe('SandboxPopover', () => {
   // A capability sleeps outside the sandbox: its stored value shows, and coming back in asks nothing.
   it("holds the network's stored value while the chat is outside", async () => {
     const user = userEvent.setup();
-    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, capabilities: { network: true } }} />);
+    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, capabilities: capabilitiesOf(true) }} />);
     await user.click(trigger());
     expect(row(await chatSwitch())).toHaveTextContent(/^SandboxCommands run on your machine as you\.$/);
     expect(await networkSwitch()).toBeChecked();
@@ -213,5 +230,96 @@ describe('SandboxPopover', () => {
     await user.click(await screen.findByRole('button', { name: 'Open Settings › Sandbox' }));
     expect(onOpenSettings).toHaveBeenCalledOnce();
     await waitFor(() => expect(screen.queryByRole('switch')).toBeNull());
+  });
+
+  // Only the platforms the build has, network first.
+  it("draws a row for each of the build's cloud platforms under network, and sets each at once", async () => {
+    const user = userEvent.setup();
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { gcp: false, aws: true }) };
+    render(<SandboxPopover {...props} sandbox={sandbox} />);
+    await user.click(trigger());
+    expect(screen.getAllByRole('switch')).toEqual([
+      await chatSwitch(),
+      await networkSwitch(),
+      await cloudSwitch('AWS'),
+      await cloudSwitch('Google Cloud'),
+    ]);
+    expect(row(await cloudSwitch('AWS'))).toHaveTextContent(`AWS${cloudLine('AWS')}`);
+    expect(await cloudSwitch('AWS')).toBeChecked();
+
+    await user.click(await cloudSwitch('AWS'));
+    expect(onSwitch).toHaveBeenLastCalledWith({ capabilities: { aws: false } });
+    await user.click(await cloudSwitch('Google Cloud'));
+    expect(onSwitch).toHaveBeenLastCalledWith({ capabilities: { gcp: true } });
+    expect(screen.queryByRole('dialog', { name: /\?/ })).toBeNull();
+  });
+
+  it("shows and holds a platform's stored value outside the sandbox, until the chat is back in", async () => {
+    const user = userEvent.setup();
+    const capabilities = capabilitiesOf(false, { aws: true });
+    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, capabilities }} />);
+    await user.click(trigger());
+    expect(await cloudSwitch('AWS')).toBeChecked();
+    expect(await cloudSwitch('AWS')).toHaveAttribute('aria-disabled', 'true');
+    expect(row(await cloudSwitch('AWS'))).toHaveTextContent(/^AWSApplies when the sandbox is on\.$/);
+
+    view.rerender(<SandboxPopover {...props} sandbox={{ enabled: true, capabilities }} />);
+    expect(await cloudSwitch('AWS')).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('says a platform is off in Settings, which a stored on can still leave', async () => {
+    const user = userEvent.setup();
+    cloud.current = {
+      platforms: [
+        { target: 'AWS', enabled: false },
+        { target: 'GCP', enabled: false },
+      ],
+      readFailed: false,
+    };
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: false, gcp: true }) };
+    const view = render(<SandboxPopover {...props} sandbox={sandbox} />);
+    await user.click(trigger());
+    expect(row(await cloudSwitch('AWS'))).toHaveTextContent(/^AWSOff in Settings › Sandbox$/);
+    expect(await cloudSwitch('AWS')).toHaveAttribute('aria-disabled', 'true');
+    await user.click(await cloudSwitch('Google Cloud'));
+    expect(onSwitch).toHaveBeenCalledExactlyOnceWith({ capabilities: { gcp: false } });
+
+    // Another window turns it on, with the popup still open.
+    cloud.current = { platforms: [{ target: 'AWS', enabled: true }], readFailed: false };
+    view.rerender(<SandboxPopover {...props} sandbox={sandbox} />);
+    expect(await cloudSwitch('AWS')).not.toHaveAttribute('aria-disabled');
+  });
+
+  // A reconnect blanks the switches: a stale one would offer a platform turned off.
+  it.each([
+    ['loading', false, 'Checking Settings › Sandbox…'],
+    ['unreadable', true, "Couldn't load whether Settings › Sandbox allows it."],
+  ])('offers no platform on while the switches are %s, and says so', async (_, readFailed, line) => {
+    const user = userEvent.setup();
+    cloud.current = { platforms: undefined, readFailed };
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: false, gcp: true }) };
+    render(<SandboxPopover {...props} sandbox={sandbox} />);
+    await user.click(trigger());
+    expect(await cloudSwitch('AWS')).toHaveAttribute('aria-disabled', 'true');
+    expect(row(await cloudSwitch('AWS'))).toHaveTextContent(`AWS${line}`);
+    expect(row(await cloudSwitch('Google Cloud'))).toHaveTextContent(`Google Cloud${line}`);
+  });
+
+  // The window never scrolls, so a popup taller than it would put rows out of reach.
+  it('scrolls its rows within the window', async () => {
+    const user = userEvent.setup();
+    render(<SandboxPopover {...props} sandbox={IN} />);
+    await user.click(trigger());
+    const rows = row(await chatSwitch()).parentElement!;
+    expect(rows).toHaveClass('min-h-0', 'overflow-y-auto');
+    expect(rows.parentElement).toHaveClass('max-h-(--available-height)');
+  });
+
+  it('holds a platform while locked', async () => {
+    const user = userEvent.setup();
+    const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: true }) };
+    render(<SandboxPopover {...props} sandbox={sandbox} locked />);
+    await user.click(trigger());
+    expect(await cloudSwitch('AWS')).toHaveAttribute('aria-disabled', 'true');
   });
 });

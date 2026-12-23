@@ -255,9 +255,9 @@ type subagent struct {
 }
 
 // end is how the subagent's task ends, off the run's outcome: stopped for a run
-// that settled cancelled, by nobody when it timed out by itself; completed for one that
-// answered; failed for any other, its own error or nothing to say. The task's
-// row write ends the run and heals its rows too.
+// that settled cancelled, by nobody when it timed out by itself; completed for
+// one that answered; failed for any other, its own error or nothing to say. The
+// task's row write ends the run and heals its rows too.
 func (c *subagent) end(by string, at time.Time) taskEnd {
 	end := taskEnd{Status: taskFailed, At: at}
 	end.Run = func(ctx context.Context, st stmts) error { return c.writeRun(ctx, st, at) }

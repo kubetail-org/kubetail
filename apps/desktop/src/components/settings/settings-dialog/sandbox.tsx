@@ -25,6 +25,7 @@ import { Input } from '@/components/primitives/text-entry';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { useSandbox } from '@/lib/sandbox';
 import { useSandboxDefault, useSandboxDefaultSwitch } from '@/lib/sandbox-default';
+import type { SandboxDefault } from '@/lib/sandbox-default';
 import { useSandboxExecutables } from '@/lib/sandbox-executables';
 import type { SandboxExecutable, SandboxExecutables } from '@/lib/sandbox-executables';
 import { useSandboxPath } from '@/lib/sandbox-path';
@@ -35,7 +36,7 @@ import { SandboxConsole } from './sandbox-console';
 import { SandboxEnvironment } from './sandbox-environment';
 import { SandboxFolderGroups } from './sandbox-folders';
 import { SandboxNetwork } from './sandbox-network';
-import { SandboxNewChats } from './sandbox-new-chats';
+import { SandboxNewChats, SandboxNewChatsEverywhere } from './sandbox-new-chats';
 import { SandboxPathSection } from './sandbox-path';
 
 // A registered executable can share a curated one's name, so a row is keyed
@@ -183,9 +184,11 @@ function SandboxExecutableSection({ executables }: { executables: SandboxExecuta
 // The sections below the status card. Folders and PATH share one PATH reader,
 // so a refresh holds both; PATH's import probes the executables again.
 function SandboxSections({
+  everyCluster,
   networkAvailable,
   networkReason,
 }: {
+  everyCluster: SandboxDefault | undefined;
   networkAvailable: boolean | undefined;
   networkReason: string;
 }) {
@@ -193,7 +196,8 @@ function SandboxSections({
   const executables = useSandboxExecutables();
   return (
     <>
-      <SandboxNewChats />
+      <SandboxNewChatsEverywhere everyCluster={everyCluster} networkAvailable={networkAvailable} />
+      <SandboxNewChats everyCluster={everyCluster} networkAvailable={networkAvailable} />
       <SandboxFolderGroups path={path} />
       <SandboxNetwork networkAvailable={networkAvailable} networkReason={networkReason} />
       <SandboxPathSection path={path} onRefreshed={executables.probe} />
@@ -205,20 +209,24 @@ function SandboxSections({
 
 export function SandboxSettings() {
   const sandbox = useSandbox();
-  const everyCluster = useSandboxDefault(null);
-  const { switching, setSandboxDisabled } = useSandboxDefaultSwitch(null);
+  const { sandboxDefault: everyCluster } = useSandboxDefault(null);
+  const { switching, set } = useSandboxDefaultSwitch(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   return (
     <>
       <SandboxCard
         sandbox={sandbox}
-        on={everyCluster && !everyCluster.sandboxDisabled}
-        onSwitch={switching ? undefined : (on) => setSandboxDisabled(!on)}
+        on={everyCluster?.enabled.value}
+        onSwitch={switching ? undefined : (enabled) => set({ enabled })}
         onTry={() => setConsoleOpen(true)}
       />
       {sandbox.available && (
         <>
-          <SandboxSections networkAvailable={sandbox.networkAvailable} networkReason={sandbox.networkReason} />
+          <SandboxSections
+            everyCluster={everyCluster}
+            networkAvailable={sandbox.networkAvailable}
+            networkReason={sandbox.networkReason}
+          />
           <SandboxConsole
             open={consoleOpen}
             onOpenChange={setConsoleOpen}

@@ -690,8 +690,8 @@ func TestASandboxedCommandReachesACloudPlatformThroughTheDoor(t *testing.T) {
 
 	cloud := newFakeCloud(t)
 	e := startE2E(t, func(c *Config) { c.cloudPlatforms = []bash.CloudPlatform{cloud} })
-	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, on: true) { target on } }`)
-	require.Contains(t, raw, `{"target":"AWS","on":true}`, raw)
+	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, enabled: true) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"AWS","enabled":true}`, raw)
 
 	curl := `curl -sS -H "X-Fake-Token: $FAKE_CLOUD_TOKEN" `
 	chatID := e.ask(t, "reach the cloud platform", llm.StagedCall("Bash", bashInput(
@@ -711,8 +711,8 @@ func TestASandboxedCommandReachesACloudPlatformThroughTheDoor(t *testing.T) {
 	assert.Contains(t, row.result, "upstream GET")
 	assert.Contains(t, row.result, "upstream POST")
 
-	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, on: false) { target on } }`)
-	require.Contains(t, raw, `{"target":"AWS","on":false}`, raw)
+	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, enabled: false) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"AWS","enabled":false}`, raw)
 	// A run started while it is off mounts nothing, so the route is the door's.
 	// The door's port is the run's own, read from its kubeconfig.
 	e.askAgain(t, chatID, "reach the cloud platform", llm.StagedCall("Bash", bashInput(
@@ -827,8 +827,8 @@ func startAzureE2E(t *testing.T, arm *fakeARM) *e2e {
 	})
 	raw := graphql(t, e.url, `mutation { sandboxPathSet(value: "`+bin+`:$PATH") { value } }`)
 	require.Contains(t, raw, `"value":"`+bin+`:$PATH"`, raw)
-	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: Azure, on: true) { target on } }`)
-	require.Contains(t, raw, `{"target":"Azure","on":true}`, raw)
+	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: Azure, enabled: true) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"Azure","enabled":true}`, raw)
 	return e
 }
 
@@ -946,8 +946,8 @@ func TestASandboxedCommandReachesAWS(t *testing.T) {
 	// No kube-context names a profile, so each run reaches AWS as login.
 	platform := bash.NewAWS(func(string) string { return "" }, func(string) bash.AWSLogin { return login }, client)
 	e := startE2E(t, func(c *Config) { c.cloudPlatforms = []bash.CloudPlatform{platform} })
-	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, on: true) { target on } }`)
-	require.Contains(t, raw, `{"target":"AWS","on":true}`, raw)
+	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, enabled: true) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"AWS","enabled":true}`, raw)
 
 	curl := `curl -sS --aws-sigv4 aws:amz:eu-west-1:ec2 --user "$AWS_ACCESS_KEY_ID:$AWS_SECRET_ACCESS_KEY" `
 	chatID := e.ask(t, "reach AWS", llm.StagedCall("Bash", bashInput(
@@ -967,8 +967,8 @@ func TestASandboxedCommandReachesAWS(t *testing.T) {
 	assert.Contains(t, row.result, "<DescribeInstancesResponse/>")
 	assert.Contains(t, row.result, "pod/")
 
-	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, on: false) { target on } }`)
-	require.Contains(t, raw, `{"target":"AWS","on":false}`, raw)
+	raw = graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: AWS, enabled: false) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"AWS","enabled":false}`, raw)
 	e.askAgain(t, chatID, "reach AWS", llm.StagedCall("Bash", bashInput(`echo "aws names: $(env | grep -c '^AWS_')"`)))
 	e.lastBashResult(t, "aws names: 0")
 	assert.Empty(t, seen)
@@ -988,8 +988,8 @@ func TestASandboxedGitReachesGitHubThroughTheDoor(t *testing.T) {
 	})
 	e := startE2E(t, func(c *Config) { c.cloudPlatforms = []bash.CloudPlatform{github, cloud} })
 	for _, target := range []string{"GitHub", "AWS"} {
-		raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: `+target+`, on: true) { target on } }`)
-		require.Contains(t, raw, `{"target":"`+target+`","on":true}`, raw)
+		raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: `+target+`, enabled: true) { target enabled } }`)
+		require.Contains(t, raw, `{"target":"`+target+`","enabled":true}`, raw)
 	}
 
 	e.ask(t, "push to github", llm.StagedCall("Bash", bashInput(
@@ -1066,8 +1066,8 @@ func gcloudCurl(method, service, path string) string {
 // googleOn starts the app with Google's cloud platform over g and its switch on.
 func googleOn(t *testing.T, g *fakeGoogle) *e2e {
 	e := startE2E(t, func(c *Config) { c.cloudPlatforms = []bash.CloudPlatform{g.cloudPlatform()} })
-	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: GCP, on: true) { target on } }`)
-	require.Contains(t, raw, `{"target":"GCP","on":true}`, raw)
+	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: GCP, enabled: true) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"GCP","enabled":true}`, raw)
 	return e
 }
 
@@ -1115,8 +1115,8 @@ func TestGCPOffServesNothing(t *testing.T) {
 
 	g := newFakeGoogle(t)
 	e := startE2E(t, func(c *Config) { c.cloudPlatforms = []bash.CloudPlatform{g.cloudPlatform()} })
-	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: GCP, on: false) { target on } }`)
-	require.Contains(t, raw, `{"target":"GCP","on":false}`, raw)
+	raw := graphql(t, e.url, `mutation { sandboxCloudAccessSet(target: GCP, enabled: false) { target enabled } }`)
+	require.Contains(t, raw, `{"target":"GCP","enabled":false}`, raw)
 
 	// The door's port is the run's own, read from its kubeconfig.
 	e.ask(t, "list the clusters", llm.StagedCall("Bash", bashInput(
