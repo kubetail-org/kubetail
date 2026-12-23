@@ -44,8 +44,8 @@ type ChatModel struct {
 
 // A cloud platform's consent switch: whether sandboxed commands may reach it as the user.
 type CloudAccess struct {
-	Target permissions.Target `json:"target"`
-	On     bool               `json:"on"`
+	Target  permissions.Target `json:"target"`
+	Enabled bool               `json:"enabled"`
 }
 
 // The connecting principal's effective RBAC in one namespace (live

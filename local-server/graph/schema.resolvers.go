@@ -636,11 +636,11 @@ func (r *mutationResolver) SandboxDefaultReset(ctx context.Context, clusterID ap
 }
 
 // SandboxCloudAccessSet is the resolver for the sandboxCloudAccessSet field.
-func (r *mutationResolver) SandboxCloudAccessSet(ctx context.Context, target permissions.Target, on bool) ([]*model.CloudAccess, error) {
+func (r *mutationResolver) SandboxCloudAccessSet(ctx context.Context, target permissions.Target, enabled bool) ([]*model.CloudAccess, error) {
 	if !slices.Contains(r.CloudTargets, target) {
 		return nil, gqlerrors.NewValidationError("sandbox-cloud", "This build has no switch for that target.")
 	}
-	if err := r.Settings.SetCloudPlatformSwitch(ctx, target, on); err != nil {
+	if err := r.Settings.SetCloudPlatformSwitch(ctx, target, enabled); err != nil {
 		return nil, err
 	}
 	return r.cloudAccess(ctx)
@@ -1194,11 +1194,6 @@ func (r *permissionRuleResolver) Line(ctx context.Context, obj *permissions.Rule
 // SandboxStateGet is the resolver for the sandboxStateGet field.
 func (r *queryResolver) SandboxStateGet(ctx context.Context) (*sandbox.State, error) {
 	return &r.Resolver.SandboxState, nil
-}
-
-// SandboxCloudAccessGet is the resolver for the sandboxCloudAccessGet field.
-func (r *queryResolver) SandboxCloudAccessGet(ctx context.Context) ([]*model.CloudAccess, error) {
-	return r.cloudAccess(ctx)
 }
 
 // SandboxPathGet is the resolver for the sandboxPathGet field.
@@ -1838,6 +1833,13 @@ func (r *subscriptionResolver) SandboxReadsStateWatch(ctx context.Context) (<-ch
 		}
 	}()
 	return out, nil
+}
+
+// SandboxCloudAccessStateWatch is the resolver for the sandboxCloudAccessStateWatch
+// field.
+func (r *subscriptionResolver) SandboxCloudAccessStateWatch(ctx context.Context) (<-chan []*model.CloudAccess, error) {
+	st := r.Settings.WatchCloudPlatformSwitchesState(ctx)
+	return mapSubscription(ctx, st.Frames, func() { recordSubscriptionFailure(ctx, st.Err()) }, r.cloudAccessOf), nil
 }
 
 // SandboxDefaultStateWatch is the resolver for the sandboxDefaultStateWatch field:

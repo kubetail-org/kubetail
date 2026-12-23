@@ -200,8 +200,8 @@ type ComplexityRoot struct {
 	}
 
 	CloudAccess struct {
-		On     func(childComplexity int) int
-		Target func(childComplexity int) int
+		Enabled func(childComplexity int) int
+		Target  func(childComplexity int) int
 	}
 
 	CloudRequest struct {
@@ -1026,7 +1026,7 @@ type ComplexityRoot struct {
 		PermissionRuleAdd               func(childComplexity int, input model.PermissionRuleInput) int
 		PermissionRuleRemove            func(childComplexity int, id string) int
 		PermissionRuleUpdate            func(childComplexity int, id string, input model.PermissionRuleInput) int
-		SandboxCloudAccessSet           func(childComplexity int, target permissions.Target, on bool) int
+		SandboxCloudAccessSet           func(childComplexity int, target permissions.Target, enabled bool) int
 		SandboxConsoleRun               func(childComplexity int, command string, clusterID *apimeta.ClusterID, network bool) int
 		SandboxConsoleStop              func(childComplexity int, number *int) int
 		SandboxDefaultReset             func(childComplexity int, clusterID apimeta.ClusterID, sandboxDisabled bool) int
@@ -1155,7 +1155,6 @@ type ComplexityRoot struct {
 		MonitorSignalList        func(childComplexity int) int
 		PermissionRuleList       func(childComplexity int, clusterID apimeta.ClusterID) int
 		PermissionSettingsGet    func(childComplexity int) int
-		SandboxCloudAccessGet    func(childComplexity int) int
 		SandboxPathFaultGet      func(childComplexity int) int
 		SandboxPathGet           func(childComplexity int) int
 		SandboxStateGet          func(childComplexity int) int
@@ -1318,6 +1317,7 @@ type ComplexityRoot struct {
 		ObjectEventFeed                        func(childComplexity int, id apimeta.ObjectID, category *string) int
 		OpenRouterConnectionStateWatch         func(childComplexity int) int
 		PermissionSettingsStateWatch           func(childComplexity int) int
+		SandboxCloudAccessStateWatch           func(childComplexity int) int
 		SandboxConsoleStateWatch               func(childComplexity int) int
 		SandboxDefaultStateWatch               func(childComplexity int, clusterID *apimeta.ClusterID) int
 		SandboxExecutablesStateWatch           func(childComplexity int) int
@@ -1529,7 +1529,7 @@ type MutationResolver interface {
 	ChatDelete(ctx context.Context, id apimeta.ChatID) (bool, error)
 	SandboxDefaultSet(ctx context.Context, clusterID *apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error)
 	SandboxDefaultReset(ctx context.Context, clusterID apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error)
-	SandboxCloudAccessSet(ctx context.Context, target permissions.Target, on bool) ([]*model.CloudAccess, error)
+	SandboxCloudAccessSet(ctx context.Context, target permissions.Target, enabled bool) ([]*model.CloudAccess, error)
 	SandboxPathSet(ctx context.Context, value string) (*model.SandboxPath, error)
 	SandboxPathRefresh(ctx context.Context) (*model.SandboxPath, error)
 	SandboxExecutablesProbe(ctx context.Context) ([]*model.SandboxExecutable, error)
@@ -1604,7 +1604,6 @@ type PermissionRuleResolver interface {
 }
 type QueryResolver interface {
 	SandboxStateGet(ctx context.Context) (*sandbox.State, error)
-	SandboxCloudAccessGet(ctx context.Context) ([]*model.CloudAccess, error)
 	SandboxPathGet(ctx context.Context) (*model.SandboxPath, error)
 	SandboxPathFaultGet(ctx context.Context) (*string, error)
 	SandboxUntrustedShellGet(ctx context.Context) (*string, error)
@@ -1652,6 +1651,7 @@ type SubscriptionResolver interface {
 	FolderGrantsStateWatch(ctx context.Context, chatID *apimeta.ChatID, clusterID *apimeta.ClusterID) (<-chan *model.FolderGrants, error)
 	FolderBoundariesStateWatch(ctx context.Context) (<-chan *model.FolderBoundaries, error)
 	SandboxReadsStateWatch(ctx context.Context) (<-chan *model.SandboxReads, error)
+	SandboxCloudAccessStateWatch(ctx context.Context) (<-chan []*model.CloudAccess, error)
 	SandboxDefaultStateWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *model.SandboxDefault, error)
 	SandboxConsoleStateWatch(ctx context.Context) (<-chan *model.SandboxConsole, error)
 	AuthStateWatch(ctx context.Context) (<-chan *connectors.State, error)
@@ -2154,12 +2154,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Citation.URL(childComplexity), true
 
-	case "CloudAccess.on":
-		if e.ComplexityRoot.CloudAccess.On == nil {
+	case "CloudAccess.enabled":
+		if e.ComplexityRoot.CloudAccess.Enabled == nil {
 			break
 		}
 
-		return e.ComplexityRoot.CloudAccess.On(childComplexity), true
+		return e.ComplexityRoot.CloudAccess.Enabled(childComplexity), true
 	case "CloudAccess.target":
 		if e.ComplexityRoot.CloudAccess.Target == nil {
 			break
@@ -5780,7 +5780,7 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 			return 0, false
 		}
 
-		return e.ComplexityRoot.Mutation.SandboxCloudAccessSet(childComplexity, args["target"].(permissions.Target), args["on"].(bool)), true
+		return e.ComplexityRoot.Mutation.SandboxCloudAccessSet(childComplexity, args["target"].(permissions.Target), args["enabled"].(bool)), true
 	case "Mutation.sandboxConsoleRun":
 		if e.ComplexityRoot.Mutation.SandboxConsoleRun == nil {
 			break
@@ -6402,12 +6402,6 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.PermissionSettingsGet(childComplexity), true
-	case "Query.sandboxCloudAccessGet":
-		if e.ComplexityRoot.Query.SandboxCloudAccessGet == nil {
-			break
-		}
-
-		return e.ComplexityRoot.Query.SandboxCloudAccessGet(childComplexity), true
 	case "Query.sandboxPathFaultGet":
 		if e.ComplexityRoot.Query.SandboxPathFaultGet == nil {
 			break
@@ -7147,6 +7141,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.PermissionSettingsStateWatch(childComplexity), true
+	case "Subscription.sandboxCloudAccessStateWatch":
+		if e.ComplexityRoot.Subscription.SandboxCloudAccessStateWatch == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Subscription.SandboxCloudAccessStateWatch(childComplexity), true
 	case "Subscription.sandboxConsoleStateWatch":
 		if e.ComplexityRoot.Subscription.SandboxConsoleStateWatch == nil {
 			break
@@ -7846,8 +7846,8 @@ func (ec *executionContext) childFields_CloudAccess(ctx context.Context, field g
 	switch field.Name {
 	case "target":
 		return ec.fieldContext_CloudAccess_target(ctx, field)
-	case "on":
-		return ec.fieldContext_CloudAccess_on(ctx, field)
+	case "enabled":
+		return ec.fieldContext_CloudAccess_enabled(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type CloudAccess", field.Name)
 }
@@ -11249,14 +11249,14 @@ func (ec *executionContext) field_Mutation_sandboxCloudAccessSet_args(ctx contex
 		return nil, err
 	}
 	args["target"] = arg0
-	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "on",
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "enabled",
 		func(ctx context.Context, v any) (bool, error) {
 			return ec.unmarshalNBoolean2bool(ctx, v)
 		})
 	if err != nil {
 		return nil, err
 	}
-	args["on"] = arg1
+	args["enabled"] = arg1
 	return args, nil
 }
 
@@ -13962,16 +13962,16 @@ func (ec *executionContext) fieldContext_CloudAccess_target(_ context.Context, f
 	return graphql.NewScalarFieldContext("CloudAccess", field, false, false, "PermissionTarget")
 }
 
-func (ec *executionContext) _CloudAccess_on(ctx context.Context, field graphql.CollectedField, obj *model.CloudAccess) (ret graphql.Marshaler) {
+func (ec *executionContext) _CloudAccess_enabled(ctx context.Context, field graphql.CollectedField, obj *model.CloudAccess) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
 		ec.OperationContext,
 		field,
 		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_CloudAccess_on(ctx, field)
+			return ec.fieldContext_CloudAccess_enabled(ctx, field)
 		},
 		func(ctx context.Context) (any, error) {
-			return obj.On, nil
+			return obj.Enabled, nil
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
@@ -13981,7 +13981,7 @@ func (ec *executionContext) _CloudAccess_on(ctx context.Context, field graphql.C
 		true,
 	)
 }
-func (ec *executionContext) fieldContext_CloudAccess_on(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+func (ec *executionContext) fieldContext_CloudAccess_enabled(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("CloudAccess", field, false, false, "Boolean")
 }
 
@@ -26792,7 +26792,7 @@ func (ec *executionContext) _Mutation_sandboxCloudAccessSet(ctx context.Context,
 		},
 		func(ctx context.Context) (any, error) {
 			fc := graphql.GetFieldContext(ctx)
-			return ec.Resolvers.Mutation().SandboxCloudAccessSet(ctx, fc.Args["target"].(permissions.Target), fc.Args["on"].(bool))
+			return ec.Resolvers.Mutation().SandboxCloudAccessSet(ctx, fc.Args["target"].(permissions.Target), fc.Args["enabled"].(bool))
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v []*model.CloudAccess) graphql.Marshaler {
@@ -30384,38 +30384,6 @@ func (ec *executionContext) fieldContext_Query_sandboxStateGet(_ context.Context
 	return fc, nil
 }
 
-func (ec *executionContext) _Query_sandboxCloudAccessGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_Query_sandboxCloudAccessGet(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return ec.Resolvers.Query().SandboxCloudAccessGet(ctx)
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v []*model.CloudAccess) graphql.Marshaler {
-			return ec.marshalNCloudAccess2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐCloudAccessᚄ(ctx, selections, v)
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_Query_sandboxCloudAccessGet(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	fc = &graphql.FieldContext{
-		Object:     "Query",
-		Field:      field,
-		IsMethod:   true,
-		IsResolver: true,
-		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.childFields_CloudAccess(ctx, field)
-		},
-	}
-	return fc, nil
-}
-
 func (ec *executionContext) _Query_sandboxPathGet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -33744,6 +33712,38 @@ func (ec *executionContext) fieldContext_Subscription_sandboxReadsStateWatch(_ c
 		IsResolver: true,
 		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 			return ec.childFields_SandboxReads(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Subscription_sandboxCloudAccessStateWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_sandboxCloudAccessStateWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.Subscription().SandboxCloudAccessStateWatch(ctx)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.CloudAccess) graphql.Marshaler {
+			return ec.marshalNCloudAccess2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐCloudAccessᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_sandboxCloudAccessStateWatch(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_CloudAccess(ctx, field)
 		},
 	}
 	return fc, nil
@@ -38446,8 +38446,8 @@ func (ec *executionContext) _CloudAccess(ctx context.Context, sel ast.SelectionS
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
-		case "on":
-			out.Values[i] = ec._CloudAccess_on(ctx, field, obj)
+		case "enabled":
+			out.Values[i] = ec._CloudAccess_enabled(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
@@ -44815,12 +44815,6 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 				func(ctx context.Context) graphql.Marshaler {
 					return ec._Query_sandboxStateGet(ctx, field)
 				})
-		case "sandboxCloudAccessGet":
-			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
-				true, true,
-				func(ctx context.Context) graphql.Marshaler {
-					return ec._Query_sandboxCloudAccessGet(ctx, field)
-				})
 		case "sandboxPathGet":
 			out.ResolveRootConcurrently(innerCtx, ec.OperationContext, i,
 				true, true,
@@ -45831,6 +45825,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_folderBoundariesStateWatch(ctx, fields[0])
 	case "sandboxReadsStateWatch":
 		return ec._Subscription_sandboxReadsStateWatch(ctx, fields[0])
+	case "sandboxCloudAccessStateWatch":
+		return ec._Subscription_sandboxCloudAccessStateWatch(ctx, fields[0])
 	case "sandboxDefaultStateWatch":
 		return ec._Subscription_sandboxDefaultStateWatch(ctx, fields[0])
 	case "sandboxConsoleStateWatch":

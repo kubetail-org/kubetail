@@ -502,15 +502,19 @@ func valueOf[T any](p *T) T {
 
 // cloudAccess is the build's cloud platforms, each with its switch.
 func (r *Resolver) cloudAccess(ctx context.Context) ([]*model.CloudAccess, error) {
-	sw, err := r.Settings.CloudPlatformSwitches(ctx)
+	sw, err := r.Settings.GetCloudPlatformSwitches(ctx)
 	if err != nil {
 		return nil, err
 	}
+	return r.cloudAccessOf(sw), nil
+}
+
+func (r *Resolver) cloudAccessOf(sw settings.CloudPlatformSwitches) []*model.CloudAccess {
 	out := make([]*model.CloudAccess, 0, len(r.CloudTargets))
 	for _, target := range r.CloudTargets {
-		out = append(out, &model.CloudAccess{Target: target, On: sw.On(target)})
+		out = append(out, &model.CloudAccess{Target: target, Enabled: sw.On(target)})
 	}
-	return out, nil
+	return out
 }
 
 // sandboxPathErr is what every sandbox path resolver returns an error

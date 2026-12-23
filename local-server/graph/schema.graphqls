@@ -2387,7 +2387,7 @@ type PermissionAction {
 "A cloud platform's consent switch: whether sandboxed commands may reach it as the user."
 type CloudAccess {
   target: PermissionTarget!
-  on: Boolean!
+  enabled: Boolean!
 }
 
 "What an action reaches."
@@ -3145,9 +3145,6 @@ type Query {
   "A Get of whether this machine offers sandboxed Bash, and why."
   sandboxStateGet: SandboxState!
 
-  "A Get of one row per cloud platform this build has, in a fixed order, each with whether sandboxed commands may reach it as the user. On by default. A read of the switches that fails is an error."
-  sandboxCloudAccessGet: [CloudAccess!]!
-
   "A Get of the PATH of every sandboxed command, and each of its folders. A read that fails is an error, never $PATH."
   sandboxPathGet: SandboxPath!
 
@@ -3275,8 +3272,8 @@ type Mutation {
   sandboxDefaultSet(clusterID: ClusterID, sandboxDisabled: Boolean!): SandboxDefault!
   "Take `clusterID` back to every cluster's default, and answer it. `sandboxDisabled` is every cluster's default as the caller saw it, which decided whether the reset confirmed; a reset that would land on another value is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultSet` is."
   sandboxDefaultReset(clusterID: ClusterID!, sandboxDisabled: Boolean!): SandboxDefault!
-  "Turns a cloud platform's switch on or off, and answers the list. Refuses `Kubernetes`, and a cloud platform this build lacks, with `KUBETAIL_VALIDATION_ERROR`. A switch that cannot be written or read back is an error."
-  sandboxCloudAccessSet(target: PermissionTarget!, on: Boolean!): [CloudAccess!]!
+  "Turns a cloud platform's switch on or off, and answers the list as `sandboxCloudAccessStateWatch` then delivers it. Refuses `Kubernetes`, and a cloud platform this build lacks, with `KUBETAIL_VALIDATION_ERROR`. A switch that cannot be written or read back is an error."
+  sandboxCloudAccessSet(target: PermissionTarget!, enabled: Boolean!): [CloudAccess!]!
   "Save the PATH of every sandboxed command, and answer it. Refused KUBETAIL_VALIDATION_ERROR with the refusal of a value that does not parse, naming the element, or on a machine with no sandbox. A save that took but cannot be read back is KUBETAIL_SAVED_UNREAD."
   sandboxPathSet(value: String!): SandboxPath!
 
@@ -3589,6 +3586,8 @@ type Subscription {
   folderBoundariesStateWatch: FolderBoundaries!
   "A state watch of what every sandboxed run reads: read from the disk on subscribe, then again on each save of the PATH or read of the shell. Empty lists on a machine with no sandbox. A read past the disk bound ends the watch with its reason."
   sandboxReadsStateWatch: SandboxReads!
+  "A state watch of one row per cloud platform this build has, in a fixed order, each with whether its switch lets sandboxed commands reach it as the user: the whole list on subscribe, then again on each write of a switch. On by default. A read of the switches that fails ends the watch with its reason."
+  sandboxCloudAccessStateWatch: [CloudAccess!]!
   "A state watch of the sandbox switch a new chat starts with, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
   sandboxDefaultStateWatch(clusterID: ClusterID): SandboxDefault!
   "A state watch of the Sandbox console's last command: a fresh value as it starts, about every quarter second while it writes, and as it ends."

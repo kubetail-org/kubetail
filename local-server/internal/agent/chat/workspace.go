@@ -53,7 +53,7 @@ func (s *service) cloudTargetsOn(ctx context.Context) []string {
 	if len(s.cloudTargets) == 0 || !s.sandboxState.Available {
 		return nil
 	}
-	sw, err := s.settings.CloudPlatformSwitches(ctx)
+	sw, err := s.settings.GetCloudPlatformSwitches(ctx)
 	if err != nil {
 		return nil
 	}

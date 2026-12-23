@@ -4192,7 +4192,7 @@ func newCloudServer(t *testing.T, targets ...permissions.Target) (*httptest.Serv
 // switches is cfg's cloud platform switches.
 func switches(t *testing.T, cfg *settings.Store) settings.CloudPlatformSwitches {
 	t.Helper()
-	sw, err := cfg.CloudPlatformSwitches(t.Context())
+	sw, err := cfg.GetCloudPlatformSwitches(t.Context())
 	require.NoError(t, err)
 	return sw
 }
@@ -4414,27 +4414,30 @@ func TestTimestampSettingsReportAStoreItCannotRead(t *testing.T) {
 	assert.NotEmpty(t, message)
 }
 
-// sandboxCloudAccess lists only the cloud platforms the build has, each on
-// until turned off; sandboxCloudAccessSet writes its cloud platform's field and
-// answers the list.
+// The watch lists only the cloud platforms the build has, each on until turned
+// off; sandboxCloudAccessSet writes its cloud platform's switch, answers the list,
+// and the watch sends the same.
 func TestSandboxCloudAccessListsTheBuildsCloudPlatforms(t *testing.T) {
 	srv, cfg, _ := newCloudServer(t, permissions.AWS, permissions.GCP)
-	data := mutate(t, srv, `{ sandboxCloudAccessGet { target on } }`)
-	assert.Equal(t, []any{
-		map[string]any{"target": "AWS", "on": true},
-		map[string]any{"target": "GCP", "on": true},
-	}, data["sandboxCloudAccessGet"])
+	const watch = `subscription { sandboxCloudAccessStateWatch { target enabled } }`
+	resp := openSSESubscription(t, srv.URL, "", watch)
+	defer resp.Body.Close()
+	events := sseEvents(t, resp)
+	assert.Contains(t, nextSSE(t, events).data, `[{"target":"AWS","enabled":true},{"target":"GCP","enabled":true}]`)
 
-	data = mutate(t, srv, `mutation { sandboxCloudAccessSet(target: GCP, on: false) { target on } }`)
+	data := mutate(t, srv, `mutation { sandboxCloudAccessSet(target: GCP, enabled: false) { target enabled } }`)
 	assert.Equal(t, []any{
-		map[string]any{"target": "AWS", "on": true},
-		map[string]any{"target": "GCP", "on": false},
+		map[string]any{"target": "AWS", "enabled": true},
+		map[string]any{"target": "GCP", "enabled": false},
 	}, data["sandboxCloudAccessSet"])
+	assert.Contains(t, nextSSE(t, events).data, `[{"target":"AWS","enabled":true},{"target":"GCP","enabled":false}]`)
 	assert.False(t, switches(t, cfg).GCP)
 	assert.True(t, switches(t, cfg).AWS)
 
 	empty, _, _ := newCloudServer(t)
-	assert.Equal(t, []any{}, mutate(t, empty, `{ sandboxCloudAccessGet { target on } }`)["sandboxCloudAccessGet"])
+	none := openSSESubscription(t, empty.URL, "", watch)
+	defer none.Body.Close()
+	assert.Contains(t, nextSSE(t, sseEvents(t, none)).data, `"sandboxCloudAccessStateWatch":[]`)
 }
 
 // The cluster has no switch, and a cloud platform the build lacks has none
@@ -4442,30 +4445,25 @@ func TestSandboxCloudAccessListsTheBuildsCloudPlatforms(t *testing.T) {
 func TestSandboxCloudAccessSetRefusesWhatHasNoSwitch(t *testing.T) {
 	srv, cfg, _ := newCloudServer(t, permissions.AWS)
 	for _, target := range []string{"Kubernetes", "GitHub"} {
-		message, code := refusalOf(t, srv, `mutation { sandboxCloudAccessSet(target: `+target+`, on: false) { target } }`)
+		message, code := refusalOf(t, srv, `mutation { sandboxCloudAccessSet(target: `+target+`, enabled: false) { target } }`)
 		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, target)
 		assert.Equal(t, "This build has no switch for that target.", message, target)
 	}
 	assert.True(t, switches(t, cfg).GitHub, "nothing was written")
 }
 
-// A read of the switches that fails is the query's error and the mutation's,
-// never a list of switches that are off.
+// A read of the switches that fails ends the watch with its reason and is the
+// mutation's error, never a list of switches that are off.
 func TestSandboxCloudAccessAnswersAFailedRead(t *testing.T) {
 	srv, _, db := newCloudServer(t, permissions.AWS)
 	_, err := db.Write.Exec(`DROP TABLE settings`)
 	require.NoError(t, err)
-	for _, q := range []string{`{ sandboxCloudAccessGet { target on } }`, `mutation { sandboxCloudAccessSet(target: AWS, on: false) { target on } }`} {
-		body, _ := json.Marshal(map[string]string{"query": q})
-		var resp struct {
-			Data   map[string]any
-			Errors []struct{ Message string }
-		}
-		raw := postGQL(t, srv.URL, string(body))
-		require.NoError(t, json.Unmarshal(raw, &resp), "%s", raw)
-		assert.Len(t, resp.Errors, 1, q)
-		assert.Nil(t, resp.Data, q)
-	}
+
+	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxCloudAccessStateWatch { target enabled } }`)
+	defer resp.Body.Close()
+	assert.Contains(t, nextSSE(t, sseEvents(t, resp)).data, `"subscriptionFailed":"stream"`)
+	message, _ := refusalOf(t, srv, `mutation { sandboxCloudAccessSet(target: AWS, enabled: false) { target enabled } }`)
+	assert.NotEmpty(t, message)
 }
 
 // newToolServer is a server listing three tools, one always on, over a fresh

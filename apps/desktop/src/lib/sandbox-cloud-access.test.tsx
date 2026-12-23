@@ -15,64 +15,87 @@
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { state, useQueryMock } = vi.hoisted(() => ({ state: { current: {} }, useQueryMock: vi.fn() }));
-vi.mock('urql', () => ({ useQuery: useQueryMock }));
+// The seam: the watch's frames, folded by the hook's own reducer, and its error.
+const { watch } = vi.hoisted(() => {
+  const seam: { frames: unknown[]; phase: string; error?: unknown; options?: unknown; restart?: unknown } = {
+    frames: [],
+    phase: 'live',
+  };
+  return { watch: seam };
+});
+vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/graphql/use-folded-subscription')>()),
+  useFoldedSubscription: (
+    _args: unknown,
+    reduce: { (prev: unknown, frames: unknown[]): unknown; restart?: unknown },
+    options: unknown,
+  ) => {
+    watch.options = options;
+    watch.restart = reduce.restart;
+    return {
+      data: watch.frames.length ? reduce(undefined, watch.frames) : undefined,
+      error: watch.error,
+      phase: watch.phase,
+    };
+  },
+}));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
 
 const { useSandboxCloudAccess } = await import('./sandbox-cloud-access');
 
+const access = () => renderHook(() => useSandboxCloudAccess()).result.current;
+const frame = (enabled: boolean) => ({
+  sandboxCloudAccessStateWatch: [
+    { target: 'AWS', enabled },
+    { target: 'GCP', enabled: true },
+  ],
+});
+
 beforeEach(() => {
-  state.current = { fetching: true };
-  useQueryMock.mockImplementation(() => [state.current, vi.fn()]);
+  watch.frames = [];
+  watch.phase = 'live';
+  watch.error = undefined;
 });
 
 describe('useSandboxCloudAccess', () => {
   it('is undefined until the server answers', () => {
-    expect(renderHook(() => useSandboxCloudAccess()).result.current).toEqual({
-      platforms: undefined,
+    expect(access()).toEqual({ platforms: undefined, readFailed: false });
+  });
+
+  it("answers each of the build's platforms, on or off, as the last frame has them", () => {
+    watch.frames = [frame(true), frame(false)];
+    expect(access()).toEqual({
+      platforms: [
+        { target: 'AWS', enabled: false },
+        { target: 'GCP', enabled: true },
+      ],
       readFailed: false,
     });
+    expect(watch.options).toEqual({ unshared: true });
   });
 
-  it("answers the platforms sandboxed commands may reach, in the server's order", () => {
-    state.current = {
-      fetching: false,
-      data: {
-        sandboxCloudAccessGet: [
-          { target: 'AWS', on: true },
-          { target: 'GitHub', on: false },
-          { target: 'GCP', on: true },
-        ],
-      },
-    };
-    expect(renderHook(() => useSandboxCloudAccess()).result.current).toEqual({
-      platforms: ['AWS', 'GCP'],
-      readFailed: false,
-    });
+  // A stale switch would offer a platform turned off during the outage.
+  it('holds nothing through a reconnect', () => {
+    access();
+    expect(watch.restart).toBeUndefined();
   });
 
-  it('answers every platform off as an empty list, not a failure', () => {
-    state.current = { fetching: false, data: { sandboxCloudAccessGet: [{ target: 'AWS', on: false }] } };
-    expect(renderHook(() => useSandboxCloudAccess()).result.current).toEqual({ platforms: [], readFailed: false });
+  // The fold keeps its value until the reconnect opens.
+  it('answers no platforms from the moment the connection drops', () => {
+    watch.frames = [frame(true)];
+    watch.phase = 'reconnecting';
+    watch.error = { graphQLErrors: [], networkError: new Error('closed') };
+    expect(access()).toEqual({ platforms: undefined, readFailed: false });
   });
 
-  it('says the read failed, and answers no platforms', () => {
-    state.current = { fetching: false, error: new Error('could not read the switches') };
-    expect(renderHook(() => useSandboxCloudAccess()).result.current).toEqual({
-      platforms: undefined,
-      readFailed: true,
-    });
+  it('says the read failed, and answers no platforms, over the ones an earlier frame had', () => {
+    watch.frames = [frame(true)];
+    watch.error = { graphQLErrors: [new Error('could not read the switches')] };
+    expect(access()).toEqual({ platforms: undefined, readFailed: true });
   });
 
-  it('prefers a failed read over the platforms an earlier one answered', () => {
-    state.current = {
-      fetching: false,
-      data: { sandboxCloudAccessGet: [{ target: 'AWS', on: true }] },
-      error: new Error('could not read the switches'),
-    };
-    expect(renderHook(() => useSandboxCloudAccess()).result.current).toEqual({
-      platforms: undefined,
-      readFailed: true,
-    });
+  it('does not take a lost connection for a failed read', () => {
+    watch.error = { graphQLErrors: [], networkError: new Error('closed') };
+    expect(access()).toEqual({ platforms: undefined, readFailed: false });
   });
 });

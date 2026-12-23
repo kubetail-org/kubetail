@@ -28,7 +28,8 @@ export function SandboxNetwork({
   networkAvailable: boolean | undefined;
   networkReason: string;
 }) {
-  const { platforms: cloud, readFailed } = useSandboxCloudAccess();
+  const { platforms, readFailed } = useSandboxCloudAccess();
+  const cloud = platforms?.filter((p) => p.enabled);
   return (
     <Group title="Network" lede="What a sandboxed command can reach.">
       <ul className="divide-y rounded-lg border">
@@ -37,7 +38,7 @@ export function SandboxNetwork({
           {readFailed && "Couldn't load cloud access."}
           {cloud &&
             (cloud.length > 0
-              ? `${list.format(cloud.map((target) => CLOUD_PLATFORM_NAMES[target]))}, through Kubetail. Your sign-in stays outside.`
+              ? `${list.format(cloud.map(({ target }) => CLOUD_PLATFORM_NAMES[target]))}, through Kubetail. Your sign-in stays outside.`
               : 'None. Every cloud platform is off.')}
         </NoteRow>
         <NoteRow label="Everything else">

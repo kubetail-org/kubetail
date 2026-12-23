@@ -98,8 +98,8 @@ notifies `appdb.KeyExecutables`.
 
 **The cloud platform switches are `sandbox.<platform>.enabled` settings**, each on by default
 ([ADR](../../../docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)).
-`CloudPlatformSwitches` reads all four in one read; a value Kubetail cannot use is off. A failed
-read is off everywhere but Settings, which answers the error. Nothing watches the switches.
+`GetCloudPlatformSwitches` reads all four in one read; a value Kubetail cannot use is off. A failed
+read is off, but in Settings an error. `WatchCloudPlatformSwitchesState` sends each write.
 
 **The timestamp settings are `timestamps.timezone`, `timestamps.format` and
 `timestamps.precision`** (`timestamps.go`), for every cluster: how a time is written. A zone is `UTC`, `system`, or a place's IANA name (`timezoneName`) `time.LoadLocation` knows
