@@ -35,4 +35,10 @@ func TestCollectionWatchFrameIDIsItsItems(t *testing.T) {
 		frame := ChatMessageCollectionWatchFrame{Type: CollectionWatchFrameAdded, Message: &ChatMessage{ID: "m1"}}
 		assert.Equal(t, new(MessageID("m1")), frame.ID())
 	})
+	t.Run("run", func(t *testing.T) {
+		t.Parallel()
+		assert.Nil(t, ChatRunCollectionWatchFrame{Type: CollectionWatchFrameBookmark}.ID())
+		frame := ChatRunCollectionWatchFrame{Type: CollectionWatchFrameAdded, Run: &ChatRun{ID: "r1"}}
+		assert.Equal(t, new(RunID("r1")), frame.ID())
+	})
 }

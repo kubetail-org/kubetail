@@ -366,7 +366,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 - [WEB-2](webview.md#web-2), residual. CSP does not govern navigation. Per-engine firing is verified by hand, not by a test.
 - [WEB-7](webview.md#web-7), residual. Local-Server draws no verdict, so the frontend tests are the fence.
-- [WEB-14](webview.md#web-14), By decision. No GraphQL field is served ahead of a consumer. Residual: A mutation with no caller is what review is for.
+- [WEB-14](webview.md#web-14), By decision. No GraphQL field is served ahead of a consumer. Residual: A mutation with no caller is what review is for. `chatRunCollectionWatch`, `chatRunSandboxSet`, `chatRunPermissionModeSet` and `chatRunCancel` have none until the run controls' UI.
 - [WEB-15](webview.md#web-15), By decision, not built. The host forwards only operations the app ships. Residual: CSP reduces injection risk but does not restrict the authority of permitted bundled code.
 - [WEB-16](webview.md#web-16), residual. A label within its bounds shows as the cluster wrote it; macOS's center is checked by hand in a signed build.
 - [WEB-19](webview.md#web-19), residual. A page that runs script can replace the IPC the record is sent through.

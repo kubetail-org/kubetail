@@ -64,7 +64,7 @@ func (j *runJournal) Approve(ctx context.Context, call llm.Block, shown tools.Ap
 	row.Approval = a
 	j.toolCalls, j.openTool = append(j.toolCalls, row), row
 	j.publish(StatusWaitingApproval)
-	s.notify(chatsKey)
+	s.notifyRunMoved(j.chatID)
 
 	d, err := j.waitDecision(ctx, w)
 	if err != nil {
@@ -158,7 +158,7 @@ func (j *runJournal) endApproval(ctx context.Context, w *waiter, a *approval, d 
 	}
 	*a = ended
 	j.publish(StatusStreaming)
-	j.s.notify(chatsKey)
+	j.s.notifyRunMoved(j.chatID)
 	return nil
 }
 
@@ -270,7 +270,7 @@ func (j *runJournal) openAction(ctx context.Context, r tools.ActionRequest) (*ap
 	call.SandboxActions = append(call.SandboxActions, a)
 	j.asking = true
 	j.publish(StatusWaitingApproval)
-	s.notify(chatsKey)
+	s.notifyRunMoved(j.chatID)
 	return a, w, nil
 }
 
@@ -285,7 +285,7 @@ func (j *runJournal) closeAction(ctx context.Context, w *waiter, a *approval, d 
 	if err != nil {
 		a.Status, a.Duration, a.Reason, a.DecidedAt = d.status, d.duration, d.reason, nullMillis(normalizeTime(j.s.now()))
 		j.publish(StatusStreaming)
-		j.s.notify(chatsKey)
+		j.s.notifyRunMoved(j.chatID)
 	}
 	return err
 }

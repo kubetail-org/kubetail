@@ -50,10 +50,39 @@ Neither column has a default, so an insert that names no record fails.
   (`TestAFinishedRunsSessionReadsItsModeLive`). No mode lets that command change the cluster: its
   write is refused before the policy is read (`TestABackgroundGrantRefusesWrites`).
 
+## What reads, sets and stops a run
+
+The webview does, over GraphQL, with the authority it has over the chat's own settings.
+
+- **`chatRunCollectionWatch` serves one chat's runs**: never another chat's, nor a monitor's
+  (`TestTheRunSnapshotIsEveryRunOfTheChat`, `TestAMonitorsRunIsNeverServed`). A failed read ends it
+  with an error (`TestAFailedRunReadEndsTheWatch`).
+- **`chatRunPermissionModeSet` and `chatRunSandboxSet` write through the setters above**, leave the
+  chat alone and carry each refusal's code (`TestChatRunSetsServeTheRun`,
+  `TestChatRunSandboxSetRefusesWhatTheMachineLacks`). Each answers the run its transaction left
+  (`TestASetReturnsTheRunItCommitted`).
+- **`chatRunCancel` stops the run it names alone** (`TestACancelStopsATurnsRun`,
+  `TestACancelStopsASubagentsRun`, `TestACancelReachesOneSubagentAlone`,
+  `TestACancelOfAnEarlierRunLeavesTheTurn`), and not a finished run's background command
+  (`TestACancelOfAFinishedRunLeavesItsTask`). A monitor's run and an unknown id are not found
+  (`TestACancelRefusesARunItCannotName`).
+- **A cancel that answers true decides how the run ends**
+  (`TestACancelThatClaimsFirstWinsOverATurnsAnswer`,
+  `TestACancelThatClaimsFirstWinsOverASubagentsEnd`), and one that answers false changes nothing
+  (`TestACancelAfterATurnsEndIsFixedAnswersFalse`,
+  `TestACancelAfterASubagentsEndIsFixedAnswersFalse`), a repeat once the cancelled end is written
+  included (`TestACancelAfterATurnsCancelledEndIsWrittenAnswersFalse`,
+  `TestACancelAfterASubagentsCancelledEndIsWrittenAnswersFalse`).
+- **A subagent cancelled before it starts never asks its model**, and its run is kept, whichever of
+  its cancel and its parent's came first (`TestACancelBeforeASubagentStartsKeepsItsRun`). One that comes as the loop launches
+  reaches it before its first model call
+  (`TestAStopAfterTheLaunchIsDecidedReachesTheLoop`, `TestACancelAsASubagentLaunchesAsksNoModel`). Once the
+  parent's has claimed the start's rollback, the subagent's answers false
+  (`TestACancelAfterTheRollbackIsClaimedAnswersFalse`).
+
 ## What a set refuses
 
-Only the chat service's own callers can set a run: no GraphQL field reaches the setters. Each refusal
-writes nothing.
+Each refusal writes nothing.
 
 - A monitor's run and an unknown id are not found, and a run that is not active is not active
   (`TestASetRefusesARunItCannotChange`).
@@ -86,3 +115,9 @@ account's mode (`TestReadPolicy_CloudAccountModeStillCaps`) and the cloud platfo
   there. Each such request still waits for the user. A command already in the sandbox with network
   keeps it unasked. Stopping the work is what ends it.
 - **A subagent can be looser than its parent**, when the parent is set tighter after it started.
+- **The run's read, sets and cancel are served before the webview calls them** (WEB-14). Their UI
+  follows this sequence. A compromised page gains the set and the cancel of one run, where it could
+  already set the chat, send under it and stop its turn and its agents.
+- **A cancel promises the claim, not the write.** A cancelled subagent whose last writes fail stays
+  running on its row until the next start marks it failed
+  (`TestACancelledSubagentWhoseEndIsUnwrittenStaysRunning`).

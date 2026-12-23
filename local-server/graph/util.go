@@ -121,6 +121,9 @@ var chatRefusals = []struct {
 	{chat.ErrBadRequest, gqlerrors.ErrValidationError},
 	{chat.ErrChatGone, gqlerrors.ErrRecordNotFound},
 	{chat.ErrClusterGone, gqlerrors.ErrRecordNotFound},
+	{chat.ErrRunGone, gqlerrors.ErrRecordNotFound},
+	// The set is sound, and the run's state refuses it.
+	{chat.ErrRunNotActive, gqlerrors.ErrConflict},
 	{chat.ErrTurnInFlight, gqlerrors.ErrConflict},
 	// A Retry overlapping its first attempt stays held, as that attempt may yet land.
 	{chat.ErrRequestInFlight, gqlerrors.ErrConflict},

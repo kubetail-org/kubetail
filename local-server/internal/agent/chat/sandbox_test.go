@@ -751,20 +751,27 @@ func TestWhatASetDoesNotWithdraw(t *testing.T) {
 
 	readFile := approvingTool{name: "file", approval: tools.Approval{Cwd: "/work"}}
 	for name, tc := range map[string]struct {
-		tool  tools.Tool
-		call  llm.Block
-		patch SandboxSettingsPatch
+		tool    tools.Tool
+		call    llm.Block
+		patch   SandboxSettingsPatch
+		outside bool
 	}{
-		"a network request, on a set of network": {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), networkPatch(true)},
-		"a file request, on a set of the switch": {readFile, llm.StagedCall("file", `{}`), SandboxSettingsPatch{Enabled: new(false)}},
+		"a network request, on a set of network":        {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), networkPatch(true), false},
+		"an outside request, on the switch's own value": {&commandTool{name: "sh"}, commandCall, SandboxSettingsPatch{Enabled: new(false)}, true},
+		"an outside request, on a set of network":       {&commandTool{name: "sh"}, commandCall, networkPatch(true), true},
+		"a file request, on a set of the switch":        {readFile, llm.StagedCall("file", `{}`), SandboxSettingsPatch{Enabled: new(false)}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
 			s := startServiceWithTool(t, tc.tool)
 			s.sandboxState = withNetwork
+			var chatID *ChatID
+			if tc.outside {
+				chatID = new(outsideChat(t, s).ID)
+			}
 			fakeOf(s).SetToolCalls(tc.call)
-			msg := send(t, s, nil, "1", "hi")
+			msg := send(t, s, chatID, "1", "hi")
 			_, id := awaitRequest(t, s, msg)
 
 			patchRunSandbox(t, s, msg.RunID, tc.patch)

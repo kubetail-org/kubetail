@@ -56,6 +56,7 @@ type ResolverRoot interface {
 	Chat() ChatResolver
 	ChatGPTConnection() ChatGPTConnectionResolver
 	ChatMessage() ChatMessageResolver
+	ChatRun() ChatRunResolver
 	Cluster() ClusterResolver
 	ClusterCache() ClusterCacheResolver
 	ClusterCachedDataObject() ClusterCachedDataObjectResolver
@@ -168,6 +169,27 @@ type ComplexityRoot struct {
 		Effort     func(childComplexity int) int
 		ModelID    func(childComplexity int) int
 		ProviderID func(childComplexity int) int
+	}
+
+	ChatRun struct {
+		Active           func(childComplexity int) int
+		ChatID           func(childComplexity int) int
+		CreatedAt        func(childComplexity int) int
+		FinishedAt       func(childComplexity int) int
+		ID               func(childComplexity int) int
+		Model            func(childComplexity int) int
+		ParentRunID      func(childComplexity int) int
+		ParentToolCallID func(childComplexity int) int
+		PermissionMode   func(childComplexity int) int
+		Sandbox          func(childComplexity int) int
+		StartedAt        func(childComplexity int) int
+		Status           func(childComplexity int) int
+	}
+
+	ChatRunCollectionWatchFrame struct {
+		ID   func(childComplexity int) int
+		Run  func(childComplexity int) int
+		Type func(childComplexity int) int
 	}
 
 	Citation struct {
@@ -955,6 +977,9 @@ type ComplexityRoot struct {
 		ChatPermissionRuleRemove        func(childComplexity int, chatID apimeta.ChatID, id string) int
 		ChatRename                      func(childComplexity int, id apimeta.ChatID, title string) int
 		ChatResend                      func(childComplexity int, chatID apimeta.ChatID, fromID chat.MessageID, providerID string, modelID string, effort string, requestID string, content string, attachments []*model.ChatAttachmentInput) int
+		ChatRunCancel                   func(childComplexity int, runID chat.RunID) int
+		ChatRunPermissionModeSet        func(childComplexity int, runID chat.RunID, mode permissions.Mode) int
+		ChatRunSandboxSet               func(childComplexity int, runID chat.RunID, patch chat.SandboxSettingsPatch) int
 		ChatSandboxSet                  func(childComplexity int, id apimeta.ChatID, patch chat.SandboxSettingsPatch) int
 		ChatSend                        func(childComplexity int, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettings, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) int
 		ClusterCacheClear               func(childComplexity int, id apimeta.ObjectID) int
@@ -1261,6 +1286,7 @@ type ComplexityRoot struct {
 		ChatCollectionWatch                    func(childComplexity int) int
 		ChatGPTConnectionStateWatch            func(childComplexity int) int
 		ChatMessageCollectionWatch             func(childComplexity int, chatID apimeta.ChatID) int
+		ChatRunCollectionWatch                 func(childComplexity int, chatID apimeta.ChatID) int
 		ClusterCacheCollectionWatch            func(childComplexity int) int
 		ClusterCacheHealthKeyedStateWatch      func(childComplexity int) int
 		ClusterCacheStatsStateWatch            func(childComplexity int, id apimeta.ClusterID, cacheID apimeta.ObjectID) int
@@ -1398,6 +1424,9 @@ type ChatMessageResolver interface {
 	ToolCalls(ctx context.Context, obj *chat.ChatMessage) ([]*chat.ToolCall, error)
 	Citations(ctx context.Context, obj *chat.ChatMessage) ([]*llm.Citation, error)
 }
+type ChatRunResolver interface {
+	Model(ctx context.Context, obj *chat.ChatRun) (*model.ChatModel, error)
+}
 type ClusterResolver interface {
 	Caches(ctx context.Context, obj *cluster.Cluster) ([]*cluster.ClusterCache, error)
 	Events(ctx context.Context, obj *cluster.Cluster, category *string, limit *int) ([]*cluster.Event, error)
@@ -1493,6 +1522,9 @@ type MutationResolver interface {
 	ChatRename(ctx context.Context, id apimeta.ChatID, title string) (*chat.Chat, error)
 	ChatSandboxSet(ctx context.Context, id apimeta.ChatID, patch chat.SandboxSettingsPatch) (*chat.Chat, error)
 	ChatPermissionModeSet(ctx context.Context, chatID apimeta.ChatID, mode permissions.Mode) (*chat.Chat, error)
+	ChatRunSandboxSet(ctx context.Context, runID chat.RunID, patch chat.SandboxSettingsPatch) (*chat.ChatRun, error)
+	ChatRunPermissionModeSet(ctx context.Context, runID chat.RunID, mode permissions.Mode) (*chat.ChatRun, error)
+	ChatRunCancel(ctx context.Context, runID chat.RunID) (bool, error)
 	ChatModelSet(ctx context.Context, chatID apimeta.ChatID, providerID string, modelID string, effort string) (*chat.Chat, error)
 	ChatDelete(ctx context.Context, id apimeta.ChatID) (bool, error)
 	SandboxDefaultSet(ctx context.Context, clusterID *apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error)
@@ -1605,6 +1637,7 @@ type SubscriptionResolver interface {
 	ClusterCachedDataOverviewStateWatch(ctx context.Context, id apimeta.ClusterID, cacheID apimeta.ObjectID, namespace string) (<-chan *cluster.ClusterCachedDataOverview, error)
 	ChatCollectionWatch(ctx context.Context) (<-chan *chat.ChatCollectionWatchFrame, error)
 	ChatMessageCollectionWatch(ctx context.Context, chatID apimeta.ChatID) (<-chan *chat.ChatMessageCollectionWatchFrame, error)
+	ChatRunCollectionWatch(ctx context.Context, chatID apimeta.ChatID) (<-chan *chat.ChatRunCollectionWatchFrame, error)
 	MonitorTargetCollectionWatch(ctx context.Context) (<-chan *monitor.MonitorTargetCollectionWatchFrame, error)
 	IncidentCollectionWatch(ctx context.Context) (<-chan *monitor.IncidentCollectionWatchFrame, error)
 	IncidentOccurrenceEventFeed(ctx context.Context, incidentID monitor.IncidentID) (<-chan *monitor.IncidentOccurrenceEventFeedFrame, error)
@@ -2003,6 +2036,98 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.ChatModel.ProviderID(childComplexity), true
+
+	case "ChatRun.active":
+		if e.ComplexityRoot.ChatRun.Active == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.Active(childComplexity), true
+	case "ChatRun.chatID":
+		if e.ComplexityRoot.ChatRun.ChatID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.ChatID(childComplexity), true
+	case "ChatRun.createdAt":
+		if e.ComplexityRoot.ChatRun.CreatedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.CreatedAt(childComplexity), true
+	case "ChatRun.finishedAt":
+		if e.ComplexityRoot.ChatRun.FinishedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.FinishedAt(childComplexity), true
+	case "ChatRun.id":
+		if e.ComplexityRoot.ChatRun.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.ID(childComplexity), true
+	case "ChatRun.model":
+		if e.ComplexityRoot.ChatRun.Model == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.Model(childComplexity), true
+	case "ChatRun.parentRunID":
+		if e.ComplexityRoot.ChatRun.ParentRunID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.ParentRunID(childComplexity), true
+	case "ChatRun.parentToolCallID":
+		if e.ComplexityRoot.ChatRun.ParentToolCallID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.ParentToolCallID(childComplexity), true
+	case "ChatRun.permissionMode":
+		if e.ComplexityRoot.ChatRun.PermissionMode == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.PermissionMode(childComplexity), true
+	case "ChatRun.sandbox":
+		if e.ComplexityRoot.ChatRun.Sandbox == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.Sandbox(childComplexity), true
+	case "ChatRun.startedAt":
+		if e.ComplexityRoot.ChatRun.StartedAt == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.StartedAt(childComplexity), true
+	case "ChatRun.status":
+		if e.ComplexityRoot.ChatRun.Status == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRun.Status(childComplexity), true
+
+	case "ChatRunCollectionWatchFrame.id":
+		if e.ComplexityRoot.ChatRunCollectionWatchFrame.ID == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRunCollectionWatchFrame.ID(childComplexity), true
+	case "ChatRunCollectionWatchFrame.run":
+		if e.ComplexityRoot.ChatRunCollectionWatchFrame.Run == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRunCollectionWatchFrame.Run(childComplexity), true
+	case "ChatRunCollectionWatchFrame.type":
+		if e.ComplexityRoot.ChatRunCollectionWatchFrame.Type == nil {
+			break
+		}
+
+		return e.ComplexityRoot.ChatRunCollectionWatchFrame.Type(childComplexity), true
 
 	case "Citation.citedText":
 		if e.ComplexityRoot.Citation.CitedText == nil {
@@ -5161,6 +5286,39 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Mutation.ChatResend(childComplexity, args["chatID"].(apimeta.ChatID), args["fromID"].(chat.MessageID), args["providerID"].(string), args["modelID"].(string), args["effort"].(string), args["requestID"].(string), args["content"].(string), args["attachments"].([]*model.ChatAttachmentInput)), true
+	case "Mutation.chatRunCancel":
+		if e.ComplexityRoot.Mutation.ChatRunCancel == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_chatRunCancel_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChatRunCancel(childComplexity, args["runID"].(chat.RunID)), true
+	case "Mutation.chatRunPermissionModeSet":
+		if e.ComplexityRoot.Mutation.ChatRunPermissionModeSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_chatRunPermissionModeSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChatRunPermissionModeSet(childComplexity, args["runID"].(chat.RunID), args["mode"].(permissions.Mode)), true
+	case "Mutation.chatRunSandboxSet":
+		if e.ComplexityRoot.Mutation.ChatRunSandboxSet == nil {
+			break
+		}
+
+		args, err := ec.field_Mutation_chatRunSandboxSet_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Mutation.ChatRunSandboxSet(childComplexity, args["runID"].(chat.RunID), args["patch"].(chat.SandboxSettingsPatch)), true
 	case "Mutation.chatSandboxSet":
 		if e.ComplexityRoot.Mutation.ChatSandboxSet == nil {
 			break
@@ -6712,6 +6870,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Subscription.ChatMessageCollectionWatch(childComplexity, args["chatID"].(apimeta.ChatID)), true
+	case "Subscription.chatRunCollectionWatch":
+		if e.ComplexityRoot.Subscription.ChatRunCollectionWatch == nil {
+			break
+		}
+
+		args, err := ec.field_Subscription_chatRunCollectionWatch_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Subscription.ChatRunCollectionWatch(childComplexity, args["chatID"].(apimeta.ChatID)), true
 	case "Subscription.clusterCacheCollectionWatch":
 		if e.ComplexityRoot.Subscription.ClusterCacheCollectionWatch == nil {
 			break
@@ -7615,6 +7784,48 @@ func (ec *executionContext) childFields_ChatModel(ctx context.Context, field gra
 		return ec.fieldContext_ChatModel_effort(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type ChatModel", field.Name)
+}
+
+func (ec *executionContext) childFields_ChatRun(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "id":
+		return ec.fieldContext_ChatRun_id(ctx, field)
+	case "chatID":
+		return ec.fieldContext_ChatRun_chatID(ctx, field)
+	case "parentRunID":
+		return ec.fieldContext_ChatRun_parentRunID(ctx, field)
+	case "parentToolCallID":
+		return ec.fieldContext_ChatRun_parentToolCallID(ctx, field)
+	case "status":
+		return ec.fieldContext_ChatRun_status(ctx, field)
+	case "active":
+		return ec.fieldContext_ChatRun_active(ctx, field)
+	case "model":
+		return ec.fieldContext_ChatRun_model(ctx, field)
+	case "permissionMode":
+		return ec.fieldContext_ChatRun_permissionMode(ctx, field)
+	case "sandbox":
+		return ec.fieldContext_ChatRun_sandbox(ctx, field)
+	case "createdAt":
+		return ec.fieldContext_ChatRun_createdAt(ctx, field)
+	case "startedAt":
+		return ec.fieldContext_ChatRun_startedAt(ctx, field)
+	case "finishedAt":
+		return ec.fieldContext_ChatRun_finishedAt(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ChatRun", field.Name)
+}
+
+func (ec *executionContext) childFields_ChatRunCollectionWatchFrame(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "type":
+		return ec.fieldContext_ChatRunCollectionWatchFrame_type(ctx, field)
+	case "id":
+		return ec.fieldContext_ChatRunCollectionWatchFrame_id(ctx, field)
+	case "run":
+		return ec.fieldContext_ChatRunCollectionWatchFrame_run(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type ChatRunCollectionWatchFrame", field.Name)
 }
 
 func (ec *executionContext) childFields_Citation(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -10183,6 +10394,64 @@ func (ec *executionContext) field_Mutation_chatResend_args(ctx context.Context, 
 	return args, nil
 }
 
+func (ec *executionContext) field_Mutation_chatRunCancel_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "runID",
+		func(ctx context.Context, v any) (chat.RunID, error) {
+			return ec.unmarshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["runID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_chatRunPermissionModeSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "runID",
+		func(ctx context.Context, v any) (chat.RunID, error) {
+			return ec.unmarshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["runID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "mode",
+		func(ctx context.Context, v any) (permissions.Mode, error) {
+			return ec.unmarshalNPermissionMode2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["mode"] = arg1
+	return args, nil
+}
+
+func (ec *executionContext) field_Mutation_chatRunSandboxSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "runID",
+		func(ctx context.Context, v any) (chat.RunID, error) {
+			return ec.unmarshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["runID"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "patch",
+		func(ctx context.Context, v any) (chat.SandboxSettingsPatch, error) {
+			return ec.unmarshalNSandboxSettingsPatch2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐSandboxSettingsPatch(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["patch"] = arg1
+	return args, nil
+}
+
 func (ec *executionContext) field_Mutation_chatSandboxSet_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
@@ -11322,6 +11591,20 @@ func (ec *executionContext) field_Query_permissionRuleList_args(ctx context.Cont
 }
 
 func (ec *executionContext) field_Subscription_chatMessageCollectionWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
+		func(ctx context.Context, v any) (apimeta.ChatID, error) {
+			return ec.unmarshalNChatID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐChatID(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["chatID"] = arg0
+	return args, nil
+}
+
+func (ec *executionContext) field_Subscription_chatRunCollectionWatch_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "chatID",
@@ -13190,6 +13473,378 @@ func (ec *executionContext) _ChatModel_effort(ctx context.Context, field graphql
 }
 func (ec *executionContext) fieldContext_ChatModel_effort(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("ChatModel", field, false, false, "String")
+}
+
+func (ec *executionContext) _ChatRun_id(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v chat.RunID) graphql.Marshaler {
+			return ec.marshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "ChatRunID")
+}
+
+func (ec *executionContext) _ChatRun_chatID(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_chatID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ChatID, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v apimeta.ChatID) graphql.Marshaler {
+			return ec.marshalNChatID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐChatID(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_chatID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "ChatID")
+}
+
+func (ec *executionContext) _ChatRun_parentRunID(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_parentRunID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ParentRunID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.RunID) graphql.Marshaler {
+			return ec.marshalOChatRunID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_parentRunID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, true, false, "ChatRunID")
+}
+
+func (ec *executionContext) _ChatRun_parentToolCallID(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_parentToolCallID(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ParentToolCallID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.ToolCallID) graphql.Marshaler {
+			return ec.marshalOToolCallID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐToolCallID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_parentToolCallID(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, true, false, "ToolCallID")
+}
+
+func (ec *executionContext) _ChatRun_status(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_status(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Status, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v chat.RunStatus) graphql.Marshaler {
+			return ec.marshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_status(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "ChatRunStatus")
+}
+
+func (ec *executionContext) _ChatRun_active(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_active(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Active, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_active(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "Boolean")
+}
+
+func (ec *executionContext) _ChatRun_model(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_model(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return ec.Resolvers.ChatRun().Model(ctx, obj)
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.ChatModel) graphql.Marshaler {
+			return ec.marshalNChatModel2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋgraphᚋmodelᚐChatModel(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_model(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChatRun",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatModel(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ChatRun_permissionMode(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_permissionMode(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.PermissionMode, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v permissions.Mode) graphql.Marshaler {
+			return ec.marshalNPermissionMode2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋrunᚋpermissionsᚐMode(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_permissionMode(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "PermissionMode")
+}
+
+func (ec *executionContext) _ChatRun_sandbox(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_sandbox(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Sandbox, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v chat.SandboxSettings) graphql.Marshaler {
+			return ec.marshalNSandboxSettings2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐSandboxSettings(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_sandbox(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChatRun",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_SandboxSettings(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _ChatRun_createdAt(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_createdAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.CreatedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalNTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_createdAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ChatRun_startedAt(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_startedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StartedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_startedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ChatRun_finishedAt(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRun) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRun_finishedAt(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.FinishedAt, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v time.Time) graphql.Marshaler {
+			return ec.marshalOTime2timeᚐTime(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRun_finishedAt(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRun", field, false, false, "Time")
+}
+
+func (ec *executionContext) _ChatRunCollectionWatchFrame_type(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRunCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRunCollectionWatchFrame_type(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Type, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v apimeta.CollectionWatchFrameType) graphql.Marshaler {
+			return ec.marshalNCollectionWatchFrameType2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋlibᚋapimetaᚐCollectionWatchFrameType(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRunCollectionWatchFrame_type(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRunCollectionWatchFrame", field, false, false, "CollectionWatchFrameType")
+}
+
+func (ec *executionContext) _ChatRunCollectionWatchFrame_id(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRunCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRunCollectionWatchFrame_id(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.ID(), nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.RunID) graphql.Marshaler {
+			return ec.marshalOChatRunID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRunCollectionWatchFrame_id(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("ChatRunCollectionWatchFrame", field, true, false, "ChatRunID")
+}
+
+func (ec *executionContext) _ChatRunCollectionWatchFrame_run(ctx context.Context, field graphql.CollectedField, obj *chat.ChatRunCollectionWatchFrame) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_ChatRunCollectionWatchFrame_run(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Run, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.ChatRun) graphql.Marshaler {
+			return ec.marshalOChatRun2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRun(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_ChatRunCollectionWatchFrame_run(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "ChatRunCollectionWatchFrame",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatRun(ctx, field)
+		},
+	}
+	return fc, nil
 }
 
 func (ec *executionContext) _Citation_type(ctx context.Context, field graphql.CollectedField, obj *llm.Citation) (ret graphql.Marshaler) {
@@ -25819,6 +26474,138 @@ func (ec *executionContext) fieldContext_Mutation_chatPermissionModeSet(ctx cont
 	return fc, nil
 }
 
+func (ec *executionContext) _Mutation_chatRunSandboxSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_chatRunSandboxSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChatRunSandboxSet(ctx, fc.Args["runID"].(chat.RunID), fc.Args["patch"].(chat.SandboxSettingsPatch))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.ChatRun) graphql.Marshaler {
+			return ec.marshalNChatRun2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRun(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_chatRunSandboxSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatRun(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_chatRunSandboxSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_chatRunPermissionModeSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_chatRunPermissionModeSet(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChatRunPermissionModeSet(ctx, fc.Args["runID"].(chat.RunID), fc.Args["mode"].(permissions.Mode))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.ChatRun) graphql.Marshaler {
+			return ec.marshalNChatRun2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRun(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_chatRunPermissionModeSet(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatRun(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_chatRunPermissionModeSet_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
+func (ec *executionContext) _Mutation_chatRunCancel(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Mutation_chatRunCancel(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Mutation().ChatRunCancel(ctx, fc.Args["runID"].(chat.RunID))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Mutation_chatRunCancel(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Mutation",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return nil, errors.New("field of type Boolean does not have child fields")
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Mutation_chatRunCancel_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Mutation_chatModelSet(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -32422,6 +33209,50 @@ func (ec *executionContext) fieldContext_Subscription_chatMessageCollectionWatch
 	return fc, nil
 }
 
+func (ec *executionContext) _Subscription_chatRunCollectionWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
+	return graphql.ResolveFieldStream(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Subscription_chatRunCollectionWatch(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Subscription().ChatRunCollectionWatch(ctx, fc.Args["chatID"].(apimeta.ChatID))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *chat.ChatRunCollectionWatchFrame) graphql.Marshaler {
+			return ec.marshalNChatRunCollectionWatchFrame2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRunCollectionWatchFrame(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Subscription_chatRunCollectionWatch(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Subscription",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_ChatRunCollectionWatchFrame(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Subscription_chatRunCollectionWatch_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Subscription_monitorTargetCollectionWatch(ctx context.Context, field graphql.CollectedField) (ret func(ctx context.Context) graphql.Marshaler) {
 	return graphql.ResolveFieldStream(
 		ctx,
@@ -37400,6 +38231,138 @@ func (ec *executionContext) _ChatModel(ctx context.Context, sel ast.SelectionSet
 		case "effort":
 			out.Values[i] = ec._ChatModel_effort(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var chatRunImplementors = []string{"ChatRun"}
+
+func (ec *executionContext) _ChatRun(ctx context.Context, sel ast.SelectionSet, obj *chat.ChatRun) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, chatRunImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ChatRun")
+		case "id":
+			out.Values[i] = ec._ChatRun_id(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "chatID":
+			out.Values[i] = ec._ChatRun_chatID(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "parentRunID":
+			out.Values[i] = ec._ChatRun_parentRunID(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "parentToolCallID":
+			out.Values[i] = ec._ChatRun_parentToolCallID(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "status":
+			out.Values[i] = ec._ChatRun_status(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "active":
+			out.Values[i] = ec._ChatRun_active(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "model":
+			out.ResolveConcurrently(ec.OperationContext, &deferred, i,
+				true, true,
+				func(ctx context.Context) graphql.Marshaler {
+					return ec._ChatRun_model(ctx, field, obj)
+				})
+		case "permissionMode":
+			out.Values[i] = ec._ChatRun_permissionMode(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "sandbox":
+			out.Values[i] = ec._ChatRun_sandbox(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "createdAt":
+			out.Values[i] = ec._ChatRun_createdAt(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "startedAt":
+			out.Values[i] = ec._ChatRun_startedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		case "finishedAt":
+			out.Values[i] = ec._ChatRun_finishedAt(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				atomic.AddUint32(&out.Invalids, 1)
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	if n := len(deferred.Defers); n > 0 {
+		atomic.AddInt32(&ec.Deferred, int32(min(n, math.MaxInt32)))
+		ec.ProcessDeferredGroup(deferred)
+	}
+
+	return out
+}
+
+var chatRunCollectionWatchFrameImplementors = []string{"ChatRunCollectionWatchFrame"}
+
+func (ec *executionContext) _ChatRunCollectionWatchFrame(ctx context.Context, sel ast.SelectionSet, obj *chat.ChatRunCollectionWatchFrame) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, chatRunCollectionWatchFrameImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferred := graphql.NewDeferredGroup(ctx)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("ChatRunCollectionWatchFrame")
+		case "type":
+			out.Values[i] = ec._ChatRunCollectionWatchFrame_type(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "id":
+			out.Values[i] = ec._ChatRunCollectionWatchFrame_id(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "run":
+			out.Values[i] = ec._ChatRunCollectionWatchFrame_run(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
 		default:
@@ -42677,6 +43640,27 @@ func (ec *executionContext) _Mutation(ctx context.Context, sel ast.SelectionSet)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "chatRunSandboxSet":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_chatRunSandboxSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "chatRunPermissionModeSet":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_chatRunPermissionModeSet(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "chatRunCancel":
+			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
+				return ec._Mutation_chatRunCancel(ctx, field)
+			})
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "chatModelSet":
 			out.Values[i] = ec.OperationContext.RootResolverMiddleware(innerCtx, func(ctx context.Context) (res graphql.Marshaler) {
 				return ec._Mutation_chatModelSet(ctx, field)
@@ -44817,6 +45801,8 @@ func (ec *executionContext) _Subscription(ctx context.Context, sel ast.Selection
 		return ec._Subscription_chatCollectionWatch(ctx, fields[0])
 	case "chatMessageCollectionWatch":
 		return ec._Subscription_chatMessageCollectionWatch(ctx, fields[0])
+	case "chatRunCollectionWatch":
+		return ec._Subscription_chatRunCollectionWatch(ctx, fields[0])
 	case "monitorTargetCollectionWatch":
 		return ec._Subscription_monitorTargetCollectionWatch(ctx, fields[0])
 	case "incidentCollectionWatch":
@@ -45994,6 +46980,71 @@ func (ec *executionContext) marshalNChatModel2ᚖgithubᚗcomᚋkubetailᚑorg�
 	}
 	return ec._ChatModel(ctx, sel, v)
 }
+
+func (ec *executionContext) marshalNChatRun2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRun(ctx context.Context, sel ast.SelectionSet, v *chat.ChatRun) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ChatRun!")
+		return graphql.Null
+	}
+	return ec._ChatRun(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNChatRunCollectionWatchFrame2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRunCollectionWatchFrame(ctx context.Context, sel ast.SelectionSet, v *chat.ChatRunCollectionWatchFrame) graphql.Marshaler {
+	if v == nil {
+		graphql.AddInvalidNullError(ctx, "ChatRunCollectionWatchFrame!")
+		return graphql.Null
+	}
+	return ec._ChatRunCollectionWatchFrame(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx context.Context, v any) (chat.RunID, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := chat.RunID(tmp)
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNChatRunID2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx context.Context, sel ast.SelectionSet, v chat.RunID) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(string(v))
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "ChatRunID!")
+	}
+	return res
+}
+
+func (ec *executionContext) unmarshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus(ctx context.Context, v any) (chat.RunStatus, error) {
+	tmp, err := graphql.UnmarshalString(v)
+	res := unmarshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus[tmp]
+	return res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus(ctx context.Context, sel ast.SelectionSet, v chat.RunStatus) graphql.Marshaler {
+	_ = sel
+	res := graphql.MarshalString(marshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus[v])
+	if res == graphql.Null {
+		graphql.AddInvalidNullFromMarshaler(ctx, "ChatRunStatus!")
+	}
+	return res
+}
+
+var (
+	unmarshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus = map[string]chat.RunStatus{
+		"Queued":          chat.RunQueued,
+		"Running":         chat.RunRunning,
+		"WaitingApproval": chat.RunWaitingApproval,
+		"Succeeded":       chat.RunSucceeded,
+		"Failed":          chat.RunFailed,
+		"Cancelled":       chat.RunCancelled,
+	}
+	marshalNChatRunStatus2githubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunStatus = map[chat.RunStatus]string{
+		chat.RunQueued:          "Queued",
+		chat.RunRunning:         "Running",
+		chat.RunWaitingApproval: "WaitingApproval",
+		chat.RunSucceeded:       "Succeeded",
+		chat.RunFailed:          "Failed",
+		chat.RunCancelled:       "Cancelled",
+	}
+)
 
 func (ec *executionContext) marshalNCitation2ᚕᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋllmᚐCitationᚄ(ctx context.Context, sel ast.SelectionSet, v []*llm.Citation) graphql.Marshaler {
 	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
@@ -48794,6 +49845,32 @@ func (ec *executionContext) marshalOChatMessage2ᚖgithubᚗcomᚋkubetailᚑorg
 		return graphql.Null
 	}
 	return ec._ChatMessage(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalOChatRun2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐChatRun(ctx context.Context, sel ast.SelectionSet, v *chat.ChatRun) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	return ec._ChatRun(ctx, sel, v)
+}
+
+func (ec *executionContext) unmarshalOChatRunID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx context.Context, v any) (*chat.RunID, error) {
+	if v == nil {
+		return nil, nil
+	}
+	tmp, err := graphql.UnmarshalString(v)
+	res := chat.RunID(tmp)
+	return &res, graphql.ErrorOnPath(ctx, err)
+}
+
+func (ec *executionContext) marshalOChatRunID2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋagentᚋchatᚐRunID(ctx context.Context, sel ast.SelectionSet, v *chat.RunID) graphql.Marshaler {
+	if v == nil {
+		return graphql.Null
+	}
+	_ = sel
+	_ = ctx
+	res := graphql.MarshalString(string(*v))
+	return res
 }
 
 func (ec *executionContext) marshalOCluster2ᚖgithubᚗcomᚋkubetailᚑorgᚋkubetailᚋlocalᚑserverᚋinternalᚋservicesᚋclusterᚐCluster(ctx context.Context, sel ast.SelectionSet, v *cluster.Cluster) graphql.Marshaler {

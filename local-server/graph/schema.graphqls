@@ -1211,6 +1211,9 @@ scalar ChatID
 "The identity of one message (a UUID string on the wire). Never a `ChatID`."
 scalar MessageID
 
+"The identity of one run of a chat (a UUID string on the wire)."
+scalar ChatRunID
+
 """
 Who produced a message, matching the Messages API wire vocabulary. Not a display hint:
 a `User` message carrying only tool results is machinery, not something a person typed.
@@ -1869,6 +1872,39 @@ enum ToolCallStatus {
   Interrupted
 }
 
+"A run of a chat, with the settings it works under."
+type ChatRun {
+  id: ChatRunID!
+  chatID: ChatID!
+  "The run that started this one; null for a run a message or a notice started."
+  parentRunID: ChatRunID
+  "The Agent call that started a subagent's run; null for every other."
+  parentToolCallID: ToolCallID
+  status: ChatRunStatus!
+  "Whether the run is not finished, or a background task it started still runs. Only an active run takes a set."
+  active: Boolean!
+  model: ChatModel!
+  permissionMode: PermissionMode!
+  sandbox: SandboxSettings!
+  createdAt: Time!
+  "Null until the run starts. A subagent's run starts as it is created, so one cancelled before it asked its model has a start too."
+  startedAt: Time
+  "Null until the run finishes."
+  finishedAt: Time
+}
+
+"Where a run is. `Succeeded`, `Failed` and `Cancelled` are finished."
+enum ChatRunStatus {
+  Queued
+  Running
+  "Stopped on a request the user has not decided."
+  WaitingApproval
+  Succeeded
+  Failed
+  "Stopped by `chatRunCancel`, `chatCancel`, `backgroundTaskStop` or shutdown."
+  Cancelled
+}
+
 type ChatCollectionWatchFrame {
   type: CollectionWatchFrameType!
   "The chat's `id`, set on every frame but the `Bookmark`. The client keys on it."
@@ -1889,6 +1925,15 @@ type ChatMessageCollectionWatchFrame {
   changed nothing, and adds no loading boundary. It never goes down.
   """
   revision: Int
+}
+
+"One frame on the `chatRunCollectionWatch` stream: a change and the run it affected, or the `Bookmark` closing the snapshot."
+type ChatRunCollectionWatchFrame {
+  type: CollectionWatchFrameType!
+  "The run's `id`, set on every frame but the `Bookmark`. The client keys on it."
+  id: ChatRunID
+  "The affected run. On `Deleted`, its last-known state; remove by `id`. Always set on `Added` and `Modified`; null on `Bookmark`."
+  run: ChatRun
 }
 
 # --- Logs ---
@@ -3211,6 +3256,15 @@ type Mutation {
   "Set the chat's permission mode. The chat's next run starts with it: it reaches no active run. Nothing caps it but a cloud account's mode, on that account's actions. Refused with `KUBETAIL_VALIDATION_ERROR` for `Auto`, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Leaves `updatedAt` alone. Returns the record it committed."
   chatPermissionModeSet(chatID: ChatID!, mode: PermissionMode!): Chat!
 
+  "Set the fields of an active run's sandbox the patch names. It reaches that run alone: its next action or command, a running command's next request, and a subagent it starts afterwards. A change of the side the run's commands run on withdraws those waiting for an answer. Refused with `KUBETAIL_VALIDATION_ERROR` for what `chatSandboxSet` refuses, `KUBETAIL_CONFLICT` for a run that is not active, and `KUBETAIL_RECORD_NOT_FOUND` for a monitor's run and one that is gone. Returns the run it committed; a later change arrives on `chatRunCollectionWatch`."
+  chatRunSandboxSet(runID: ChatRunID!, patch: SandboxSettingsPatch!): ChatRun!
+
+  "Set an active run's permission mode. It reaches that run alone, as `chatRunSandboxSet` does, and a request already waiting still waits. Refused with `KUBETAIL_VALIDATION_ERROR` for `Auto`, and otherwise as `chatRunSandboxSet` is. Returns the run it committed."
+  chatRunPermissionModeSet(runID: ChatRunID!, mode: PermissionMode!): ChatRun!
+
+  "Stop one run: a chat's as `chatCancel` stops its turn, a subagent's as `backgroundTaskStop` stops its Agent call. Returns true when the cancel decided how the run ends, and `chatRunCollectionWatch` delivers it `Cancelled` once that is written; false, changing nothing, when the run's own end was decided first, though its `status` may not say so yet. The background tasks the run started keep running. Refused with `KUBETAIL_RECORD_NOT_FOUND` for a monitor's run and one that is gone."
+  chatRunCancel(runID: ChatRunID!): Boolean!
+
   "Set the chat's model: what its next notice turn, the turn a background task's end starts, runs on, and so the provider the chat's history goes to with no send. Only the user's pick in the composer calls it. A send names its own model and leaves this alone. Refused as `chatSend` refuses a model the catalog cannot run, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. `effort` is empty for a model with no such knob. Leaves `updatedAt` alone. Returns the record it committed."
   chatModelSet(chatID: ChatID!, providerID: String!, modelID: String!, effort: String!): Chat!
 
@@ -3476,6 +3530,14 @@ type Subscription {
   `Deleted` and its messages' come from two pumps and land in either order.
   """
   chatMessageCollectionWatch(chatID: ChatID!): ChatMessageCollectionWatchFrame!
+
+  """
+  A collection watch of one chat's runs, keyed by `run.id`: every run, a subagent's and a
+  finished one included. A frame carries the run as it is when read, so a status in between
+  may never be sent. `Deleted` means the run's row is gone: a `chatResend` or its chat's delete
+  took it, or a cancel of its parent took back a subagent's start.
+  """
+  chatRunCollectionWatch(chatID: ChatID!): ChatRunCollectionWatchFrame!
 
   # --- Monitoring ---
   "A collection watch of every monitor target, keyed by `target.id`, joined onto clusters by `clusterID`. A target of a cluster awaiting deletion stays an ordinary item until its row goes."

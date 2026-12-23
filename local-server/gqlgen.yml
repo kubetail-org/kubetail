@@ -282,6 +282,9 @@ models:
   MessageID:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.MessageID
 
+  ChatRunID:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunID
+
   ApprovalID:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ApprovalID
 
@@ -849,6 +852,31 @@ models:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.FailureContextFull
       Other:
         value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.FailureOther
+
+  ChatRun:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatRun
+    fields:
+      model:
+        resolver: true
+
+  ChatRunStatus:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunStatus
+    enum_values:
+      Queued:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunQueued
+      Running:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunRunning
+      WaitingApproval:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunWaitingApproval
+      Succeeded:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunSucceeded
+      Failed:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunFailed
+      Cancelled:
+        value: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.RunCancelled
+
+  ChatRunCollectionWatchFrame:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatRunCollectionWatchFrame
 
   ChatCollectionWatchFrame:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.ChatCollectionWatchFrame

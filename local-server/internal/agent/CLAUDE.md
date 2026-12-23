@@ -102,8 +102,8 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
 - **A run works under its own row's mode and sandbox** (`runsettings.go`), read at each decision and
   command. Its insert copies the chat's, or its parent run's; a chat's set reaches no active run.
   `SetRunSandbox` and `SetRunPermissionMode` set one that is active: unfinished, or a task it
-  started still runs. A run's `briefing` is the `## Sandbox` section it was last sent, sent again
-  when it changed. → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-run-holds-the-settings-it-started-with.md)
+  started still runs. Each returns the whole `ChatRun` its transaction left. A run's `briefing` is
+  the `## Sandbox` section it was last sent, sent again when it changed. → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-run-holds-the-settings-it-started-with.md)
 - **`roomFor` (`context.go`) refuses a send the chat cannot fit** (`ErrChatContextFull`). →
   [ADR](../../docs/adr/2026-10-17-a-send-the-chat-cannot-fit-is-refused-from-the-providers-count.md).
 - **A chat's model is what its notice turns run on**; only `SetModel` moves it. Each run records its
@@ -204,9 +204,13 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   (`failStrandedRuns`, `closeStrandedLLMCalls`). Nothing resumes.
 - **The chat sweeper** (`sweep.go`) deletes marked clusters' chats, and pings `KeyClusters` only
   when a delete removed a row — a no-op ping would loop with the mirror.
-- **Two watches** (`chats`, `messages/<chatID>`): subscribe, read, `Added` frames, a `Bookmark`.
-  Writers notify **after** commit. A turn's `Progress` pings the messages key: a chunk is a
-  re-read and a diff. **`pumpMessages` sends a `Bookmark` at each new revision after a read's
+- **A run's end is claimed before it is written** (`runcancel.go`), under the turns mutex: by
+  `CancelRun` or by the run's own end, and the first decides. Any new way to end a run
+  uses `claimEnd`. A subagent's start claims just before its loop launches (`claimStart`): its own
+  cancel keeps the rows, its parent's takes them back, and a launch sets `tk.proc` under that lock.
+- **Three watches** (`chats`, `messages/<chatID>`, `runs/<chatID>`): subscribe, read, `Added`
+  frames, a `Bookmark`. Writers notify **after** commit: `runsKey` for a write to a chat's run, or to
+  a task's end. A turn's `Progress` pings the messages key: a chunk is a re-read and a diff. **`pumpMessages` sends a `Bookmark` at each new revision after a read's
   frames**, empty diff or not.
 
 ### Subagents, monitors and tasks

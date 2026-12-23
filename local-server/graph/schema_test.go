@@ -153,6 +153,7 @@ func TestAShellCandidateIsANameAlone(t *testing.T) {
 // stream then ends (SubscriptionFailureExtension).
 var wholeItemResolvers = map[string]string{
 	"Chat.model":                        "copies the chat's model columns, with no error path",
+	"ChatRun.model":                     "copies the run's model columns, with no error path",
 	"ChatMessage.thinking":              "reads the message's blocks, with no error path",
 	"ChatMessage.toolCalls":             "reads the message's calls, with no error path",
 	"ChatMessage.citations":             "reads the message's citations, with no error path",

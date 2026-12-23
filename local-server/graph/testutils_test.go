@@ -237,6 +237,25 @@ func (c refusingChat) WatchMessageCollection(context.Context, chat.ChatID) (*cha
 	return nil, c.err
 }
 
+func (c refusingChat) WatchRunCollection(context.Context, chat.ChatID) (*chat.Stream[chat.ChatRunCollectionWatchFrame], error) {
+	return nil, c.err
+}
+
+func (c refusingChat) SetRunSandbox(context.Context, chat.RunID, chat.SandboxSettingsPatch) (chat.ChatRun, error) {
+	return chat.ChatRun{}, c.err
+}
+
+func (c refusingChat) SetRunPermissionMode(context.Context, chat.RunID, permissions.Mode) (chat.ChatRun, error) {
+	return chat.ChatRun{}, c.err
+}
+
+func (c refusingChat) CancelRun(context.Context, chat.RunID) (bool, error) { return false, c.err }
+
+// cancellingChat stops every run it is asked to. Any other call panics.
+type cancellingChat struct{ chat.Service }
+
+func (cancellingChat) CancelRun(context.Context, chat.RunID) (bool, error) { return true, nil }
+
 // testSettings is a settings service over a fresh app.db: every default.
 func testSettings(t *testing.T) *settings.Service {
 	t.Helper()

@@ -174,24 +174,54 @@ func TestASetWritesOneRunsRow(t *testing.T) {
 	set, err := s.SetRunSandbox(t.Context(), run, networkPatch(true))
 	require.NoError(t, err)
 	want := RunSettings{Sandbox: SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, PermissionMode: permissions.ModeManual}
-	assert.Equal(t, want, set)
+	assert.Equal(t, want, set.RunSettings)
 	assert.Equal(t, want, runSettingsOf(t, s, run))
 
 	set, err = s.SetRunSandbox(t.Context(), run, SandboxSettingsPatch{Enabled: new(false)})
 	require.NoError(t, err)
 	want.Sandbox.Enabled = false
-	assert.Equal(t, want, set, "network is kept outside")
+	assert.Equal(t, want, set.RunSettings, "network is kept outside")
 
 	set, err = s.SetRunPermissionMode(t.Context(), run, permissions.ModeReadOnly)
 	require.NoError(t, err)
 	want.PermissionMode = permissions.ModeReadOnly
-	assert.Equal(t, want, set)
+	assert.Equal(t, want, set.RunSettings)
 	assert.Equal(t, want, runSettingsOf(t, s, run))
 
 	assert.Equal(t, before, runSettingsOf(t, s, other), "another run of the chat")
 	stored, _, err := s.Get(t.Context(), c.ID)
 	require.NoError(t, err)
 	assert.Equal(t, c, stored, "the chat")
+}
+
+// A set returns the whole run as its transaction left it, which the watch then
+// delivers: a set or a delete that lands before the response changes nothing in
+// it.
+func TestASetReturnsTheRunItCommitted(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	run := seedRun(t, s)
+	c := chatOfRun(t, s, run)
+	st := watchRuns(t, s, c)
+	want := runSnapshot(t, st)[run]
+
+	want.PermissionMode = permissions.ModeReadOnly
+	set, err := s.SetRunPermissionMode(t.Context(), run, permissions.ModeReadOnly)
+	require.NoError(t, err)
+	assert.Equal(t, want, set)
+	assert.Equal(t, want, awaitRun(t, st, CollectionWatchFrameModified, run, anyRun))
+
+	want.Sandbox.Capabilities.Network = true
+	s.beforeWithdraw = func() {
+		_, err := s.SetRunPermissionMode(context.Background(), run, permissions.ModeManual)
+		assert.NoError(t, err)
+		assert.NoError(t, s.Delete(context.Background(), c))
+	}
+	set, err = s.SetRunSandbox(t.Context(), run, networkPatch(true))
+	require.NoError(t, err)
+	assert.Equal(t, want, set)
 }
 
 // setEither is each setter with a change it takes.

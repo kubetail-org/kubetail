@@ -940,6 +940,9 @@ func TestATaskStartingDuringShutdownIsStopped(t *testing.T) {
 	tt := newTaskTool()
 	tt.holding, tt.hold = make(chan struct{}), make(chan struct{})
 	s := startServiceWithTool(t, tt)
+	// Deferred, so a failure below leaves no start for the cleanup to wait on.
+	release := sync.OnceFunc(func() { close(tt.hold) })
+	defer release()
 	fakeOf(s).SetToolCalls(taskCall())
 	msg := send(t, s, nil, "1", "start it")
 	testutil.Recv(t, tt.holding, "the task's row")
@@ -954,7 +957,7 @@ func TestATaskStartingDuringShutdownIsStopped(t *testing.T) {
 		}
 		return false
 	}, testutil.Timeout, time.Millisecond, "the stop's walk to find the task")
-	close(tt.hold)
+	release()
 
 	require.NoError(t, testutil.Recv(t, stopped, "the stop"))
 	ft := testutil.Recv(t, tt.ready, "the task")

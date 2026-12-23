@@ -132,6 +132,11 @@ func (r *chatMessageResolver) Citations(ctx context.Context, obj *chat.ChatMessa
 	return obj.CitationList(), nil
 }
 
+// Model is the resolver for the model field.
+func (r *chatRunResolver) Model(ctx context.Context, obj *chat.ChatRun) (*model.ChatModel, error) {
+	return &model.ChatModel{ProviderID: obj.ProviderID, ModelID: obj.ModelID, Effort: obj.Effort}, nil
+}
+
 // Caches is the resolver for the caches field — the caches this cluster owns. A
 // separate beehive read, so it runs only when selected.
 func (r *clusterResolver) Caches(ctx context.Context, obj *cluster.Cluster) ([]*cluster.ClusterCache, error) {
@@ -568,6 +573,33 @@ func (r *mutationResolver) ChatPermissionModeSet(ctx context.Context, chatID api
 		return nil, chatErr(err)
 	}
 	return &chat, nil
+}
+
+// ChatRunSandboxSet is the resolver for the chatRunSandboxSet field.
+func (r *mutationResolver) ChatRunSandboxSet(ctx context.Context, runID chat.RunID, patch chat.SandboxSettingsPatch) (*chat.ChatRun, error) {
+	run, err := r.ChatSvc.SetRunSandbox(ctx, runID, patch)
+	if err != nil {
+		return nil, chatErr(err)
+	}
+	return &run, nil
+}
+
+// ChatRunPermissionModeSet is the resolver for the chatRunPermissionModeSet field.
+func (r *mutationResolver) ChatRunPermissionModeSet(ctx context.Context, runID chat.RunID, mode permissions.Mode) (*chat.ChatRun, error) {
+	run, err := r.ChatSvc.SetRunPermissionMode(ctx, runID, mode)
+	if err != nil {
+		return nil, chatErr(err)
+	}
+	return &run, nil
+}
+
+// ChatRunCancel is the resolver for the chatRunCancel field.
+func (r *mutationResolver) ChatRunCancel(ctx context.Context, runID chat.RunID) (bool, error) {
+	claimed, err := r.ChatSvc.CancelRun(ctx, runID)
+	if err != nil {
+		return false, chatErr(err)
+	}
+	return claimed, nil
 }
 
 // ChatModelSet is the resolver for the chatModelSet field.
@@ -1457,6 +1489,15 @@ func (r *subscriptionResolver) ChatMessageCollectionWatch(ctx context.Context, c
 	return subscriptionStream(ctx, st.Frames, st.Err), nil
 }
 
+// ChatRunCollectionWatch is the resolver for the chatRunCollectionWatch field.
+func (r *subscriptionResolver) ChatRunCollectionWatch(ctx context.Context, chatID apimeta.ChatID) (<-chan *chat.ChatRunCollectionWatchFrame, error) {
+	st, err := r.ChatSvc.WatchRunCollection(ctx, chatID)
+	if err != nil {
+		return nil, chatErr(err)
+	}
+	return subscriptionStream(ctx, st.Frames, st.Err), nil
+}
+
 // MonitorTargetCollectionWatch is the resolver for the monitorTargetCollectionWatch field.
 func (r *subscriptionResolver) MonitorTargetCollectionWatch(ctx context.Context) (<-chan *monitor.MonitorTargetCollectionWatchFrame, error) {
 	st, err := r.Monitor.WatchTargetCollection(ctx)
@@ -1940,6 +1981,9 @@ func (r *Resolver) ChatGPTConnection() ChatGPTConnectionResolver {
 // ChatMessage returns ChatMessageResolver implementation.
 func (r *Resolver) ChatMessage() ChatMessageResolver { return &chatMessageResolver{r} }
 
+// ChatRun returns ChatRunResolver implementation.
+func (r *Resolver) ChatRun() ChatRunResolver { return &chatRunResolver{r} }
+
 // Cluster returns ClusterResolver implementation.
 func (r *Resolver) Cluster() ClusterResolver { return &clusterResolver{r} }
 
@@ -2032,6 +2076,7 @@ type (
 	chatResolver                         struct{ *Resolver }
 	chatGPTConnectionResolver            struct{ *Resolver }
 	chatMessageResolver                  struct{ *Resolver }
+	chatRunResolver                      struct{ *Resolver }
 	clusterResolver                      struct{ *Resolver }
 	clusterCacheResolver                 struct{ *Resolver }
 	clusterCachedDataObjectResolver      struct{ *Resolver }

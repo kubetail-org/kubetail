@@ -1156,17 +1156,7 @@ func TestACallAfterAnAgentKeepsTheParentsModelCall(t *testing.T) {
 // the answer once it settles.
 func cancelAtTheStart(t *testing.T, s *service) ChatMessage {
 	t.Helper()
-	s.onRecorded = func() {
-		s.turnsMu.Lock()
-		defer s.turnsMu.Unlock()
-		for _, turn := range s.turns {
-			turn.cancel()
-		}
-	}
-	fakeOf(s).SetToolCalls(agentCall("Count the pods."))
-	msg := send(t, s, nil, "k", "how many pods?")
-	awaitSettled(t, s, msg.ChatID, msg.ID)
-	return msg
+	return atTheStart(t, s, func(sub RunID) { cancelChatOf(t, s, sub) })
 }
 
 // A Cancel that lands while the start's rows are written starts nothing: the

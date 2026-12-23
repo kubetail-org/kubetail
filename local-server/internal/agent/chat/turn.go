@@ -91,6 +91,8 @@ type runJournal struct {
 	chatID ChatID
 	runID  RunID
 	target llm.Target
+	// outcome is what has fixed how the run ends, under the service's turnsMu.
+	outcome outcomeClaim
 	// unansweredLimit bounds a wait on the user: a subagent's, since a request
 	// in a chat the user is not looking at would hold its slot for good. Zero on
 	// a turn's own run, whose wait holds the turn the user sees and can cancel.
@@ -214,7 +216,7 @@ func (s *service) runTurn(t *turn) {
 	s.settleUntilLanded(t)
 	s.releaseTurn(t)
 	s.notify(messagesKey(t.chatID))
-	s.notify(chatsKey)
+	s.notifyRunMoved(t.chatID)
 	// A cancelled or failed turn does not: a Cancel stops the chat.
 	if t.succeeded {
 		s.kick(t.chatID)
@@ -316,8 +318,10 @@ func (j *runJournal) LLMCallStarted(ctx context.Context, model string) error {
 		ID: newLLMCallID(), RunID: j.runID, Seq: len(j.llmCalls), ProviderID: j.target.Provider.ID, ModelID: model,
 		Effort: j.target.Effort, StartedAt: normalizeTime(j.s.now()),
 	}
+	// A subagent's run is inserted running.
+	claims := call.Seq == 0 && j.isTurns()
 	err := j.s.store.InTx(context.WithoutCancel(ctx), func(st stmts) error {
-		if call.Seq == 0 && j.isTurns() {
+		if claims {
 			if err := claimRun(ctx, st, j.runID, call.StartedAt); err != nil {
 				return err
 			}
@@ -326,6 +330,9 @@ func (j *runJournal) LLMCallStarted(ctx context.Context, model string) error {
 	})
 	if err != nil {
 		return err
+	}
+	if claims {
+		j.s.notify(runsKey(j.chatID))
 	}
 	j.llmCalls = append(j.llmCalls, call)
 	j.toolPosition = 0
@@ -575,11 +582,11 @@ func callError(streamErr error) string {
 }
 
 // settle fixes the turn's outcome and makes the first attempt to write it. A
-// cancelled turn is cancelled, any other error is failed with its text, a clean
-// stream succeeded. The content is the result's blocks, else the text so far, so
-// a turn that broke off keeps what the reader saw. Before the attempt the live
-// message shows the answer as it will be stored, still streaming, since the
-// stored run is until the row lands.
+// cancelled turn, and one a cancel claimed first, is cancelled, any other error
+// is failed with its text, a clean stream succeeded. The content is the
+// result's blocks, else the text so far, so a turn that broke off keeps what
+// the reader saw. Before the attempt the live message shows the answer as it
+// will be stored, still streaming, since the stored run is until the row lands.
 func (t *turn) settle(res loop.Result, streamErr error) {
 	t.settled = true
 	if streamErr != nil && t.ctx.Err() != nil {
@@ -587,6 +594,7 @@ func (t *turn) settle(res loop.Result, streamErr error) {
 		// ("interrupted (9)"), not as the context's.
 		streamErr = t.ctx.Err()
 	}
+	streamErr = t.claimEnd(streamErr)
 	t.status, t.errText = runOutcome(streamErr)
 	t.s.turnsMu.Lock()
 	t.answer = t.msg.Content

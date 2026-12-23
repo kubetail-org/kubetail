@@ -63,50 +63,32 @@ func (s *service) storedRunSettings(ctx context.Context, id RunID) (RunSettings,
 	return requireRunSettings(ctx, s.store.Stmts(), id)
 }
 
-// requireActiveRun is the settings of a run a set can change: ErrRunGone for a
-// monitor's and one that is gone, ErrRunNotActive for one with nothing left
-// working under its settings.
-func requireActiveRun(ctx context.Context, st stmts, id RunID) (RunSettings, error) {
-	var sandbox, mode string
-	var active bool
-	err := st.QueryRow(ctx, stmtSelectChatRunSettings, string(id)).Scan(&sandbox, &mode, &active)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		return RunSettings{}, ErrRunGone
-	case err != nil:
-		return RunSettings{}, fmt.Errorf("active run settings: %w", err)
-	case !active:
-		return RunSettings{}, ErrRunNotActive
-	}
-	return decodeRunSettings(sandbox, mode), nil
-}
-
 // SetRunSandbox writes the fields of the run's sandbox the patch names and
-// returns the settings it committed. Once the write commits, the run's commands
+// returns the run it committed. Once the write commits, the run's commands
 // waiting on the side it left are withdrawn.
-func (s *service) SetRunSandbox(ctx context.Context, id RunID, patch SandboxSettingsPatch) (RunSettings, error) {
+func (s *service) SetRunSandbox(ctx context.Context, id RunID, patch SandboxSettingsPatch) (ChatRun, error) {
 	if err := s.checkSandboxPatch(patch); err != nil {
-		return RunSettings{}, err
+		return ChatRun{}, err
 	}
 	// A withdrawal that ran after a later set would end requests opened under it.
 	s.setRunSandboxMu.Lock()
 	defer s.setRunSandboxMu.Unlock()
-	set, err := s.setRunSettings(ctx, id, func(r *RunSettings) { r.Sandbox = patch.appliedTo(r.Sandbox) })
+	run, err := s.setRunSettings(ctx, id, func(r *RunSettings) { r.Sandbox = patch.appliedTo(r.Sandbox) })
 	if err != nil {
-		return RunSettings{}, err
+		return ChatRun{}, err
 	}
 	if s.beforeWithdraw != nil {
 		s.beforeWithdraw()
 	}
-	s.withdrawLeft(id, set.Sandbox)
-	return set, nil
+	s.withdrawLeft(id, run.Sandbox)
+	return run, nil
 }
 
-// SetRunPermissionMode writes the run's permission mode and returns the settings
-// it committed.
-func (s *service) SetRunPermissionMode(ctx context.Context, id RunID, mode permissions.Mode) (RunSettings, error) {
+// SetRunPermissionMode writes the run's permission mode and returns the run it
+// committed.
+func (s *service) SetRunPermissionMode(ctx context.Context, id RunID, mode permissions.Mode) (ChatRun, error) {
 	if err := checkPermissionMode(mode); err != nil {
-		return RunSettings{}, err
+		return ChatRun{}, err
 	}
 	return s.setRunSettings(ctx, id, func(r *RunSettings) { r.PermissionMode = mode })
 }
@@ -114,20 +96,24 @@ func (s *service) SetRunPermissionMode(ctx context.Context, id RunID, mode permi
 // setRunSettings applies change to an active run's settings, checked, read and
 // written in one transaction, so a set that meets the run's end lands before it
 // or is refused.
-func (s *service) setRunSettings(ctx context.Context, id RunID, change func(*RunSettings)) (RunSettings, error) {
-	var set RunSettings
+func (s *service) setRunSettings(ctx context.Context, id RunID, change func(*RunSettings)) (ChatRun, error) {
+	var run ChatRun
 	err := s.store.InTx(ctx, func(st stmts) (err error) {
-		if set, err = requireActiveRun(ctx, st, id); err != nil {
+		if run, err = requireChatRun(ctx, st, id); err != nil {
 			return err
 		}
-		change(&set)
-		if _, err = st.Exec(ctx, stmtSetRunSettings, marshalSandbox(set.Sandbox), string(set.PermissionMode), string(id)); err != nil {
+		if !run.Active {
+			return ErrRunNotActive
+		}
+		change(&run.RunSettings)
+		if _, err = st.Exec(ctx, stmtSetRunSettings, marshalSandbox(run.Sandbox), string(run.PermissionMode), string(id)); err != nil {
 			return fmt.Errorf("set run settings: %w", err)
 		}
 		return nil
 	})
 	if err != nil {
-		return RunSettings{}, err
+		return ChatRun{}, err
 	}
-	return set, nil
+	s.notify(runsKey(run.ChatID))
+	return run, nil
 }
