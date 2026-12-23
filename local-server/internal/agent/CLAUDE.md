@@ -204,9 +204,9 @@ paths alike, since SQLite's `json_object` and Go escape differently. The tool-ca
   (`failStrandedRuns`, `closeStrandedLLMCalls`). Nothing resumes.
 - **The chat sweeper** (`sweep.go`) deletes marked clusters' chats, and pings `KeyClusters` only
   when a delete removed a row — a no-op ping would loop with the mirror.
-- **A run's end is claimed before it is written** (`runcancel.go`), under the turns mutex: by
-  `CancelRun` or by the run's own end, and the first decides. Any new way to end a run
-  uses `claimEnd`. A subagent's start claims just before its loop launches (`claimStart`): its own
+- **A run's end is claimed before it is written** (`runcancel.go`), under `turnsMu`: by
+  `CancelRun`, `Cancel`, `stopTaskOf` or the run's own end; the first decides. A new way to end a
+  run uses `claimEnd`. A subagent's start claims as its loop launches (`claimStart`): its own
   cancel keeps the rows, its parent's takes them back, and a launch sets `tk.proc` under that lock.
 - **Three watches** (`chats`, `messages/<chatID>`, `runs/<chatID>`): subscribe, read, `Added`
   frames, a `Bookmark`. Writers notify **after** commit: `runsKey` for a write to a chat's run, or to

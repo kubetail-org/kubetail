@@ -86,23 +86,29 @@ func TestACancelStopsATurnsRun(t *testing.T) {
 	assert.Equal(t, StatusCancelled, awaitSettled(t, s, msg.ChatID, msg.ID).Status)
 }
 
-// A cancel that claims first decides the run, whatever its loop returns after.
+// A cancel that claims first decides the run, whatever its loop returns after: a
+// cancel of the run and one of its chat alike.
 func TestACancelThatClaimsFirstWinsOverATurnsAnswer(t *testing.T) {
 	t.Parallel()
 
-	s := newTestService(t)
-	c := seedChat(t, s.db, aChat("1", time.Now()))
-	seeded := seedTurn(t, s.db, c.ID, time.Now())
-	tn, err := s.reserveTurn(c.ID, seeded.Run, fakeTarget(s), nil)
-	require.NoError(t, err)
-	defer s.abandonTurn(tn)
-	tn.msg = ChatMessage{ID: seeded.Assistant, ChatID: c.ID, Content: emptyContent}
+	for name, cancel := range map[string]func(*service, RunID){
+		"the run's":  func(s *service, id RunID) { require.True(t, cancelRun(t, s, id)) },
+		"the chat's": func(s *service, id RunID) { cancelChatOf(t, s, id) },
+	} {
+		s := newTestService(t)
+		c := seedChat(t, s.db, aChat("1", time.Now()))
+		seeded := seedTurn(t, s.db, c.ID, time.Now())
+		tn, err := s.reserveTurn(c.ID, seeded.Run, fakeTarget(s), nil)
+		require.NoError(t, err, name)
+		tn.msg = ChatMessage{ID: seeded.Assistant, ChatID: c.ID, Content: emptyContent}
 
-	require.True(t, cancelRun(t, s, seeded.Run))
-	tn.settle(loop.Result{Blocks: []llm.Block{llm.TextBlock("Two pods.")}}, nil)
+		cancel(s, seeded.Run)
+		tn.settle(loop.Result{Blocks: []llm.Block{llm.TextBlock("Two pods.")}}, nil)
 
-	assert.Equal(t, RunCancelled, runStatusOf(t, s.db, seeded.Run))
-	assert.False(t, tn.succeeded)
+		assert.Equal(t, RunCancelled, runStatusOf(t, s.db, seeded.Run), name)
+		assert.False(t, tn.succeeded, name)
+		s.abandonTurn(tn)
+	}
 }
 
 // A cancel after the outcome is fixed changes nothing, though the row still says
@@ -579,4 +585,46 @@ func TestAStopAfterASubagentsEndIsFixedIsNotRecorded(t *testing.T) {
 			s.unregisterTask(tk)
 		}
 	}
+}
+
+// registeredSubagent registers a subagent's task whose process exists, in the
+// chat of a seeded run.
+func registeredSubagent(t *testing.T, s *service) (*subagent, *task) {
+	t.Helper()
+	sub := &subagent{briefedRun{runJournal: &runJournal{s: s, chatID: chatOfRun(t, s, seedRun(t, s))}}}
+	a, _ := newAgentTask(sub)
+	tk := &task{id: newTaskID(), chatID: sub.chatID, toolCallID: "call", agent: sub.runJournal, proc: a, done: make(chan struct{})}
+	require.NoError(t, s.registerTask(tk))
+	t.Cleanup(func() { s.unregisterTask(tk) })
+	return sub, tk
+}
+
+// A stop of a subagent's Agent call that claims first decides its run, whatever
+// its loop returns after.
+func TestAStopThatClaimsFirstWinsOverASubagentsAnswer(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	sub, tk := registeredSubagent(t, s)
+
+	assert.True(t, s.stopTaskOf(tk.toolCallID, stoppedByUser))
+	require.NoError(t, sub.Settled(t.Context(), loop.Result{Blocks: []llm.Block{llm.TextBlock("Two pods.")}}, nil))
+
+	assert.Equal(t, RunCancelled, sub.status)
+	assert.Equal(t, stoppedByUser, tk.stoppedBy)
+}
+
+// A stop of a subagent's Agent call after its run claimed its own end answers
+// false and records nobody, though its task is not yet reaped.
+func TestAStopAfterASubagentsEndIsFixedAnswersFalse(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	sub, tk := registeredSubagent(t, s)
+
+	require.NoError(t, sub.Settled(t.Context(), loop.Result{Blocks: []llm.Block{llm.TextBlock("Two pods.")}}, nil))
+	assert.False(t, s.stopTaskOf(tk.toolCallID, stoppedByUser))
+
+	assert.Equal(t, RunSucceeded, sub.status)
+	assert.Empty(t, tk.stoppedBy)
 }

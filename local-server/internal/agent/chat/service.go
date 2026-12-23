@@ -1006,11 +1006,13 @@ func titleFrom(content string) string {
 	return title
 }
 
-// Cancel stops the chat's turn, if one is running. The turn settles cancelled with
-// the text so far.
+// Cancel stops the chat's turn, if one is running and its own end is not yet
+// claimed. The turn settles cancelled with the text so far.
 func (s *service) Cancel(ctx context.Context, chatID ChatID) error {
-	if t := s.turnOf(chatID); t != nil {
-		t.cancel()
+	s.turnsMu.Lock()
+	defer s.turnsMu.Unlock()
+	if t := s.turns[chatID]; t != nil {
+		t.cancelLocked()
 	}
 	return nil
 }
