@@ -17,6 +17,12 @@ overrides:
   shell-quote: ^1.11.0
   ws: ^8.23.0
   zod@4: ^4.6.6
+packageExtensions:
+  # Its client.d.ts imports react without declaring it, so in pnpm's global
+  # virtual store an `*.svg?react` import has no type.
+  vite-plugin-svgr:
+    peerDependencies:
+      '@types/react': '*'
 minimumReleaseAgeExclude:
   # Younger than the minimum release age. Drop once it ages past it.
   - fancy-ansi@0.2.2
