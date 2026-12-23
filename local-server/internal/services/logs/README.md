@@ -84,7 +84,8 @@ as `cursor-invalid`.
    or past it is padding.
 3. Padding by span widens a bound by that much time. Padding by count is a number of lines past
    the bound, which the pages share: as pages move away from the bound they deliver up to that
-   many, and no more.
+   many, and no more. A page that fills the count while a container is still unread sets `Next`,
+   which reads that container's lines in the range and no more padding.
 4. With an open `Since` there is no padding before it, and the first page says so
    (`empty-padding`). With an open `Until`, padding after it is measured from the first page's
    clock.

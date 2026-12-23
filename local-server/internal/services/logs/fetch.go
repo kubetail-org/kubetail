@@ -151,7 +151,9 @@ type FetchResponse struct {
 //  2. Padding is measured from the range's bounds. A span widens a bound by that
 //     much time. A count is a distance the page cursor carries: a page moving
 //     away from a bound delivers at most Lines less the count past it, one moving
-//     toward it delivers the lines between. Only a first page whose own edge is
+//     toward it delivers the lines between. Once a count is met, Next is set only
+//     for the range's lines of a skipped stream, or the rest of them, and reads
+//     no padding. Only a first page whose own edge is
 //     counted reads to find its start; short of Lines, the window starts at the
 //     log's edge (padding-short), or where the read was cut, with the edge that
 //     way reading the rest.
@@ -653,11 +655,12 @@ func (p *page) answer(ctx context.Context, q pageQuery, fills []streamFill, done
 				return err
 			}
 			readings[i], reaches[i] = walked.reading, walked.reach
+			reaches[i].unread = walked.left && !done[i]
 			read = append(read, walked.read...)
 			if !done[i] {
 				needed++
 			}
-			left = left || walked.left && !done[i]
+			left = left || reaches[i].unread
 		}
 		return nil
 	})
@@ -740,7 +743,8 @@ func (q pageQuery) past(ps pageStream) bool {
 // before and after are distances, for a counted Padding: the padding lines that
 // lie between Since and this cursor's position, and between it and Until; 0 for a
 // position inside the range. A side whose edge is not yet a position is paged by
-// its count alone.
+// its count alone. oldest is the oldest line a newer walk of a window with a counted
+// After has delivered, zero when older lines may lie before its first page's.
 type pageCursor struct {
 	Scope
 	resolvedWindow
@@ -748,6 +752,7 @@ type pageCursor struct {
 	newer         bool
 	seen          map[logline.ContainerKey]logline.RunPlace
 	at            logline.Cursor
+	oldest        logline.Cursor
 	before, after int
 }
 
@@ -856,7 +861,7 @@ func (c pageCursor) dir() logline.Direction {
 
 // turned is c reading the other way from at, with no entry.
 func (c pageCursor) turned(at logline.Cursor) pageCursor {
-	c.newer, c.seen, c.at = !c.newer, nil, at
+	c.newer, c.seen, c.at, c.oldest = !c.newer, nil, at, logline.Cursor{}
 	return c
 }
 
@@ -886,9 +891,13 @@ func (c pageCursor) nearEdge() logline.Bound {
 }
 
 // farEdge is the window's known edge c reads toward, zero while it is open or a
-// count's edge is still to be found.
+// count's edge is still to be found. With the count met, only the range is left to
+// read, so the edge is the range's.
 func (c pageCursor) farEdge() logline.Bound {
-	if c.newer {
+	switch {
+	case c.newer && c.closed():
+		return c.rangeEnd()
+	case c.newer:
 		return c.end()
 	}
 	return c.start()
@@ -1008,6 +1017,34 @@ func (c pageCursor) trim(m *merge) {
 func (c pageCursor) closed() bool {
 	s := c.away()
 	return c.counted(s) && c.count(s) == c.lines(s)
+}
+
+// owes is whether m left lines of the range c reads toward unread: a stream a
+// transient failure skipped, not read past the range's end by m or a page before it.
+func (c pageCursor) owes(m merge) bool {
+	return c.newer && slices.ContainsFunc(m.reaches, func(r streamReach) bool {
+		read := r.start
+		if !r.last.IsZero() {
+			read = logstore.Pos{TS: r.last.Timestamp.UnixNano(), Ord: r.last.Ordinal}
+		}
+		pastRange := logline.StreamPos(c.rangeEnd(), r.run, logline.Older)
+		return r.unread && read.Next().Compare(pastRange) < 0
+	})
+}
+
+// oldestAfter is the oldest line the walk has delivered once c read m, zero when
+// older lines may lie before its first page's: that page's padding read stopped at
+// stop, or the walk turned from an older page.
+func (c pageCursor) oldestAfter(m merge, first bool, stop logline.Cursor) logline.Cursor {
+	known := first && stop.IsZero() || !c.oldest.IsZero()
+	if !c.newer || !c.counted(sideAfter) || !known || len(m.records) == 0 {
+		return c.oldest
+	}
+	line := logline.CursorOf(m.records[0])
+	if !c.oldest.IsZero() && beyond(logline.Older, c.oldest, line) {
+		return c.oldest
+	}
+	return line
 }
 
 // live is whether more lines may come past c's window's end: its end is open or
@@ -1170,27 +1207,32 @@ func newestOnPage(recs []logline.Record) map[logline.ContainerKey]logline.RunPla
 
 // place is the page's place in the window once c read m, from its edges. Ahead,
 // the way c reads, is a cursor when a line lies past the page that way inside
-// the window; a newer page in a live window with none sets Follow instead.
+// the window; a newer page in a live window with none sets Follow instead. Once the
+// page meets a count, what lies past it is outside the window, but for the range's
+// lines a skipped stream still owes; a page read past a met count holds those alone.
 // Behind is a cursor when the page was a continuation, or on a first page whose
 // padding read stopped short at stop, which the edge that way reads on from; an
-// older first page in a live window sets Follow from it instead, the poll.
+// older first page in a live window sets Follow from it instead, the poll. A page
+// read past a met count can hold the walk's oldest line, with nothing behind it.
 func (c pageCursor) place(m merge, ahead pageCursor, behind *pageCursor, first bool, stop logline.Cursor, now time.Time) Page {
 	var p Page
 	onward, backward := &p.Next, &p.Prev
 	if !c.newer {
 		onward, backward = &p.Prev, &p.Next
 	}
+	ahead.oldest = c.oldestAfter(m, first, stop)
+	atOldest := c.newer && c.closed() && ahead.oldest != c.oldest
 	switch {
-	case ahead.closed():
-	case !m.cut.IsZero():
+	case c.owes(m), !m.cut.IsZero() && (c.closed() || !ahead.closed()):
 		*onward = encoded(ahead)
+	case ahead.closed():
 	case c.newer && ahead.live(now):
 		p.Follow = encoded(ahead)
 	}
 	switch {
 	case first && !stop.IsZero():
 		*backward = encoded(c.turned(stop))
-	case !first && behind != nil:
+	case !first && behind != nil && !atOldest:
 		*backward = encoded(*behind)
 	case first && !c.newer:
 		poll := c.turned(logline.Cursor{})
@@ -1226,6 +1268,7 @@ type pageCursorJSON struct {
 	Newer  bool                 `json:"n"`
 	Seen   []logline.CursorJSON `json:"seen,omitempty"`
 	At     *logline.CursorJSON  `json:"at,omitempty"`
+	Oldest *logline.CursorJSON  `json:"oldest,omitempty"`
 	Before int                  `json:"b"`
 	After  int                  `json:"a"`
 }
@@ -1267,7 +1310,7 @@ func encodePageCursor(c pageCursor) string {
 			Before: paddingJSON(c.Window.Before), After: paddingJSON(c.Window.After),
 			Start: optionalJSON(c.Start),
 		},
-		At: optionalJSON(c.at),
+		At: optionalJSON(c.at), Oldest: optionalJSON(c.oldest),
 	}
 	for name, place := range c.seen {
 		j.Seen = append(j.Seen, logline.Cursor{ContainerKey: name, RunPlace: place}.ToJSON())
@@ -1335,6 +1378,9 @@ func decodePageCursor(s string) (pageCursor, error) {
 		return pageCursor{}, err
 	}
 	if c.at, err = fromOptionalJSON(j.At); err != nil {
+		return pageCursor{}, err
+	}
+	if c.oldest, err = fromOptionalJSON(j.Oldest); err != nil {
 		return pageCursor{}, err
 	}
 	if len(j.Seen) > 0 {
@@ -2333,11 +2379,15 @@ type walked struct {
 // streamReach is how far one stream's walk read, in the page's direction: the
 // stream's run, its first and last rows, kept or rejected by the grep, zero with
 // none, and the stream's own moment its read stopped at, zero when it stopped at
-// none. A page cursor's entries are computed from it.
+// none. start is where the walk started. unread is whether the page left lines of it
+// for a later page to read, since a transient failure skipped it. A page cursor's
+// entries are computed from it.
 type streamReach struct {
 	run         logline.Cursor
 	first, last logline.Cursor
 	stop        logline.Cursor
+	start       logstore.Pos
+	unread      bool
 }
 
 // walk reads the stream from key. A walk stopped by its budget, or by a live gap on
@@ -2396,7 +2446,7 @@ func (w walker) walk(key logstore.Pos) (walked, error) {
 	}
 	// At the gap the fill ended in, the fill's stop is the edge when it lies past what
 	// the walk read: an empty window's start, or a loud second.
-	reached := streamReach{run: w.ps.run()}
+	reached := streamReach{run: w.ps.run(), start: key}
 	if short && !spent && !w.fill.stop.IsZero() && (stop.IsZero() || beyond(w.q.mode, w.fill.stop, stop)) {
 		stop = w.fill.stop
 		reached.stop = logline.Cursor{ContainerKey: reached.run.ContainerKey, Timestamp: stop.Timestamp}
