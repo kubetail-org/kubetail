@@ -1872,8 +1872,9 @@ func (r *subscriptionResolver) SandboxCloudAccessStateWatch(ctx context.Context)
 
 // SandboxDefaultsStateWatch is the resolver for the sandboxDefaultsStateWatch field:
 // the scope's default, read once, then again on each write of a default in any
-// scope, since every cluster's reaches each cluster without its own. A read
-// that fails ends the watch with its reason.
+// scope, since every cluster's reaches each cluster without its own and every
+// write moves the revision a waiting composer compares. A read that fails ends
+// the watch with its reason.
 func (r *subscriptionResolver) SandboxDefaultsStateWatch(ctx context.Context, clusterID *apimeta.ClusterID) (<-chan *model.SandboxDefaults, error) {
 	cluster := scopeOf(clusterID)
 	// Subscribed before the first read, so a write between the two is not
@@ -1891,8 +1892,7 @@ func (r *subscriptionResolver) SandboxDefaultsStateWatch(ctx context.Context, cl
 				recordSubscriptionFailure(ctx, fmt.Errorf("read the sandbox default: %w", err))
 				return
 			}
-			// A write in another scope wakes every watch, and most leave this
-			// scope's value as it was.
+			// Notices coalesce, so a wake can find the revision already sent.
 			if sent == nil || d != *sent {
 				select {
 				case out <- r.sandboxDefaultsOf(d):

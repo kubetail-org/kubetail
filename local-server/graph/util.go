@@ -657,7 +657,7 @@ func (r *Resolver) sandboxDefaultsOf(d settings.SandboxDefaults) *model.SandboxD
 		Github:      ofPlatform(r, permissions.GitHub, d.GitHub),
 		GCP:         ofPlatform(r, permissions.GCP, d.GCP),
 		Azure:       ofPlatform(r, permissions.Azure, d.Azure),
-	}}
+	}, Revision: int(d.Revision)}
 }
 
 // sandboxDefaultsPatch is the defaults p names, refused when it names none or a

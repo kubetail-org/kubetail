@@ -1226,6 +1226,7 @@ type ComplexityRoot struct {
 	SandboxDefaults struct {
 		Capabilities func(childComplexity int) int
 		Enabled      func(childComplexity int) int
+		Revision     func(childComplexity int) int
 	}
 
 	SandboxExecutable struct {
@@ -6676,6 +6677,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.SandboxDefaults.Enabled(childComplexity), true
+	case "SandboxDefaults.revision":
+		if e.ComplexityRoot.SandboxDefaults.Revision == nil {
+			break
+		}
+
+		return e.ComplexityRoot.SandboxDefaults.Revision(childComplexity), true
 
 	case "SandboxExecutable.error":
 		if e.ComplexityRoot.SandboxExecutable.Error == nil {
@@ -9730,6 +9737,8 @@ func (ec *executionContext) childFields_SandboxDefaults(ctx context.Context, fie
 		return ec.fieldContext_SandboxDefaults_enabled(ctx, field)
 	case "capabilities":
 		return ec.fieldContext_SandboxDefaults_capabilities(ctx, field)
+	case "revision":
+		return ec.fieldContext_SandboxDefaults_revision(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type SandboxDefaults", field.Name)
 }
@@ -31988,6 +31997,29 @@ func (ec *executionContext) fieldContext_SandboxDefaults_capabilities(_ context.
 	return fc, nil
 }
 
+func (ec *executionContext) _SandboxDefaults_revision(ctx context.Context, field graphql.CollectedField, obj *model.SandboxDefaults) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_SandboxDefaults_revision(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Revision, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_SandboxDefaults_revision(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("SandboxDefaults", field, false, false, "Int")
+}
+
 func (ec *executionContext) _SandboxExecutable_name(ctx context.Context, field graphql.CollectedField, obj *model.SandboxExecutable) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -45987,6 +46019,11 @@ func (ec *executionContext) _SandboxDefaults(ctx context.Context, sel ast.Select
 			}
 		case "capabilities":
 			out.Values[i] = ec._SandboxDefaults_capabilities(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "revision":
+			out.Values[i] = ec._SandboxDefaults_revision(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

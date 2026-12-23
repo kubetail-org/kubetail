@@ -4300,23 +4300,29 @@ func TestSandboxDefaultsSetRefusals(t *testing.T) {
 	assert.Equal(t, settings.ErrNoSandbox.Error(), message)
 }
 
-// The watch sends the scope's defaults on subscribe, then again after a write in
-// any scope that changes them, one frame for all a write changed.
+// The watch sends the scope's defaults on subscribe, then again after each write
+// in any scope, one frame for all a write changed, each at the revision the
+// write answered.
 func TestSandboxDefaultsStateWatchFollowsEveryScope(t *testing.T) {
 	srv, _ := newSandboxDefaultsServer(t, false)
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultsStateWatch(clusterID: "dev") { enabled { value source } capabilities { fullNetwork { value source } } } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultsStateWatch { enabled { value source } capabilities { fullNetwork { value source } } revision } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
-	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"BuiltIn"},"capabilities":{"fullNetwork":{"value":false,"source":"BuiltIn"}}}`)
+	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"BuiltIn"},"capabilities":{"fullNetwork":{"value":false,"source":"BuiltIn"}},"revision":0}`)
 
-	const outside = `mutation { sandboxDefaultsSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) { enabled { value } } }`
+	const outside = `mutation { sandboxDefaultsSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) { revision } }`
+	assert.Equal(t, map[string]any{"revision": float64(1)}, mutate(t, srv, outside)["sandboxDefaultsSet"])
+	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":false,"source":"Global"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}},"revision":1}`)
+	// A write that leaves the scope's values as they were still moves the
+	// revision, which a composer waits on.
 	mutate(t, srv, outside)
-	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":false,"source":"Global"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}}}`)
-	// A write that leaves the scope's values as they were sends nothing: the next
-	// frame is the change after it.
-	mutate(t, srv, outside)
-	mutate(t, srv, `mutation { sandboxDefaultsSet(clusterID: "dev", patch: { enabled: true }) { enabled { value } } }`)
-	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"Cluster"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}}}`)
+	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":false,"source":"Global"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}},"revision":2}`)
+	// So does a write of a cluster's own, which every cluster's scope lacks.
+	mutate(t, srv, `mutation { sandboxDefaultsSet(clusterID: "dev", patch: { enabled: true }) { revision } }`)
+	assert.Contains(t, nextSSE(t, events).data, `"revision":3}`)
+	data := mutate(t, srv, `mutation { sandboxDefaultsClear(clusterID: "dev", expected: { enabled: false }) { revision } }`)
+	assert.Equal(t, map[string]any{"revision": float64(4)}, data["sandboxDefaultsClear"])
+	assert.Contains(t, nextSSE(t, events).data, `"revision":4}`)
 }
 
 // fakeSystemTimezone is a machine whose zone a test moves.

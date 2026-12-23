@@ -36,6 +36,9 @@ type ResolvedSetting struct {
 type SandboxDefaults struct {
 	Enabled                              ResolvedSetting
 	FullNetwork, AWS, GitHub, GCP, Azure ResolvedSetting
+	// Revision counts the writes of every scope's defaults, so a read at or past
+	// the revision a write answered holds that write or a later one.
+	Revision int64
 }
 
 // SandboxDefaultsPatch names some of a scope's defaults, nil leaving one out: the
@@ -81,6 +84,19 @@ var sandboxDefaultsEntries = []sandboxDefaultsEntry{
 	sandboxCapabilityDefault(string(permissions.Azure), true,
 		func(d *SandboxDefaults) *ResolvedSetting { return &d.Azure },
 		func(p SandboxDefaultsPatch) *bool { return p.Azure }),
+}
+
+// sandboxDefaultsRevision is the defaults' revision, one for every scope: a
+// cluster's default moves when every cluster's does, so their revisions must
+// compare.
+var sandboxDefaultsRevision = Entry[int64]{
+	Key: "sandbox.defaults.revision",
+	Check: func(v int64) error {
+		if v < 0 {
+			return errors.New("a revision is never negative")
+		}
+		return nil
+	},
 }
 
 // sandboxCapabilityDefault is a capability's default, under the key the sandbox
@@ -138,9 +154,9 @@ func (s *Store) ClearSandboxDefaults(ctx context.Context, cluster apimeta.Cluste
 	})
 }
 
-// writeSandboxDefaults runs fn against cluster's rows and reads back the default
-// it left, in one transaction, so the answer is the write's. A non-nil check
-// refuses the default it left, and the write with it.
+// writeSandboxDefaults runs fn against cluster's rows, reads back the default it
+// left and raises the revision, in one transaction, so the answer is the
+// write's. A non-nil check refuses the default it left, and the write with it.
 func (s *Store) writeSandboxDefaults(ctx context.Context, cluster apimeta.ClusterID, fn func(stmts) error, check func(SandboxDefaults) error) (SandboxDefaults, error) {
 	var d SandboxDefaults
 	err := s.write(ctx, appdb.KeySandboxDefaults, func(st stmts) error {
@@ -151,8 +167,15 @@ func (s *Store) writeSandboxDefaults(ctx context.Context, cluster apimeta.Cluste
 			return err
 		}
 		var err error
-		if d, err = readSandboxDefaults(ctx, st, cluster); err != nil || check == nil {
+		if d, err = readSandboxDefaults(ctx, st, cluster); err != nil { // coverage:ignore fn reached the table in this transaction
 			return err
+		}
+		d.Revision++
+		if err := writeSetting(ctx, st, sandboxDefaultsRevision, "", d.Revision, s.now().UnixMilli()); err != nil { // coverage:ignore the read above reached the table, and the check passes a revision past it
+			return err
+		}
+		if check == nil {
+			return nil
 		}
 		return check(d)
 	})
@@ -195,6 +218,7 @@ func sandboxDefaultsIn(stored map[string]map[apimeta.ClusterID]any, cluster apim
 		value, source := e.valueFor(stored[e.Key], cluster)
 		*e.field(&d) = ResolvedSetting{Value: value, Source: source}
 	}
+	d.Revision, _ = sandboxDefaultsRevision.valueFor(stored[sandboxDefaultsRevision.Key], cluster)
 	return d
 }
 

@@ -1345,6 +1345,8 @@ type SandboxDefaults {
   "Whether commands run in the sandbox. Always `true` on a machine with no sandbox."
   enabled: ResolvedSetting!
   capabilities: SandboxCapabilityDefaults!
+  "The defaults' revision, one for every scope. Each `sandboxDefaultsSet` and `sandboxDefaultsClear`, in any scope, moves it up and answers the revision it committed, so a `sandboxDefaultsStateWatch` frame at or past it holds that change or a later one."
+  revision: Int!
 }
 
 "Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none."
@@ -3646,7 +3648,7 @@ type Subscription {
   sandboxReadsStateWatch: SandboxReads!
   "A state watch of one row per cloud platform this build has, in a fixed order, each with whether its switch lets sandboxed commands reach it as the user: the whole list on subscribe, then again on each write of a switch. On by default. A read of the switches that fails ends the watch with its reason."
   sandboxCloudAccessStateWatch: [CloudAccess!]!
-  "A state watch of where a new chat's sandbox starts, its switch and each capability, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
+  "A state watch of where a new chat's sandbox starts, its switch and each capability, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope, which moves `revision`. A read that fails ends the watch with its reason."
   sandboxDefaultsStateWatch(clusterID: ClusterID): SandboxDefaults!
   "A state watch of the Sandbox console's last command: a fresh value as it starts, about every quarter second while it writes, and as it ends."
   sandboxConsoleStateWatch: SandboxConsole!

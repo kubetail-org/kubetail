@@ -32,11 +32,26 @@ type sandboxDefaultsReader interface {
 	GetSandboxDefaults(ctx context.Context, cluster apimeta.ClusterID) (SandboxDefaults, error)
 }
 
+// sandboxDefaultsOf is cluster's defaults through s, their revision left out.
 func sandboxDefaultsOf(t *testing.T, s sandboxDefaultsReader, cluster apimeta.ClusterID) SandboxDefaults {
 	t.Helper()
 	d, err := s.GetSandboxDefaults(t.Context(), cluster)
 	require.NoError(t, err)
+	return withoutRevision(d)
+}
+
+// withoutRevision is d with its revision left out, for the tests of the values.
+func withoutRevision(d SandboxDefaults) SandboxDefaults {
+	d.Revision = 0
 	return d
+}
+
+// revisionOf is the defaults' revision as a read of cluster answers it.
+func revisionOf(t *testing.T, s sandboxDefaultsReader, cluster apimeta.ClusterID) int64 {
+	t.Helper()
+	d, err := s.GetSandboxDefaults(t.Context(), cluster)
+	require.NoError(t, err)
+	return d.Revision
 }
 
 // builtInDefault is every default as Kubetail declares it.
@@ -65,21 +80,21 @@ func outsideBy(source SettingSource) SandboxDefaults {
 func enabledDefault(on bool) SandboxDefaultsPatch { return SandboxDefaultsPatch{Enabled: &on} }
 
 // setDefault writes what patch names of cluster's defaults through s and answers
-// the defaults it left.
+// the defaults it left, their revision left out.
 func setDefault(t *testing.T, s *Store, cluster apimeta.ClusterID, patch SandboxDefaultsPatch) SandboxDefaults {
 	t.Helper()
 	d, err := s.SetSandboxDefaults(t.Context(), cluster, patch)
 	require.NoError(t, err)
-	return d
+	return withoutRevision(d)
 }
 
 // clearDefault clears what expected names of cluster's defaults through s, and
-// answers the defaults it left.
+// answers the defaults it left, their revision left out.
 func clearDefault(t *testing.T, s *Store, cluster apimeta.ClusterID, expected SandboxDefaultsPatch) SandboxDefaults {
 	t.Helper()
 	d, err := s.ClearSandboxDefaults(t.Context(), cluster, expected)
 	require.NoError(t, err)
-	return d
+	return withoutRevision(d)
 }
 
 // Out of the box, a new chat starts in the sandbox with network off and each
@@ -185,9 +200,51 @@ func TestTheSandboxDefaultsReadTheirRowsAlone(t *testing.T) {
 	t.Parallel()
 	db := appdbtest.Open(t)
 	assert.Contains(t, queryPlan(t, db, statements[stmtSelectSandboxDefaults].Text, "dev"), "USING INDEX settings_cluster_key")
+	keys := []string{sandboxDefaultsRevision.Key}
 	for _, e := range sandboxDefaultsEntries {
-		assert.True(t, e.Key >= "sandbox.defaults." && e.Key < "sandbox.defaults/", e.Key)
+		keys = append(keys, e.Key)
 	}
+	for _, key := range keys {
+		assert.True(t, key >= "sandbox.defaults." && key < "sandbox.defaults/", key)
+	}
+}
+
+// Each set and clear, in any scope, raises the one revision every scope reads,
+// and answers the revision it committed. A refused clear raises nothing.
+func TestEachSandboxDefaultsWriteRaisesTheRevision(t *testing.T) {
+	t.Parallel()
+	s, _ := storeWithClusters(t)
+	ctx := t.Context()
+	assert.Zero(t, revisionOf(t, s, "dev"))
+
+	d, err := s.SetSandboxDefaults(ctx, "", enabledDefault(false))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), d.Revision)
+	d, err = s.SetSandboxDefaults(ctx, "dev", enabledDefault(false))
+	require.NoError(t, err)
+	assert.Equal(t, int64(2), d.Revision, "a write that changes no value raises it too")
+	d, err = s.ClearSandboxDefaults(ctx, "dev", enabledDefault(false))
+	require.NoError(t, err)
+	assert.Equal(t, int64(3), d.Revision)
+
+	_, err = s.ClearSandboxDefaults(ctx, "dev", enabledDefault(true))
+	require.ErrorIs(t, err, ErrSandboxDefaultsChanged)
+	for _, cluster := range []apimeta.ClusterID{"", "dev", "prod"} {
+		assert.Equal(t, int64(3), revisionOf(t, s, cluster), cluster)
+	}
+}
+
+// A stored revision Kubetail cannot use reads as none, and the next write
+// counts on from there.
+func TestASandboxDefaultsRevisionKubetailCannotUseReadsAsNone(t *testing.T) {
+	t.Parallel()
+	s, db := storeWithClusters(t)
+	exec(t, db, `INSERT INTO settings (key, cluster_id, value, created_at, updated_at) VALUES ('sandbox.defaults.revision', NULL, -4, 0, 0)`)
+	assert.Zero(t, revisionOf(t, s, "dev"))
+
+	d, err := s.SetSandboxDefaults(t.Context(), "dev", enabledDefault(false))
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), d.Revision)
 }
 
 // A cluster that is gone, or awaiting deletion, takes no value.

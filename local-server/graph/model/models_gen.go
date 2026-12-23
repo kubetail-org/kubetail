@@ -422,6 +422,8 @@ type SandboxDefaults struct {
 	// Whether commands run in the sandbox. Always `true` on a machine with no sandbox.
 	Enabled      *settings.ResolvedSetting  `json:"enabled"`
 	Capabilities *SandboxCapabilityDefaults `json:"capabilities"`
+	// The defaults' revision, one for every scope. Each `sandboxDefaultsSet` and `sandboxDefaultsClear`, in any scope, moves it up and answers the revision it committed, so a `sandboxDefaultsStateWatch` frame at or past it holds that change or a later one.
+	Revision int `json:"revision"`
 }
 
 // One executable the sandbox probe checks, as the last probe found it.
