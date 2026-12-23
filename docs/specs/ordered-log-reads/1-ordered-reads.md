@@ -120,8 +120,21 @@ value; it drops it today.
 
 **A try counts against the read's limits.** A page already limits how many requests and how many
 bytes it spends on one container (`kubelet.Limits`). Each try is one of those requests, and its
-bytes count. When a limit is spent, the page stops early at a cut, as it does today. That is not
-an error: every container was read up to the cut.
+bytes count. A limit can run out while a container is being tried again. What happens next
+depends on whether the page has a safe place to stop:
+
+- **The page has read every container up to some line, and that line is past where the page
+  started.** The page stops there, as a page that spends a limit does today. It is not an error.
+  A page reading forward goes on through `Next`, and a page reading backward through `Prev`.
+  Example: reading forward, every container is read up to 10:00:03, then `web-1` fails and its
+  requests run out. The page shows the lines up to 10:00:03 and has a `Next`.
+- **The page has no such line.** The page is the error `read-failed`, naming the container. A
+  page with no lines and a cursor that leads back to itself would never get anywhere. Example:
+  reading backward, `web-1`'s first window breaks on every try until its requests run out. No
+  window of `web-1` is whole, so no line of any container is safe to show.
+
+The code already holds this rule for a read that stops short: a stop with no proven place is not
+served (`mergePage`).
 
 **Where a try starts.** A try reads on from the last place the page has proved complete, not
 from the last line it received.
@@ -160,8 +173,9 @@ same holds when the user sends a failed request again.
 - **A container the user may not read gives no lines**, and a notice says so.
 - **The view is worked out again on every page.** A pod deleted between two pages gives no more
   lines.
-- **A container that restarts twice inside one second** can show a line under both runs, or miss
-  one of the earlier run's.
+- **A container that restarts within one second** can have a line shown under both runs in an
+  open tail, or one of the earlier run's missed. Reading the view again corrects it, as long as
+  the previous log can still be read.
 
 ### 4. A tail that starts in the past
 
@@ -184,6 +198,22 @@ later, the user gets 10:00:21 first. Lines of one container are always in order.
 second, and the user tails from an hour ago. Catching up reads the lines up to the open time and
 stops there. It does not chase the lines `web-2` writes while it reads. Those are stamped after
 the open time, so the live part sends them.
+
+**The open time itself is live.** Catching up reads lines stamped strictly before the open time.
+Example: three lines are stamped exactly 10:00:20. All three are sent once, in the live part. A
+page's `Until` includes its own moment, so in the code catching up ends one nanosecond before the
+open time, as a page with an open `Until` and an `After` already ends before `ResolvedAt`.
+
+**A line written late can still arrive out of order while catching up.** Old lines are in time
+order as long as the logs do not change under the tail. A page cannot show a line that does not
+exist yet. Example: the tail opened at 10:00:20.
+
+1. The first page sends 10:00:00 to 10:00:18.
+2. `web-1`'s clock runs slow. It now writes a line stamped 10:00:17.
+3. The second page sends 10:00:17 and then 10:00:19.
+
+The line at 10:00:17 arrives after 10:00:18. This is the late line of section 3, and paging
+through `Next` by hand does the same today. Catching up does not freeze the logs to avoid it.
 
 **Nothing is lost or repeated where the two parts meet.** Catching up ends with one position per
 container, and each live reader starts from its container's position. Example: `web-1`'s clock
@@ -221,24 +251,39 @@ Example: the user is tailing `web-1` and `web-2`. The connection to `web-1` brea
 1. The tail goes on sending `web-2`'s lines.
 2. It sends one notice, `stream-skipped`, that names `web-1`. Today it sends none.
 3. It tries `web-1` again, waiting a little longer each time, as today.
-4. If the server answers a try within **two minutes**, `web-1`'s lines arrive, starting after the
-   last one sent. None is lost.
-5. If no try has been answered after two minutes, the tail ends. Its last frame is `Ended` with
+4. If a try works within **two minutes**, `web-1`'s lines arrive, starting after the last one
+   sent. None is lost.
+5. If no try has worked after two minutes, the tail ends. Its last frame is `Ended` with
    the code `read-failed`, and names `web-1`.
 
 **Today** step 5 never happens: the tail tries forever.
 
-**When a try has worked.** A try has worked when the server answers it with a 200. The container
-does not have to write a line: a quiet container that connects again has recovered.
+**When a try has worked.** A try has worked when it sends a line, or when its connection has
+stayed open for **10 seconds** with no error. An answer of 200 is not enough by itself.
+
+- A quiet container that connects again and stays connected has recovered, though it writes
+  nothing.
+- A server that answers 200 and drops the connection at once has not recovered. Example: every
+  try to `web-1` is answered 200 and then breaks a second later, with no line. No try works, so
+  the tail ends when the two minutes are up.
 
 **The two minutes are a clock of their own.** The clock starts at the container's first failed
-try and stops when a try works. It does not depend on a try coming back. Example: a try hangs,
-with no answer and no error. When the two minutes are up, the tail cancels that try and ends. A
-wait between tries is cut short in the same way. The number is a field of `Service`, so a test
-can set its own.
+try and stops when a try works. It does not depend on a try coming back. When the two minutes
+are up:
 
-**One notice per outage.** After the notice of step 2, the tail sends no other notice about
-`web-1` until `web-1` has sent a line.
+- A try with no answer yet is cancelled, and the tail ends. Example: a try hangs, with no answer
+  and no error.
+- A wait between tries is cut short, and the tail ends.
+- A try that is connected, but for less than 10 seconds, is left to finish its 10 seconds. If it
+  gets there, the container has recovered. If it breaks first, the tail ends. So a tail ends at
+  most two minutes and 10 seconds after the first failed try.
+
+Both numbers are fields of `Service`, so a test can set its own.
+
+**One notice per outage.** An outage starts at the first failed try and ends when a try works.
+The tail sends one notice when it starts and no other until it ends. Example: `web-1` fails,
+connects again and stays quiet. Hours later it fails again. That is a new outage, with a new
+notice and a new two minutes.
 
 **A restart comes first.** The two minutes are for a container's newest run. An older run follows
 a rule the tail already has: a run that holds up a newer run and makes no progress for 30 seconds
@@ -344,16 +389,17 @@ Built in this order. Each is one PR into `wip/ordered-log-reads`.
 2. **Sort errors into "failure" and "not a failure"** around `kubelet.FailureKind`, as the table
    in section 1 does, with no change in what a page or a tail does yet. Status: Planned.
 3. **Make a page try again.** The three tries, the waits, their fields on `Service`,
-   `Retry-After` on `kubelet.StatusError`, the limits each try counts against, and where a
-   forward and a backward try start. Status: Planned.
+   `Retry-After` on `kubelet.StatusError`, the limits each try counts against and what a page
+   does when one runs out, and where a forward and a backward try start. Status: Planned.
 4. **Make a page give an error on a failure.** Remove the skipping from `page.answer`:
    `unreadStreams`, `everyStreamFailed`, the cut at `streamFill.shortErr`. A view the user may
    read none of becomes `unauthorized`. Extend `TestPagesJoinWithoutLossOrRepeat` to fail random
    containers on random pages and to check that every page is in order. Status: Planned.
 5. **Send a tail's old lines in time order.** The open time, catching up over pages, and the
    live readers' start from the last page's positions. Status: Planned.
-6. **Give a live tail's retries a limit.** The notice at the first failed try, the two-minute
-   clock, its field on `Service`, the `Ended` frame when it runs out. Status: Planned.
+6. **Give a live tail's retries a limit.** The notice once per outage, when a try has worked,
+   the two-minute clock, both fields on `Service`, the `Ended` frame when the clock runs out.
+   Status: Planned.
 7. **The log viewer.** `Ended`'s `code` and `stream` in `types.ts`, the adapter in
    `logs-client.ts`, the unpin in `window.ts`, and the container's name on a failed page.
    Status: Planned.
@@ -394,49 +440,63 @@ All use `web-1` (10:00:00, 10:00:05) and `web-2` (10:00:03, 10:00:12).
     then works. The page shows every line once, and the first window is not asked for again.
 11. The user asks for lines up to 10:00:04 plus the next 2 lines, and `web-1` fails three times.
     The page is an error. It is never a page with some of the lines.
-12. A container spends its request limit while it is being tried again. The page stops at a cut
-    and has a `Next`. It is not an error.
+12. Reading forward, every container is read up to 10:00:03, then `web-1` spends its request
+    limit while it is tried again. The page shows the lines up to 10:00:03 and has a `Next`. It
+    is not an error.
+13. Reading backward, every container is read back to 10:00:05, then `web-1` spends its request
+    limit. The page shows the lines from 10:00:05 on and has a `Prev`.
+14. Reading backward, `web-1` spends its request limit inside its first window. The page is the
+    error `read-failed` and names `web-1`.
+15. Reading forward, `web-1` spends its request limit before its first line. The page is the
+    error `read-failed` and names `web-1`.
 
 **A tail that catches up**
 
-13. A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and
+16. A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and
     then new lines as they arrive.
-14. `web-2` writes without a pause while a tail catches up from an hour ago. The tail reaches its
+17. `web-2` writes without a pause while a tail catches up from an hour ago. The tail reaches its
     live part, and sends no line twice.
-15. `web-1`'s clock runs 5 seconds slow. After catching up ends, `web-1` writes a line stamped
+18. Three lines are stamped exactly at the open time. Each is sent once, after catching up ends.
+19. `web-1`'s clock runs slow. While the tail catches up, after a page has sent 10:00:18, `web-1`
+    writes a line stamped 10:00:17. The next page sends it. No line is lost or sent twice.
+20. `web-1`'s clock runs 5 seconds slow. After catching up ends, `web-1` writes a line stamped
     before the open time. The tail sends it.
-16. A tail from a page's `Next` with two pages left sends those lines in time order, then goes
+21. A tail from a page's `Next` with two pages left sends those lines in time order, then goes
     live.
-17. A tail from a page's `Follow` with `Seen`, opened two minutes after the last one ended, sends
+22. A tail from a page's `Follow` with `Seen`, opened two minutes after the last one ended, sends
     the lines written in between in time order, repeats none, and goes live.
-18. `web-1` fails three times while a tail catches up. The tail ends with `Ended`, `read-failed`,
+23. `web-1` fails three times while a tail catches up. The tail ends with `Ended`, `read-failed`,
     naming `web-1`.
 
 **A live tail**
 
-19. The connection to `web-1` fails, and the server answers a try one minute later. The tail sent
-    `web-2`'s lines all along, one notice that names `web-1`, and then `web-1`'s lines with none
-    missing.
-20. `web-1` fails for two minutes. The tail ends with `Ended`, `read-failed`, naming `web-1`. A
+24. The connection to `web-1` fails, and a try works one minute later. The tail sent `web-2`'s
+    lines all along, one notice that names `web-1`, and then `web-1`'s lines with none missing.
+25. `web-1` fails for two minutes. The tail ends with `Ended`, `read-failed`, naming `web-1`. A
     new tail with the same start and `Seen` repeats no line and misses none.
-21. A try to `web-1` hangs with no answer. The tail ends two minutes after the first failed try.
-22. `web-1` is quiet, fails, and connects again without writing a line. The tail does not end.
-23. `web-1` restarts while the tail waits between tries, and its old run cannot be read. 30
+26. A try to `web-1` hangs with no answer. The tail ends two minutes after the first failed try.
+27. Every try to `web-1` is answered 200 and breaks a second later with no line. The tail sends
+    one notice and ends when the two minutes are up.
+28. A try to `web-1` connects five seconds before the two minutes are up and stays open. The tail
+    does not end.
+29. `web-1` is quiet, fails, and connects again without writing a line. Ten seconds later it has
+    recovered. An hour later it fails again, and the tail sends a second notice.
+30. `web-1` restarts while the tail waits between tries, and its old run cannot be read. 30
     seconds later the tail gives up the old run, sends a notice, and sends the new run's lines
     with the hole marked. It does not end.
-24. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
+31. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
     `web-2`.
-25. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
-26. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
-27. A tail opened with `Seen` and no start is refused, as today.
+32. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
+33. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
+34. A tail opened with `Seen` and no start is refused, as today.
 
 **The viewer**
 
-28. The wire sends `Ended` with `read-failed`. The adapter passes the code on, the view stops
+35. The wire sends `Ended` with `read-failed`. The adapter passes the code on, the view stops
     following, and its ended state is not set.
-29. The user then scrolls to the bottom. The view reads a page, follows again, and the message is
+36. The user then scrolls to the bottom. The view reads a page, follows again, and the message is
     gone.
-30. The wire sends `Ended` with any other code. The follow ends, as today.
+37. The wire sends `Ended` with any other code. The follow ends, as today.
 
 ## Not in scope
 
