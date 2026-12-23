@@ -47,10 +47,14 @@ type InFlight = Record<string, Switch>;
  */
 type Queued = Map<string, { next?: unknown }>;
 
+/** By switch: how many mounted panes draw it. A key with none is absent. */
+type Watchers = Map<string, number>;
+
 type ChatSwitchContextValue = {
   inFlight: InFlight;
   setInFlight: (next: (current: InFlight) => InFlight) => void;
   queued: Queued;
+  watchers: Watchers;
 };
 
 const ChatSwitchContext = createContext<ChatSwitchContextValue | null>(null);
@@ -58,7 +62,8 @@ const ChatSwitchContext = createContext<ChatSwitchContextValue | null>(null);
 export function ChatSwitchProvider({ children }: { children: ReactNode }) {
   const [inFlight, setInFlight] = useState<InFlight>({});
   const [queued] = useState<Queued>(() => new Map());
-  const value = useMemo(() => ({ inFlight, setInFlight, queued }), [inFlight, queued]);
+  const [watchers] = useState<Watchers>(() => new Map());
+  const value = useMemo(() => ({ inFlight, setInFlight, queued, watchers }), [inFlight, queued, watchers]);
   return <ChatSwitchContext.Provider value={value}>{children}</ChatSwitchContext.Provider>;
 }
 
@@ -91,7 +96,7 @@ export function useChatSwitch<T>(
 ): ChatSwitching<T> {
   const ctx = useContext(ChatSwitchContext);
   if (!ctx) throw new Error('useChatSwitch must be used within a ChatSwitchProvider');
-  const { inFlight, setInFlight, queued } = ctx;
+  const { inFlight, setInFlight, queued, watchers } = ctx;
   const entry = inFlight[key];
   const revision = entry && !entry.out ? entry.revision : undefined;
   const landed = revision !== undefined && watchedRevision !== undefined && watchedRevision >= revision;
@@ -108,15 +113,21 @@ export function useChatSwitch<T>(
 
   // A pane that mounts later opens its own list watch, whose snapshot follows a
   // commit that has answered, so the wait goes with the pane that started it. A
-  // switch still in flight stays for the next pane.
-  useEffect(
-    () => () =>
+  // switch still in flight stays for the next pane, and goes when it answers if
+  // none has mounted.
+  useEffect(() => {
+    watchers.set(key, (watchers.get(key) ?? 0) + 1);
+    return () => {
+      // The mount above set it.
+      const left = watchers.get(key)! - 1;
+      if (left > 0) watchers.set(key, left);
+      else watchers.delete(key);
       setInFlight((current) => {
         const settled = current[key];
         return settled && !settled.out ? without(current, key) : current;
-      }),
-    [key, setInFlight],
-  );
+      });
+    };
+  }, [key, setInFlight, watchers]);
 
   // A switch made while one is out waits for its answer, then commits the newest
   // value. The wait ends with the newest commit that answered, a commit before
@@ -148,7 +159,7 @@ export function useChatSwitch<T>(
       setInFlight((current) => {
         const before = current[key];
         const newest = answered?.revision ?? before?.revision;
-        if (newest === undefined) return without(current, key);
+        if (newest === undefined || !watchers.has(key)) return without(current, key);
         const committed = answered ? onto(before?.committed, answered.value) : before?.committed;
         return { ...current, [key]: { out: false, revision: newest, committed, latest: committed } };
       });
