@@ -82,11 +82,6 @@ const panel = () => screen.queryByTestId('right-sidebar');
 const panelWidth = () => screen.getByTestId('right-sidebar').style.width;
 const handle = () => screen.getByRole('separator', { name: 'Resize right sidebar' });
 
-// jsdom doesn't implement pointer capture; the handle calls it, so stub it out.
-if (!HTMLElement.prototype.setPointerCapture) {
-  HTMLElement.prototype.setPointerCapture = () => {};
-}
-
 beforeEach(() => {
   localStorage.clear();
   // The drag measures from the window's right edge, so tests need a known one.

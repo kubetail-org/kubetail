@@ -17,6 +17,9 @@ import '@testing-library/jest-dom/vitest';
 // jsdom doesn't implement window.scrollTo (used by router/UI components during navigation)
 window.scrollTo = () => {};
 
+// jsdom counts no fired event's pointer as active, so its own setPointerCapture throws.
+HTMLElement.prototype.setPointerCapture = () => {};
+
 // jsdom doesn't implement matchMedia — stub it for components that check media queries
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

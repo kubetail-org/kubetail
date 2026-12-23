@@ -21,11 +21,6 @@ import { ResizeHandle } from './resize-handle';
 
 // Helpers -------------------------------------------------------------
 
-// jsdom doesn't implement pointer capture; the handle calls it, so stub it out.
-if (!HTMLElement.prototype.setPointerCapture) {
-  HTMLElement.prototype.setPointerCapture = () => {};
-}
-
 stubResizeObserver();
 
 const BOUNDS = () => ({ min: 200, max: 480 });
