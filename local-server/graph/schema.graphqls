@@ -3292,13 +3292,13 @@ type Mutation {
   "Ask a chat again from one of its questions: delete `fromID` and every message after it, with their runs, and save `content` in its place as a fresh turn. Returns the new answer as accepted, as `chatSend` does, and every window watching the chat sees the old rows go. The background tasks the deleted turns started are stopped first; what they ran, the files they wrote and the cluster changes they made stay done. Refused with `KUBETAIL_CONFLICT` while a turn is in flight, `KUBETAIL_VALIDATION_ERROR` for an answer's id, and `KUBETAIL_RECORD_NOT_FOUND` for a chat or a message it does not hold. `requestID` makes it idempotent as `chatSend`'s does: a repeat returns the first attempt's answer and deletes nothing, and one whose question a later `chatResend` deleted is refused with `KUBETAIL_RECORD_NOT_FOUND`. The model and `content` are checked as `chatSend` checks them; the turn runs on the model it names, under the chat's mode and sandbox. `attachments` are what the new question attaches, checked as `chatSend` checks them: a Reload sends its question's and an Edit none."
   chatResend(chatID: ChatID!, fromID: MessageID!, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, attachments: [ChatAttachmentInput!]): ChatMessage!
 
-  "Stop the in-flight turn, keeping the partial answer. Returns true; a no-op when nothing is running."
+  "Stop the in-flight turn, keeping the partial answer. Returns true; a no-op when nothing is running or the turn's own end was decided first."
   chatCancel(chatID: ChatID!): Boolean!
 
   "Decide a waiting request. Returns true when a turn was waiting on it; that says the decision reached the turn, not that it was recorded, since a cancel landing in the same moment can still win and leave the approval pending. A decision nothing waits on — the turn cancelled, stranded or already decided — returns false and changes nothing. `Command`, `Chat` and `Always` are refused `KUBETAIL_VALIDATION_ERROR` on a call's own request and on an action no rule may allow, and the request still waits; so are `Chat` and `Always` when the rule they would write is one Kubetail cannot apply, saying why."
   approvalDecide(id: ApprovalID!, decision: ApprovalDecision!): Boolean!
 
-  "The user's stop of the background task a call started: SIGTERM, then SIGKILL after a grace. Returns true when a task of that call was running; false, changing nothing, when none is."
+  "The user's stop of the background task a call started: SIGTERM, then SIGKILL after a grace. Returns true when a task of that call was running; false, changing nothing, when none is. A subagent's is stopped as `chatRunCancel` stops its run: true when the stop decided how the run ends, which is then `Cancelled`; false when its own end was decided first."
   backgroundTaskStop(id: ToolCallID!): Boolean!
 
   "Retitle a chat. Returns the record it committed, whose `updatedAt` the rename moves."

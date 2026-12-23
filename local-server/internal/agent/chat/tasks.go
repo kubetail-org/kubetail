@@ -414,7 +414,8 @@ func (s *service) StopBackgroundTask(_ context.Context, id ToolCallID) (bool, er
 }
 
 // stopTaskOf stops the task the call id started, with the grace, recording by;
-// false when no task of that call is still running.
+// false when no task of that call is still running, or when it is a subagent
+// whose run claimed its own end first.
 func (s *service) stopTaskOf(id ToolCallID, by string) bool {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
@@ -424,10 +425,8 @@ func (s *service) stopTaskOf(id ToolCallID, by string) bool {
 				if tk.reaped {
 					return false
 				}
-				// Before a subagent's process exists, a stop is the claim its start
-				// decides by.
-				if tk.proc == nil && tk.agent != nil && !tk.agent.claimCancelLocked() {
-					return false
+				if tk.agent != nil {
+					return s.cancelAgentLocked(tk, by)
 				}
 				s.stopLocked(tk, by, false)
 				return true
@@ -454,7 +453,8 @@ func (s *service) stopChatTasks(chatID ChatID, match func(*task) bool) []chan st
 	return done
 }
 
-// stopAllTasks stops every task at once, for the service's stop.
+// stopAllTasks stops every task at once, for the service's stop. It claims no
+// run's outcome: claimStart reads a claim before launch as the user's cancel.
 func (s *service) stopAllTasks() {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()

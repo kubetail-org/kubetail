@@ -91,20 +91,33 @@ func (s *service) CancelRun(ctx context.Context, id RunID) (bool, error) {
 	s.turnsMu.Lock()
 	defer s.turnsMu.Unlock()
 	if t := s.turns[run.ChatID]; t != nil && t.runID == id {
-		if !t.claimCancelLocked() {
-			return false, nil
-		}
-		t.cancel()
-		return true, nil
+		return t.cancelLocked(), nil
 	}
 	for _, tk := range s.tasks[run.ChatID] {
 		if tk.agent != nil && tk.agent.runID == id {
-			if !tk.agent.claimCancelLocked() {
-				return false, nil
-			}
-			s.stopLocked(tk, stoppedByUser, false)
-			return true, nil
+			return s.cancelAgentLocked(tk, stoppedByUser), nil
 		}
 	}
 	return false, nil
+}
+
+// cancelLocked cancels the turn, and is whether the cancel decided how its run
+// ends. Under turnsMu.
+func (t *turn) cancelLocked() bool {
+	if !t.claimCancelLocked() {
+		return false
+	}
+	t.cancel()
+	return true
+}
+
+// cancelAgentLocked stops a subagent's task, recording by, and is whether the stop
+// decided how its run ends: false, stopping nothing, when the run claimed its own
+// end first. Under turnsMu.
+func (s *service) cancelAgentLocked(tk *task, by string) bool {
+	if !tk.agent.claimCancelLocked() {
+		return false
+	}
+	s.stopLocked(tk, by, false)
+	return true
 }
