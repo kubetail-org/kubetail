@@ -12,16 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppMode } from '@/lib/app-mode';
 import type { CallSource, LogWindow } from '@/lib/log-windows';
+import { fakeLogWindows } from '@/test-utils';
 
 const { LogWindowsContext } = await import('@/lib/log-windows');
 const { LogsViewButtons, useViewPlace } = await import('./buttons');
 
-const open = vi.fn();
-const focus = vi.fn();
+const { windows: calls, value: logWindows } = fakeLogWindows();
+const { open, focus } = logWindows;
 
 function Card({ mode, clusterID }: { mode: AppMode; clusterID: string | undefined }) {
   const place = useViewPlace('chat-1', 'call-1', mode);
@@ -40,21 +41,14 @@ const draw = ({
   windows = [],
   clusterID = 'cluster-1',
   ready = true,
-}: { mode?: AppMode; windows?: LogWindow<CallSource>[]; clusterID?: string | null; ready?: boolean } = {}) =>
-  render(
-    <LogWindowsContext.Provider
-      value={{
-        ready,
-        windowOf: (chatId, callId) => windows.find((w) => w.chatId === chatId && w.callId === callId),
-        open,
-        openObject: vi.fn(),
-        focus,
-        shownWindowOf: () => null,
-      }}
-    >
+}: { mode?: AppMode; windows?: LogWindow<CallSource>[]; clusterID?: string | null; ready?: boolean } = {}) => {
+  calls.splice(0, calls.length, ...windows);
+  return render(
+    <LogWindowsContext.Provider value={{ ...logWindows, ready }}>
       <Card mode={mode} clusterID={clusterID ?? undefined} />
     </LogWindowsContext.Provider>,
   );
+};
 
 const inWindow: LogWindow<CallSource> = {
   type: 'call',

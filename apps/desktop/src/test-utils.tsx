@@ -434,6 +434,8 @@ export function stubResizeObserver() {
         this.cb([], this);
       }
 
+      unobserve() {}
+
       disconnect() {}
     },
   );
@@ -488,7 +490,9 @@ export function fakeLogWindows() {
       open: vi.fn(),
       openObject: vi.fn(),
       focus: vi.fn(),
-      shownWindowOf: () => null,
+      shownViewOf: () => null,
+      claimView: vi.fn(),
+      releaseView: vi.fn(),
     },
   };
 }
