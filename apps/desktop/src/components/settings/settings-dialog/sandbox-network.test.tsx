@@ -50,7 +50,7 @@ describe('SandboxNetwork', () => {
     };
     const { unmount } = render(<SandboxNetwork networkAvailable networkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent(
-      'GitHub, AWS, and Google Cloud, through Kubetail. Your sign-in stays outside.',
+      'GitHub, AWS, and Google Cloud, through Kubetail, for a chat that has them on. Your sign-in stays outside.',
     );
     unmount();
 
@@ -71,10 +71,10 @@ describe('SandboxNetwork', () => {
     expect(row('Cloud platforms')).toHaveTextContent(/^Cloud platforms$/);
   });
 
-  it("says the internet is off by default, or why it can't be given", () => {
+  it("says when a command gets the internet, or why it can't be given", () => {
     const { unmount } = render(<SandboxNetwork networkAvailable networkReason="" />);
     expect(row('Everything else')).toHaveTextContent(
-      'Off by default. You can allow the internet for a chat or a command.',
+      'The internet, for a chat with network on or a command you allow it to.',
     );
     unmount();
 

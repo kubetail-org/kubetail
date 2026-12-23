@@ -635,7 +635,7 @@ func deref(s *string) string {
 
 // sandboxDefaultAnswer is a read or a write of a sandbox default as the wire
 // spells it: its refusal, else the scope's default.
-func sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxDefault, error) {
+func (r *Resolver) sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxDefault, error) {
 	switch {
 	case errors.Is(err, settings.ErrNoSandbox):
 		return nil, gqlerrors.NewValidationError("sandbox-default", settings.ErrNoSandbox.Error())
@@ -646,7 +646,34 @@ func sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxD
 	case err != nil:
 		return nil, err
 	}
-	return &model.SandboxDefault{SandboxDisabled: d.Disabled, ClusterOverride: d.Own}, nil
+	return r.sandboxDefaultOf(d), nil
+}
+
+// sandboxDefaultOf is d as the wire spells it, a platform the build lacks left out.
+func (r *Resolver) sandboxDefaultOf(d settings.SandboxDefault) *model.SandboxDefault {
+	return &model.SandboxDefault{Enabled: &d.Enabled, Capabilities: &model.SandboxCapabilityDefaults{
+		Network: &d.Network,
+		AWS:     ofPlatform(r, permissions.AWS, d.AWS),
+		Github:  ofPlatform(r, permissions.GitHub, d.GitHub),
+		GCP:     ofPlatform(r, permissions.GCP, d.GCP),
+		Azure:   ofPlatform(r, permissions.Azure, d.Azure),
+	}}
+}
+
+// sandboxDefaultPatch is the defaults p names, refused when it names none or a
+// cloud platform the build lacks.
+func (r *Resolver) sandboxDefaultPatch(p chat.SandboxSettingsPatch) (settings.SandboxDefaultPatch, error) {
+	c := p.Capabilities
+	patch := settings.SandboxDefaultPatch{Enabled: p.Enabled, Network: c.Network, AWS: c.AWS, GitHub: c.GitHub, GCP: c.GCP, Azure: c.Azure}
+	if patch == (settings.SandboxDefaultPatch{}) {
+		return patch, gqlerrors.NewValidationError("sandbox-default", "Name a default to change.")
+	}
+	for _, platform := range c.Platforms() {
+		if !slices.Contains(r.CloudTargets, platform) {
+			return patch, gqlerrors.NewValidationError("sandbox-default", "This build does not reach that cloud platform.")
+		}
+	}
+	return patch, nil
 }
 
 // timestampSettingsAnswer is a read or a write of the timestamp settings: a

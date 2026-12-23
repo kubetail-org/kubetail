@@ -1340,12 +1340,52 @@ type ChatModel {
   effort: String!
 }
 
-"Where a new chat's sandbox switch starts, in one scope. The new-chat composer starts its switch there, and the user can move it before the first send; changing it leaves every chat that exists alone."
+"Where a new chat's sandbox starts, in one scope. The new-chat composer starts there, and the user can move each setting before the first send; changing a default leaves every chat that exists alone."
 type SandboxDefault {
-  "Whether a new chat's switch starts outside the sandbox: the cluster's own value, else every cluster's, else `false`. Always `false` on a machine with no sandbox."
-  sandboxDisabled: Boolean!
-  "Whether the cluster has a value of its own; `false` for every cluster."
-  clusterOverride: Boolean!
+  "Whether commands run in the sandbox. Always `true` on a machine with no sandbox."
+  enabled: SettingDefault!
+  capabilities: SandboxCapabilityDefaults!
+}
+
+"Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none."
+type SandboxCapabilityDefaults {
+  "Kept as stored where network is unavailable; the composer starts it off there."
+  network: SettingDefault!
+  aws: SettingDefault
+  github: SettingDefault
+  gcp: SettingDefault
+  azure: SettingDefault
+}
+
+"A setting's value in one scope, and the scope it comes from. A stored value Kubetail cannot use reads as the confined one: the sandbox on, a capability off."
+type SettingDefault {
+  value: Boolean!
+  source: SettingSource!
+}
+
+"Where a setting's value comes from."
+enum SettingSource {
+  "The cluster's own value."
+  Cluster
+  "Every cluster's value."
+  Global
+  "The value Kubetail declares, with none stored."
+  BuiltIn
+}
+
+"The value each named default lands on once its cluster's own is cleared, as the caller saw it."
+input SandboxDefaultExpected {
+  enabled: Boolean
+  capabilities: SandboxCapabilitiesExpected
+}
+
+"The capabilities of a `SandboxDefaultExpected`."
+input SandboxCapabilitiesExpected {
+  network: Boolean
+  aws: Boolean
+  github: Boolean
+  gcp: Boolean
+  azure: Boolean
 }
 
 "Whether sandboxed Bash is offered on this machine. It is fixed for Local-Server's life, so this is a query and not a watch."
@@ -3285,10 +3325,10 @@ type Mutation {
   chatDelete(id: ChatID!): Boolean!
 
   # --- Sandbox ---
-  "Write the sandbox switch a new chat starts with, for `clusterID`'s chats or, with none, for every cluster's, and answer the scope's default. Chats that exist keep their own switch. Refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox or for an empty `clusterID`, and with `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or awaiting deletion."
-  sandboxDefaultSet(clusterID: ClusterID, sandboxDisabled: Boolean!): SandboxDefault!
-  "Take `clusterID` back to every cluster's default, and answer it. `sandboxDisabled` is every cluster's default as the caller saw it, which decided whether the reset confirmed; a reset that would land on another value is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultSet` is."
-  sandboxDefaultReset(clusterID: ClusterID!, sandboxDisabled: Boolean!): SandboxDefault!
+  "Write each default `patch` names, for new chats on `clusterID` or, with none, on every cluster, and answer the scope's defaults. Chats that exist keep their own sandbox. Refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox, for an empty `clusterID`, for a patch naming nothing or for a cloud platform the build lacks, and with `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or awaiting deletion. Network on is stored where network is unavailable."
+  sandboxDefaultSet(clusterID: ClusterID, patch: SandboxSettingsPatch!): SandboxDefault!
+  "Take `clusterID` back to every cluster's value of each default `expected` names, and answer the cluster's defaults. A clear that would land on another value than `expected` names is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultSet` is."
+  sandboxDefaultClear(clusterID: ClusterID!, expected: SandboxDefaultExpected!): SandboxDefault!
   "Turns a cloud platform's switch on or off, and answers the list as `sandboxCloudAccessStateWatch` then delivers it. Refuses `Kubernetes`, and a cloud platform this build lacks, with `KUBETAIL_VALIDATION_ERROR`. A switch that cannot be written or read back is an error."
   sandboxCloudAccessSet(target: PermissionTarget!, enabled: Boolean!): [CloudAccess!]!
   "Save the PATH of every sandboxed command, and answer it. Refused KUBETAIL_VALIDATION_ERROR with the refusal of a value that does not parse, naming the element, or on a machine with no sandbox. A save that took but cannot be read back is KUBETAIL_SAVED_UNREAD."
@@ -3605,7 +3645,7 @@ type Subscription {
   sandboxReadsStateWatch: SandboxReads!
   "A state watch of one row per cloud platform this build has, in a fixed order, each with whether its switch lets sandboxed commands reach it as the user: the whole list on subscribe, then again on each write of a switch. On by default. A read of the switches that fails ends the watch with its reason."
   sandboxCloudAccessStateWatch: [CloudAccess!]!
-  "A state watch of the sandbox switch a new chat starts with, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
+  "A state watch of where a new chat's sandbox starts, its switch and each capability, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
   sandboxDefaultStateWatch(clusterID: ClusterID): SandboxDefault!
   "A state watch of the Sandbox console's last command: a fresh value as it starts, about every quarter second while it writes, and as it ends."
   sandboxConsoleStateWatch: SandboxConsole!

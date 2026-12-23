@@ -813,6 +813,25 @@ models:
   SandboxCapabilitiesPatch:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
 
+  SandboxDefaultExpected:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
+
+  SandboxCapabilitiesExpected:
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
+
+  SettingDefault:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SettingDefault
+
+  SettingSource:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SettingSource
+    enum_values:
+      Cluster:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SourceCluster
+      Global:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SourceGlobal
+      BuiltIn:
+        value: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SourceBuiltIn
+
   SandboxState:
     model: github.com/kubetail-org/kubetail/local-server/internal/run/sandbox.State
 

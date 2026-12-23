@@ -16,6 +16,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { capabilitiesOf } from '@/test-utils';
+
 import { SandboxPopover } from './sandbox-popover';
 
 // The popover's trigger, the first button drawn.
@@ -27,9 +29,9 @@ const onSwitch = vi.fn();
 const onOpenSettings = vi.fn();
 const props = { networkAvailable: true, networkReason: '', locked: false, onSwitch, onOpenSettings };
 
-const IN = { enabled: true, capabilities: { network: false } };
-const IN_WITH_NETWORK = { enabled: true, capabilities: { network: true } };
-const OUTSIDE = { enabled: false, capabilities: { network: false } };
+const IN = { enabled: true, capabilities: capabilitiesOf(false) };
+const IN_WITH_NETWORK = { enabled: true, capabilities: capabilitiesOf(true) };
+const OUTSIDE = { enabled: false, capabilities: capabilitiesOf(false) };
 
 const NETWORK_LINE =
   'Sandboxed commands can reach the internet. Applies from your next message, or sooner if background work finishes and the agent replies.';
@@ -61,7 +63,7 @@ describe('SandboxPopover', () => {
     ],
     [
       'outside it',
-      { enabled: false, capabilities: { network: true } },
+      { enabled: false, capabilities: capabilitiesOf(true) },
       true,
       'triangle-alert',
       'Sandbox disabled',
@@ -170,7 +172,7 @@ describe('SandboxPopover', () => {
   // A capability sleeps outside the sandbox: its stored value shows, and coming back in asks nothing.
   it("holds the network's stored value while the chat is outside", async () => {
     const user = userEvent.setup();
-    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, capabilities: { network: true } }} />);
+    const view = render(<SandboxPopover {...props} sandbox={{ enabled: false, capabilities: capabilitiesOf(true) }} />);
     await user.click(trigger());
     expect(row(await chatSwitch())).toHaveTextContent(/^SandboxCommands run on your machine as you\.$/);
     expect(await networkSwitch()).toBeChecked();

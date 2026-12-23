@@ -15,7 +15,7 @@ Until now every chat started sandboxed, and no control in the app drew its switc
 - **A new chat starts with its default.** The cluster's `sandbox.disabled` row, else every
   cluster's, else sandboxed, read in the transaction that creates the chat
   (`TestANewChatStartsWithItsDefault`, `TestScanSandboxDefaultReadsAClustersValue`). A value
-  Kubetail cannot read is sandboxed (`TestASandboxDefaultKubetailCannotReadIsSandboxed`), and a
+  Kubetail cannot read is sandboxed (`TestASandboxDefaultKubetailCannotUseIsConfined`), and a
   read that fails is an error, never a default (`TestASandboxDefaultReadThatFailsIsAnError`).
 - **A default reaches new chats alone.** Changing one leaves every chat that exists as it was
   (`TestADefaultChangeLeavesExistingChatsAlone`).
@@ -46,7 +46,7 @@ Until now every chat started sandboxed, and no control in the app drew its switc
   dialog, and only its confirm calls the mutation or sets the toggle. Moving back in is immediate.
   A reset names every cluster's default as the user saw it, and Local-Server refuses one that would
   land elsewhere, so a change made in another window cannot skip the confirm
-  (`TestASandboxDefaultResetThatLandsElsewhereIsRefused`).
+  (`TestASandboxDefaultClearThatLandsElsewhereIsRefused`).
 
 ## The bound
 

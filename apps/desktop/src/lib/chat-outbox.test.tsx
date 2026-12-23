@@ -17,6 +17,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogsViewSnapshotInput } from '@/gql/graphql';
+import { capabilitiesOf } from '@/test-utils';
 
 import type { Attachment } from './chat-outbox';
 import type { DashboardSend } from './dashboard-view';
@@ -102,7 +103,7 @@ const VALUES: Attachment = { kind: 'File', path: '/home/me/values.yaml' };
 const CODE: Attachment = { kind: 'Folder', path: '/home/me/code' };
 
 /** The sandbox of a chat in it, with no network. */
-const IN = { enabled: true, capabilities: { network: false } };
+const IN = { enabled: true, capabilities: capabilitiesOf(false) };
 
 const submit = (result: { current: ReturnType<typeof useChatOutbox> }) =>
   act(async () => {
@@ -267,16 +268,19 @@ describe('a send', () => {
     await act(async () => {
       await result.current.submit(result.current.pick, null, null, {
         permissionMode: 'Manual',
-        sandbox: { enabled: false, capabilities: { network: true } },
+        sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
       });
     });
-    act(() => result.current.setSandbox({ enabled: true, capabilities: { network: false } }));
+    act(() => result.current.setSandbox({ enabled: true, capabilities: capabilitiesOf(false) }));
     await act(async () => {
       await result.current.retry();
     });
     expect(sendMock).toHaveBeenCalledTimes(2);
     for (const [variables] of sendMock.mock.calls) {
-      expect(variables).toMatchObject({ chatID: null, sandbox: { enabled: false, capabilities: { network: true } } });
+      expect(variables).toMatchObject({
+        chatID: null,
+        sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
+      });
     }
   });
 
@@ -284,8 +288,9 @@ describe('a send', () => {
     const { result } = renderOutbox(null);
     expect(result.current.sandbox).toEqual({});
     act(() => result.current.setSandbox({ capabilities: { network: true } }));
+    act(() => result.current.setSandbox({ capabilities: { aws: false } }));
     act(() => result.current.setSandbox({ enabled: false }));
-    expect(result.current.sandbox).toEqual({ enabled: false, capabilities: { network: true } });
+    expect(result.current.sandbox).toEqual({ enabled: false, capabilities: { network: true, aws: false } });
 
     act(() => result.current.setDraft('hello'));
     await submit(result);

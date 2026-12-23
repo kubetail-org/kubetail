@@ -620,19 +620,27 @@ func (r *mutationResolver) ChatDelete(ctx context.Context, id apimeta.ChatID) (b
 }
 
 // SandboxDefaultSet is the resolver for the sandboxDefaultSet field.
-func (r *mutationResolver) SandboxDefaultSet(ctx context.Context, clusterID *apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error) {
+func (r *mutationResolver) SandboxDefaultSet(ctx context.Context, clusterID *apimeta.ClusterID, patch chat.SandboxSettingsPatch) (*model.SandboxDefault, error) {
 	if clusterID != nil && *clusterID == "" {
 		return nil, emptyClusterID()
 	}
-	return sandboxDefaultAnswer(r.Settings.SetSandboxDefault(ctx, scopeOf(clusterID), sandboxDisabled))
+	defaults, err := r.sandboxDefaultPatch(patch)
+	if err != nil {
+		return nil, err
+	}
+	return r.sandboxDefaultAnswer(r.Settings.SetSandboxDefault(ctx, scopeOf(clusterID), defaults))
 }
 
-// SandboxDefaultReset is the resolver for the sandboxDefaultReset field.
-func (r *mutationResolver) SandboxDefaultReset(ctx context.Context, clusterID apimeta.ClusterID, sandboxDisabled bool) (*model.SandboxDefault, error) {
+// SandboxDefaultClear is the resolver for the sandboxDefaultClear field.
+func (r *mutationResolver) SandboxDefaultClear(ctx context.Context, clusterID apimeta.ClusterID, expected chat.SandboxSettingsPatch) (*model.SandboxDefault, error) {
 	if clusterID == "" {
 		return nil, emptyClusterID()
 	}
-	return sandboxDefaultAnswer(r.Settings.ResetSandboxDefault(ctx, clusterID, sandboxDisabled))
+	defaults, err := r.sandboxDefaultPatch(expected)
+	if err != nil {
+		return nil, err
+	}
+	return r.sandboxDefaultAnswer(r.Settings.ClearSandboxDefault(ctx, clusterID, defaults))
 }
 
 // SandboxCloudAccessSet is the resolver for the sandboxCloudAccessSet field.
@@ -1876,19 +1884,19 @@ func (r *subscriptionResolver) SandboxDefaultStateWatch(ctx context.Context, clu
 		defer close(out)
 		defer changes.Close()
 		changesC := changes.Chan()
-		var sent *model.SandboxDefault
+		var sent *settings.SandboxDefault
 		for {
-			d, err := sandboxDefaultAnswer(r.Settings.GetSandboxDefault(ctx, cluster))
+			d, err := r.Settings.GetSandboxDefault(ctx, cluster)
 			if err != nil {
 				recordSubscriptionFailure(ctx, fmt.Errorf("read the sandbox default: %w", err))
 				return
 			}
 			// A write in another scope wakes every watch, and most leave this
 			// scope's value as it was.
-			if sent == nil || *d != *sent {
+			if sent == nil || d != *sent {
 				select {
-				case out <- d:
-					sent = d
+				case out <- r.sandboxDefaultOf(d):
+					sent = &d
 				case <-ctx.Done(): // coverage:ignore only the subscriber leaving while a value is in flight
 					return
 				}
