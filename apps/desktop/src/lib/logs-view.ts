@@ -46,6 +46,14 @@ export function viewOfCall(call: Pick<ChatToolCall, 'action' | 'background'>): L
   return null;
 }
 
+/**
+ * Whether a view follows the log on its card: a tail pinned to the end, while it is its chat's
+ * newest view. `until` is the next view's `resolvedAt`, null for the newest.
+ */
+export function runsLive({ anchor, pinToEnd }: LogsViewAction, until: string | null): boolean {
+  return anchor.kind === 'Tail' && pinToEnd && until === null;
+}
+
 const TAIL: LogsViewAction['anchor'] = { kind: 'Tail', at: null };
 
 /**

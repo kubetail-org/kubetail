@@ -16,6 +16,7 @@
 // The three cards that can show a view (`view-card.tsx`, `read-card.tsx`,
 // `watch-card.tsx`) share these.
 import { Button } from '@kubetail/ui/elements/button';
+import { ExternalLink } from 'lucide-react';
 
 import type { AppMode } from '@/lib/app-mode';
 import { useLogWindows } from '@/lib/log-windows';
@@ -26,6 +27,15 @@ export type ViewPlace = 'card' | 'window';
 export function useViewPlace(chatID: string, callID: string, mode: AppMode): ViewPlace {
   const { windowOf } = useLogWindows();
   return mode === 'chat' && windowOf(chatID, callID) ? 'window' : 'card';
+}
+
+// Opens a call's log window, once the chat's cluster is known and the provider is ready.
+function useOpenView(chatID: string, callID: string, clusterID: string | undefined) {
+  const { ready, open } = useLogWindows();
+  return {
+    disabled: clusterID === undefined || !ready,
+    onClick: () => clusterID !== undefined && open({ clusterId: clusterID, chatId: chatID, callId: callID }),
+  };
 }
 
 /**
@@ -47,7 +57,8 @@ export function LogsViewButtons({
   callID: string;
   clusterID: string | undefined;
 }) {
-  const { ready, open, focus } = useLogWindows();
+  const { ready, focus } = useLogWindows();
+  const openView = useOpenView(chatID, callID, clusterID);
   if (place === 'window') {
     return (
       <div className="flex shrink-0 items-center gap-2">
@@ -59,14 +70,18 @@ export function LogsViewButtons({
     );
   }
   return (
-    <Button
-      variant="outline"
-      size="sm"
-      className="shrink-0"
-      disabled={clusterID === undefined || !ready}
-      onClick={() => clusterID !== undefined && open({ clusterId: clusterID, chatId: chatID, callId: callID })}
-    >
+    <Button variant="outline" size="sm" className="shrink-0" {...openView}>
       {label}
+    </Button>
+  );
+}
+
+/** The live card's Expand, an icon at the end of its viewer's toolbar. */
+export function ExpandIconButton({ chatID, callID, clusterID }: { chatID: string; callID: string; clusterID: string }) {
+  const openView = useOpenView(chatID, callID, clusterID);
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label="Expand" {...openView}>
+      <ExternalLink aria-hidden />
     </Button>
   );
 }

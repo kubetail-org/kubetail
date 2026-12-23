@@ -47,3 +47,15 @@ export function SourceLine({ source }: { source: Source }) {
     </>
   );
 }
+
+/** An action's sources on one line: the first, and how many more. */
+export function SourcesLine({ sources }: { sources: Source[] }) {
+  const [first] = sources;
+  const more = sources.length - 1;
+  return (
+    <>
+      <SourceLine source={first} />
+      {more > 0 && ` and ${more} more`}
+    </>
+  );
+}

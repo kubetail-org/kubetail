@@ -214,7 +214,7 @@ function Viewer({
   return <LogViewer {...props} timestampChoices={choices} onTimestampChoicesChange={setChoices} />;
 }
 
-type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'onFeed'> & { choices?: TimestampChoices };
+type WindowProps = Pick<LogViewerProps, 'toolbarSlot' | 'takesWheel' | 'onFeed'> & { choices?: TimestampChoices };
 
 function tree(query: LogsViewAction, viewport: LogViewportHandle, extra: WindowProps = {}) {
   return (
@@ -402,6 +402,51 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       grep: null,
       selection: [],
       selectedCount: 0,
+    });
+  });
+
+  describe('the wheel', () => {
+    const scrollerOf = (container: HTMLElement) => container.querySelector<HTMLElement>(SCROLLER)!;
+    const cover = () => screen.queryByTestId('log-lines-cover');
+
+    it('takes it over the lines, and keeps it at their ends', () => {
+      scripted();
+      const { container } = mount();
+      expect(cover()).not.toBeInTheDocument();
+      expect(scrollerOf(container)).toHaveClass('overscroll-contain');
+    });
+
+    it('leaves it to the page under a cover beside the scroller, the toolbar in reach', () => {
+      scripted();
+      const { container } = mount(action(), { takesWheel: false });
+      expect(cover()).toHaveAttribute('aria-hidden', 'true');
+      expect(scrollerOf(container)).not.toContainElement(cover());
+      expect(cover()!.parentElement).toContainElement(scrollerOf(container));
+      expect(cover()!.parentElement).not.toContainElement(screen.getByRole('button', { name: 'View' }));
+    });
+
+    it('is let through over lines too few to scroll where nothing around them scrolls', async () => {
+      const s = scripted();
+      const { container } = mount();
+      await answer(s.fetches[0], page(0, 2, { edges: { ...START, ...END } }));
+      expect(cover()).not.toBeInTheDocument();
+      expect(fireEvent.wheel(scrollerOf(container), { deltaY: 10 })).toBe(true);
+    });
+
+    it('keeps it from the page over lines too few to scroll', async () => {
+      const s = scripted();
+      const { container } = mount(action(), { takesWheel: true });
+      await answer(s.fetches[0], page(0, 2, { edges: { ...START, ...END } }));
+      // `fireEvent` answers false once the default is prevented.
+      expect(fireEvent.wheel(scrollerOf(container), { deltaY: 10 })).toBe(false);
+      expect(fireEvent.wheel(scrollerOf(container), { deltaX: 10 })).toBe(true);
+    });
+
+    it('scrolls lines past the view as the engine does', async () => {
+      const s = scripted();
+      const { container } = mount();
+      await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
+      expect(fireEvent.wheel(scrollerOf(container), { deltaY: 10 })).toBe(true);
     });
   });
 
@@ -640,7 +685,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
 
   describe('the grep box', () => {
     const grepFor = async (pattern: string) => {
-      const box = screen.getByRole('textbox', { name: 'Grep' });
+      const box = screen.getByRole('textbox', { name: 'Search' });
       fireEvent.change(box, { target: { value: pattern } });
       fireEvent.keyDown(box, { key: 'Enter' });
       await frame();
@@ -703,7 +748,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount(action({ grep: '(?i)line 1.' }));
       await answer(s.fetches[0], page(18, 20, { edges: { ...START, ...END } }));
-      expect(screen.getByRole('textbox', { name: 'Grep' })).toHaveValue('line 1.');
+      expect(screen.getByRole('textbox', { name: 'Search' })).toHaveValue('line 1.');
 
       await grepFor('');
       expect(built.calls.at(-1)).toEqual([urql, 'cluster-1', action({ grep: '' })]);
@@ -725,7 +770,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
         s.last().reject(new Error('error parsing regexp: missing closing ): `(a`'));
       });
       await frame(2);
-      const box = screen.getByRole('textbox', { name: 'Grep' });
+      const box = screen.getByRole('textbox', { name: 'Search' });
       expect(box).toHaveAttribute('aria-invalid', 'true');
       expect(box).toHaveAccessibleDescription('error parsing regexp: missing closing ): `(a`');
       expect(box).toHaveValue('(a');
@@ -759,7 +804,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount();
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      const box = screen.getByRole('textbox', { name: 'Grep' });
+      const box = screen.getByRole('textbox', { name: 'Search' });
       const asked = s.fetches.length;
       await grepFor('');
       expect(s.fetches).toHaveLength(asked);
@@ -824,7 +869,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const b = s.last();
       await grepFor('(c');
       const c = s.last();
-      const box = screen.getByRole('textbox', { name: 'Grep' });
+      const box = screen.getByRole('textbox', { name: 'Search' });
 
       await answer(a, page(19, 20, { edges: END }));
       expect(s.last()).toBe(c);
@@ -1161,14 +1206,14 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       mount(action(), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
       fireEvent.click(within(slot).getByRole('button', { name: 'Search' }));
-      expect(within(slot).getByRole('textbox', { name: 'Grep' })).toHaveAttribute('placeholder', 'Search');
+      expect(within(slot).getByRole('textbox', { name: 'Search' })).toHaveAttribute('placeholder', 'Search');
       expect(within(slot).getByRole('button', { name: 'Jump to the start' })).toBeInTheDocument();
     });
 
     it('draws no toolbar until the slot is mounted', () => {
       scripted();
       mount(action(), { toolbarSlot: null });
-      expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
     });
 
     it('says why a grep was refused in a line under the bar, which describes the box', async () => {
@@ -1176,7 +1221,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       mount(action(), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
       fireEvent.click(within(slot).getByRole('button', { name: 'Search' }));
-      const box = within(slot).getByRole('textbox', { name: 'Grep' });
+      const box = within(slot).getByRole('textbox', { name: 'Search' });
       fireEvent.change(box, { target: { value: '(a' } });
       fireEvent.keyDown(box, { key: 'Enter' });
       await frame();
@@ -1235,7 +1280,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount(action({ grep: 'error' }), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      const box = within(slot).getByRole('textbox', { name: 'Grep' });
+      const box = within(slot).getByRole('textbox', { name: 'Search' });
       for (const value of ['', 'panic', '(?-i)error']) {
         fireEvent.change(box, { target: { value } });
         expect(screen.queryByText(/No search applied|Showing lines matching/)).not.toBeInTheDocument();
@@ -1246,7 +1291,7 @@ describe('LogViewer', { timeout: 30_000 }, () => {
       const s = scripted();
       mount(action({ grep: 'err\u200Bor' }), { toolbarSlot: slot });
       await answer(s.fetches[0], page(0, 20, { edges: { ...START, ...END } }));
-      expect(within(slot).getByRole('textbox', { name: 'Grep' })).toHaveAttribute(
+      expect(within(slot).getByRole('textbox', { name: 'Search' })).toHaveAttribute(
         'title',
         'Searching for /err\\u{200B}or/',
       );

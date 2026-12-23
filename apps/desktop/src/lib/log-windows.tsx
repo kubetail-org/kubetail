@@ -16,6 +16,8 @@
 // this provider subscribes to it, folds its frames into one map by label, and sends
 // the app window's commands, each naming the page the subscribe answered. A window shows
 // a chat's tool call or an object's logs; only a call's has a chat, which reads its push.
+// It also holds the live card the user entered last, so one lookup (`shownViewOf`) answers
+// what a chat's composer sends, a card's view or a window's.
 import { useNavigate } from '@tanstack/react-router';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -76,9 +78,21 @@ type LogWindowsContextValue = {
   openObject: (object: ObjectRef) => void;
   /** Surfaces the window on a chat's call. */
   focus: (chatId: string, callId: string) => void;
-  /** A chat's window focused last, and its mirror, if it has one. */
-  shownWindowOf: (chatId: string) => { window: LogWindow<CallSource>; viewport: LogViewportHandle } | null;
+  /** What the user looked at last in a chat: its live card, once entered, or a log window. */
+  shownViewOf: (chatId: string) => ShownView | null;
+  /** The user entered a live card: it is its chat's shown view until a window is focused after it. */
+  claimView: (card: CardView) => void;
+  /** The viewer writing `viewport` is gone, and its card's claim with it. */
+  releaseView: (viewport: LogViewportHandle) => void;
 };
+
+/** A call's view on screen, and the viewport its viewer writes. */
+export type ShownView = { callId: string; viewport: LogViewportHandle };
+
+type CardView = ShownView & { chatId: string };
+
+/** A live card's claim, and the highest `focusSeq` among its chat's windows as it was made. */
+type CardClaim = CardView & { focusSeq: number };
 
 /** The path the host loads into every log window (`window_manager.rs`'s spec for `logs-N`). */
 export const LOGS_WINDOW_PATH = '/logs';
@@ -225,23 +239,45 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
     [page, clusterID],
   );
 
+  const calls = useMemo(() => [...windows.values()].filter(isCall), [windows]);
+  // Each chat's window focused last.
+  const focusedByChat = useMemo(() => {
+    const byChat = new Map<string, LogWindow<CallSource>>();
+    calls.forEach((w) => {
+      const last = byChat.get(w.chatId);
+      if (!last || w.focusSeq > last.focusSeq) byChat.set(w.chatId, w);
+    });
+    return byChat;
+  }, [calls]);
+
+  // One claim is enough: a transcript draws one live card, and an app window one transcript.
+  const [claim, setClaim] = useState<CardClaim | null>(null);
+  const claimView = useCallback(
+    ({ chatId, callId, viewport }: CardView) => {
+      const focusSeq = focusedByChat.get(chatId)?.focusSeq ?? 0;
+      // Every press in the card claims, so one that changes nothing keeps the state.
+      setClaim((last) =>
+        last?.viewport === viewport && last.focusSeq === focusSeq ? last : { chatId, callId, viewport, focusSeq },
+      );
+    },
+    [focusedByChat],
+  );
+  const releaseView = useCallback(
+    (viewport: LogViewportHandle) => setClaim((last) => (last?.viewport === viewport ? null : last)),
+    [],
+  );
+
   // Every card asks on every render, so the windows are keyed by call once per change.
   const ready = page !== null && clusterID !== undefined;
   const value = useMemo<LogWindowsContextValue>(() => {
-    const calls = [...windows.values()].filter(isCall);
     const byCall = new Map(calls.map((w) => [callKey(w.chatId, w.callId), w]));
-    // Each chat's window focused last.
-    const shownByChat = new Map<string, LogWindow<CallSource>>();
-    calls.forEach((w) => {
-      const last = shownByChat.get(w.chatId);
-      if (!last || w.focusSeq > last.focusSeq) shownByChat.set(w.chatId, w);
-    });
-    const shownWindowOf = (chatId: string) => {
-      const shown = shownByChat.get(chatId);
+    const shownViewOf = (chatId: string) => {
+      const focused = focusedByChat.get(chatId);
+      if (claim?.chatId === chatId && (!focused || focused.focusSeq <= claim.focusSeq)) return claim;
       // The channel drops a mirror at once and the window from the map on the next
       // render, so a value from before it can name a window whose mirror is gone.
-      const mirror = shown && mirrors.get(shown.label);
-      return shown && mirror ? { window: shown, viewport: mirror.viewport } : null;
+      const mirror = focused && mirrors.get(focused.label);
+      return focused && mirror ? { callId: focused.callId, viewport: mirror.viewport } : null;
     };
     return {
       ready,
@@ -249,9 +285,11 @@ export function LogWindowsProvider({ children }: { children: ReactNode }) {
       open,
       openObject,
       focus,
-      shownWindowOf,
+      shownViewOf,
+      claimView,
+      releaseView,
     };
-  }, [ready, windows, mirrors, open, openObject, focus]);
+  }, [ready, calls, focusedByChat, mirrors, open, openObject, focus, claim, claimView, releaseView]);
   return <LogWindowsContext.Provider value={value}>{children}</LogWindowsContext.Provider>;
 }
 
