@@ -42,9 +42,9 @@ vi.mock('@/lib/permission-settings', () => ({
     <div data-testid="permission-modes">{children}</div>
   ),
 }));
-vi.mock('@/lib/sandbox-default', () => ({
-  SandboxDefaultProvider: ({ children }: { children: React.ReactNode }) => (
-    <div data-testid="sandbox-default">{children}</div>
+vi.mock('@/lib/sandbox-defaults', () => ({
+  SandboxDefaultsProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="sandbox-defaults">{children}</div>
   ),
 }));
 
@@ -86,7 +86,7 @@ describe('the app layout route', () => {
     await renderWithRouter(buildTree(), '/chat');
     const page = screen.getByText('chat-page');
     expect(screen.getByTestId('permission-modes')).toContainElement(page);
-    expect(screen.getByTestId('sandbox-default')).toContainElement(page);
+    expect(screen.getByTestId('sandbox-defaults')).toContainElement(page);
   });
 
   it('carries the window’s scope across a mode switch', async () => {

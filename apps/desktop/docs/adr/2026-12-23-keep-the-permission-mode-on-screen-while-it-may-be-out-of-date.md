@@ -24,14 +24,14 @@ every composer opened watches of its own, and the model picker beside it moved.
 until the mode is known to be current.
 
 **The window holds one watch of each.** `PermissionModesProvider` and
-`SandboxDefaultProvider`, mounted by the `_app` route, hold the last value at the fold and answer
+`SandboxDefaultsProvider`, mounted by the `_app` route, hold the last value at the fold and answer
 `live` beside it. A move to another cluster holds none of the last one's sandbox default, and a
 cluster's mode is looked up by its ID.
 
 **An open chat draws its record's mode as soon as it arrives.** While a press of its sandbox
 switch is out, the button keeps the stored side's mode until the watch shows the commit.
 
-Both the provider and Settings read a default through `useSandboxDefault`. Settings edits the value
+Both the provider and Settings read a default through `useSandboxDefaults`. Settings edits the value
 it draws, so it draws none that is not `live`.
 
 ## Alternatives considered

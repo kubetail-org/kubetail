@@ -26,7 +26,7 @@ import { AppLayout } from '@/layouts/app-layout';
 import type { DashboardResource } from '@/lib/dashboard-resources';
 import { ModelsProvider } from '@/lib/models';
 import { PermissionModesProvider } from '@/lib/permission-settings';
-import { SandboxDefaultProvider } from '@/lib/sandbox-default';
+import { SandboxDefaultsProvider } from '@/lib/sandbox-defaults';
 import { Route as rootRoute } from '@/routes/__root';
 
 type AppSearch = { cluster?: string; resource?: DashboardResource; namespace?: string; chat?: string };
@@ -63,9 +63,9 @@ function AppRoute() {
     <ModelsProvider>
       <OnboardingGate>
         <PermissionModesProvider>
-          <SandboxDefaultProvider>
+          <SandboxDefaultsProvider>
             <AppLayout />
-          </SandboxDefaultProvider>
+          </SandboxDefaultsProvider>
         </PermissionModesProvider>
       </OnboardingGate>
     </ModelsProvider>

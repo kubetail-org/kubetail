@@ -380,11 +380,11 @@ type ResourceRule struct {
 // Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none.
 type SandboxCapabilityDefaults struct {
 	// Kept as stored where full network access is unavailable; the composer starts it off there.
-	FullNetwork *settings.SettingDefault `json:"fullNetwork"`
-	AWS         *settings.SettingDefault `json:"aws,omitempty"`
-	Github      *settings.SettingDefault `json:"github,omitempty"`
-	GCP         *settings.SettingDefault `json:"gcp,omitempty"`
-	Azure       *settings.SettingDefault `json:"azure,omitempty"`
+	FullNetwork *settings.ResolvedSetting `json:"fullNetwork"`
+	AWS         *settings.ResolvedSetting `json:"aws,omitempty"`
+	Github      *settings.ResolvedSetting `json:"github,omitempty"`
+	GCP         *settings.ResolvedSetting `json:"gcp,omitempty"`
+	Azure       *settings.ResolvedSetting `json:"azure,omitempty"`
 }
 
 // The Sandbox console, as a watcher sees it.
@@ -418,10 +418,12 @@ type SandboxConsoleRun struct {
 }
 
 // Where a new chat's sandbox starts, in one scope. The new-chat composer starts there, and the user can move each setting before the first send; changing a default leaves every chat that exists alone.
-type SandboxDefault struct {
+type SandboxDefaults struct {
 	// Whether commands run in the sandbox. Always `true` on a machine with no sandbox.
-	Enabled      *settings.SettingDefault   `json:"enabled"`
+	Enabled      *settings.ResolvedSetting  `json:"enabled"`
 	Capabilities *SandboxCapabilityDefaults `json:"capabilities"`
+	// The defaults' revision, one for every scope. Each `sandboxDefaultsSet` and `sandboxDefaultsClear`, in any scope, moves it up and answers the revision it committed, so a `sandboxDefaultsStateWatch` frame at or past it holds that change or a later one.
+	Revision int `json:"revision"`
 }
 
 // One executable the sandbox probe checks, as the last probe found it.

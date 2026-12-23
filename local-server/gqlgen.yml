@@ -813,14 +813,14 @@ models:
   SandboxCapabilitiesPatch:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
 
-  SandboxDefaultExpected:
+  SandboxDefaultsExpected:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
 
   SandboxCapabilitiesExpected:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
 
-  SettingDefault:
-    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SettingDefault
+  ResolvedSetting:
+    model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.ResolvedSetting
 
   SettingSource:
     model: github.com/kubetail-org/kubetail/local-server/internal/services/settings.SettingSource

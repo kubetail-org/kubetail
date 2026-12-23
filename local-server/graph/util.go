@@ -142,6 +142,8 @@ var chatRefusals = []struct {
 	// The cluster is there, and the user can turn it on or restore its context.
 	{chat.ErrClusterDisabled, gqlerrors.ErrChatClusterDisabled},
 	{chat.ErrClusterNotInKubeconfig, gqlerrors.ErrChatClusterNotInKubeconfig},
+	// The composer shows the defaults as they now are, for the user to send again.
+	{chat.ErrSandboxDefaultsChanged, gqlerrors.ErrChatSandboxDefaultsChanged},
 }
 
 // clusterRefusals maps the cluster service's named errors onto wire codes: an id
@@ -633,44 +635,44 @@ func deref(s *string) string {
 	return *s
 }
 
-// sandboxDefaultAnswer is a read or a write of a sandbox default as the wire
+// sandboxDefaultsAnswer is a read or a write of a sandbox default as the wire
 // spells it: its refusal, else the scope's default.
-func (r *Resolver) sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*model.SandboxDefault, error) {
+func (r *Resolver) sandboxDefaultsAnswer(d settings.SandboxDefaults, err error) (*model.SandboxDefaults, error) {
 	switch {
 	case errors.Is(err, settings.ErrNoSandbox):
-		return nil, gqlerrors.NewValidationError("sandbox-default", settings.ErrNoSandbox.Error())
+		return nil, gqlerrors.NewValidationError("sandbox-defaults", settings.ErrNoSandbox.Error())
 	case errors.Is(err, settings.ErrClusterGone):
 		return nil, gqlerrors.Clone(gqlerrors.ErrRecordNotFound)
-	case errors.Is(err, settings.ErrSandboxDefaultChanged):
+	case errors.Is(err, settings.ErrSandboxDefaultsChanged):
 		return nil, gqlerrors.Clone(gqlerrors.ErrConflict)
 	case err != nil:
 		return nil, err
 	}
-	return r.sandboxDefaultOf(d), nil
+	return r.sandboxDefaultsOf(d), nil
 }
 
-// sandboxDefaultOf is d as the wire spells it, a platform the build lacks left out.
-func (r *Resolver) sandboxDefaultOf(d settings.SandboxDefault) *model.SandboxDefault {
-	return &model.SandboxDefault{Enabled: &d.Enabled, Capabilities: &model.SandboxCapabilityDefaults{
+// sandboxDefaultsOf is d as the wire spells it, a platform the build lacks left out.
+func (r *Resolver) sandboxDefaultsOf(d settings.SandboxDefaults) *model.SandboxDefaults {
+	return &model.SandboxDefaults{Enabled: &d.Enabled, Capabilities: &model.SandboxCapabilityDefaults{
 		FullNetwork: &d.FullNetwork,
 		AWS:         ofPlatform(r, permissions.AWS, d.AWS),
 		Github:      ofPlatform(r, permissions.GitHub, d.GitHub),
 		GCP:         ofPlatform(r, permissions.GCP, d.GCP),
 		Azure:       ofPlatform(r, permissions.Azure, d.Azure),
-	}}
+	}, Revision: int(d.Revision)}
 }
 
-// sandboxDefaultPatch is the defaults p names, refused when it names none or a
+// sandboxDefaultsPatch is the defaults p names, refused when it names none or a
 // cloud platform the build lacks.
-func (r *Resolver) sandboxDefaultPatch(p chat.SandboxSettingsPatch) (settings.SandboxDefaultPatch, error) {
+func (r *Resolver) sandboxDefaultsPatch(p chat.SandboxSettingsPatch) (settings.SandboxDefaultsPatch, error) {
 	c := p.Capabilities
-	patch := settings.SandboxDefaultPatch{Enabled: p.Enabled, FullNetwork: c.FullNetwork, AWS: c.AWS, GitHub: c.GitHub, GCP: c.GCP, Azure: c.Azure}
-	if patch == (settings.SandboxDefaultPatch{}) {
-		return patch, gqlerrors.NewValidationError("sandbox-default", "Name a default to change.")
+	patch := settings.SandboxDefaultsPatch{Enabled: p.Enabled, FullNetwork: c.FullNetwork, AWS: c.AWS, GitHub: c.GitHub, GCP: c.GCP, Azure: c.Azure}
+	if patch == (settings.SandboxDefaultsPatch{}) {
+		return patch, gqlerrors.NewValidationError("sandbox-defaults", "Name a default to change.")
 	}
 	for _, platform := range c.Platforms() {
 		if !slices.Contains(r.CloudTargets, platform) {
-			return patch, gqlerrors.NewValidationError("sandbox-default", "This build does not reach that cloud platform.")
+			return patch, gqlerrors.NewValidationError("sandbox-defaults", "This build does not reach that cloud platform.")
 		}
 	}
 	return patch, nil
@@ -691,7 +693,7 @@ func timestampSettingsAnswer(ts settings.TimestampSettings, err error) (*setting
 // emptyClusterID refuses a sandbox default's empty cluster id, which the store
 // reads as every cluster's scope: only a null one names that.
 func emptyClusterID() error {
-	return gqlerrors.NewValidationError("sandbox-default", "A cluster id is never empty.")
+	return gqlerrors.NewValidationError("sandbox-defaults", "A cluster id is never empty.")
 }
 
 // noSandboxExecutables refuses a probe or a register on a machine with no sandbox.

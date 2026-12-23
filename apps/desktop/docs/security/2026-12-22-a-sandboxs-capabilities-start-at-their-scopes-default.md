@@ -34,7 +34,7 @@ The two limits are live: the machine's network, and each platform's switch in Se
   (`TestSend_CreateStoresItsSandbox`).
 - **A platform the build lacks is refused**, on a create, a set and a default
   (`TestSetSandbox_RefusesWhatTheMachineCannotDo`, `TestSend_CreateRefusesItsSandbox`,
-  `TestSandboxDefaultSetRefusals`).
+  `TestSandboxDefaultsSetRefusals`).
 - **A patch leaves the capabilities it does not name** (`TestSetSandbox_SetsEachCapabilityAlone`), and
   one its switch holds is stored (`TestSetSandbox_KeepsAPlatformItsSwitchHolds`).
 
@@ -45,7 +45,7 @@ The two limits are live: the machine's network, and each platform's switch in Se
 - **Network on as a default confirms**, a clear that would land on it included: every new chat in the
   scope starts with it, with no dialog of its own (`sandbox-new-chats.test.tsx`). A clear that would
   land elsewhere than the user saw is refused and writes nothing
-  (`TestASandboxDefaultClearThatLandsElsewhereIsRefused`).
+  (`TestASandboxDefaultsClearThatLandsElsewhereIsRefused`).
 - **A stored default Kubetail cannot use is the confined one**: in the sandbox, the capability off
   (`TestASandboxDefaultKubetailCannotUseIsConfined`).
 - **Where the machine has no network a new chat starts with it off** (`composer.test.tsx`).

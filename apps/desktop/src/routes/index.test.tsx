@@ -38,8 +38,8 @@ vi.mock('@/lib/models', () => ({
 vi.mock('@/lib/permission-settings', () => ({
   PermissionModesProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
-vi.mock('@/lib/sandbox-default', () => ({
-  SandboxDefaultProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+vi.mock('@/lib/sandbox-defaults', () => ({
+  SandboxDefaultsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {

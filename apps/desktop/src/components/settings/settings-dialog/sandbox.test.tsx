@@ -18,11 +18,11 @@ import { useReducer } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SandboxState } from '@/lib/sandbox';
-import type { SandboxDefault } from '@/lib/sandbox-default';
+import type { SandboxDefaults } from '@/lib/sandbox-defaults';
 import type { SandboxExecutable, SandboxExecutables } from '@/lib/sandbox-executables';
 import type { SandboxPath, SandboxPathFolder } from '@/lib/sandbox-path';
 import type { SandboxSettingsPatch } from '@/lib/sandbox-settings';
-import { expectCodeText, sandboxDefaultOf } from '@/test-utils';
+import { expectCodeText, sandboxDefaultsOf } from '@/test-utils';
 
 const { sandbox, path, executables, watch, probeMutation, everyCluster, setDefaultMock } = vi.hoisted(() => ({
   sandbox: { current: {} as SandboxState },
@@ -32,19 +32,19 @@ const { sandbox, path, executables, watch, probeMutation, everyCluster, setDefau
   watch: { current: { data: null as object | null, phase: 'live', generation: 1 }, push: (_next: object) => {} },
   probeMutation: vi.fn(),
   everyCluster: {
-    current: undefined as SandboxDefault | undefined,
+    current: undefined as SandboxDefaults | undefined,
     live: true,
     switching: false,
   },
   setDefaultMock: vi.fn(),
 }));
 vi.mock('@/lib/sandbox', () => ({ useSandbox: () => sandbox.current }));
-vi.mock('@/lib/sandbox-default', () => ({
-  useSandboxDefault: (clusterID: string | null) => ({
-    sandboxDefault: clusterID === null ? everyCluster.current : undefined,
+vi.mock('@/lib/sandbox-defaults', () => ({
+  useSandboxDefaults: (clusterID: string | null) => ({
+    sandboxDefaults: clusterID === null ? everyCluster.current : undefined,
     live: everyCluster.live,
   }),
-  useSandboxDefaultSwitch: (clusterID: string | null) => ({
+  useSandboxDefaultsSwitch: (clusterID: string | null) => ({
     switching: everyCluster.switching,
     set: (patch: SandboxSettingsPatch) => setDefaultMock(clusterID, patch),
     clear: vi.fn(),
@@ -163,7 +163,7 @@ beforeEach(() => {
   withExecutables({});
   executables.real = false;
   probeMutation.mockReset();
-  everyCluster.current = sandboxDefaultOf();
+  everyCluster.current = sandboxDefaultsOf();
   everyCluster.live = true;
   everyCluster.switching = false;
   setDefaultMock.mockClear();
@@ -203,7 +203,7 @@ describe('SandboxSettings', () => {
     );
     expect(setDefaultMock).toHaveBeenCalledWith(null, { enabled: false });
 
-    everyCluster.current = sandboxDefaultOf({ enabled: { value: false, source: 'Global' } });
+    everyCluster.current = sandboxDefaultsOf({ enabled: { value: false, source: 'Global' } });
     view.rerender(<SandboxSettings />);
     await user.click(screen.getByRole('switch', { name: 'Sandbox for new chats' }));
     expect(setDefaultMock).toHaveBeenLastCalledWith(null, { enabled: true });

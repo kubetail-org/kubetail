@@ -229,6 +229,7 @@ describe('a send', () => {
         content: 'hello',
         snapshot: null,
         permissionMode: null,
+        sandboxDefaultsRevision: null,
         dashboard: null,
         attachments: null,
       },
@@ -255,12 +256,14 @@ describe('a send', () => {
       await result.current.submit(result.current.pick, null, null, {
         permissionMode: 'ReadOnly',
         sandbox: IN,
+        sandboxDefaultsRevision: 3,
       });
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ permissionMode: 'ReadOnly' });
   });
 
-  // A held create is resent as it left, whatever its switches say by now.
+  // A held create is resent as it left, whatever its switches say by now, and
+  // with the defaults' revision it started from.
   it('names the sandbox a create is handed, and resends it as held', async () => {
     sendMock.mockResolvedValue(dropped());
     const { result } = renderOutbox(null);
@@ -269,6 +272,7 @@ describe('a send', () => {
       await result.current.submit(result.current.pick, null, null, {
         permissionMode: 'Manual',
         sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
+        sandboxDefaultsRevision: 3,
       });
     });
     act(() => result.current.setSandbox({ enabled: true, capabilities: capabilitiesOf(false) }));
@@ -280,8 +284,32 @@ describe('a send', () => {
       expect(variables).toMatchObject({
         chatID: null,
         sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
+        sandboxDefaultsRevision: 3,
       });
     }
+  });
+
+  // The refusal names the revision the refused create named, a held one's on Retry,
+  // so the composer waits for the watch to move past it.
+  it('names the revision a create refused for changed defaults named', async () => {
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED'));
+    const { result } = renderOutbox(null);
+    act(() => result.current.setDraft('hello'));
+    const create = { permissionMode: 'Manual' as const, sandbox: IN, sandboxDefaultsRevision: 3 };
+    await act(async () => {
+      await result.current.submit(result.current.pick, null, null, create);
+    });
+    expect(result.current.refusal).toEqual({ kind: 'sandbox-defaults-changed', revision: 3 });
+
+    sendMock.mockResolvedValue(dropped());
+    await act(async () => {
+      await result.current.submit(result.current.pick, null, null, { ...create, sandboxDefaultsRevision: 5 });
+    });
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED'));
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.refusal).toEqual({ kind: 'sandbox-defaults-changed', revision: 5 });
   });
 
   it("keeps each of a new chat's sandbox settings, until the send that creates it", async () => {
@@ -396,6 +424,7 @@ describe('a send', () => {
       'KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS',
       'KUBETAIL_CHAT_CLUSTER_DISABLED',
       'KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG',
+      'KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED',
       'KUBETAIL_CHAT_ATTACHMENT_REFUSED',
     ]);
     const sending = renderOutbox().result;
@@ -414,6 +443,7 @@ describe('a send', () => {
     ['KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS', { kind: 'provider-has-no-models', model: seeded.model }],
     ['KUBETAIL_CHAT_CLUSTER_DISABLED', { kind: 'cluster-disabled' }],
     ['KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG', { kind: 'cluster-not-in-kubeconfig' }],
+    ['KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED', { kind: 'sandbox-defaults-changed', revision: null }],
   ])('keeps a refusal for %s on the entry, with what the send named', async (code, refusal) => {
     sendMock.mockResolvedValue(refused(code));
     const { result } = renderOutbox();
@@ -1231,6 +1261,7 @@ describe('a send', () => {
         content: 'what is a pod?',
         snapshot: null,
         permissionMode: null,
+        sandboxDefaultsRevision: null,
         dashboard: null,
         attachments: null,
       },
@@ -1745,6 +1776,7 @@ describe("a new chat's permission mode", () => {
       await result.current.submit(result.current.pick, null, null, {
         permissionMode: result.current.permissionMode!,
         sandbox: IN,
+        sandboxDefaultsRevision: 3,
       });
     });
     expect(sendMock.mock.calls[0][0]).toMatchObject({ chatID: null, permissionMode: 'ReadOnly' });

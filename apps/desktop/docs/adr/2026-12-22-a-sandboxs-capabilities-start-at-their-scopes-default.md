@@ -27,7 +27,7 @@ lacks is refused.
 
 **Each capability, and the sandbox switch, starts at its scope's default**: the cluster's own value,
 else every cluster's, else the declared one, which is network off and each platform on. A default is
-a `settings` row, `sandbox.default.enabled` or `sandbox.default.capabilities.<key>`. The new-chat
+a `settings` row, `sandbox.defaults.enabled` or `sandbox.defaults.capabilities.<key>`. The new-chat
 composer starts from the defaults and its create names every capability. Local-Server reads none for
 a chat.
 

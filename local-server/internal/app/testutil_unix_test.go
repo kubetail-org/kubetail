@@ -285,7 +285,7 @@ func (e *e2e) ask(t *testing.T, question string, calls ...llm.Block) string {
 		capabilities += ", " + string(p.Target()) + ": true"
 	}
 	raw := graphql(t, e.url, `mutation { chatSend(mode: Chat, clusterID: "`+e.clusterID+
-		`", sandbox: { enabled: true, capabilities: { `+capabilities+` } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
+		`", sandbox: { enabled: true, capabilities: { `+capabilities+` } }, permissionMode: Manual, sandboxDefaultsRevision: 0, providerID: "fake", modelID: "fake", effort: "low", requestID: "`+appdb.NewID()+
 		`", content: "`+question+`") { chatID } }`)
 	var resp struct {
 		Data struct {

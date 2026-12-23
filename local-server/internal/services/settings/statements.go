@@ -89,7 +89,7 @@ var statements = []sqlstmt.Statement{
 	// Every sandbox default of a cluster and of every cluster, through the index.
 	// OnBoth, since a write reads them back in its transaction.
 	stmtSelectSandboxDefaults: sqlstmt.OnBoth(`SELECT key, ifnull(cluster_id, ''), value FROM settings
-	WHERE ifnull(cluster_id, '') IN (?, '') AND key >= 'sandbox.default.' AND key < 'sandbox.default/'`),
+	WHERE ifnull(cluster_id, '') IN (?, '') AND key >= 'sandbox.defaults.' AND key < 'sandbox.defaults/'`),
 	// The three timestamp settings for every cluster, by their keys. OnBoth,
 	// since a write reads them back in its transaction.
 	stmtSelectTimestampSettings: sqlstmt.OnBoth(`SELECT key, value FROM settings

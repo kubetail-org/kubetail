@@ -23,7 +23,7 @@ import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incident
 import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { Notification } from '@/lib/notifications';
 import type { SandboxState } from '@/lib/sandbox';
-import type { SandboxDefault } from '@/lib/sandbox-default';
+import type { SandboxDefaults } from '@/lib/sandbox-defaults';
 import type { SandboxSettings } from '@/lib/sandbox-settings';
 
 export type FakeChannel = { onmessage?: (raw: string) => void };
@@ -521,13 +521,17 @@ export function capabilitiesOf(fullNetwork: boolean, platforms: Partial<Capabili
   return { fullNetwork, aws: null, github: null, gcp: null, azure: null, ...platforms };
 }
 
-/** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, but those named. */
-export function sandboxDefaultOf({
+/** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, at revision 0, but those named. */
+export function sandboxDefaultsOf({
   enabled = { value: true, source: 'BuiltIn' },
+  revision = 0,
   ...capabilities
-}: { enabled?: SandboxDefault['enabled'] } & Partial<SandboxDefault['capabilities']> = {}): SandboxDefault {
+}: { enabled?: SandboxDefaults['enabled']; revision?: number } & Partial<
+  SandboxDefaults['capabilities']
+> = {}): SandboxDefaults {
   return {
     enabled,
+    revision,
     capabilities: {
       fullNetwork: { value: false, source: 'BuiltIn' },
       aws: { value: true, source: 'BuiltIn' },

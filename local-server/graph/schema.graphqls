@@ -1341,24 +1341,26 @@ type ChatModel {
 }
 
 "Where a new chat's sandbox starts, in one scope. The new-chat composer starts there, and the user can move each setting before the first send; changing a default leaves every chat that exists alone."
-type SandboxDefault {
+type SandboxDefaults {
   "Whether commands run in the sandbox. Always `true` on a machine with no sandbox."
-  enabled: SettingDefault!
+  enabled: ResolvedSetting!
   capabilities: SandboxCapabilityDefaults!
+  "The defaults' revision, one for every scope. Each `sandboxDefaultsSet` and `sandboxDefaultsClear`, in any scope, moves it up and answers the revision it committed, so a `sandboxDefaultsStateWatch` frame at or past it holds that change or a later one."
+  revision: Int!
 }
 
 "Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none."
 type SandboxCapabilityDefaults {
   "Kept as stored where full network access is unavailable; the composer starts it off there."
-  fullNetwork: SettingDefault!
-  aws: SettingDefault
-  github: SettingDefault
-  gcp: SettingDefault
-  azure: SettingDefault
+  fullNetwork: ResolvedSetting!
+  aws: ResolvedSetting
+  github: ResolvedSetting
+  gcp: ResolvedSetting
+  azure: ResolvedSetting
 }
 
 "A setting's value in one scope, and the scope it comes from. A stored value Kubetail cannot use reads as the confined one: the sandbox on, a capability off."
-type SettingDefault {
+type ResolvedSetting {
   value: Boolean!
   source: SettingSource!
 }
@@ -1374,12 +1376,12 @@ enum SettingSource {
 }
 
 "The value each named default lands on once its cluster's own is cleared, as the caller saw it."
-input SandboxDefaultExpected {
+input SandboxDefaultsExpected {
   enabled: Boolean
   capabilities: SandboxCapabilitiesExpected
 }
 
-"The capabilities of a `SandboxDefaultExpected`."
+"The capabilities of a `SandboxDefaultsExpected`."
 input SandboxCapabilitiesExpected {
   fullNetwork: Boolean
   aws: Boolean
@@ -3286,8 +3288,8 @@ type Mutation {
   clusterCachedKindSyncEnabledSet(id: ObjectID!, syncEnabled: Boolean!): ClusterCachedKind!
 
   # --- Chat ---
-  "Save a user message and start the assistant's turn. Returns the assistant's message as accepted, not as finished — the answer arrives on chatMessageCollectionWatch. A null `chatID` creates the chat, whose model is the one this send names; a chat already running a turn is refused. The turn runs on `providerID`, `modelID` and `effort`, which leave the chat's `model` alone. `requestID` makes the send idempotent for as long as its chat lives, and a repeat is answered by that id alone: this call's `chatID`, `model`, `effort` and `content` are ignored. The key goes with the chat, so a repeat after its delete is a new send. A repeat whose question a `chatResend` has since deleted is refused with `KUBETAIL_RECORD_NOT_FOUND` and runs nothing. A null `chatID` creates the chat in `mode` and under `clusterID`, which must name an existing cluster; otherwise both are ignored, and on a `requestID` replay they are ignored like `chatID` and `content`. `sandbox` is what a chat the send creates starts with, which the chat stores whole; a create naming none is refused with `KUBETAIL_VALIDATION_ERROR`, and so is one naming what `chatSandboxSet` refuses. A send to an existing chat ignores it and runs under the chat's, and a replay ignores it. `snapshot` is what the user's open log view shows, which rides the question as its context's View; a snapshot naming no `LogsView`, `LogsRead` or `LogsWatch` call of this chat, or on a send that creates one, is refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. `permissionMode` is the mode a chat the send creates starts with, which the chat stores; a create naming none, or `Auto`, is refused with `KUBETAIL_VALIDATION_ERROR`. A send to an existing chat ignores it and runs under the chat's mode, and a replay ignores it. `dashboard` is what the user's dashboard shows, which rides the question in its context's View, a send that creates a chat included; one outside `Dashboard` mode and one that fails its input's rules are refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. An object the cache no longer holds is named not found. A kind the cache cannot say of, or not in time, is left out, as is all but an object's uid, and the View says it was cut; the send goes ahead. `attachments` are the files and folders the user picked, at most 10, each path once, which ride the question by path in its context's Attachments; nothing reads a file, and nothing is granted. A path the Read tool would not take as written refuses the whole send with `KUBETAIL_CHAT_ATTACHMENT_REFUSED`, whose `path` extension names it and whose message says why; more than 10, or a path named twice, is `KUBETAIL_VALIDATION_ERROR`. A replay ignores them."
-  chatSend(chatID: ChatID, mode: ChatMode!, clusterID: ClusterID!, sandbox: SandboxSettingsInput, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, snapshot: LogsViewSnapshotInput, permissionMode: PermissionMode, dashboard: DashboardContextInput, attachments: [ChatAttachmentInput!]): ChatMessage!
+  "Save a user message and start the assistant's turn. Returns the assistant's message as accepted, not as finished — the answer arrives on chatMessageCollectionWatch. A null `chatID` creates the chat, whose model is the one this send names; a chat already running a turn is refused. The turn runs on `providerID`, `modelID` and `effort`, which leave the chat's `model` alone. `requestID` makes the send idempotent for as long as its chat lives, and a repeat is answered by that id alone: this call's `chatID`, `model`, `effort` and `content` are ignored. The key goes with the chat, so a repeat after its delete is a new send. A repeat whose question a `chatResend` has since deleted is refused with `KUBETAIL_RECORD_NOT_FOUND` and runs nothing. A null `chatID` creates the chat in `mode` and under `clusterID`, which must name an existing cluster; otherwise both are ignored, and on a `requestID` replay they are ignored like `chatID` and `content`. `sandbox` is what a chat the send creates starts with, which the chat stores whole; a create naming none is refused with `KUBETAIL_VALIDATION_ERROR`, and so is one naming what `chatSandboxSet` refuses. A send to an existing chat ignores it and runs under the chat's, and a replay ignores it. `snapshot` is what the user's open log view shows, which rides the question as its context's View; a snapshot naming no `LogsView`, `LogsRead` or `LogsWatch` call of this chat, or on a send that creates one, is refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. `permissionMode` is the mode a chat the send creates starts with, which the chat stores; a create naming none, or `Auto`, is refused with `KUBETAIL_VALIDATION_ERROR`. A send to an existing chat ignores it and runs under the chat's mode, and a replay ignores it. `sandboxDefaultsRevision` is the `SandboxDefaults.revision` a create's `sandbox` started from; a create naming none is refused with `KUBETAIL_VALIDATION_ERROR`, and one naming a revision older than the defaults' now, after a write of a default in any scope, is refused with `KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED` and writes nothing. A send to an existing chat and a replay ignore it. `dashboard` is what the user's dashboard shows, which rides the question in its context's View, a send that creates a chat included; one outside `Dashboard` mode and one that fails its input's rules are refused with `KUBETAIL_VALIDATION_ERROR`, and a replay ignores it. An object the cache no longer holds is named not found. A kind the cache cannot say of, or not in time, is left out, as is all but an object's uid, and the View says it was cut; the send goes ahead. `attachments` are the files and folders the user picked, at most 10, each path once, which ride the question by path in its context's Attachments; nothing reads a file, and nothing is granted. A path the Read tool would not take as written refuses the whole send with `KUBETAIL_CHAT_ATTACHMENT_REFUSED`, whose `path` extension names it and whose message says why; more than 10, or a path named twice, is `KUBETAIL_VALIDATION_ERROR`. A replay ignores them."
+  chatSend(chatID: ChatID, mode: ChatMode!, clusterID: ClusterID!, sandbox: SandboxSettingsInput, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, snapshot: LogsViewSnapshotInput, permissionMode: PermissionMode, sandboxDefaultsRevision: Int, dashboard: DashboardContextInput, attachments: [ChatAttachmentInput!]): ChatMessage!
 
   "Ask a chat again from one of its questions: delete `fromID` and every message after it, with their runs, and save `content` in its place as a fresh turn. Returns the new answer as accepted, as `chatSend` does, and every window watching the chat sees the old rows go. The background tasks the deleted turns started are stopped first; what they ran, the files they wrote and the cluster changes they made stay done. Refused with `KUBETAIL_CONFLICT` while a turn is in flight, `KUBETAIL_VALIDATION_ERROR` for an answer's id, and `KUBETAIL_RECORD_NOT_FOUND` for a chat or a message it does not hold. `requestID` makes it idempotent as `chatSend`'s does: a repeat returns the first attempt's answer and deletes nothing, and one whose question a later `chatResend` deleted is refused with `KUBETAIL_RECORD_NOT_FOUND`. The model and `content` are checked as `chatSend` checks them; the turn runs on the model it names, under the chat's mode and sandbox. `attachments` are what the new question attaches, checked as `chatSend` checks them: a Reload sends its question's and an Edit none."
   chatResend(chatID: ChatID!, fromID: MessageID!, providerID: String!, modelID: String!, effort: String!, requestID: String!, content: String!, attachments: [ChatAttachmentInput!]): ChatMessage!
@@ -3327,9 +3329,9 @@ type Mutation {
 
   # --- Sandbox ---
   "Write each default `patch` names, for new chats on `clusterID` or, with none, on every cluster, and answer the scope's defaults. Chats that exist keep their own sandbox. Refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox, for an empty `clusterID`, for a patch naming nothing or for a cloud platform the build lacks, and with `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or awaiting deletion. Full network access on is stored where it is unavailable."
-  sandboxDefaultSet(clusterID: ClusterID, patch: SandboxSettingsPatch!): SandboxDefault!
-  "Take `clusterID` back to every cluster's value of each default `expected` names, and answer the cluster's defaults. A clear that would land on another value than `expected` names is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultSet` is."
-  sandboxDefaultClear(clusterID: ClusterID!, expected: SandboxDefaultExpected!): SandboxDefault!
+  sandboxDefaultsSet(clusterID: ClusterID, patch: SandboxSettingsPatch!): SandboxDefaults!
+  "Take `clusterID` back to every cluster's value of each default `expected` names, and answer the cluster's defaults. A clear that would land on another value than `expected` names is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultsSet` is."
+  sandboxDefaultsClear(clusterID: ClusterID!, expected: SandboxDefaultsExpected!): SandboxDefaults!
   "Turns a cloud platform's switch on or off, and answers the list as `sandboxCloudAccessStateWatch` then delivers it. Refuses `Kubernetes`, and a cloud platform this build lacks, with `KUBETAIL_VALIDATION_ERROR`. A switch that cannot be written or read back is an error."
   sandboxCloudAccessSet(target: PermissionTarget!, enabled: Boolean!): [CloudAccess!]!
   "Save the PATH of every sandboxed command, and answer it. Refused KUBETAIL_VALIDATION_ERROR with the refusal of a value that does not parse, naming the element, or on a machine with no sandbox. A save that took but cannot be read back is KUBETAIL_SAVED_UNREAD."
@@ -3646,8 +3648,8 @@ type Subscription {
   sandboxReadsStateWatch: SandboxReads!
   "A state watch of one row per cloud platform this build has, in a fixed order, each with whether its switch lets sandboxed commands reach it as the user: the whole list on subscribe, then again on each write of a switch. On by default. A read of the switches that fails ends the watch with its reason."
   sandboxCloudAccessStateWatch: [CloudAccess!]!
-  "A state watch of where a new chat's sandbox starts, its switch and each capability, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope. A read that fails ends the watch with its reason."
-  sandboxDefaultStateWatch(clusterID: ClusterID): SandboxDefault!
+  "A state watch of where a new chat's sandbox starts, its switch and each capability, for `clusterID` or, with none, for every cluster: the value on subscribe, then a fresh value on each write of a default in any scope, which moves `revision`. A read that fails ends the watch with its reason."
+  sandboxDefaultsStateWatch(clusterID: ClusterID): SandboxDefaults!
   "A state watch of the Sandbox console's last command: a fresh value as it starts, about every quarter second while it writes, and as it ends."
   sandboxConsoleStateWatch: SandboxConsole!
 

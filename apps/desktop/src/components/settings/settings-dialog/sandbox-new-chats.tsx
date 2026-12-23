@@ -23,8 +23,8 @@ import { Switch } from '@kubetail/ui/elements/switch';
 import { useState } from 'react';
 
 import { useScope } from '@/lib/cluster-scope';
-import { useSandboxDefault, useSandboxDefaultSwitch } from '@/lib/sandbox-default';
-import type { SandboxDefault } from '@/lib/sandbox-default';
+import { useSandboxDefaults, useSandboxDefaultsSwitch } from '@/lib/sandbox-defaults';
+import type { SandboxDefaults } from '@/lib/sandbox-defaults';
 import { CLOUD_CAPABILITIES } from '@/lib/sandbox-settings';
 import type { SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
@@ -39,7 +39,7 @@ type Setting = {
   /** What the row says of a value. */
   line: (on: boolean) => string;
   /** The scope's default, null or undefined where the build lacks the platform. */
-  of: (defaults: SandboxDefault) => SandboxDefault['enabled'] | null | undefined;
+  of: (defaults: SandboxDefaults) => SandboxDefaults['enabled'] | null | undefined;
   patch: (on: boolean) => SandboxSettingsPatch;
   /** The value that widens what a new chat's commands reach, and what is said first. */
   widens?: { to: boolean; confirm: Confirm };
@@ -99,7 +99,7 @@ const CLOUD: Setting[] = CLOUD_CAPABILITIES.map(({ capability, name }) => ({
 
 type SandboxNewChatsProps = {
   /** Every cluster's default, undefined until its watch answers. */
-  everyCluster: SandboxDefault | undefined;
+  everyCluster: SandboxDefaults | undefined;
   /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
   fullNetworkAvailable: boolean | undefined;
 };
@@ -126,7 +126,7 @@ export function SandboxNewChats({ everyCluster, fullNetworkAvailable }: SandboxN
   const scope = useScope(picked);
   // Until one is picked, the first cluster listed.
   const cluster = scope.cluster ?? scope.present[0] ?? scope.archived[0];
-  const { sandboxDefault: own, live } = useSandboxDefault(cluster?.id);
+  const { sandboxDefaults: own, live } = useSandboxDefaults(cluster?.id);
   if (!cluster) return null;
   return (
     <Group
@@ -153,14 +153,14 @@ type Pending = { confirm: Confirm; apply: () => void };
 type ScopeDefaultsProps = {
   /** Null for every cluster. */
   clusterID: string | null;
-  own: SandboxDefault | undefined;
+  own: SandboxDefaults | undefined;
   /** Every cluster's, which says whether a reset confirms. */
-  every: SandboxDefault | undefined;
+  every: SandboxDefaults | undefined;
   settings: Setting[];
 };
 
 function ScopeDefaults({ clusterID, own, every, settings }: ScopeDefaultsProps) {
-  const { switching, set, clear, everyClusterChanged } = useSandboxDefaultSwitch(clusterID);
+  const { switching, set, clear, everyClusterChanged } = useSandboxDefaultsSwitch(clusterID);
   const [confirming, setConfirming] = useState(false);
   // Kept while the dialog closes, so its words stay up through the exit.
   const [pending, setPending] = useState<Pending>();

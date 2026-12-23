@@ -16,15 +16,15 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SandboxDefault } from '@/lib/sandbox-default';
+import type { SandboxDefaults } from '@/lib/sandbox-defaults';
 import type { SandboxSettingsPatch } from '@/lib/sandbox-settings';
-import { sandboxDefaultOf } from '@/test-utils';
+import { sandboxDefaultsOf } from '@/test-utils';
 
 // The seams: each scope's watched default, and its change, recorded; the
 // clusters dev and prod, dev listed first; the scope picker, a button that
 // picks prod.
 const { defaults, clusters, setMock, clearMock } = vi.hoisted(() => {
-  const byScope: Record<string, SandboxDefault | undefined> = {};
+  const byScope: Record<string, SandboxDefaults | undefined> = {};
   return {
     defaults: { byScope, live: true, switching: false, everyClusterChanged: false },
     clusters: { present: [] as { id: string }[] },
@@ -32,12 +32,12 @@ const { defaults, clusters, setMock, clearMock } = vi.hoisted(() => {
     clearMock: vi.fn(),
   };
 });
-vi.mock('@/lib/sandbox-default', () => ({
-  useSandboxDefault: (clusterID: string | undefined) => ({
-    sandboxDefault: clusterID ? defaults.byScope[clusterID] : undefined,
+vi.mock('@/lib/sandbox-defaults', () => ({
+  useSandboxDefaults: (clusterID: string | undefined) => ({
+    sandboxDefaults: clusterID ? defaults.byScope[clusterID] : undefined,
     live: defaults.live,
   }),
-  useSandboxDefaultSwitch: (clusterID: string | null) => ({
+  useSandboxDefaultsSwitch: (clusterID: string | null) => ({
     switching: defaults.switching,
     set: (patch: SandboxSettingsPatch) => setMock(clusterID, patch),
     clear: (expected: SandboxSettingsPatch) => clearMock(clusterID, expected),
@@ -67,10 +67,10 @@ const cloudToggle = (name: string) => screen.getByRole('switch', { name: `Start 
 const RESET_SWITCH = "Use every cluster's: Start new chats in the sandbox";
 const RESET_NETWORK = "Use every cluster's: Start new chats with full network access";
 const NETWORK_DIALOG = 'Start new chats with full network access?';
-const SANDBOXED = sandboxDefaultOf();
-const OUTSIDE = sandboxDefaultOf({ enabled: { value: false, source: 'Global' } });
-const OWN_SANDBOXED = sandboxDefaultOf({ enabled: { value: true, source: 'Cluster' } });
-const OWN_OUTSIDE = sandboxDefaultOf({ enabled: { value: false, source: 'Cluster' } });
+const SANDBOXED = sandboxDefaultsOf();
+const OUTSIDE = sandboxDefaultsOf({ enabled: { value: false, source: 'Global' } });
+const OWN_SANDBOXED = sandboxDefaultsOf({ enabled: { value: true, source: 'Cluster' } });
+const OWN_OUTSIDE = sandboxDefaultsOf({ enabled: { value: false, source: 'Cluster' } });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -221,7 +221,7 @@ describe('SandboxNewChats', () => {
   });
 
   it("draws each of the build's capabilities, one of the cluster's own with its reset", () => {
-    defaults.byScope.dev = sandboxDefaultOf({ aws: { value: false, source: 'Cluster' } });
+    defaults.byScope.dev = sandboxDefaultsOf({ aws: { value: false, source: 'Cluster' } });
     render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getAllByRole('switch')).toEqual([toggle(), networkToggle(), cloudToggle('AWS')]);
     expect(networkToggle()).not.toBeChecked();
@@ -234,7 +234,7 @@ describe('SandboxNewChats', () => {
   // What a command sends a platform is still the permission mode's to decide.
   it('sets a cloud platform, and takes it back, at once', async () => {
     const user = userEvent.setup();
-    defaults.byScope.dev = sandboxDefaultOf({ aws: { value: false, source: 'Cluster' } });
+    defaults.byScope.dev = sandboxDefaultsOf({ aws: { value: false, source: 'Cluster' } });
     render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(cloudToggle('AWS'));
     expect(setMock).toHaveBeenCalledExactlyOnceWith('dev', { capabilities: { aws: true } });
@@ -255,7 +255,7 @@ describe('SandboxNewChats', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Start with full network access' }));
     expect(setMock).toHaveBeenCalledExactlyOnceWith('dev', { capabilities: { fullNetwork: true } });
 
-    defaults.byScope.dev = sandboxDefaultOf({ fullNetwork: { value: true, source: 'Cluster' } });
+    defaults.byScope.dev = sandboxDefaultsOf({ fullNetwork: { value: true, source: 'Cluster' } });
     unmount();
     render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(networkToggle());
@@ -264,8 +264,8 @@ describe('SandboxNewChats', () => {
 
   it('confirms a reset that lands on network on, and no other', async () => {
     const user = userEvent.setup();
-    defaults.byScope[''] = sandboxDefaultOf({ fullNetwork: { value: true, source: 'Global' } });
-    defaults.byScope.dev = sandboxDefaultOf({ fullNetwork: { value: false, source: 'Cluster' } });
+    defaults.byScope[''] = sandboxDefaultsOf({ fullNetwork: { value: true, source: 'Global' } });
+    defaults.byScope.dev = sandboxDefaultsOf({ fullNetwork: { value: false, source: 'Cluster' } });
     const { unmount } = render(<SandboxNewChats everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     await user.click(screen.getByRole('button', { name: RESET_NETWORK }));
     const dialog = await screen.findByRole('dialog', { name: NETWORK_DIALOG });
@@ -296,7 +296,7 @@ describe('SandboxNewChatsEverywhere', () => {
     expect(setMock).toHaveBeenCalledExactlyOnceWith(null, { capabilities: { fullNetwork: true } });
     unmount();
 
-    const on = sandboxDefaultOf({ fullNetwork: { value: true, source: 'Global' } });
+    const on = sandboxDefaultsOf({ fullNetwork: { value: true, source: 'Global' } });
     render(<SandboxNewChatsEverywhere everyCluster={on} fullNetworkAvailable={false} />);
     expect(networkToggle()).toBeChecked();
     expect(networkToggle().closest('li')).toHaveTextContent(off);
@@ -305,7 +305,7 @@ describe('SandboxNewChatsEverywhere', () => {
   // The status card holds every cluster's switch.
   it("draws every cluster's capabilities, with no switch and nothing to go back to", async () => {
     const user = userEvent.setup();
-    defaults.byScope[''] = sandboxDefaultOf({ aws: { value: false, source: 'Global' } });
+    defaults.byScope[''] = sandboxDefaultsOf({ aws: { value: false, source: 'Global' } });
     render(<SandboxNewChatsEverywhere everyCluster={defaults.byScope['']} fullNetworkAvailable />);
     expect(screen.getAllByRole('switch')).toEqual([networkToggle(), cloudToggle('AWS')]);
     expect(screen.queryByRole('button')).toBeNull();
