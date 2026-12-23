@@ -550,7 +550,8 @@ func TestACancelHoldsForAStartTriedAgain(t *testing.T) {
 }
 
 // A stop after a subagent has ended by itself, as when a provider's sign-in timed
-// out, is not what ended it: its task names nobody. One that came before still is.
+// out, is not what ended it: its task fails and names nobody. One that came
+// before still stopped it.
 func TestAStopAfterASubagentsEndIsFixedIsNotRecorded(t *testing.T) {
 	t.Parallel()
 
@@ -564,23 +565,26 @@ func TestAStopAfterASubagentsEndIsFixedIsNotRecorded(t *testing.T) {
 	} {
 		for _, late := range []bool{true, false} {
 			sub := &subagent{briefedRun{runJournal: &runJournal{s: s, chatID: c}}}
-			a, _ := newAgentTask(sub)
+			a, ctx := newAgentTask(sub)
 			tk := &task{id: newTaskID(), chatID: c, toolCallID: "call", agent: sub.runJournal, proc: a, done: make(chan struct{})}
 			require.NoError(t, s.registerTask(tk), name)
 
 			if !late {
 				stop(tk)
 			}
-			require.NoError(t, sub.Settled(t.Context(), loop.Result{}, context.DeadlineExceeded), name)
+			require.NoError(t, sub.Settled(ctx, loop.Result{}, context.DeadlineExceeded), name)
 			if late {
 				stop(tk)
 			}
 
 			end := sub.end(tk.stoppedBy, time.UnixMilli(1_000).UTC())
-			assert.Equal(t, taskStopped, end.Status, name)
-			assert.Equal(t, late, end.StoppedBy == "", name)
 			if late {
+				assert.Equal(t, taskFailed, end.Status, name)
+				assert.Empty(t, end.StoppedBy, name)
 				assert.False(t, end.Notified, name)
+			} else {
+				assert.Equal(t, taskStopped, end.Status, name)
+				assert.NotEmpty(t, end.StoppedBy, name)
 			}
 			s.unregisterTask(tk)
 		}
@@ -627,4 +631,20 @@ func TestAStopAfterASubagentsEndIsFixedAnswersFalse(t *testing.T) {
 
 	assert.Equal(t, RunSucceeded, sub.status)
 	assert.Empty(t, tk.stoppedBy)
+}
+
+// A stop that reaches a subagent's loop as the timeout of what it cut off still
+// settles the run cancelled: its context ended, so the stop is what ended it.
+func TestAStopSeenAsATimeoutIsACancel(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	sub := &subagent{briefedRun{runJournal: &runJournal{s: s, chatID: chatOfRun(t, s, seedRun(t, s))}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.NoError(t, sub.Settled(ctx, loop.Result{}, llm.SignError("fake", context.DeadlineExceeded)))
+
+	assert.Equal(t, RunCancelled, sub.status)
+	assert.Empty(t, sub.errText)
 }

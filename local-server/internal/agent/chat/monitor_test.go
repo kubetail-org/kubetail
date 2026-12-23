@@ -327,6 +327,23 @@ func TestAMonitorBackgroundCommandIsRefused(t *testing.T) {
 	assert.Zero(t, tableCount(t, s.db, "background_tasks"))
 }
 
+// A monitor run whose provider's sign-in timed out fails with the timeout's
+// text: nobody cancelled it.
+func TestAMonitorRunWhoseSignInTimedOutFails(t *testing.T) {
+	t.Parallel()
+
+	s := startMonitorService(t, "", testTool{name: "echo"})
+	fakeOf(s).FailAfter(0, llm.SignError("fake", context.DeadlineExceeded))
+
+	res, err := s.RunMonitor(t.Context(), "7", "uid-1", fakeTarget(s), "look at the pods", admitted)
+	require.NoError(t, err)
+
+	assert.Equal(t, RunFailed, res.Status)
+	assert.Equal(t, "fake: timed out", res.Error)
+	assert.Empty(t, res.Report)
+	assert.Equal(t, RunFailed, runStatusOf(t, s.db, res.RunID))
+}
+
 // The service's stop cancels a monitor run and waits for it: the run settles
 // cancelled, and stop returns.
 func TestAMonitorRunEndsWithTheService(t *testing.T) {

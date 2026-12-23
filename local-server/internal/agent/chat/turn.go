@@ -548,12 +548,14 @@ func (t *turn) Settled(_ context.Context, res loop.Result, err error) error {
 // runOutcome is the status a stream error settles a run as, and the text stored
 // with it: a cancel is cancelled and carries none, a provider that refused to read
 // the chat or refused at a usage limit is failed in the transcript's own words, and
-// a clean stream succeeded.
+// a clean stream succeeded. A timeout is not a cancel: no run's context has a
+// deadline, so one is something the run waited on, such as a provider's sign-in,
+// and fails the run with its text.
 func runOutcome(streamErr error) (RunStatus, string) {
 	switch {
 	case streamErr == nil:
 		return RunSucceeded, ""
-	case errors.Is(streamErr, context.Canceled), errors.Is(streamErr, context.DeadlineExceeded):
+	case errors.Is(streamErr, context.Canceled):
 		return RunCancelled, ""
 	}
 	if pe, ok := errors.AsType[*llm.Error](streamErr); ok {
@@ -589,12 +591,7 @@ func callError(streamErr error) string {
 // will be stored, still streaming, since the stored run is until the row lands.
 func (t *turn) settle(res loop.Result, streamErr error) {
 	t.settled = true
-	if streamErr != nil && t.ctx.Err() != nil {
-		// A cancel can reach a store read as the driver's own error
-		// ("interrupted (9)"), not as the context's.
-		streamErr = t.ctx.Err()
-	}
-	streamErr = t.claimEnd(streamErr)
+	streamErr = t.claimEnd(t.ctx, streamErr)
 	t.status, t.errText = runOutcome(streamErr)
 	t.s.turnsMu.Lock()
 	t.answer = t.msg.Content
