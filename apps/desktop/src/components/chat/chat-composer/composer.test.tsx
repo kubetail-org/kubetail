@@ -481,6 +481,19 @@ describe('ChatComposer', () => {
     expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
   });
 
+  it("drops a new chat's sandbox dialog when its cluster changes", async () => {
+    const user = userEvent.setup();
+    const props = { chatID: null, sandboxState: sandboxStateOf({ available: true, fullNetworkAvailable: true }) };
+    const view = renderComposer(props);
+    await user.click(sandboxButton()!);
+    await user.click(await chatSwitch());
+    expect(button('Run outside the sandbox')).toBeInTheDocument();
+
+    view.rerender({ ...props, clusterID: '2' });
+    expect(screen.queryByRole('button', { name: 'Run outside the sandbox' })).toBeNull();
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
+  });
+
   it("hands an open chat's network to its caller", async () => {
     const user = userEvent.setup();
     const onSwitchSandbox = vi.fn();
