@@ -163,3 +163,4 @@ What differs here:
 | 2026-12-23 | [The network switch is full network access](2026-12-23-the-network-switch-is-full-network-access.md) | cross-cutting | Accepted |
 | 2026-12-23 | [Draw the log viewer in a chat's newest live card](2026-12-23-draw-the-log-viewer-in-a-chats-newest-live-card.md) | frontend | Accepted |
 | 2026-12-23 | [Keep the permission mode on screen while it may be out of date](2026-12-23-keep-the-permission-mode-on-screen-while-it-may-be-out-of-date.md) | frontend | Accepted |
+| 2026-12-23 | [Refuse a create from sandbox defaults that have changed](2026-12-23-refuse-a-create-from-sandbox-defaults-that-have-changed.md) | cross-cutting | Accepted |

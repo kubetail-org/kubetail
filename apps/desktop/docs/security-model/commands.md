@@ -134,11 +134,12 @@ The model runs shell commands through one tool, Bash. A command the sandbox conf
 ### CMD-4
 
 - **Where:** `local-server/internal/tools/bash`, `local-server/internal/agent/loop/run.go`, `local-server/internal/agent/chat/approval.go`
-- **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md), [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md)
+- **Records:** [outside the sandbox is the user's choice](../security/2026-09-30-outside-the-sandbox-is-the-users-choice.md), [new-chat defaults and a message's override](../security/2026-11-27-new-chat-defaults-and-a-messages-override.md), [a new chat starts where its switch says](../security/2026-12-19-a-new-chat-starts-where-its-switch-says.md), [a new chat starts from the defaults as they stand](../security/2026-12-23-a-new-chat-starts-from-the-defaults-as-they-stand.md)
 - `TestSetSandbox_IsWrittenAndWatched`, `sandbox-switch.test.tsx`, `sandbox-popover.test.tsx` — only the user switches a chat, open or new, from the composer, after a dialog.
 - `TestSend_CreateStoresItsSandbox`, `composer.test.tsx` — a new chat starts where its switch says, and the next new chat follows the default again.
 - `sandbox-card.test.tsx`, `sandbox-new-chats.test.tsx` — every cluster's default and a cluster's go outside, a reset included, only through their dialog.
 - `TestASandboxDefaultsClearThatLandsElsewhereIsRefused` — a clear lands only on the default its caller saw, so no reset skips the confirm.
+- `TestACreateFromChangedSandboxDefaultsIsRefused`, `sandbox-defaults.test.tsx` — a new chat starts only from the defaults as they stand: a create from defaults written since its composer read them is refused, and a change in the same window holds Send until the composer shows it.
 
 ### CMD-5
 
