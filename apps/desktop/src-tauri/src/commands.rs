@@ -227,6 +227,17 @@ pub fn log_window_focus<R: Runtime>(
     Ok(())
 }
 
+/// Removes and destroys the caller's log window on `source`.
+#[tauri::command]
+pub fn log_window_close<R: Runtime>(
+    app: AppHandle<R>,
+    webview: Webview<R>,
+    page: u64,
+    source: Source,
+) -> Result<()> {
+    log_windows::close(&app, webview.label(), page, &source)
+}
+
 /// Removes and destroys the caller's log windows, cancelling any building.
 #[tauri::command]
 pub fn log_window_close_all<R: Runtime>(
@@ -275,15 +286,16 @@ pub fn log_window_title<R: Runtime>(
 }
 
 /// Surfaces the calling log window's app window and asks it to show the chat.
+/// Returns whether it was asked.
 #[tauri::command]
 pub fn log_window_show_chat<R: Runtime>(
     app: AppHandle<R>,
     state: State<'_, AppState>,
     webview: Webview<R>,
-) -> Result<()> {
-    let app_label = state.log_windows.show_chat(webview.label())?;
+) -> Result<bool> {
+    let (app_label, asked) = state.log_windows.show_chat(webview.label())?;
     state.window_manager.surface_window(&app, &app_label)?;
-    Ok(())
+    Ok(asked)
 }
 
 #[cfg(test)]
@@ -673,6 +685,26 @@ mod tests {
         assert_eq!(err, json!("cancelled"));
     }
 
+    /// Reads the pair, as the test below does.
+    #[test]
+    fn log_window_close_removes_the_callers_window_on_the_source() {
+        let scratch = Scratch::new();
+        let app = mock_app(scratch.path(), ServerService::without_process(None));
+        let main = window(&app, "main");
+        let page = subscribing(&main);
+        let opened = |id: &str| {
+            let label = invoke(&main, "log_window_open", open_args(page, id)).unwrap();
+            app.get_webview_window(label.as_str().unwrap()).unwrap()
+        };
+        let (a, b) = (opened("a"), opened("b"));
+
+        let closed = invoke(&main, "log_window_close", open_args(page, "a"));
+
+        assert_eq!(closed, Ok(json!(null)));
+        assert!(invoke(&a, "log_window_view", json!({})).is_err());
+        assert!(invoke(&b, "log_window_view", json!({})).is_ok());
+    }
+
     /// The mock runtime keeps a destroyed window listed until its event loop
     /// runs, so this reads the pair: the closed window's entry is gone.
     #[test]
@@ -724,7 +756,7 @@ mod tests {
             Ok(json!(null))
         );
         let shown = invoke(&log_window, "log_window_show_chat", json!({}));
-        assert_eq!(shown, Ok(json!(null)));
+        assert_eq!(shown, Ok(json!(true)));
     }
 
     /// An object's window opens once per object; its page reads the object,
@@ -765,6 +797,7 @@ mod tests {
         assert!(invoke(&logs, "log_window_subscribe", args).is_err());
         assert!(invoke(&logs, "log_window_open", open_args(1, "a")).is_err());
         assert!(invoke(&logs, "log_window_open", object_args(1, "u")).is_err());
+        assert!(invoke(&logs, "log_window_close", open_args(1, "a")).is_err());
         assert!(invoke(&main, "log_window_view", json!({})).is_err());
         assert!(invoke(&main, "log_window_show_chat", json!({})).is_err());
         let parts = json!({ "parts": ["x"] });

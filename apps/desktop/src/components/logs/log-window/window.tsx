@@ -39,6 +39,7 @@ import { type TimestampChoices, TimestampChoicesProvider, useSettleTimestampChoi
 
 import { LogsWindowBar } from './bar';
 import { LogsWindowFooter } from './footer';
+import { MoveBackButton } from './move-back-button';
 
 /**
  * What the page reads of `log_window_view`'s answer: the source, `grep`, the last one an
@@ -160,6 +161,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
+          toolbarEnd={<MoveBackButton />}
           onFeed={setFeed}
           chatTitle={state.chatTitle}
           clusterName={state.cluster ? displayName(state.cluster) : ''}
@@ -246,6 +248,7 @@ function View({
   timestampChoices,
   onTimestampChoicesChange,
   toolbarSlot,
+  toolbarEnd,
   onFeed,
   chatTitle,
   clusterName,
@@ -260,6 +263,7 @@ function View({
   timestampChoices: TimestampChoices;
   onTimestampChoicesChange: (choices: TimestampChoices) => void;
   toolbarSlot: HTMLElement | null;
+  toolbarEnd?: ReactNode;
   onFeed: (feed: LogFeed) => void;
   /** The chat's title, empty for none; undefined in an object's window, which has no chat. */
   chatTitle?: string;
@@ -293,6 +297,7 @@ function View({
         timestampChoices={timestampChoices}
         onTimestampChoicesChange={onTimestampChoicesChange}
         toolbarSlot={toolbarSlot}
+        toolbarEnd={toolbarEnd}
         onFeed={onFeed}
       />
     </div>

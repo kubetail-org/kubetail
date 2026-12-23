@@ -13,7 +13,7 @@
 // limitations under the License.
 
 // A log window's title bar: the viewer's toolbar, which the viewer portals into the bar's
-// slot, with its playback controls at the left and its grep box and View popover at the right
+// slot, with its playback controls at the left and its grep box, View popover and *Move back to chat* at the right
 // end, and the view's sources after the controls. The slot is `display: contents`, so the parts are the grid's
 // items. The sources open a popover with the cluster and what the view reads; the native
 // title names the cluster too. It has no menu, omnibox or history. macOS keeps its traffic

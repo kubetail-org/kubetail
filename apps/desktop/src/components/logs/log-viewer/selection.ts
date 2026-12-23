@@ -369,6 +369,9 @@ function useSelectionState() {
 
 type SelectionState = ReturnType<typeof useSelectionState>;
 
+// A key press starts no drag: no mouseup would end it.
+const isKeyPress = (event: Press) => 'key' in event;
+
 function useRowDrag({ store, dragAbortRef }: SelectionState) {
   return useCallback(
     (key: number, event: Press) => {
@@ -389,6 +392,10 @@ function useRowDrag({ store, dragAbortRef }: SelectionState) {
 
       store.set('selectedKeys', new Set([key]));
       clearCellSelection(store);
+      if (isKeyPress(event)) {
+        store.set('lastClickedKey', key);
+        return;
+      }
 
       startDocumentDrag<number>({
         initialTarget: key,
@@ -453,6 +460,7 @@ function useCellDrag({ store, dragAbortRef }: SelectionState, columns: Column[])
       const start = { rowKey, col };
       selectSingleCell(store, start);
       clearRowSelection(store);
+      if (isKeyPress(event)) return;
 
       startDocumentDrag<Cell>({
         initialTarget: start,
