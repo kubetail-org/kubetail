@@ -693,7 +693,11 @@ describe('the follow', () => {
     const m = mount({ client: s.client });
     await landTail(s);
     const [follow] = s.open();
-    await send(follow, [lineFrame(150), lineFrame(151), { kind: 'Notice', notice: { code: 'n', message: 'n' } }]);
+    await send(follow, [
+      lineFrame(150),
+      lineFrame(151),
+      { kind: 'Notice', notice: { code: 'n', message: 'n', stream: null } },
+    ]);
     expect(m.view.queryByText('line 151')).toBeNull();
     await frame();
     expect(m.view.queryByText('line 151')).toBeInTheDocument();

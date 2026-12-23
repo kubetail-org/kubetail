@@ -30,7 +30,7 @@ import type {
 } from '@/gql/graphql';
 import { refusalOf } from '@/lib/graphql/refusal';
 import { containerKey, previousNanosecond } from '@/lib/log-viewer';
-import type { Client, Cursor, LogLine, Page } from '@/lib/log-viewer';
+import type { Client, Cursor, LogLine, Notice, Page } from '@/lib/log-viewer';
 import type { LogsViewAction } from '@/lib/logs-view';
 
 // The viewer keeps its own request, so a page's echo of it is not selected.
@@ -68,6 +68,12 @@ const LogsFetchQuery = graphql(`
       notices {
         code
         message
+        stream {
+          namespace
+          podName
+          containerName
+          previous
+        }
       }
     }
   }
@@ -103,10 +109,22 @@ const LogsTailDocument = graphql(`
       notice {
         code
         message
+        stream {
+          namespace
+          podName
+          containerName
+          previous
+        }
       }
       ended {
         code
         message
+        stream {
+          namespace
+          podName
+          containerName
+          previous
+        }
       }
     }
   }
@@ -132,18 +150,17 @@ function scopeInput({ sources, filters, grep }: LogsViewAction): LogsScopeInput 
 // Field by field for the same reason: the library's types are the wire's without `__typename`.
 type LogRecord = NonNullable<LogsTailResult['logsTail']['record']>;
 
+function streamOf({ namespace, podName, containerName, previous }: LogRecord['stream']): LogLine['stream'] {
+  return { namespace, podName, containerName, previous };
+}
+
 function lineOf({ timestamp, message, truncatedBytes, cursor, stream, place, gap }: LogRecord): LogLine {
   return {
     timestamp,
     message,
     truncatedBytes,
     cursor,
-    stream: {
-      namespace: stream.namespace,
-      podName: stream.podName,
-      containerName: stream.containerName,
-      previous: stream.previous,
-    },
+    stream: streamOf(stream),
     place: { nodeName: place.nodeName, region: place.region, zone: place.zone, os: place.os, arch: place.arch },
     gap: gap ? { after: gap.after, before: gap.before } : null,
   };
@@ -151,12 +168,18 @@ function lineOf({ timestamp, message, truncatedBytes, cursor, stream, place, gap
 
 type LogsPage = LogsFetchResult['logsFetch'];
 
+type LogNotice = LogsPage['notices'][number];
+
+function noticeOf({ code, message, stream }: LogNotice): Notice {
+  return { code, message, stream: stream ? streamOf(stream) : null };
+}
+
 function pageOf({ records, page, notices }: LogsPage): Page {
   return {
     lines: records.map(lineOf),
     edges: { prev: page.prev, next: page.next, follow: page.follow },
     anchor: null,
-    notices: notices.map(({ code, message }) => ({ code, message })),
+    notices: notices.map(noticeOf),
   };
 }
 
@@ -234,13 +257,13 @@ export function createLogsClient(urql: UrqlClient, clusterId: string, action: Lo
               onFrame({ kind: 'Line', line });
             }
           } else if (frame.type === 'Notice') {
-            if (frame.notice)
-              onFrame({ kind: 'Notice', notice: { code: frame.notice.code, message: frame.notice.message } });
-          } else {
-            // Tailing again would end the same way, so the reconnect the server's
+            if (frame.notice) onFrame({ kind: 'Notice', notice: noticeOf(frame.notice) });
+          } else if (frame.ended) {
+            // Whether to tail again is the window's to say, so the reconnect the server's
             // `complete` brings must not happen.
             ended = true;
-            onFrame({ kind: 'Ended', reason: frame.ended?.message ?? '' });
+            const { code, message, stream } = noticeOf(frame.ended);
+            onFrame({ kind: 'Ended', code, reason: message, stream });
             subscription.unsubscribe();
           }
         }),

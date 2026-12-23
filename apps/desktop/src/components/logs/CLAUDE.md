@@ -24,7 +24,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 - The grep is the one applied here, else the last one pushed before a reload, else the action's. Timestamp choices last as long as the page; one equal to its saved setting is dropped.
 - **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
-- `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`, a call's with *Move back to chat* (`move-back-button.tsx`); no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed` and a call's chat link.
+- `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`, a call's with *Move back to chat* (`move-back-button.tsx`); no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed`, holds `noticesSlot`, where the viewer draws every notice it has, and a call's chat link.
 
 ## The log viewer
 
@@ -32,10 +32,10 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 
 - **Its client is built once per mount**, in a `useState` initializer, by **`createLogsClient(urql, clusterId, action)`** (`src/lib/logs-client.ts`, the one place the app makes a `Client`). `logsFetch` runs with `requestPolicy: 'network-only'`, since a page's variables repeat. A tail Local-Server could not open calls `onFailed`.
 - Cursors pass through as Local-Server wrote them. `scopeInput` builds the `LogsScopeInput` field by field, since the action carries `__typename`s. It lands at the action's `openAt` on mount only. A line's time is written by `src/lib/timestamp-format.ts` in `useTimestampStyle()`: the app's, or the viewer's `timestampChoices`.
-- **The toolbar's grep box replaces the action's grep**. A submitted pattern is checked with a one-line read through a client built with it, since Local-Server compiles a grep before it reads. Accepted, the viewer swaps to that client and reports it through `onGrepApplied` and the viewport's `grep`, so the chat's snapshot names the grep in effect. Refused, the reason shows at the box and the view stays.
+- **The toolbar's grep box replaces the action's grep**. A submitted pattern is checked with a one-line read through a client built with it, since Local-Server compiles a grep before it reads. Accepted, the viewer swaps to that client and reports it through `onGrepApplied` and the viewport's `grep`, so the chat's snapshot names the grep in effect. Refused, the reason shows with the notices, describing the box, and the view stays.
 - The dot colour is inline (no CSS name built from cluster text). A line's `gap` notice sits in the same row (one more `LOG_ROW_PX` in `estimateRowHeight`), its names through `VisibleText`.
 - **Keys go on the scroller, never `document`**, so a page can hold two viewers. Enter/Space on a cell are taken in the capture phase, before the scroller's intent reader would read Space as scroll-to-bottom. A refused copy goes to `reportError` as `render`.
-- A failed page or follow is drawn, not reported: `errorReportExchange` has reported it.
+- A failed page or follow, a `read-failed` `Ended` included, is drawn, not reported: `errorReportExchange` has reported it.
 - It writes what is on screen to the window's one **`LogViewportHandle`** (`src/lib/log-viewport.ts`), and the empty viewport on unmount.
 - **On a live card (`log-cards/live.tsx`) `takesWheel` is false until the user enters the box**: a cover beside the scroller (`lines-cover.tsx`) leaves the wheel to the chat and hands a press to the button under it. A popover is portaled, so the box tells its events from React's bubbling, never `contains`.
 

@@ -21,6 +21,7 @@ describe('the library’s index', () => {
       'CORE_INITIAL_STATE',
       'LogViewerCore',
       'LogWindow',
+      'READ_FAILED',
       'compareTimestamps',
       'containerKey',
       'createCoreStore',

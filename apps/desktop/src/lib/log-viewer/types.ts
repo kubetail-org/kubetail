@@ -55,7 +55,11 @@ export type FetchQuery =
   | { kind: 'Since'; at: string; seen: Cursor[]; limit: number }
   | { kind: 'Continue'; cursor: Cursor; seen: Cursor[] | null; limit: number };
 
-export type Notice = { code: string; message: string };
+/** `stream` is the container it is about, null when it is about none. */
+export type Notice = { code: string; message: string; stream: LogLine['stream'] | null };
+
+/** The code of a read that failed on a container, which may be read again later. */
+export const READ_FAILED = 'read-failed';
 
 export type Page = {
   /** Oldest first, as the client sorted them, whatever the query. */
@@ -72,11 +76,14 @@ export type Page = {
   notices: Notice[];
 };
 
-/** `Ended` is the last frame: the tail is over, and tailing again would end the same way. */
+/**
+ * `Ended` is the last frame: the tail is over. Tailing again would end the same way, but for
+ * `READ_FAILED`, whose container may be read again later.
+ */
 export type TailFrame =
   | { kind: 'Line'; line: LogLine }
   | { kind: 'Notice'; notice: Notice }
-  | { kind: 'Ended'; reason: string };
+  | { kind: 'Ended'; code: string; reason: string; stream: LogLine['stream'] | null };
 
 /** Where lines come from. Anything that implements it can feed the window. */
 export type Client = {

@@ -130,6 +130,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
   const chosen = applied ?? answer.grep;
   const grep = chosen ?? view?.action.grep ?? null;
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
+  const [noticesSlot, setNoticesSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
   const [publisher] = useState(() =>
     createViewportPublisher({
@@ -161,6 +162,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
+          noticesSlot={noticesSlot}
           toolbarEnd={<MoveBackButton />}
           onFeed={setFeed}
           chatTitle={state.chatTitle}
@@ -195,6 +197,7 @@ function CallPaired({ answer }: { answer: Answer<CallSource> }) {
       <LogsWindowFooter
         feed={view ? feed : null}
         chatTitle={chatLink === undefined || chatLink === null ? chatLink : chatTitleOf(chatLink)}
+        noticesSlotRef={setNoticesSlot}
       />
     </>
   );
@@ -210,6 +213,7 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
   const [timestampChoices, setTimestampChoices] = useState<TimestampChoices>({});
   useSettleTimestampChoices(timestampChoices, setTimestampChoices);
   const [toolbarSlot, setToolbarSlot] = useState<HTMLDivElement | null>(null);
+  const [noticesSlot, setNoticesSlot] = useState<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<LogFeed | null>(null);
   const action = objectLogsAction(answer);
 
@@ -228,13 +232,14 @@ function ObjectPaired({ answer }: { answer: Answer<ObjectSource> }) {
           timestampChoices={timestampChoices}
           onTimestampChoicesChange={setTimestampChoices}
           toolbarSlot={toolbarSlot}
+          noticesSlot={noticesSlot}
           onFeed={setFeed}
           clusterName={cluster ? displayName(cluster) : ''}
         />
       ) : (
         <Notice>This log view is not available.</Notice>
       )}
-      <LogsWindowFooter feed={action ? feed : null} />
+      <LogsWindowFooter feed={action ? feed : null} noticesSlotRef={setNoticesSlot} />
     </>
   );
 }
@@ -249,6 +254,7 @@ function View({
   onTimestampChoicesChange,
   toolbarSlot,
   toolbarEnd,
+  noticesSlot,
   onFeed,
   chatTitle,
   clusterName,
@@ -264,6 +270,7 @@ function View({
   onTimestampChoicesChange: (choices: TimestampChoices) => void;
   toolbarSlot: HTMLElement | null;
   toolbarEnd?: ReactNode;
+  noticesSlot: HTMLElement | null;
   onFeed: (feed: LogFeed) => void;
   /** The chat's title, empty for none; undefined in an object's window, which has no chat. */
   chatTitle?: string;
@@ -298,6 +305,7 @@ function View({
         onTimestampChoicesChange={onTimestampChoicesChange}
         toolbarSlot={toolbarSlot}
         toolbarEnd={toolbarEnd}
+        noticesSlot={noticesSlot}
         onFeed={onFeed}
       />
     </div>

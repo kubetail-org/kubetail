@@ -160,11 +160,19 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+const DB_STREAM = { namespace: 'prod', podName: 'db-0', containerName: 'app', previous: false };
 const client = () => createLogsClient(createGraphqlClient(), 'cluster-1', action);
 
 describe('fetch', () => {
   it('reads First from the scope, oldest first, and passes the page through', async () => {
-    const notices = [{ __typename: 'LogNotice', code: 'stream-skipped', message: 'prod/db-0/app: forbidden' }];
+    const notices = [
+      {
+        __typename: 'LogNotice',
+        code: 'stream-skipped',
+        message: 'prod/db-0/app: forbidden',
+        stream: { __typename: 'LogStream', ...DB_STREAM },
+      },
+    ];
     respond = () => answerOf([record(2), record(3)], { page: { prev: null, next: 'n1', follow: null }, notices });
     const page = await client().fetch({ kind: 'First', limit: 10 });
     expect(asked()).toEqual([{ scope: SCOPE, pageFrom: 'First', pageSize: 10 }]);
@@ -172,7 +180,13 @@ describe('fetch', () => {
       lines: [line(2), line(3)],
       edges: { prev: null, next: 'n1', follow: null },
       anchor: null,
-      notices: [{ code: 'stream-skipped', message: 'prod/db-0/app: forbidden' }],
+      notices: [
+        {
+          code: 'stream-skipped',
+          message: 'prod/db-0/app: forbidden',
+          stream: DB_STREAM,
+        },
+      ],
     });
   });
 
@@ -258,19 +272,19 @@ describe('fetch At', () => {
       request.pageFrom === 'Last'
         ? answerOf([record(3), record(4)], {
             page: { prev: 'p', next: 'ignored', follow: null },
-            notices: [{ code: 'a', message: 'older' }],
+            notices: [{ code: 'a', message: 'older', stream: null }],
           })
         : answerOf([record(5), record(6), record(7)], {
             page: { prev: 'ignored', next: null, follow: 'f' },
-            notices: [{ code: 'b', message: 'newer' }],
+            notices: [{ code: 'b', message: 'newer', stream: null }],
           });
     const page = await client().fetch({ kind: 'At', at: AT, limit: 4 });
     expect(page.lines.map((l) => l.cursor)).toEqual(['c3', 'c4', 'c5', 'c6', 'c7']);
     expect(page.edges).toEqual({ prev: 'p', next: null, follow: 'f' });
     expect(page.anchor).toBe(2);
     expect(page.notices).toEqual([
-      { code: 'a', message: 'older' },
-      { code: 'b', message: 'newer' },
+      { code: 'a', message: 'older', stream: null },
+      { code: 'b', message: 'newer', stream: null },
     ]);
   });
 
@@ -310,12 +324,31 @@ describe('follow', () => {
 
     push({ type: 'open' });
     frame({ __typename: 'LogsTailFrame', type: 'Line', record: record(3), notice: null, ended: null });
-    frame({ type: 'Notice', record: null, notice: { code: 'stream-skipped', message: 'db: gone' }, ended: null });
-    frame({ type: 'Ended', record: null, notice: null, ended: { code: 'scope-gone', message: 'the pod was deleted' } });
+    frame({
+      type: 'Notice',
+      record: null,
+      notice: { code: 'stream-skipped', message: 'db: gone', stream: null },
+      ended: null,
+    });
+    frame({
+      type: 'Ended',
+      record: null,
+      notice: null,
+      ended: {
+        code: 'read-failed',
+        message: 'could not read db-0',
+        stream: DB_STREAM,
+      },
+    });
     expect(frames).toEqual([
       { kind: 'Line', line: line(3) },
-      { kind: 'Notice', notice: { code: 'stream-skipped', message: 'db: gone' } },
-      { kind: 'Ended', reason: 'the pod was deleted' },
+      { kind: 'Notice', notice: { code: 'stream-skipped', message: 'db: gone', stream: null } },
+      {
+        kind: 'Ended',
+        code: 'read-failed',
+        reason: 'could not read db-0',
+        stream: DB_STREAM,
+      },
     ]);
   });
 
@@ -347,11 +380,21 @@ describe('follow', () => {
     client().tail('f1', [], () => {}, failed);
     await flush();
     push({ type: 'open' });
-    frame({ type: 'Ended', record: null, notice: null, ended: { code: 'scope-gone', message: 'gone' } });
+    frame({ type: 'Ended', record: null, notice: null, ended: { code: 'scope-gone', message: 'gone', stream: null } });
     push({ type: 'complete' });
     await vi.advanceTimersByTimeAsync(60_000);
     expect(dialed()).toHaveLength(1);
     expect(invokeMock).toHaveBeenCalledWith('graphql_unsubscribe', { id: 1 });
+  });
+
+  it('passes over a frame that carries nothing', async () => {
+    const frames: TailFrame[] = [];
+    const stop = client().tail('f1', [], (f) => frames.push(f), failed);
+    await flush();
+    push({ type: 'open' });
+    for (const type of ['Line', 'Notice', 'Ended']) frame({ type, record: null, notice: null, ended: null });
+    expect(frames).toEqual([]);
+    stop();
   });
 
   it('fails a follow the server could not open, in its words, and never follows again', async () => {
