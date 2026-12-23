@@ -77,9 +77,9 @@ Before you push:
 go fmt ./...              # in the module; CI fails if `gofmt -l .` prints anything
 ```
 
-then the area's `make lint-<area> vet-<area> test-<area> cover-<area>`, which its guide lists. The areas are `cli` (`cli` and `dashboard`), `libs` and `cluster-api`. `lint-<area>` checks gofmt, the license headers and the coverage markers. `vet-<area>` runs `go vet` and the `go fix` check on what the change reaches, and on the whole area with `FULL=1`, for this `GOOS` and `GOARCH`. `staticcheck-<area>` checks every platform at once. `test-<area>` runs `go test -race` on what the change reaches; `FULL=1` builds the area, then tests it without and with `-race`. Ignore a staticcheck finding with `//lint:ignore <check> <reason>` on the line above it. Don't commit a `vendor/` directory.
+then the area's `make lint-<area> vet-<area> test-<area> cover-<area>`, which its guide lists. The areas are `cli` (`cli` and `dashboard`), `libs` and `cluster-api`. `lint-<area>` checks gofmt, the license headers and the coverage markers. `vet-<area>` runs `go vet` and the `go fix` check on what the change reaches, for this `GOOS` and `GOARCH`. `staticcheck-<area>` checks every platform at once. `test-<area>` runs `go test -race` on what the change reaches; `FULL=1` builds the area, then tests it without and with `-race`. Run one test through `make test-<area> RUN=<regexp> PKG=<package>`, never with bare `go test -race`, far slower than CI's run. Ignore a staticcheck finding with `//lint:ignore <check> <reason>` on the line above it. Don't commit a `vendor/` directory.
 
-Coverage is measured per area: every test binary counts every package of its area (`-coverpkg`), so a `libs/go-common` line counts only when its own tests reach it. Each area's `make cover-<area>` runs only the changed packages' tests; `FULL=1` runs them all, as CI does. → [ADR: measure and gate coverage per area](docs/adr/2026-11-19-measure-and-gate-coverage-per-area.md)
+Coverage is measured per area: every test binary counts every package of its area (`-coverpkg`), so a `libs/go-common` line counts only when its own tests reach it. Each area's `make cover-<area>` runs only the changed packages' tests. → [ADR: measure and gate coverage per area](docs/adr/2026-11-19-measure-and-gate-coverage-per-area.md)
 
 ### Conventions
 

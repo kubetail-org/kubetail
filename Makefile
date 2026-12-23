@@ -103,6 +103,21 @@ check-ci-full:
 		echo "in CI, pass FULL=1: a scoped vet-, test- or cover- run checks next to nothing" >&2; exit 1; \
 	fi
 
+# RUN=<regexp> and PKG=<package pattern> have a Go area's test target run those
+# tests alone, through scripts/test-go.sh, whatever FULL is. Each is taken as typed,
+# so a regexp's $ needs no $$.
+ifneq ($(value RUN),)
+override RUN := $(value RUN)
+export RUN
+endif
+ifneq ($(value PKG),)
+override PKG := $(value PKG)
+export PKG
+endif
+TARGETED := $(if $(value RUN)$(value PKG),1)
+# 1 when test-<area> runs scripts/test-go.sh, for a Go area.
+TEST_GO := $(if $(filter 1,$(FULL) $(TARGETED)),1)
+
 # The Go areas share these recipes, each called with the area's modules.
 
 define lint-go
@@ -136,8 +151,8 @@ endif
 staticcheck-cli: ## Run staticcheck on cli/ and dashboard/ over every platform it builds for, unused code included
 	sh scripts/staticcheck.sh cli dashboard
 
-test-cli: ## Run the tests in cli/ and dashboard/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
-ifeq ($(FULL),1)
+test-cli: ## Run the tests in cli/ and dashboard/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it; RUN=<regexp> PKG=<package>: those tests alone)
+ifeq ($(TEST_GO),1)
 	bash scripts/test-go.sh cli dashboard
 else
 	bash scripts/test-changed.sh cli
@@ -162,8 +177,8 @@ endif
 staticcheck-libs: ## Run staticcheck on libs/go-common/ over every platform it builds for, unused code included
 	sh scripts/staticcheck.sh libs/go-common
 
-test-libs: ## Run the tests in libs/go-common/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
-ifeq ($(FULL),1)
+test-libs: ## Run the tests in libs/go-common/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it; RUN=<regexp> PKG=<package>: those tests alone)
+ifeq ($(TEST_GO),1)
 	bash scripts/test-go.sh libs/go-common
 else
 	bash scripts/test-changed.sh libs
@@ -187,8 +202,8 @@ endif
 staticcheck-cluster-api: ## Run staticcheck on cluster/api/ over every platform it builds for, unused code included
 	sh scripts/staticcheck.sh cluster/api
 
-test-cluster-api: ## Run the tests in cluster/api/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it)
-ifeq ($(FULL),1)
+test-cluster-api: ## Run the tests in cluster/api/ the change reaches, with the race detector (FULL=1: build, then all of them, without and with it; RUN=<regexp> PKG=<package>: those tests alone)
+ifeq ($(TEST_GO),1)
 	bash scripts/test-go.sh cluster/api
 else
 	bash scripts/test-changed.sh cluster-api
@@ -302,10 +317,10 @@ staticcheck-local-server: ## Run staticcheck on Local-Server over every platform
 
 # As CI tests Local-Server. The script's first line replays the run, so make
 # echoes no command before it.
-test-local-server: ## Run the tests in Local-Server the change reaches, with the race detector (FULL=1: build, then all of them)
-ifeq ($(FULL),1)
+test-local-server: ## Run the tests in Local-Server the change reaches, with the race detector (FULL=1: build, then all of them; RUN=<regexp> PKG=<package>: those tests alone)
+ifeq ($(TEST_GO),1)
 	@bash scripts/test-go.sh local-server
-	$(call full-note,test-local-server)
+	$(if $(TARGETED),,$(call full-note,test-local-server))
 else
 	bash scripts/test-changed.sh local-server
 endif

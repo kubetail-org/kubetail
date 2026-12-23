@@ -24,7 +24,7 @@ EOF
   PATH="$bin:$PATH"
   script="$BATS_TEST_DIRNAME/test-go.sh"
   export SSH_AUTH_SOCK=/agent.sock
-  unset KUBETAIL_REQUIRE_SANDBOX KUBETAIL_TEST_AZ GORACE
+  unset KUBETAIL_REQUIRE_SANDBOX KUBETAIL_TEST_AZ GORACE RUN PKG
 }
 
 @test "no module fails" {
@@ -102,4 +102,62 @@ EOF
   [ "${lines[0]}" = 'KUBETAIL_REQUIRE_SANDBOX=1 KUBETAIL_TEST_AZ=/opt/az\ \$\(id\) bash scripts/test-go.sh local-server' ]
   KUBETAIL_TEST_AZ=/opt/az run bash "$script" local-server
   [ "${lines[0]}" = "KUBETAIL_TEST_AZ=/opt/az bash scripts/test-go.sh local-server" ]
+}
+
+@test "RUN and PKG run the named tests alone, in the race pass" {
+  RUN='^TestA$|^TestB$' PKG='./cli/cmd ./dashboard/...' run bash "$script" cli dashboard
+  [ "$status" -eq 0 ]
+  diff "$GO_LOG" - <<'EOF'
+go test -race -run ^TestA$|^TestB$ ./cli/cmd ./dashboard/... (in , GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+EOF
+}
+
+@test "RUN alone reads every package, and PKG alone runs every test" {
+  RUN=TestA run bash "$script" cli dashboard
+  [ "$status" -eq 0 ]
+  PKG=./cli/cmd run bash "$script" cli dashboard
+  [ "$status" -eq 0 ]
+  diff "$GO_LOG" - <<'EOF'
+go test -race -run TestA ./cli/... ./dashboard/... (in , GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+go test -race ./cli/cmd (in , GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+EOF
+}
+
+@test "the server's named tests run with its race pass's flags" {
+  RUN='^TestA$' PKG=./internal/p run bash "$script" local-server
+  [ "$status" -eq 0 ]
+  diff "$GO_LOG" - <<'EOF'
+go test -race -short -gcflags=modernc.org/...=-d=checkptr=0 -gcflags=modernc.org/sqlite/lib=-race=false -run ^TestA$ ./internal/p (in /local-server, GORACE=atexit_sleep_ms=0, SSH_AUTH_SOCK=)
+EOF
+}
+
+@test "the named tests run without the race detector where the platform has none" {
+  FAKE_GOOS=windows FAKE_GOARCH=arm64 RUN=TestA PKG=./cli/cmd run bash "$script" cli
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Skipped go test -race: windows/arm64 has no race detector."* ]]
+  FAKE_GOOS=windows FAKE_GOARCH=arm64 RUN=TestA PKG=./internal/p run bash "$script" local-server
+  [ "$status" -eq 0 ]
+  diff "$GO_LOG" - <<'EOF'
+go test -run TestA ./cli/cmd (in , GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+go test -run TestA ./internal/p (in /local-server, GORACE=unset, SSH_AUTH_SOCK=/agent.sock)
+EOF
+}
+
+@test "a command prints as a shell reads it back" {
+  RUN='^TestA$|B' run bash "$script" cli
+  [ "${lines[0]}" = 'go test -race -run \^TestA\$\|B ./cli/...' ]
+  RUN='^TestA$' PKG=./internal/p run bash "$script" local-server
+  [ "${lines[0]}" = 'RUN=\^TestA\$ PKG=./internal/p bash scripts/test-go.sh local-server' ]
+}
+
+# CI and FULL as a make above this one may have set them.
+@test "make hands RUN and PKG to every Go area as typed" {
+  command -v make >/dev/null || skip "needs make"
+  for area in cli libs cluster-api local-server; do
+    : >"$GO_LOG"
+    CI='' FULL='' MAKEFLAGS='' run make -C "$root" "test-$area" RUN='^TestA$|^TestB$' PKG=./p
+    [ "$status" -eq 0 ]
+    [ "$(grep -c '^go test ' "$GO_LOG")" -eq 1 ]
+    grep -qF -- '-run ^TestA$|^TestB$ ./p (in ' "$GO_LOG"
+  done
 }

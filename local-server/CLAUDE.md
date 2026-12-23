@@ -374,11 +374,9 @@ root; the host shows it on the start screen. Tests use `sqlitemigrate/sqlitemigr
   `go fix` check under each tag, and the deps check on the untagged build. `make staticcheck-local-server` runs staticcheck
   over every build at once. CI vets darwin on a macOS runner, with cgo, and runs staticcheck there
   over darwin's builds alone. A new split or tag joins that list and `ci-local-server.yml`'s vet matrix.
-- **CI's race step runs `go test -race -short ./...`** with `GORACE=atexit_sleep_ms=0`, as
-  `make test-local-server` does: `checkptr` off for `modernc.org/...`,
-  and `-race=false` for `modernc.org/sqlite/lib` alone. Never widen that to `modernc.org/...`:
-  without `libc` instrumented, the detector reports false races. A sweep too slow for the race
-  detector shrinks under `testing.Short()`; a test never skips under it.
+- **CI's race step has the flags in `scripts/test-go.sh`.** Never widen `-race=false` to
+  `modernc.org/...`: without `libc` instrumented, the detector reports false races. A sweep too
+  slow for the race detector shrinks under `testing.Short()`; a test never skips under it.
 - **The nightly stress run** (`stress-local-server.yml`) runs every desktop runner, `-shuffle=on
   -count=3`, a job per `-cpu` value (1 and 4; the `cpu` dispatch input is a JSON array), each with
   `-race` (instrumenting modernc's SQLite, `checkptr` included, as the backstop) and without, and
@@ -401,6 +399,9 @@ While working, from the repo root, on what the change reaches:
 ```sh
 make vet-local-server test-local-server   # this platform alone
 ```
+
+Run one test through `make test-local-server RUN=<regexp> PKG=./<package>`, never with bare
+`go test -race`, far slower than CI's run.
 
 Before you push, from the repo root:
 
