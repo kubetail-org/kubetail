@@ -65,9 +65,15 @@ describe('ModePopover', () => {
     expect(row(/^Manual/)).not.toHaveTextContent('Not allowed');
   });
 
-  it('draws nothing until the mode is known', () => {
-    render(<ModePopover mode={undefined} onPick={onPick} onOpenSettings={onOpenSettings} />);
-    expect(screen.queryByRole('button')).toBeNull();
+  // The button keeps its place so the model picker beside it does not move.
+  it('keeps its place, disabled and naming no mode, until the mode is known', () => {
+    const view = render(<ModePopover mode="Manual" onPick={onPick} onOpenSettings={onOpenSettings} />);
+    const { className } = trigger();
+    view.rerender(<ModePopover mode={undefined} onPick={onPick} onOpenSettings={onOpenSettings} />);
+    const placeholder = screen.getByRole('button', { name: 'Permission mode' });
+    expect(placeholder).toBeDisabled();
+    expect(placeholder).toHaveTextContent('');
+    expect(placeholder.className).toBe(className);
   });
 
   it("says what each mode does, and checks the chat's", async () => {
@@ -131,6 +137,30 @@ describe('ModePopover', () => {
     render(<ModePopover mode="Manual" disabled onPick={onPick} onOpenSettings={onOpenSettings} />);
     expect(trigger()).toBeDisabled();
   });
+});
+
+// A menu left open would take a pick over a mode that may be out of date.
+it.each([
+  [
+    'ModePopover',
+    (disabled: boolean) => (
+      <ModePopover mode="Manual" disabled={disabled} onPick={onPick} onOpenSettings={onOpenSettings} />
+    ),
+  ],
+  [
+    'OutsideModePopover',
+    (disabled: boolean) => <OutsideModePopover disabled={disabled} onOpenSettings={onOpenSettings} />,
+  ],
+])('%s closes its menu when it is disabled, and leaves it closed', async (_, draw) => {
+  const user = userEvent.setup();
+  const view = render(draw(false));
+  await open(user);
+  view.rerender(draw(true));
+  await waitFor(() => expect(screen.queryByText('Permission mode')).toBeNull());
+  expect(trigger()).toBeDisabled();
+  view.rerender(draw(false));
+  expect(trigger()).toBeEnabled();
+  expect(screen.queryByText('Permission mode')).toBeNull();
 });
 
 describe('useClusterMode', () => {

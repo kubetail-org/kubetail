@@ -32,24 +32,25 @@ const labelOf = (mode: PermissionMode) => MODES.find((m) => m.value === mode)?.l
 type ClusterMode = {
   /**
    * The mode Settings › Permissions gives the cluster, which a new chat starts
-   * with: undefined until the Local Server says, and while its watch
-   * reconnects, since a change made meanwhile in any window would not be drawn.
+   * with: undefined until the Local Server says.
    */
   clusterMode: PermissionMode | undefined;
+  /** Whether `clusterMode` is current, not the last one held through a reconnect. */
+  live: boolean;
   /** Why the settings could not be read, while they cannot. */
   readError: string | null;
   retry: () => void;
 };
 
-/** The mode `clusterID` starts a new chat with. `pause` reads nothing. */
-export function useClusterMode(clusterID: string | undefined, pause = false): ClusterMode {
-  const { targets, readError, retry } = usePermissionModes(pause);
+/** The mode `clusterID` starts a new chat with. */
+export function useClusterMode(clusterID: string | undefined): ClusterMode {
+  const { targets, live, readError, retry } = usePermissionModes();
   const kube = targets?.find((t) => t.target === 'Kubernetes');
   const clusterMode =
     !kube || clusterID === undefined
       ? undefined
       : (kube.accounts.find((a) => a.clusterID === clusterID)?.mode ?? kube.defaultMode);
-  return { clusterMode, readError, retry };
+  return { clusterMode, live, readError, retry };
 }
 
 type ModePopoverProps = {
@@ -58,16 +59,26 @@ type ModePopoverProps = {
    * undefined until it is known.
    */
   mode: PermissionMode | undefined;
-  /** A set or a send is in flight, or a held send's mode is drawn: nothing here changes it. */
+  /** A set or a send is in flight, a held send's mode is drawn, or the mode may be out of date: nothing here changes it. */
   disabled?: boolean;
   onPick: (mode: PermissionMode) => void;
   /** Opens Settings › Permissions. */
   onOpenSettings: () => void;
 };
 
+// The trigger's box, wide enough for the longest mode's word, so the button
+// keeps its width whichever mode it names and while it names none: the model
+// picker beside it keeps its place.
+const TRIGGER = 'min-w-20 shrink-0 px-1 text-sm font-normal text-muted-foreground';
+
 export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: ModePopoverProps) {
   const [open, setOpen] = useState(false);
-  if (mode === undefined) return null;
+  // A menu open as the button is disabled closes, and stays closed after.
+  if (open && disabled) setOpen(false);
+  // Until the mode is first known, the button holds its place, disabled and naming none.
+  if (mode === undefined) {
+    return <Button type="button" variant="ghost" size="sm" className={TRIGGER} aria-label="Permission mode" disabled />;
+  }
   const pick = (value: PermissionMode) => {
     setOpen(false);
     if (value !== mode) onPick(value);
@@ -80,7 +91,7 @@ export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: 
             type="button"
             variant="ghost"
             size="sm"
-            className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
+            className={TRIGGER}
             aria-label={`Permission mode: ${labelOf(mode)}`}
           />
         }
@@ -130,23 +141,21 @@ export function ModePopover({ mode, disabled = false, onPick, onOpenSettings }: 
   );
 }
 
+type OutsideModePopoverProps = Pick<ModePopoverProps, 'disabled' | 'onOpenSettings'>;
+
 // The mode button while the chat runs outside the sandbox. No mode reaches what
 // a command sends there: every command asks before it runs. The chat keeps its
 // mode, which applies again once it is back in the sandbox.
-export function OutsideModePopover({ onOpenSettings }: { onOpenSettings: () => void }) {
+export function OutsideModePopover({ disabled = false, onOpenSettings }: OutsideModePopoverProps) {
   const [open, setOpen] = useState(false);
+  if (open && disabled) setOpen(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="shrink-0 px-1 text-sm font-normal text-muted-foreground"
-            aria-label="Permission mode: Manual"
-          />
+          <Button type="button" variant="ghost" size="sm" className={TRIGGER} aria-label="Permission mode: Manual" />
         }
+        disabled={disabled}
       >
         Manual
       </PopoverTrigger>

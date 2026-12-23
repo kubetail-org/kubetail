@@ -15,8 +15,10 @@
 // The permission modes and rules: the one reader of the
 // `permissionSettingsStateWatch` and the `permissionRuleList` query, and the six
 // mutations over modes and always rules, for the Settings section, and of the
-// modes alone for the composer's permission-mode menu.
-import { useCallback, useMemo, useState } from 'react';
+// modes alone for the composer's permission-mode menu, which `PermissionModesProvider`
+// holds once per window.
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import { useQuery } from 'urql';
 import type { CombinedError } from 'urql';
 
@@ -189,31 +191,38 @@ export type RuleInput = {
 };
 
 export type PermissionModes = {
-  /** Each target's modes; undefined while the watch is not live, since a change made meanwhile would not be in it. */
+  /** Each target's modes, the last ones held through a reconnect; undefined until Local-Server says. */
   targets: PermissionModesStateWatchSubscription['permissionSettingsStateWatch']['targets'] | undefined;
+  /** Whether `targets` is current: while it is not, a change made meanwhile is not in it. */
+  live: boolean;
   /** Why the modes could not be read, while they cannot. */
   readError: string | null;
   /** Opens the watch again. */
   retry: () => void;
 };
 
-/**
- * The modes as they are now, for a view that must not draw one out of date.
- * `pause` opens no watch, for a view that has no use for the modes.
- */
-export function usePermissionModes(pause = false): PermissionModes {
-  // Unshared: each composer mounts late into another's stream.
-  const { data, connected, error, reopen } = useFoldedSubscription<
+const PermissionModesContext = createContext<PermissionModes | null>(null);
+
+/** Holds the window's one watch of the modes, so a composer that mounts late has them at once. */
+export function PermissionModesProvider({ children }: { children: ReactNode }) {
+  const { data, phase, error, reopen } = useFoldedSubscription<
     PermissionModesStateWatchSubscription,
     PermissionModesStateWatchSubscription['permissionSettingsStateWatch']
   >(
-    { query: PermissionModesStateWatchDocument, pause },
-    // Not held through a reconnect: the composer must not draw a mode that changed
-    // during the outage.
-    stateWatchReducer((next) => next.permissionSettingsStateWatch, { hold: false }),
-    { unshared: true },
+    { query: PermissionModesStateWatchDocument },
+    stateWatchReducer((next) => next.permissionSettingsStateWatch),
   );
-  return { targets: connected ? data?.targets : undefined, readError: refusalOf(error), retry: reopen };
+  const targets = data?.targets;
+  const live = phase === 'live';
+  const readError = refusalOf(error);
+  const value = useMemo(() => ({ targets, live, readError, retry: reopen }), [targets, live, readError, reopen]);
+  return <PermissionModesContext.Provider value={value}>{children}</PermissionModesContext.Provider>;
+}
+
+export function usePermissionModes(): PermissionModes {
+  const ctx = useContext(PermissionModesContext);
+  if (!ctx) throw new Error('usePermissionModes must be used inside <PermissionModesProvider>');
+  return ctx;
 }
 
 export type PermissionSettings = {

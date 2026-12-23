@@ -209,7 +209,9 @@ function SandboxSections({
 
 export function SandboxSettings() {
   const sandbox = useSandbox();
-  const { sandboxDefault: everyCluster } = useSandboxDefault(null);
+  const { sandboxDefault, live } = useSandboxDefault(null);
+  // Edited only while current: a change made in another window meanwhile would not be drawn.
+  const everyCluster = live ? sandboxDefault : undefined;
   const { switching, set } = useSandboxDefaultSwitch(null);
   const [consoleOpen, setConsoleOpen] = useState(false);
   return (

@@ -126,7 +126,7 @@ export function SandboxNewChats({ everyCluster, fullNetworkAvailable }: SandboxN
   const scope = useScope(picked);
   // Until one is picked, the first cluster listed.
   const cluster = scope.cluster ?? scope.present[0] ?? scope.archived[0];
-  const { sandboxDefault: own } = useSandboxDefault(cluster?.id);
+  const { sandboxDefault: own, live } = useSandboxDefault(cluster?.id);
   if (!cluster) return null;
   return (
     <Group
@@ -138,7 +138,8 @@ export function SandboxNewChats({ everyCluster, fullNetworkAvailable }: SandboxN
       <ScopeDefaults
         key={cluster.id}
         clusterID={cluster.id}
-        own={own}
+        // Edited only while current: a reset names the value it saw.
+        own={live ? own : undefined}
         every={everyCluster}
         settings={[SWITCH, fullNetworkSetting(fullNetworkAvailable), ...CLOUD]}
       />

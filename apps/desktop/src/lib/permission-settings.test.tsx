@@ -33,6 +33,7 @@ const { watch } = vi.hoisted(() => ({
     error?: unknown;
     reopen: () => void;
     options?: unknown;
+    opened: number;
     reduce: { restart?: unknown };
   },
 }));
@@ -46,6 +47,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => {
       options: unknown,
     ) => {
       watch.options = options;
+      watch.opened += 1;
       watch.reduce = reduce;
       const frame = { permissionSettingsStateWatch: watch.data };
       const data = watch.data === undefined ? undefined : reduce(undefined, [frame]);
@@ -60,7 +62,7 @@ vi.mock('@/lib/graphql/use-folded-subscription', async (importOriginal) => {
   };
 });
 
-const { usePermissionModes, usePermissionSettings } = await import('./permission-settings');
+const { PermissionModesProvider, usePermissionModes, usePermissionSettings } = await import('./permission-settings');
 
 type Body = { data?: unknown; errors?: unknown[] };
 type Request = { query: string; answer: (body: Body) => void };
@@ -97,6 +99,7 @@ const edit: RuleInput = {
 
 beforeEach(() => {
   watch.data = undefined;
+  watch.opened = 0;
   watch.connected = true;
   watch.stale = false;
   watch.error = undefined;
@@ -329,22 +332,37 @@ describe('usePermissionSettings', () => {
 describe('usePermissionModes', () => {
   const modes = { targets: [{ target: 'Kubernetes', defaultMode: 'Manual', accounts: [] }] };
 
-  it('holds the modes only while the watch is live', () => {
+  const wrapper = ({ children }: { children: ReactNode }) => createElement(PermissionModesProvider, null, children);
+
+  it('holds the last modes through a reconnect, as not live', () => {
+    const { result, rerender } = renderHook(() => usePermissionModes(), { wrapper });
+    expect(result.current).toMatchObject({ targets: undefined, live: false });
+
     watch.data = modes;
-    const { result, rerender } = renderHook(() => usePermissionModes());
-    expect(result.current.targets).toBe(modes.targets);
-    expect(watch.options).toEqual({ unshared: true });
-    // The composer must not draw a mode that changed during an outage.
-    expect(watch.reduce.restart).toBeUndefined();
+    rerender();
+    expect(result.current).toMatchObject({ targets: modes.targets, live: true });
+    expect(watch.reduce.restart).toBeDefined();
 
     watch.connected = false;
     rerender();
-    expect(result.current.targets).toBeUndefined();
+    expect(result.current).toMatchObject({ targets: modes.targets, live: false });
+  });
+
+  it('opens one watch however many read it', () => {
+    renderHook(() => [usePermissionModes(), usePermissionModes(), usePermissionModes()], { wrapper });
+    expect(watch.opened).toBe(1);
+    expect(watch.options).toBeUndefined();
+  });
+
+  it('refuses a reader outside the provider', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => renderHook(() => usePermissionModes())).toThrow(/PermissionModesProvider/);
+    spy.mockRestore();
   });
 
   it('says why the watch fails, and opens it again on retry', () => {
     watch.error = { graphQLErrors: [{ message: 'store closed' }], message: '[GraphQL] store closed' };
-    const { result } = renderHook(() => usePermissionModes());
+    const { result } = renderHook(() => usePermissionModes(), { wrapper });
     expect(result.current.readError).toBe('store closed');
 
     result.current.retry();

@@ -33,6 +33,17 @@ vi.mock('@/layouts/app-layout', async () => {
 vi.mock('@/components/shell/onboarding', () => ({
   OnboardingGate: ({ children }: { children: React.ReactNode }) => <div data-testid="onboarding-gate">{children}</div>,
 }));
+// The providers of what a new chat starts with subscribe; each has a suite of its own.
+vi.mock('@/lib/permission-settings', () => ({
+  PermissionModesProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="permission-modes">{children}</div>
+  ),
+}));
+vi.mock('@/lib/sandbox-default', () => ({
+  SandboxDefaultProvider: ({ children }: { children: React.ReactNode }) => (
+    <div data-testid="sandbox-default">{children}</div>
+  ),
+}));
 
 const { Route: rootRoute } = (await import('@/routes/__root')) as unknown as {
   Route: import('@tanstack/react-router').AnyRoute;
@@ -58,6 +69,14 @@ describe('the app layout route', () => {
   it('draws the layout behind the onboarding gate', async () => {
     await renderWithRouter(buildTree(), '/chat');
     expect(screen.getByTestId('onboarding-gate')).toContainElement(screen.getByText('chat-page'));
+  });
+
+  // One watch each per window, above every pane that draws a composer.
+  it('holds what a new chat starts with above its pages', async () => {
+    await renderWithRouter(buildTree(), '/chat');
+    const page = screen.getByText('chat-page');
+    expect(screen.getByTestId('permission-modes')).toContainElement(page);
+    expect(screen.getByTestId('sandbox-default')).toContainElement(page);
   });
 
   it('carries the window’s scope across a mode switch', async () => {

@@ -33,6 +33,7 @@ const { sandbox, path, executables, watch, probeMutation, everyCluster, setDefau
   probeMutation: vi.fn(),
   everyCluster: {
     current: undefined as SandboxDefault | undefined,
+    live: true,
     switching: false,
   },
   setDefaultMock: vi.fn(),
@@ -41,6 +42,7 @@ vi.mock('@/lib/sandbox', () => ({ useSandbox: () => sandbox.current }));
 vi.mock('@/lib/sandbox-default', () => ({
   useSandboxDefault: (clusterID: string | null) => ({
     sandboxDefault: clusterID === null ? everyCluster.current : undefined,
+    live: everyCluster.live,
   }),
   useSandboxDefaultSwitch: (clusterID: string | null) => ({
     switching: everyCluster.switching,
@@ -162,6 +164,7 @@ beforeEach(() => {
   executables.real = false;
   probeMutation.mockReset();
   everyCluster.current = sandboxDefaultOf();
+  everyCluster.live = true;
   everyCluster.switching = false;
   setDefaultMock.mockClear();
 });
@@ -210,6 +213,13 @@ describe('SandboxSettings', () => {
     everyCluster.switching = true;
     render(<SandboxSettings />);
     expect(screen.getByRole('switch', { name: 'Sandbox for new chats' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it("says and changes nothing of every cluster's default held through a reconnect", () => {
+    everyCluster.live = false;
+    render(<SandboxSettings />);
+    expect(screen.queryByText('Sandbox is on for new chats')).toBeNull();
+    expect(screen.queryByRole('switch', { name: 'Sandbox for new chats' })).toBeNull();
   });
 
   it('draws the no-sandbox card alone on a machine with none', () => {

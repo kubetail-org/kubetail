@@ -24,6 +24,8 @@ const { watch, setMock, clearMock, reopen } = vi.hoisted(() => ({
   watch: {} as {
     frames?: unknown[];
     phase?: string;
+    error?: unknown;
+    opened: number;
     args?: { variables?: unknown; pause?: boolean };
     options?: unknown;
     reduce?: { restart?: unknown };
@@ -43,10 +45,11 @@ vi.mock('@/lib/graphql/use-folded-subscription', () => ({
     options: unknown,
   ) => {
     watch.args = args;
+    watch.opened += 1;
     watch.reduce = reduce;
     watch.options = options;
     const data = watch.frames && !args.pause ? reduce(undefined, watch.frames) : undefined;
-    return { data, phase: watch.phase, reopen };
+    return { data, phase: watch.phase, error: watch.error, reopen };
   },
 }));
 // The set mutation is the hook's first useMutation, the clear its second.
@@ -58,10 +61,20 @@ vi.mock('urql', () => ({
   },
 }));
 vi.mock('@/gql', () => ({ graphql: () => ({}) }));
+const { windowCluster } = vi.hoisted((): { windowCluster: { id: string | undefined } } => ({
+  windowCluster: { id: 'c1' },
+}));
+vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: windowCluster.id }) }));
 
 const { ChatSwitchProvider } = await import('./chat-switch');
-const { startingSandbox, useSandboxDefault, useSandboxDefaultChanging, useSandboxDefaultSwitch } =
-  await import('./sandbox-default');
+const {
+  startingSandbox,
+  useSandboxDefault,
+  useSandboxDefaultChanging,
+  useSandboxDefaultSwitch,
+  useActiveClusterSandboxDefault,
+  SandboxDefaultProvider,
+} = await import('./sandbox-default');
 
 const wrapper = ({ children }: { children: ReactNode }) => <ChatSwitchProvider>{children}</ChatSwitchProvider>;
 
@@ -71,21 +84,28 @@ beforeEach(() => {
   vi.clearAllMocks();
   watch.frames = undefined;
   watch.phase = 'connecting';
+  watch.error = undefined;
+  watch.opened = 0;
+  windowCluster.id = 'c1';
   mutations = 0;
 });
 
 describe('useSandboxDefault', () => {
-  it("is undefined until the first frame, then holds the scope's latest default", () => {
+  it("holds the scope's latest default through a reconnect, as not live", () => {
     const { result, rerender } = renderHook(() => useSandboxDefault('c1'));
-    expect(result.current).toEqual({ sandboxDefault: undefined, readFailed: false, retry: reopen });
+    expect(result.current).toEqual({ sandboxDefault: undefined, live: false, readFailed: false, retry: reopen });
 
     watch.frames = [{ sandboxDefaultStateWatch: sandboxDefaultOf() }, { sandboxDefaultStateWatch: OUTSIDE }];
+    watch.phase = 'live';
     rerender();
-    expect(result.current.sandboxDefault).toEqual(OUTSIDE);
+    expect(result.current).toMatchObject({ sandboxDefault: OUTSIDE, live: true });
     expect(watch.args?.variables).toEqual({ clusterID: 'c1' });
     expect(watch.options).toEqual({ unshared: true });
-    // A reconnect blanks it: a send must not name a default changed meanwhile.
-    expect(watch.reduce?.restart).toBeUndefined();
+    expect(watch.reduce?.restart).toBeDefined();
+
+    watch.phase = 'reconnecting';
+    rerender();
+    expect(result.current).toMatchObject({ sandboxDefault: OUTSIDE, live: false, readFailed: false });
   });
 
   it('reads every cluster with no cluster, and nothing while paused', () => {
@@ -98,10 +118,52 @@ describe('useSandboxDefault', () => {
     expect(result.current.sandboxDefault).toBeUndefined();
   });
 
-  it('says the read failed when the watch fails before it answers', () => {
+  it('says the read fails until the watch is live, with a default held or none', () => {
     watch.phase = 'failed';
-    const { result } = renderHook(() => useSandboxDefault('c1'));
-    expect(result.current).toEqual({ sandboxDefault: undefined, readFailed: true, retry: reopen });
+    watch.error = new Error('refused');
+    const { result, rerender } = renderHook(() => useSandboxDefault('c1'));
+    expect(result.current).toMatchObject({ sandboxDefault: undefined, readFailed: true });
+
+    watch.frames = [{ sandboxDefaultStateWatch: OUTSIDE }];
+    watch.phase = 'reconnecting';
+    rerender();
+    expect(result.current).toMatchObject({ sandboxDefault: OUTSIDE, readFailed: true });
+
+    watch.phase = 'live';
+    rerender();
+    expect(result.current.readFailed).toBe(false);
+  });
+});
+
+describe('useActiveClusterSandboxDefault', () => {
+  const inWindow = ({ children }: { children: ReactNode }) => (
+    <SandboxDefaultProvider>{children}</SandboxDefaultProvider>
+  );
+
+  // The hold is keyed on the request, so another cluster's asks anew.
+  it("reads the window's cluster's default, following it, and nothing with none", () => {
+    watch.frames = [{ sandboxDefaultStateWatch: OUTSIDE }];
+    watch.phase = 'live';
+    const { result, rerender } = renderHook(() => useActiveClusterSandboxDefault(), { wrapper: inWindow });
+    expect(result.current).toMatchObject({ sandboxDefault: OUTSIDE, live: true });
+    expect(watch.args?.variables).toEqual({ clusterID: 'c1' });
+    windowCluster.id = 'c2';
+    rerender();
+    expect(watch.args?.variables).toEqual({ clusterID: 'c2' });
+    windowCluster.id = undefined;
+    rerender();
+    expect(watch.args?.pause).toBe(true);
+  });
+
+  it('opens one watch however many read it', () => {
+    renderHook(() => [useActiveClusterSandboxDefault(), useActiveClusterSandboxDefault()], { wrapper: inWindow });
+    expect(watch.opened).toBe(1);
+  });
+
+  it('refuses a reader outside the provider', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => renderHook(() => useActiveClusterSandboxDefault())).toThrow(/SandboxDefaultProvider/);
+    spy.mockRestore();
   });
 });
 
