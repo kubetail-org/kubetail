@@ -22,6 +22,7 @@ import { setSubscriptionFlushScheduler } from '@/lib/graphql/use-folded-subscrip
 import type { Incident, IncidentOccurrence, MonitorTarget } from '@/lib/incidents';
 import type { CallSource, LogWindow } from '@/lib/log-windows';
 import type { Notification } from '@/lib/notifications';
+import type { SandboxState } from '@/lib/sandbox';
 import type { SandboxDefault } from '@/lib/sandbox-default';
 import type { SandboxSettings } from '@/lib/sandbox-settings';
 
@@ -497,6 +498,19 @@ export function fakeLogWindows() {
       claimView: vi.fn(),
       releaseView: vi.fn(),
     },
+  };
+}
+
+/** What the machine can do, before Local-Server has said, but what is named. */
+export function sandboxStateOf(over: Partial<SandboxState> = {}): SandboxState {
+  return {
+    available: undefined,
+    reason: '',
+    fullNetworkAvailable: undefined,
+    fullNetworkReason: '',
+    failed: false,
+    retry: () => {},
+    ...over,
   };
 }
 

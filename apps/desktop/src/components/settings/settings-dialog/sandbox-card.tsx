@@ -24,12 +24,12 @@ import { type ReactNode, useState } from 'react';
 
 import { VisibleText } from '@/components/primitives/visible-text';
 import { isLinux, isMacOS } from '@/lib/platform';
-import type { Sandbox } from '@/lib/sandbox';
+import type { SandboxState } from '@/lib/sandbox';
 
 import { CONFIRM_OUTSIDE, NewChatsConfirm } from './new-chats-confirm';
 
 type SandboxCardProps = {
-  sandbox: Sandbox;
+  sandbox: SandboxState;
   /** Whether new chats on every cluster start in the sandbox. Undefined until its watch answers. */
   on: boolean | undefined;
   /** Without one the switch is drawn disabled. */
