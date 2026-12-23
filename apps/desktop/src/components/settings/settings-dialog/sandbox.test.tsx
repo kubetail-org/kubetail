@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { useReducer } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Sandbox } from '@/lib/sandbox';
+import type { SandboxState } from '@/lib/sandbox';
 import type { SandboxDefault } from '@/lib/sandbox-default';
 import type { SandboxExecutable, SandboxExecutables } from '@/lib/sandbox-executables';
 import type { SandboxPath, SandboxPathFolder } from '@/lib/sandbox-path';
@@ -25,7 +25,7 @@ import type { SandboxSettingsPatch } from '@/lib/sandbox-settings';
 import { expectCodeText, sandboxDefaultOf } from '@/test-utils';
 
 const { sandbox, path, executables, watch, probeMutation, everyCluster, setDefaultMock } = vi.hoisted(() => ({
-  sandbox: { current: {} as Sandbox },
+  sandbox: { current: {} as SandboxState },
   path: { current: {} as SandboxPath },
   // `real` draws the pane over the real hook, fed by `watch` and `probeMutation`.
   executables: { current: {} as SandboxExecutables, real: false },

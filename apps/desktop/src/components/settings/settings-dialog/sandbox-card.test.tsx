@@ -16,14 +16,14 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Sandbox } from '@/lib/sandbox';
+import type { SandboxState } from '@/lib/sandbox';
 
 const { platform } = vi.hoisted(() => ({ platform: { mac: false, linux: true } }));
 vi.mock('@/lib/platform', () => ({ isMacOS: () => platform.mac, isLinux: () => platform.linux }));
 
 const { SandboxCard } = await import('./sandbox-card');
 
-const sandbox = (over: Partial<Sandbox> = {}): Sandbox => ({
+const sandbox = (over: Partial<SandboxState> = {}): SandboxState => ({
   available: true,
   reason: '',
   fullNetworkAvailable: true,

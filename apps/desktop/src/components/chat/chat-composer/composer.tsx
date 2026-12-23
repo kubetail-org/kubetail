@@ -49,6 +49,7 @@ import { modelOf, seedPick, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { isMacOS, isWindows } from '@/lib/platform';
 import { useRightSidebar } from '@/lib/right-sidebar';
+import type { SandboxState } from '@/lib/sandbox';
 import { patchSandbox } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
@@ -113,8 +114,8 @@ type ChatComposerProps = {
   onShowWaiting?: () => void;
   /** The first send from a null `chatID` created this chat. */
   onCreated?: (chatID: string) => void;
-  /** Whether the machine offers a sandbox. Undefined until Local-Server says. */
-  sandboxAvailable?: boolean;
+  /** What the machine can do: whether it has a sandbox, and whether that can be given full network access. */
+  sandboxState: SandboxState;
   /**
    * The open chat's sandbox, or the default a chat that has not started is created
    * with, under what its outbox entry sets. Undefined until its watch delivers it.
@@ -126,14 +127,6 @@ type ChatComposerProps = {
   onRetrySandboxDefault?: () => void;
   /** Whether the open chat's stored sandbox may differ from the one drawn: a press is out, or the list is not live. */
   sandboxPending?: boolean;
-  /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
-  fullNetworkAvailable?: boolean;
-  /** Why it cannot, in Local-Server's words. */
-  fullNetworkReason?: string;
-  /** Whether the read of the machine's sandbox and full network access failed. */
-  sandboxReadFailed?: boolean;
-  /** Reads them again. */
-  onRetrySandbox?: () => void;
   /**
    * The open chat's permission mode, undefined until the list watch delivers the
    * chat and while it reconnects. A chat not yet started holds its pick in the
@@ -204,15 +197,11 @@ export function ChatComposer({
   onSwitchModel = noop,
   onShowWaiting,
   onCreated,
-  sandboxAvailable,
+  sandboxState,
   sandbox,
   sandboxDefaultReadFailed = false,
   onRetrySandboxDefault = noop,
   sandboxPending = false,
-  fullNetworkAvailable,
-  fullNetworkReason = '',
-  sandboxReadFailed = false,
-  onRetrySandbox = noop,
   permissionMode,
   switching = false,
   onSwitchSandbox = noop,
@@ -312,8 +301,10 @@ export function ChatComposer({
   // which outlives the composer while the picker is open, and only as a path:
   // attaching grants nothing.
   const chatSandbox =
-    openChat || !sandbox ? sandbox : newChatSandboxOf(patchSandbox(sandbox, newChatSandbox), fullNetworkAvailable);
-  const draftSandboxed = sandboxAvailable === true && chatSandbox?.enabled === true;
+    openChat || !sandbox
+      ? sandbox
+      : newChatSandboxOf(patchSandbox(sandbox, newChatSandbox), sandboxState.fullNetworkAvailable);
+  const draftSandboxed = sandboxState.available === true && chatSandbox?.enabled === true;
   const onPick = (want: AttachmentPick) => {
     void pickAttachments(want).then((answer) => attach(answer.attachments, answer.dropped));
   };
@@ -367,7 +358,8 @@ export function ChatComposer({
   const startMode = newChatMode ?? clusterMode;
   // Full network access on waits for the machine's word: until then the button that shows it is
   // not drawn, and Local-Server refuses it where the machine has none.
-  const fullNetworkUnsettled = fullNetworkAvailable === undefined && chatSandbox?.capabilities.fullNetwork === true;
+  const fullNetworkUnsettled =
+    sandboxState.fullNetworkAvailable === undefined && chatSandbox?.capabilities.fullNetwork === true;
   // What a send creates its chat with, null until both are known. An open chat's
   // send names neither: Local-Server reads the chat's own as each action and command
   // starts.
@@ -385,7 +377,7 @@ export function ChatComposer({
   const modeLocked = openChat ? switching : createLocked;
   // An open chat's press joins a set still out, so only a held send fixes its sandbox.
   const sandboxLocked = openChat ? send.status === 'held' : createLocked || switching;
-  const inSandbox = sandboxAvailable === true && !sandboxPending && shownSandbox?.enabled !== false;
+  const inSandbox = sandboxState.available === true && !sandboxPending && shownSandbox?.enabled !== false;
   const compact = openChat || oneLine;
   // A chat not yet started keeps its entry under its cluster: with none, nothing is written.
   const unfiled = !openChat && clusterID === undefined;
@@ -524,8 +516,8 @@ export function ChatComposer({
       {!openChat && sandbox === undefined && sandboxDefaultReadFailed && (
         <ReadFailure onRetry={onRetrySandboxDefault}>The sandbox settings for new chats could not be read.</ReadFailure>
       )}
-      {!openChat && fullNetworkUnsettled && sandboxReadFailed && (
-        <ReadFailure onRetry={onRetrySandbox}>
+      {!openChat && fullNetworkUnsettled && sandboxState.failed && (
+        <ReadFailure onRetry={sandboxState.retry}>
           Whether this computer can give a chat full network access could not be read.
         </ReadFailure>
       )}
@@ -636,15 +628,14 @@ export function ChatComposer({
           <div className="flex shrink-0 items-center gap-0.5">
             {/* Outside is only ever said where there is a sandbox, so it is drawn
                 even before Local-Server says whether there is one. */}
-            {(sandboxAvailable === true || shownSandbox?.enabled === false) && (
+            {(sandboxState.available === true || shownSandbox?.enabled === false) && (
               <SandboxPopover
                 // Keyed by the chat's entry: the new-chat composer outlives a cluster
                 // switch, and a dialog opened for one cluster's chat must not confirm another's.
                 key={openChat ? chatID : clusterID}
                 sandbox={shownSandbox}
                 pending={sandboxPending}
-                fullNetworkAvailable={fullNetworkAvailable}
-                fullNetworkReason={fullNetworkReason}
+                sandboxState={sandboxState}
                 locked={sandboxLocked}
                 onSwitch={openChat ? onSwitchSandbox : setNewChatSandbox}
                 onOpenSettings={() => openDialog('settings', 'Sandbox')}

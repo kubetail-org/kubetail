@@ -25,6 +25,7 @@ import { Container, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
+import type { SandboxState } from '@/lib/sandbox';
 import { useSandboxCloudAccess } from '@/lib/sandbox-cloud-access';
 import { CLOUD_CAPABILITIES } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
@@ -43,7 +44,7 @@ const UPDATING = {
 } as const;
 
 /** What the button says of a chat: its badge, the label drawn, its accessible name and its tooltip. */
-function buttonOf({ enabled, capabilities }: SandboxSettings, fullNetworkAvailable: boolean | undefined) {
+function buttonOf({ enabled, capabilities }: SandboxSettings, { fullNetworkAvailable }: SandboxState) {
   if (!enabled) {
     return {
       badge: 'outside',
@@ -112,8 +113,7 @@ const ASLEEP = 'Applies when the sandbox is on.';
 
 function fullNetworkLineOf(
   { enabled, capabilities }: SandboxSettings,
-  fullNetworkAvailable: boolean | undefined,
-  fullNetworkReason: string,
+  { fullNetworkAvailable, fullNetworkReason }: SandboxState,
 ) {
   if (!enabled) return ASLEEP;
   if (fullNetworkAvailable === false)
@@ -166,10 +166,8 @@ type SandboxPopoverProps = {
   sandbox: SandboxSettings | undefined;
   /** Whether the stored sandbox may differ from `sandbox`: the button then says neither side. */
   pending?: boolean;
-  /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
-  fullNetworkAvailable: boolean | undefined;
-  /** Why it cannot, in Local-Server's words. */
-  fullNetworkReason: string;
+  /** Whether the machine can give a sandboxed command full network access, and why not. */
+  sandboxState: SandboxState;
   /** Whether a send holds what is drawn, so nothing here changes it. */
   locked: boolean;
   onSwitch: (patch: SandboxSettingsPatch) => void;
@@ -180,14 +178,13 @@ type SandboxPopoverProps = {
 export function SandboxPopover({
   sandbox,
   pending = false,
-  fullNetworkAvailable,
-  fullNetworkReason,
+  sandboxState,
   locked,
   onSwitch,
   onOpenSettings,
 }: SandboxPopoverProps) {
   const [open, setOpen] = useState(false);
-  const button = sandbox && (pending ? UPDATING : buttonOf(sandbox, fullNetworkAvailable));
+  const button = sandbox && (pending ? UPDATING : buttonOf(sandbox, sandboxState));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -225,13 +222,10 @@ export function SandboxPopover({
           >
             <SandboxSwitch enabled={sandbox?.enabled} disabled={locked} onSwitch={(enabled) => onSwitch({ enabled })} />
           </Row>
-          <Row
-            name="Full network access"
-            line={sandbox && fullNetworkLineOf(sandbox, fullNetworkAvailable, fullNetworkReason)}
-          >
+          <Row name="Full network access" line={sandbox && fullNetworkLineOf(sandbox, sandboxState)}>
             <FullNetworkSwitch
               fullNetwork={sandbox?.capabilities.fullNetwork}
-              available={fullNetworkAvailable}
+              available={sandboxState.fullNetworkAvailable}
               disabled={locked || sandbox?.enabled === false}
               onSwitch={(fullNetwork) => onSwitch({ capabilities: { fullNetwork } })}
             />
