@@ -313,6 +313,61 @@ describe('useChatSwitch', () => {
     expect(seen.at(-1)).toBe(false);
   });
 
+  describe('when its pane unmounts while the commit is out', () => {
+    function Pane() {
+      const { switchTo } = useChatSwitch('sandbox:c1', 1, commit);
+      return (
+        <button type="button" onClick={() => switchTo(true)}>
+          switch
+        </button>
+      );
+    }
+    let held = false;
+    function Held() {
+      held = useSwitchingAny(['sandbox:c1']);
+      return null;
+    }
+    const tree = (pane: ReactNode) => (
+      <ChatSwitchProvider>
+        {pane}
+        <Held />
+      </ChatSwitchProvider>
+    );
+
+    it('drops the switch when it answers with no pane mounted', async () => {
+      const answer = deferred();
+      const view = render(tree(<Pane />));
+      act(() => view.getByRole('button').click());
+
+      view.rerender(tree(null));
+      expect(held).toBe(true);
+
+      await answer(2);
+      expect(held).toBe(false);
+    });
+
+    it('keeps the wait for a pane mounted again before it answers', async () => {
+      const answer = deferred();
+      const view = render(tree(<Pane key="a" />));
+      act(() => view.getByRole('button').click());
+
+      view.rerender(tree(null));
+      view.rerender(tree(<Pane key="b" />));
+      await answer(2);
+      expect(held).toBe(true);
+    });
+
+    it('keeps the wait while another pane of the switch stays mounted', async () => {
+      const answer = deferred();
+      const view = render(tree([<Pane key="a" />, <Pane key="b" />]));
+      act(() => view.getAllByRole('button')[0].click());
+
+      view.rerender(tree(<Pane key="b" />));
+      await answer(2);
+      expect(held).toBe(true);
+    });
+  });
+
   // Each switch of each chat waits on its own key.
   it("leaves another switch's wait alone", () => {
     deferred();
