@@ -64,8 +64,12 @@ document says what is true. The doc comments say how the code holds it.
 - **A word is explained the first time it is used**: page, cursor, tail, range, live end.
 - **No names from the code in the text.** A reader who has never opened `fetch.go` can read the
   whole document. Field names such as `Since` and `After` are used, because a caller types them.
+- **Each guarantee says when it holds.** "No line is skipped" is false as it stands: a log the
+  node removed cannot be read. The document says "no line Kubetail can read is skipped", and
+  lists in one place what Kubetail cannot read. Every exception today's README states is kept.
 - **Each guarantee names the test that checks it**, in a table at the end. A guarantee with no
-  test is not a guarantee: the step adds the test or drops the line.
+  test is not a guarantee: the step adds the test or drops the line. A test that exists is
+  used; a new one is written only where none does.
 
 ### Part 1: what you can do
 
@@ -79,7 +83,7 @@ One section per feature. Each says what you ask for, what you get back, and show
 | Paging forward | `Next`. Example: three pages of 2 read all six lines once |
 | Paging backward | `Prev`. Example: from the newest page back to 10:00:00 |
 | Lines before and after | `Before` and `After`, by a number of lines or by a span of time. Example: up to 10:00:10 plus 2 lines gives 10:00:11 and 10:00:12 as the extra lines |
-| Searching | Grep. It applies to the range, not to the extra lines. Example: a grep for `error` with 2 lines after shows what followed each match |
+| Searching | Grep. It applies to the range, not to the extra lines. Example: a grep for `error` from 10:00:00 to 10:00:10 with 2 lines after gives the matching lines in the range, then 10:00:11 and 10:00:12 whatever they say. The extra lines follow the end of the range, not each match |
 | Waiting for new lines | `Follow`: ask again at the live end. Example: nothing new, then one line at 10:00:20 |
 | Live tail | Lines sent as they are written. Example: `web-2`'s 10:00:21 arrives before `web-1`'s 10:00:20 |
 | A tail that starts in the past | Old lines in time order, then live lines as they arrive |
@@ -92,13 +96,23 @@ One section per feature. Each says what you ask for, what you get back, and show
 One section per guarantee. Each has an example of the guarantee holding, and where it has one, an
 example of its limit.
 
+The part opens with **what Kubetail can read**, since every guarantee below is about those lines
+and no others:
+
+- the previous run and the current run of each container, in pods that exist now;
+- only lines the node still has, or that Kubetail saved earlier and has not yet cleared from its
+  own file;
+- only containers the user may read;
+- the pods the view matches when the page is read, which can change between two pages.
+
 | Guarantee | Its limit, said beside it |
 | --- | --- |
 | A page is in time order | A line written late by a container whose clock runs behind is on the next page |
-| A page is complete: every line between its first and last line is on it | A second with more than 1 MiB of log is cut, and a notice says so |
-| Paging one way repeats no line and skips none | A hole in the log itself is marked on the line after it |
+| A page is complete: every line Kubetail can read between its first and last line is on it | A second with more than 1 MiB of log is cut, and a notice says so |
+| Paging one way repeats no line and skips none that Kubetail can read | A hole in the log itself is marked on the line after it. A container that restarts twice inside one second can show a line under both runs |
 | A cursor never expires | A cursor Kubetail did not write is refused |
 | A failed container is tried again, then is an error that names it | Three tries for a page, two minutes for a tail |
+| A container that comes back inside a tail's two minutes loses no line | Not when it restarted while it was failing: its old run is given up after 30 seconds, and the hole is marked |
 | A page that fails moves nothing: ask again with the same request | — |
 | A deleted pod, or a container not started yet, stops nothing | Lines of a deleted pod are no longer shown |
 | A container you may not read is named in a notice, and the rest is shown | If you may read none, the read is an error |
@@ -145,18 +159,6 @@ Built in this order, after step 1 has landed on `wip/ordered-log-reads`. Each is
 5. No sentence names a function, a type or a file of the code, outside the table of tests.
 6. Every rule of today's README is in the new document, or the PR says why it was dropped.
 7. `make lint-repo-md` passes, and no link to the README is broken.
-
-## Open questions
-
-To settle in this spec's review. Each line says what the spec does now.
-
-1. **The document replaces the package's README.** The other choice is a new file, for example
-   under `local-server/docs/`, with the README kept as a short pointer to it.
-2. **It is written for people who build on the reads, not for people who use the app.** A page for
-   users on the website would be shorter and would leave out cursors and codes. This repo does
-   not hold the website.
-3. **Every example is also a test.** It keeps the document true, and it costs one test file to
-   maintain.
 
 ## Not in scope
 

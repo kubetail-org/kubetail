@@ -79,7 +79,11 @@ Two cases keep today's rules:
 **A 403 is not a failure, because it will not pass and it hides nothing in the order.** Example:
 a view reads `web-1` in `default` and `db-1` in `prod`, and the user may not read `prod`. Every
 page shows `web-1`'s lines in order, with a `stream-skipped` notice that names `db-1`. If the user
-may read no container of the view, the page is the error `unauthorized`, as today.
+may read no container of the view, the page is the error `unauthorized`. This changes the
+contract: today that page is `read-failed`.
+
+When a 403 and a failure meet on one page, the failure wins. Example: `db-1` answers 403 and
+`web-1` answers 503 three times. The page is the error `read-failed` and names `web-1`.
 
 In the code, `kubelet.FailureKind` stays the one place that sorts errors into these rows.
 
@@ -88,32 +92,54 @@ In the code, `kubelet.FailureKind` stays the one place that sorts errors into th
 When a container fails with an error that may pass, the page tries it again.
 
 - It tries **three times** in all.
-- It waits **250 ms** before the second try and **1 second** before the third.
-- If the server says how long to wait (`Retry-After` on a 429), the page waits that long, when
-  that fits inside the time left.
+- It waits **250 ms** before the second try and **1 second** before the third. That is 1.25
+  seconds of waiting, on top of the time the requests themselves take.
 - It never runs past the request's deadline.
 
 Example: `web-1` answers 503, then 503, then 200.
 
-- The page takes about 1.25 seconds longer than usual.
+- The page takes at least 1.25 seconds longer than usual.
 - It shows all four lines in order. The user sees no error and no notice.
 
 Example: `web-1` answers 503 three times.
 
 - The page is an error with the code `read-failed`. The message names `web-1`.
 - No cursor was handed out, so the user's place has not moved.
-- The user sends the same request again. Lines that were read before the error are saved, so the
-  second request does not read them from the cluster again.
+- The user sends the same request again and gets every line once.
 
 When two containers fail on the same page, the error names one of them: the first in the page's
 own order of containers.
 
 The numbers above are fields of `Service`, so a test can set its own.
 
+**A server that says how long to wait.** A 429 can carry `Retry-After`. The page waits that long
+in place of its own wait. If that is longer than the waiting it has left, the page gives the
+error at once: a wait it cannot finish helps nobody. Example: `Retry-After: 30` on the first try
+gives `read-failed` with no second try. In the code, `kubelet.StatusError` gains the header's
+value; it drops it today.
+
+**A try counts against the read's limits.** A page already limits how many requests and how many
+bytes it spends on one container (`kubelet.Limits`). Each try is one of those requests, and its
+bytes count. When a limit is spent, the page stops early at a cut, as it does today. That is not
+an error: every container was read up to the cut.
+
+**Where a try starts.** A try reads on from the last place the page has proved complete, not
+from the last line it received.
+
+- Reading forward, that is the last line read. Example: `web-1` sends 10:00:00 and then fails.
+  The next try asks for lines after 10:00:00.
+- Reading backward, a container is read in windows, newest window first, and the lines inside a
+  window arrive oldest first. A window that breaks half way has a hole at its newer end. So the
+  next try reads that whole window again. Example: a window covers 10:00:00 to 10:00:10 and
+  breaks after 10:00:03. The next try reads 10:00:00 to 10:00:10 again.
+
+So Kubetail may ask the cluster for some lines twice. The caller never gets a line twice. The
+same holds when the user sends a failed request again.
+
 ### 3. What a page promises
 
-1. **Every line between the page's first and last line is on the page**, from every container,
-   in time order.
+1. **Every line Kubetail can read between the page's first and last line is on the page**, from
+   every container of the view, in time order.
 2. **A page can still stop early, and it says where.** For example, a page of 100 lines stops
    at line 100. Every container was read up to that line, and `Next` goes on from it.
 3. **No notice says that a container was skipped because it failed.** A failed container is an
@@ -124,30 +150,65 @@ The numbers above are fields of `Service`, so a test can set its own.
    the line did not exist when the earlier page was read. To make sure it is not lost, a page
    cursor keeps one position per container, as it does today.
 
-### 4. A tail that starts in the past
+"Every line Kubetail can read" has the limits it has today. This step changes none of them:
 
-A tail can start from now or from a time in the past.
+- **A view reads the previous run and the current run of pods that exist.** Lines of an older run
+  or of a deleted pod are not shown.
+- **A log the node has already removed cannot be read.** The hole is marked on the line after it
+  (`Record.Gap`).
+- **A second with more than 1 MiB of log is cut**, and a notice says so.
+- **A container the user may not read gives no lines**, and a notice says so.
+- **The view is worked out again on every page.** A pod deleted between two pages gives no more
+  lines.
+- **A container that restarts twice inside one second** can show a line under both runs, or miss
+  one of the earlier run's.
+
+### 4. A tail that starts in the past
 
 Example: at 10:00:20 the user starts a tail from 10:00:00.
 
 **Today** the tail sends each container's old lines separately. The user may get 10:00:03,
 10:00:12, 10:00:00, 10:00:05.
 
-**After this change** the tail has two parts:
+**After this change** the tail has two parts.
 
-1. **Catching up.** The tail reads the old lines as pages and sends them in time order:
-   10:00:00, 10:00:03, 10:00:05, 10:00:12. If a page gives an error, the tail ends with that
-   error.
-2. **Live.** Once the tail has reached the newest line of every container, it sends each new line
-   as soon as it arrives. If `web-2` writes at 10:00:21 and `web-1`'s line stamped 10:00:20
-   arrives a moment later, the user gets 10:00:21 first. Lines of one container are always in
-   order.
+**Part 1: catching up.** The tail notes the time when it opens: here 10:00:20. It reads every
+line stamped before that time as pages, and sends them in time order: 10:00:00, 10:00:03,
+10:00:05, 10:00:12.
 
-A tail that starts from now has only the live part. Nothing in the frames marks where catching
-up ends.
+**Part 2: live.** Every line stamped 10:00:20 or later is live. The tail sends each one as soon
+as it arrives. If `web-2` writes at 10:00:21 and `web-1`'s line stamped 10:00:20 arrives a moment
+later, the user gets 10:00:21 first. Lines of one container are always in order.
 
-In the code, the live part opens its readers from the last catch-up page's `Follow` cursor, the
-same way a tail opens from a caller's cursor today.
+**Catching up always ends**, because its end is a fixed time. Example: `web-2` writes 1000 lines a
+second, and the user tails from an hour ago. Catching up reads the lines up to the open time and
+stops there. It does not chase the lines `web-2` writes while it reads. Those are stamped after
+the open time, so the live part sends them.
+
+**Nothing is lost or repeated where the two parts meet.** Catching up ends with one position per
+container, and each live reader starts from its container's position. Example: `web-1`'s clock
+runs 5 seconds slow, so after catching up ends it writes a line stamped 10:00:17. The live part
+sends it, because it lies past `web-1`'s position. It arrives after newer lines, as any late line
+does.
+
+**A failure while catching up is a page's failure.** The tail tries the container three times, as
+a page does, then ends with `read-failed` naming it. Old lines must be in order, so the tail
+cannot go on without one container. The two minutes of section 5 apply to the live part only.
+
+Every tail works this way, wherever it starts:
+
+| The tail starts from | Catching up |
+| --- | --- |
+| Now | None. The open time is the start |
+| `Since` in the past | From `Since` to the open time |
+| A page's `Next` | From the cursor's positions to the open time. Example: the user read page 1 of 3 and opens a tail. The tail sends pages 2 and 3 in time order, then goes live |
+| A page's `Follow`, with or without `Seen` | From the cursor's positions to the open time. Usually a few lines or none. Example: a tail ended two minutes ago and is opened again. The lines written in those two minutes arrive in time order, then the tail goes live |
+
+Nothing in the frames marks where catching up ends.
+
+In the code, catching up is the page engine run over the tail's start cursor with its end at the
+open time, and the live part opens its readers from the last page's positions, the same way a
+tail opens from a caller's cursor today.
 
 ### 5. A live tail tries again, then stops
 
@@ -160,19 +221,51 @@ Example: the user is tailing `web-1` and `web-2`. The connection to `web-1` brea
 1. The tail goes on sending `web-2`'s lines.
 2. It sends one notice, `stream-skipped`, that names `web-1`. Today it sends none.
 3. It tries `web-1` again, waiting a little longer each time, as today.
-4. If `web-1` answers within **two minutes**, its lines arrive, starting after the last one sent.
-   None is lost.
-5. If `web-1` has not answered after two minutes, the tail ends. Its last frame is `Ended` with
+4. If the server answers a try within **two minutes**, `web-1`'s lines arrive, starting after the
+   last one sent. None is lost.
+5. If no try has been answered after two minutes, the tail ends. Its last frame is `Ended` with
    the code `read-failed`, and names `web-1`.
 
 **Today** step 5 never happens: the tail tries forever.
 
-The two minutes start at the container's first failed try. They start over once a try works,
-and the next failure sends a notice again.
-The number is a field of `Service`, so a test can set its own.
+**When a try has worked.** A try has worked when the server answers it with a 200. The container
+does not have to write a line: a quiet container that connects again has recovered.
 
-To start again after the tail ends, the caller opens a new tail and sends the last line it has
-from each container (`Seen`). No line is repeated and none is missed.
+**The two minutes are a clock of their own.** The clock starts at the container's first failed
+try and stops when a try works. It does not depend on a try coming back. Example: a try hangs,
+with no answer and no error. When the two minutes are up, the tail cancels that try and ends. A
+wait between tries is cut short in the same way. The number is a field of `Service`, so a test
+can set its own.
+
+**One notice per outage.** After the notice of step 2, the tail sends no other notice about
+`web-1` until `web-1` has sent a line.
+
+**A restart comes first.** The two minutes are for a container's newest run. An older run follows
+a rule the tail already has: a run that holds up a newer run and makes no progress for 30 seconds
+is given up (`tailInstanceWait`). The tail then sends what it saved of the old run, marks the
+hole on the container's next line, says so in a notice, and goes on with the new run. It does not
+end.
+
+Example: the connection to `web-1` breaks at 10:01:00. `web-1` restarts at 10:01:10. The node
+cannot serve the old run's log until 10:02:10.
+
+- At 10:01:40 the tail gives up the old run. It sends a notice, and the new run's lines start to
+  arrive, the first of them marked with the hole.
+- The old run's last lines are not in this tail. Reading the view again as a page shows them.
+
+So "none is lost" in step 4 holds for a container that did not restart while it was failing. A
+new run's lines are never held back for two minutes.
+
+**To start again after the tail ends**, the caller opens a new tail with the same start as the
+first one, and adds the last line it has from each container (`Seen`). `Seen` alone is refused,
+as today.
+
+- A tail that started from a page's `Next` or `Follow` sends that cursor again. The log viewer
+  always starts this way.
+- A tail that started from `Since` sends that `Since` again.
+- A tail that started from now sends `Since` set to the first tail's open time. In Go that is
+  `TailResponse.ResolvedAt`, which `LogsWatch` reads. `logsTail` does not send it, so a GraphQL
+  caller that wants to start again opens its tail from a page's `Follow`.
 
 Things that do not stop a tail, as today:
 
@@ -180,15 +273,15 @@ Things that do not stop a tail, as today:
   the new pod when it starts.
 - **A container that has not started yet.**
 - **A container the user may not read (a 403).** The tail says so in a notice and goes on with
-  the others. If the user may read none of them, the tail ends with `unauthorized`.
+  the others. If the user may read none of them, the tail ends with `unauthorized`, as today.
 - **A quiet connection that is closed cleanly.** Example: `web-1` writes nothing for ten minutes
   and a proxy closes the connection, with no error. The tail opens it again.
 
 An error that is none of these and will not pass (an unknown status) ends the tail at once,
 naming the container.
 
-In the code, the two minutes are a deadline on `instanceReader`, checked where `cursorTail.failed`
-holds a reader for its backoff.
+In the code, the clock is a timer the tail's loop holds for each failing reader, beside the one
+`cursorTail.after` holds for its backoff.
 
 ### 6. The error names the container
 
@@ -203,8 +296,11 @@ data:
 }
 ```
 
-- In Go, `refusal.Refusal` gains `Stream *logline.Stream`. It is set for `read-failed` when one
-  container caused the error. `Notice` gains the same field, set on `stream-skipped`.
+- In Go, the `refusal` package gains a small type, `refusal.Stream`, with the four fields above.
+  `refusal.Refusal` gains `Stream *refusal.Stream`, set for `read-failed` when one container
+  caused the error. `Notice` gains the same field, set on `stream-skipped`. The type lives in
+  `refusal` because `logline` imports `refusal`: `refusal` cannot import `logline.StreamKey`
+  back. `logs` fills it from the `StreamKey`.
 - In GraphQL, `LogNotice` gains `stream: LogStream`, null when there is none. A page's notices, a
   tail's `Notice` frame and its `Ended` frame are all `LogNotice`, so each has the field.
 - A page that fails is a GraphQL error (`logsErr`). It carries the same `stream` in its
@@ -219,8 +315,14 @@ data:
   follows again. Today an `Ended` frame ends the follow until the view is reloaded; that stays
   true for every other code.
 
-In the code, `LogWindow` (`window.ts`) treats `Ended` with `read-failed` as it treats a follow
-that could not open: it unpins.
+The viewer cannot do this today, because the code never reaches it. Three places change:
+
+- **The frame type** (`src/lib/log-viewer/types.ts`): `Ended` is `{ kind, reason }`. It gains
+  `code` and `stream`. `Notice` gains `stream`.
+- **The client adapter** (`src/lib/logs-client.ts`): it turns the wire's `ended` into a message
+  alone. It passes the code and the stream on.
+- **The window** (`LogWindow`, `window.ts`): `Ended` with `read-failed` unpins, as a follow that
+  could not open does, and does not set the ended state. A later follow clears the message.
 
 ### 8. The agent's log tools
 
@@ -236,24 +338,35 @@ Both pass the text through `logline.ForModel`, as they do today.
 
 Built in this order. Each is one PR into `wip/ordered-log-reads`.
 
-1. **Put the container on an error.** `Refusal.Stream`, `LogNotice.stream`, the `logsFetch`
-   error's extension, `make generate-desktop`. Status: Planned.
+1. **Put the container on an error.** `refusal.Stream`, `Refusal.Stream`, `Notice.Stream`,
+   `LogNotice.stream`, the `logsFetch` error's extension, `make generate-desktop`.
+   Status: Planned.
 2. **Sort errors into "failure" and "not a failure"** around `kubelet.FailureKind`, as the table
    in section 1 does, with no change in what a page or a tail does yet. Status: Planned.
-3. **Make a page try again.** The three tries, the waits, their fields on `Service`. Each try
-   reads on from the last line read. Status: Planned.
+3. **Make a page try again.** The three tries, the waits, their fields on `Service`,
+   `Retry-After` on `kubelet.StatusError`, the limits each try counts against, and where a
+   forward and a backward try start. Status: Planned.
 4. **Make a page give an error on a failure.** Remove the skipping from `page.answer`:
-   `unreadStreams`, `everyStreamFailed`, the cut at `streamFill.shortErr`, and `holdAfter` if
-   [#2782](https://github.com/kubetail-org/kubetail/pull/2782) has merged. Extend
-   `TestPagesJoinWithoutLossOrRepeat` to fail random containers on random pages and to check that
-   every page is in order. Status: Planned.
-5. **Send a tail's old lines in time order.** Status: Planned.
-6. **Give a live tail's retries a limit.** The notice at the first failed try, the two minutes,
-   their field on `Service`, the `Ended` frame when they are spent. Status: Planned.
-7. **The log viewer.** The container's name on a failed page, and the unpin on `read-failed`.
+   `unreadStreams`, `everyStreamFailed`, the cut at `streamFill.shortErr`. A view the user may
+   read none of becomes `unauthorized`. Extend `TestPagesJoinWithoutLossOrRepeat` to fail random
+   containers on random pages and to check that every page is in order. Status: Planned.
+5. **Send a tail's old lines in time order.** The open time, catching up over pages, and the
+   live readers' start from the last page's positions. Status: Planned.
+6. **Give a live tail's retries a limit.** The notice at the first failed try, the two-minute
+   clock, its field on `Service`, the `Ended` frame when it runs out. Status: Planned.
+7. **The log viewer.** `Ended`'s `code` and `stream` in `types.ts`, the adapter in
+   `logs-client.ts`, the unpin in `window.ts`, and the container's name on a failed page.
    Status: Planned.
 8. **The agent's log tools.** The container's name in `LogsRead` and `LogsWatch`, and each tool's
    contract version if its output changes. Status: Planned.
+
+**[#2782](https://github.com/kubetail-org/kubetail/pull/2782) is open and touches the same
+code.** It stops a page from spending its extra lines while a container is skipped. Task 4
+removes the skipping, so its fix (`holdAfter`) goes: task 4 deletes it if #2782 has merged. Its
+test is kept either way. That test fails random containers on random pages and checks that every
+line asked for arrives once, with the right extra lines. Task 4 moves it into
+`TestPagesJoinWithoutLossOrRepeat` and changes what it expects of a failed page: an error, not a
+short page.
 
 ## Acceptance cases
 
@@ -266,44 +379,64 @@ All use `web-1` (10:00:00, 10:00:05) and `web-2` (10:00:03, 10:00:12).
 2. `web-1` answers 503 three times. The page is the error `read-failed` and names `web-1`. The
    same request, sent after `web-1` works again, shows the four lines.
 3. `web-1` answers 403. The page shows 10:00:03 and 10:00:12, with a `stream-skipped` notice that
-   names `web-1`. `web-1` was asked once. If `web-2` answers 403 too, the page is the error
-   `unauthorized`.
-4. `web-1`'s pod is deleted after page 1. Page 2 shows `web-2`'s lines, with no error and no
+   names `web-1`. `web-1` was asked once.
+4. `web-1` and `web-2` both answer 403. The page is the error `unauthorized`.
+5. `web-1` answers 403 and `web-2` answers 503 three times. The page is the error `read-failed`
+   and names `web-2`.
+6. `web-1` answers 429 with `Retry-After: 30`. The page is the error `read-failed` after one try.
+7. `web-1`'s pod is deleted after page 1. Page 2 shows `web-2`'s lines, with no error and no
    notice.
-5. `web-1` sends 10:00:00 and then fails three times. The page is an error. The same request
-   sent again shows 10:00:00 once.
-6. The user asks for lines up to 10:00:04 plus the next 2 lines, and `web-1` fails three times.
-   The page is an error. It is never a page with some of the lines.
+8. Reading forward, `web-1` sends 10:00:00 and then fails three times. The page is an error. The
+   same request sent again shows 10:00:00 once.
+9. Reading backward, `web-1` fails inside the first window it is asked for, then works. The page
+   shows every line once.
+10. Reading backward, `web-1`'s first window is read whole and a later window fails part way,
+    then works. The page shows every line once, and the first window is not asked for again.
+11. The user asks for lines up to 10:00:04 plus the next 2 lines, and `web-1` fails three times.
+    The page is an error. It is never a page with some of the lines.
+12. A container spends its request limit while it is being tried again. The page stops at a cut
+    and has a `Next`. It is not an error.
 
-**Tails**
+**A tail that catches up**
 
-7. A tail from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and then new lines as they
-   arrive.
-8. A live tail's connection to `web-1` fails, and `web-1` answers again one minute later. The
-   tail sent `web-2`'s lines all along, one notice that names `web-1`, and then `web-1`'s lines
-   with none missing.
-9. `web-1` fails for two minutes. The tail ends with `Ended`, `read-failed`, naming `web-1`. A
-   new tail with `Seen` repeats no line and misses none.
-10. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
+13. A tail opened at 10:00:20 from 10:00:00 sends 10:00:00, 10:00:03, 10:00:05, 10:00:12, and
+    then new lines as they arrive.
+14. `web-2` writes without a pause while a tail catches up from an hour ago. The tail reaches its
+    live part, and sends no line twice.
+15. `web-1`'s clock runs 5 seconds slow. After catching up ends, `web-1` writes a line stamped
+    before the open time. The tail sends it.
+16. A tail from a page's `Next` with two pages left sends those lines in time order, then goes
+    live.
+17. A tail from a page's `Follow` with `Seen`, opened two minutes after the last one ended, sends
+    the lines written in between in time order, repeats none, and goes live.
+18. `web-1` fails three times while a tail catches up. The tail ends with `Ended`, `read-failed`,
+    naming `web-1`.
+
+**A live tail**
+
+19. The connection to `web-1` fails, and the server answers a try one minute later. The tail sent
+    `web-2`'s lines all along, one notice that names `web-1`, and then `web-1`'s lines with none
+    missing.
+20. `web-1` fails for two minutes. The tail ends with `Ended`, `read-failed`, naming `web-1`. A
+    new tail with the same start and `Seen` repeats no line and misses none.
+21. A try to `web-1` hangs with no answer. The tail ends two minutes after the first failed try.
+22. `web-1` is quiet, fails, and connects again without writing a line. The tail does not end.
+23. `web-1` restarts while the tail waits between tries, and its old run cannot be read. 30
+    seconds later the tail gives up the old run, sends a notice, and sends the new run's lines
+    with the hole marked. It does not end.
+24. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
     `web-2`.
-11. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
-12. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
+25. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
+26. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
+27. A tail opened with `Seen` and no start is refused, as today.
 
 **The viewer**
 
-13. A tail ends with `read-failed`. The view stops following. The user scrolls to the bottom,
-    and the view follows again.
-
-## Open questions
-
-To settle in this spec's review. Each line says what the spec does now.
-
-1. **A page tries three times, with waits of 250 ms and 1 second.** A failing container adds
-   about 1.25 seconds before the error.
-2. **A live tail tries a failing container for two minutes.** Shorter, and a node restart ends
-   tails. Longer, and a tail sits with one container silent.
-3. **A container that fails part way fails the page.** Example: `web-1` sends 10:00:00 and then
-   fails. The other choice: show a page that stops at 10:00:00, as today.
+28. The wire sends `Ended` with `read-failed`. The adapter passes the code on, the view stops
+    following, and its ended state is not set.
+29. The user then scrolls to the bottom. The view reads a page, follows again, and the message is
+    gone.
+30. The wire sends `Ended` with any other code. The follow ends, as today.
 
 ## Not in scope
 
@@ -314,7 +447,8 @@ To settle in this spec's review. Each line says what the spec does now.
 ## When it lands
 
 - **`local-server/internal/services/logs/README.md`**: rewrite rules 3, 11 and 14, the
-  `read-failed` row and the Tail section, so that it is true when this step lands.
+  `read-failed` row and the Tail section, and add `unauthorized` to the table of refusals, so
+  that it is true when this step lands.
   [Step 2](2-guarantees-document.md) then rewrites the whole file.
 - **`local-server/internal/services/logs/CLAUDE.md`**: the `FailureKind` line, the lines about a
   skipped stream under *The service*, and the lines about retries under *Tails*.
