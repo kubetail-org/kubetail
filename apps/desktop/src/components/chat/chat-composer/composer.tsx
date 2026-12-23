@@ -120,6 +120,8 @@ type ChatComposerProps = {
    * with, under what its outbox entry sets. Undefined until its watch delivers it.
    */
   sandbox?: SandboxSettings;
+  /** The revision of the defaults a chat that has not started is created from, which its create names. */
+  sandboxDefaultsRevision?: number;
   /** Whether the read of the default a new chat's sandbox starts at failed. */
   sandboxDefaultsReadFailed?: boolean;
   /** Reads it again. */
@@ -203,6 +205,7 @@ export function ChatComposer({
   onCreated,
   sandboxState,
   sandbox,
+  sandboxDefaultsRevision,
   sandboxDefaultsReadFailed = false,
   onRetrySandboxDefaults = noop,
   storedSandboxEnabled,
@@ -354,13 +357,25 @@ export function ChatComposer({
   // not drawn, and Local-Server refuses it where the machine has none.
   const fullNetworkUnsettled =
     sandboxState.fullNetworkAvailable === undefined && chatSandbox?.capabilities.fullNetwork === true;
+  // A create refused because the defaults changed can answer before the watch
+  // shows them: until it does, the sandbox drawn is the one refused.
+  const refusedDefaults =
+    refusal?.kind === 'sandbox-defaults-changed' &&
+    refusal.revision !== null &&
+    sandboxDefaultsRevision !== undefined &&
+    sandboxDefaultsRevision <= refusal.revision;
   // What a send creates its chat with, null until both are known. An open chat's
   // send names neither: Local-Server reads the chat's own as each action and command
   // starts.
   const create =
-    openChat || startMode === undefined || chatSandbox === undefined || fullNetworkUnsettled
+    openChat ||
+    startMode === undefined ||
+    chatSandbox === undefined ||
+    sandboxDefaultsRevision === undefined ||
+    refusedDefaults ||
+    fullNetworkUnsettled
       ? null
-      : { permissionMode: startMode, sandbox: chatSandbox };
+      : { permissionMode: startMode, sandbox: chatSandbox, sandboxDefaultsRevision };
   // A held create is drawn as it left, since Retry resends it so.
   const heldCreate = send.status === 'held' ? send.create : null;
   const shownSandbox = heldCreate?.sandbox ?? chatSandbox;

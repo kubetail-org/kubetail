@@ -99,6 +99,9 @@ function Line({ refusal, openChat, sentBy, askAgainOffered = false }: RefusalLin
       return `${cluster} is disabled. Enable it${again}`;
     case 'cluster-not-in-kubeconfig':
       return `${cluster} isn't in your kubeconfig.`;
+    // The composer now shows the defaults as they are.
+    case 'sandbox-defaults-changed':
+      return `The defaults for new chats changed. Check the sandbox${again}`;
     // The path is the user's pick and the reason Local-Server's words: both go
     // through VisibleText. The path is drawn as its chip draws it: its spaces
     // kept, its trailing ones and the newlines at its ends spelled, and a long

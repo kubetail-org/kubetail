@@ -83,6 +83,7 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
       onCreated={onCreated}
       sandboxState={sandboxState}
       sandbox={sandboxDefaults && startingSandbox(sandboxDefaults)}
+      sandboxDefaultsRevision={sandboxDefaults?.revision}
       sandboxDefaultsReadFailed={defaultReadFailed}
       onRetrySandboxDefaults={retryDefault}
       sandboxPending={!defaultLive}

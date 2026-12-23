@@ -205,6 +205,7 @@ function Harness({ replaced = false, offered = null, onSwitchModel, ...props }: 
               onCreated={onCreated}
               sandboxState={sandboxStateOf()}
               sandbox={IN}
+              sandboxDefaultsRevision={0}
               permissionMode="Manual"
               chatModel={watched}
               onSwitchModel={(pick) => {
@@ -1081,14 +1082,37 @@ describe('ChatComposer', () => {
   });
 
   // A create names the default it shows.
-  it('starts a chat with the default it shows, once it knows it', async () => {
-    const view = renderComposer({ chatID: null, sandbox: undefined });
+  // The create names the defaults' revision it started from, which Local-Server
+  // compares with the defaults' as they stand.
+  it('starts a chat with the default it shows, once it knows it and its revision', async () => {
+    const view = renderComposer({ chatID: null, sandbox: undefined, sandboxDefaultsRevision: undefined });
     type('hello');
     expect(button('Send')).toBeDisabled();
 
-    view.rerender({ chatID: null, sandbox: OUTSIDE });
+    view.rerender({ chatID: null, sandbox: OUTSIDE, sandboxDefaultsRevision: undefined });
+    expect(button('Send')).toBeDisabled();
+
+    view.rerender({ chatID: null, sandbox: OUTSIDE, sandboxDefaultsRevision: 7 });
     await click('Send');
-    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: OUTSIDE });
+    expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: OUTSIDE, sandboxDefaultsRevision: 7 });
+  });
+
+  // The refusal can answer before the watch shows the defaults that refused it:
+  // Send then would name the same revision and be refused again.
+  it('holds a create refused for changed defaults until the watch moves past them', async () => {
+    const view = renderComposer({ chatID: null, sandboxDefaultsRevision: 4 });
+    type('hello');
+    sendMock.mockResolvedValue(refused('KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED'));
+    await click('Send');
+    expect(
+      screen.getByText('The defaults for new chats changed. Check the sandbox, then send again.'),
+    ).toBeInTheDocument();
+    expect(button('Send')).toBeDisabled();
+
+    view.rerender({ chatID: null, sandboxDefaultsRevision: 5 });
+    sendMock.mockResolvedValue(accepted());
+    await click('Send');
+    expect(sendMock.mock.calls[1][0]).toMatchObject({ sandboxDefaultsRevision: 5 });
   });
 
   // A new chat starts where its switch says, set behind the switch's dialog, and
@@ -1576,6 +1600,10 @@ describe('ChatComposer', () => {
     it.each([
       ['KUBETAIL_CHAT_CLUSTER_DISABLED', 'This cluster is disabled. Enable it, then send again.'],
       ['KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG', "This cluster isn't in your kubeconfig."],
+      [
+        'KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED',
+        'The defaults for new chats changed. Check the sandbox, then send again.',
+      ],
     ])("for %s names a new chat's cluster as this one", async (code, line) => {
       renderComposer({ chatID: null });
       type('hello');

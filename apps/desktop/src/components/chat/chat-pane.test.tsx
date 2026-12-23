@@ -407,6 +407,7 @@ describe('NewChatPane, the sandbox default', () => {
     panes.fresh();
     expect(props('composer')).toMatchObject({
       sandbox: { enabled: false, capabilities: capabilitiesOf(true, { aws: true, gcp: false }) },
+      sandboxDefaultsRevision: 0,
       sandboxPending: false,
       switching: true,
     });

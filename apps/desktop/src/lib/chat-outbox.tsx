@@ -45,6 +45,7 @@ const ChatSendMutation = graphql(`
     $content: String!
     $snapshot: LogsViewSnapshotInput
     $permissionMode: PermissionMode
+    $sandboxDefaultsRevision: Int
     $dashboard: DashboardContextInput
     $attachments: [ChatAttachmentInput!]
   ) {
@@ -60,6 +61,7 @@ const ChatSendMutation = graphql(`
       content: $content
       snapshot: $snapshot
       permissionMode: $permissionMode
+      sandboxDefaultsRevision: $sandboxDefaultsRevision
       dashboard: $dashboard
       attachments: $attachments
     ) {
@@ -114,8 +116,12 @@ export const NO_ATTACHMENTS: Attachment[] = [];
 /** How many files and folders one send attaches: Local-Server refuses more. */
 export const MAX_ATTACHMENTS = 10;
 
-/** The mode and sandbox a chat a send creates starts with. */
-type CreateSettings = { permissionMode: PermissionMode; sandbox: SandboxSettings };
+/**
+ * The mode and sandbox a chat a send creates starts with, and the revision of the
+ * sandbox defaults the sandbox started from: Local-Server refuses a create from
+ * defaults that have changed since.
+ */
+type CreateSettings = { permissionMode: PermissionMode; sandbox: SandboxSettings; sandboxDefaultsRevision: number };
 
 /**
  * What a send carries beside its text: the snapshot of the focused log view, the
@@ -195,6 +201,8 @@ export type Refusal =
   | { kind: 'provider-has-no-models'; model: ModelRef }
   | { kind: 'cluster-disabled' }
   | { kind: 'cluster-not-in-kubeconfig' }
+  // `revision` is the defaults' the refused create named, null for a send that named none.
+  | { kind: 'sandbox-defaults-changed'; revision: number | null }
   | { kind: 'attachment-refused'; path: string; reason: string }
   | { kind: 'no-model' };
 
@@ -202,16 +210,20 @@ export type Refusal =
 type SendError = { message: string; extensions?: { code?: unknown; path?: unknown } };
 
 /**
- * The refusal each send error code is, given the pick the send named and the
- * error. A code not here has no line of its own.
+ * The refusal each send error code is, given the pick and the create the send
+ * named and the error. A code not here has no line of its own.
  */
-const REFUSALS: Record<string, (pick: ModelPick, error: SendError) => Refusal> = {
+const REFUSALS: Record<string, (pick: ModelPick, error: SendError, create: CreateSettings | null) => Refusal> = {
   KUBETAIL_CHAT_CONTEXT_FULL: (pick) => ({ kind: 'context-full', model: pick.model }),
   KUBETAIL_MODEL_UNAVAILABLE: (pick) => ({ kind: 'model-unavailable', model: pick.model }),
   KUBETAIL_MODEL_EFFORT_UNAVAILABLE: (pick) => ({ kind: 'effort-unavailable', model: pick.model, effort: pick.effort }),
   KUBETAIL_MODEL_PROVIDER_HAS_NO_MODELS: (pick) => ({ kind: 'provider-has-no-models', model: pick.model }),
   KUBETAIL_CHAT_CLUSTER_DISABLED: () => ({ kind: 'cluster-disabled' }),
   KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG: () => ({ kind: 'cluster-not-in-kubeconfig' }),
+  KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED: (_, __, create) => ({
+    kind: 'sandbox-defaults-changed',
+    revision: create?.sandboxDefaultsRevision ?? null,
+  }),
   KUBETAIL_CHAT_ATTACHMENT_REFUSED: (_, error) => ({
     kind: 'attachment-refused',
     path: typeof error.extensions?.path === 'string' ? error.extensions.path : '',
@@ -220,12 +232,14 @@ const REFUSALS: Record<string, (pick: ModelPick, error: SendError) => Refusal> =
 };
 
 /**
- * The refusal a send's error is, given the pick the send named; null for one with
- * no line of its own.
+ * The refusal a send's error is, given the pick and the create the send named;
+ * null for one with no line of its own.
  */
-function refusalOf(error: SendError | undefined, pick: ModelPick): Refusal | null {
+function refusalOf(error: SendError | undefined, pick: ModelPick, create: CreateSettings | null): Refusal | null {
   const code = error?.extensions?.code;
-  return error && typeof code === 'string' && Object.hasOwn(REFUSALS, code) ? REFUSALS[code](pick, error) : null;
+  return error && typeof code === 'string' && Object.hasOwn(REFUSALS, code)
+    ? REFUSALS[code](pick, error, create)
+    : null;
 }
 
 // The composer or the dialog draws these refusals, so `FailedWriteNotice` leaves
@@ -507,6 +521,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
               sandbox: create?.sandbox ?? null,
               snapshot,
               permissionMode: create?.permissionMode ?? null,
+              sandboxDefaultsRevision: create?.sandboxDefaultsRevision ?? null,
               dashboard: dashboard?.input ?? null,
               ...turn,
             },
@@ -528,7 +543,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       // Refused, so nothing committed: the draft stays and the next submit mints a
       // fresh id. A resend's dialog draws why: still open, with what the user has
       // typed since; else open again with what it sent.
-      const refusal = refusalOf(first, pick);
+      const refusal = refusalOf(first, pick, create);
       land((current) =>
         fromID
           ? {
