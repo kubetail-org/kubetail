@@ -282,8 +282,8 @@ beforeEach(() => {
   useClustersMock.mockReturnValue({ clusters: [] });
   useSandboxMock.mockReturnValue({
     available: true,
-    networkAvailable: true,
-    networkReason: '',
+    fullNetworkAvailable: true,
+    fullNetworkReason: '',
     failed: false,
     retry: sandboxRetry,
   });
@@ -358,8 +358,8 @@ describe('NewChatPane', () => {
   it("hands the composer the machine's sandbox and network", () => {
     useSandboxMock.mockReturnValue({
       available: true,
-      networkAvailable: false,
-      networkReason: 'pasta not found',
+      fullNetworkAvailable: false,
+      fullNetworkReason: 'pasta not found',
       failed: false,
       retry: sandboxRetry,
     });
@@ -367,8 +367,8 @@ describe('NewChatPane', () => {
 
     expect(props('composer')).toMatchObject({
       sandboxAvailable: true,
-      networkAvailable: false,
-      networkReason: 'pasta not found',
+      fullNetworkAvailable: false,
+      fullNetworkReason: 'pasta not found',
     });
   });
 });
@@ -402,7 +402,7 @@ describe('NewChatPane, the sandbox default', () => {
 
     sandboxDefault.value = sandboxDefaultOf({
       enabled: { value: false, source: 'Global' },
-      network: { value: true, source: 'Cluster' },
+      fullNetwork: { value: true, source: 'Cluster' },
       gcp: { value: false, source: 'Global' },
     });
     sandboxDefault.changing = true;
@@ -493,8 +493,8 @@ describe('ChatPane', () => {
     panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: capabilitiesOf(true) })] });
     expect(props('composer')).toMatchObject({
       sandboxAvailable: true,
-      networkAvailable: true,
-      networkReason: '',
+      fullNetworkAvailable: true,
+      fullNetworkReason: '',
       sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
       sandboxPending: false,
     });

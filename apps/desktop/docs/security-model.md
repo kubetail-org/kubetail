@@ -32,7 +32,7 @@ not defend the user against their own account. The first review's threat model, 
 | --- | --- | --- |
 | **A cluster the user connects to** | Every object body, event and log line Kubetail reads, which reach the screen, the caches and the model. | Text is drawn as text and stripped of control sequences ([the webview](security-model/webview.md), [logs](security-model/logs.md)); Secret data is redacted before it is stored ([cluster data](security-model/cluster-data.md)). |
 | **The model, once its input holds attacker text** | Every tool the chat offers. It reads all of its input as instruction. | A command runs in the sandbox or waits on the user ([commands](security-model/commands.md)); a cluster write, a file outside the chat's folders and a fetch each ask ([the cluster proxy](security-model/cluster-proxy.md), [the file and web tools](security-model/file-tools.md)); what it sends out is bounded and redacted ([model providers](security-model/model-providers.md)). |
-| **A command in the sandbox** | Code running as the user, started unasked. | It reads the system, the toolchains and the folders the user granted, never the denied-always list or Kubetail's directories ([files](security-model/sandbox-files.md)); it has no network but its cluster unless the user turned it on ([network](security-model/sandbox-network.md)); it holds no credential and cannot reach Local-Server's API ([processes](security-model/sandbox-process.md), [cloud platforms](security-model/cloud-platforms.md)). |
+| **A command in the sandbox** | Code running as the user, started unasked. | It reads the system, the toolchains and the folders the user granted, never the denied-always list or Kubetail's directories ([files](security-model/sandbox-files.md)); it has no network but its cluster unless the user gave it full network access ([network](security-model/sandbox-network.md)); it holds no credential and cannot reach Local-Server's API ([processes](security-model/sandbox-process.md), [cloud platforms](security-model/cloud-platforms.md)). |
 | **A command outside the sandbox** | The user's whole account, once approved. | Nothing after the approval. The request shows exactly what will run, and the user's eye is the gate ([commands](security-model/commands.md)). |
 | **A script in the webview** | Every GraphQL operation, `approvalDecide` and the permission settings included. | It must not run at all: the CSP, no HTML sink and restricted navigation ([the webview](security-model/webview.md)). |
 | **Another account on the machine** | The shared filesystem and process table. | Owner-only folders, files and socket, and a peer check both ways ([the socket](security-model/ipc.md), [folders and links](security-model/folders.md)). |
@@ -56,7 +56,7 @@ The largest accepted risks, each stated in full in its subject:
 
 - A chat's transcript, and the cluster data the model reads into it, leave the machine for the
   provider the user picked ([model providers](security-model/model-providers.md)).
-- A sandboxed command with network on can send what it read to any server
+- A sandboxed command with full network access can send what it read to any server
   ([network](security-model/sandbox-network.md)).
 - The caches, `app.db` and the cached log lines hold cluster data and chat text in the clear,
   behind file modes alone ([cluster data](security-model/cluster-data.md)).
@@ -187,7 +187,7 @@ three are the ones a model's command crosses, and the app's own update.
    cluster text as instruction. On macOS and Linux a Bash command runs in a sandbox, unasked: it
    reads the system, the toolchains and the folders the user granted, less the denied-always list
    and Kubetail's directories, writes its workspace, and has no network but the chat's cluster
-   unless the user turned the network on. Outside the sandbox (native Windows, a machine with no
+   unless the user gave it full network access. Outside the sandbox (native Windows, a machine with no
    usable sandbox, a chat the user switched outside it) every command waits on the user's
    approval of that exact command. `Read`, `Write` and `Edit` reach the chat's own directory and
    the granted folders; anything else asks. → [commands](security-model/commands.md),

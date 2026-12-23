@@ -108,7 +108,7 @@ describe('useSandboxDefault', () => {
 describe('startingSandbox', () => {
   it("is each default's value, and null for a platform the build lacks", () => {
     const defaults = sandboxDefaultOf({
-      network: { value: true, source: 'Global' },
+      fullNetwork: { value: true, source: 'Global' },
       gcp: { value: false, source: 'Cluster' },
     });
     expect(startingSandbox(defaults)).toEqual({

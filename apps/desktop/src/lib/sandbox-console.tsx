@@ -33,7 +33,7 @@ const SandboxConsoleStateWatchDocument = graphql(`
         number
         command
         clusterID
-        network
+        fullNetwork
         running
         output
         discarded
@@ -46,8 +46,8 @@ const SandboxConsoleStateWatchDocument = graphql(`
 `);
 
 const SandboxConsoleRunMutation = graphql(`
-  mutation SandboxConsoleRun($command: String!, $clusterID: ClusterID, $network: Boolean!) {
-    sandboxConsoleRun(command: $command, clusterID: $clusterID, network: $network)
+  mutation SandboxConsoleRun($command: String!, $clusterID: ClusterID, $fullNetwork: Boolean!) {
+    sandboxConsoleRun(command: $command, clusterID: $clusterID, fullNetwork: $fullNetwork)
   }
 `);
 
@@ -78,7 +78,7 @@ export type SandboxConsoleState = {
   /** The last run's refusal, until the next run. */
   error: string | null;
   /** Runs command; true once it started, false when refused or while another run is asked for. */
-  run: (command: string, clusterID: string | null, network: boolean) => Promise<boolean>;
+  run: (command: string, clusterID: string | null, fullNetwork: boolean) => Promise<boolean>;
   stop: () => void;
 };
 
@@ -113,12 +113,12 @@ export function useSandboxConsole(open: boolean): SandboxConsoleState {
   const own = useRef<number | null>(null);
 
   const run = useCallback(
-    async (command: string, clusterID: string | null, network: boolean) => {
+    async (command: string, clusterID: string | null, fullNetwork: boolean) => {
       if (pending.current) return false;
       const request = { stopped: false };
       pending.current = request;
       setAsking(true);
-      const { data: answer, error: refused } = await runMutation({ command, clusterID, network });
+      const { data: answer, error: refused } = await runMutation({ command, clusterID, fullNetwork });
       pending.current = null;
       setAsking(false);
       setError(refusalOf(refused));

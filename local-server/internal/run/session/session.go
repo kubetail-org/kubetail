@@ -35,7 +35,7 @@ const (
 	Console  = permissions.Console
 )
 
-// Network is why a sandboxed command reaches the internet. It is stored on the
+// Network is why a sandboxed command has full network access. It is stored on the
 // call's row as it is spelled here.
 type Network string
 
@@ -43,16 +43,16 @@ const (
 	NoNetwork       Network = ""
 	NetworkSandbox  Network = "sandbox"  // the option of the run's sandbox
 	NetworkApproved Network = "approved" // the user approved the call's own request
-	NetworkConsole  Network = "console"  // the Sandbox console's Network checkbox
+	NetworkConsole  Network = "console"  // the Sandbox console's Full network access checkbox
 )
 
 // Sandbox is a session's sandbox as one read found it.
 type Sandbox struct {
 	// Enabled is whether its commands run in the sandbox; outside it each asks.
 	Enabled bool
-	// Network is whether its sandboxed commands reach the internet. It applies
-	// only in the sandbox.
-	Network bool
+	// FullNetwork is whether its sandboxed commands reach the internet and
+	// the local network. It applies only in the sandbox.
+	FullNetwork bool
 	// Platforms is the cloud platforms its sandboxed commands may reach, each
 	// while its switch is on. It applies only in the sandbox.
 	Platforms []permissions.Target
@@ -105,9 +105,9 @@ func (s Session) ReadSandbox(ctx context.Context) (Sandbox, error) {
 	return s.Sandbox(ctx)
 }
 
-// NeverHasNetwork is whether no command of the session may have network, the
-// user's approval included.
-func (s Session) NeverHasNetwork() bool { return s.Sandbox == nil }
+// NeverHasFullNetwork is whether no command of the session may have full network
+// access, the user's approval included.
+func (s Session) NeverHasFullNetwork() bool { return s.Sandbox == nil }
 
 // GrantedFolders is the session's folders now: none outside the sandbox, or when
 // it has no Folders.

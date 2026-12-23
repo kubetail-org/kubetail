@@ -280,7 +280,7 @@ func startE2E(t *testing.T, with ...func(*Config)) *e2e {
 func (e *e2e) ask(t *testing.T, question string, calls ...llm.Block) string {
 	t.Helper()
 	e.fake.Route(question).SetToolCalls(calls...)
-	capabilities := "network: false"
+	capabilities := "fullNetwork: false"
 	for _, p := range e.platforms {
 		capabilities += ", " + string(p.Target()) + ": true"
 	}

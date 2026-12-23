@@ -32,14 +32,14 @@ import (
 
 // outsideReadOnly is settings no seeded chat starts with, so a run that has them
 // took them from what was set.
-var outsideReadOnly = RunSettings{Sandbox: SandboxSettings{Capabilities: SandboxCapabilities{Network: true, AWS: true}}, PermissionMode: permissions.ModeReadOnly}
+var outsideReadOnly = RunSettings{Sandbox: SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true, AWS: true}}, PermissionMode: permissions.ModeReadOnly}
 
 // setChatSettings sets the chat's mode and sandbox as the composer does, on a build
 // with AWS. It fails
 // the test without ending it, as patchSandbox does.
 func setChatSettings(t *testing.T, s *service, id ChatID, to RunSettings) {
 	t.Helper()
-	patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: &to.Sandbox.Enabled, Capabilities: SandboxCapabilitiesPatch{Network: &to.Sandbox.Capabilities.Network, AWS: &to.Sandbox.Capabilities.AWS}})
+	patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: &to.Sandbox.Enabled, Capabilities: SandboxCapabilitiesPatch{FullNetwork: &to.Sandbox.Capabilities.FullNetwork, AWS: &to.Sandbox.Capabilities.AWS}})
 	_, err := s.SetPermissionMode(context.Background(), id, to.PermissionMode)
 	assert.NoError(t, err)
 }
@@ -216,7 +216,7 @@ func TestASetReturnsTheRunItCommitted(t *testing.T) {
 	assert.Equal(t, want, set)
 	assert.Equal(t, want, awaitRun(t, st, CollectionWatchFrameModified, run, anyRun))
 
-	want.Sandbox.Capabilities.Network = true
+	want.Sandbox.Capabilities.FullNetwork = true
 	s.beforeWithdraw = func() {
 		_, err := s.SetRunPermissionMode(context.Background(), run, permissions.ModeManual)
 		assert.NoError(t, err)

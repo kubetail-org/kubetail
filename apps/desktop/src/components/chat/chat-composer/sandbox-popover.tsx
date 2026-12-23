@@ -13,10 +13,10 @@
 // limitations under the License.
 
 // The composer's sandbox button and its popup. The button says what the chat's
-// next run starts with: the sandbox, with network or without, or the user's machine.
-// The popup sets the chat's sandbox and each capability it has, network first, then
-// the build's cloud platforms, and holds a way to Settings › Sandbox. Leaving the
-// sandbox and turning network on each confirm in a dialog.
+// next run starts with: the sandbox, with full network access or without, or the
+// user's machine. The popup sets the chat's sandbox and each capability it has, full
+// network access first, then the build's cloud platforms, and holds a way to
+// Settings › Sandbox. Leaving the sandbox and turning full network access on each confirm in a dialog.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { Switch } from '@kubetail/ui/elements/switch';
@@ -29,7 +29,7 @@ import { useSandboxCloudAccess } from '@/lib/sandbox-cloud-access';
 import { CLOUD_CAPABILITIES } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
-import { NetworkSwitch } from './network-switch';
+import { FullNetworkSwitch } from './full-network-switch';
 import { SandboxSwitch } from './sandbox-switch';
 import { SettingsLink } from './settings-link';
 import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
@@ -43,7 +43,7 @@ const UPDATING = {
 } as const;
 
 /** What the button says of a chat: its badge, the label drawn, its accessible name and its tooltip. */
-function buttonOf({ enabled, capabilities }: SandboxSettings, networkAvailable: boolean | undefined) {
+function buttonOf({ enabled, capabilities }: SandboxSettings, fullNetworkAvailable: boolean | undefined) {
   if (!enabled) {
     return {
       badge: 'outside',
@@ -53,22 +53,32 @@ function buttonOf({ enabled, capabilities }: SandboxSettings, networkAvailable: 
     } as const;
   }
   const label = 'Sandbox';
-  if (!capabilities.network) {
-    return { badge: 'lock', label, name: 'Sandbox, no network', tooltip: 'Sandbox enabled · Network off' } as const;
-  }
-  if (networkAvailable === false) {
+  if (!capabilities.fullNetwork) {
     return {
       badge: 'lock',
       label,
-      name: 'Sandbox, network unavailable',
-      tooltip: 'Sandbox enabled · Network unavailable',
+      name: 'Sandbox, full network off',
+      tooltip: 'Sandbox enabled · Full network off',
     } as const;
   }
-  return { badge: 'globe', label, name: 'Sandbox, network on', tooltip: 'Sandbox enabled · Network on' } as const;
+  if (fullNetworkAvailable === false) {
+    return {
+      badge: 'lock',
+      label,
+      name: 'Sandbox, full network unavailable',
+      tooltip: 'Sandbox enabled · Full network unavailable',
+    } as const;
+  }
+  return {
+    badge: 'globe',
+    label,
+    name: 'Sandbox, full network on',
+    tooltip: 'Sandbox enabled · Full network on',
+  } as const;
 }
 
 // A warning while the chat runs outside the sandbox; else a container, badged once
-// the chat is known with whether its commands reach the internet.
+// the chat is known with whether its commands have full network access.
 function SandboxIcon({ badge }: { badge: ReturnType<typeof buttonOf>['badge'] | undefined }) {
   if (badge === 'outside') return <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />;
   return (
@@ -100,10 +110,18 @@ function Row({ name, line, children }: { name: string; line: string | undefined;
 /** What a capability's row says outside the sandbox, where its value is kept. */
 const ASLEEP = 'Applies when the sandbox is on.';
 
-function networkLineOf({ enabled }: SandboxSettings, networkAvailable: boolean | undefined, networkReason: string) {
+function fullNetworkLineOf(
+  { enabled, capabilities }: SandboxSettings,
+  fullNetworkAvailable: boolean | undefined,
+  fullNetworkReason: string,
+) {
   if (!enabled) return ASLEEP;
-  if (networkAvailable === false) return `No network on this machine: ${networkReason}`;
-  return `Sandboxed commands can reach the internet. Applies ${APPLIES_FROM}`;
+  if (fullNetworkAvailable === false)
+    return `Full network access is unavailable on this computer: ${fullNetworkReason}`;
+  const reach = capabilities.fullNetwork
+    ? 'Commands can reach any server on the internet or your local network, but not services on this computer.'
+    : 'Commands can reach only your cluster and the cloud platforms you allow.';
+  return `${reach} Applies ${APPLIES_FROM}`;
 }
 
 /** `allowed` is the platform's switch in Settings, undefined while it is not known. */
@@ -148,10 +166,10 @@ type SandboxPopoverProps = {
   sandbox: SandboxSettings | undefined;
   /** Whether the stored sandbox may differ from `sandbox`: the button then says neither side. */
   pending?: boolean;
-  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
-  networkAvailable: boolean | undefined;
+  /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
+  fullNetworkAvailable: boolean | undefined;
   /** Why it cannot, in Local-Server's words. */
-  networkReason: string;
+  fullNetworkReason: string;
   /** Whether a send holds what is drawn, so nothing here changes it. */
   locked: boolean;
   onSwitch: (patch: SandboxSettingsPatch) => void;
@@ -162,14 +180,14 @@ type SandboxPopoverProps = {
 export function SandboxPopover({
   sandbox,
   pending = false,
-  networkAvailable,
-  networkReason,
+  fullNetworkAvailable,
+  fullNetworkReason,
   locked,
   onSwitch,
   onOpenSettings,
 }: SandboxPopoverProps) {
   const [open, setOpen] = useState(false);
-  const button = sandbox && (pending ? UPDATING : buttonOf(sandbox, networkAvailable));
+  const button = sandbox && (pending ? UPDATING : buttonOf(sandbox, fullNetworkAvailable));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -207,12 +225,15 @@ export function SandboxPopover({
           >
             <SandboxSwitch enabled={sandbox?.enabled} disabled={locked} onSwitch={(enabled) => onSwitch({ enabled })} />
           </Row>
-          <Row name="Network" line={sandbox && networkLineOf(sandbox, networkAvailable, networkReason)}>
-            <NetworkSwitch
-              network={sandbox?.capabilities.network}
-              available={networkAvailable}
+          <Row
+            name="Full network access"
+            line={sandbox && fullNetworkLineOf(sandbox, fullNetworkAvailable, fullNetworkReason)}
+          >
+            <FullNetworkSwitch
+              fullNetwork={sandbox?.capabilities.fullNetwork}
+              available={fullNetworkAvailable}
               disabled={locked || sandbox?.enabled === false}
-              onSwitch={(network) => onSwitch({ capabilities: { network } })}
+              onSwitch={(fullNetwork) => onSwitch({ capabilities: { fullNetwork } })}
             />
           </Row>
           {sandbox && <CloudRows sandbox={sandbox} locked={locked} onSwitch={onSwitch} />}

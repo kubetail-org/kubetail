@@ -54,7 +54,7 @@ func TestANoticeTurnSaysWhereCommandsRunWhenTheSwitchMoved(t *testing.T) {
 	q := questionOf(t, s, answer)
 	require.Equal(t, []llm.BlockType{llm.BlockContext, llm.BlockTaskNotification}, []llm.BlockType{q[0].Type, q[1].Type})
 	assertOneTimeBlockBeforeTheNotices(t, wholeQuestionOf(t, s, answer), 1)
-	outside := strings.Replace(sandboxed, `{"commands":"sandboxed","network":"unavailable on this machine"}`, `{"commands":"outside"}`, 1)
+	outside := strings.Replace(sandboxed, `{"commands":"sandboxed","fullNetwork":"unavailable on this machine"}`, `{"commands":"outside"}`, 1)
 	assert.Equal(t, outside, newestContextOf(t, s, first.ChatID), "the newest block with the switch swapped")
 }
 
@@ -75,7 +75,7 @@ func TestANoticeTurnSaysTheNetworkWhenTheSwitchMoved(t *testing.T) {
 
 	q := questionOf(t, s, answer)
 	require.Equal(t, llm.BlockContext, q[0].Type)
-	on := strings.Replace(off, `"network":"off"`, `"network":"on"`, 1)
+	on := strings.Replace(off, `"fullNetwork":"off"`, `"fullNetwork":"on"`, 1)
 	assert.Equal(t, on, newestContextOf(t, s, first.ChatID))
 }
 

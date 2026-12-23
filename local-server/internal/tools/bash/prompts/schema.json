@@ -21,9 +21,9 @@
       "type": "boolean",
       "description": "Set to true to run this command in the background."
     },
-    "network": {
+    "full_network": {
       "type": "boolean",
-      "description": "Set to true to ask the user to give this one command the internet, in a chat whose question's context says the sandbox has none. It changes nothing outside the sandbox."
+      "description": "Set to true to ask the user to give this one command full network access, the internet and the local network, in a chat whose question's context says `fullNetwork` is off. It changes nothing outside the sandbox."
     },
     "workdir": {
       "type": "string",

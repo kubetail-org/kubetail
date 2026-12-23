@@ -685,11 +685,11 @@ func (r *mutationResolver) SandboxExecutablesProbe(ctx context.Context) ([]*mode
 }
 
 // SandboxConsoleRun is the resolver for the sandboxConsoleRun field.
-func (r *mutationResolver) SandboxConsoleRun(ctx context.Context, command string, clusterID *apimeta.ClusterID, network bool) (int, error) {
+func (r *mutationResolver) SandboxConsoleRun(ctx context.Context, command string, clusterID *apimeta.ClusterID, fullNetwork bool) (int, error) {
 	if r.Console == nil {
 		return 0, sandboxConsoleErr(bash.ErrNoConsole)
 	}
-	number, err := r.Console.StartConsoleCommand(bash.ConsoleRequest{Command: command, ClusterID: valueOf(clusterID), Network: network})
+	number, err := r.Console.StartConsoleCommand(bash.ConsoleRequest{Command: command, ClusterID: valueOf(clusterID), FullNetwork: fullNetwork})
 	if err != nil {
 		return 0, sandboxConsoleErr(err)
 	}
