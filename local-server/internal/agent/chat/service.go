@@ -85,6 +85,10 @@ var (
 	// ErrClusterNotInKubeconfig is a send whose chat's cluster, or for a create
 	// the cluster it names, has no context in the kubeconfig.
 	ErrClusterNotInKubeconfig = errors.New("chat: the chat's cluster is not in the kubeconfig")
+	// ErrSandboxDefaultsChanged is a create whose sandbox started from defaults a
+	// write has since changed, in any scope: the user saw the old ones. Nothing
+	// is written.
+	ErrSandboxDefaultsChanged = errors.New("chat: the sandbox defaults changed")
 	// ErrStopping is work arriving after stop began.
 	ErrStopping = errors.New("chat: service is stopping")
 	// ErrChatContextFull is a send into a chat longer than the model it named can
@@ -185,12 +189,15 @@ type ToolLists interface {
 // the question by path and grant nothing. Sandbox and PermissionMode are where a
 // created chat starts, which needs both, a capability left out being off, and are
 // ignored otherwise: the chat's own are read at each command and decision.
+// SandboxDefaultsRevision is the revision of the sandbox defaults Sandbox started
+// from, which a create needs too.
 type SendContext struct {
-	Snapshot       *Snapshot
-	Dashboard      *DashboardContext
-	Attachments    []Attachment
-	Sandbox        *SandboxSettingsPatch
-	PermissionMode permissions.Mode
+	Snapshot                *Snapshot
+	Dashboard               *DashboardContext
+	Attachments             []Attachment
+	Sandbox                 *SandboxSettingsPatch
+	PermissionMode          permissions.Mode
+	SandboxDefaultsRevision *int64
 }
 
 // Service is what the GraphQL layer calls.
@@ -745,6 +752,11 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 			logs = &logView{toolUseID: toolUseID, action: view, snap: *snap}
 		}
 		if chatID == nil {
+			// Here, so a default written after the composer read it is a
+			// refusal, whichever window wrote it.
+			if err := checkSandboxDefaultsRevision(ctx, st, *sc.SandboxDefaultsRevision); err != nil {
+				return err
+			}
 			c = Chat{
 				ID: newChatID(), Title: titleFrom(content), Mode: mode, ClusterID: clusterID,
 				Sandbox: sc.Sandbox.appliedTo(SandboxSettings{}), PermissionMode: sc.PermissionMode,
@@ -936,16 +948,33 @@ func resolveChat(ctx context.Context, st stmts, chatID *ChatID, c Chat, at time.
 }
 
 // checkCreate refuses where a send that creates a chat would start it: with no
-// mode or one Kubetail lacks, or with a sandbox record that names no side or one
-// this machine cannot do.
+// mode or one Kubetail lacks, or with a sandbox record that names no side, no
+// defaults' revision, or one this machine cannot do.
 func (s *service) checkCreate(sc SendContext) error {
 	if err := checkPermissionMode(sc.PermissionMode); err != nil {
 		return err
 	}
-	if sc.Sandbox == nil || sc.Sandbox.Enabled == nil {
+	if sc.Sandbox == nil || sc.Sandbox.Enabled == nil || sc.SandboxDefaultsRevision == nil {
 		return ErrBadRequest
 	}
 	return s.checkSandboxPatch(*sc.Sandbox)
+}
+
+// checkSandboxDefaultsRevision refuses a create that names a revision of the
+// sandbox defaults older than the stored one.
+func checkSandboxDefaultsRevision(ctx context.Context, st stmts, seen int64) error {
+	rows, err := st.Query(ctx, stmtSelectSandboxDefaultsRevision)
+	if err != nil {
+		return fmt.Errorf("sandbox defaults' revision: %w", err)
+	}
+	stored, err := settings.SandboxDefaultsRevisionOf(rows)
+	if err != nil { // coverage:ignore settings.SandboxDefaultsRevisionOf fails only past a row that read
+		return err
+	}
+	if seen < stored {
+		return ErrSandboxDefaultsChanged
+	}
+	return nil
 }
 
 // writeTurnRows writes what one accepted send owes, in the order their references

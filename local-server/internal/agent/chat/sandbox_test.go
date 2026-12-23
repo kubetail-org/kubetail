@@ -319,7 +319,7 @@ func TestSend_CreateStoresItsSandbox(t *testing.T) {
 
 	s := newTestService(t)
 	s.sandboxState = withNetwork
-	setSandboxDefaults(t, s, "1", false)
+	seen := setSandboxDefaults(t, s, "1", false)
 	s.cloudTargets = buildPlatforms
 	for key, tc := range map[string]struct {
 		named SandboxCapabilitiesPatch
@@ -332,7 +332,7 @@ func TestSend_CreateStoresItsSandbox(t *testing.T) {
 	} {
 		want := tc.want
 		named := SandboxSettingsPatch{Enabled: &want.Enabled, Capabilities: tc.named}
-		msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(key), "hi", SendContext{Sandbox: &named, PermissionMode: permissions.ModeManual})
+		msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(key), "hi", SendContext{Sandbox: &named, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: seen})
 		require.NoError(t, err)
 		awaitSettled(t, s, msg.ChatID, msg.ID)
 		c, _, err := s.Get(t.Context(), msg.ChatID)
@@ -342,6 +342,45 @@ func TestSend_CreateStoresItsSandbox(t *testing.T) {
 	}
 }
 
+// A create whose sandbox started from defaults a write has since changed, in any
+// scope and from any window, writes nothing: the user saw the old ones. One that
+// names the revision it read, or a later one, goes ahead, and a replay of a
+// create that committed answers as it did.
+func TestACreateFromChangedSandboxDefaultsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	seen := setSandboxDefaults(t, s, "1", true)
+	setSandboxDefaults(t, s, "", false)
+	create := SendContext{Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: seen}
+	_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("stale"), "hi", create)
+	assert.ErrorIs(t, err, ErrSandboxDefaultsChanged)
+	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
+
+	create.SandboxDefaultsRevision = setSandboxDefaults(t, s, "1", true)
+	msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("current"), "hi", create)
+	require.NoError(t, err)
+	awaitSettled(t, s, msg.ChatID, msg.ID)
+
+	setSandboxDefaults(t, s, "1", false)
+	replay, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("current"), "hi", create)
+	require.NoError(t, err)
+	assert.Equal(t, msg.ID, replay.ID)
+	assert.Equal(t, 1, tableCount(t, s.db, "chats"))
+}
+
+// A create that cannot read the sandbox defaults' revision is refused: it could
+// not tell whether the user saw the current ones.
+func TestACreateThatCannotReadTheSandboxDefaultsIsRefused(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	_, err := s.db.Write.Exec(`DROP TABLE settings`)
+	require.NoError(t, err)
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", newChat)
+	assert.ErrorContains(t, err, "sandbox defaults' revision")
+}
+
 // A create with no record, and one the machine cannot do, write nothing.
 func TestSend_CreateRefusesItsSandbox(t *testing.T) {
 	t.Parallel()
@@ -349,13 +388,15 @@ func TestSend_CreateRefusesItsSandbox(t *testing.T) {
 	s := newTestService(t)
 	_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("none"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest, "no record")
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("no revision"), "hi", SendContext{Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual})
+	assert.ErrorIs(t, err, ErrBadRequest, "no defaults' revision")
 	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("no side"), "hi",
-		SendContext{Sandbox: &SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(false)}}, PermissionMode: permissions.ModeManual})
+		SendContext{Sandbox: &SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(false)}}, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: unwrittenDefaults})
 	assert.ErrorIs(t, err, ErrBadRequest, "no side")
 	for name, tc := range refusedSandboxes {
 		s.sandboxState = tc.state
 		_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(name), "hi",
-			SendContext{Sandbox: &tc.patch, PermissionMode: permissions.ModeManual})
+			SendContext{Sandbox: &tc.patch, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: unwrittenDefaults})
 		assert.ErrorIs(t, err, ErrBadRequest, name)
 	}
 	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
@@ -1216,7 +1257,7 @@ func TestASendOutsideTheSandboxChecksNoFolder(t *testing.T) {
 
 	sendAndSettle(t, s, &c.ID, "1", "1", "hi")
 	msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("2"), "hi",
-		SendContext{Sandbox: &SandboxSettingsPatch{Enabled: new(false)}, PermissionMode: permissions.ModeManual})
+		SendContext{Sandbox: &SandboxSettingsPatch{Enabled: new(false)}, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: unwrittenDefaults})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 

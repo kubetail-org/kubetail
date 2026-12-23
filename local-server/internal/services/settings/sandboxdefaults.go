@@ -16,6 +16,7 @@ package settings
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
@@ -86,11 +87,29 @@ var sandboxDefaultsEntries = []sandboxDefaultsEntry{
 		func(p SandboxDefaultsPatch) *bool { return p.Azure }),
 }
 
+// SandboxDefaultsRevisionKey is the key of the defaults' revision.
+const SandboxDefaultsRevisionKey = "sandbox.defaults.revision"
+
+// SelectSandboxDefaultsRevision reads the defaults' revision, for a create that
+// compares it in its own transaction; SandboxDefaultsRevisionOf reads its rows.
+const SelectSandboxDefaultsRevision = `SELECT key, value FROM settings
+	WHERE ifnull(cluster_id, '') = '' AND key = '` + SandboxDefaultsRevisionKey + `'`
+
+// SandboxDefaultsRevisionOf is the revision SelectSandboxDefaultsRevision's rows
+// hold. It closes rows.
+func SandboxDefaultsRevisionOf(rows *sql.Rows) (int64, error) {
+	stored, err := scanSettings[string](rows)
+	if err != nil { // coverage:ignore scanSettings fails only past a row that read
+		return 0, err
+	}
+	return sandboxDefaultsRevision.valueIn(stored), nil
+}
+
 // sandboxDefaultsRevision is the defaults' revision, one for every scope: a
 // cluster's default moves when every cluster's does, so their revisions must
 // compare.
 var sandboxDefaultsRevision = Entry[int64]{
-	Key: "sandbox.defaults.revision",
+	Key: SandboxDefaultsRevisionKey,
 	Check: func(v int64) error {
 		if v < 0 {
 			return errors.New("a revision is never negative")
@@ -239,12 +258,16 @@ func requireCluster(ctx context.Context, st stmts, cluster apimeta.ClusterID) er
 }
 
 // GetSandboxDefaults is the default for cluster; on a machine with no sandbox
-// every scope's is the declared one, whatever a row says.
+// every scope's is the declared one, whatever a row says, at the stored
+// revision a create compares.
 func (s *Service) GetSandboxDefaults(ctx context.Context, cluster apimeta.ClusterID) (SandboxDefaults, error) {
-	if s.boundaries == nil {
-		return sandboxDefaultsIn(nil, cluster), nil
+	d, err := s.Store.GetSandboxDefaults(ctx, cluster)
+	if err != nil || s.boundaries != nil {
+		return d, err
 	}
-	return s.Store.GetSandboxDefaults(ctx, cluster)
+	declared := sandboxDefaultsIn(nil, cluster)
+	declared.Revision = d.Revision
+	return declared, nil
 }
 
 // SetSandboxDefaults writes the defaults, ErrNoSandbox on a machine with none.

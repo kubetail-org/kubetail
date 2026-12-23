@@ -142,6 +142,8 @@ var chatRefusals = []struct {
 	// The cluster is there, and the user can turn it on or restore its context.
 	{chat.ErrClusterDisabled, gqlerrors.ErrChatClusterDisabled},
 	{chat.ErrClusterNotInKubeconfig, gqlerrors.ErrChatClusterNotInKubeconfig},
+	// The composer shows the defaults as they now are, for the user to send again.
+	{chat.ErrSandboxDefaultsChanged, gqlerrors.ErrChatSandboxDefaultsChanged},
 }
 
 // clusterRefusals maps the cluster service's named errors onto wire codes: an id

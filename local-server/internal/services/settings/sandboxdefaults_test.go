@@ -285,6 +285,8 @@ func TestASandboxDefaultsReadThatFailsIsAnError(t *testing.T) {
 
 	_, err := s.GetSandboxDefaults(t.Context(), "")
 	assert.Error(t, err)
+	_, err = NewService(s, nil, nil, nil, "").GetSandboxDefaults(t.Context(), "")
+	assert.Error(t, err, "without a sandbox too")
 	_, err = s.SetSandboxDefaults(t.Context(), "", enabledDefault(false))
 	assert.Error(t, err)
 	_, err = s.ClearSandboxDefaults(t.Context(), "dev", enabledDefault(true))
@@ -302,6 +304,7 @@ func TestTheSandboxDefaultsWithoutASandbox(t *testing.T) {
 	s := NewService(store, nil, nil, nil, "")
 
 	assert.Equal(t, builtInDefault, sandboxDefaultsOf(t, s, "dev"))
+	assert.Equal(t, int64(1), revisionOf(t, s, "dev"), "the stored revision, which a create compares")
 	_, err := s.SetSandboxDefaults(t.Context(), "dev", enabledDefault(false))
 	assert.ErrorIs(t, err, ErrNoSandbox)
 	_, err = s.ClearSandboxDefaults(t.Context(), "dev", enabledDefault(true))

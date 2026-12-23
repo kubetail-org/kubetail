@@ -515,7 +515,11 @@ func reqID(name string) string {
 
 // newChat is what a test's create names: in the sandbox, no network, at
 // manual. A send to an existing chat ignores the mode.
-var newChat = SendContext{Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual}
+// unwrittenDefaults is the sandbox defaults' revision before any write, which a
+// create names.
+var unwrittenDefaults = new(int64(0))
+
+var newChat = SendContext{Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: unwrittenDefaults}
 
 // inSandbox is the sandbox a chat starts with: on, with no network.
 var inSandbox = SandboxSettings{Enabled: true}
@@ -969,11 +973,13 @@ func settingsStore(t *testing.T, db *appdb.DB) *settings.Store {
 }
 
 // setSandboxDefaults writes the sandbox switch a new chat on cluster ("" for
-// every cluster) starts with, as Settings does.
-func setSandboxDefaults(t *testing.T, s *service, cluster apimeta.ClusterID, enabled bool) {
+// every cluster) starts with, as Settings does, and answers the defaults'
+// revision the write left, which a create then names.
+func setSandboxDefaults(t *testing.T, s *service, cluster apimeta.ClusterID, enabled bool) *int64 {
 	t.Helper()
-	_, err := settingsStore(t, s.db).SetSandboxDefaults(t.Context(), cluster, settings.SandboxDefaultsPatch{Enabled: &enabled})
+	d, err := settingsStore(t, s.db).SetSandboxDefaults(t.Context(), cluster, settings.SandboxDefaultsPatch{Enabled: &enabled})
 	require.NoError(t, err)
+	return &d.Revision
 }
 
 // setToolEnabled turns the tool named name on or off, as Settings does.

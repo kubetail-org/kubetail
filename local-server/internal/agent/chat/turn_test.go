@@ -1664,10 +1664,12 @@ func TestASendThatCannotReadTheToolSettingsIsRefused(t *testing.T) {
 	t.Parallel()
 
 	s := startServiceWithTool(t, testTool{name: "echo"})
+	// An open chat's send, since a create first reads the sandbox defaults' revision.
+	c := seedChat(t, s.db, aChat("1", s.now()))
 	_, err := s.db.Write.Exec(`DROP TABLE settings`)
 	require.NoError(t, err)
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", newChat)
+	_, err = s.Send(t.Context(), &c.ID, ModeChat, "1", "fake", "fake", "high", reqID("1"), "hi", SendContext{})
 	assert.ErrorContains(t, err, "disabled tools")
 	assert.Empty(t, fakeOf(s).Requests(), "no model asked")
 }

@@ -499,13 +499,18 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettingsPatch, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettingsPatch, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, sandboxDefaultsRevision *int, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+	var seenDefaults *int64
+	if sandboxDefaultsRevision != nil {
+		seenDefaults = new(int64(*sandboxDefaultsRevision))
+	}
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, providerID, modelID, effort, requestID, content, chat.SendContext{
-		Snapshot:       snapshotOf(snapshot),
-		Dashboard:      dashboardOf(dashboard),
-		Attachments:    attachmentsOf(attachments),
-		Sandbox:        sandbox,
-		PermissionMode: valueOf(permissionMode),
+		Snapshot:                snapshotOf(snapshot),
+		Dashboard:               dashboardOf(dashboard),
+		Attachments:             attachmentsOf(attachments),
+		Sandbox:                 sandbox,
+		PermissionMode:          valueOf(permissionMode),
+		SandboxDefaultsRevision: seenDefaults,
 	})
 	if err != nil {
 		return nil, chatErr(err)

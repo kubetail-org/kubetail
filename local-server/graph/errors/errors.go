@@ -39,6 +39,9 @@ var (
 	// Why a chat's cluster cannot run a turn.
 	ErrChatClusterDisabled        = NewError("KUBETAIL_CHAT_CLUSTER_DISABLED", "This chat's cluster is disabled")
 	ErrChatClusterNotInKubeconfig = NewError("KUBETAIL_CHAT_CLUSTER_NOT_IN_KUBECONFIG", "This chat's cluster is not in the kubeconfig")
+	// ErrChatSandboxDefaultsChanged is a create whose sandbox started from
+	// defaults a write has since changed.
+	ErrChatSandboxDefaultsChanged = NewError("KUBETAIL_CHAT_SANDBOX_DEFAULTS_CHANGED", "The defaults for new chats changed")
 	// The three refusals of a model that cannot run, shared by chat and triage. A
 	// triage draws the message as it comes, so it is worded for the user.
 	ErrModelUnavailable         = NewError("KUBETAIL_MODEL_UNAVAILABLE", "This model is not available")

@@ -36,7 +36,7 @@ import (
 // chat's switch, and waits out its turn.
 func sendAttached(t *testing.T, s *service, chatID *ChatID, key, text string, atts ...Attachment) (ChatMessage, error) {
 	t.Helper()
-	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", "fake", "fake", "high", reqID(key), text, SendContext{Attachments: atts, Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual})
+	msg, err := s.Send(t.Context(), chatID, ModeChat, "1", "fake", "fake", "high", reqID(key), text, SendContext{Attachments: atts, Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: unwrittenDefaults})
 	if err == nil {
 		awaitSettled(t, s, msg.ChatID, msg.ID)
 	}
@@ -202,7 +202,7 @@ func TestANewChatItsAttachmentsOverflowIsRefusedAndWritesNothing(t *testing.T) {
 	s, _ := windowed(t, allowance+64_000+1, 64_000, 0)
 	file := Attachment{Kind: AttachmentFile, Path: filepath.Join(t.TempDir(), "notes.txt")}
 
-	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "", reqID("1"), "what is this?", SendContext{Sandbox: &createInSandbox, Attachments: []Attachment{file}, PermissionMode: permissions.ModeManual})
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "", reqID("1"), "what is this?", SendContext{Sandbox: &createInSandbox, Attachments: []Attachment{file}, PermissionMode: permissions.ModeManual, SandboxDefaultsRevision: unwrittenDefaults})
 
 	assert.ErrorIs(t, err, ErrChatContextFull)
 	assert.Zero(t, tableCount(t, s.db, "chats"))
