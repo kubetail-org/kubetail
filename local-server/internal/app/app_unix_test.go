@@ -272,7 +272,7 @@ func TestTheSandboxConsoleReadsTheClusterAndChangesNothing(t *testing.T) {
 	command := `cat ` + filepath.Join(granted, "note") + `; kubectl get pods -o json | jq '.items | length'; kubectl delete pod x --wait=false`
 	body, err := json.Marshal(command)
 	require.NoError(t, err)
-	raw = graphql(t, e.url, `mutation { sandboxConsoleRun(command: `+string(body)+`, clusterID: "`+e.clusterID+`", network: false) }`)
+	raw = graphql(t, e.url, `mutation { sandboxConsoleRun(command: `+string(body)+`, clusterID: "`+e.clusterID+`", fullNetwork: false) }`)
 	require.Contains(t, raw, `"sandboxConsoleRun":1`, raw)
 
 	var output string

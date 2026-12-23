@@ -54,7 +54,7 @@ func (s *service) checkSandboxPatch(patch SandboxSettingsPatch) error {
 		return ErrBadRequest
 	}
 	sandbox := patch.appliedTo(SandboxSettings{Enabled: true})
-	if !sandbox.Enabled && !s.sandboxState.Available || sandbox.Capabilities.Network && !s.sandboxState.NetworkAvailable {
+	if !sandbox.Enabled && !s.sandboxState.Available || sandbox.Capabilities.FullNetwork && !s.sandboxState.NetworkAvailable {
 		return ErrBadRequest
 	}
 	for _, platform := range patch.Capabilities.Platforms() {
@@ -176,6 +176,6 @@ func (b *briefing) told() (session.Sandbox, bool) {
 	if b.section == "" {
 		return session.Sandbox{}, false
 	}
-	network := b.sandbox.Enabled && b.sandbox.Capabilities.Network && b.s.sandboxState.NetworkAvailable
-	return session.Sandbox{Enabled: b.sandbox.Enabled, Network: network}, true
+	network := b.sandbox.Enabled && b.sandbox.Capabilities.FullNetwork && b.s.sandboxState.NetworkAvailable
+	return session.Sandbox{Enabled: b.sandbox.Enabled, FullNetwork: network}, true
 }

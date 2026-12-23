@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The switch between the sandboxed commands of the chat's next run reaching the
-// internet and not. Turning it on is said in a dialog before it is done; turning
+// The switch between the sandboxed commands of the chat's next run having full
+// network access and not. Turning it on is said in a dialog before it is done; turning
 // it off needs no warning. It draws the value it is handed and never its own.
 import { Button } from '@kubetail/ui/elements/button';
 import { Switch } from '@kubetail/ui/elements/switch';
@@ -23,16 +23,16 @@ import { Dialog } from '@/components/primitives/dialog';
 
 import { APPLIES_FROM, RUNNING_WORK_KEEPS } from './when-settings-apply';
 
-type NetworkSwitchProps = {
-  /** `SandboxSettings.capabilities.network`, undefined until the chat is known. */
-  network: boolean | undefined;
-  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
+type FullNetworkSwitchProps = {
+  /** `SandboxSettings.capabilities.fullNetwork`, undefined until the chat is known. */
+  fullNetwork: boolean | undefined;
+  /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
   available: boolean | undefined;
   disabled: boolean;
-  onSwitch: (network: boolean) => void;
+  onSwitch: (fullNetwork: boolean) => void;
 };
 
-export function NetworkSwitch({ network, available, disabled, onSwitch }: NetworkSwitchProps) {
+export function FullNetworkSwitch({ fullNetwork, available, disabled, onSwitch }: FullNetworkSwitchProps) {
   const [confirming, setConfirming] = useState(false);
 
   const confirm = () => {
@@ -43,21 +43,22 @@ export function NetworkSwitch({ network, available, disabled, onSwitch }: Networ
   return (
     <>
       <Switch
-        aria-label="Give this chat's commands the internet"
-        checked={network === true}
-        // Off is always allowed, so a switch left on where network is gone can still go.
-        disabled={network === undefined || disabled || (!network && available !== true)}
+        aria-label="Give this chat's commands full network access"
+        checked={fullNetwork === true}
+        // Off is always allowed, so a switch left on where full network access is gone can still go.
+        disabled={fullNetwork === undefined || disabled || (!fullNetwork && available !== true)}
         onCheckedChange={(on) => (on ? setConfirming(true) : onSwitch(false))}
       />
       <Dialog
         open={confirming}
         onOpenChange={(open) => !open && setConfirming(false)}
-        title="Give this chat's commands the internet?"
+        title="Give this chat's commands full network access?"
         description={
-          'Commands in this chat can reach any server on the internet, and send it what they read: ' +
+          'Commands in this chat can reach any server on the internet or your local network, but not services on this computer. ' +
+          'They can send a server what they read: ' +
           'cluster data, your workspace and any folder you have granted. ' +
           'They still hold no credential and cannot read your other private files. ' +
-          'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself. ' +
+          'This chat remembers this setting. If you turn the sandbox off and on again, full network access comes back on by itself. ' +
           `This applies ${APPLIES_FROM} ${RUNNING_WORK_KEEPS}`
         }
       >
@@ -66,7 +67,7 @@ export function NetworkSwitch({ network, available, disabled, onSwitch }: Networ
             Cancel
           </Button>
           <Button type="button" onClick={confirm}>
-            Turn network on
+            Turn on full network access
           </Button>
         </div>
       </Dialog>

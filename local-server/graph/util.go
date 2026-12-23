@@ -652,11 +652,11 @@ func (r *Resolver) sandboxDefaultAnswer(d settings.SandboxDefault, err error) (*
 // sandboxDefaultOf is d as the wire spells it, a platform the build lacks left out.
 func (r *Resolver) sandboxDefaultOf(d settings.SandboxDefault) *model.SandboxDefault {
 	return &model.SandboxDefault{Enabled: &d.Enabled, Capabilities: &model.SandboxCapabilityDefaults{
-		Network: &d.Network,
-		AWS:     ofPlatform(r, permissions.AWS, d.AWS),
-		Github:  ofPlatform(r, permissions.GitHub, d.GitHub),
-		GCP:     ofPlatform(r, permissions.GCP, d.GCP),
-		Azure:   ofPlatform(r, permissions.Azure, d.Azure),
+		FullNetwork: &d.FullNetwork,
+		AWS:         ofPlatform(r, permissions.AWS, d.AWS),
+		Github:      ofPlatform(r, permissions.GitHub, d.GitHub),
+		GCP:         ofPlatform(r, permissions.GCP, d.GCP),
+		Azure:       ofPlatform(r, permissions.Azure, d.Azure),
 	}}
 }
 
@@ -664,7 +664,7 @@ func (r *Resolver) sandboxDefaultOf(d settings.SandboxDefault) *model.SandboxDef
 // cloud platform the build lacks.
 func (r *Resolver) sandboxDefaultPatch(p chat.SandboxSettingsPatch) (settings.SandboxDefaultPatch, error) {
 	c := p.Capabilities
-	patch := settings.SandboxDefaultPatch{Enabled: p.Enabled, Network: c.Network, AWS: c.AWS, GitHub: c.GitHub, GCP: c.GCP, Azure: c.Azure}
+	patch := settings.SandboxDefaultPatch{Enabled: p.Enabled, FullNetwork: c.FullNetwork, AWS: c.AWS, GitHub: c.GitHub, GCP: c.GCP, Azure: c.Azure}
 	if patch == (settings.SandboxDefaultPatch{}) {
 		return patch, gqlerrors.NewValidationError("sandbox-default", "Name a default to change.")
 	}
@@ -748,7 +748,7 @@ func sandboxConsoleRunOf(run *bash.ConsoleRun) *model.SandboxConsoleRun {
 		return nil
 	}
 	out := &model.SandboxConsoleRun{
-		Number: run.Number, Command: run.Command, Network: run.Network, Running: run.Running,
+		Number: run.Number, Command: run.Command, FullNetwork: run.FullNetwork, Running: run.Running,
 		Output: run.Output, Discarded: run.Discarded, ExitCode: run.ExitCode,
 		DurationMs: int(run.Duration.Milliseconds()),
 	}

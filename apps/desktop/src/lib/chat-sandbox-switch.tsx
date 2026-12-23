@@ -30,7 +30,7 @@ const ChatSandboxSetMutation = graphql(`
       sandbox {
         enabled
         capabilities {
-          network
+          fullNetwork
           aws
           github
           gcp

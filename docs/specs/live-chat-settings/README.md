@@ -26,7 +26,7 @@ For example, a chat on `prod` is at **Manual**. The user asks the agent to roll 
 
 **A chat has three settings, set in its composer**:
 
-- **sandbox**: on or off, with its capabilities: network, and each cloud platform its commands reach. Each is on or off, kept while the sandbox is off and applied in it;
+- **sandbox**: on or off, with its capabilities: full network access, and each cloud platform its commands reach. Each is on or off, kept while the sandbox is off and applied in it;
 - **permission mode**: `ReadOnly`, `Manual` or `Auto` (Read-only, Manual and Auto in the UI);
 - **model**: a provider, a model and an effort.
 
@@ -39,7 +39,7 @@ For example, a chat on `prod` is at **Manual**. The user asks the agent to roll 
 - **Rules**: allow, ask and deny. A deny rule added mid-run refuses the next matching action.
 - **Folder grants**, in each of their scopes.
 - **Cloud accounts' modes**, which cap every run, and **each cloud platform's switch**, which stops the platform for every run.
-- **The machine's network**: where a sandboxed command cannot be given the internet, none gets it.
+- **The machine's network**: where a sandboxed command cannot be given full network access, none gets it.
 - **The user's variables and the sandbox `PATH`**, at each command.
 
 **A send proves no setting.** Its run takes the chat's mode and sandbox as its transaction reads them.

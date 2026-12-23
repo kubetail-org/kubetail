@@ -33,8 +33,9 @@ type SandboxSettings struct {
 // SandboxCapabilities is what the sandboxed commands reach beyond the sandbox:
 // a field per capability, never a map, so a Chat stays comparable by value.
 type SandboxCapabilities struct {
-	// Network is the internet.
-	Network bool
+	// FullNetwork is the internet and the local network, never this machine's own
+	// loopback.
+	FullNetwork bool
 	// Each cloud platform is reached as the user, while its Settings switch is on.
 	AWS, GitHub, GCP, Azure bool
 }
@@ -49,7 +50,7 @@ type SandboxSettingsPatch struct {
 // SandboxCapabilitiesPatch is a change to a record's capabilities: nil leaves one
 // as it is.
 type SandboxCapabilitiesPatch struct {
-	Network, AWS, GitHub, GCP, Azure *bool
+	FullNetwork, AWS, GitHub, GCP, Azure *bool
 }
 
 // appliedTo is s with the fields p names changed.
@@ -72,7 +73,7 @@ type sandboxCapability struct {
 	byDefault bool
 	field     func(*SandboxCapabilities) *bool
 	patched   func(SandboxCapabilitiesPatch) *bool
-	// platform is the cloud platform it reaches, "" for network.
+	// platform is the cloud platform it reaches, "" for full network access.
 	platform permissions.Target
 }
 
@@ -80,9 +81,9 @@ type sandboxCapability struct {
 // read and the patch all range over it.
 var sandboxCapabilities = []sandboxCapability{
 	{
-		key: "network", byDefault: false,
-		field:   func(c *SandboxCapabilities) *bool { return &c.Network },
-		patched: func(p SandboxCapabilitiesPatch) *bool { return p.Network },
+		key: "fullNetwork", byDefault: false,
+		field:   func(c *SandboxCapabilities) *bool { return &c.FullNetwork },
+		patched: func(p SandboxCapabilitiesPatch) *bool { return p.FullNetwork },
 	},
 	platformCapability(permissions.AWS,
 		func(c *SandboxCapabilities) *bool { return &c.AWS },

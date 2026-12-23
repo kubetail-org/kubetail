@@ -287,10 +287,10 @@ describe('a send', () => {
   it("keeps each of a new chat's sandbox settings, until the send that creates it", async () => {
     const { result } = renderOutbox(null);
     expect(result.current.sandbox).toEqual({});
-    act(() => result.current.setSandbox({ capabilities: { network: true } }));
+    act(() => result.current.setSandbox({ capabilities: { fullNetwork: true } }));
     act(() => result.current.setSandbox({ capabilities: { aws: false } }));
     act(() => result.current.setSandbox({ enabled: false }));
-    expect(result.current.sandbox).toEqual({ enabled: false, capabilities: { network: true, aws: false } });
+    expect(result.current.sandbox).toEqual({ enabled: false, capabilities: { fullNetwork: true, aws: false } });
 
     act(() => result.current.setDraft('hello'));
     await submit(result);

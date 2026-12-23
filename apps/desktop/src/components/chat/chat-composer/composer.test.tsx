@@ -312,7 +312,7 @@ async function browse(user: ReturnType<typeof userEvent.setup>, provider: string
 }
 
 // The open sandbox popup's switch.
-const networkSwitch = () => screen.findByRole('switch', { name: "Give this chat's commands the internet" });
+const networkSwitch = () => screen.findByRole('switch', { name: "Give this chat's commands full network access" });
 const chatSwitch = () => screen.findByRole('switch', { name: 'Run this chat in the sandbox' });
 
 // Moves the open sandbox popup's switch outside, through its dialog.
@@ -454,18 +454,18 @@ describe('ChatComposer', () => {
     expect(screen.queryByRole('button', { name: /allowed/ })).toBeNull();
   });
 
-  const NETWORK_DIALOG = "Give this chat's commands the internet?";
+  const NETWORK_DIALOG = "Give this chat's commands full network access?";
 
   async function turnNetworkOn(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await networkSwitch());
-    await user.click(button('Turn network on'));
+    await user.click(button('Turn on full network access'));
   }
 
   // The new-chat composer outlives a cluster switch, so a dialog opened for one
   // cluster's chat never turns on another's.
   it("drops a new chat's network dialog when its cluster changes", async () => {
     const user = userEvent.setup();
-    const props = { chatID: null, sandboxAvailable: true, networkAvailable: true };
+    const props = { chatID: null, sandboxAvailable: true, fullNetworkAvailable: true };
     const view = renderComposer(props);
     await user.click(sandboxButton()!);
     await user.click(await networkSwitch());
@@ -473,24 +473,24 @@ describe('ChatComposer', () => {
 
     view.rerender({ ...props, clusterID: '2' });
     expect(screen.queryByText(NETWORK_DIALOG)).toBeNull();
-    expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
   });
 
   it("hands an open chat's network to its caller", async () => {
     const user = userEvent.setup();
     const onSwitchSandbox = vi.fn();
-    renderComposer({ sandboxAvailable: true, networkAvailable: true, onSwitchSandbox });
+    renderComposer({ sandboxAvailable: true, fullNetworkAvailable: true, onSwitchSandbox });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
-    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { network: true } });
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { fullNetwork: true } });
   });
 
   // Neither the old side nor the pressed one is sure until the watch shows the commit.
   it.each([
-    ['in', IN, 'Sandbox, no network', 'Permission mode: Read-only'],
+    ['in', IN, 'Sandbox, full network off', 'Permission mode: Read-only'],
     ['outside', OUTSIDE, 'Sandbox disabled', 'Permission mode: Manual'],
   ])('says no side and no mode until a press %s is confirmed', (_, sandbox, name, mode) => {
-    const chat = { sandboxAvailable: true, networkAvailable: true, sandbox, permissionMode: 'ReadOnly' as const };
+    const chat = { sandboxAvailable: true, fullNetworkAvailable: true, sandbox, permissionMode: 'ReadOnly' as const };
     const view = renderComposer({ ...chat, sandboxPending: true });
     expect(sandboxButton()).toHaveAccessibleName('Sandbox, updating');
     expect(screen.queryByRole('button', { name: /^Permission mode/ })).toBeNull();
@@ -504,16 +504,16 @@ describe('ChatComposer', () => {
   it("takes a press of an open chat's sandbox while a switch is in flight", async () => {
     const user = userEvent.setup();
     const onSwitchSandbox = vi.fn();
-    renderComposer({ sandboxAvailable: true, networkAvailable: true, switching: true, onSwitchSandbox });
+    renderComposer({ sandboxAvailable: true, fullNetworkAvailable: true, switching: true, onSwitchSandbox });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
-    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { network: true } });
+    expect(onSwitchSandbox).toHaveBeenCalledExactlyOnceWith({ capabilities: { fullNetwork: true } });
   });
 
   // A new chat keeps its sandbox on its entry, and the send that creates it names it whole.
   it("sends a new chat's record with its create, network kept outside the sandbox", async () => {
     const user = userEvent.setup();
-    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    renderComposer({ chatID: null, sandboxAvailable: true, fullNetworkAvailable: true });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
     await switchOutside(user);
@@ -527,20 +527,20 @@ describe('ChatComposer', () => {
       sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
     });
     // The created chat has it now; the next new chat starts at the default.
-    await waitFor(() => expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network'));
+    await waitFor(() => expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off'));
   });
 
   // Retry resends the held create as it left, so its sandbox is shown and fixed.
   it("holds a new chat's network with a held send, and Retry resends it", async () => {
     const user = userEvent.setup();
     sendMock.mockResolvedValue(dropped());
-    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    renderComposer({ chatID: null, sandboxAvailable: true, fullNetworkAvailable: true });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
     await user.keyboard('{Escape}');
     type('hello');
     await click('Send');
-    expect(sandboxButton()).toHaveAccessibleName('Sandbox, network on');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network on');
     await user.click(sandboxButton()!);
     expect(await networkSwitch()).toHaveAttribute('aria-disabled', 'true');
     await user.keyboard('{Escape}');
@@ -555,7 +555,7 @@ describe('ChatComposer', () => {
     const user = userEvent.setup();
     cloudWatch.current = [{ target: 'AWS', enabled: true }];
     const sandbox = { enabled: true, capabilities: capabilitiesOf(false, { aws: true, gcp: true }) };
-    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true, sandbox });
+    renderComposer({ chatID: null, sandboxAvailable: true, fullNetworkAvailable: true, sandbox });
     await user.click(sandboxButton()!);
     await user.click(await screen.findByRole('switch', { name: "Let this chat's commands use AWS" }));
     await turnNetworkOn(user);
@@ -571,8 +571,8 @@ describe('ChatComposer', () => {
   it('starts a default of network on as off where the machine has none', async () => {
     const user = userEvent.setup();
     const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
-    renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: false, sandbox });
-    expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network');
+    renderComposer({ chatID: null, sandboxAvailable: true, fullNetworkAvailable: false, sandbox });
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
     await user.click(sandboxButton()!);
     expect(await networkSwitch()).not.toBeChecked();
     await user.keyboard('{Escape}');
@@ -584,17 +584,22 @@ describe('ChatComposer', () => {
 
   it('holds a new chat with network on until the machine says whether it has any', async () => {
     const sandbox = { enabled: true, capabilities: capabilitiesOf(true) };
-    const view = renderComposer({ chatID: null, sandboxAvailable: undefined, networkAvailable: undefined, sandbox });
+    const view = renderComposer({
+      chatID: null,
+      sandboxAvailable: undefined,
+      fullNetworkAvailable: undefined,
+      sandbox,
+    });
     type('hello');
     expect(button('Send')).toBeDisabled();
 
-    view.rerender({ chatID: null, sandboxAvailable: true, networkAvailable: true, sandbox });
+    view.rerender({ chatID: null, sandboxAvailable: true, fullNetworkAvailable: true, sandbox });
     await click('Send');
     expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox });
   });
 
   it('says the network could not be read while a new chat waits on it, and reads it again', async () => {
-    const line = 'Whether this computer can give a chat network could not be read.';
+    const line = 'Whether this computer can give a chat full network access could not be read.';
     const onRetrySandbox = vi.fn();
     const props = { chatID: null, sandboxReadFailed: true, onRetrySandbox };
     const view = renderComposer({ ...props, sandbox: { enabled: true, capabilities: capabilitiesOf(true) } });
@@ -626,15 +631,15 @@ describe('ChatComposer', () => {
   // Another cluster's new chat starts at its own defaults, not at what was set for this one.
   it("keeps a new chat's capabilities to its cluster", async () => {
     const user = userEvent.setup();
-    const props = { chatID: null, sandboxAvailable: true, networkAvailable: true };
+    const props = { chatID: null, sandboxAvailable: true, fullNetworkAvailable: true };
     const view = renderComposer(props);
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
     await user.keyboard('{Escape}');
-    expect(sandboxButton()).toHaveAccessibleName('Sandbox, network on');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network on');
 
     view.rerender({ ...props, clusterID: '2' });
-    expect(sandboxButton()).toHaveAccessibleName('Sandbox, no network');
+    expect(sandboxButton()).toHaveAccessibleName('Sandbox, full network off');
   });
 
   // An open chat's commands run under its record as it is then, so a send names none.
@@ -649,11 +654,11 @@ describe('ChatComposer', () => {
   // machine that lost its sandbox draws no switch to turn it off.
   it('creates with no network where the machine lost it', async () => {
     const user = userEvent.setup();
-    const view = renderComposer({ chatID: null, sandboxAvailable: true, networkAvailable: true });
+    const view = renderComposer({ chatID: null, sandboxAvailable: true, fullNetworkAvailable: true });
     await user.click(sandboxButton()!);
     await turnNetworkOn(user);
     await user.keyboard('{Escape}');
-    view.rerender({ chatID: null, sandboxAvailable: false, networkAvailable: false });
+    view.rerender({ chatID: null, sandboxAvailable: false, fullNetworkAvailable: false });
     type('hello');
     await click('Send');
     expect(sendMock.mock.calls[0][0]).toMatchObject({ sandbox: IN });
@@ -661,9 +666,11 @@ describe('ChatComposer', () => {
 
   it('says in the popup why the machine has no network', async () => {
     const user = userEvent.setup();
-    renderComposer({ sandboxAvailable: true, networkAvailable: false, networkReason: 'pasta not found' });
+    renderComposer({ sandboxAvailable: true, fullNetworkAvailable: false, fullNetworkReason: 'pasta not found' });
     await user.click(sandboxButton()!);
-    expect(await screen.findByText('No network on this machine: pasta not found')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Full network access is unavailable on this computer: pasta not found'),
+    ).toBeInTheDocument();
   });
 
   it('keeps spellcheck in the box but no other suggestions', () => {

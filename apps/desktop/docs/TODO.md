@@ -1134,7 +1134,7 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   bucket the user names in Settings, and buckets named there as the login's own.
 
 - **Let a sandboxed `gh` follow GitHub's download links.** Workflow logs, artifacts, archives and
-  release assets answer with a signed link to another host, which a run with network off cannot
+  release assets answer with a signed link to another host, which a run without full network access cannot
   reach, and `gh release download` and `gh run download` dial `api.github.com` themselves
   ([ADR](../../../local-server/docs/adr/2026-11-17-a-sandboxed-command-reaches-github-over-plain-http-at-ghs-own-host-name.md)).
   Following a short list of GitHub's download hosts from Local-Server would make them work, and
@@ -1163,8 +1163,8 @@ risk stays distinguishable from an unnoticed one, and is not repeated here.
   panel. Each is on until the user turns it off
   ([ADR](../../../local-server/docs/adr/2026-11-18-every-cloud-platform-is-on-until-the-user-turns-it-off.md)), so today only
   a `sandboxCloudAccessSet` call turns one off. Each row says, for the named cloud platform: sandboxed commands
-  read your account without asking; what they read is sent to the model's provider; with network on
-  a command can send it anywhere; a change asks first; nothing that answers a credential works.
+  read your account without asking; what they read is sent to the model's provider; with full
+  network access a command can send it anywhere; a change asks first; nothing that answers a credential works.
   Off, no run reaches the platform, whatever its chat's capability says.
   Then one line of the cloud platform's own, held by the webview beside its name. AWS's line: *An
   object's contents ask first.* GitHub's line: *Private repositories are read without asking.*

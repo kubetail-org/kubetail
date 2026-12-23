@@ -296,14 +296,14 @@ func (a Action) Kind() ActionKind {
 
 // CommandAction is a command: Text is what the shell receives, byte for byte;
 // Cwd is where it started, empty when the call never reached the gate;
-// Background is a command that keeps running after its call answers; Network
-// is a call that asked for the internet, which changes nothing outside the
+// Background is a command that keeps running after its call answers; FullNetwork
+// is a call that asked for full network access, which changes nothing outside the
 // sandbox.
 type CommandAction struct {
-	Text       string `json:"text"`
-	Cwd        string `json:"cwd"`
-	Background bool   `json:"background"`
-	Network    bool   `json:"network"`
+	Text        string `json:"text"`
+	Cwd         string `json:"cwd"`
+	Background  bool   `json:"background"`
+	FullNetwork bool   `json:"fullNetwork"`
 	// Sandboxed is whether a sandbox confined the command, off its row.
 	Sandboxed bool `json:"sandboxed"`
 	// Env is the user's variables a command outside the sandbox was shown

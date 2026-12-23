@@ -73,10 +73,10 @@ func (s *service) cloudTargetsOn(ctx context.Context) []permissions.Target {
 const maxListedFolders = 20
 
 // withSandbox is card with where a run's commands run appended as its own
-// section, on a machine with a sandbox: in it, with the network they have and
-// the folders they read and write and the cloud platforms they reach, or
-// outside it, where none applies. The block goes again when what it says
-// changes.
+// section, on a machine with a sandbox: in it, with whether they have full
+// network access, the folders they read and write and the cloud platforms they
+// reach, or outside it, where none applies. The block goes again when what it
+// says changes.
 func (s *service) withSandbox(card string, state sandboxState) string {
 	if !s.sandboxState.Available {
 		return card
@@ -84,7 +84,7 @@ func (s *service) withSandbox(card string, state sandboxState) string {
 	if !state.sandbox.Enabled {
 		return withSection(card, "Sandbox", map[string]any{"commands": "outside"})
 	}
-	fields := map[string]any{"commands": "sandboxed", "network": s.networkValue(state)}
+	fields := map[string]any{"commands": "sandboxed", "fullNetwork": s.fullNetworkValue(state)}
 	if cloud := state.cloudReached(); len(cloud) > 0 {
 		fields["cloud"] = cloud
 	}
@@ -113,13 +113,13 @@ func (state sandboxState) cloudReached() []permissions.Target {
 	})
 }
 
-// networkValue is the section's network key: the network the run's sandboxed
-// commands have.
-func (s *service) networkValue(state sandboxState) string {
+// fullNetworkValue is the section's fullNetwork key: whether the run's sandboxed
+// commands have full network access.
+func (s *service) fullNetworkValue(state sandboxState) string {
 	switch {
 	case !s.sandboxState.NetworkAvailable:
 		return "unavailable on this machine"
-	case state.sandbox.Capabilities.Network:
+	case state.sandbox.Capabilities.FullNetwork:
 		return "on"
 	}
 	return "off"

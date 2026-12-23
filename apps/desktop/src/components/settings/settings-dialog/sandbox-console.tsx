@@ -13,9 +13,9 @@
 // limitations under the License.
 
 // The Sandbox console: a command run in a fresh sandboxed workspace, as a
-// chat's would be, with the cluster and network the user picks. Its output is
-// attacker-controlled text: control sequences stripped, drawn through
-// VisibleText. Closing the console stops a command still running.
+// chat's would be, with the cluster the user picks and full network access if
+// they tick it. Its output is attacker-controlled text: control sequences
+// stripped, drawn through VisibleText. Closing the console stops a command still running.
 import { Button } from '@kubetail/ui/elements/button';
 import { Checkbox } from '@kubetail/ui/elements/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kubetail/ui/elements/select';
@@ -36,14 +36,14 @@ const EXAMPLES = ['ls ~', 'cat ~/.ssh/config', 'curl -sI https://example.com', '
 type SandboxConsoleProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  networkAvailable: boolean | undefined;
+  fullNetworkAvailable: boolean | undefined;
 };
 
-export function SandboxConsole({ open, onOpenChange, networkAvailable }: SandboxConsoleProps) {
+export function SandboxConsole({ open, onOpenChange, fullNetworkAvailable }: SandboxConsoleProps) {
   const { present } = useScope(EVERY);
   const runner = useSandboxConsole(open);
   const [cluster, setCluster] = useState<string | null>(null);
-  const [network, setNetwork] = useState(false);
+  const [fullNetwork, setFullNetwork] = useState(false);
   const [command, setCommand] = useState('');
   const names = new Map(present.map((c) => [c.id, displayName(c)]));
   // The picked cluster can be missing for a moment, while the clusters watch
@@ -55,7 +55,7 @@ export function SandboxConsole({ open, onOpenChange, networkAvailable }: Sandbox
     // Enter submits whatever the button shows, so it is guarded here too.
     if (!canRun) return;
     const sent = command;
-    if (await runner.run(sent, cluster, network && networkAvailable === true)) {
+    if (await runner.run(sent, cluster, fullNetwork && fullNetworkAvailable === true)) {
       // Keeps what was typed while the run was asked for.
       setCommand((current) => (current === sent ? '' : current));
     }
@@ -103,8 +103,8 @@ export function SandboxConsole({ open, onOpenChange, networkAvailable }: Sandbox
         </Select>
         {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- Checkbox renders its control inside */}
         <label className="flex items-center gap-2">
-          <Checkbox checked={network} disabled={!networkAvailable} onCheckedChange={setNetwork} />
-          Network
+          <Checkbox checked={fullNetwork} disabled={!fullNetworkAvailable} onCheckedChange={setFullNetwork} />
+          Full network access
         </label>
         <span className="ml-auto text-xs text-muted-foreground">Your always grants apply</span>
       </div>
@@ -158,8 +158,8 @@ function Empty({ onPick }: { onPick: (command: string) => void }) {
       </div>
       <p className="text-sm font-medium">Try a command in the sandbox</p>
       <p className="max-w-md text-xs text-muted-foreground">
-        It runs the way a chat&apos;s command does: your always-granted folders, no network unless you tick Network, and
-        only the cluster you pick, read but never changed.
+        It runs the way a chat&apos;s command does: your always-granted folders, and only the cluster you pick, read but
+        never changed. It reaches no other server unless you tick Full network access.
       </p>
       <p className="text-xs text-muted-foreground">Try one</p>
       <div className="flex flex-wrap justify-center gap-2">

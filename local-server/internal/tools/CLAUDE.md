@@ -198,7 +198,7 @@ ships yet.
 that passed the probe on Linux, and a sandbox with no shell clears the network answer with it
 (`TestNoShellOffersNoNetwork`). Tests that want bash whatever the machine's login shell clear
 `SHELL`. `make generate-local-server-prompts` pins the tool's words (`bash/prompts/`). A tool with no
-sandbox offers no `network`: `Definition` drops it, and `parse` still reads it. Bash's per-call bound
+sandbox offers no `full_network`: `Definition` drops it, and `parse` still reads it. Bash's per-call bound
 is its own timeout plus `killGrace` plus `callMargin`, so a timed-out command answers with its own
 result. → [the bash tool](../../../apps/desktop/docs/security/2026-09-18-bash-tool.md), [bash offered to every
 turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.md).
@@ -209,7 +209,7 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
   first `Prompt` starts one read for every turn, and a turn waits only until its own context ends.
 - **The gate picks the side**: sandboxed = the tool has a sandbox and `Session.Sandbox` is enabled;
   the model has no say. A sandboxed call on a sandbox that `Confines` runs unasked except for
-  network (`networkFor`). **The run takes its side, network and platforms from the approval, never the
+  full network access (`networkFor`). **The run takes its side, network and platforms from the approval, never the
   session**, and one naming no side starts nothing. →
   [ADR](../../../apps/desktop/docs/adr/2026-09-28-the-sandbox-is-the-gate-for-a-sandboxed-command.md),
   [network is the user's switch](../../../apps/desktop/docs/security/2026-10-04-network-is-the-users-switch.md).

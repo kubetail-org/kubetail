@@ -1668,7 +1668,7 @@ func mutate(t *testing.T, srv *httptest.Server, query string) map[string]any {
 func TestChatSendReturnsTheAnswerRow(t *testing.T) {
 	srv := newChatServer(t)
 
-	data := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	data := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "how many pods?") {
 		seq role status model effort thinking provider { id label } content
 	} }`)
@@ -1777,7 +1777,7 @@ func TestChatSendHandsItsDashboardContextToTheService(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: rec}))
 	defer srv.Close()
 	send := func(dashboard string) *chat.DashboardContext {
-		mutate(t, srv, `mutation { chatSend(mode: Dashboard, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+		mutate(t, srv, `mutation { chatSend(mode: Dashboard, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 			requestID: "`+appdb.NewID()+`", content: "what's this?"`+dashboard+`) { id } }`)
 		return testutil.Recv(t, rec.dashboards, "the send")
 	}
@@ -1811,7 +1811,7 @@ func TestChatSendHandsItsAttachmentsToTheService(t *testing.T) {
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{ChatSvc: rec}))
 	defer srv.Close()
 	send := func(attachments string) []chat.Attachment {
-		mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+		mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 			requestID: "`+appdb.NewID()+`", content: "what's this?"`+attachments+`) { id } }`)
 		return testutil.Recv(t, rec.attachments, "the send")
 	}
@@ -1831,7 +1831,7 @@ func TestChatSendNamesTheRefusedAttachment(t *testing.T) {
 	defer srv.Close()
 
 	for _, mutation := range []string{
-		`chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
+		`chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
 		`chatResend(chatID: \"c\", fromID: \"u\", providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id }`,
 	} {
 		raw := postGQL(t, srv.URL, `{"query":"mutation { `+mutation+` }"}`)
@@ -1847,7 +1847,7 @@ func TestChatSendNamesTheRefusedAttachment(t *testing.T) {
 func TestChatSendRefusesADashboardContextOutsideDashboardMode(t *testing.T) {
 	srv := newChatServer(t)
 
-	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\", dashboard: {view: {page: OVERVIEW, filter: \"\"}}) { id } }"}`)
+	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\", dashboard: {view: {page: OVERVIEW, filter: \"\"}}) { id } }"}`)
 
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`)
 }
@@ -1864,7 +1864,7 @@ func chatFrames(t *testing.T, srv *httptest.Server, query string) (*http.Respons
 // mutation answers true whether or not there was anything to stop.
 func TestChatCancelOfAnIdleChatAnswersTrue(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -1877,7 +1877,7 @@ func TestChatCancelOfAnIdleChatAnswersTrue(t *testing.T) {
 // true too, since the row the caller asked to be rid of is gone either way.
 func TestChatDeleteTakesTheChatOffTheList(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -1893,7 +1893,7 @@ func TestChatDeleteTakesTheChatOffTheList(t *testing.T) {
 // title and moves updatedAt.
 func TestChatRenameServesTheCommittedChat(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -1913,7 +1913,7 @@ func TestChatRenameServesTheCommittedChat(t *testing.T) {
 // other sends all say Chat, so this is the one that carries Dashboard through.
 func TestChatSendWithNoChatCreatesOne(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Dashboard, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Dashboard, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -1928,7 +1928,7 @@ func TestChatSendWithNoChatCreatesOne(t *testing.T) {
 // when the chat fails to resolve. The Bookmark names none.
 func TestChatCollectionWatchFramesCarryTheChatsID(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -1946,7 +1946,7 @@ func TestChatCollectionWatchFramesCarryTheChatsID(t *testing.T) {
 // webview detects it by type.
 func TestChatCollectionWatchClosesItsSnapshotWithABookmark(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "how many pods?") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -1965,7 +1965,7 @@ func TestChatCollectionWatchClosesItsSnapshotWithABookmark(t *testing.T) {
 // while the answer is still streaming and a time once its run has finished.
 func TestChatMessageCollectionWatchCarriesTheAnswerToCompletion(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID finishedAt } }`)
 	answer := sent["chatSend"].(map[string]any)
 	assert.Nil(t, answer["finishedAt"], "a streaming answer has not finished")
@@ -1985,7 +1985,7 @@ func TestChatMessageCollectionWatchCarriesTheAnswerToCompletion(t *testing.T) {
 // its own, and the Bookmark carries the read's revision and every other frame none.
 func TestChatMessageCollectionWatchCarriesTheRevisions(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID commitRevision } }`)
 	answer := sent["chatSend"].(map[string]any)
 	assert.Equal(t, float64(1), answer["commitRevision"])
@@ -2005,14 +2005,14 @@ func TestChatMessageCollectionWatchCarriesTheRevisions(t *testing.T) {
 // the answer as far as it has streamed, and the Bookmark; then the answer's changes.
 func TestChatMessageCollectionWatchIsScopedAndStreamsChanges(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
-	mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "first") { chatID } }`)
 	// A route, so the first chat's turn cannot take the staged reply.
 	second := fake.Route("second")
 	second.SetReply(llm.Chunk{Kind: llm.ChunkThinking, Text: "so far"}, llm.Chunk{Text: "done"})
 	gate := make(chan struct{})
 	second.SetGate(gate)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "second") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	query := `subscription { chatMessageCollectionWatch(chatID: "` + chatID + `") { type message { chatID seq role status thinking } } }`
@@ -2051,7 +2051,7 @@ func TestChatMessageCollectionWatchIsScopedAndStreamsChanges(t *testing.T) {
 // null rather than a row labelled by an empty id, and the effort is empty.
 func TestAQuestionNamesNoProvider(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv,
@@ -2070,7 +2070,7 @@ func TestAQuestionNamesNoProvider(t *testing.T) {
 // one: still a card, still first.
 func TestAQuestionCarriesTheClusterCardFirst(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv,
@@ -2094,7 +2094,7 @@ func TestAQuestionCarriesTheClusterCardFirst(t *testing.T) {
 // id, with no dialect: what was run on is known, what it spoke is not.
 func TestAMessageOutlivesItsProvidersRow(t *testing.T) {
 	srv, db, _ := newChatServerOver(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	_, err := db.Write.Exec(`UPDATE agent_runs SET provider = 'gone'`)
 	require.NoError(t, err)
@@ -2126,7 +2126,7 @@ func TestARefusedSendCarriesItsCode(t *testing.T) {
 func TestChatSendForwardsAClusterRefusal(t *testing.T) {
 	srv := newChatServer(t)
 
-	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"999\", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
+	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"999\", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
 
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_RECORD_NOT_FOUND"`)
 }
@@ -2145,7 +2145,7 @@ func TestAChatRefusalCarriesItsCode(t *testing.T) {
 // chatRefusals (TestTheChatRefusalTableIsPinned holds the count).
 func TestChatRefusalsCarryTheirCode(t *testing.T) {
 	send := func(effort string) string {
-		return `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"` + effort +
+		return `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: \"fake\", modelID: \"fake\", effort: \"` + effort +
 			`\", requestID: \"` + appdb.NewID() + `\", content: \"hi\") { id } }"}`
 	}
 	for _, tc := range []struct {
@@ -2325,7 +2325,7 @@ func TestApprovalDecideReachesTheService(t *testing.T) {
 func TestAMessageCarriesItsToolCalls(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"ls","description":"List files"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID toolCalls { id } } }`)
 	answer := sent["chatSend"].(map[string]any)
 	assert.Equal(t, []any{}, answer["toolCalls"], "a new answer has none")
@@ -2356,7 +2356,7 @@ func TestAMessageCarriesItsToolCalls(t *testing.T) {
 func TestToolCallCarriesItsSandboxActions(t *testing.T) {
 	srv, db, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"kubectl delete pod x"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	query := `subscription { chatMessageCollectionWatch(chatID: "` + chatID + `") {
@@ -2425,7 +2425,7 @@ func TestToolCallCarriesItsSandboxActions(t *testing.T) {
 func TestAMessageCarriesAMemoryCallsScope(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Memory", `{"op":"save","name":"prefs","body":"b","scope":"everywhere"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+sent["chatSend"].(map[string]any)["chatID"].(string)+`") {
@@ -2450,7 +2450,7 @@ func TestAMessageCarriesItsSearchesAndCitations(t *testing.T) {
 		llm.Chunk{Text: "It shipped."},
 	)
 	fake.SetCitations(llm.Citation{Type: "web_search_result_location", URL: "https://kubernetes.io/releases", Title: "Releases", CitedText: "1.36"})
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID citations { url } } }`)
 	answer := sent["chatSend"].(map[string]any)
 	assert.Equal(t, []any{}, answer["citations"], "a new answer cites nothing")
@@ -2492,7 +2492,7 @@ func TestEveryActionKindIsServed(t *testing.T) {
 		llm.StagedCall(logsread.Name, `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`),
 		llm.StagedCall(logswatch.Name, `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`),
 	)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+sent["chatSend"].(map[string]any)["chatID"].(string)+`") {
@@ -2529,7 +2529,7 @@ func TestASubagentsCallIsServedUnderItsAgentCall(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall(agent.Name, `{"description":"d","prompt":"p"}`))
 	fake.Route("p").SetToolCalls(llm.StagedCall(taskstop.Name, `{"task_id":"t"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+sent["chatSend"].(map[string]any)["chatID"].(string)+`") {
@@ -2555,7 +2555,7 @@ func TestASubagentsCallIsServedUnderItsAgentCall(t *testing.T) {
 func TestAToolCallCarriesItsBackgroundTask(t *testing.T) {
 	srv, db, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"make serve","run_in_background":true}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+chatID+`") { message { seq status } } }`)
@@ -2826,7 +2826,7 @@ func TestAUsageLimitArrivesWithItsKind(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	plan := llm.Provider{ID: "fake", Codes: map[string]llm.CodeClass{"usage_limit_reached": llm.CodeUsageLimit}}
 	fake.FailAfter(0, llm.ResponseError(plan, 429, "", "usage_limit_reached"))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -2847,7 +2847,7 @@ func TestAUsageLimitArrivesWithItsKind(t *testing.T) {
 func TestAnAgentsTaskAndWaitAreServed(t *testing.T) {
 	srv, db, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"make serve"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+chatID+`") { message { seq status } } }`)
@@ -2894,7 +2894,7 @@ func TestAnAgentsTaskAndWaitAreServed(t *testing.T) {
 func TestAKubeQueryCallServesItsQuery(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall(kubequery.Name, `{"sql":"SELECT 1;","limit":5,"description":"Count the pods"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+sent["chatSend"].(map[string]any)["chatID"].(string)+`") {
@@ -2914,7 +2914,7 @@ func TestAKubeQueryCallServesItsQuery(t *testing.T) {
 func TestALogsViewCallServesWhenItResolved(t *testing.T) {
 	srv, _, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall(logsview.Name, `{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 
 	resp, events := chatFrames(t, srv, `subscription { chatMessageCollectionWatch(chatID: "`+sent["chatSend"].(map[string]any)["chatID"].(string)+`") {
@@ -2934,10 +2934,10 @@ func TestALogsViewCallServesWhenItResolved(t *testing.T) {
 func TestSandboxStateGetAnswersTheState(t *testing.T) {
 	srv := newSandboxedChatServer(t, sandbox.State{Available: true, Reason: "bwrap at /usr/bin/bwrap", NetworkReason: "pasta not found"})
 
-	data := mutate(t, srv, `{ sandboxStateGet { available reason networkAvailable networkReason } }`)
+	data := mutate(t, srv, `{ sandboxStateGet { available reason fullNetworkAvailable fullNetworkReason } }`)
 
 	assert.Equal(t, map[string]any{
-		"available": true, "reason": "bwrap at /usr/bin/bwrap", "networkAvailable": false, "networkReason": "pasta not found",
+		"available": true, "reason": "bwrap at /usr/bin/bwrap", "fullNetworkAvailable": false, "fullNetworkReason": "pasta not found",
 	}, data["sandboxStateGet"])
 }
 
@@ -2946,26 +2946,26 @@ func TestSandboxStateGetAnswersTheState(t *testing.T) {
 // is gone. A create stores its record, and needs one.
 func TestChatSandboxSetServesTheChat(t *testing.T) {
 	srv := newSandboxedChatServer(t, sandbox.State{Available: true, NetworkAvailable: true})
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: false, capabilities: { network: true } },
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: false, capabilities: { fullNetwork: true } },
 		permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
-	data := mutate(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { enabled: true }) { id sandbox { enabled capabilities { network } } } }`)
-	assert.Equal(t, map[string]any{"id": chatID, "sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"network": true}}}, data["chatSandboxSet"])
-	data = mutate(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { enabled: null, capabilities: { network: false } }) { sandbox { enabled capabilities { network } } } }`)
-	assert.Equal(t, map[string]any{"sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"network": false}}}, data["chatSandboxSet"])
+	data := mutate(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { enabled: true }) { id sandbox { enabled capabilities { fullNetwork } } } }`)
+	assert.Equal(t, map[string]any{"id": chatID, "sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"fullNetwork": true}}}, data["chatSandboxSet"])
+	data = mutate(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { enabled: null, capabilities: { fullNetwork: false } }) { sandbox { enabled capabilities { fullNetwork } } } }`)
+	assert.Equal(t, map[string]any{"sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"fullNetwork": false}}}, data["chatSandboxSet"])
 
-	for _, patch := range []string{"{}", "{ capabilities: {} }", "{ capabilities: null }", "{ enabled: null, capabilities: { network: null } }"} {
+	for _, patch := range []string{"{}", "{ capabilities: {} }", "{ capabilities: null }", "{ enabled: null, capabilities: { fullNetwork: null } }"} {
 		_, code := refusalOf(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: `+patch+`) { id } }`)
 		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, "a patch naming no field: %s", patch)
 	}
-	_, code := refusalOf(t, srv, `mutation { chatSandboxSet(id: "`+appdb.NewID()+`", patch: { capabilities: { network: false } }) { id } }`)
+	_, code := refusalOf(t, srv, `mutation { chatSandboxSet(id: "`+appdb.NewID()+`", patch: { capabilities: { fullNetwork: false } }) { id } }`)
 	assert.Equal(t, "KUBETAIL_RECORD_NOT_FOUND", code)
 	_, code = refusalOf(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { id } }`)
 	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, "a create with no record")
 
 	none := newChatServer(t)
-	for _, patch := range []string{"{ enabled: false }", "{ capabilities: { network: true } }"} {
+	for _, patch := range []string{"{ enabled: false }", "{ capabilities: { fullNetwork: true } }"} {
 		_, code = refusalOf(t, none, `mutation { chatSandboxSet(id: "`+chatID+`", patch: `+patch+`) { id } }`)
 		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, patch)
 	}
@@ -2979,7 +2979,7 @@ func TestAChatsCloudPlatformsAreTheBuilds(t *testing.T) {
 	is := func(aws, github bool) map[string]any {
 		return map[string]any{"sandbox": map[string]any{"capabilities": map[string]any{"aws": aws, "github": github, "gcp": nil, "azure": nil}}}
 	}
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false, aws: true } },
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false, aws: true } },
 		permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -2996,11 +2996,11 @@ func TestAChatsCloudPlatformsAreTheBuilds(t *testing.T) {
 // mode set answers the chat it committed, and refuses Auto and a null mode.
 func TestChatPermissionModeSetServesTheChat(t *testing.T) {
 	srv := newChatServer(t)
-	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { network: false } }, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
+	raw := postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`, "a create naming no mode")
-	raw = postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Auto, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
+	raw = postGQL(t, srv.URL, `{"query":"mutation { chatSend(mode: Chat, clusterID: \"1\", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Auto, providerID: \"fake\", modelID: \"fake\", effort: \"high\", requestID: \"`+appdb.NewID()+`\", content: \"hi\") { id } }"}`)
 	assert.Contains(t, string(raw), `"code":"KUBETAIL_VALIDATION_ERROR"`, "a create naming Auto")
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } },
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } },
 		providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi", permissionMode: ReadOnly) { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 
@@ -3016,13 +3016,13 @@ func TestChatPermissionModeSetServesTheChat(t *testing.T) {
 
 // chatRunSelection is every field of a run.
 const chatRunSelection = `{ id chatID parentRunID parentToolCallID status active model { providerID modelID effort }
-	permissionMode sandbox { enabled capabilities { network } } createdAt startedAt finishedAt }`
+	permissionMode sandbox { enabled capabilities { fullNetwork } } createdAt startedAt finishedAt }`
 
 // sentRun sends a message on a new chat and waits for its answer, returning the
 // chat's id, its run's id and the run as the run watch serves it.
 func sentRun(t *testing.T, srv *httptest.Server) (chatID, runID string, run map[string]any) {
 	t.Helper()
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual,
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual,
 		providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID = sent["chatSend"].(map[string]any)["chatID"].(string)
 	resp, events := chatFrames(t, srv, `subscription { chatRunCollectionWatch(chatID: "`+chatID+`") { type id run `+chatRunSelection+` } }`)
@@ -3047,7 +3047,7 @@ func TestChatRunCollectionWatchServesTheRun(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"id": runID, "chatID": chatID, "parentRunID": nil, "parentToolCallID": nil, "status": "Succeeded", "active": false,
 		"model":          map[string]any{"providerID": "fake", "modelID": "fake", "effort": "high"},
-		"permissionMode": "Manual", "sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"network": false}},
+		"permissionMode": "Manual", "sandbox": map[string]any{"enabled": true, "capabilities": map[string]any{"fullNetwork": false}},
 	}, run)
 }
 
@@ -3091,8 +3091,8 @@ func TestChatRunSetsServeTheRun(t *testing.T) {
 	require.NoError(t, err)
 	run["status"], run["active"], run["finishedAt"], run["permissionMode"] = "Running", true, nil, "ReadOnly"
 	assert.Equal(t, run, mutate(t, srv, mode(runID, "ReadOnly"))["chatRunPermissionModeSet"])
-	run["sandbox"] = map[string]any{"enabled": false, "capabilities": map[string]any{"network": true}}
-	assert.Equal(t, run, mutate(t, srv, patch(runID, "{ enabled: false, capabilities: { network: true } }"))["chatRunSandboxSet"])
+	run["sandbox"] = map[string]any{"enabled": false, "capabilities": map[string]any{"fullNetwork": true}}
+	assert.Equal(t, run, mutate(t, srv, patch(runID, "{ enabled: false, capabilities: { fullNetwork: true } }"))["chatRunSandboxSet"])
 
 	for _, set := range []string{mode(runID, "Auto"), patch(runID, "{}")} {
 		_, code := refusalOf(t, srv, set)
@@ -3112,7 +3112,7 @@ func TestChatRunSandboxSetRefusesWhatTheMachineLacks(t *testing.T) {
 	srv := newChatServer(t)
 	_, runID, _ := sentRun(t, srv)
 
-	for _, patch := range []string{"{ enabled: false }", "{ capabilities: { network: true } }"} {
+	for _, patch := range []string{"{ enabled: false }", "{ capabilities: { fullNetwork: true } }"} {
 		_, code := refusalOf(t, srv, `mutation { chatRunSandboxSet(runID: "`+runID+`", patch: `+patch+`) { id } }`)
 		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, patch)
 	}
@@ -3134,7 +3134,7 @@ func TestChatRunCancelAnswersWhetherItStoppedTheRun(t *testing.T) {
 // and refuses a model the catalog cannot run as a send does.
 func TestChatModelSetServesTheChat(t *testing.T) {
 	srv := newChatServer(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } },
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } },
 		permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	before := mutate(t, srv, `mutation { chatModelSet(chatID: "`+chatID+`", providerID: "fake", modelID: "fake", effort: "high") { revision model { providerID modelID effort } } }`)["chatModelSet"].(map[string]any)
@@ -3530,7 +3530,7 @@ func TestPermissionSettingsFailsWithTheirRead(t *testing.T) {
 func TestAClusterWriteCarriesItsAction(t *testing.T) {
 	srv, db, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"kubectl delete pod x"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	query := `subscription { chatMessageCollectionWatch(chatID: "` + chatID + `") {
@@ -3601,7 +3601,7 @@ func TestAnActionsPrincipalIsNullWhenItNamesNone(t *testing.T) {
 // chat does not hold and a chat that is gone are each not found.
 func TestChatPermissionRulesListAndRemove(t *testing.T) {
 	srv, db, _ := newChatServerOver(t)
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	id := appdb.NewID()
@@ -3626,7 +3626,7 @@ func TestChatPermissionRulesListAndRemove(t *testing.T) {
 func TestAClusterWriteCarriesItsDurationAndDiff(t *testing.T) {
 	srv, db, fake := newChatServerOver(t)
 	fake.SetToolCalls(llm.StagedCall("Bash", `{"command":"kubectl delete pod x"}`))
-	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { fullNetwork: false } }, permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high",
 		requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
 	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
 	query := `subscription { chatMessageCollectionWatch(chatID: "` + chatID + `") {
@@ -4246,15 +4246,15 @@ func newSandboxDefaultServer(t *testing.T, none bool) (*httptest.Server, *settin
 // the scope's, each with its source; a clear takes a cluster's back.
 func TestSandboxDefaultSetAnswersTheScopesDefault(t *testing.T) {
 	srv, cfg := newSandboxDefaultServer(t, false)
-	const answer = `{ enabled { value source } capabilities { network { value source } aws { value source } gcp { value source } } }`
+	const answer = `{ enabled { value source } capabilities { fullNetwork { value source } aws { value source } gcp { value source } } }`
 	is := func(enabled, network, aws map[string]any) map[string]any {
-		return map[string]any{"enabled": enabled, "capabilities": map[string]any{"network": network, "aws": aws, "gcp": nil}}
+		return map[string]any{"enabled": enabled, "capabilities": map[string]any{"fullNetwork": network, "aws": aws, "gcp": nil}}
 	}
 	of := func(value bool, source string) map[string]any {
 		return map[string]any{"value": value, "source": source}
 	}
 
-	data := mutate(t, srv, `mutation { sandboxDefaultSet(patch: { enabled: false, capabilities: { network: true } }) `+answer+` }`)
+	data := mutate(t, srv, `mutation { sandboxDefaultSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) `+answer+` }`)
 	assert.Equal(t, is(of(false, "Global"), of(true, "Global"), of(true, "BuiltIn")), data["sandboxDefaultSet"])
 	data = mutate(t, srv, `mutation { sandboxDefaultSet(clusterID: "dev", patch: { enabled: true, capabilities: { aws: false } }) `+answer+` }`)
 	assert.Equal(t, is(of(true, "Cluster"), of(true, "Global"), of(false, "Cluster")), data["sandboxDefaultSet"])
@@ -4304,19 +4304,19 @@ func TestSandboxDefaultSetRefusals(t *testing.T) {
 // any scope that changes them, one frame for all a write changed.
 func TestSandboxDefaultStateWatchFollowsEveryScope(t *testing.T) {
 	srv, _ := newSandboxDefaultServer(t, false)
-	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultStateWatch(clusterID: "dev") { enabled { value source } capabilities { network { value source } } } }`)
+	resp := openSSESubscription(t, srv.URL, "", `subscription { sandboxDefaultStateWatch(clusterID: "dev") { enabled { value source } capabilities { fullNetwork { value source } } } }`)
 	defer resp.Body.Close()
 	events := sseEvents(t, resp)
-	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"BuiltIn"},"capabilities":{"network":{"value":false,"source":"BuiltIn"}}}`)
+	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"BuiltIn"},"capabilities":{"fullNetwork":{"value":false,"source":"BuiltIn"}}}`)
 
-	const outside = `mutation { sandboxDefaultSet(patch: { enabled: false, capabilities: { network: true } }) { enabled { value } } }`
+	const outside = `mutation { sandboxDefaultSet(patch: { enabled: false, capabilities: { fullNetwork: true } }) { enabled { value } } }`
 	mutate(t, srv, outside)
-	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":false,"source":"Global"},"capabilities":{"network":{"value":true,"source":"Global"}}}`)
+	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":false,"source":"Global"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}}}`)
 	// A write that leaves the scope's values as they were sends nothing: the next
 	// frame is the change after it.
 	mutate(t, srv, outside)
 	mutate(t, srv, `mutation { sandboxDefaultSet(clusterID: "dev", patch: { enabled: true }) { enabled { value } } }`)
-	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"Cluster"},"capabilities":{"network":{"value":true,"source":"Global"}}}`)
+	assert.Contains(t, nextSSE(t, events).data, `{"enabled":{"value":true,"source":"Cluster"},"capabilities":{"fullNetwork":{"value":true,"source":"Global"}}}`)
 }
 
 // fakeSystemTimezone is a machine whose zone a test moves.
@@ -5658,7 +5658,7 @@ func sandboxConsoleServer(t *testing.T, console graph.SandboxConsole) *httptest.
 	return srv
 }
 
-const sandboxConsoleFields = `{ run { number command clusterID network running output discarded exitCode notice durationMs } }`
+const sandboxConsoleFields = `{ run { number command clusterID fullNetwork running output discarded exitCode notice durationMs } }`
 
 // consoleFrame is the next sandboxConsoleStateWatch frame on events.
 func consoleFrame(t *testing.T, events <-chan sseEvent) map[string]any {
@@ -5679,10 +5679,10 @@ func TestSandboxConsoleRunStartsTheCommand(t *testing.T) {
 	console := newFakeConsole()
 	srv := sandboxConsoleServer(t, console)
 
-	data, errs := mutation(t, srv.URL, `mutation { sandboxConsoleRun(command: "kubectl get ns", clusterID: "7", network: true) }`)
+	data, errs := mutation(t, srv.URL, `mutation { sandboxConsoleRun(command: "kubectl get ns", clusterID: "7", fullNetwork: true) }`)
 	require.Empty(t, errs)
 	assert.Equal(t, float64(1), data["sandboxConsoleRun"])
-	data, errs = mutation(t, srv.URL, `mutation { sandboxConsoleRun(command: "ls ~", network: false) }`)
+	data, errs = mutation(t, srv.URL, `mutation { sandboxConsoleRun(command: "ls ~", fullNetwork: false) }`)
 	require.Empty(t, errs)
 	assert.Equal(t, float64(2), data["sandboxConsoleRun"])
 	data, errs = mutation(t, srv.URL, `mutation { sandboxConsoleStop(number: 2) }`)
@@ -5692,7 +5692,7 @@ func TestSandboxConsoleRunStartsTheCommand(t *testing.T) {
 	require.Empty(t, errs)
 
 	assert.Equal(t, []bash.ConsoleRequest{
-		{Command: "kubectl get ns", ClusterID: "7", Network: true},
+		{Command: "kubectl get ns", ClusterID: "7", FullNetwork: true},
 		{Command: "ls ~"},
 	}, console.started)
 	assert.Equal(t, []int{2, 0}, console.stopped)
@@ -5710,14 +5710,14 @@ func TestSandboxConsoleRunRefusals(t *testing.T) {
 	} {
 		console := newFakeConsole()
 		console.err = err
-		message, code := refusalOf(t, sandboxConsoleServer(t, console), `mutation { sandboxConsoleRun(command: "x", network: false) }`)
+		message, code := refusalOf(t, sandboxConsoleServer(t, console), `mutation { sandboxConsoleRun(command: "x", fullNetwork: false) }`)
 		assert.Equal(t, want[0], code, err)
 		assert.Equal(t, want[1], message, err)
 	}
 
 	console := newFakeConsole()
 	console.err = errors.New("disk on fire")
-	_, code := refusalOf(t, sandboxConsoleServer(t, console), `mutation { sandboxConsoleRun(command: "x", network: false) }`)
+	_, code := refusalOf(t, sandboxConsoleServer(t, console), `mutation { sandboxConsoleRun(command: "x", fullNetwork: false) }`)
 	assert.NotEqual(t, "KUBETAIL_VALIDATION_ERROR", code)
 }
 
@@ -5726,7 +5726,7 @@ func TestSandboxConsoleRunRefusals(t *testing.T) {
 func TestSandboxConsoleWithNoShell(t *testing.T) {
 	srv := sandboxConsoleServer(t, nil)
 
-	_, code := refusalOf(t, srv, `mutation { sandboxConsoleRun(command: "x", network: false) }`)
+	_, code := refusalOf(t, srv, `mutation { sandboxConsoleRun(command: "x", fullNetwork: false) }`)
 	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
 	data, errs := mutation(t, srv.URL, `mutation { sandboxConsoleStop }`)
 	require.Empty(t, errs)
@@ -5750,18 +5750,18 @@ func TestSandboxConsoleStateWatchSendsTheLastCommand(t *testing.T) {
 	tx := console.hub.Sender()
 	tx.Send(&bash.ConsoleRun{Command: "ls ~", Number: 1, Running: true, Output: "a"}) //nolint:errcheck // Send never blocks
 	assert.Equal(t, map[string]any{"run": map[string]any{
-		"number": float64(1), "command": "ls ~", "clusterID": nil, "network": false, "running": true,
+		"number": float64(1), "command": "ls ~", "clusterID": nil, "fullNetwork": false, "running": true,
 		"output": "a", "discarded": float64(0), "exitCode": nil, "notice": nil, "durationMs": float64(0),
 	}}, consoleFrame(t, events))
 
 	code := 130
 	tx.Send(&bash.ConsoleRun{ //nolint:errcheck // Send never blocks
-		Command: "kubectl get ns", ClusterID: "7", Network: true,
+		Command: "kubectl get ns", ClusterID: "7", FullNetwork: true,
 		Number: 2, Output: "b", Discarded: 9, ExitCode: &code, Notice: "Command cancelled (exit code 130)",
 		Duration: 1500 * time.Millisecond,
 	})
 	assert.Equal(t, map[string]any{"run": map[string]any{
-		"number": float64(2), "command": "kubectl get ns", "clusterID": "7", "network": true, "running": false,
+		"number": float64(2), "command": "kubectl get ns", "clusterID": "7", "fullNetwork": true, "running": false,
 		"output": "b", "discarded": float64(9), "exitCode": float64(130), "notice": "Command cancelled (exit code 130)",
 		"durationMs": float64(1500),
 	}}, consoleFrame(t, events))

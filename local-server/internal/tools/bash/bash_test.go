@@ -224,7 +224,7 @@ func TestTheGateReadsTheSandboxOnce(t *testing.T) {
 	reads := 0
 	rt.Session.Sandbox = func(context.Context) (session.Sandbox, error) {
 		reads++
-		return session.Sandbox{Enabled: true, Network: true}, nil
+		return session.Sandbox{Enabled: true, FullNetwork: true}, nil
 	}
 	tl := &Tool{home: "/home/ana", sandboxer: &fakeSandboxer{confines: true}}
 
@@ -260,20 +260,20 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 		want    tools.Approval
 		refusal string
 	}{
-		{"unavailable, not asked", none, inChat(session.Sandbox{Enabled: true, Network: true}), false, skip(session.NoNetwork), ""},
-		{"unavailable, asked", none, inChat(session.Sandbox{Enabled: true, Network: true}), true, tools.Approval{}, "This machine cannot give a sandboxed command the internet: pasta not found."},
-		{"unavailable, asked by a monitor", none, nil, true, tools.Approval{}, "This machine cannot give a sandboxed command the internet: pasta not found."},
+		{"unavailable, not asked", none, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), false, skip(session.NoNetwork), ""},
+		{"unavailable, asked", none, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), true, tools.Approval{}, "This machine cannot give a sandboxed command full network access: pasta not found."},
+		{"unavailable, asked by a monitor", none, nil, true, tools.Approval{}, "This machine cannot give a sandboxed command full network access: pasta not found."},
 		{"a monitor, not asked", box, nil, false, skip(session.NoNetwork), ""},
-		{"a monitor, asked", box, nil, true, tools.Approval{}, "This session never has network."},
-		{"the sandbox's option", box, inChat(session.Sandbox{Enabled: true, Network: true}), false, skip(session.NetworkSandbox), ""},
-		{"the sandbox's option, asked", box, inChat(session.Sandbox{Enabled: true, Network: true}), true, skip(session.NetworkSandbox), ""},
+		{"a monitor, asked", box, nil, true, tools.Approval{}, "This session never has full network access."},
+		{"the sandbox's option", box, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), false, skip(session.NetworkSandbox), ""},
+		{"the sandbox's option, asked", box, inChat(session.Sandbox{Enabled: true, FullNetwork: true}), true, skip(session.NetworkSandbox), ""},
 		{"neither", box, inChat(session.Sandbox{Enabled: true}), false, skip(session.NoNetwork), ""},
 		{"neither, asked", box, inChat(session.Sandbox{Enabled: true}), true, tools.Approval{Cwd: ws, Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}, ""},
 	} {
 		r := rt
 		r.Session.Sandbox = c.session
 		tl := &Tool{home: "/home/ana", sandboxer: c.boxer}
-		got, err := tl.Approval(t.Context(), r, json.RawMessage(fmt.Sprintf(`{"command":"curl -sI https://example.com","network":%t}`, c.asked)))
+		got, err := tl.Approval(t.Context(), r, json.RawMessage(fmt.Sprintf(`{"command":"curl -sI https://example.com","full_network":%t}`, c.asked)))
 		if c.refusal != "" {
 			var refusal *tools.Refusal
 			require.ErrorAs(t, err, &refusal, c.name)
@@ -285,8 +285,8 @@ func TestTheApprovalNamesTheNetwork(t *testing.T) {
 	}
 
 	outside := rt
-	outside.Session.Sandbox = inChat(session.Sandbox{Network: true})
-	got, err := (&Tool{home: "/home/ana", sandboxer: box}).Approval(t.Context(), outside, json.RawMessage(`{"command":"curl x","network":true}`))
+	outside.Session.Sandbox = inChat(session.Sandbox{FullNetwork: true})
+	got, err := (&Tool{home: "/home/ana", sandboxer: box}).Approval(t.Context(), outside, json.RawMessage(`{"command":"curl x","full_network":true}`))
 	require.NoError(t, err)
 	assert.Equal(t, tools.Approval{Cwd: ws, Side: tools.OutsideSandbox}, got, "outside the sandbox a call asks, and its network is not this switch's")
 }
@@ -350,32 +350,33 @@ func TestBashReadsRunInBackground(t *testing.T) {
 	assert.True(t, got.Command.Background)
 }
 
-// network is a boolean, spelled exactly and once, and the action says the
-// call asked for the internet.
-func TestBashReadsNetwork(t *testing.T) {
+// full_network is a boolean, spelled exactly and once, and the action says the
+// call asked for full network access.
+func TestBashReadsFullNetwork(t *testing.T) {
 	t.Parallel()
 
-	in, err := parse(json.RawMessage(`{"command":"helm repo update","network":true}`))
+	in, err := parse(json.RawMessage(`{"command":"helm repo update","full_network":true}`))
 	require.NoError(t, err)
-	assert.True(t, in.Network)
+	assert.True(t, in.FullNetwork)
 
-	in, err = parse(json.RawMessage(`{"command":"ls","network":false}`))
+	in, err = parse(json.RawMessage(`{"command":"ls","full_network":false}`))
 	require.NoError(t, err)
-	assert.False(t, in.Network)
+	assert.False(t, in.FullNetwork)
 
 	for _, raw := range []string{
-		`{"command":"ls","network":"true"}`,
-		`{"command":"ls","network":null}`,
-		`{"command":"ls","network":true,"network":false}`,
-		`{"command":"ls","Network":true}`,
+		`{"command":"ls","full_network":"true"}`,
+		`{"command":"ls","full_network":null}`,
+		`{"command":"ls","full_network":true,"full_network":false}`,
+		`{"command":"ls","Full_Network":true}`,
+		`{"command":"ls","network":true}`,
 	} {
 		_, err := parse(json.RawMessage(raw))
 		assert.ErrorIs(t, err, errInput, raw)
 	}
 
-	got, err := ActionOf(json.RawMessage(`{"command":"helm repo update","network":true}`), "", true)
+	got, err := ActionOf(json.RawMessage(`{"command":"helm repo update","full_network":true}`), "", true)
 	require.NoError(t, err)
-	assert.True(t, got.Command.Network)
+	assert.True(t, got.Command.FullNetwork)
 }
 
 // The approval keeps where the command will start: the workspace for a call
@@ -1073,8 +1074,8 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 	assert.NotContains(t, desc, "\"risk\"")
 	assert.Equal(t, property{"string", workdirDescription}, schema.Properties["workdir"])
 	assert.Equal(t, property{"boolean", "Set to true to run this command in the background."}, schema.Properties["run_in_background"])
-	assert.Equal(t, property{"boolean", "Set to true to ask the user to give this one command the internet, in a chat whose question's context says the sandbox has none. It changes nothing outside the sandbox."},
-		schema.Properties["network"])
+	assert.Equal(t, property{"boolean", "Set to true to ask the user to give this one command full network access, the internet and the local network, in a chat whose question's context says `fullNetwork` is off. It changes nothing outside the sandbox."},
+		schema.Properties["full_network"])
 	assert.Len(t, schema.Properties, 6)
 
 	assert.True(t, strings.HasPrefix(def.Description, "Executes a shell command and returns its output.\n"), def.Description)
@@ -1090,9 +1091,9 @@ func TestTheDefinitionIsTheReferences(t *testing.T) {
 	assert.NotContains(t, string(def.InputSchema), "dangerouslyDisableSandbox")
 }
 
-// Without a sandbox, network would change nothing, so it is not offered; the
+// Without a sandbox, full_network would change nothing, so it is not offered; the
 // rest of the offer is the sandboxed one's.
-func TestTheDefinitionWithoutASandboxOffersNoNetwork(t *testing.T) {
+func TestTheDefinitionWithoutASandboxOffersNoFullNetwork(t *testing.T) {
 	t.Parallel()
 
 	var tl Tool
@@ -1105,7 +1106,7 @@ func TestTheDefinitionWithoutASandboxOffersNoNetwork(t *testing.T) {
 	var got, want map[string]any
 	require.NoError(t, json.Unmarshal(def.InputSchema, &got))
 	require.NoError(t, json.Unmarshal(sandboxed.InputSchema, &want))
-	delete(want["properties"].(map[string]any), "network")
+	delete(want["properties"].(map[string]any), "full_network")
 	assert.Equal(t, want, got)
 }
 
@@ -1348,8 +1349,9 @@ func TestThePromptOpensWithTheSandboxWhenThereIsOne(t *testing.T) {
 		"`HOME` is the workspace;", "what a sandboxed run starts from")
 	assert.Contains(t, sandboxPrompt, "If a command needs what the sandbox lacks, say what and what for; ask for a folder by path and purpose, "+
 		"and run the command again once granted. Do not work around the sandbox.")
-	assert.Contains(t, sandboxPrompt, "The sandbox reaches the internet only when the context's `network` is on.")
-	assert.Contains(t, sandboxPrompt, "can set `network: true`, which asks the user; a refusal is their decision.")
+	assert.Contains(t, sandboxPrompt, "The sandbox reaches the internet and the local network only when the context's `fullNetwork` is on; "+
+		"it reaches the chat's cluster and the platforms `cloud` names either way.")
+	assert.Contains(t, sandboxPrompt, "can set `full_network: true`, which asks the user; a refusal is their decision.")
 	assert.Contains(t, sandboxPrompt, "The cluster is reached through its proxy: the chat's cluster alone, as the user.", "a sandboxed run reaches the cluster through the proxy")
 	assert.Contains(t, sandboxPrompt, "the user's decision, not an error to work around: say what was refused and why.", "a refusal is the user's")
 	assert.Contains(t, sandboxPrompt, "`kubectl diff` and `--dry-run=server` preview a change without asking.", "a dry run is a read")
@@ -1452,8 +1454,8 @@ func TestActionOfReadsOldRowsTheSame(t *testing.T) {
 			Command: &tools.CommandAction{Text: "make serve", Cwd: "/home/ana", Background: true},
 		},
 		`{"command":"printf '\u00e9'"}`: {Command: &tools.CommandAction{Text: `printf 'é'`, Cwd: "/home/ana"}},
-		`{"command":"helm repo update","network":true}`: {
-			Command: &tools.CommandAction{Text: "helm repo update", Cwd: "/home/ana", Network: true},
+		`{"command":"helm repo update","full_network":true}`: {
+			Command: &tools.CommandAction{Text: "helm repo update", Cwd: "/home/ana", FullNetwork: true},
 		},
 	} {
 		got, err := ActionOf(json.RawMessage(raw), "/home/ana", false)
@@ -1503,8 +1505,8 @@ func TestTheTrailerSaysTheRunsNetwork(t *testing.T) {
 	offline := resultText(r, time.Minute, nil, confined)
 	online := resultText(r, time.Minute, nil, confinedWithInternet)
 
-	assert.True(t, strings.HasSuffix(offline, "(Ran in the sandbox: no network, no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"), offline)
-	assert.True(t, strings.HasSuffix(online, "(Ran in the sandbox: with network, no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"), online)
+	assert.True(t, strings.HasSuffix(offline, "(Ran in the sandbox: no full network access, no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"), offline)
+	assert.True(t, strings.HasSuffix(online, "(Ran in the sandbox: with full network access, no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"), online)
 	for _, got := range []string{offline, online} {
 		assert.NotContains(t, got, "approves each one")
 	}
@@ -1516,7 +1518,7 @@ func TestAFailedConfinedRunSaysWhereItRan(t *testing.T) {
 	t.Parallel()
 
 	rt := testRuntime(t)
-	const line = "\n(Ran in the sandbox: no network, no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"
+	const line = "\n(Ran in the sandbox: no full network access, no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"
 	for want, r := range map[string]result{
 		"Exit code 2\nboom\n": {Output: "boom\n", ExitCode: 2},
 		"Command ended; its exit code could not be read\npartial\n": {Output: "partial\n", CodeUnknown: true},

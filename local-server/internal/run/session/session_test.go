@@ -112,7 +112,7 @@ func TestNarrowKeepsTheSandboxLive(t *testing.T) {
 	now := Sandbox{Enabled: true}
 	got := Narrow(Session{Kind: Chat, Sandbox: func(context.Context) (Sandbox, error) { return now, nil }})
 
-	now = Sandbox{Network: true}
+	now = Sandbox{FullNetwork: true}
 
 	read, err := got.ReadSandbox(t.Context())
 	require.NoError(t, err)

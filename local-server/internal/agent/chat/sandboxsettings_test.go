@@ -23,7 +23,7 @@ import (
 // platformsOn is a record's capabilities with every cloud platform on, and network
 // as given.
 func platformsOn(network bool) SandboxCapabilities {
-	return SandboxCapabilities{Network: network, AWS: true, GitHub: true, GCP: true, Azure: true}
+	return SandboxCapabilities{FullNetwork: network, AWS: true, GitHub: true, GCP: true, Azure: true}
 }
 
 // A record is written whole, its version beside it and a key for each capability,
@@ -32,13 +32,13 @@ func TestASandboxRecordIsWrittenWholeAndReadBack(t *testing.T) {
 	t.Parallel()
 
 	for want, stored := range map[SandboxSettings]string{
-		{}: `{"schemaVersion":1,"enabled":false,"capabilities":{"network":false,"aws":false,"github":false,"gcp":false,"azure":false}}`,
-		{Enabled: true, Capabilities: platformsOn(true)}:                 `{"schemaVersion":1,"enabled":true,"capabilities":{"network":true,"aws":true,"github":true,"gcp":true,"azure":true}}`,
-		{Capabilities: SandboxCapabilities{Network: true}}:               `{"schemaVersion":1,"enabled":false,"capabilities":{"network":true,"aws":false,"github":false,"gcp":false,"azure":false}}`,
-		{Enabled: true, Capabilities: SandboxCapabilities{AWS: true}}:    `{"schemaVersion":1,"enabled":true,"capabilities":{"network":false,"aws":true,"github":false,"gcp":false,"azure":false}}`,
-		{Enabled: true, Capabilities: SandboxCapabilities{GitHub: true}}: `{"schemaVersion":1,"enabled":true,"capabilities":{"network":false,"aws":false,"github":true,"gcp":false,"azure":false}}`,
-		{Enabled: true, Capabilities: SandboxCapabilities{GCP: true}}:    `{"schemaVersion":1,"enabled":true,"capabilities":{"network":false,"aws":false,"github":false,"gcp":true,"azure":false}}`,
-		{Enabled: true, Capabilities: SandboxCapabilities{Azure: true}}:  `{"schemaVersion":1,"enabled":true,"capabilities":{"network":false,"aws":false,"github":false,"gcp":false,"azure":true}}`,
+		{}: `{"schemaVersion":1,"enabled":false,"capabilities":{"fullNetwork":false,"aws":false,"github":false,"gcp":false,"azure":false}}`,
+		{Enabled: true, Capabilities: platformsOn(true)}:                 `{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":true,"aws":true,"github":true,"gcp":true,"azure":true}}`,
+		{Capabilities: SandboxCapabilities{FullNetwork: true}}:           `{"schemaVersion":1,"enabled":false,"capabilities":{"fullNetwork":true,"aws":false,"github":false,"gcp":false,"azure":false}}`,
+		{Enabled: true, Capabilities: SandboxCapabilities{AWS: true}}:    `{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":false,"aws":true,"github":false,"gcp":false,"azure":false}}`,
+		{Enabled: true, Capabilities: SandboxCapabilities{GitHub: true}}: `{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":false,"aws":false,"github":true,"gcp":false,"azure":false}}`,
+		{Enabled: true, Capabilities: SandboxCapabilities{GCP: true}}:    `{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":false,"aws":false,"github":false,"gcp":true,"azure":false}}`,
+		{Enabled: true, Capabilities: SandboxCapabilities{Azure: true}}:  `{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":false,"aws":false,"github":false,"gcp":false,"azure":true}}`,
 	} {
 		assert.JSONEq(t, stored, marshalSandbox(want))
 		assert.Equal(t, want, storedSandbox(marshalSandbox(want)))
@@ -53,11 +53,11 @@ func TestASandboxPatchSetsWhatItNames(t *testing.T) {
 		patch func(*bool) SandboxCapabilitiesPatch
 		want  SandboxCapabilities
 	}{
-		"network": {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{Network: v} }, SandboxCapabilities{Network: true}},
-		"aws":     {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{AWS: v} }, SandboxCapabilities{AWS: true}},
-		"github":  {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{GitHub: v} }, SandboxCapabilities{GitHub: true}},
-		"gcp":     {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{GCP: v} }, SandboxCapabilities{GCP: true}},
-		"azure":   {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{Azure: v} }, SandboxCapabilities{Azure: true}},
+		"fullNetwork": {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{FullNetwork: v} }, SandboxCapabilities{FullNetwork: true}},
+		"aws":         {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{AWS: v} }, SandboxCapabilities{AWS: true}},
+		"github":      {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{GitHub: v} }, SandboxCapabilities{GitHub: true}},
+		"gcp":         {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{GCP: v} }, SandboxCapabilities{GCP: true}},
+		"azure":       {func(v *bool) SandboxCapabilitiesPatch { return SandboxCapabilitiesPatch{Azure: v} }, SandboxCapabilities{Azure: true}},
 	} {
 		on := SandboxSettingsPatch{Capabilities: tc.patch(new(true))}.appliedTo(SandboxSettings{})
 		assert.Equal(t, SandboxSettings{Capabilities: tc.want}, on, name)
@@ -78,21 +78,22 @@ func TestAnyStoredSandboxRecordReadsWhole(t *testing.T) {
 		stored string
 		want   SandboxSettings
 	}{
-		"no network key":             {`{"schemaVersion":1,"enabled":false,"capabilities":{}}`, SandboxSettings{Capabilities: platformsOn(false)}},
+		"no full network key":        {`{"schemaVersion":1,"enabled":false,"capabilities":{}}`, SandboxSettings{Capabilities: platformsOn(false)}},
 		"no capabilities":            {`{"schemaVersion":1,"enabled":false}`, SandboxSettings{Capabilities: platformsOn(false)}},
-		"network of a wrong type":    {`{"schemaVersion":1,"enabled":true,"capabilities":{"network":"true"}}`, noNetwork},
-		"a null network":             {`{"schemaVersion":1,"enabled":true,"capabilities":{"network":null}}`, noNetwork},
+		"network of a wrong type":    {`{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":"true"}}`, noNetwork},
+		"the key's old name":         {`{"schemaVersion":1,"enabled":true,"capabilities":{"network":true}}`, noNetwork},
+		"a null network":             {`{"schemaVersion":1,"enabled":true,"capabilities":{"fullNetwork":null}}`, noNetwork},
 		"a platform off":             {`{"schemaVersion":1,"enabled":true,"capabilities":{"aws":false}}`, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{GitHub: true, GCP: true, Azure: true}}},
 		"a platform of a wrong type": {`{"schemaVersion":1,"enabled":true,"capabilities":{"aws":1,"gcp":null}}`, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{GitHub: true, Azure: true}}},
 		"capabilities not a map":     {`{"schemaVersion":1,"enabled":false,"capabilities":[true]}`, SandboxSettings{}},
-		"a key the build lacks":      {`{"schemaVersion":1,"enabled":true,"capabilities":{"gpu":1,"network":true},"color":"red"}`, network},
-		"a key in another case":      {`{"schemaVersion":1,"enabled":true,"capabilities":{"Network":true}}`, noNetwork},
-		"no enabled":                 {`{"schemaVersion":1,"capabilities":{"network":true}}`, network},
-		"enabled of a wrong type":    {`{"schemaVersion":1,"enabled":0,"capabilities":{"network":true}}`, network},
-		"a null enabled":             {`{"schemaVersion":1,"enabled":null,"capabilities":{"network":true}}`, network},
-		"no version":                 {`{"enabled":false,"capabilities":{"network":true}}`, inSandbox},
-		"a version past this one":    {`{"schemaVersion":2,"enabled":false,"capabilities":{"network":true}}`, inSandbox},
-		"a version not a number":     {`{"schemaVersion":"1","enabled":false,"capabilities":{"network":true}}`, inSandbox},
+		"a key the build lacks":      {`{"schemaVersion":1,"enabled":true,"capabilities":{"gpu":1,"fullNetwork":true},"color":"red"}`, network},
+		"a key in another case":      {`{"schemaVersion":1,"enabled":true,"capabilities":{"FullNetwork":true}}`, noNetwork},
+		"no enabled":                 {`{"schemaVersion":1,"capabilities":{"fullNetwork":true}}`, network},
+		"enabled of a wrong type":    {`{"schemaVersion":1,"enabled":0,"capabilities":{"fullNetwork":true}}`, network},
+		"a null enabled":             {`{"schemaVersion":1,"enabled":null,"capabilities":{"fullNetwork":true}}`, network},
+		"no version":                 {`{"enabled":false,"capabilities":{"fullNetwork":true}}`, inSandbox},
+		"a version past this one":    {`{"schemaVersion":2,"enabled":false,"capabilities":{"fullNetwork":true}}`, inSandbox},
+		"a version not a number":     {`{"schemaVersion":"1","enabled":false,"capabilities":{"fullNetwork":true}}`, inSandbox},
 		"an empty object":            {`{}`, inSandbox},
 		"not an object":              {`[]`, inSandbox},
 	} {
@@ -105,7 +106,7 @@ func TestAnyStoredSandboxRecordReadsWhole(t *testing.T) {
 func TestAMissingCapabilityIsItsDefault(t *testing.T) {
 	t.Parallel()
 
-	on := sandboxCapability{key: "network", byDefault: true}
+	on := sandboxCapability{key: "fullNetwork", byDefault: true}
 	assert.True(t, on.stored(nil))
 	assert.False(t, on.stored([]byte(`"yes"`)))
 	assert.False(t, on.stored([]byte(`null`)))

@@ -226,7 +226,7 @@ function call(over: Partial<ChatToolCall> = {}): ChatToolCall {
         cwd: '/Users/ana',
         background: false,
         sandboxed: false,
-        network: false,
+        fullNetwork: false,
         env: [],
       },
       read: null,
@@ -261,7 +261,7 @@ const decided = (over: Partial<ChatToolCall>, approval: 'Approved' | 'Denied' | 
         cwd: '/Users/ana',
         background: false,
         sandboxed: false,
-        network: false,
+        fullNetwork: false,
         env: [],
       },
       read: null,
@@ -1964,7 +1964,7 @@ describe('ChatTranscript', () => {
               approval: { id: 'ap-2', status: 'Pending', duration: null },
               action: {
                 ...call().action!,
-                command: { text: 'second', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+                command: { text: 'second', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
               },
             }),
             call({
@@ -1973,7 +1973,7 @@ describe('ChatTranscript', () => {
               approval: { id: 'ap-1', status: 'Pending', duration: null },
               action: {
                 ...call().action!,
-                command: { text: 'first', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+                command: { text: 'first', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
               },
             }),
             agent(),
@@ -2136,9 +2136,9 @@ describe('ChatTranscript', () => {
     it.each([true, false, undefined])('asks a sandboxed command for the network (sandbox %s)', (available) => {
       const sandboxed = call();
       sandboxed.action!.command!.sandboxed = true;
-      sandboxed.action!.command!.network = true;
+      sandboxed.action!.command!.fullNetwork = true;
       draw([waiting(sandboxed)], { sandboxAvailable: available });
-      expect(request()).toHaveTextContent('Run this command with network access?');
+      expect(request()).toHaveTextContent('Run this command with full network access?');
       expect(request()).not.toHaveTextContent('outside');
     });
 
@@ -2147,14 +2147,14 @@ describe('ChatTranscript', () => {
       sandboxed.action!.command!.sandboxed = true;
       sandboxed.action!.command!.background = true;
       draw([waiting(sandboxed)], { sandboxAvailable: true });
-      expect(request()).toHaveTextContent('Run this command in the background, with network access?');
+      expect(request()).toHaveTextContent('Run this command in the background, with full network access?');
     });
 
     // Outside the sandbox the argument changes nothing, so the heading is the
     // outside one whatever the call asked for.
     it('keeps the outside heading for a call outside the sandbox that asked for the network', () => {
       const outside = call();
-      outside.action!.command!.network = true;
+      outside.action!.command!.fullNetwork = true;
       draw([waiting(outside)], { sandboxAvailable: true });
       expect(request()).toHaveTextContent('Run this command outside the sandbox?');
       expect(request()).not.toHaveTextContent('network');
@@ -2867,7 +2867,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -2921,7 +2921,7 @@ describe('ChatTranscript', () => {
                         cwd: '/Users/ana',
                         background: false,
                         sandboxed: false,
-                        network: false,
+                        fullNetwork: false,
                         env: [],
                       },
                       read: null,
@@ -2968,7 +2968,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -3001,7 +3001,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: long, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+              command: {
+                text: long,
+                cwd: '/Users/ana',
+                background: false,
+                sandboxed: false,
+                fullNetwork: false,
+                env: [],
+              },
               read: null,
               write: null,
               edit: null,
@@ -3042,7 +3049,7 @@ describe('ChatTranscript', () => {
                 cwd: '/Users/ana',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -3099,7 +3106,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: long, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+              command: {
+                text: long,
+                cwd: '/Users/ana',
+                background: false,
+                sandboxed: false,
+                fullNetwork: false,
+                env: [],
+              },
               read: null,
               write: null,
               edit: null,
@@ -3137,7 +3151,7 @@ describe('ChatTranscript', () => {
                 cwd: '/tmp/\u{202E}x',
                 background: false,
                 sandboxed: false,
-                network: false,
+                fullNetwork: false,
                 env: [],
               },
               read: null,
@@ -3168,7 +3182,14 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: 'helm list', cwd: '/srv/app', background: false, sandboxed: false, network: false, env },
+              command: {
+                text: 'helm list',
+                cwd: '/srv/app',
+                background: false,
+                sandboxed: false,
+                fullNetwork: false,
+                env,
+              },
               read: null,
               write: null,
               edit: null,
@@ -3203,7 +3224,7 @@ describe('ChatTranscript', () => {
           call({
             action: {
               description: '',
-              command: { text: 'ls', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+              command: { text: 'ls', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
               read: null,
               write: null,
               edit: null,
@@ -3229,7 +3250,7 @@ describe('ChatTranscript', () => {
         call({
           action: {
             description,
-            command: { text, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+            command: { text, cwd: '/Users/ana', background: false, sandboxed: false, fullNetwork: false, env: [] },
             read: null,
             write: null,
             edit: null,
@@ -3307,7 +3328,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: false,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,
@@ -3420,7 +3441,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: false,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,
@@ -3528,7 +3549,7 @@ describe('ChatTranscript', () => {
                   cwd: '',
                   background: false,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,
@@ -3561,7 +3582,7 @@ describe('ChatTranscript', () => {
         output: 'Exit code 1\n',
         action: {
           description,
-          command: { text, cwd: '/Users/ana', background: false, sandboxed: false, network: false, env: [] },
+          command: { text, cwd: '/Users/ana', background: false, sandboxed: false, fullNetwork: false, env: [] },
           read: null,
           write: null,
           edit: null,
@@ -3700,7 +3721,7 @@ describe('ChatTranscript', () => {
       networked.action!.command!.sandboxed = true;
       networked.network = network;
       draw([msg({ toolCalls: [networked] })]);
-      expect(ranIn().textContent).toBe('Ran in /Users/ana · sandboxed, with network');
+      expect(ranIn().textContent).toBe('Ran in /Users/ana · sandboxed, with full network access');
     });
 
     it("says nothing of a sandbox on an unconfined command's directory", () => {
@@ -3716,7 +3737,7 @@ describe('ChatTranscript', () => {
               status: 'Failed',
               action: {
                 description: '',
-                command: { text: 'ls', cwd: '', background: false, sandboxed: false, network: false, env: [] },
+                command: { text: 'ls', cwd: '', background: false, sandboxed: false, fullNetwork: false, env: [] },
                 read: null,
                 write: null,
                 edit: null,
@@ -4909,7 +4930,7 @@ describe('ChatTranscript', () => {
             cwd: '/Users/ana',
             background: true,
             sandboxed: false,
-            network: false,
+            fullNetwork: false,
             env: [],
           },
           read: null,
@@ -4947,7 +4968,7 @@ describe('ChatTranscript', () => {
                   cwd: '/Users/ana',
                   background: true,
                   sandboxed: false,
-                  network: false,
+                  fullNetwork: false,
                   env: [],
                 },
                 read: null,

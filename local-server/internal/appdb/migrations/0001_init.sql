@@ -72,7 +72,7 @@ CREATE UNIQUE INDEX clusters_is_default ON clusters (is_default) WHERE is_defaul
 -- dialect of its own: each run records the one it ran on. title is NULL until
 -- something sets one; the service reads it as ''. sandbox_json and permission_mode
 -- are what the chat's next run starts with; an active run holds its own.
--- sandbox_json is the sandbox record, {"schemaVersion", "enabled", "capabilities": {"network"}}:
+-- sandbox_json is the sandbox record, {"schemaVersion", "enabled", "capabilities": {"fullNetwork"}}:
 -- enabled false runs commands outside the sandbox, each asking first, and a
 -- capability is what sandboxed commands reach beyond it, kept while enabled is
 -- false. The record carries its own version and is always written whole; one

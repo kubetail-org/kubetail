@@ -60,7 +60,7 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
   // The chat is filed under the window's cluster, so the composer waits on the
   // clusters watch: no snapshot yet means no answer to whether there is one.
   const { clusterID, phase } = useActiveCluster();
-  // The sandbox popover needs the machine's word on the sandbox and its network.
+  // The sandbox popover needs the machine's word on the sandbox and full network access.
   const sandbox = useSandbox();
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
   // The chat is created with its cluster's defaults, so a send names the ones shown
@@ -81,8 +81,8 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
       sandboxDefaultReadFailed={defaultReadFailed}
       onRetrySandboxDefault={retryDefault}
       switching={defaultChanging}
-      networkAvailable={sandbox.networkAvailable}
-      networkReason={sandbox.networkReason}
+      fullNetworkAvailable={sandbox.fullNetworkAvailable}
+      fullNetworkReason={sandbox.fullNetworkReason}
       sandboxReadFailed={sandbox.failed}
       onRetrySandbox={sandbox.retry}
       oneLine={oneLine}
@@ -276,8 +276,8 @@ function OpenChat({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
           sandboxAvailable={sandbox.available}
           sandbox={sandboxSwitch.sandbox}
           sandboxPending={sandboxSwitch.switching || listPhase !== 'live'}
-          networkAvailable={sandbox.networkAvailable}
-          networkReason={sandbox.networkReason}
+          fullNetworkAvailable={sandbox.fullNetworkAvailable}
+          fullNetworkReason={sandbox.fullNetworkReason}
           permissionMode={permissionMode}
           switching={switching}
           onSwitchSandbox={sandboxSwitch.setSandbox}

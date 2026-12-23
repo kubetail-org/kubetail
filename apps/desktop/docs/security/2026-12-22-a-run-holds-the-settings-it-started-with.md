@@ -101,7 +101,7 @@ account's mode (`TestReadPolicy_CloudAccountModeStillCaps`) and the cloud platfo
 ## What the user and the model are told
 
 - The dialogs that leave the sandbox and turn network on say when the change applies, and that
-  running work keeps its settings (`sandbox-switch.test.tsx`, `network-switch.test.tsx`). The mode
+  running work keeps its settings (`sandbox-switch.test.tsx`, `full-network-switch.test.tsx`). The mode
   and sandbox popovers say the second too (`mode-popover.test.tsx`, `sandbox-popover.test.tsx`).
 - The model reads of its own run's commands, never of the chat's
   (`TestNoSandboxPromptSaysWhereAChatsCommandsRun`, `TestTheModelIsToldBeforeItsNextCommand`). A

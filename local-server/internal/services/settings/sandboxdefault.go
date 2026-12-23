@@ -34,15 +34,15 @@ type SettingDefault struct {
 // and each capability. The new-chat composer reads it; nothing reads it for a
 // chat that exists.
 type SandboxDefault struct {
-	Enabled                          SettingDefault
-	Network, AWS, GitHub, GCP, Azure SettingDefault
+	Enabled                              SettingDefault
+	FullNetwork, AWS, GitHub, GCP, Azure SettingDefault
 }
 
 // SandboxDefaultPatch names some of a scope's defaults, nil leaving one out: the
 // values a set writes, or the ones a clear's caller saw it would land on.
 type SandboxDefaultPatch struct {
-	Enabled                          *bool
-	Network, AWS, GitHub, GCP, Azure *bool
+	Enabled                              *bool
+	FullNetwork, AWS, GitHub, GCP, Azure *bool
 }
 
 // ErrSandboxDefaultChanged is a clear that would land on a default other than
@@ -66,9 +66,9 @@ var sandboxDefaultEntries = []sandboxDefaultEntry{
 		field: func(d *SandboxDefault) *SettingDefault { return &d.Enabled },
 		named: func(p SandboxDefaultPatch) *bool { return p.Enabled },
 	},
-	sandboxCapabilityDefault("network", false,
-		func(d *SandboxDefault) *SettingDefault { return &d.Network },
-		func(p SandboxDefaultPatch) *bool { return p.Network }),
+	sandboxCapabilityDefault("fullNetwork", false,
+		func(d *SandboxDefault) *SettingDefault { return &d.FullNetwork },
+		func(p SandboxDefaultPatch) *bool { return p.FullNetwork }),
 	sandboxCapabilityDefault(string(permissions.AWS), true,
 		func(d *SandboxDefault) *SettingDefault { return &d.AWS },
 		func(p SandboxDefaultPatch) *bool { return p.AWS }),

@@ -34,7 +34,7 @@ const SandboxDefaultStateWatchDocument = graphql(`
         source
       }
       capabilities {
-        network {
+        fullNetwork {
           value
           source
         }
@@ -87,7 +87,7 @@ export function startingSandbox({ enabled, capabilities }: SandboxDefault): Sand
   return {
     enabled: enabled.value,
     capabilities: {
-      network: capabilities.network.value,
+      fullNetwork: capabilities.fullNetwork.value,
       aws: capabilities.aws?.value ?? null,
       github: capabilities.github?.value ?? null,
       gcp: capabilities.gcp?.value ?? null,

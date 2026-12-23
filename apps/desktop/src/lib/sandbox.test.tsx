@@ -43,14 +43,14 @@ describe('useSandbox', () => {
   // Whether a sandboxed command can be given the internet, and why not, rides the
   // same answer; unknown until it comes.
   it('answers whether the machine offers network, and why not', () => {
-    expect(renderHook(() => useSandbox()).result.current.networkAvailable).toBeUndefined();
+    expect(renderHook(() => useSandbox()).result.current.fullNetworkAvailable).toBeUndefined();
     state.current = {
       fetching: false,
-      data: { sandboxStateGet: { available: true, networkAvailable: false, networkReason: 'pasta not found' } },
+      data: { sandboxStateGet: { available: true, fullNetworkAvailable: false, fullNetworkReason: 'pasta not found' } },
     };
     const { result } = renderHook(() => useSandbox());
-    expect(result.current.networkAvailable).toBe(false);
-    expect(result.current.networkReason).toBe('pasta not found');
+    expect(result.current.fullNetworkAvailable).toBe(false);
+    expect(result.current.fullNetworkReason).toBe('pasta not found');
   });
 
   // What the probe found, or why there is none, in Local-Server's words.

@@ -9,6 +9,9 @@ switch](../adr/2026-10-04-network-is-the-users-switch.md).
 unless the user confirmed it on there. →
 [a sandbox's capabilities start at their scope's default](2026-12-22-a-sandboxs-capabilities-start-at-their-scopes-default.md).
 
+*Since 23 December 2026* the switch is called full network access. →
+[the network switch is full network access](2026-12-23-the-network-switch-is-full-network-access.md).
+
 ## What changed
 
 Until now a sandboxed command reached nothing past its loopback but the cluster proxy
@@ -17,7 +20,7 @@ command the internet in one of three scopes:
 
 - **For the chat**: a switch beside the sandbox switch, off for a new chat. Turning it on opens a
   dialog that says commands can send what they read to any server; only its confirm calls the
-  mutation, and turning it off needs no dialog (`network-switch.test.tsx`). The switch is the
+  mutation, and turning it off needs no dialog (`full-network-switch.test.tsx`). The switch is the
   chat's row, reaches every window through the list watch, and leaves `updatedAt` alone
   (`TestTheNetworkSwitchIsTheChats`, `TestChatNetworkEnabledSetServesTheSwitchedChat`). It is on
   only while the chat is in the sandbox: leaving the sandbox turns it off in the same write, and

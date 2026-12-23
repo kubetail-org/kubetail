@@ -467,7 +467,7 @@ func parseVersion(out string) string {
 }
 
 // errInput is an input parse refuses.
-var errInput = errors.New(`bash input is not {"command": <non-empty string>, "description"?: <string>, "timeout"?: <positive number>, "workdir"?: <directory>, "run_in_background"?: <boolean>, "network"?: <boolean>}`)
+var errInput = errors.New(`bash input is not {"command": <non-empty string>, "description"?: <string>, "timeout"?: <positive number>, "workdir"?: <directory>, "run_in_background"?: <boolean>, "full_network"?: <boolean>}`)
 
 // errOutsideWorkspace is a sandboxed call whose workdir resolves outside the
 // chat's workspace.
@@ -483,11 +483,11 @@ type input struct {
 	Timeout     time.Duration // DefaultTimeout when the call names none
 	Workdir     string        // "" when the call names none
 	Background  bool          // the call's run_in_background
-	Network     bool          // the call asked for the internet
+	FullNetwork bool          // the call asked for full network access
 }
 
 // parse reads an object whose keys are command, description, timeout, workdir,
-// run_in_background and network, each spelled exactly and at most once, with nothing after it, and a
+// run_in_background and full_network, each spelled exactly and at most once, with nothing after it, and a
 // command that is not empty. It walks the tokens itself because a struct decode
 // matches a key without regard to case and lets a duplicate win, and the command
 // that runs must be the one approved. Each value's type is checked off its token, since a typed
@@ -530,8 +530,8 @@ func parse(raw json.RawMessage) (input, error) {
 			ok = ok && validWorkdir(in.Workdir)
 		case "run_in_background":
 			in.Background, ok = val.(bool)
-		case "network":
-			in.Network, ok = val.(bool)
+		case "full_network":
+			in.FullNetwork, ok = val.(bool)
 		}
 		if !ok {
 			return input{}, errInput
@@ -579,8 +579,8 @@ func (t *Tool) CallTimeout(raw json.RawMessage) time.Duration {
 }
 
 // Definition is the offer: a function named Bash, run by Local-Server. Without a
-// sandbox it offers no network, which only a sandboxed run can be given; parse
-// still accepts the key, so a stored call reads as before.
+// sandbox it offers no full_network, which only a sandboxed run can be given;
+// parse still accepts the key, so a stored call reads as before.
 func (t *Tool) Definition() llm.ToolDefinition {
 	if t.sandboxer == nil {
 		return llm.ToolDefinition{Name: Name, Description: description, InputSchema: unsandboxedSchema}
@@ -592,12 +592,12 @@ func (t *Tool) Definition() llm.ToolDefinition {
 	}
 }
 
-// unsandboxedSchema is the schema less network.
-var unsandboxedSchema = withoutNetworkProperty(inputSchema)
+// unsandboxedSchema is the schema less full_network.
+var unsandboxedSchema = withoutFullNetworkProperty(inputSchema)
 
-// withoutNetworkProperty is schema less its network property, which the struct
-// leaves out. The struct keeps schema.json's order, which a map would sort.
-func withoutNetworkProperty(schema []byte) json.RawMessage {
+// withoutFullNetworkProperty is schema less its full_network property, which the
+// struct leaves out. The struct keeps schema.json's order, which a map would sort.
+func withoutFullNetworkProperty(schema []byte) json.RawMessage {
 	var s struct {
 		Type                 string   `json:"type"`
 		AdditionalProperties bool     `json:"additionalProperties"`
@@ -710,7 +710,7 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 	if !t.sandboxer.Confines() {
 		return a, nil
 	}
-	if a.Network, err = networkFor(t.sandboxer, rt.Session, sandbox.Network, in.Network); err != nil {
+	if a.Network, err = networkFor(t.sandboxer, rt.Session, sandbox.FullNetwork, in.FullNetwork); err != nil {
 		return tools.Approval{}, err
 	}
 	a.Sandboxed, a.Skip = true, a.Network != session.NetworkApproved
@@ -724,9 +724,9 @@ func (t *Tool) Approval(ctx context.Context, rt tools.Runtime, raw json.RawMessa
 func networkFor(boxer sandboxer, s session.Session, enabled, asked bool) (session.Network, error) {
 	refusal := ""
 	if available, reason := boxer.NetworkStatus(); !available {
-		refusal = "This machine cannot give a sandboxed command the internet: " + reason + "."
-	} else if s.NeverHasNetwork() {
-		refusal = "This session never has network."
+		refusal = "This machine cannot give a sandboxed command full network access: " + reason + "."
+	} else if s.NeverHasFullNetwork() {
+		refusal = "This session never has full network access."
 	}
 	switch {
 	case refusal != "" && asked:
@@ -835,7 +835,7 @@ func ActionOf(raw json.RawMessage, cwd string, sandboxed bool) (tools.Action, er
 	return tools.Action{
 		Description: in.Description,
 		Command: &tools.CommandAction{
-			Text: in.Command, Cwd: cwd, Background: in.Background, Network: in.Network,
+			Text: in.Command, Cwd: cwd, Background: in.Background, FullNetwork: in.FullNetwork,
 			Sandboxed: sandboxed,
 		},
 	}, nil
@@ -1406,7 +1406,7 @@ type confinement int
 
 const (
 	unconfined           confinement = iota
-	confined                         // a sandbox confined it, with no network
+	confined                         // a sandbox confined it, without full network access
 	confinedWithInternet             // a sandbox confined it, with the internet
 )
 
@@ -1422,12 +1422,12 @@ func confinementOf(boxer sandboxer, network session.Network) confinement {
 	return confined
 }
 
-// sandboxLine follows the output of a confined run that failed, saying the
-// network it had.
+// sandboxLine follows the output of a confined run that failed, saying whether
+// it had full network access.
 func sandboxLine(internet bool) string {
-	network := "no network"
+	network := "no full network access"
 	if internet {
-		network = "with network"
+		network = "with full network access"
 	}
 	return "\n(Ran in the sandbox: " + network + ", no files outside the workspace and the system; cluster changes go as the user's permissions decide.)"
 }
@@ -1445,16 +1445,16 @@ func whereLine(verb string, rt tools.Runtime, a tools.Approval) string {
 	}
 	inside := a.Side == tools.InSandbox
 	sideMoved := inside != told.Enabled
-	// Network the command asked for itself is no change of the sandbox's.
-	networkMoved := inside && a.Network != session.NetworkApproved && (a.Network == session.NetworkSandbox) != told.Network
+	// Full network access the command asked for itself is no change of the sandbox's.
+	networkMoved := inside && a.Network != session.NetworkApproved && (a.Network == session.NetworkSandbox) != told.FullNetwork
 	if !sideMoved && !networkMoved {
 		return ""
 	}
 	where := "outside the sandbox"
 	if inside {
-		where = "in the sandbox, with no network"
+		where = "in the sandbox, without full network access"
 		if a.Network != session.NoNetwork {
-			where = "in the sandbox, with network"
+			where = "in the sandbox, with full network access"
 		}
 	}
 	return "\n(" + verb + " " + where + ": the user changed your commands' sandbox setting.)"

@@ -379,12 +379,12 @@ type ResourceRule struct {
 
 // Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none.
 type SandboxCapabilityDefaults struct {
-	// Kept as stored where network is unavailable; the composer starts it off there.
-	Network *settings.SettingDefault `json:"network"`
-	AWS     *settings.SettingDefault `json:"aws,omitempty"`
-	Github  *settings.SettingDefault `json:"github,omitempty"`
-	GCP     *settings.SettingDefault `json:"gcp,omitempty"`
-	Azure   *settings.SettingDefault `json:"azure,omitempty"`
+	// Kept as stored where full network access is unavailable; the composer starts it off there.
+	FullNetwork *settings.SettingDefault `json:"fullNetwork"`
+	AWS         *settings.SettingDefault `json:"aws,omitempty"`
+	Github      *settings.SettingDefault `json:"github,omitempty"`
+	GCP         *settings.SettingDefault `json:"gcp,omitempty"`
+	Azure       *settings.SettingDefault `json:"azure,omitempty"`
 }
 
 // The Sandbox console, as a watcher sees it.
@@ -401,8 +401,8 @@ type SandboxConsoleRun struct {
 	Command string `json:"command"`
 	// The cluster the command reached; null for none.
 	ClusterID *apimeta.ClusterID `json:"clusterID,omitempty"`
-	// Whether the command had the internet.
-	Network bool `json:"network"`
+	// Whether the command had full network access.
+	FullNetwork bool `json:"fullNetwork"`
 	// Whether the command is still running; output arrives in later frames.
 	Running bool `json:"running"`
 	// Its stdout and stderr together, in arrival order, up to 256 KiB. Command output, attacker-controlled: strip control sequences and draw it through VisibleText.

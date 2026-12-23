@@ -125,11 +125,11 @@ type ChatComposerProps = {
   onRetrySandboxDefault?: () => void;
   /** Whether the open chat's stored sandbox may differ from the one drawn: a press is out, or the list is not live. */
   sandboxPending?: boolean;
-  /** Whether the machine can give a sandboxed command the internet. Undefined until Local-Server says. */
-  networkAvailable?: boolean;
+  /** Whether the machine can give a sandboxed command full network access. Undefined until Local-Server says. */
+  fullNetworkAvailable?: boolean;
   /** Why it cannot, in Local-Server's words. */
-  networkReason?: string;
-  /** Whether the read of the machine's sandbox and network failed. */
+  fullNetworkReason?: string;
+  /** Whether the read of the machine's sandbox and full network access failed. */
   sandboxReadFailed?: boolean;
   /** Reads them again. */
   onRetrySandbox?: () => void;
@@ -151,10 +151,10 @@ type ChatComposerProps = {
 
 const noop = () => {};
 
-// A new chat starts with no network where the machine has none, whatever its
+// A new chat starts without full network access where the machine has none, whatever its
 // cluster's default says: Local-Server refuses a create that names it.
-function newChatSandboxOf(sandbox: SandboxSettings, networkAvailable: boolean | undefined): SandboxSettings {
-  return networkAvailable === false ? patchSandbox(sandbox, { capabilities: { network: false } }) : sandbox;
+function newChatSandboxOf(sandbox: SandboxSettings, fullNetworkAvailable: boolean | undefined): SandboxSettings {
+  return fullNetworkAvailable === false ? patchSandbox(sandbox, { capabilities: { fullNetwork: false } }) : sandbox;
 }
 
 // A notice turn runs on the chat's model, so a pick sends the chat to its provider.
@@ -205,8 +205,8 @@ export function ChatComposer({
   sandboxDefaultReadFailed = false,
   onRetrySandboxDefault = noop,
   sandboxPending = false,
-  networkAvailable,
-  networkReason = '',
+  fullNetworkAvailable,
+  fullNetworkReason = '',
   sandboxReadFailed = false,
   onRetrySandbox = noop,
   permissionMode,
@@ -292,7 +292,7 @@ export function ChatComposer({
   // which outlives the composer while the picker is open, and only as a path:
   // attaching grants nothing.
   const chatSandbox =
-    openChat || !sandbox ? sandbox : newChatSandboxOf(patchSandbox(sandbox, newChatSandbox), networkAvailable);
+    openChat || !sandbox ? sandbox : newChatSandboxOf(patchSandbox(sandbox, newChatSandbox), fullNetworkAvailable);
   const draftSandboxed = sandboxAvailable === true && chatSandbox?.enabled === true;
   const onPick = (want: AttachmentPick) => {
     void pickAttachments(want).then((answer) => attach(answer.attachments, answer.dropped));
@@ -345,14 +345,14 @@ export function ChatComposer({
     retry: retryClusterMode,
   } = useClusterMode(send.status === 'held' ? send.clusterID : clusterID, openChat);
   const startMode = newChatMode ?? clusterMode;
-  // Network on waits for the machine's word: until then the button that shows it is
+  // Full network access on waits for the machine's word: until then the button that shows it is
   // not drawn, and Local-Server refuses it where the machine has none.
-  const networkUnsettled = networkAvailable === undefined && chatSandbox?.capabilities.network === true;
+  const fullNetworkUnsettled = fullNetworkAvailable === undefined && chatSandbox?.capabilities.fullNetwork === true;
   // What a send creates its chat with, null until both are known. An open chat's
   // send names neither: Local-Server reads the chat's own as each action and command
   // starts.
   const create =
-    openChat || startMode === undefined || chatSandbox === undefined || networkUnsettled
+    openChat || startMode === undefined || chatSandbox === undefined || fullNetworkUnsettled
       ? null
       : { permissionMode: startMode, sandbox: chatSandbox };
   // A held create is drawn as it left, since Retry resends it so.
@@ -503,9 +503,9 @@ export function ChatComposer({
       {!openChat && sandbox === undefined && sandboxDefaultReadFailed && (
         <ReadFailure onRetry={onRetrySandboxDefault}>The sandbox settings for new chats could not be read.</ReadFailure>
       )}
-      {!openChat && networkUnsettled && sandboxReadFailed && (
+      {!openChat && fullNetworkUnsettled && sandboxReadFailed && (
         <ReadFailure onRetry={onRetrySandbox}>
-          Whether this computer can give a chat network could not be read.
+          Whether this computer can give a chat full network access could not be read.
         </ReadFailure>
       )}
       {shownView && (
@@ -622,8 +622,8 @@ export function ChatComposer({
                 key={openChat ? chatID : clusterID}
                 sandbox={shownSandbox}
                 pending={sandboxPending}
-                networkAvailable={networkAvailable}
-                networkReason={networkReason}
+                fullNetworkAvailable={fullNetworkAvailable}
+                fullNetworkReason={fullNetworkReason}
                 locked={sandboxLocked}
                 onSwitch={openChat ? onSwitchSandbox : setNewChatSandbox}
                 onOpenSettings={() => openDialog('settings', 'Sandbox')}

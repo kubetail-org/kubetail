@@ -41,12 +41,12 @@ func sandboxDefaultOf(t *testing.T, s sandboxDefaultReader, cluster apimeta.Clus
 
 // builtInDefault is every default as Kubetail declares it.
 var builtInDefault = SandboxDefault{
-	Enabled: SettingDefault{true, SourceBuiltIn},
-	Network: SettingDefault{false, SourceBuiltIn},
-	AWS:     SettingDefault{true, SourceBuiltIn},
-	GitHub:  SettingDefault{true, SourceBuiltIn},
-	GCP:     SettingDefault{true, SourceBuiltIn},
-	Azure:   SettingDefault{true, SourceBuiltIn},
+	Enabled:     SettingDefault{true, SourceBuiltIn},
+	FullNetwork: SettingDefault{false, SourceBuiltIn},
+	AWS:         SettingDefault{true, SourceBuiltIn},
+	GitHub:      SettingDefault{true, SourceBuiltIn},
+	GCP:         SettingDefault{true, SourceBuiltIn},
+	Azure:       SettingDefault{true, SourceBuiltIn},
 }
 
 // builtInBut is builtInDefault with change made to it.
@@ -100,12 +100,12 @@ func TestAClustersSandboxDefaultOverridesEveryClusters(t *testing.T) {
 		patch func(*bool) SandboxDefaultPatch
 		field func(*SandboxDefault) *SettingDefault
 	}{
-		"sandbox.default.enabled":              {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Enabled: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Enabled }},
-		"sandbox.default.capabilities.network": {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Network: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Network }},
-		"sandbox.default.capabilities.aws":     {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{AWS: v} }, func(d *SandboxDefault) *SettingDefault { return &d.AWS }},
-		"sandbox.default.capabilities.github":  {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{GitHub: v} }, func(d *SandboxDefault) *SettingDefault { return &d.GitHub }},
-		"sandbox.default.capabilities.gcp":     {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{GCP: v} }, func(d *SandboxDefault) *SettingDefault { return &d.GCP }},
-		"sandbox.default.capabilities.azure":   {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Azure: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Azure }},
+		"sandbox.default.enabled":                  {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Enabled: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Enabled }},
+		"sandbox.default.capabilities.fullNetwork": {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{FullNetwork: v} }, func(d *SandboxDefault) *SettingDefault { return &d.FullNetwork }},
+		"sandbox.default.capabilities.aws":         {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{AWS: v} }, func(d *SandboxDefault) *SettingDefault { return &d.AWS }},
+		"sandbox.default.capabilities.github":      {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{GitHub: v} }, func(d *SandboxDefault) *SettingDefault { return &d.GitHub }},
+		"sandbox.default.capabilities.gcp":         {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{GCP: v} }, func(d *SandboxDefault) *SettingDefault { return &d.GCP }},
+		"sandbox.default.capabilities.azure":       {func(v *bool) SandboxDefaultPatch { return SandboxDefaultPatch{Azure: v} }, func(d *SandboxDefault) *SettingDefault { return &d.Azure }},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -148,12 +148,12 @@ func TestOneSetWritesEveryDefaultItNames(t *testing.T) {
 func TestASandboxDefaultClearThatLandsElsewhereIsRefused(t *testing.T) {
 	t.Parallel()
 	s, _ := storeWithClusters(t)
-	setDefault(t, s, "", SandboxDefaultPatch{Network: new(true)})
-	own := setDefault(t, s, "dev", SandboxDefaultPatch{Network: new(false), AWS: new(false)})
+	setDefault(t, s, "", SandboxDefaultPatch{FullNetwork: new(true)})
+	own := setDefault(t, s, "dev", SandboxDefaultPatch{FullNetwork: new(false), AWS: new(false)})
 	changes := s.ListenForSandboxDefaultChanges()
 	t.Cleanup(changes.Close)
 
-	_, err := s.ClearSandboxDefault(t.Context(), "dev", SandboxDefaultPatch{Network: new(false), AWS: new(true)})
+	_, err := s.ClearSandboxDefault(t.Context(), "dev", SandboxDefaultPatch{FullNetwork: new(false), AWS: new(true)})
 	assert.ErrorIs(t, err, ErrSandboxDefaultChanged)
 	assert.Equal(t, own, sandboxDefaultOf(t, s, "dev"), "the cluster keeps its own, AWS included")
 	// A negative assertion: a notice is sent after the commit, and a refused
@@ -168,11 +168,11 @@ func TestASandboxDefaultKubetailCannotUseIsConfined(t *testing.T) {
 	s, db := storeWithClusters(t)
 	setDefault(t, s, "", enabledDefault(false))
 	exec(t, db, `INSERT INTO settings (key, cluster_id, value, created_at, updated_at) VALUES
-		('sandbox.default.enabled', 'dev', 'yes', 0, 0), ('sandbox.default.capabilities.network', 'dev', 'on', 0, 0), ('sandbox.default.capabilities.aws', 'dev', 7, 0, 0)`)
+		('sandbox.default.enabled', 'dev', 'yes', 0, 0), ('sandbox.default.capabilities.fullNetwork', 'dev', 'on', 0, 0), ('sandbox.default.capabilities.aws', 'dev', 7, 0, 0)`)
 
 	assert.Equal(t, builtInBut(func(d *SandboxDefault) {
 		d.Enabled = SettingDefault{true, SourceCluster}
-		d.Network = SettingDefault{false, SourceCluster}
+		d.FullNetwork = SettingDefault{false, SourceCluster}
 		d.AWS = SettingDefault{false, SourceCluster}
 	}), sandboxDefaultOf(t, s, "dev"))
 

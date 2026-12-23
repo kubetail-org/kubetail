@@ -834,6 +834,12 @@ models:
 
   SandboxState:
     model: github.com/kubetail-org/kubetail/local-server/internal/run/sandbox.State
+    # sandbox names all a run can reach its network; the wire names the switch.
+    fields:
+      fullNetworkAvailable:
+        fieldName: NetworkAvailable
+      fullNetworkReason:
+        fieldName: NetworkReason
 
   # The stored vocabulary is lower-case (the Messages API's own), so each enum member
   # binds to the constant that carries it.

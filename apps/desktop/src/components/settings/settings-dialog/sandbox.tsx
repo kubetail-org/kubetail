@@ -185,21 +185,21 @@ function SandboxExecutableSection({ executables }: { executables: SandboxExecuta
 // so a refresh holds both; PATH's import probes the executables again.
 function SandboxSections({
   everyCluster,
-  networkAvailable,
-  networkReason,
+  fullNetworkAvailable,
+  fullNetworkReason,
 }: {
   everyCluster: SandboxDefault | undefined;
-  networkAvailable: boolean | undefined;
-  networkReason: string;
+  fullNetworkAvailable: boolean | undefined;
+  fullNetworkReason: string;
 }) {
   const path = useSandboxPath();
   const executables = useSandboxExecutables();
   return (
     <>
-      <SandboxNewChatsEverywhere everyCluster={everyCluster} networkAvailable={networkAvailable} />
-      <SandboxNewChats everyCluster={everyCluster} networkAvailable={networkAvailable} />
+      <SandboxNewChatsEverywhere everyCluster={everyCluster} fullNetworkAvailable={fullNetworkAvailable} />
+      <SandboxNewChats everyCluster={everyCluster} fullNetworkAvailable={fullNetworkAvailable} />
       <SandboxFolderGroups path={path} />
-      <SandboxNetwork networkAvailable={networkAvailable} networkReason={networkReason} />
+      <SandboxNetwork fullNetworkAvailable={fullNetworkAvailable} fullNetworkReason={fullNetworkReason} />
       <SandboxPathSection path={path} onRefreshed={executables.probe} />
       <SandboxExecutableSection executables={executables} />
       <SandboxEnvironment />
@@ -224,13 +224,13 @@ export function SandboxSettings() {
         <>
           <SandboxSections
             everyCluster={everyCluster}
-            networkAvailable={sandbox.networkAvailable}
-            networkReason={sandbox.networkReason}
+            fullNetworkAvailable={sandbox.fullNetworkAvailable}
+            fullNetworkReason={sandbox.fullNetworkReason}
           />
           <SandboxConsole
             open={consoleOpen}
             onOpenChange={setConsoleOpen}
-            networkAvailable={sandbox.networkAvailable}
+            fullNetworkAvailable={sandbox.fullNetworkAvailable}
           />
         </>
       )}

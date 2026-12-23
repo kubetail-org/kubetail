@@ -85,7 +85,7 @@ export function SandboxCard({ sandbox, on, onSwitch, onTry }: SandboxCardProps) 
       >
         <p>
           {on
-            ? `New chats run their commands in ${mechanism}. They reach only the folders below and the internet when you allow it. Requests to your clusters and cloud platforms are proxied to prevent access to your authentication tokens.`
+            ? `New chats run their commands in ${mechanism}. They reach only the folders below, and other servers only when you give them full network access. Requests to your clusters and cloud platforms are proxied to prevent access to your authentication tokens.`
             : 'New chats run their commands as you, with your files, credentials and network, each asking first.'}{' '}
           Chats that exist keep their own switch, and a cluster can have its own under New chats.
         </p>

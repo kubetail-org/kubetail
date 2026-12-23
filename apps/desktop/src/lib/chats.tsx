@@ -46,7 +46,7 @@ const ChatCollectionWatchDocument = graphql(`
         sandbox {
           enabled
           capabilities {
-            network
+            fullNetwork
             aws
             github
             gcp
@@ -105,7 +105,7 @@ const ChatMessageCollectionWatchDocument = graphql(`
               cwd
               background
               sandboxed
-              network
+              fullNetwork
               env
             }
             read {

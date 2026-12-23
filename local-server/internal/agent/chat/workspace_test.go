@@ -65,7 +65,7 @@ func TestTheContextSaysWhereCommandsRun(t *testing.T) {
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
 	context := newestContextOf(t, s, first.ChatID)
-	sandboxed := "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```"
+	sandboxed := "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"fullNetwork\":\"off\"}\n```"
 	assert.Contains(t, context, sandboxed)
 	assert.Greater(t, strings.Index(context, sandboxed), strings.Index(context, "## Workspace"), "after the workspace")
 
@@ -86,7 +86,7 @@ func TestWithSandboxReplacedSwapsTheLastSection(t *testing.T) {
 
 	s := &service{sandboxState: sandbox.State{Available: true, NetworkAvailable: true}}
 	card := "## Cluster\n\n```json\n{}\n```"
-	off, chat := sandboxState{sandbox: inSandbox}, sandboxState{sandbox: SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}}
+	off, chat := sandboxState{sandbox: inSandbox}, sandboxState{sandbox: SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}}
 	outside := sandboxState{sandbox: SandboxSettings{}}
 
 	assert.Equal(t, s.withSandbox(card, outside), s.withSandboxReplaced(s.withSandbox(card, off), outside))
@@ -125,11 +125,11 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
-	assert.Equal(t, "off", sandboxFieldsOf(t, s, first.ChatID)["network"])
+	assert.Equal(t, "off", sandboxFieldsOf(t, s, first.ChatID)["fullNetwork"])
 
 	patchSandbox(t, s, first.ChatID, networkPatch(true))
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
-	assert.Equal(t, "on", sandboxFieldsOf(t, s, first.ChatID)["network"])
+	assert.Equal(t, "on", sandboxFieldsOf(t, s, first.ChatID)["fullNetwork"])
 
 	patchSandbox(t, s, first.ChatID, SandboxSettingsPatch{Enabled: new(false)})
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
@@ -138,7 +138,7 @@ func TestTheContextSaysTheNetwork(t *testing.T) {
 	none := serviceWithClusterCards(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"})
 	none.sandboxState = sandbox.State{Available: true, NetworkReason: "pasta not found"}
 	msg := sendAndSettle(t, none, nil, "1", "1", "one")
-	assert.Equal(t, "unavailable on this machine", sandboxFieldsOf(t, none, msg.ChatID)["network"])
+	assert.Equal(t, "unavailable on this machine", sandboxFieldsOf(t, none, msg.ChatID)["fullNetwork"])
 }
 
 func TestTheSandboxSectionListsAtMostTwentyFolders(t *testing.T) {
@@ -155,7 +155,7 @@ func TestTheSandboxSectionListsAtMostTwentyFolders(t *testing.T) {
 	assert.EqualValues(t, 2, section["more"])
 	assert.Equal(t, map[string]any{"commands": "outside"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: SandboxSettings{}, folders: folders})),
 		"a chat outside the sandbox lists none")
-	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: inSandbox})))
+	assert.Equal(t, map[string]any{"commands": "sandboxed", "fullNetwork": "unavailable on this machine"}, sectionOf(t, s.withSandbox("", sandboxState{sandbox: inSandbox})))
 }
 
 // sectionOf is the one section block holds, decoded.
@@ -180,13 +180,13 @@ func TestTheContextListsTheGrants(t *testing.T) {
 	first := sendAndSettle(t, s, nil, "1", "1", "one")
 	context := newestContextOf(t, s, first.ChatID)
 	_, last, _ := strings.Cut(context, "## Sandbox")
-	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine", "read": []any{code}, "readWrite": []any{}}, sectionOf(t, last),
+	assert.Equal(t, map[string]any{"commands": "sandboxed", "fullNetwork": "unavailable on this machine", "read": []any{code}, "readWrite": []any{}}, sectionOf(t, last),
 		"a refused folder is left out")
 
 	grantFolder(t, s.grants, first.ChatID, svc, foldercheck.Write)
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	_, last, _ = strings.Cut(newestContextOf(t, s, first.ChatID), "## Sandbox")
-	assert.Equal(t, map[string]any{"commands": "sandboxed", "network": "unavailable on this machine", "read": []any{code}, "readWrite": []any{svc}}, sectionOf(t, last),
+	assert.Equal(t, map[string]any{"commands": "sandboxed", "fullNetwork": "unavailable on this machine", "read": []any{code}, "readWrite": []any{svc}}, sectionOf(t, last),
 		"the next question carries the grants as they are now")
 }
 
@@ -228,17 +228,17 @@ func TestTheSandboxSectionNamesTheCloudPlatformsOn(t *testing.T) {
 
 	first := sendAndSettle(t, s, &c.ID, "1", "1", "one")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID),
-		"## Sandbox\n\n```json\n{\"cloud\":[\"aws\",\"gcp\"],\"commands\":\"sandboxed\",\"network\":\"off\"}\n```",
+		"## Sandbox\n\n```json\n{\"cloud\":[\"aws\",\"gcp\"],\"commands\":\"sandboxed\",\"fullNetwork\":\"off\"}\n```",
 		"a cloud platform the build lacks is not named")
 
 	require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID),
-		"## Sandbox\n\n```json\n{\"cloud\":[\"gcp\"],\"commands\":\"sandboxed\",\"network\":\"off\"}\n```")
+		"## Sandbox\n\n```json\n{\"cloud\":[\"gcp\"],\"commands\":\"sandboxed\",\"fullNetwork\":\"off\"}\n```")
 
 	require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.GCP, false))
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
-	assert.Contains(t, newestContextOf(t, s, first.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```")
+	assert.Contains(t, newestContextOf(t, s, first.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"fullNetwork\":\"off\"}\n```")
 
 	withGCP := SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{GCP: true}}
 	off := sandboxState{sandbox: withGCP}
@@ -267,5 +267,5 @@ func TestTheSandboxSectionNamesNoCloudPlatformWhenTheSwitchesCannotBeRead(t *tes
 	c = seedChat(t, s.db, c)
 
 	sent := sendAndSettle(t, s, &c.ID, "1", "1", "one")
-	assert.Contains(t, newestContextOf(t, s, sent.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```")
+	assert.Contains(t, newestContextOf(t, s, sent.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"fullNetwork\":\"off\"}\n```")
 }

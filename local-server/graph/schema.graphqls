@@ -1293,8 +1293,8 @@ reached as the user, while its switch in Settings (`sandboxCloudAccessStateWatch
 where the build has none. A stored record that names no value for one reads as on.
 """
 type SandboxCapabilities {
-  "The internet."
-  network: Boolean!
+  "Every server on the internet and the local network, never the services of this machine. Off, a command still reaches its cluster and each cloud platform that is on."
+  fullNetwork: Boolean!
   aws: Boolean
   "`git` and `gh` both."
   github: Boolean
@@ -1310,7 +1310,7 @@ input SandboxSettingsInput {
 
 "A sandbox record's capabilities, named whole: a cloud platform left out is off, and one the build lacks is refused."
 input SandboxCapabilitiesInput {
-  network: Boolean!
+  fullNetwork: Boolean!
   aws: Boolean
   github: Boolean
   gcp: Boolean
@@ -1325,7 +1325,7 @@ input SandboxSettingsPatch {
 
 "A change to a sandbox record's capabilities: a field left out keeps its value. A cloud platform the build lacks is refused; one whose switch in Settings is off is stored, and applies once the switch is on."
 input SandboxCapabilitiesPatch {
-  network: Boolean
+  fullNetwork: Boolean
   aws: Boolean
   github: Boolean
   gcp: Boolean
@@ -1349,8 +1349,8 @@ type SandboxDefault {
 
 "Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none."
 type SandboxCapabilityDefaults {
-  "Kept as stored where network is unavailable; the composer starts it off there."
-  network: SettingDefault!
+  "Kept as stored where full network access is unavailable; the composer starts it off there."
+  fullNetwork: SettingDefault!
   aws: SettingDefault
   github: SettingDefault
   gcp: SettingDefault
@@ -1381,7 +1381,7 @@ input SandboxDefaultExpected {
 
 "The capabilities of a `SandboxDefaultExpected`."
 input SandboxCapabilitiesExpected {
-  network: Boolean
+  fullNetwork: Boolean
   aws: Boolean
   github: Boolean
   gcp: Boolean
@@ -1393,10 +1393,10 @@ type SandboxState {
   available: Boolean!
   "What the probe found, such as Seatbelt or bwrap at /usr/bin/bwrap, or why there is none, in Local-Server's words."
   reason: String!
-  "Whether a sandboxed command can be given the internet on this machine."
-  networkAvailable: Boolean!
+  "Whether a sandboxed command can be given full network access on this machine."
+  fullNetworkAvailable: Boolean!
   "Why not, in Local-Server's words; empty when it can."
-  networkReason: String!
+  fullNetworkReason: String!
 }
 
 """
@@ -1497,7 +1497,7 @@ type ToolCall {
   action: ToolAction
   "The user's decision on the call; null on a call no one is asked about. Decide it while the call is `AwaitingApproval`."
   approval: ToolCallApproval
-  "Why a sandboxed call reached the internet. Null when the call had no network of its own: none, or a call outside the sandbox."
+  "Why a sandboxed call had full network access. Null when it had none, and for a call outside the sandbox."
   network: ToolCallNetwork
   "What the model read: the tool's text, or the refusal object. Empty until the call is over."
   output: String!
@@ -1835,8 +1835,8 @@ type CommandAction {
   background: Boolean!
   "Whether a sandbox confined the command."
   sandboxed: Boolean!
-  "Whether the call asked for the internet (its `network` argument). Outside the sandbox it changes nothing."
-  network: Boolean!
+  "Whether the call asked for full network access (its `full_network` argument). Outside the sandbox it changes nothing."
+  fullNetwork: Boolean!
   "The user's variables a command outside the sandbox is shown with and runs with, each `NAME=value`. Empty for a sandboxed command, which reads its own as it starts. User text: draw each through VisibleText."
   env: [String!]!
 }
@@ -1908,7 +1908,7 @@ enum ApprovalStatus {
   Withdrawn
 }
 
-"Why a sandboxed call reached the internet: `Sandbox`, the network of its run's sandbox record, which the chat's can differ from, or `Approved`, its own request the user approved."
+"Why a sandboxed call had full network access: `Sandbox`, the capability of its run's sandbox record, which the chat's can differ from, or `Approved`, its own request the user approved."
 enum ToolCallNetwork {
   Sandbox
   Approved
@@ -2796,8 +2796,8 @@ type SandboxConsoleRun {
   command: String!
   "The cluster the command reached; null for none."
   clusterID: ClusterID
-  "Whether the command had the internet."
-  network: Boolean!
+  "Whether the command had full network access."
+  fullNetwork: Boolean!
   "Whether the command is still running; output arrives in later frames."
   running: Boolean!
   "Its stdout and stderr together, in arrival order, up to 256 KiB. Command output, attacker-controlled: strip control sequences and draw it through VisibleText."
@@ -3304,7 +3304,7 @@ type Mutation {
   "Retitle a chat. Returns the record it committed, whose `updatedAt` the rename moves."
   chatRename(id: ChatID!, title: String!): Chat!
 
-  "Set the fields of a chat's sandbox the patch names, in one write that moves `revision` once. The chat's next run starts with it: it reaches no active run and withdraws no waiting command. A change of `enabled` leaves the capabilities as they are. Leaves `updatedAt` alone. Refused with `KUBETAIL_VALIDATION_ERROR` for a patch that names no field, for `enabled: false` on a machine with no sandbox and for `network: true` where network is unavailable, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Returns the record it committed."
+  "Set the fields of a chat's sandbox the patch names, in one write that moves `revision` once. The chat's next run starts with it: it reaches no active run and withdraws no waiting command. A change of `enabled` leaves the capabilities as they are. Leaves `updatedAt` alone. Refused with `KUBETAIL_VALIDATION_ERROR` for a patch that names no field, for `enabled: false` on a machine with no sandbox and for `fullNetwork: true` where full network access is unavailable, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Returns the record it committed."
   chatSandboxSet(id: ChatID!, patch: SandboxSettingsPatch!): Chat!
 
   "Set the chat's permission mode. The chat's next run starts with it: it reaches no active run. Nothing caps it but a cloud account's mode, on that account's actions. Refused with `KUBETAIL_VALIDATION_ERROR` for `Auto`, and with `KUBETAIL_RECORD_NOT_FOUND` for a chat that is gone. Leaves `updatedAt` alone. Returns the record it committed."
@@ -3326,7 +3326,7 @@ type Mutation {
   chatDelete(id: ChatID!): Boolean!
 
   # --- Sandbox ---
-  "Write each default `patch` names, for new chats on `clusterID` or, with none, on every cluster, and answer the scope's defaults. Chats that exist keep their own sandbox. Refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox, for an empty `clusterID`, for a patch naming nothing or for a cloud platform the build lacks, and with `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or awaiting deletion. Network on is stored where network is unavailable."
+  "Write each default `patch` names, for new chats on `clusterID` or, with none, on every cluster, and answer the scope's defaults. Chats that exist keep their own sandbox. Refused with `KUBETAIL_VALIDATION_ERROR` on a machine with no sandbox, for an empty `clusterID`, for a patch naming nothing or for a cloud platform the build lacks, and with `KUBETAIL_RECORD_NOT_FOUND` for a cluster that is gone or awaiting deletion. Full network access on is stored where it is unavailable."
   sandboxDefaultSet(clusterID: ClusterID, patch: SandboxSettingsPatch!): SandboxDefault!
   "Take `clusterID` back to every cluster's value of each default `expected` names, and answer the cluster's defaults. A clear that would land on another value than `expected` names is refused with `KUBETAIL_CONFLICT` and writes nothing. Refused otherwise as `sandboxDefaultSet` is."
   sandboxDefaultClear(clusterID: ClusterID!, expected: SandboxDefaultExpected!): SandboxDefault!
@@ -3341,8 +3341,8 @@ type Mutation {
   "Start a probe of every listed executable in the sandbox, with no cluster and no network, and answer at once with the report as it stands. A probe already running is waited out, then one runs, so the answer can come before it starts. `probes` on `sandboxExecutablesStateWatch` counts it when it starts, in the frame that ends the probe before it, so `probing` stays true between the two; its end reaches the same watch. Refused KUBETAIL_VALIDATION_ERROR on a machine with no sandbox. A read of the registered executables that fails is an error, and starts no probe."
   sandboxExecutablesProbe: [SandboxExecutable!]!
 
-  "Run a command the user typed in the Sandbox console, as a chat's sandboxed command runs: in a workspace of its own, with the folders granted always, `clusterID`'s cluster, read alone, and the internet when `network` is set. Nothing approves it, and it reaches no chat and no model. It answers once the command starts, with its `number`; its output and its end reach `sandboxConsoleStateWatch`. Refused KUBETAIL_CONFLICT while a command runs, and KUBETAIL_VALIDATION_ERROR for an empty or overlong command, the internet where the machine has none, or a machine whose sandbox does not confine a command."
-  sandboxConsoleRun(command: String!, clusterID: ClusterID, network: Boolean!): Int!
+  "Run a command the user typed in the Sandbox console, as a chat's sandboxed command runs: in a workspace of its own, with the folders granted always, `clusterID`'s cluster, read alone, and full network access when `fullNetwork` is set. Nothing approves it, and it reaches no chat and no model. It answers once the command starts, with its `number`; its output and its end reach `sandboxConsoleStateWatch`. Refused KUBETAIL_CONFLICT while a command runs, and KUBETAIL_VALIDATION_ERROR for an empty or overlong command, full network access where the machine has none, or a machine whose sandbox does not confine a command."
+  sandboxConsoleRun(command: String!, clusterID: ClusterID, fullNetwork: Boolean!): Int!
 
   "Stop the Sandbox console's running command, as a chat's Cancel stops a call: command `number`'s, or whichever runs when it is null. Does nothing when none runs, or another, so a stop sent late never ends a newer command."
   sandboxConsoleStop(number: Int): Boolean!

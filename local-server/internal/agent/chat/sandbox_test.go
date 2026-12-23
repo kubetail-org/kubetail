@@ -60,7 +60,7 @@ func awsPatch(on bool) SandboxSettingsPatch {
 
 // networkPatch is a set of the chat's network alone.
 func networkPatch(on bool) SandboxSettingsPatch {
-	return SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{Network: &on}}
+	return SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{FullNetwork: &on}}
 }
 
 // sandboxJSON is the chat's record as its row holds it.
@@ -98,7 +98,7 @@ func (c *commandTool) Approval(ctx context.Context, rt tools.Runtime, input json
 	if sb.Enabled {
 		a.Side, a.Sandboxed, a.Skip = tools.InSandbox, true, true
 		switch {
-		case sb.Network:
+		case sb.FullNetwork:
 			a.Network = session.NetworkSandbox
 		case string(input) == networkCall:
 			a.Network, a.Skip = session.NetworkApproved, false
@@ -164,9 +164,9 @@ func TestSetSandbox_IsWrittenAndWatched(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, collectChatSnapshot(t, w.Frames), 1)
 
-	both := patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
+	both := patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(true)}})
 
-	assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, both.Sandbox)
+	assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true}}, both.Sandbox)
 	assert.Equal(t, c.Revision+1, both.Revision)
 	assert.Equal(t, c.UpdatedAt, both.UpdatedAt)
 	f := testutil.Recv(t, w.Frames, "the set")
@@ -191,8 +191,8 @@ func TestSetSandbox_LeavesTheOtherFieldAlone(t *testing.T) {
 	for _, order := range [][]SandboxSettingsPatch{{out, on}, {on, out}} {
 		c := seedChat(t, s.db, aChat("1", time.Now()))
 		patchSandbox(t, s, c.ID, order[0])
-		assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, patchSandbox(t, s, c.ID, order[1]).Sandbox)
-		assert.Equal(t, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)}).Sandbox)
+		assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true}}, patchSandbox(t, s, c.ID, order[1]).Sandbox)
+		assert.Equal(t, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}, patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(true)}).Sandbox)
 	}
 }
 
@@ -210,7 +210,7 @@ func TestSetSandbox_WritesTheRecordWhole(t *testing.T) {
 	}{
 		"a capability":                {`{"schemaVersion":1,"enabled":false,"capabilities":{}}`, networkPatch(true), SandboxSettings{Capabilities: platformsOn(true)}},
 		"a key the build lacks":       {`{"schemaVersion":1,"enabled":true,"capabilities":{"gpu":true}}`, networkPatch(true), SandboxSettings{Enabled: true, Capabilities: platformsOn(true)}},
-		"a version past this one":     {`{"schemaVersion":2,"enabled":false,"capabilities":{"network":true}}`, networkPatch(false), inSandbox},
+		"a version past this one":     {`{"schemaVersion":2,"enabled":false,"capabilities":{"fullNetwork":true}}`, networkPatch(false), inSandbox},
 		"no version, set to its side": {`{"enabled":false}`, SandboxSettingsPatch{Enabled: new(true)}, inSandbox},
 		"no version, set outside":     {`{"enabled":false}`, SandboxSettingsPatch{Enabled: new(false)}, SandboxSettings{}},
 	} {
@@ -229,9 +229,9 @@ var refusedSandboxes = map[string]struct {
 	state sandbox.State
 	patch SandboxSettingsPatch
 }{
-	"outside with no sandbox to leave": {sandbox.State{}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(false)}}},
-	"network where it is unavailable":  {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}}},
-	"that network while outside":       {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}}},
+	"outside with no sandbox to leave": {sandbox.State{}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(false)}}},
+	"network where it is unavailable":  {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(true)}}},
+	"that network while outside":       {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(true)}}},
 	"a cloud platform the build lacks": {withNetwork, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(true)}}},
 	"that platform off":                {withNetwork, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(false)}}},
 }
@@ -274,8 +274,8 @@ func TestSetSandbox_SetsEachCapabilityAlone(t *testing.T) {
 	}
 
 	c := seedChat(t, s.db, aChat("1", time.Now()))
-	set := patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true), AWS: new(true)}})
-	assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{Network: true, AWS: true}}, set.Sandbox)
+	set := patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(true), AWS: new(true)}})
+	assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true, AWS: true}}, set.Sandbox)
 	assert.Equal(t, c.Revision+1, set.Revision)
 }
 
@@ -326,9 +326,9 @@ func TestSend_CreateStoresItsSandbox(t *testing.T) {
 		want  SandboxSettings
 	}{
 		"1": {SandboxCapabilitiesPatch{}, SandboxSettings{Enabled: true}},
-		"2": {SandboxCapabilitiesPatch{Network: new(true)}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}},
+		"2": {SandboxCapabilitiesPatch{FullNetwork: new(true)}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}},
 		"3": {SandboxCapabilitiesPatch{}, SandboxSettings{}},
-		"4": {SandboxCapabilitiesPatch{Network: new(true), AWS: new(true), GCP: new(false)}, SandboxSettings{Capabilities: SandboxCapabilities{Network: true, AWS: true}}},
+		"4": {SandboxCapabilitiesPatch{FullNetwork: new(true), AWS: new(true), GCP: new(false)}, SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true, AWS: true}}},
 	} {
 		want := tc.want
 		named := SandboxSettingsPatch{Enabled: &want.Enabled, Capabilities: tc.named}
@@ -350,7 +350,7 @@ func TestSend_CreateRefusesItsSandbox(t *testing.T) {
 	_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("none"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest, "no record")
 	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("no side"), "hi",
-		SendContext{Sandbox: &SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{Network: new(false)}}, PermissionMode: permissions.ModeManual})
+		SendContext{Sandbox: &SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(false)}}, PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest, "no side")
 	for name, tc := range refusedSandboxes {
 		s.sandboxState = tc.state
@@ -371,8 +371,8 @@ func TestAnUnusableSandboxRecordConfinesTheCommand(t *testing.T) {
 		stored string
 		want   SandboxCapabilities
 	}{
-		"no version":             {`{"enabled":false,"capabilities":{"network":true,"aws":true}}`, SandboxCapabilities{}},
-		"a version past this":    {`{"schemaVersion":2,"enabled":false,"capabilities":{"network":true,"aws":true}}`, SandboxCapabilities{}},
+		"no version":             {`{"enabled":false,"capabilities":{"fullNetwork":true,"aws":true}}`, SandboxCapabilities{}},
+		"a version past this":    {`{"schemaVersion":2,"enabled":false,"capabilities":{"fullNetwork":true,"aws":true}}`, SandboxCapabilities{}},
 		"no usable enabled":      {`{"schemaVersion":1,"enabled":"no","capabilities":{}}`, platformsOn(false)},
 		"no network in a record": {`{"schemaVersion":1,"enabled":true,"capabilities":{}}`, platformsOn(false)},
 	} {
@@ -409,17 +409,17 @@ func TestARunsSessionReadsItsSandboxLive(t *testing.T) {
 	c := seedChat(t, s.db, aChat("1", time.Now()))
 	run := startRun(t, s, c.ID)
 	sess := s.sessionFor(run, c.ID, c.ClusterID)
-	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(true)}})
 
 	got, err := sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, session.Sandbox{Network: true}, got)
+	assert.Equal(t, session.Sandbox{FullNetwork: true}, got)
 
 	s.cloudTargets = buildPlatforms
 	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(true), Azure: new(true)}})
 	got, err = sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
-	assert.Equal(t, session.Sandbox{Enabled: true, Network: true, Platforms: []permissions.Target{permissions.AWS, permissions.Azure}}, got)
+	assert.Equal(t, session.Sandbox{Enabled: true, FullNetwork: true, Platforms: []permissions.Target{permissions.AWS, permissions.Azure}}, got)
 
 	failed, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -881,8 +881,8 @@ func sectionsIn(messages []llm.Message) []string {
 // The sections a chat with no folders and no cloud platforms is told.
 const (
 	toldOutside = "## Sandbox\n\n```json\n{\"commands\":\"outside\"}\n```"
-	toldIn      = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```"
-	toldNetwork = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"on\"}\n```"
+	toldIn      = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"fullNetwork\":\"off\"}\n```"
+	toldNetwork = "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"fullNetwork\":\"on\"}\n```"
 )
 
 // A change made while a tool runs is told with that round's results, before the
@@ -898,23 +898,23 @@ func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 	}{
 		"nothing": {func(*testing.T, *service, *turn, string) {}, ""},
 		"the chat's sandbox": {func(t *testing.T, s *service, tn *turn, _ string) {
-			patchSandbox(t, s, tn.chatID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}})
+			patchSandbox(t, s, tn.chatID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{FullNetwork: new(true)}})
 		}, ""},
 		"the side": {func(t *testing.T, s *service, tn *turn, _ string) {
 			patchRunSandbox(t, s, tn.runID, SandboxSettingsPatch{Enabled: new(false)})
 		}, `{"commands":"outside"}`},
 		"the network": {func(t *testing.T, s *service, tn *turn, _ string) {
 			patchRunSandbox(t, s, tn.runID, networkPatch(true))
-		}, `"network":"on"`},
+		}, `"fullNetwork":"on"`},
 		"a folder grant": {func(t *testing.T, s *service, tn *turn, home string) {
 			grantFolder(t, s.grants, tn.chatID, home, foldercheck.Read)
 		}, `"read":["`},
 		"a cloud platform's switch": {func(t *testing.T, s *service, _ *turn, _ string) {
 			require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
-		}, `{"commands":"sandboxed","network":"off"}`},
+		}, `{"commands":"sandboxed","fullNetwork":"off"}`},
 		"a cloud platform": {func(t *testing.T, s *service, tn *turn, _ string) {
 			patchRunSandbox(t, s, tn.runID, awsPatch(false))
-		}, `{"commands":"sandboxed","network":"off"}`},
+		}, `{"commands":"sandboxed","fullNetwork":"off"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1155,9 +1155,9 @@ func TestARunKnowsTheSandboxItWasTold(t *testing.T) {
 		want  session.Sandbox
 		ok    bool
 	}{
-		"in, with network":           {withNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, session.Sandbox{Enabled: true, Network: true}, true},
-		"in, network unavailable":    {sandbox.State{Available: true}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, session.Sandbox{Enabled: true}, true},
-		"outside":                    {withNetwork, SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, session.Sandbox{}, true},
+		"in, with network":           {withNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{Enabled: true, FullNetwork: true}, true},
+		"in, network unavailable":    {sandbox.State{Available: true}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{Enabled: true}, true},
+		"outside":                    {withNetwork, SandboxSettings{Capabilities: SandboxCapabilities{FullNetwork: true}}, session.Sandbox{}, true},
 		"no sandbox on this machine": {sandbox.State{}, inSandbox, session.Sandbox{}, false},
 	} {
 		s := &service{sandboxState: tc.state}
@@ -1178,12 +1178,12 @@ func TestAnUnreadSandboxTellsNothing(t *testing.T) {
 	run := seedRun(t, s)
 	exec(t, s.db, `DROP TABLE folder_grants`)
 	for name, id := range map[string]RunID{"its row": newRunID(), "its folders": run} {
-		b := s.newBriefing(id, ChatID(appdb.NewID()), "1", toldNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}})
+		b := s.newBriefing(id, ChatID(appdb.NewID()), "1", toldNetwork, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{FullNetwork: true}})
 
 		assert.Empty(t, b.update(t.Context()), name)
 		told, ok := b.told()
 		assert.True(t, ok, name)
-		assert.Equal(t, session.Sandbox{Enabled: true, Network: true}, told, name)
+		assert.Equal(t, session.Sandbox{Enabled: true, FullNetwork: true}, told, name)
 	}
 }
 

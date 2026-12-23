@@ -36,7 +36,7 @@ const run = (number: number, over: object = {}) => ({
   number,
   command: `echo ${number}`,
   clusterID: null,
-  network: false,
+  fullNetwork: false,
   running: true,
   output: '',
   discarded: 0,
@@ -122,7 +122,7 @@ describe('useSandboxConsole', () => {
     });
     expect(result.current.running).toBe(true);
     expect(mutations.SandboxConsoleRun).toHaveBeenCalledWith(
-      { command: 'ls ~', clusterID: '7', network: true },
+      { command: 'ls ~', clusterID: '7', fullNetwork: true },
       SHOWS_OWN_ERROR,
     );
 

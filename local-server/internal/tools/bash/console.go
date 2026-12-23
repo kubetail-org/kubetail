@@ -67,11 +67,12 @@ type ConsoleRefusal struct{ Reason string }
 func (r *ConsoleRefusal) Error() string { return r.Reason }
 
 // ConsoleRequest is a command the user typed in the Sandbox console: its
-// text, the cluster it reaches, "" for none, and whether it has the internet.
+// text, the cluster it reaches, "" for none, and whether it has full
+// network access.
 type ConsoleRequest struct {
-	Command   string
-	ClusterID apimeta.ClusterID
-	Network   bool
+	Command     string
+	ClusterID   apimeta.ClusterID
+	FullNetwork bool
 }
 
 // ConsoleRun is the console's last command as a watcher sees it.
@@ -183,9 +184,9 @@ func (t *Tool) StartConsoleCommand(req ConsoleRequest) (int, error) {
 		return 0, err
 	}
 	network := session.NoNetwork
-	if req.Network {
+	if req.FullNetwork {
 		if available, reason := t.sandboxer.NetworkStatus(); !available {
-			return 0, &ConsoleRefusal{"This machine cannot give a sandboxed command the internet: " + reason + "."}
+			return 0, &ConsoleRefusal{"This machine cannot give a sandboxed command full network access: " + reason + "."}
 		}
 		network = session.NetworkConsole
 	}

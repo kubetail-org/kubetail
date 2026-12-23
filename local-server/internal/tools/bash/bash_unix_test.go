@@ -1885,7 +1885,7 @@ func TestTheRunTakesTheApprovalsNetwork(t *testing.T) {
 	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"approved": {Side: tools.InSandbox, Sandboxed: true, Network: session.NetworkApproved}})
 	assert.True(t, runs["approved"].Policy.Network.Internet)
 
-	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, Network: true})
+	rt.Session.Sandbox = inChat(session.Sandbox{Enabled: true, FullNetwork: true})
 	runs = networkRuns(t, tl, fake, rt, map[string]tools.Approval{"unasked": {Side: tools.InSandbox, Sandboxed: true, Skip: true}})
 	assert.False(t, runs["unasked"].Policy.Network.Internet)
 }
@@ -2024,10 +2024,10 @@ func TestAMonitorNeverHasNetwork(t *testing.T) {
 	runs := networkRuns(t, tl, fake, rt, map[string]tools.Approval{"monitor": a})
 	assert.False(t, runs["monitor"].Policy.Network.Internet)
 
-	_, err = tl.Approval(t.Context(), rt, json.RawMessage(`{"command":"curl x","network":true}`))
+	_, err = tl.Approval(t.Context(), rt, json.RawMessage(`{"command":"curl x","full_network":true}`))
 	var refusal *tools.Refusal
 	require.ErrorAs(t, err, &refusal)
-	assert.Equal(t, "This session never has network.", refusal.Result)
+	assert.Equal(t, "This session never has full network access.", refusal.Result)
 }
 
 // outsideSpec is a run of program outside the sandbox, with every bound an
@@ -2091,7 +2091,7 @@ func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
 		return tools.Approval{Side: tools.InSandbox, Sandboxed: true, Skip: true, Network: network}
 	}
 	outside := tools.Approval{Side: tools.OutsideSandbox}
-	toldIn, toldNetwork, toldOutside := session.Sandbox{Enabled: true}, session.Sandbox{Enabled: true, Network: true}, session.Sandbox{Network: true}
+	toldIn, toldNetwork, toldOutside := session.Sandbox{Enabled: true}, session.Sandbox{Enabled: true, FullNetwork: true}, session.Sandbox{FullNetwork: true}
 	for name, c := range map[string]struct {
 		told     session.Sandbox
 		approval tools.Approval
@@ -2099,9 +2099,9 @@ func TestAResultSaysWhereItRanWhenItsRunWasToldOtherwise(t *testing.T) {
 	}{
 		"told outside, ran outside":               {toldOutside, outside, ""},
 		"told in, ran outside":                    {toldIn, outside, "outside the sandbox"},
-		"told outside, ran in":                    {toldOutside, inside(session.NoNetwork), "in the sandbox, with no network"},
-		"told network, ran with none":             {toldNetwork, inside(session.NoNetwork), "in the sandbox, with no network"},
-		"told no network, ran with the sandbox's": {toldIn, inside(session.NetworkSandbox), "in the sandbox, with network"},
+		"told outside, ran in":                    {toldOutside, inside(session.NoNetwork), "in the sandbox, without full network access"},
+		"told network, ran with none":             {toldNetwork, inside(session.NoNetwork), "in the sandbox, without full network access"},
+		"told no network, ran with the sandbox's": {toldIn, inside(session.NetworkSandbox), "in the sandbox, with full network access"},
 		"ran with network it asked for":           {toldIn, inside(session.NetworkApproved), ""},
 	} {
 		t.Run(name, func(t *testing.T) {

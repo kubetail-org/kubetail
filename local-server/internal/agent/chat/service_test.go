@@ -2850,7 +2850,7 @@ func TestSend_ExistingChatRunsUnderChatModeAndNetwork(t *testing.T) {
 	stored, _, err := s.Get(t.Context(), first.ChatID)
 	require.NoError(t, err)
 	assert.Equal(t, permissions.ModeReadOnly, stored.PermissionMode)
-	assert.True(t, stored.Sandbox.Capabilities.Network)
+	assert.True(t, stored.Sandbox.Capabilities.FullNetwork)
 	assert.Equal(t, permissions.ModeReadOnly, s.policyFor(t.Context(), sent.RunID, first.ChatID, permissions.Kubernetes, "1").Mode, "the chat's mode, not the send's")
 }
 

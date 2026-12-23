@@ -502,9 +502,9 @@ export function fakeLogWindows() {
 
 type Capabilities = SandboxSettings['capabilities'];
 
-/** A sandbox record's capabilities: `network`, and no cloud platform but those named. */
-export function capabilitiesOf(network: boolean, platforms: Partial<Capabilities> = {}): Capabilities {
-  return { network, aws: null, github: null, gcp: null, azure: null, ...platforms };
+/** A sandbox record's capabilities: `fullNetwork`, and no cloud platform but those named. */
+export function capabilitiesOf(fullNetwork: boolean, platforms: Partial<Capabilities> = {}): Capabilities {
+  return { fullNetwork, aws: null, github: null, gcp: null, azure: null, ...platforms };
 }
 
 /** A scope's sandbox defaults: Kubetail's own, in a build with AWS alone, but those named. */
@@ -515,7 +515,7 @@ export function sandboxDefaultOf({
   return {
     enabled,
     capabilities: {
-      network: { value: false, source: 'BuiltIn' },
+      fullNetwork: { value: false, source: 'BuiltIn' },
       aws: { value: true, source: 'BuiltIn' },
       github: null,
       gcp: null,

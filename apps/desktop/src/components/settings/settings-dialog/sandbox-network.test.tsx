@@ -33,7 +33,7 @@ beforeEach(() => {
 
 describe('SandboxNetwork', () => {
   it('says how a command reaches your clusters', () => {
-    render(<SandboxNetwork networkAvailable networkReason="" />);
+    render(<SandboxNetwork fullNetworkAvailable fullNetworkReason="" />);
     expect(screen.getByRole('group', { name: 'Network' })).toHaveTextContent('What a sandboxed command can reach.');
     expect(row('Your clusters')).toHaveTextContent('Through Kubetail, under your Permissions settings.');
   });
@@ -48,37 +48,37 @@ describe('SandboxNetwork', () => {
       ],
       readFailed: false,
     };
-    const { unmount } = render(<SandboxNetwork networkAvailable networkReason="" />);
+    const { unmount } = render(<SandboxNetwork fullNetworkAvailable fullNetworkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent(
       'GitHub, AWS, and Google Cloud, through Kubetail, for a chat that has them on. Your sign-in stays outside.',
     );
     unmount();
 
     cloud.current = { platforms: [{ target: 'AWS', enabled: false }], readFailed: false };
-    render(<SandboxNetwork networkAvailable networkReason="" />);
+    render(<SandboxNetwork fullNetworkAvailable fullNetworkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent('None. Every cloud platform is off.');
   });
 
   it('says when the cloud platforms could not be read, apart from every one being off', () => {
     cloud.current = { platforms: undefined, readFailed: true };
-    render(<SandboxNetwork networkAvailable networkReason="" />);
+    render(<SandboxNetwork fullNetworkAvailable fullNetworkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent("Couldn't load cloud access.");
     expect(row('Cloud platforms')).not.toHaveTextContent('None.');
   });
 
   it('draws nothing in the row until the server answers', () => {
-    render(<SandboxNetwork networkAvailable networkReason="" />);
+    render(<SandboxNetwork fullNetworkAvailable fullNetworkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent(/^Cloud platforms$/);
   });
 
-  it("says when a command gets the internet, or why it can't be given", () => {
-    const { unmount } = render(<SandboxNetwork networkAvailable networkReason="" />);
+  it("says when a command gets full network access, or why it can't be given", () => {
+    const { unmount } = render(<SandboxNetwork fullNetworkAvailable fullNetworkReason="" />);
     expect(row('Everything else')).toHaveTextContent(
-      'The internet, for a chat with network on or a command you allow it to.',
+      'Any server on the internet or your local network, but not services on this computer, for a chat or a command you give full network access.',
     );
     unmount();
 
-    render(<SandboxNetwork networkAvailable={false} networkReason="pasta not found " />);
-    expect(screen.getByTestId('network-reason').textContent).toBe('pasta not found\\u{20}');
+    render(<SandboxNetwork fullNetworkAvailable={false} fullNetworkReason="pasta not found " />);
+    expect(screen.getByTestId('full-network-reason').textContent).toBe('pasta not found\\u{20}');
   });
 });
