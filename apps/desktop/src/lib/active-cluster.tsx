@@ -20,11 +20,10 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useEffect, useMemo } from 'react';
 
-import { useClusters } from '@/lib/clusters';
+import { isSwitchable, switchStanding, useClusters } from '@/lib/clusters';
 import type { Cluster } from '@/lib/clusters';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
-import { isSwitchable, switchStanding, useKubeConfig } from '@/lib/kube-config';
 
 // What the window waits on, or that it is ready. Each view switches on it, so no state
 // waits without saying so. `failed` is `connecting` once the clusters read was refused
@@ -71,10 +70,9 @@ export function useActiveCluster(): ActiveCluster {
   // `strict: false`: read the merged search of whatever `_app` descendant renders this.
   const { cluster: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { clusters, phase, authoritative, absent } = useClusters();
-  const defaultID = useKubeConfig().kubeConfig?.defaultClusterID || undefined;
+  const { clusters, phase, authoritative, absent, defaultClusterID } = useClusters();
 
-  const id = param ?? defaultID;
+  const id = param ?? defaultClusterID;
   const cluster = useMemo(() => (id === undefined ? undefined : clusters?.find((c) => c.id === id)), [clusters, id]);
 
   let standing: ClusterStanding;
@@ -118,12 +116,11 @@ export function useActiveCluster(): ActiveCluster {
 export function useFixWindowCluster() {
   const { cluster: param } = useSearch({ strict: false });
   const navigate = useNavigate();
-  const { authoritative, absent } = useClusters();
-  const defaultID = useKubeConfig().kubeConfig?.defaultClusterID || undefined;
+  const { authoritative, absent, defaultClusterID } = useClusters();
 
   useEffect(() => {
     if (!authoritative) return;
-    if (param === undefined ? defaultID === undefined : !absent(param)) return;
-    void navigate({ to: '.', search: (prev) => ({ ...prev, cluster: defaultID }), replace: true });
-  }, [param, defaultID, authoritative, absent, navigate]);
+    if (param === undefined ? defaultClusterID === undefined : !absent(param)) return;
+    void navigate({ to: '.', search: (prev) => ({ ...prev, cluster: defaultClusterID }), replace: true });
+  }, [param, defaultClusterID, authoritative, absent, navigate]);
 }

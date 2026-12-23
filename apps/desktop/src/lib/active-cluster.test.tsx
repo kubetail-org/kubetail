@@ -46,7 +46,6 @@ vi.mock('@/components/shell/onboarding', () => ({ OnboardingGate: () => null }))
 
 const { createGraphqlClient } = await import('@/lib/graphql/client');
 const { ClustersProvider } = await import('./clusters');
-const { KubeConfigProvider } = await import('./kube-config');
 const { validateAppSearch } = await import('@/routes/_app');
 const { useActiveCluster, useFixWindowCluster } = await import('./active-cluster');
 
@@ -84,10 +83,8 @@ function buildTree({ fix = true } = {}) {
     component: () => (
       <UrqlProvider value={createGraphqlClient()}>
         <ClustersProvider>
-          <KubeConfigProvider>
-            {fix && <Fixer />}
-            <Outlet />
-          </KubeConfigProvider>
+          {fix && <Fixer />}
+          <Outlet />
         </ClustersProvider>
       </UrqlProvider>
     ),

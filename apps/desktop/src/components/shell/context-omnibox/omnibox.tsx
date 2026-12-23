@@ -33,9 +33,9 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import type { ClusterStanding } from '@/lib/active-cluster';
 import { clusterHealth } from '@/lib/cluster-health';
 import type { Health } from '@/lib/cluster-health';
-import { type Cluster, displayName } from '@/lib/clusters';
+import { type Cluster, displayName, isSwitchable } from '@/lib/clusters';
 import { APP_BAR_HOVER_CLASS, APP_BAR_RAISED_CLASS } from '@/lib/control-style';
-import { isSwitchable, tlsUnverifiedReason } from '@/lib/kube-config';
+import { tlsUnverifiedReason } from '@/lib/kube-config';
 import { visibleTitle } from '@/lib/visible-text';
 
 import { ModeTabs } from './mode-tabs';

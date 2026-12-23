@@ -47,7 +47,6 @@ vi.mock('@/lib/kube-config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/kube-config')>()),
   useKubeConfig: () => ({
     kubeConfig: { contexts: kubeContexts.current, switchable: kubeContexts.current },
-    canSwitchTo: () => true,
   }),
 }));
 const kubeChanged = () =>
@@ -70,7 +69,7 @@ vi.mock('@/components/primitives/retry-button', () => ({ RetryButton: () => null
 // The lookups over the records are the real ones.
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),
-  useClusters: () => ({ clusters: records.current }),
+  useClusters: () => ({ clusters: records.current, canSwitchTo: () => true }),
 }));
 
 // The picker navigates itself rather than going through `setCluster`, so

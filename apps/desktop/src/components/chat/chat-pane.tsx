@@ -31,8 +31,8 @@ import { useChatOutbox } from '@/lib/chat-outbox';
 import { useChatSandboxSwitch } from '@/lib/chat-sandbox-switch';
 import { approvalAnchor, chatModeOf, useChatMessages, useChats, waitingRequestsOf } from '@/lib/chats';
 import type { ChatMessage } from '@/lib/chats';
+import { useClusters } from '@/lib/clusters';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
-import { useKubeConfig } from '@/lib/kube-config';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
@@ -132,7 +132,7 @@ export function ChatPane({ chatID, mode, onGone, onDeleted }: ChatPaneProps) {
 // can delete a held row. A draft typed into it waits in its outbox entry until the window
 // is back.
 function OutOfScope({ clusterID }: { clusterID: string }) {
-  const { canSwitchTo } = useKubeConfig();
+  const { canSwitchTo } = useClusters();
   const { setCluster } = useActiveCluster();
   const switchable = canSwitchTo(clusterID);
 

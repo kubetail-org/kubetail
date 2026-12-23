@@ -26,9 +26,8 @@ import { Dialog } from '@/components/primitives/dialog';
 import { VisibleText } from '@/components/primitives/visible-text';
 import { countLabel } from '@/lib/cluster-health';
 import { ClusterDefaultSetMutation, ClusterEnabledSetMutation } from '@/lib/cluster-mutations';
-import { type Cluster, displayName, useClusters } from '@/lib/clusters';
+import { type Cluster, defaultCluster, displayName, isSwitchable, useClusters } from '@/lib/clusters';
 import { snapshotState } from '@/lib/graphql/use-folded-subscription';
-import { defaultCluster, isSwitchable } from '@/lib/kube-config';
 import { visibleTitle } from '@/lib/visible-text';
 
 const PILL_CLASS = 'flex items-center gap-2 rounded-full border border-input py-1 pr-1.5 pl-3';

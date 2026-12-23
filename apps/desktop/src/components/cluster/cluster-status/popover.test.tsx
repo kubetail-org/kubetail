@@ -28,9 +28,9 @@ vi.mock('@tauri-apps/api/core', () => factory());
 
 // The clusters list the footer's Reconnect waits on: prod is switchable unless a test says not.
 const { kube } = vi.hoisted(() => ({ kube: { phase: 'live', switchable: ['id-prod'] } }));
-vi.mock('@/lib/kube-config', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/kube-config')>()),
-  useKubeConfig: () => ({
+vi.mock('@/lib/clusters', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/clusters')>()),
+  useClusters: () => ({
     canSwitchTo: (id: string) => kube.phase === 'live' && kube.switchable.includes(id),
   }),
 }));

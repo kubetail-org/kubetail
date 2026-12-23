@@ -26,10 +26,10 @@ const { navigate } = vi.hoisted(() => ({ navigate: vi.fn() }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 // The window is on dev; 1 and 2 are clusters it can switch to, and 'off' one it cannot.
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ clusterID: 'dev' }) }));
-// The provider leaves 'off' out of the switchable contexts.
+// The provider leaves 'off' out of the switchable clusters.
 const { kubePhase } = vi.hoisted(() => ({ kubePhase: { current: 'live' } }));
-vi.mock('@/lib/kube-config', () => ({
-  useKubeConfig: () => ({
+vi.mock('@/lib/clusters', () => ({
+  useClusters: () => ({
     canSwitchTo: (id: string) => kubePhase.current === 'live' && ['dev', '1', '2'].includes(id),
   }),
 }));

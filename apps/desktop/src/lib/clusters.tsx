@@ -154,6 +154,12 @@ type ClustersContextValue = {
   authoritative: boolean;
   // Whether the cluster `id` names does not exist (`isAbsent`); one awaiting deletion is gone.
   absent: (id: string) => boolean;
+  // The id of the record a window with no cluster of its own opens on; undefined without one
+  // or until the list is live: a held row of the default can say it is not the default.
+  defaultClusterID: string | undefined;
+  // Whether `id` names a switchable record on a live list. A replay holds rows Local-Server
+  // may since have disabled or deleted, so whatever acts on a cluster waits for this.
+  canSwitchTo: (id: string | undefined) => boolean;
 };
 
 const ClustersContext = createContext<ClustersContextValue | null>(null);
@@ -236,10 +242,18 @@ export function ClustersProvider({ children }: { children: React.ReactNode }) {
 
   const authoritative = isAuthoritative(clusterState, phase);
   const absent = useCallback((id: string) => isAbsent(clusterState, phase, id), [clusterState, phase]);
-  const value = useMemo<ClustersContextValue>(
-    () => ({ clusters, phase, authoritative, absent }),
-    [clusters, phase, authoritative, absent],
-  );
+  const value = useMemo<ClustersContextValue>(() => {
+    const live = phase === 'live';
+    const switchable = clusters?.filter(isSwitchable) ?? [];
+    return {
+      clusters,
+      phase,
+      authoritative,
+      absent,
+      defaultClusterID: live ? defaultCluster(switchable)?.id : undefined,
+      canSwitchTo: (id) => live && switchable.some((c) => c.id === id),
+    };
+  }, [clusters, phase, authoritative, absent]);
   return <ClustersContext.Provider value={value}>{children}</ClustersContext.Provider>;
 }
 
@@ -247,6 +261,32 @@ export function useClusters(): ClustersContextValue {
   const ctx = useContext(ClustersContext);
   if (!ctx) throw new Error('useClusters must be used inside <ClustersProvider>');
   return ctx;
+}
+
+// Why a record can or cannot be switched to; the order decides which reason a record with
+// several reads as. Disabled records stay tracked but hidden, and one whose context left the
+// kubeconfig has nothing to switch to.
+export function switchStanding(c: Cluster): 'ready' | 'disabled' | 'not-from-kubeconfig' | 'context-gone' | 'checking' {
+  if (!c.spec.enabled) return 'disabled';
+  if (!c.spec.source.kubeconfig) return 'not-from-kubeconfig';
+  const observed = c.status.source.kubeconfig;
+  if (!observed) return 'checking';
+  return observed.isPresent ? 'ready' : 'context-gone';
+}
+
+export function isSwitchable(c: Cluster): boolean {
+  return switchStanding(c) === 'ready';
+}
+
+// What a window with no cluster of its own opens on, among switchable records: the
+// user's default cluster, else the kubeconfig's current-context.
+export function defaultCluster(switchable: Cluster[]): Cluster | undefined {
+  return switchable.find((c) => c.spec.isDefault) ?? currentContextCluster(switchable);
+}
+
+// The record the kubeconfig's `current-context` names, among switchable records.
+export function currentContextCluster(switchable: Cluster[]): Cluster | undefined {
+  return switchable.find((c) => c.status.source.kubeconfig?.isDefault);
 }
 
 export function displayName(c: Cluster): string {
