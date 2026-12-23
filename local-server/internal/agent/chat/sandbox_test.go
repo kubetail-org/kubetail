@@ -50,6 +50,14 @@ func patchSandbox(t *testing.T, s *service, id ChatID, patch SandboxSettingsPatc
 	return c
 }
 
+// buildPlatforms is every cloud platform, as a build that has them all lists them.
+var buildPlatforms = []permissions.Target{permissions.AWS, permissions.GitHub, permissions.GCP, permissions.Azure}
+
+// awsPatch is a set of AWS alone.
+func awsPatch(on bool) SandboxSettingsPatch {
+	return SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{AWS: &on}}
+}
+
 // networkPatch is a set of the chat's network alone.
 func networkPatch(on bool) SandboxSettingsPatch {
 	return SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{Network: &on}}
@@ -200,8 +208,8 @@ func TestSetSandbox_WritesTheRecordWhole(t *testing.T) {
 		patch  SandboxSettingsPatch
 		want   SandboxSettings
 	}{
-		"a capability":                {`{"schemaVersion":1,"enabled":false,"capabilities":{}}`, networkPatch(true), SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}},
-		"a key the build lacks":       {`{"schemaVersion":1,"enabled":true,"capabilities":{"gpu":true}}`, networkPatch(true), SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}},
+		"a capability":                {`{"schemaVersion":1,"enabled":false,"capabilities":{}}`, networkPatch(true), SandboxSettings{Capabilities: platformsOn(true)}},
+		"a key the build lacks":       {`{"schemaVersion":1,"enabled":true,"capabilities":{"gpu":true}}`, networkPatch(true), SandboxSettings{Enabled: true, Capabilities: platformsOn(true)}},
 		"a version past this one":     {`{"schemaVersion":2,"enabled":false,"capabilities":{"network":true}}`, networkPatch(false), inSandbox},
 		"no version, set to its side": {`{"enabled":false}`, SandboxSettingsPatch{Enabled: new(true)}, inSandbox},
 		"no version, set outside":     {`{"enabled":false}`, SandboxSettingsPatch{Enabled: new(false)}, SandboxSettings{}},
@@ -224,6 +232,8 @@ var refusedSandboxes = map[string]struct {
 	"outside with no sandbox to leave": {sandbox.State{}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(false)}}},
 	"network where it is unavailable":  {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}}},
 	"that network while outside":       {sandbox.State{Available: true}, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true)}}},
+	"a cloud platform the build lacks": {withNetwork, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(true)}}},
+	"that platform off":                {withNetwork, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(false)}}},
 }
 
 // A set that names nothing, and one the machine cannot do, write nothing.
@@ -248,6 +258,40 @@ func TestSetSandbox_RefusesWhatTheMachineCannotDo(t *testing.T) {
 	patchSandbox(t, s, c.ID, networkPatch(false))
 }
 
+// Two sets naming different capabilities both hold, in either order, and one set
+// naming the switch and two capabilities writes all three in one revision.
+func TestSetSandbox_SetsEachCapabilityAlone(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	s.cloudTargets = buildPlatforms
+	aws, gcp := awsPatch(true), SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{GCP: new(true)}}
+	for _, order := range [][]SandboxSettingsPatch{{aws, gcp}, {gcp, aws}} {
+		c := seedChat(t, s.db, aChat("1", time.Now()))
+		patchSandbox(t, s, c.ID, order[0])
+		assert.Equal(t, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{AWS: true, GCP: true}}, patchSandbox(t, s, c.ID, order[1]).Sandbox)
+	}
+
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+	set := patchSandbox(t, s, c.ID, SandboxSettingsPatch{Enabled: new(false), Capabilities: SandboxCapabilitiesPatch{Network: new(true), AWS: new(true)}})
+	assert.Equal(t, SandboxSettings{Capabilities: SandboxCapabilities{Network: true, AWS: true}}, set.Sandbox)
+	assert.Equal(t, c.Revision+1, set.Revision)
+}
+
+// A platform whose Settings switch is off is set all the same: the switch holds it.
+func TestSetSandbox_KeepsAPlatformItsSwitchHolds(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	s.sandboxState = withNetwork
+	s.cloudTargets = buildPlatforms
+	require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
+	c := seedChat(t, s.db, aChat("1", time.Now()))
+
+	assert.True(t, patchSandbox(t, s, c.ID, awsPatch(true)).Sandbox.Capabilities.AWS)
+}
+
 // A set the store refuses is the store's error, not a missing chat, and writes
 // nothing.
 func TestSetSandbox_StoreErrorIsNotAMissingChat(t *testing.T) {
@@ -267,16 +311,28 @@ func TestSetSandbox_StoreErrorIsNotAMissingChat(t *testing.T) {
 	assert.Equal(t, inSandbox, stored.Sandbox)
 }
 
-// A create stores the record it names whole, network beside outside included,
-// whatever the cluster's default says.
+// A create stores the record it names whole, a key for each capability and one it
+// leaves out off, network beside outside included, whatever the cluster's default
+// says.
 func TestSend_CreateStoresItsSandbox(t *testing.T) {
 	t.Parallel()
 
 	s := newTestService(t)
 	s.sandboxState = withNetwork
-	setSandboxDefault(t, s, "1", true)
-	for key, want := range map[string]SandboxSettings{"1": {Enabled: true}, "2": {Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, "3": {}, "4": {Capabilities: SandboxCapabilities{Network: true}}} {
-		msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(key), "hi", SendContext{Sandbox: &want, PermissionMode: permissions.ModeManual})
+	setSandboxDefault(t, s, "1", false)
+	s.cloudTargets = buildPlatforms
+	for key, tc := range map[string]struct {
+		named SandboxCapabilitiesPatch
+		want  SandboxSettings
+	}{
+		"1": {SandboxCapabilitiesPatch{}, SandboxSettings{Enabled: true}},
+		"2": {SandboxCapabilitiesPatch{Network: new(true)}, SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}},
+		"3": {SandboxCapabilitiesPatch{}, SandboxSettings{}},
+		"4": {SandboxCapabilitiesPatch{Network: new(true), AWS: new(true), GCP: new(false)}, SandboxSettings{Capabilities: SandboxCapabilities{Network: true, AWS: true}}},
+	} {
+		want := tc.want
+		named := SandboxSettingsPatch{Enabled: &want.Enabled, Capabilities: tc.named}
+		msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(key), "hi", SendContext{Sandbox: &named, PermissionMode: permissions.ModeManual})
 		require.NoError(t, err)
 		awaitSettled(t, s, msg.ChatID, msg.ID)
 		c, _, err := s.Get(t.Context(), msg.ChatID)
@@ -293,26 +349,32 @@ func TestSend_CreateRefusesItsSandbox(t *testing.T) {
 	s := newTestService(t)
 	_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("none"), "hi", SendContext{PermissionMode: permissions.ModeManual})
 	assert.ErrorIs(t, err, ErrBadRequest, "no record")
+	_, err = s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("no side"), "hi",
+		SendContext{Sandbox: &SandboxSettingsPatch{Capabilities: SandboxCapabilitiesPatch{Network: new(false)}}, PermissionMode: permissions.ModeManual})
+	assert.ErrorIs(t, err, ErrBadRequest, "no side")
 	for name, tc := range refusedSandboxes {
 		s.sandboxState = tc.state
-		asked := tc.patch.appliedTo(SandboxSettings{})
 		_, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID(name), "hi",
-			SendContext{Sandbox: &asked, PermissionMode: permissions.ModeManual})
+			SendContext{Sandbox: &tc.patch, PermissionMode: permissions.ModeManual})
 		assert.ErrorIs(t, err, ErrBadRequest, name)
 	}
 	assert.Equal(t, 0, tableCount(t, s.db, "chats"))
 }
 
-// A record Kubetail cannot use confines its chat's command, with no network, and
-// its item in the chat list is whole.
+// A record Kubetail cannot use confines its chat's command, reaching nothing beyond
+// the sandbox, and its item in the chat list is whole. One it can use has each
+// cloud platform it does not name on.
 func TestAnUnusableSandboxRecordConfinesTheCommand(t *testing.T) {
 	t.Parallel()
 
-	for name, stored := range map[string]string{
-		"no version":             `{"enabled":false,"capabilities":{"network":true}}`,
-		"a version past this":    `{"schemaVersion":2,"enabled":false,"capabilities":{"network":true}}`,
-		"no usable enabled":      `{"schemaVersion":1,"enabled":"no","capabilities":{}}`,
-		"no network in a record": `{"schemaVersion":1,"enabled":true,"capabilities":{}}`,
+	for name, tc := range map[string]struct {
+		stored string
+		want   SandboxCapabilities
+	}{
+		"no version":             {`{"enabled":false,"capabilities":{"network":true,"aws":true}}`, SandboxCapabilities{}},
+		"a version past this":    {`{"schemaVersion":2,"enabled":false,"capabilities":{"network":true,"aws":true}}`, SandboxCapabilities{}},
+		"no usable enabled":      {`{"schemaVersion":1,"enabled":"no","capabilities":{}}`, platformsOn(false)},
+		"no network in a record": {`{"schemaVersion":1,"enabled":true,"capabilities":{}}`, platformsOn(false)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -320,7 +382,8 @@ func TestAnUnusableSandboxRecordConfinesTheCommand(t *testing.T) {
 			s := startServiceWithTool(t, &commandTool{name: "sh"})
 			s.sandboxState = withNetwork
 			c := seedChat(t, s.db, aChat("1", time.UnixMilli(1_000).UTC()))
-			storeSandboxJSON(t, s, c.ID, stored)
+			storeSandboxJSON(t, s, c.ID, tc.stored)
+			c.Sandbox.Capabilities = tc.want
 			w, err := s.WatchCollection(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, []Chat{c}, collectChatSnapshot(t, w.Frames))
@@ -351,6 +414,12 @@ func TestARunsSessionReadsItsSandboxLive(t *testing.T) {
 	got, err := sess.ReadSandbox(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, session.Sandbox{Network: true}, got)
+
+	s.cloudTargets = buildPlatforms
+	patchRunSandbox(t, s, run, SandboxSettingsPatch{Enabled: new(true), Capabilities: SandboxCapabilitiesPatch{AWS: new(true), Azure: new(true)}})
+	got, err = sess.ReadSandbox(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, session.Sandbox{Enabled: true, Network: true, Platforms: []permissions.Target{permissions.AWS, permissions.Azure}}, got)
 
 	failed, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -757,6 +826,8 @@ func TestWhatASetDoesNotWithdraw(t *testing.T) {
 		outside bool
 	}{
 		"a network request, on a set of network":        {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), networkPatch(true), false},
+		"a network request, on a set of a platform":     {&commandTool{name: "sh"}, llm.StagedCall("sh", networkCall), awsPatch(false), false},
+		"an outside request, on a set of a platform":    {&commandTool{name: "sh"}, commandCall, awsPatch(true), true},
 		"an outside request, on the switch's own value": {&commandTool{name: "sh"}, commandCall, SandboxSettingsPatch{Enabled: new(false)}, true},
 		"an outside request, on a set of network":       {&commandTool{name: "sh"}, commandCall, networkPatch(true), true},
 		"a file request, on a set of the switch":        {readFile, llm.StagedCall("file", `{}`), SandboxSettingsPatch{Enabled: new(false)}, false},
@@ -766,6 +837,7 @@ func TestWhatASetDoesNotWithdraw(t *testing.T) {
 
 			s := startServiceWithTool(t, tc.tool)
 			s.sandboxState = withNetwork
+			s.cloudTargets = buildPlatforms
 			var chatID *ChatID
 			if tc.outside {
 				chatID = new(outsideChat(t, s).ID)
@@ -814,8 +886,8 @@ const (
 )
 
 // A change made while a tool runs is told with that round's results, before the
-// model writes its next command: the side, the network, a folder grant or a
-// cloud platform's switch. With no change, and for the chat's own sandbox, nothing
+// model writes its next command: the side, the network, a cloud platform, a folder
+// grant or a cloud platform's switch. With no change, and for the chat's own sandbox, nothing
 // is told.
 func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 	t.Parallel()
@@ -840,6 +912,9 @@ func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 		"a cloud platform's switch": {func(t *testing.T, s *service, _ *turn, _ string) {
 			require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
 		}, `{"commands":"sandboxed","network":"off"}`},
+		"a cloud platform": {func(t *testing.T, s *service, tn *turn, _ string) {
+			patchRunSandbox(t, s, tn.runID, awsPatch(false))
+		}, `{"commands":"sandboxed","network":"off"}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -857,7 +932,9 @@ func TestTheModelIsToldBeforeItsNextCommand(t *testing.T) {
 			home = grantable(t, s)
 			s.sandboxState = withNetwork
 			s.cloudTargets = []permissions.Target{permissions.AWS}
-			c := seedChat(t, s.db, aChat("1", time.Now()))
+			c := aChat("1", time.Now())
+			c.Sandbox.Capabilities.AWS = true
+			c = seedChat(t, s.db, c)
 			chat = c.ID
 			fakeOf(s).SetToolCalls(llm.StagedCall("change", `{}`))
 
@@ -1139,7 +1216,7 @@ func TestASendOutsideTheSandboxChecksNoFolder(t *testing.T) {
 
 	sendAndSettle(t, s, &c.ID, "1", "1", "hi")
 	msg, err := s.Send(t.Context(), nil, ModeChat, "1", "fake", "fake", "high", reqID("2"), "hi",
-		SendContext{Sandbox: &SandboxSettings{}, PermissionMode: permissions.ModeManual})
+		SendContext{Sandbox: &SandboxSettingsPatch{Enabled: new(false)}, PermissionMode: permissions.ModeManual})
 	require.NoError(t, err)
 	awaitSettled(t, s, msg.ChatID, msg.ID)
 

@@ -8,9 +8,9 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## Cloud platforms and GitHub
 
-- [CLOUD-1](cloud-platforms.md#cloud-1), By decision. Every cloud platform whose login is on the machine is reached by every chat's sandboxed commands unless the user turned its switch off. The switch is a `sandbox.<platform>.enabled` row of `app.db`'s `settings`.
+- [CLOUD-1](cloud-platforms.md#cloud-1), By decision. Every cloud platform whose login is on the machine is reached by a chat's sandboxed commands unless the user turned it off, for the chat, for new chats in a cluster's or every cluster's default, or for every run with its switch in Settings. The switch is a `sandbox.<platform>.enabled` row of `app.db`'s `settings`.
 - [CLOUD-2](cloud-platforms.md#cloud-2), By decision. Cloud platform switches that cannot be read are off.
-- [CLOUD-3](cloud-platforms.md#cloud-3), By decision. A background command reads a cloud platform's account after its turn ends, until it ends or the user turns the switch off.
+- [CLOUD-3](cloud-platforms.md#cloud-3), By decision. A command keeps the cloud platforms its run had when it was authorized. A running or background one reads a platform's account after its run or chat turned it off, until it ends or the user turns the platform's switch in Settings off.
 - [CLOUD-4](cloud-platforms.md#cloud-4), By decision. A cloud platform's metadata is read unasked, so a secret a user put where no cloud platform's list names it reaches the model.
 - [CLOUD-5](cloud-platforms.md#cloud-5), By decision. A cloud platform's request is approved on its method, host, path, media type and body. The summary and details are a reading of it, and an `Unshown` body is approved on the cloud platform's sentence for it.
 - [CLOUD-18](cloud-platforms.md#cloud-18), By decision. With GitHub on, a sandboxed command reads a repository's content unasked, private ones included. There is no repository fence: the token's reach is the proxy's.
@@ -295,7 +295,7 @@ Every row of the model that no test enforces, and every residual an enforced row
 
 ## The sandbox: network and the run's door
 
-- [NET-3](sandbox-network.md#net-3), residual. A chat that leaves the sandbox with network on has it again on coming back, with no dialog. The dialog that turned it on says so. Turning it off takes it from no work already running.
+- [NET-3](sandbox-network.md#net-3), residual. A chat that leaves the sandbox with network on has it again on coming back, with no dialog. The dialog that turned it on says so. A new chat that starts with network on by its cluster's default opens no dialog: the one that set the default said so. Turning it off takes it from no work already running.
 - [NET-14](sandbox-network.md#net-14), By decision. A sandboxed command with network can send what it read to any server: cluster data short of Secret values the user has not allowed showing, and its workspace.
 - [NET-15](sandbox-network.md#net-15), By decision. With network, a sandboxed command reaches the local network: on macOS any other machine's IPv4 address; on Linux any host address but loopback and the one `pasta` copies, a Docker bridge's among them.
 - [NET-16](sandbox-network.md#net-16), By decision. On macOS, with network, a command can have the trust daemon send a GET, to a host and path it chooses, the loopback and the local network included.

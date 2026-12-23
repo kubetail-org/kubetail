@@ -68,7 +68,7 @@ request: a change of variables or a pause holds nothing, and `reopen()` keeps it
 
 - **Hold at the fold, never in a view.** A view draws what its hook returns.
 - **A read that must be current passes `stateWatchReducer(select, { hold: false })`** and is
-  undefined through a replay: `usePermissionModes`, `useSandboxDefault`,
+  undefined through a replay: `usePermissionModes`, `useSandboxDefault`, `useSandboxCloudAccess`,
   `useFolderBoundariesStateWatch`, `AuthProvider`.
 - **A replay Local-Server refuses holds nothing**: the phase is `failed`. A stream that was
   whole and then died keeps its result as last-known. `keepRefused` keeps a refused one too,

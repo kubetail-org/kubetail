@@ -115,7 +115,7 @@ func (b *builder) buildRun(context.Context) error {
 	if b.sandbox != nil {
 		trusted = b.trusted
 	}
-	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.CloudPlatformSwitches})
+	bashTool, found := bash.New(p.Bash, p.Runs, cfg.HostPID, b.sandbox, trusted, rt.Cluster, pathList, rt.EnvVars.For, bash.Cloud{Platforms: platforms, Switches: b.settingsStore.GetCloudPlatformSwitches})
 	if found && cfg.callDeadline != nil {
 		bashTool.SetCallDeadline(cfg.callDeadline)
 	}

@@ -114,14 +114,14 @@ row. → [ADR: the answer is a record](../../docs/adr/2026-09-10-the-answer-is-a
 **A chat's files are `<data>/server/chats/<chatID>`** (`chatdir.go`), each opened through `rootdir` so a
 swapped-in link reaches nothing else. File stamps are memory only, which fails closed on restart.
 **`Delete` refuses a non-UUID id** (it names the directory removed). The start sweep lists the
-directory **before** reading the chats, since a send can commit before `Start`.
+directory **before** the chats: a send can commit before `Start`.
 
 The migrations are the only schema authority.
 
 - `mode` and `cluster_id` are fixed at creation; each mode and cluster lists only its own chats.
 - **`sandbox_json` is the sandbox record** (`sandboxsettings.go`), written whole. A capability is
-  declared once, in `sandboxCapabilities`, and kept outside the sandbox. A record Kubetail cannot
-  use is confined.
+  declared once, in `sandboxCapabilities`, and kept outside. An unusable record is confined;
+  one lacking a platform has it on.
 - **A command's request is good while its run is on its side** (`tools.SideOf`: outside with no sandbox).
   Opening it, committing its approval and the run's set each compare; one left behind ends `Withdrawn`.
   → [ADR](../../../apps/desktop/docs/adr/2026-12-22-a-sandbox-is-one-stored-record-of-a-switch-and-its-capabilities.md).
@@ -306,7 +306,7 @@ refuses is `refused` with its reason, and one it now allows holds once. Neither 
 **A question carries a context block when it has changed or it attaches** (`questionBlocks`
 against `newestContext`): the cluster card, `## Memory`, `## Workspace`, `## View` when the send carries a
 snapshot or a dashboard, `## Attachments`, and `## Sandbox`, always last, whose `cloud` key names
-the build's cloud platforms whose switch is on. **A context block is always its message's first
+the cloud platforms on in the run and in Settings. **A context block is always its message's first
 block**, where the query reads it.
 
 - The card and memories render before the transaction (`contextText`) for the chat's stored cluster,

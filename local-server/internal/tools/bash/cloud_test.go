@@ -127,6 +127,9 @@ var askSession = session.Session{
 	},
 }
 
+// everyPlatform is every cloud platform, as a run with them all on holds them.
+var everyPlatform = []permissions.Target{permissions.AWS, permissions.GitHub, permissions.GCP, permissions.Azure}
+
 // switchedOn is a cloud platform's switch that is always on.
 func switchedOn(context.Context) bool { return true }
 

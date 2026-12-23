@@ -36,7 +36,7 @@ import { useKubeConfig } from '@/lib/kube-config';
 import { usePermissionModeSwitch } from '@/lib/permission-mode-switch';
 import { useReportRoutedChat } from '@/lib/routed-chat';
 import { useSandbox } from '@/lib/sandbox';
-import { useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
+import { startingSandbox, useSandboxDefault, useSandboxDefaultChanging } from '@/lib/sandbox-default';
 
 type NewChatPaneProps = {
   mode: AppMode;
@@ -63,9 +63,9 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
   // The sandbox popover needs the machine's word on the sandbox and its network.
   const sandbox = useSandbox();
   useAskAgainWhenLive(sandbox.failed, phase === 'live', sandbox.retry);
-  // The chat is created with its cluster's default, and no network, so a send names
-  // the one shown and waits for a change of any default to reach the watch.
-  const sandboxDefault = useSandboxDefault(clusterID);
+  // The chat is created with its cluster's defaults, so a send names the ones shown
+  // and waits for a change of any default to reach the watch.
+  const { sandboxDefault, readFailed: defaultReadFailed, retry: retryDefault } = useSandboxDefault(clusterID);
   const defaultChanging = useSandboxDefaultChanging(clusterID);
 
   const composer = (
@@ -77,10 +77,14 @@ export function NewChatPane({ mode, empty, stacked = false, below, onCreated, on
       messages={[]}
       onCreated={onCreated}
       sandboxAvailable={sandbox.available}
-      sandbox={sandboxDefault && { enabled: !sandboxDefault.sandboxDisabled, capabilities: { network: false } }}
+      sandbox={sandboxDefault && startingSandbox(sandboxDefault)}
+      sandboxDefaultReadFailed={defaultReadFailed}
+      onRetrySandboxDefault={retryDefault}
       switching={defaultChanging}
       networkAvailable={sandbox.networkAvailable}
       networkReason={sandbox.networkReason}
+      sandboxReadFailed={sandbox.failed}
+      onRetrySandbox={sandbox.retry}
       oneLine={oneLine}
     />
   );

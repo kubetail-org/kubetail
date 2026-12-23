@@ -147,9 +147,12 @@ const (
 	// retook the boundaries, whether or not shell_path changed. Folder checks read
 	// both, so a folder grant's answer may have changed.
 	KeySandboxPath = "sandbox-path"
-	// KeySandboxDefaults: the sandbox switch a new chat starts with was
-	// written or reset, in any scope, by the settings store.
+	// KeySandboxDefaults: a default a new chat's sandbox starts with was written
+	// or cleared, in any scope, by the settings store.
 	KeySandboxDefaults = "sandbox-defaults"
+	// KeyCloudPlatformSwitches: a cloud platform's switch was written by the
+	// settings store.
+	KeyCloudPlatformSwitches = "cloud-platform-switches"
 	// KeyMonitorTargets: a monitor_targets row was inserted, relabelled, switched or
 	// deleted, or a reading changed its UID, its unknown signals or set its first
 	// last_read_at.

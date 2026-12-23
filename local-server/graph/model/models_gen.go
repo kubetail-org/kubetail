@@ -42,10 +42,10 @@ type ChatModel struct {
 	Effort string `json:"effort"`
 }
 
-// A cloud platform's consent switch: whether sandboxed commands may reach it as the user.
+// A cloud platform's switch in Settings, which caps every run: off, no sandboxed command reaches the platform, whatever its run's capability says.
 type CloudAccess struct {
-	Target permissions.Target `json:"target"`
-	On     bool               `json:"on"`
+	Target  permissions.Target `json:"target"`
+	Enabled bool               `json:"enabled"`
 }
 
 // The connecting principal's effective RBAC in one namespace (live
@@ -377,6 +377,16 @@ type ResourceRule struct {
 	ResourceNames []string `json:"resourceNames"`
 }
 
+// Where each capability of a new chat's sandbox starts. Each cloud platform is null where the build has none.
+type SandboxCapabilityDefaults struct {
+	// Kept as stored where network is unavailable; the composer starts it off there.
+	Network *settings.SettingDefault `json:"network"`
+	AWS     *settings.SettingDefault `json:"aws,omitempty"`
+	Github  *settings.SettingDefault `json:"github,omitempty"`
+	GCP     *settings.SettingDefault `json:"gcp,omitempty"`
+	Azure   *settings.SettingDefault `json:"azure,omitempty"`
+}
+
 // The Sandbox console, as a watcher sees it.
 type SandboxConsole struct {
 	// The last command, running or ended; null before the first, and on a machine with no shell.
@@ -407,12 +417,11 @@ type SandboxConsoleRun struct {
 	DurationMs int `json:"durationMs"`
 }
 
-// Where a new chat's sandbox switch starts, in one scope. The new-chat composer starts its switch there, and the user can move it before the first send; changing it leaves every chat that exists alone.
+// Where a new chat's sandbox starts, in one scope. The new-chat composer starts there, and the user can move each setting before the first send; changing a default leaves every chat that exists alone.
 type SandboxDefault struct {
-	// Whether a new chat's switch starts outside the sandbox: the cluster's own value, else every cluster's, else `false`. Always `false` on a machine with no sandbox.
-	SandboxDisabled bool `json:"sandboxDisabled"`
-	// Whether the cluster has a value of its own; `false` for every cluster.
-	ClusterOverride bool `json:"clusterOverride"`
+	// Whether commands run in the sandbox. Always `true` on a machine with no sandbox.
+	Enabled      *settings.SettingDefault   `json:"enabled"`
+	Capabilities *SandboxCapabilityDefaults `json:"capabilities"`
 }
 
 // One executable the sandbox probe checks, as the last probe found it.

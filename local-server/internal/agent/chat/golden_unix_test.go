@@ -31,6 +31,7 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/llm"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/foldercheck"
+	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/sandbox"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
@@ -78,8 +79,9 @@ func TestTheContextBlockMatchesItsGolden(t *testing.T) {
 		ObjectRead: DashboardFound,
 	}))
 	block = s.withSandbox(block, sandboxState{
-		sandbox: inSandbox,
-		folders: []session.Folder{{Path: "/home/ana/src/payments", Access: foldercheck.Write}, {Path: "/home/ana/notes"}},
+		sandbox:        SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{AWS: true, GCP: true}},
+		cloudTargetsOn: []permissions.Target{permissions.AWS, permissions.GitHub},
+		folders:        []session.Folder{{Path: "/home/ana/src/payments", Access: foldercheck.Write}, {Path: "/home/ana/notes"}},
 	})
 	// The chats' root is wherever the test runs; the golden names a home.
 	block = strings.ReplaceAll(block, root.Name(), "/home/ana/.local/share/kubetail/chats")

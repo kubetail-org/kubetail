@@ -37,6 +37,7 @@ const (
 	stmtUpsertShellPath
 	stmtSelectCloudPlatformSwitches
 	stmtSelectProviderSwitches
+	stmtSelectSandboxDefaults
 	stmtSelectTimestampSettings
 	stmtSelectScopedSetting
 	stmtSelectSettingScopes
@@ -85,6 +86,10 @@ var statements = []sqlstmt.Statement{
 	// Every provider's switch for every cluster, through the index.
 	stmtSelectProviderSwitches: sqlstmt.OnReader(`SELECT key, value FROM settings
 	WHERE ifnull(cluster_id, '') = '' AND key >= 'model_providers.' AND key < 'model_providers/'`),
+	// Every sandbox default of a cluster and of every cluster, through the index.
+	// OnBoth, since a write reads them back in its transaction.
+	stmtSelectSandboxDefaults: sqlstmt.OnBoth(`SELECT key, ifnull(cluster_id, ''), value FROM settings
+	WHERE ifnull(cluster_id, '') IN (?, '') AND key >= 'sandbox.default.' AND key < 'sandbox.default/'`),
 	// The three timestamp settings for every cluster, by their keys. OnBoth,
 	// since a write reads them back in its transaction.
 	stmtSelectTimestampSettings: sqlstmt.OnBoth(`SELECT key, value FROM settings

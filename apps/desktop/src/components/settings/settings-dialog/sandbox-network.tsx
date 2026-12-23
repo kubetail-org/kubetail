@@ -28,7 +28,8 @@ export function SandboxNetwork({
   networkAvailable: boolean | undefined;
   networkReason: string;
 }) {
-  const { platforms: cloud, readFailed } = useSandboxCloudAccess();
+  const { platforms, readFailed } = useSandboxCloudAccess();
+  const cloud = platforms?.filter((p) => p.enabled);
   return (
     <Group title="Network" lede="What a sandboxed command can reach.">
       <ul className="divide-y rounded-lg border">
@@ -37,12 +38,12 @@ export function SandboxNetwork({
           {readFailed && "Couldn't load cloud access."}
           {cloud &&
             (cloud.length > 0
-              ? `${list.format(cloud.map((target) => CLOUD_PLATFORM_NAMES[target]))}, through Kubetail. Your sign-in stays outside.`
+              ? `${list.format(cloud.map(({ target }) => CLOUD_PLATFORM_NAMES[target]))}, through Kubetail, for a chat that has them on. Your sign-in stays outside.`
               : 'None. Every cloud platform is off.')}
         </NoteRow>
         <NoteRow label="Everything else">
           {networkAvailable ? (
-            'Off by default. You can allow the internet for a chat or a command.'
+            'The internet, for a chat with network on or a command you allow it to.'
           ) : (
             <span className="break-all whitespace-pre-wrap" data-testid="network-reason">
               <VisibleText text={networkReason} trailing="end" />

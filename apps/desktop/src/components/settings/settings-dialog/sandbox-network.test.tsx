@@ -15,11 +15,12 @@
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { PermissionTarget } from '@/gql/graphql';
+import type { SandboxCloudAccess } from '@/lib/sandbox-cloud-access';
 
-const { cloud } = vi.hoisted(() => ({
-  cloud: { current: { platforms: undefined as PermissionTarget[] | undefined, readFailed: false } },
-}));
+const { cloud } = vi.hoisted(() => {
+  const current: SandboxCloudAccess = { platforms: undefined, readFailed: false };
+  return { cloud: { current } };
+});
 vi.mock('@/lib/sandbox-cloud-access', () => ({ useSandboxCloudAccess: () => cloud.current }));
 
 const { SandboxNetwork } = await import('./sandbox-network');
@@ -38,14 +39,22 @@ describe('SandboxNetwork', () => {
   });
 
   it('names the cloud platforms turned on, or says none is', () => {
-    cloud.current = { platforms: ['GitHub', 'AWS', 'GCP'], readFailed: false };
+    cloud.current = {
+      platforms: [
+        { target: 'GitHub', enabled: true },
+        { target: 'AWS', enabled: true },
+        { target: 'Azure', enabled: false },
+        { target: 'GCP', enabled: true },
+      ],
+      readFailed: false,
+    };
     const { unmount } = render(<SandboxNetwork networkAvailable networkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent(
-      'GitHub, AWS, and Google Cloud, through Kubetail. Your sign-in stays outside.',
+      'GitHub, AWS, and Google Cloud, through Kubetail, for a chat that has them on. Your sign-in stays outside.',
     );
     unmount();
 
-    cloud.current = { platforms: [], readFailed: false };
+    cloud.current = { platforms: [{ target: 'AWS', enabled: false }], readFailed: false };
     render(<SandboxNetwork networkAvailable networkReason="" />);
     expect(row('Cloud platforms')).toHaveTextContent('None. Every cloud platform is off.');
   });
@@ -62,10 +71,10 @@ describe('SandboxNetwork', () => {
     expect(row('Cloud platforms')).toHaveTextContent(/^Cloud platforms$/);
   });
 
-  it("says the internet is off by default, or why it can't be given", () => {
+  it("says when a command gets the internet, or why it can't be given", () => {
     const { unmount } = render(<SandboxNetwork networkAvailable networkReason="" />);
     expect(row('Everything else')).toHaveTextContent(
-      'Off by default. You can allow the internet for a chat or a command.',
+      'The internet, for a chat with network on or a command you allow it to.',
     );
     unmount();
 

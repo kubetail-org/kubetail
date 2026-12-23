@@ -35,15 +35,16 @@ const maxQueued = 8
 
 // What Decide answers a request it forwards nothing for.
 const (
-	refusedUnshowable = "kubetail: this request cannot be shown as it would be sent, so it was not sent. Run the command outside the sandbox."
-	refusedQuery      = "kubetail: this request's query does not parse, so it cannot be shown as it would be sent."
-	refusedForm       = "kubetail: this request's form body does not parse, so it cannot be shown as it would be sent."
-	refusedDenied     = "kubetail: the user did not approve this request."
-	refusedUnanswered = "kubetail: the user did not answer this request."
-	refusedUnrecorded = "kubetail: this request could not be recorded, so it was not sent."
-	refusedQueued     = "kubetail: too many requests are waiting on the user. Send one at a time."
-	refusedOpen       = "kubetail: too many requests are open at once. Close one, then try again."
-	unauthorized      = "kubetail: unauthorized"
+	refusedUnshowable  = "kubetail: this request cannot be shown as it would be sent, so it was not sent. Run the command outside the sandbox."
+	refusedQuery       = "kubetail: this request's query does not parse, so it cannot be shown as it would be sent."
+	refusedForm        = "kubetail: this request's form body does not parse, so it cannot be shown as it would be sent."
+	refusedDenied      = "kubetail: the user did not approve this request."
+	refusedUnanswered  = "kubetail: the user did not answer this request."
+	refusedUnrecorded  = "kubetail: this request could not be recorded, so it was not sent."
+	refusedQueued      = "kubetail: too many requests are waiting on the user. Send one at a time."
+	refusedOpen        = "kubetail: too many requests are open at once. Close one, then try again."
+	refusedSwitchedOff = "kubetail: this cloud platform is off in Settings › Sandbox, or its switch could not be read, so the request was not sent."
+	unauthorized       = "kubetail: unauthorized"
 )
 
 // Request is one classified action, held for the user or decided unasked.
@@ -118,7 +119,8 @@ func (g *Grant) waiting(delta int) {
 // goes to the user. A data read gives up the lock once it may run, so a long
 // download holds no other request; a change holds it until forward returns.
 // Only what runs takes a slot and the limiter, so a request waiting on the
-// user holds neither.
+// user holds neither. The platform's switch is read again after the last wait,
+// so one turned off meanwhile stops a request already approved.
 func (g *Grant) Decide(ctx context.Context, req Request, forward func() error) Outcome {
 	req.Action.Target, req.Action.Principal = g.target, g.session.Kind
 	req.Grantable, req.CommandRule, req.ChatRule = false, "", ""
@@ -181,6 +183,9 @@ func (g *Grant) Decide(ctx context.Context, req Request, forward func() error) O
 		return refused(status, SlotRefusal(status))
 	}
 	defer release()
+	if !g.on(ctx) {
+		return refused(http.StatusForbidden, refusedSwitchedOff)
+	}
 	return Outcome{Forwarded: true, Err: forward()}
 }
 

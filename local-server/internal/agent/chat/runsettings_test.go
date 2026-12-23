@@ -32,13 +32,14 @@ import (
 
 // outsideReadOnly is settings no seeded chat starts with, so a run that has them
 // took them from what was set.
-var outsideReadOnly = RunSettings{Sandbox: SandboxSettings{Capabilities: SandboxCapabilities{Network: true}}, PermissionMode: permissions.ModeReadOnly}
+var outsideReadOnly = RunSettings{Sandbox: SandboxSettings{Capabilities: SandboxCapabilities{Network: true, AWS: true}}, PermissionMode: permissions.ModeReadOnly}
 
-// setChatSettings sets the chat's mode and sandbox as the composer does. It fails
+// setChatSettings sets the chat's mode and sandbox as the composer does, on a build
+// with AWS. It fails
 // the test without ending it, as patchSandbox does.
 func setChatSettings(t *testing.T, s *service, id ChatID, to RunSettings) {
 	t.Helper()
-	patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: &to.Sandbox.Enabled, Capabilities: SandboxCapabilitiesPatch{Network: &to.Sandbox.Capabilities.Network}})
+	patchSandbox(t, s, id, SandboxSettingsPatch{Enabled: &to.Sandbox.Enabled, Capabilities: SandboxCapabilitiesPatch{Network: &to.Sandbox.Capabilities.Network, AWS: &to.Sandbox.Capabilities.AWS}})
 	_, err := s.SetPermissionMode(context.Background(), id, to.PermissionMode)
 	assert.NoError(t, err)
 }
@@ -100,6 +101,7 @@ func TestTheNextRunStartsWithTheChatsSettings(t *testing.T) {
 	tt := newTaskTool()
 	s := startServiceWithTool(t, tt)
 	s.sandboxState = withNetwork
+	s.cloudTargets = buildPlatforms
 	first, task := startTaskTurn(t, s, tt, nil, "1")
 	manual := RunSettings{Sandbox: inSandbox, PermissionMode: permissions.ModeManual}
 	assert.Equal(t, manual, runSettingsOf(t, s, first.RunID), "a create's, the ones it names")
@@ -130,6 +132,7 @@ func TestASubagentStartsWithItsParentRunsSettings(t *testing.T) {
 	sh := &commandTool{name: "sh", ran: func(rt tools.Runtime, _ int) { setChatSettings(t, s, rt.ChatID, outsideReadOnly) }}
 	s = startServiceWithAgent(t, sh)
 	s.sandboxState = withNetwork
+	s.cloudTargets = buildPlatforms
 	fakeOf(s).SetToolCalls(commandCall, agentCall("Look."))
 
 	msg := sendAndSettle(t, s, nil, "1", "1", "look")
@@ -173,7 +176,7 @@ func TestASetWritesOneRunsRow(t *testing.T) {
 
 	set, err := s.SetRunSandbox(t.Context(), run, networkPatch(true))
 	require.NoError(t, err)
-	want := RunSettings{Sandbox: SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{Network: true}}, PermissionMode: permissions.ModeManual}
+	want := RunSettings{Sandbox: SandboxSettings{Enabled: true, Capabilities: platformsOn(true)}, PermissionMode: permissions.ModeManual}
 	assert.Equal(t, want, set.RunSettings)
 	assert.Equal(t, want, runSettingsOf(t, s, run))
 
@@ -414,6 +417,7 @@ func TestAChatsChangeReachesNoActiveRun(t *testing.T) {
 	}}
 	s = startServiceWithAgent(t, sh)
 	s.sandboxState = withNetwork
+	s.cloudTargets = buildPlatforms
 	fakeOf(s).SetToolCalls(commandCall)
 	fakeOf(s).QueueToolCalls([]llm.Block{commandCall}, []llm.Block{agentCall("Look.")})
 	looker := subagentFake(s, "Look.")

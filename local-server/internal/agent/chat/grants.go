@@ -270,7 +270,11 @@ func (s *service) sessionFor(runID RunID, chatID ChatID, clusterID apimeta.Clust
 			if err != nil {
 				return session.Sandbox{}, err
 			}
-			return session.Sandbox{Enabled: run.Sandbox.Enabled, Network: run.Sandbox.Capabilities.Network}, nil
+			return session.Sandbox{
+				Enabled:   run.Sandbox.Enabled,
+				Network:   run.Sandbox.Capabilities.Network,
+				Platforms: run.Sandbox.Capabilities.platformsOn(),
+			}, nil
 		},
 		Folders: func(ctx context.Context) ([]session.Folder, error) {
 			return s.grants.ForRun(ctx, clusterID, chatID)

@@ -55,13 +55,13 @@ type SettingRefusal struct {
 func (r SettingRefusal) Error() string { return r.Key + ": " + r.Reason.Error() }
 func (r SettingRefusal) Unwrap() error { return r.Reason }
 
-// settingScope is where a setting's value comes from.
-type settingScope int
+// SettingSource is where a setting's value comes from.
+type SettingSource string
 
 const (
-	scopeDefault      settingScope = iota // no row, or a NULL
-	scopeEveryCluster                     // the row for every cluster
-	scopeOwn                              // the cluster's own row
+	SourceCluster SettingSource = "cluster"  // the cluster's own row
+	SourceGlobal  SettingSource = "global"   // the row for every cluster
+	SourceBuiltIn SettingSource = "built-in" // no row, or a NULL: the default
 )
 
 var (
@@ -178,28 +178,28 @@ func (e Entry[T]) valueIn(stored map[string]any) T {
 // stored values by cluster, and where it comes from: the cluster's own row,
 // else the row for every cluster, else the default. A NULL falls through. An
 // entry with no PerCluster reads the row for every cluster alone.
-func (e Entry[T]) valueFor(scopes map[apimeta.ClusterID]any, cluster apimeta.ClusterID) (T, settingScope) {
+func (e Entry[T]) valueFor(scopes map[apimeta.ClusterID]any, cluster apimeta.ClusterID) (T, SettingSource) {
 	if raw := scopes[cluster]; e.PerCluster && cluster != "" && raw != nil {
-		return e.valueOf(raw), scopeOwn
+		return e.valueOf(raw), SourceCluster
 	}
 	if raw := scopes[""]; raw != nil {
-		return e.valueOf(raw), scopeEveryCluster
+		return e.valueOf(raw), SourceGlobal
 	}
-	return e.Default, scopeDefault
+	return e.Default, SourceBuiltIn
 }
 
 // readSetting is e's value for cluster and where it comes from, as valueFor
 // answers them, from the two rows that can hold it.
-func readSetting[T any](ctx context.Context, st stmts, e Entry[T], cluster apimeta.ClusterID) (T, settingScope, error) {
+func readSetting[T any](ctx context.Context, st stmts, e Entry[T], cluster apimeta.ClusterID) (T, SettingSource, error) {
 	if !e.PerCluster {
 		cluster = ""
 	}
 	scopes, err := selectScopedSetting(ctx, st, e.Key, cluster)
 	if err != nil {
-		return e.Default, scopeDefault, err
+		return e.Default, SourceBuiltIn, err
 	}
-	v, scope := e.valueFor(scopes, cluster)
-	return v, scope, nil
+	v, source := e.valueFor(scopes, cluster)
+	return v, source, nil
 }
 
 // selectScopedSetting is key's stored values for cluster and for every

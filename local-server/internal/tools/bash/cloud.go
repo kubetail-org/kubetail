@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/run/permissions"
@@ -100,12 +101,12 @@ var platformNames = map[permissions.Target]string{
 	permissions.Azure:  "Azure",
 }
 
-// platformsFor is the cloud platforms a run of rt mounts: those whose switch is
-// on at its start, for a run a turn of the user's started, a chat's or a
-// subagent's. A monitor's, and the probe's, which names no kind, get none. A
-// run whose switches cannot be read gets none, and logs why.
-func (c Cloud) platformsFor(ctx context.Context, rt tools.Runtime) []CloudPlatform {
-	if rt.Session.Kind != session.Chat && rt.Session.Kind != session.Subagent || len(c.Platforms) == 0 || c.Switches == nil {
+// platformsFor is the cloud platforms a run of rt mounts: those its approval
+// allows whose switch is on at its start, for a run a turn of the user's
+// started, a chat's or a subagent's. A monitor's, and the probe's, which names no
+// kind, get none. A run whose switches cannot be read gets none, and logs why.
+func (c Cloud) platformsFor(ctx context.Context, rt tools.Runtime, allowed []permissions.Target) []CloudPlatform {
+	if rt.Session.Kind != session.Chat && rt.Session.Kind != session.Subagent || len(c.Platforms) == 0 || len(allowed) == 0 || c.Switches == nil {
 		return nil
 	}
 	sw, err := c.Switches(ctx)
@@ -115,7 +116,7 @@ func (c Cloud) platformsFor(ctx context.Context, rt tools.Runtime) []CloudPlatfo
 	}
 	var on []CloudPlatform
 	for _, p := range c.Platforms {
-		if sw.On(p.Target()) {
+		if slices.Contains(allowed, p.Target()) && sw.On(p.Target()) {
 			on = append(on, p)
 		}
 	}

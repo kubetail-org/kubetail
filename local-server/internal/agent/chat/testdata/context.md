@@ -26,7 +26,7 @@
 ## Sandbox
 
 ```json
-{"commands":"sandboxed","network":"off","read":["/home/ana/notes"],"readWrite":["/home/ana/src/payments"]}
+{"cloud":["aws"],"commands":"sandboxed","network":"off","read":["/home/ana/notes"],"readWrite":["/home/ana/src/payments"]}
 ```
 </context>
 

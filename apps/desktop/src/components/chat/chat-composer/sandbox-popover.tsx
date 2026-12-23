@@ -14,15 +14,19 @@
 
 // The composer's sandbox button and its popup. The button says what the chat's
 // next run starts with: the sandbox, with network or without, or the user's machine.
-// The popup sets the chat's sandbox and its network, each confirming what widens
-// it in a dialog, and holds a way to Settings › Sandbox.
+// The popup sets the chat's sandbox and each capability it has, network first, then
+// the build's cloud platforms, and holds a way to Settings › Sandbox. Leaving the
+// sandbox and turning network on each confirm in a dialog.
 import { Button } from '@kubetail/ui/elements/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
+import { Switch } from '@kubetail/ui/elements/switch';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@kubetail/ui/elements/tooltip';
 import { Container, Globe, Lock, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
+import { useSandboxCloudAccess } from '@/lib/sandbox-cloud-access';
+import { CLOUD_CAPABILITIES } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
 
 import { NetworkSwitch } from './network-switch';
@@ -93,10 +97,50 @@ function Row({ name, line, children }: { name: string; line: string | undefined;
   );
 }
 
+/** What a capability's row says outside the sandbox, where its value is kept. */
+const ASLEEP = 'Applies when the sandbox is on.';
+
 function networkLineOf({ enabled }: SandboxSettings, networkAvailable: boolean | undefined, networkReason: string) {
-  if (!enabled) return 'Applies when the sandbox is on.';
+  if (!enabled) return ASLEEP;
   if (networkAvailable === false) return `No network on this machine: ${networkReason}`;
   return `Sandboxed commands can reach the internet. Applies ${APPLIES_FROM}`;
+}
+
+/** `allowed` is the platform's switch in Settings, undefined while it is not known. */
+function cloudLineOf(name: string, enabled: boolean, allowed: boolean | undefined, readFailed: boolean) {
+  if (!enabled) return ASLEEP;
+  if (readFailed) return "Couldn't load whether Settings › Sandbox allows it.";
+  if (allowed === undefined) return 'Checking Settings › Sandbox…';
+  if (!allowed) return 'Off in Settings › Sandbox';
+  return `Sandboxed commands can use ${name} as you. Applies ${APPLIES_FROM}`;
+}
+
+type CloudRowsProps = {
+  sandbox: SandboxSettings;
+  locked: boolean;
+  onSwitch: (patch: SandboxSettingsPatch) => void;
+};
+
+/** A row per cloud platform the build has. Its own component, so the switches' watch runs only while the popup is open. */
+function CloudRows({ sandbox: { enabled, capabilities }, locked, onSwitch }: CloudRowsProps) {
+  const { platforms, readFailed } = useSandboxCloudAccess();
+  return CLOUD_CAPABILITIES.map(({ capability, target, name }) => {
+    const on = capabilities[capability];
+    if (on == null) return null;
+    // Undefined while the watch has no answer, when on waits as it does for a platform turned off.
+    const allowed = platforms?.find((p) => p.target === target)?.enabled;
+    return (
+      <Row key={capability} name={name} line={cloudLineOf(name, enabled, allowed, readFailed)}>
+        <Switch
+          aria-label={`Let this chat's commands use ${name}`}
+          checked={on}
+          // Off is always allowed in the sandbox, so a platform left on can still go.
+          disabled={locked || !enabled || (!on && allowed !== true)}
+          onCheckedChange={(next) => onSwitch({ capabilities: { [capability]: next } })}
+        />
+      </Row>
+    );
+  });
 }
 
 type SandboxPopoverProps = {
@@ -151,8 +195,8 @@ export function SandboxPopover({
         </TooltipTrigger>
         {button && <TooltipContent>{button.tooltip}</TooltipContent>}
       </Tooltip>
-      <PopoverContent align="start" sideOffset={8} className="flex w-80 flex-col p-0">
-        <div className="flex flex-col gap-3 px-4 pt-3.5 pb-3">
+      <PopoverContent align="start" sideOffset={8} className="flex max-h-(--available-height) w-80 flex-col p-0">
+        <div className="relative flex min-h-0 flex-col gap-3 overflow-y-auto px-4 pt-3.5 pb-3">
           {/* Only what holds whatever the network, the machine or the user's imports say. */}
           <Row
             name="Sandbox"
@@ -171,6 +215,7 @@ export function SandboxPopover({
               onSwitch={(network) => onSwitch({ capabilities: { network } })}
             />
           </Row>
+          {sandbox && <CloudRows sandbox={sandbox} locked={locked} onSwitch={onSwitch} />}
           <p className="text-xs text-muted-foreground">{RUNNING_WORK_KEEPS}</p>
         </div>
         <SettingsLink
