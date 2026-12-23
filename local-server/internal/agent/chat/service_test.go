@@ -2422,6 +2422,23 @@ func TestATurnThatGoesQuietFails(t *testing.T) {
 	assert.Equal(t, llm.ErrStreamIdle.Error(), got.Error)
 }
 
+// A sign-in that timed out fails the turn and its call with the timeout's text:
+// nobody cancelled it.
+func TestATurnWhoseSignInTimedOutFails(t *testing.T) {
+	t.Parallel()
+
+	s := newTestService(t)
+	fakeOf(s).FailAfter(0, llm.SignError("fake", context.DeadlineExceeded))
+	msg := send(t, s, nil, "1", "what is a pod?")
+
+	got := awaitSettled(t, s, msg.ChatID, msg.ID)
+
+	assert.Equal(t, StatusFailed, got.Status)
+	assert.Equal(t, "fake: timed out", got.Error)
+	assert.Equal(t, RunFailed, runStatusOf(t, s.db, msg.RunID))
+	assert.Equal(t, llmCallRow{err: "fake: timed out", finished: true}, llmCallOf(t, s.db, msg.RunID))
+}
+
 // A settled answer moves its chat up the list, past the send that asked it.
 func TestACompletedTurnMovesTheChatsRecency(t *testing.T) {
 	t.Parallel()

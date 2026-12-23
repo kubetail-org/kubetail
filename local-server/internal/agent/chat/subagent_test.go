@@ -355,6 +355,31 @@ func TestAFailedSubagentEndsItsTaskFailed(t *testing.T) {
 	assert.Empty(t, readFile(t, rows[0].path), "a failed agent's file holds nothing")
 }
 
+// A subagent whose provider's sign-in timed out failed, nobody stopped it: its
+// run keeps the timeout's text, its task ends failed, and its parent is told in
+// a turn of its own.
+func TestASubagentWhoseSignInTimedOutFails(t *testing.T) {
+	t.Parallel()
+
+	s := startServiceWithAgent(t)
+	subagentFake(s, "Count the pods.").FailAfter(0, llm.SignError("fake", context.DeadlineExceeded))
+
+	fakeOf(s).SetToolCalls(agentCall("Count the pods."))
+	first := send(t, s, nil, "1", "how many pods?")
+	awaitSettled(t, s, first.ChatID, first.ID)
+	answer := awaitNoticeTurn(t, s, first.ChatID, first.ID)
+
+	assert.Equal(t, llm.TaskFailed, agentNoticeOf(t, s, answer).Status)
+	rows := taskRows(t, s.db)
+	require.Len(t, rows, 1)
+	assert.Equal(t, taskFailed, rows[0].status)
+	assert.False(t, rows[0].stoppedBy.Valid)
+	runs := subagentRuns(t, s.db, first.RunID)
+	require.Len(t, runs, 1)
+	assert.Equal(t, string(RunFailed), runs[0].status)
+	assert.Equal(t, "fake: timed out", runs[0].errText)
+}
+
 // A subagent that ended with nothing to say could not answer: its run succeeded,
 // and its task ends failed.
 func TestAnEmptyReportIsAgentFailed(t *testing.T) {

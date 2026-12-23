@@ -45,14 +45,19 @@ func (j *runJournal) claimCancelLocked() bool {
 }
 
 // claimEnd claims the run's outcome for its own end, whose stream error is err, and
-// answers the error it ends on: a cancel's when one claimed first.
-func (j *runJournal) claimEnd(err error) error {
+// answers the error it ends on: a cancel's when one claimed first, ctx's when
+// it ended first. A cancel of ctx is the end, never the error it surfaced as: a
+// timeout, or the driver's own "interrupted (9)" from a store read.
+func (j *runJournal) claimEnd(ctx context.Context, err error) error {
 	j.s.turnsMu.Lock()
 	defer j.s.turnsMu.Unlock()
 	if j.outcome == outcomeCancelled {
 		return context.Canceled
 	}
 	j.outcome = outcomeEnded
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	return err
 }
 
