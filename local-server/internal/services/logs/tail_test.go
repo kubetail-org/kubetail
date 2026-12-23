@@ -1670,17 +1670,13 @@ func endWeb1sTailer(t *testing.T, svc *Service, f *fakeService, s *logstest.Serv
 
 func TestRestartDuringBackoff(t *testing.T) {
 	t.Parallel()
-	for _, scenario := range []string{"previous", "rotated", "unavailable", "failing", "clock set back", "second restart", "unauthorized", "cache failure"} {
+	for _, scenario := range []string{"previous", "rotated", "unavailable", "clock set back", "second restart", "unauthorized", "cache failure"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := newLogServer()
 			f := webMirror(t)
 			dir := t.TempDir()
 			svc, _ := serviceIn(t, f, s, dir, testRetention)
 			svc.retry, svc.retryCap = time.Hour, time.Hour
-			if scenario == "failing" {
-				// The retry is an hour off, so the instance wait gives up on the read first.
-				svc.instanceWait = 50 * time.Millisecond
-			}
 			stream, _ := openTail(t, svc, f)
 			const key = "prod/web-1/app"
 			s.Add(key, logstest.Stamped(time.Hour+time.Second, "before"))
@@ -1689,13 +1685,10 @@ func TestRestartDuringBackoff(t *testing.T) {
 			dropWeb1IntoBackoff(t, svc, f, s)
 			s.Add(key, logstest.Stamped(time.Hour+2*time.Second, "during backoff"))
 			switch scenario {
-			case "unavailable", "failing", "clock set back", "unauthorized":
+			case "unavailable", "clock set back", "unauthorized":
 				denial := logstest.Denial{Code: http.StatusNotFound, Message: "gone"}
-				switch scenario {
-				case "unauthorized":
+				if scenario == "unauthorized" {
 					denial = logstest.Denial{Code: http.StatusUnauthorized, Message: "unauthorized"}
-				case "failing":
-					denial = logstest.Denial{Code: http.StatusServiceUnavailable, Message: "unavailable"}
 				}
 				s.Mu.Lock()
 				s.Refuse[key+"/previous"] = denial
@@ -1733,7 +1726,7 @@ func TestRestartDuringBackoff(t *testing.T) {
 				require.Equal(t, "during backoff", rec.Message)
 				assert.Equal(t, containerID("uid-web-1", "app", 0), rec.ContainerID)
 				assert.True(t, rec.Stream.Previous)
-			case "unavailable", "failing", "clock set back":
+			case "unavailable", "clock set back":
 				assert.Equal(t, refusal.CodeStreamSkipped, recvNotice(t, stream, "the previous log named").Code)
 			}
 			rec := recvLine(t, stream, "new instance")
@@ -4818,6 +4811,56 @@ func TestARetiredPreviousLogThatFailedSaysSo(t *testing.T) {
 	require.Len(t, out, 1)
 	assert.Contains(t, (<-out).Notice.Message, "busy")
 	assert.Equal(t, containerID("uid-web-1", "app", 1), f.wanted[0].turn().st.gen.instance)
+}
+
+// A previous log whose read fails after a line of it was sent is held for its retry.
+// Retired before that, it says why, and the running instance's first line carries the
+// hole. The test runs the tail's steps itself, so the failure always comes first.
+func TestAPreviousLogThatFailsPartReadIsRetiredWithItsFailure(t *testing.T) {
+	t.Parallel()
+	s := newLogServer()
+	s.SetRefusal(web1Previous, &logstest.Denial{Code: http.StatusServiceUnavailable, Message: "busy"})
+	mirror := webMirror(t)
+	mirror.store.Apply(t, web1At(1))
+	svc, fake := serviceOver(t, mirror, s)
+	svc.retry, svc.retryCap = time.Hour, time.Hour
+	for instance, message := range []string{"before", "after"} {
+		row := rowOf("web-1", "app")
+		row.ContainerID = containerID("uid-web-1", "app", instance)
+		line := logstore.Line{TS: at(time.Hour + time.Duration(instance+1)*time.Second).UnixNano(), Message: message}
+		seed(t, svc, fake, row, whole([]logstore.Line{line})...)
+	}
+	f, tg, _ := resolvedTail(t, t.Context(), svc, fake, bothSources("web-1", true))
+	require.NoError(t, f.admit(t.Context(), tg.streams))
+	out := make(chan TailFrame, 8)
+	f.out, f.maxMessage, f.filled = out, 1024, make(chan fillDone)
+	f.backends, f.names = []kubelet.Backend{kubelet.New(f.claim.Get)}, []string{"kubelet"}
+	c := f.wanted[0]
+	previous := c.turn()
+	t.Cleanup(func() {
+		for rd := range f.readers() {
+			rd.letGo()
+		}
+	})
+
+	require.NoError(t, f.walkContainers(t.Context(), c))
+	require.NoError(t, f.filledGap(t.Context(), testutil.Recv(t, f.filled, "the previous log's failure")))
+	require.NotNil(t, previous.hold, "held for its retry")
+	require.NoError(t, f.retire(t.Context(), previous))
+	require.NoError(t, f.reconcile(t.Context()))
+
+	first := testutil.Recv(t, out, "the line read before the failure").Record
+	require.NotNil(t, first)
+	assert.Equal(t, "before", first.Message)
+	notice := testutil.Recv(t, out, "the previous log named").Notice
+	require.NotNil(t, notice)
+	assert.Equal(t, refusal.CodeStreamSkipped, notice.Code)
+	assert.Contains(t, notice.Message, "busy")
+	next := testutil.Recv(t, out, "the running instance's line").Record
+	require.NotNil(t, next)
+	assert.Equal(t, "after", next.Message)
+	gapped(t, *next, first.Timestamp)
+	assert.Len(t, s.RequestsOf(web1Previous), 1)
 }
 
 // A walk past lines is progress, whether the grep passes them or not.
