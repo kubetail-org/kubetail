@@ -1287,10 +1287,19 @@ type SandboxSettings {
   capabilities: SandboxCapabilities!
 }
 
-"What sandboxed commands reach beyond the sandbox itself, each on or off."
+"""
+What sandboxed commands reach beyond the sandbox itself, each on or off. Each cloud platform is
+reached as the user, while its switch in Settings (`sandboxCloudAccessStateWatch`) is on, and is null
+where the build has none. A stored record that names no value for one reads as on.
+"""
 type SandboxCapabilities {
   "The internet."
   network: Boolean!
+  aws: Boolean
+  "`git` and `gh` both."
+  github: Boolean
+  gcp: Boolean
+  azure: Boolean
 }
 
 "A sandbox record, named whole."
@@ -1299,9 +1308,13 @@ input SandboxSettingsInput {
   capabilities: SandboxCapabilitiesInput!
 }
 
-"A sandbox record's capabilities, named whole."
+"A sandbox record's capabilities, named whole: a cloud platform left out is off, and one the build lacks is refused."
 input SandboxCapabilitiesInput {
   network: Boolean!
+  aws: Boolean
+  github: Boolean
+  gcp: Boolean
+  azure: Boolean
 }
 
 "A change to a sandbox record: a field left out keeps its value."
@@ -1310,9 +1323,13 @@ input SandboxSettingsPatch {
   capabilities: SandboxCapabilitiesPatch
 }
 
-"A change to a sandbox record's capabilities: a field left out keeps its value."
+"A change to a sandbox record's capabilities: a field left out keeps its value. A cloud platform the build lacks is refused; one whose switch in Settings is off is stored, and applies once the switch is on."
 input SandboxCapabilitiesPatch {
   network: Boolean
+  aws: Boolean
+  github: Boolean
+  gcp: Boolean
+  azure: Boolean
 }
 
 "A chat's model, as `chatSend` names one."
@@ -2384,7 +2401,7 @@ type PermissionAction {
   chatRule: String!
 }
 
-"A cloud platform's consent switch: whether sandboxed commands may reach it as the user."
+"A cloud platform's switch in Settings, which caps every run: off, no sandboxed command reaches the platform, whatever its run's capability says."
 type CloudAccess {
   target: PermissionTarget!
   enabled: Boolean!

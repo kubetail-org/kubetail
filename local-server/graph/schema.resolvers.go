@@ -499,7 +499,7 @@ func (r *mutationResolver) ClusterCachedKindSyncEnabledSet(ctx context.Context, 
 // ChatSend is the resolver for the chatSend field. The cluster is the chat service's
 // to check, inside the send's transaction, so a send and a cluster delete are
 // serialized where they meet.
-func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettings, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
+func (r *mutationResolver) ChatSend(ctx context.Context, chatID *apimeta.ChatID, mode chat.Mode, clusterID apimeta.ClusterID, sandbox *chat.SandboxSettingsPatch, providerID string, modelID string, effort string, requestID string, content string, snapshot *model.LogsViewSnapshotInput, permissionMode *permissions.Mode, dashboard *model.DashboardContextInput, attachments []*model.ChatAttachmentInput) (*chat.ChatMessage, error) {
 	msg, err := r.ChatSvc.Send(ctx, chatID, mode, clusterID, providerID, modelID, effort, requestID, content, chat.SendContext{
 		Snapshot:       snapshotOf(snapshot),
 		Dashboard:      dashboardOf(dashboard),
@@ -1310,6 +1310,26 @@ func (r *queryResolver) LogsFetch(ctx context.Context, id apimeta.ClusterID, req
 	return pageOf(resp), nil
 }
 
+// AWS is the resolver for the aws field.
+func (r *sandboxCapabilitiesResolver) AWS(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.AWS, obj.AWS), nil
+}
+
+// Github is the resolver for the github field.
+func (r *sandboxCapabilitiesResolver) Github(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.GitHub, obj.GitHub), nil
+}
+
+// GCP is the resolver for the gcp field.
+func (r *sandboxCapabilitiesResolver) GCP(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.GCP, obj.GCP), nil
+}
+
+// Azure is the resolver for the azure field.
+func (r *sandboxCapabilitiesResolver) Azure(ctx context.Context, obj *chat.SandboxCapabilities) (*bool, error) {
+	return ofPlatform(r.Resolver, permissions.Azure, obj.Azure), nil
+}
+
 // ObjectEventFeed is the resolver for the objectEventFeed field — the live event feed of any
 // record with a timeline, decoupled from that record's own watch.
 func (r *subscriptionResolver) ObjectEventFeed(ctx context.Context, id apimeta.ObjectID, category *string) (<-chan *cluster.EventFeedFrame, error) {
@@ -2066,6 +2086,11 @@ func (r *Resolver) PermissionRule() PermissionRuleResolver { return &permissionR
 // Query returns QueryResolver implementation.
 func (r *Resolver) Query() QueryResolver { return &queryResolver{r} }
 
+// SandboxCapabilities returns SandboxCapabilitiesResolver implementation.
+func (r *Resolver) SandboxCapabilities() SandboxCapabilitiesResolver {
+	return &sandboxCapabilitiesResolver{r}
+}
+
 // Subscription returns SubscriptionResolver implementation.
 func (r *Resolver) Subscription() SubscriptionResolver { return &subscriptionResolver{r} }
 
@@ -2101,6 +2126,7 @@ type (
 	permissionActionResolver             struct{ *Resolver }
 	permissionRuleResolver               struct{ *Resolver }
 	queryResolver                        struct{ *Resolver }
+	sandboxCapabilitiesResolver          struct{ *Resolver }
 	subscriptionResolver                 struct{ *Resolver }
 	toolCallResolver                     struct{ *Resolver }
 )

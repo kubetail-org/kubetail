@@ -179,17 +179,17 @@ type ToolLists interface {
 	AlwaysOn(name string) bool
 }
 
-// SendContext is what a send carries beside its text. Snapshot is
-// what the user's open log view showed and Dashboard what their dashboard
-// showed, each nil with none. Attachments are the files and folders the user
-// attached, which ride the question by path and grant nothing. Sandbox and
-// PermissionMode are where a created chat starts, which needs both, and are
+// SendContext is what a send carries beside its text. Snapshot is what the
+// user's open log view showed and Dashboard what their dashboard showed, each nil
+// with none. Attachments are the files and folders the user attached, which ride
+// the question by path and grant nothing. Sandbox and PermissionMode are where a
+// created chat starts, which needs both, a capability left out being off, and are
 // ignored otherwise: the chat's own are read at each command and decision.
 type SendContext struct {
 	Snapshot       *Snapshot
 	Dashboard      *DashboardContext
 	Attachments    []Attachment
-	Sandbox        *SandboxSettings
+	Sandbox        *SandboxSettingsPatch
 	PermissionMode permissions.Mode
 }
 
@@ -747,7 +747,7 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 		if chatID == nil {
 			c = Chat{
 				ID: newChatID(), Title: titleFrom(content), Mode: mode, ClusterID: clusterID,
-				Sandbox: *sc.Sandbox, PermissionMode: sc.PermissionMode,
+				Sandbox: sc.Sandbox.appliedTo(SandboxSettings{}), PermissionMode: sc.PermissionMode,
 				ProviderID: target.Provider.ID, ModelID: target.Model.ID, Effort: effort, CreatedAt: at, UpdatedAt: at,
 			}
 		}
@@ -825,9 +825,9 @@ func (s *service) send(ctx context.Context, chatID *ChatID, mode Mode, clusterID
 // sendChat is the cluster a send is under and its chat's mode: the chat's
 // stored ones, or for a create clusterID and mode, the send's arguments. A chat
 // that is gone is ErrChatGone here as it is inside the transaction.
-func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandbox *SandboxSettings) (runCluster apimeta.ClusterID, runMode Mode, inSandbox bool, err error) {
+func (s *service) sendChat(ctx context.Context, chatID *ChatID, mode Mode, clusterID apimeta.ClusterID, sandbox *SandboxSettingsPatch) (runCluster apimeta.ClusterID, runMode Mode, inSandbox bool, err error) {
 	if chatID == nil {
-		return clusterID, mode, sandbox.Enabled, nil
+		return clusterID, mode, *sandbox.Enabled, nil
 	}
 	c, err := s.storedChat(ctx, *chatID)
 	if err != nil {
@@ -936,16 +936,16 @@ func resolveChat(ctx context.Context, st stmts, chatID *ChatID, c Chat, at time.
 }
 
 // checkCreate refuses where a send that creates a chat would start it: with no
-// mode or one Kubetail lacks, or with no sandbox record or one this machine
-// cannot do.
+// mode or one Kubetail lacks, or with a sandbox record that names no side or one
+// this machine cannot do.
 func (s *service) checkCreate(sc SendContext) error {
 	if err := checkPermissionMode(sc.PermissionMode); err != nil {
 		return err
 	}
-	if sc.Sandbox == nil {
+	if sc.Sandbox == nil || sc.Sandbox.Enabled == nil {
 		return ErrBadRequest
 	}
-	return s.checkSandbox(*sc.Sandbox)
+	return s.checkSandboxPatch(*sc.Sandbox)
 }
 
 // writeTurnRows writes what one accepted send owes, in the order their references
@@ -1150,7 +1150,7 @@ func (s *service) WatchMessageCollection(ctx context.Context, chatID ChatID) (*S
 		rx := s.db.ListenForChanges(messagesKey(chatID))
 		defer rx.Close()
 
-		// RecvContext, not Chan: see WatchCollection.
+		// RecvContext, not Chan: see pumpCollection.
 		changed := func(ctx context.Context) error {
 			_, err := rx.RecvContext(ctx)
 			return err

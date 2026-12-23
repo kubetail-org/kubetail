@@ -785,17 +785,30 @@ models:
   SandboxSettings:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettings
 
+  # A create's record is a patch of one with everything off, so a cloud platform
+  # it names is told from one it leaves out.
   SandboxSettingsInput:
-    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettings
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
 
   SandboxSettingsPatch:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxSettingsPatch
 
+  # A cloud platform is null where the build has none, which only the resolver
+  # knows.
   SandboxCapabilities:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilities
+    fields:
+      aws:
+        resolver: true
+      github:
+        resolver: true
+      gcp:
+        resolver: true
+      azure:
+        resolver: true
 
   SandboxCapabilitiesInput:
-    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilities
+    model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch
 
   SandboxCapabilitiesPatch:
     model: github.com/kubetail-org/kubetail/local-server/internal/agent/chat.SandboxCapabilitiesPatch

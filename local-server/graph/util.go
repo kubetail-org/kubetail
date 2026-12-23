@@ -517,6 +517,14 @@ func (r *Resolver) cloudAccessOf(sw settings.CloudPlatformSwitches) []*model.Clo
 	return out
 }
 
+// ofPlatform is value, or nil when the build has no cloud platform target.
+func ofPlatform[T any](r *Resolver, target permissions.Target, value T) *T {
+	if !slices.Contains(r.CloudTargets, target) {
+		return nil
+	}
+	return &value
+}
+
 // sandboxPathErr is what every sandbox path resolver returns an error
 // through: a refusal in the user's words is a validation error carrying them,
 // and anything else stays opaque.

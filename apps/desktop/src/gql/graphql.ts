@@ -597,13 +597,21 @@ export type PermissionTarget =
   | 'GitHub'
   | 'Kubernetes';
 
-/** A sandbox record's capabilities, named whole. */
+/** A sandbox record's capabilities, named whole: a cloud platform left out is off, and one the build lacks is refused. */
 export type SandboxCapabilitiesInput = {
+  aws?: boolean | null | undefined;
+  azure?: boolean | null | undefined;
+  gcp?: boolean | null | undefined;
+  github?: boolean | null | undefined;
   network: boolean;
 };
 
-/** A change to a sandbox record's capabilities: a field left out keeps its value. */
+/** A change to a sandbox record's capabilities: a field left out keeps its value. A cloud platform the build lacks is refused; one whose switch in Settings is off is stored, and applies once the switch is on. */
 export type SandboxCapabilitiesPatch = {
+  aws?: boolean | null | undefined;
+  azure?: boolean | null | undefined;
+  gcp?: boolean | null | undefined;
+  github?: boolean | null | undefined;
   network?: boolean | null | undefined;
 };
 

@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -213,19 +214,22 @@ func TestTheContextListsTheChatsClustersGrants(t *testing.T) {
 	assert.Equal(t, []any{prod, filepath.Join(home, "code")}, sectionOf(t, last)["read"], "a send to a chat reads its own cluster's")
 }
 
-// The section names the cloud platforms the build has whose switch is on,
-// leaves the key out with none, and goes again when a switch changes.
+// The section names the cloud platforms the build and the run have whose switch is
+// on, leaves the key out with none, and goes again when a switch changes.
 func TestTheSandboxSectionNamesTheCloudPlatformsOn(t *testing.T) {
 	t.Parallel()
 
 	s := serviceWithClusterCards(t, &stubClusterCards{card: "## Cluster\n\n```json\n{}\n```"})
 	s.sandboxState = sandbox.State{Available: true, NetworkAvailable: true}
 	s.cloudTargets = []permissions.Target{permissions.AWS, permissions.GCP}
+	c := aChat("1", time.Now())
+	c.Sandbox.Capabilities = SandboxCapabilities{AWS: true, GCP: true, Azure: true}
+	c = seedChat(t, s.db, c)
 
-	first := sendAndSettle(t, s, nil, "1", "1", "one")
+	first := sendAndSettle(t, s, &c.ID, "1", "1", "one")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID),
 		"## Sandbox\n\n```json\n{\"cloud\":[\"aws\",\"gcp\"],\"commands\":\"sandboxed\",\"network\":\"off\"}\n```",
-		"a switch the build has no cloud platform for is not named")
+		"a cloud platform the build lacks is not named")
 
 	require.NoError(t, s.settings.SetCloudPlatformSwitch(t.Context(), permissions.AWS, false))
 	sendAndSettle(t, s, &first.ChatID, "1", "2", "two")
@@ -236,10 +240,12 @@ func TestTheSandboxSectionNamesTheCloudPlatformsOn(t *testing.T) {
 	sendAndSettle(t, s, &first.ChatID, "1", "3", "three")
 	assert.Contains(t, newestContextOf(t, s, first.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```")
 
-	off := sandboxState{sandbox: inSandbox}
-	on := sandboxState{sandbox: inSandbox, cloudTargetsOn: []string{"gcp"}}
+	withGCP := SandboxSettings{Enabled: true, Capabilities: SandboxCapabilities{GCP: true}}
+	off := sandboxState{sandbox: withGCP}
+	on := sandboxState{sandbox: withGCP, cloudTargetsOn: []permissions.Target{permissions.GCP}}
 	newest := s.withSandbox("## Cluster\n\n```json\n{}\n```", off)
 	assert.NotEqual(t, newest, s.withSandboxReplaced(newest, on), "a switch that moved sends the section again")
+	assert.Equal(t, newest, s.withSandboxReplaced(newest, sandboxState{sandbox: inSandbox, cloudTargetsOn: buildPlatforms}), "a cloud platform the run has off is not named")
 }
 
 // A send whose switches cannot be read names no cloud platform.
@@ -256,6 +262,10 @@ func TestTheSandboxSectionNamesNoCloudPlatformWhenTheSwitchesCannotBeRead(t *tes
 	_, err := unread.Write.Exec(`DROP TABLE settings`)
 	require.NoError(t, err)
 
-	sent := sendAndSettle(t, s, nil, "1", "1", "one")
+	c := aChat("1", time.Now())
+	c.Sandbox.Capabilities.AWS = true
+	c = seedChat(t, s.db, c)
+
+	sent := sendAndSettle(t, s, &c.ID, "1", "1", "one")
 	assert.Contains(t, newestContextOf(t, s, sent.ChatID), "## Sandbox\n\n```json\n{\"commands\":\"sandboxed\",\"network\":\"off\"}\n```")
 }

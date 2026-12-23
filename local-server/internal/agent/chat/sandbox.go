@@ -18,6 +18,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/apimeta"
 	"github.com/kubetail-org/kubetail/local-server/internal/run/session"
@@ -44,19 +45,22 @@ func (s *service) SetSandbox(ctx context.Context, chatID ChatID, patch SandboxSe
 }
 
 // checkSandboxPatch refuses a patch that names nothing or what this machine
-// cannot do. A field it leaves out asks nothing of the machine.
+// cannot do: to leave a sandbox it does not have, network where none is
+// available, or a cloud platform the build lacks. A field it leaves out asks
+// nothing of the machine, and a platform whose Settings switch is off is kept
+// for when it is back on.
 func (s *service) checkSandboxPatch(patch SandboxSettingsPatch) error {
 	if patch == (SandboxSettingsPatch{}) {
 		return ErrBadRequest
 	}
-	return s.checkSandbox(patch.appliedTo(SandboxSettings{Enabled: true}))
-}
-
-// checkSandbox refuses what this machine cannot do: to leave a sandbox it does
-// not have, or network where none is available.
-func (s *service) checkSandbox(sandbox SandboxSettings) error {
+	sandbox := patch.appliedTo(SandboxSettings{Enabled: true})
 	if !sandbox.Enabled && !s.sandboxState.Available || sandbox.Capabilities.Network && !s.sandboxState.NetworkAvailable {
 		return ErrBadRequest
+	}
+	for _, platform := range patch.Capabilities.Platforms() {
+		if !slices.Contains(s.cloudTargets, platform) {
+			return ErrBadRequest
+		}
 	}
 	return nil
 }

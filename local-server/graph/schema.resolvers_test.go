@@ -1593,12 +1593,14 @@ func newChatServerWith(t *testing.T, state sandbox.State) (*httptest.Server, *ap
 	return newChatServerOn(t, state, testSettings(t))
 }
 
-// newChatServerOn is newChatServerWith over the settings store svc.
+// newChatServerOn is newChatServerWith over the settings store svc, in a build
+// with AWS and GitHub.
 func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (*httptest.Server, *appdb.DB, *llm.Fake) {
 	t.Helper()
 	db := appdbtest.Open(t)
 	_, err := db.Write.Exec(`INSERT INTO clusters (id, source, source_key, created_at, updated_at) VALUES ('1', 'kubeconfig', 'ctx', 0, 0)`)
 	require.NoError(t, err)
+	targets := []permissions.Target{permissions.AWS, permissions.GitHub}
 	fake := llm.NewFake(0)
 	cat := catalog.New(catalog.Config{Fake: fake})
 	llmSvc := llm.New(cat.Providers()...)
@@ -1609,7 +1611,7 @@ func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (
 	grants, err := foldergrants.New(db, svc, state.Available)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, grants.Close()) })
-	chatSvc, err := chat.New(db, filepath.Join(t.TempDir(), "chats"), filepath.Join(t.TempDir(), "monitor"), llmSvc, clustercard.New(newFakeClusterService(nil)), nil, nil, box, cat, state, svc, grants, nil)
+	chatSvc, err := chat.New(db, filepath.Join(t.TempDir(), "chats"), filepath.Join(t.TempDir(), "monitor"), llmSvc, clustercard.New(newFakeClusterService(nil)), nil, nil, box, cat, state, svc, grants, targets)
 	require.NoError(t, err)
 	stop, err := chatSvc.Start(t.Context())
 	require.NoError(t, err)
@@ -1619,7 +1621,7 @@ func newChatServerOn(t *testing.T, state sandbox.State, svc *settings.Service) (
 	})
 	srv := httptest.NewServer(graph.NewServer(context.Background(), &graph.Resolver{
 		ClusterSvc: newFakeClusterService(nil), ChatSvc: chatSvc, LLMSvc: llmSvc, Auth: newFakeAuth(oauth.Identity{}),
-		SandboxState: state, Settings: svc, FolderGrants: grants,
+		SandboxState: state, Settings: svc, FolderGrants: grants, CloudTargets: targets,
 	}))
 	t.Cleanup(srv.Close)
 	return srv, db, fake
@@ -2967,6 +2969,27 @@ func TestChatSandboxSetServesTheChat(t *testing.T) {
 		_, code = refusalOf(t, none, `mutation { chatSandboxSet(id: "`+chatID+`", patch: `+patch+`) { id } }`)
 		assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code, patch)
 	}
+}
+
+// A chat's record holds each cloud platform the build has, and null for one it
+// lacks, which a set refuses.
+func TestAChatsCloudPlatformsAreTheBuilds(t *testing.T) {
+	srv := newSandboxedChatServer(t, sandbox.State{Available: true})
+	const answer = `{ sandbox { capabilities { aws github gcp azure } } }`
+	is := func(aws, github bool) map[string]any {
+		return map[string]any{"sandbox": map[string]any{"capabilities": map[string]any{"aws": aws, "github": github, "gcp": nil, "azure": nil}}}
+	}
+	sent := mutate(t, srv, `mutation { chatSend(mode: Chat, clusterID: "1", sandbox: { enabled: true, capabilities: { network: false, aws: true } },
+		permissionMode: Manual, providerID: "fake", modelID: "fake", effort: "high", requestID: "`+appdb.NewID()+`", content: "hi") { chatID } }`)
+	chatID := sent["chatSend"].(map[string]any)["chatID"].(string)
+
+	data := mutate(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { enabled: true }) `+answer+` }`)
+	assert.Equal(t, is(true, false), data["chatSandboxSet"], "as the create named them")
+	data = mutate(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { capabilities: { aws: false, github: true } }) `+answer+` }`)
+	assert.Equal(t, is(false, true), data["chatSandboxSet"])
+
+	_, code := refusalOf(t, srv, `mutation { chatSandboxSet(id: "`+chatID+`", patch: { capabilities: { gcp: true } }) { id } }`)
+	assert.Equal(t, "KUBETAIL_VALIDATION_ERROR", code)
 }
 
 // A create names its mode, refused when it names none or Auto; the permission

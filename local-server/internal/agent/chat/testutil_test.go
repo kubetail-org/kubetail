@@ -515,10 +515,13 @@ func reqID(name string) string {
 
 // newChat is what a test's create names: in the sandbox, no network, at
 // manual. A send to an existing chat ignores the mode.
-var newChat = SendContext{Sandbox: &inSandbox, PermissionMode: permissions.ModeManual}
+var newChat = SendContext{Sandbox: &createInSandbox, PermissionMode: permissions.ModeManual}
 
 // inSandbox is the sandbox a chat starts with: on, with no network.
 var inSandbox = SandboxSettings{Enabled: true}
+
+// createInSandbox is inSandbox as a create names it.
+var createInSandbox = SandboxSettingsPatch{Enabled: new(true)}
 
 // send is a create-shaped send under cluster "1" on the fake's names.
 func send(t *testing.T, s *service, chatID *ChatID, key, text string) ChatMessage {

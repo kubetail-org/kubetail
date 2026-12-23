@@ -69,11 +69,12 @@ func inStatus(status RunStatus) func(ChatRun) bool {
 	return func(r ChatRun) bool { return r.Status == status }
 }
 
-// chatOfRun is the chat the run is in.
+// chatOfRun is the chat the run is in. It asserts, since a hook calls it off the
+// test's goroutine.
 func chatOfRun(t *testing.T, s *service, id RunID) ChatID {
 	t.Helper()
 	var chatID ChatID
-	require.NoError(t, s.db.Read.QueryRow(`SELECT chat_id FROM agent_runs WHERE id = ?`, string(id)).Scan(&chatID))
+	assert.NoError(t, s.db.Read.QueryRow(`SELECT chat_id FROM agent_runs WHERE id = ?`, string(id)).Scan(&chatID))
 	return chatID
 }
 

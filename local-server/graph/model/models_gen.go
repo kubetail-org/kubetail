@@ -42,7 +42,7 @@ type ChatModel struct {
 	Effort string `json:"effort"`
 }
 
-// A cloud platform's consent switch: whether sandboxed commands may reach it as the user.
+// A cloud platform's switch in Settings, which caps every run: off, no sandboxed command reaches the platform, whatever its run's capability says.
 type CloudAccess struct {
 	Target  permissions.Target `json:"target"`
 	Enabled bool               `json:"enabled"`
