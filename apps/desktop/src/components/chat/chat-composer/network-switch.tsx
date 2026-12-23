@@ -55,7 +55,8 @@ export function NetworkSwitch({ network, available, disabled, onSwitch }: Networ
         title="Give this chat's commands the internet?"
         description={
           'Commands in this chat can reach any server on the internet, and send it what they read: ' +
-          'cluster data and your workspace. They still hold no credential and cannot read your private files. ' +
+          'cluster data, your workspace and any folder you have granted. ' +
+          'They still hold no credential and cannot read your other private files. ' +
           'This chat remembers its network setting. If you turn the sandbox off and on again, network comes back on by itself. ' +
           `This applies ${APPLIES_FROM} ${RUNNING_WORK_KEEPS}`
         }
