@@ -43,7 +43,6 @@ function renderToolbar(over: Partial<LogViewerToolbarProps> = {}) {
     },
     wrap: false,
     grep: '(?i)error',
-    grepError: null,
     onJumpTo: vi.fn(),
     onStart: vi.fn(),
     onEnd: vi.fn(),
@@ -64,7 +63,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('LogViewerToolbar', () => {
   it("turns off the webview's suggestions in the grep box", () => {
     renderToolbar();
-    expectCodeText(screen.getByRole('textbox', { name: 'Grep' }));
+    expectCodeText(screen.getByRole('textbox', { name: 'Search' }));
   });
 
   it('jumps to the start and the end', async () => {
@@ -198,7 +197,7 @@ describe('LogViewerToolbar', () => {
   });
 
   describe('the grep box', () => {
-    const box = () => screen.getByRole('textbox', { name: 'Grep' });
+    const box = () => screen.getByRole('textbox', { name: 'Search' });
 
     it('starts with the grep in effect and submits a new one on Enter', async () => {
       const props = renderToolbar();
@@ -258,10 +257,29 @@ describe('LogViewerToolbar', () => {
       expect(props.onGrepChange).toHaveBeenCalledWith('');
     });
 
-    it('marks the box and says why a grep was refused', () => {
-      renderToolbar({ grepError: 'missing closing ): `(a`' });
+    it("marks a refused grep's box, described by the caller's line", () => {
+      render(<p id="refusal">missing closing ): `(a`</p>);
+      renderToolbar({ grepErrorId: 'refusal' });
       expect(box()).toHaveAttribute('aria-invalid', 'true');
       expect(box()).toHaveAccessibleDescription('missing closing ): `(a`');
+    });
+
+    it('gives up its width in a narrow row, where every button keeps its own', () => {
+      renderToolbar();
+      expect(box()).toHaveClass('min-w-0', 'shrink');
+      ['Jump to a time', 'Jump to the start', 'Pause', 'Jump to the end', 'View'].forEach((name) =>
+        expect(button(name)).toHaveClass('shrink-0'),
+      );
+    });
+
+    it("sits on the log window bar's tint", () => {
+      renderToolbar();
+      expect(button('View').parentElement).toHaveClass('bg-app-bar');
+    });
+
+    it("draws the caller's control after View", () => {
+      renderToolbar({ end: <button type="button">Mine</button> });
+      expect(button('View').nextElementSibling).toBe(button('Mine'));
     });
 
     it('is valid with no refusal', () => {
@@ -270,7 +288,7 @@ describe('LogViewerToolbar', () => {
     });
   });
   describe('in the bar layout', () => {
-    const box = () => screen.getByRole('textbox', { name: 'Grep' });
+    const box = () => screen.getByRole('textbox', { name: 'Search' });
 
     it("draws the bar's buttons round, washed as the app bar's are where they sit on the bar", () => {
       renderToolbar({ layout: 'bar', grep: '' });
@@ -323,7 +341,7 @@ describe('LogViewerToolbar', () => {
 
     it("leaves the refusal to the caller's line, which describes the box", () => {
       render(<p id="refusal">bad pattern</p>);
-      renderToolbar({ layout: 'bar', grepErrorId: 'refusal', grepError: 'bad pattern' });
+      renderToolbar({ layout: 'bar', grepErrorId: 'refusal' });
       expect(screen.getAllByText('bad pattern')).toHaveLength(1);
       expect(box()).toHaveAttribute('aria-invalid', 'true');
       expect(box()).toHaveAccessibleDescription('bad pattern');
@@ -335,7 +353,7 @@ describe('LogViewerToolbar', () => {
 
       it('folds to a magnifying glass before View', () => {
         renderToolbar({ layout: 'bar', grep: '' });
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
         expect(glass().nextElementSibling).toBe(button('View'));
       });
 
@@ -345,7 +363,7 @@ describe('LogViewerToolbar', () => {
         await user.click(glass());
         expect(box()).toHaveFocus();
         await user.click(document.body);
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
       });
 
       it('folds on a press that takes no focus, such as one that drags the window', () => {
@@ -354,7 +372,7 @@ describe('LogViewerToolbar', () => {
         const bar = document.createElement('div');
         document.body.append(bar);
         fireEvent.pointerDown(bar);
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
         bar.remove();
       });
 
@@ -376,7 +394,7 @@ describe('LogViewerToolbar', () => {
 
         await user.clear(box());
         await user.keyboard('{Escape}');
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
         expect(glass()).toHaveFocus();
       });
 
@@ -385,7 +403,7 @@ describe('LogViewerToolbar', () => {
         renderToolbar({ layout: 'bar', grep: '' });
         await user.click(glass());
         await user.click(button('Pause'));
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
         expect(glass()).not.toHaveFocus();
       });
 
@@ -413,14 +431,14 @@ describe('LogViewerToolbar', () => {
         renderToolbar({ layout: 'bar', grep: '' });
         await user.click(glass());
         await user.tab();
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
       });
 
       it('leaves the find shortcut of the other platform alone', () => {
         setUserAgent(MAC_USER_AGENT);
         renderToolbar({ layout: 'bar', grep: '' });
         fireEvent.keyDown(window, { key: 'f', ctrlKey: true });
-        expect(screen.queryByRole('textbox', { name: 'Grep' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('textbox', { name: 'Search' })).not.toBeInTheDocument();
       });
     });
 

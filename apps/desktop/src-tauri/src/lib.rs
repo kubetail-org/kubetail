@@ -282,6 +282,7 @@ fn invoke_handler<R: Runtime>() -> impl Fn(Invoke<R>) -> bool + Send + Sync + 's
         commands::log_window_subscribe,
         commands::log_window_open,
         commands::log_window_focus,
+        commands::log_window_close,
         commands::log_window_close_all,
         commands::log_window_view,
         commands::log_window_viewport,

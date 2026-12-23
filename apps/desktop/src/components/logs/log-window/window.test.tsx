@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogFeed } from '@/components/logs/log-viewer';
@@ -101,6 +102,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       timestampChoices,
       onTimestampChoicesChange,
       toolbarSlot,
+      toolbarEnd,
       onFeed,
     }: {
       clusterId: string;
@@ -110,6 +112,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       timestampChoices: TimestampChoices;
       onTimestampChoicesChange: (choices: TimestampChoices) => void;
       toolbarSlot?: HTMLElement | null;
+      toolbarEnd?: ReactNode;
       onFeed?: (feed: LogFeed) => void;
     }) => {
       useEffect(() => {
@@ -128,7 +131,7 @@ vi.mock('@/components/logs/log-viewer', async () => {
       };
       return (
         <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
-          {toolbarSlot && createPortal(<span data-testid="viewer-toolbar" />, toolbarSlot)}
+          {toolbarSlot && createPortal(<span data-testid="viewer-toolbar">{toolbarEnd}</span>, toolbarSlot)}
           <button type="button" onClick={() => onFeed?.({ state: 'live' })}>
             feed
           </button>
@@ -296,6 +299,15 @@ describe('LogsWindow', () => {
     await settle();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+  });
+
+  it('offers Move back to chat in the toolbar', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    expect(screen.getByTestId('logs-window-toolbar')).toContainElement(
+      screen.getByRole('button', { name: 'Move back to chat' }),
+    );
   });
 
   it('links the chat by its title while the messages load, and by Show chat before it has one', async () => {
@@ -780,6 +792,12 @@ describe('LogsWindow on an object', () => {
   beforeEach(() => {
     answering(() => Promise.resolve(objectAnswer));
     state.clusters = { clusters: [prod], phase: 'live' };
+  });
+
+  it('offers no Move back to chat, having no chat', async () => {
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    expect(screen.queryByRole('button', { name: 'Move back to chat' })).not.toBeInTheDocument();
   });
 
   it('tails the object on its cluster, naming it in the bar, with no chat in the footer', async () => {

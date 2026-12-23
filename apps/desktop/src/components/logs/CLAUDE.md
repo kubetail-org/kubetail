@@ -4,15 +4,15 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 
 ## Log windows
 
-**A chat's log view opens only in a log window**, from a transcript card's button alone. `viewOfCall` (`logs-view.ts`) is those buttons' call → view mapping. → [ADR](../../../docs/adr/2026-12-21-open-a-chats-log-views-only-in-log-windows.md)
+**A chat's log view opens in a log window**, from a transcript card's button alone, and nothing moves there from the card. `viewOfCall` (`logs-view.ts`) is those buttons' call → view mapping. → [ADR](../../../docs/adr/2026-12-21-open-a-chats-log-views-only-in-log-windows.md), [ADR: the live card](../../../docs/adr/2026-12-23-draw-the-log-viewer-in-a-chats-newest-live-card.md)
 
-`useViewPlace` (`log-cards/buttons.tsx`) says whether a call's view is in a window or its card. Only a LogsView card hides its inline lines while a window shows them.
+`useViewPlace` (`log-cards/buttons.tsx`) says whether a call's view is in a window or its card. Only a LogsView card gives up its lines while a window shows them: it is one row, whose *Move back to chat* closes the window (`close`).
 
 **`LogWindowsProvider`** (`src/lib/log-windows.tsx`, in `AppLayout`) is the app window's side of the host's pair (`src-tauri/CLAUDE.md`, *Log windows*):
 
 - It subscribes once per mount, each subscribe with a channel of its own (Tauri ends a channel when the host drops the side a subscribe handed it, which a later subscribe does), all folding through one handler. It keeps the **largest page** any subscribe answers, since two can land in either order.
 - **Each window's viewport is a mirror kept out of React state** (`createMirror`, `src/lib/log-window-push.ts`): made when a `snapshot` or `opened` first names the window, folded from every push, never replaced while the window lives, and dropped on `closed` or a `snapshot` without it. A `viewport` frame re-renders only what reads the mirror. A mirror keeps its selection array while the push's generation and `selectionRevision` hold.
-- **A window shows a chat's call or an object** (`openObject`). `windowOf` and `shownWindowOf` name a call's window alone; `shownWindowOf(chatId)` is the chat's window with the highest `focusSeq`, with its mirror. Buttons that open a window are disabled until `ready`: page and cluster known.
+- **A window shows a chat's call or an object** (`openObject`). `windowOf` names a call's window alone. **`shownViewOf(chatId)` is the view the user was in last**: the chat's window with the highest `focusSeq`, or its live card, which claims (`claimView`) on each press, focus or key inside and holds until a window's `focusSeq` passes the highest as it claimed, or its viewer unmounts. Buttons that open a window are disabled until `ready`: page and cluster known.
 - **Opens and closes go through one queue**, each after the last settles. An open names its source and nothing else, and is dropped at its turn off the held cluster.
 - **The held cluster** is the last defined `clusterID` since the page; the first is held with no close, and a later different one queues `log_window_close_all`. The windows are checked against the held cluster once per snapshot and once per page, and a window on another cluster queues a close too. An undefined `clusterID` changes nothing.
 
@@ -24,7 +24,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 - The grep is the one applied here, else the last one pushed before a reload, else the action's. Timestamp choices last as long as the page; one equal to its saved setting is dropped.
 - **It pushes its viewport** (`createViewportPublisher`) through `log_window_viewport`, stamped with the answer's `generation` and the grep in effect, which the host keeps, so a reload keeps the toolbar's grep. The handle, the applied grep and the publisher live in `CallPaired`, above the viewer a notice unmounts.
 - A push carries whole selected lines, at most 50 within 192 KiB of UTF-8 (`cutSelection`), the whole `selectedCount`, and a `selectionRevision` that steps on each new selection array. One is in flight at a time; a change to the selection, the count or the grep goes on the next frame, the rest after 250 ms, and `blur` sends at once. A refused push is reported and not resent.
-- `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`; no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed` and a call's chat link.
+- `LogsWindowBar` names the sources (cluster and `LogsViewDetails` in a popover), holds `toolbarSlot`, a call's with *Move back to chat* (`move-back-button.tsx`); no `AppMenu` or view header. `LogsWindowFooter` draws `onFeed` and a call's chat link.
 
 ## The log viewer
 
@@ -37,6 +37,7 @@ The log windows, the log viewer and its headless core, and the transcript's log 
 - **Keys go on the scroller, never `document`**, so a page can hold two viewers. Enter/Space on a cell are taken in the capture phase, before the scroller's intent reader would read Space as scroll-to-bottom. A refused copy goes to `reportError` as `render`.
 - A failed page or follow is drawn, not reported: `errorReportExchange` has reported it.
 - It writes what is on screen to the window's one **`LogViewportHandle`** (`src/lib/log-viewport.ts`), and the empty viewport on unmount.
+- **On a live card (`log-cards/live.tsx`) `takesWheel` is false until the user enters the box**: a cover beside the scroller (`lines-cover.tsx`) leaves the wheel to the chat and hands a press to the button under it. A popover is portaled, so the box tells its events from React's bubbling, never `contains`.
 
 ## The viewer's library
 

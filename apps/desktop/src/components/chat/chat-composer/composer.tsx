@@ -148,7 +148,7 @@ const NO_VIEWPORT = createLogViewportHandle();
 // The chip's words: what rides the send with the view. `count` is every line
 // selected, `carried` the lines the send would carry.
 function viewLine(count: number, carried: number, riding: boolean): string {
-  const view = 'With the view in a window';
+  const view = 'With the log view';
   if (count === 0) return view;
   const lines = `${count} selected ${count === 1 ? 'line' : 'lines'}`;
   if (!riding) return `${view} (${lines} not sent)`;
@@ -232,17 +232,17 @@ export function ChatComposer({
   const picked = modelOf(models, pick?.model ?? null);
   const [, chatCancel] = useMutation(ChatCancelMutation);
 
-  // What the user looks at rides the send, in chat mode on a chat: this chat's log
-  // window focused last, with the selected lines unless × removed them. A window's
-  // mirror keeps its selection array while the push names the same one, so reading it
-  // by identity keeps a following tail from drawing the composer again, and a new
-  // selection is never `removed`.
-  const { shownWindowOf } = useLogWindows();
+  // What the user looks at rides the send, in chat mode on a chat: this chat's live card
+  // or log window, whichever they were in last, with the selected lines unless × removed
+  // them. A card's viewer and a window's mirror write a new selection array only for a new
+  // selection, so reading it by identity keeps a following tail from drawing the composer
+  // again, and a new selection is never `removed`.
+  const { shownViewOf } = useLogWindows();
   // A view rides only while its call is in the transcript: a resend can delete it,
   // and Local-Server refuses a send naming a call the chat does not hold.
   const callIDs = useMemo(() => new Set(messages.flatMap((m) => m.toolCalls.map((call) => call.id))), [messages]);
-  const shownWindow = mode === 'chat' && chatID !== null ? shownWindowOf(chatID) : null;
-  const shownView = shownWindow && callIDs.has(shownWindow.window.callId) ? shownWindow : null;
+  const lastView = mode === 'chat' && chatID !== null ? shownViewOf(chatID) : null;
+  const shownView = lastView && callIDs.has(lastView.callId) ? lastView : null;
   const viewport = shownView?.viewport ?? NO_VIEWPORT;
   const selection = useSyncExternalStore(viewport.subscribe, () => viewport.get().selection);
   const selectedCount = useSyncExternalStore(viewport.subscribe, () => viewport.get().selectedCount);
@@ -391,13 +391,10 @@ export function ChatComposer({
 
   const onSend = () => {
     if (canSend && chatSandboxDisabled !== undefined && shownNetwork !== undefined && chatMode !== undefined) {
-      // Read at the press: the window's mirror as its last push left it.
+      // Read at the press: a card's viewer as it is, a window's mirror as its last push left it.
       const shown = viewport.get();
       const snapshot = shownView
-        ? snapshotOf(
-            shownView.window,
-            shown.selection === removed ? { ...shown, selection: [], selectedCount: 0 } : shown,
-          )
+        ? snapshotOf(shownView, shown.selection === removed ? { ...shown, selection: [], selectedCount: 0 } : shown)
         : null;
       void follow(
         submit(

@@ -756,6 +756,28 @@ describe('useSelection', () => {
       expect(result.current.selectedKeys).toEqual(new Set([1, 2]));
     });
 
+    const keyPress = (overrides = {}) =>
+      ({ ...clickEvent(), key: 'Enter', ...overrides }) as unknown as React.KeyboardEvent;
+
+    it('starts no drag from a key, and lets a shift press extend from its row', () => {
+      const { result } = renderUseSelection();
+      act(() => result.current.handleRowMouseDown(1, keyPress()));
+      moveTo(makeRowEl(4));
+      expect(result.current.selectedKeys).toEqual(new Set([1]));
+      act(() => result.current.handleRowMouseDown(3, keyPress({ shiftKey: true })));
+      expect(result.current.selectedKeys).toEqual(new Set([1, 2, 3]));
+    });
+
+    it('starts no drag from a key on a cell', () => {
+      const { result } = renderUseSelection();
+      act(() => result.current.handleCellMouseDown(1, 'Message', keyPress()));
+      const row = makeRowEl(4);
+      const cell = row.appendChild(document.createElement('div'));
+      cell.dataset.col = 'Message';
+      moveTo(cell);
+      expect([...result.current.selectedCells.keys()]).toEqual([1]);
+    });
+
     it('does not start drag on shift+mousedown', () => {
       const { result } = renderUseSelection();
       act(() => result.current.handleRowMouseDown(1, clickEvent()));

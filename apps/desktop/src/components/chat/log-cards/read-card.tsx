@@ -22,7 +22,7 @@ import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ModelDescription } from '@/components/chat/model-description';
-import { SourceLine } from '@/components/logs/log-source-line';
+import { SourcesLine } from '@/components/logs/log-source-line';
 import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
@@ -137,8 +137,6 @@ export function LogsReadCard({
 }) {
   const place = useViewPlace(chatID, call.id, mode);
   const [all, setAll] = useState(false);
-  const [first] = action.sources;
-  const more = action.sources.length - 1;
   const line = descriptionLine(call.action?.description ?? '');
   const oneStream = readsOneStream(action);
   const lines = all ? action.lines : action.lines.slice(0, INLINE_LINES);
@@ -149,8 +147,7 @@ export function LogsReadCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-foreground">
-            Read: <SourceLine source={first} />
-            {more > 0 && ` and ${more} more`}
+            Read: <SourcesLine sources={action.sources} />
           </p>
           <p>
             <RangeLine action={action} />

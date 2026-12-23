@@ -15,14 +15,16 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useContext } from 'react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import type { PermissionMode } from '@/gql/graphql';
 import type { ChatClusterRequest, ChatMessage, ChatSandboxAction, ChatToolCall } from '@/lib/chats';
 import { SHOWS_OWN_ERROR } from '@/lib/graphql/refusal';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
 import type { FetchQuery } from '@/lib/log-viewer';
-import { fakeLogWindows } from '@/test-utils';
+import { fakeLogWindows, stubResizeObserver } from '@/test-utils';
+
+stubResizeObserver();
 
 // The seams: urql's hooks, and the client a view's window reads through, which reads
 // nothing and says what it was asked. The outbox is the real one, since Ask again is its
@@ -386,14 +388,14 @@ describe('ChatTranscript', () => {
     it('ends an earlier view where a later message opens the next one', () => {
       const first = answer('m1', 1, 'first', { toolCalls: [pinnedView('a', T1)] });
       const { rerender } = render(transcript([first]));
-      expect(fetched).toEqual([{ kind: 'Last', limit: 8 }]);
+      expect(fetched).toEqual([{ kind: 'Last', limit: 300 }]);
 
       // The new view runs live; the earlier one reads again, up to the new one's moment.
       fetched.length = 0;
       rerender(transcript([first, answer('m2', 2, 'second', { toolCalls: [pinnedView('b', T2)] })]));
       expect(fetched).toEqual([
         { kind: 'At', at: T2, limit: 8 },
-        { kind: 'Last', limit: 8 },
+        { kind: 'Last', limit: 300 },
       ]);
     });
   });
@@ -402,8 +404,32 @@ describe('ChatTranscript', () => {
     draw([msg({ status: 'Complete', toolCalls: [pinnedView('a', T1), pinnedView('b', T2)] })]);
     expect(fetched).toEqual([
       { kind: 'At', at: T2, limit: 8 },
-      { kind: 'Last', limit: 8 },
+      { kind: 'Last', limit: 300 },
     ]);
+    expect(screen.getAllByTestId('logs-live')).toHaveLength(1);
+    expect(screen.getAllByTestId('logs-inline')).toHaveLength(1);
+  });
+
+  it('keeps the live card’s viewer, and the grep typed in it, as its answer streams and settles', () => {
+    const answer = (over: Partial<ChatMessage>) =>
+      wrap(
+        <ChatTranscript
+          messages={[msg({ toolCalls: [pinnedView('a', T1)], ...over })]}
+          phase="live"
+          mode="chat"
+          chatID="c1"
+          clusterID="1"
+        />,
+      );
+    const { rerender } = render(answer({ status: 'Streaming', content: [] }));
+    const viewer = screen.getByTestId('logs-live');
+    fireEvent.change(screen.getByRole('textbox', { name: 'Search' }), { target: { value: 'panic' } });
+
+    rerender(answer({ status: 'Streaming', content: [{ type: 'text', text: 'It' }], thinking: 'hm' }));
+    rerender(answer({ status: 'Complete', content: [{ type: 'text', text: 'It panics.' }], thinking: 'hm' }));
+    expect(screen.getByTestId('logs-live')).toBe(viewer);
+    expect(screen.getByRole('textbox', { name: 'Search' })).toHaveValue('panic');
+    expect(fetched).toEqual([{ kind: 'Last', limit: 300 }]);
   });
 
   it('draws a LogsView call that opened as a card with Expand, and one refused as Logs', () => {
@@ -3855,6 +3881,120 @@ describe('ChatTranscript', () => {
     expect(scroller()).toContainElement(footer);
   });
 
+  it('keeps a reader at the end there when the footer alone grows, and moves no other', () => {
+    const resizes: (() => void)[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly resized: () => void) {}
+
+        observe(el: Element) {
+          if (el.classList.contains('sticky')) resizes.push(this.resized);
+        }
+
+        unobserve() {}
+
+        disconnect() {}
+      },
+    );
+    onTestFinished(stubResizeObserver);
+    render(
+      wrap(<ChatTranscript messages={[msg()]} phase="live" mode="chat" chatID="c1" footer={<p>the composer</p>} />),
+    );
+    const el = scroller();
+    sizeScroller(el);
+    resizes.forEach((resized) => resized());
+    expect(el.scrollTop).toBe(1000);
+
+    el.scrollTop = 100;
+    fireEvent.scroll(el);
+    resizes.forEach((resized) => resized());
+    expect(el.scrollTop).toBe(100);
+  });
+
+  describe('while a button in it is pressed', () => {
+    // An answer streams under a button pressed 300px down the page, the reader at `top`.
+    const press = (top: number) => {
+      const { rerender } = draw([msg({ status: 'Streaming' })]);
+      const el = scroller();
+      sizeScroller(el);
+      el.scrollTop = top;
+      fireEvent.scroll(el);
+      const button = screen.getByRole('article').appendChild(document.createElement('button'));
+      let at = 300;
+      button.getBoundingClientRect = () => ({ top: at }) as DOMRect;
+      fireEvent.pointerDown(button, { pointerId: 1, buttons: 1 });
+      const grow = (by: number) => {
+        at += by;
+        sizeScroller(el, { scrollHeight: 2000 });
+        rerender(grown());
+      };
+      const release = async () => {
+        fireEvent.pointerUp(button, { pointerId: 1 });
+        await new Promise(requestAnimationFrame);
+      };
+      return { el, grow, release };
+    };
+
+    it('holds the button still, then follows to the end', async () => {
+      const { el, grow, release } = press(600);
+      grow(50);
+      expect(el.scrollTop).toBe(650);
+      fireEvent.scroll(el);
+      await release();
+      expect(el.scrollTop).toBe(2000);
+    });
+
+    it('follows on release though the engine held the button itself', async () => {
+      const { el, grow, release } = press(580);
+      grow(0);
+      el.scrollTop = 630;
+      fireEvent.scroll(el);
+      await release();
+      expect(el.scrollTop).toBe(2000);
+    });
+
+    it('holds the button still for a reader who has scrolled up, and leaves them there', async () => {
+      const { el, grow, release } = press(100);
+      grow(50);
+      expect(el.scrollTop).toBe(150);
+      fireEvent.scroll(el);
+      await release();
+      expect(el.scrollTop).toBe(150);
+    });
+
+    it('leaves the scroll to a reader who turns the wheel', async () => {
+      const { el, grow, release } = press(600);
+      grow(50);
+      fireEvent.wheel(el, { deltaY: -400 });
+      el.scrollTop = 200;
+      // Before the scroll event says so.
+      grow(400);
+      expect(el.scrollTop).toBe(200);
+      fireEvent.scroll(el);
+      await release();
+      expect(el.scrollTop).toBe(200);
+    });
+
+    it('follows on release a reader whose wheel scrolled nothing', async () => {
+      const { el, grow, release } = press(600);
+      fireEvent.wheel(el, { deltaY: 10 });
+      grow(0);
+      expect(el.scrollTop).toBe(600);
+      await release();
+      expect(el.scrollTop).toBe(2000);
+    });
+
+    it('follows a reader whom a shorter transcript leaves at the end', async () => {
+      const { el, grow, release } = press(500);
+      sizeScroller(el, { scrollHeight: 900 });
+      fireEvent.scroll(el);
+      grow(0);
+      await release();
+      expect(el.scrollTop).toBe(2000);
+    });
+  });
+
   it('follows a growing answer while the reader is at the bottom', () => {
     const { rerender } = draw([msg({ status: 'Streaming' })]);
     sizeScroller(scroller());
@@ -3873,6 +4013,54 @@ describe('ChatTranscript', () => {
     fireEvent.scroll(el);
     rerender(grown());
     expect(el.scrollTop).toBe(100);
+  });
+
+  describe('as a newer view turns the live card back into the preview', () => {
+    const views = (...ids: string[]) =>
+      wrap(
+        <ChatTranscript
+          messages={[msg({ toolCalls: ids.map((id, i) => pinnedView(id, [T1, T2][i])) })]}
+          phase="live"
+          mode="chat"
+          chatID="c1"
+          clusterID="1"
+        />,
+      );
+    const SHRANK = -130;
+    beforeEach(() => {
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function height(this: HTMLElement) {
+        return this.querySelector('[data-testid=logs-live]') ? 420 : 420 + SHRANK;
+      });
+    });
+    afterEach(() => vi.restoreAllMocks());
+    // The scroller at the page's top, the card `cardTop` into its content.
+    const placeCard = (el: HTMLElement, cardTop: number) => {
+      const card = screen.getByTestId('logs-live').parentElement!;
+      card.getBoundingClientRect = () => ({ top: cardTop - el.scrollTop }) as DOMRect;
+    };
+
+    it.each([
+      ['under the card', 100, 500 + SHRANK],
+      ['above the card', 700, 500],
+    ])('holds what a reader %s reads', (_, cardTop, top) => {
+      const { rerender } = render(views('a'));
+      const el = scroller();
+      sizeScroller(el, { scrollHeight: 2000 });
+      el.scrollTop = 500;
+      fireEvent.scroll(el);
+      placeCard(el, cardTop);
+      rerender(views('a', 'b'));
+      expect(el.scrollTop).toBe(top);
+    });
+
+    it('stays at the end for a reader there', () => {
+      const { rerender } = render(views('a'));
+      const el = scroller();
+      sizeScroller(el, { scrollHeight: 2000 });
+      placeCard(el, 100);
+      rerender(views('a', 'b'));
+      expect(el.scrollTop).toBe(2000);
+    });
   });
 
   it('resumes following once the reader scrolls back to the bottom', () => {
