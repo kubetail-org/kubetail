@@ -56,6 +56,9 @@ vi.mock('./chat-tabs', async (importOriginal) => ({
 vi.mock('@/lib/dashboard-chat-tabs', () => ({ useDashboardChatTabs: () => tabsState }));
 vi.mock('@/lib/active-cluster', () => ({ useActiveCluster: () => ({ cluster: activeCluster.current }) }));
 // The providers of what a new chat starts with subscribe; each has a suite of its own.
+vi.mock('@/lib/models', () => ({
+  ModelsProvider: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock('@/lib/permission-settings', () => ({
   PermissionModesProvider: ({ children }: { children: React.ReactNode }) => children,
 }));

@@ -24,6 +24,7 @@ import { createRoute, retainSearchParams } from '@tanstack/react-router';
 import { OnboardingGate } from '@/components/shell/onboarding';
 import { AppLayout } from '@/layouts/app-layout';
 import type { DashboardResource } from '@/lib/dashboard-resources';
+import { ModelsProvider } from '@/lib/models';
 import { PermissionModesProvider } from '@/lib/permission-settings';
 import { SandboxDefaultProvider } from '@/lib/sandbox-default';
 import { Route as rootRoute } from '@/routes/__root';
@@ -55,14 +56,18 @@ export const Route = createRoute({
 });
 
 // What a new chat starts with is held here, above every pane that draws a composer.
+// The models sit outside the gate, since onboarding reads them too; a log window
+// reads none of the three.
 function AppRoute() {
   return (
-    <OnboardingGate>
-      <PermissionModesProvider>
-        <SandboxDefaultProvider>
-          <AppLayout />
-        </SandboxDefaultProvider>
-      </PermissionModesProvider>
-    </OnboardingGate>
+    <ModelsProvider>
+      <OnboardingGate>
+        <PermissionModesProvider>
+          <SandboxDefaultProvider>
+            <AppLayout />
+          </SandboxDefaultProvider>
+        </PermissionModesProvider>
+      </OnboardingGate>
+    </ModelsProvider>
   );
 }

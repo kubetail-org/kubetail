@@ -34,6 +34,9 @@ vi.mock('@/components/shell/onboarding', () => ({
   OnboardingGate: ({ children }: { children: React.ReactNode }) => <div data-testid="onboarding-gate">{children}</div>,
 }));
 // The providers of what a new chat starts with subscribe; each has a suite of its own.
+vi.mock('@/lib/models', () => ({
+  ModelsProvider: ({ children }: { children: React.ReactNode }) => <div data-testid="models">{children}</div>,
+}));
 vi.mock('@/lib/permission-settings', () => ({
   PermissionModesProvider: ({ children }: { children: React.ReactNode }) => (
     <div data-testid="permission-modes">{children}</div>
@@ -69,6 +72,13 @@ describe('the app layout route', () => {
   it('draws the layout behind the onboarding gate', async () => {
     await renderWithRouter(buildTree(), '/chat');
     expect(screen.getByTestId('onboarding-gate')).toContainElement(screen.getByText('chat-page'));
+  });
+
+  // Onboarding reads the models too, so the provider sits outside the gate.
+  it('holds the models above both onboarding and the pages', async () => {
+    await renderWithRouter(buildTree(), '/chat');
+    expect(screen.getByTestId('models')).toContainElement(screen.getByTestId('onboarding-gate'));
+    expect(screen.getByTestId('models')).toContainElement(screen.getByText('chat-page'));
   });
 
   // One watch each per window, above every pane that draws a composer.
