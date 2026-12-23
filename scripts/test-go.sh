@@ -18,6 +18,15 @@
 #                         skipping them, the second names the az the Azure
 #                         tests run.
 #
+# RUN=<regexp> and PKG=<package pattern>, either alone or both, run the race pass
+# alone, with its flags, on the tests RUN names in the packages PKG names: by
+# default every test, in every package of the modules. Separate several patterns
+# with spaces. PKG is relative to local-server/ for Local-Server, whose module is
+# outside go.work, and to the repo root for the others:
+#
+#   PKG=./internal/services/logs RUN='^TestPages' test-go.sh local-server
+#   PKG=./cli/cmd test-go.sh cli dashboard
+#
 # Local-Server's race pass: checkptr, which -race turns on, is off for
 # modernc's packages, where it spends a quarter of agent/chat's CPU. modernc's
 # transpiled SQLite (sqlite/lib) is also left out of the race instrumentation,
@@ -37,10 +46,26 @@ usage() {
 }
 [ $# -gt 0 ] || usage
 
+# quoted <word>...: the words as a shell reads them back.
+quoted() {
+  local line
+  line=$(printf ' %q' "$@")
+  echo "${line# }"
+}
+
 # run <command>...: prints the command, then runs it.
 run() {
-  echo "$*"
+  quoted "$@"
   "$@"
+}
+
+# targeted <package>...: sets args to what go test takes for RUN and PKG, the given
+# packages without PKG. It fails when neither is set.
+targeted() {
+  [ -n "${RUN:-}${PKG:-}" ] || return 1
+  args=("$@")
+  [ -z "${PKG:-}" ] || read -ra args <<<"$PKG"
+  [ -z "${RUN:-}" ] || args=(-run "$RUN" "${args[@]}")
 }
 
 platform="$(go env GOOS)/$(go env GOARCH)"
@@ -55,22 +80,25 @@ if [ "$1" = "$server" ]; then
   [ $# -eq 1 ] || usage
   # Each value is quoted, so none is read as code: a dispatch input sets some.
   vars=""
-  for v in KUBETAIL_REQUIRE_SANDBOX KUBETAIL_TEST_AZ; do
+  for v in KUBETAIL_REQUIRE_SANDBOX KUBETAIL_TEST_AZ RUN PKG; do
     if [ -n "${!v:-}" ]; then
       vars+="$v=$(printf %q "${!v}") "
     fi
   done
   echo "${vars}bash scripts/test-go.sh $server"
   cd "$server"
-  run go build ./...
+  if ! targeted ./...; then
+    args=(./...)
+    run go build ./...
+  fi
   if [ "$race" = true ]; then
-    echo "GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' ./..."
+    echo "GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK= go test -race -short -gcflags='modernc.org/...=-d=checkptr=0' -gcflags='modernc.org/sqlite/lib=-race=false' $(quoted "${args[@]}")"
     GORACE=atexit_sleep_ms=0 SSH_AUTH_SOCK='' go test -race -short \
       -gcflags='modernc.org/...=-d=checkptr=0' \
-      -gcflags='modernc.org/sqlite/lib=-race=false' ./...
+      -gcflags='modernc.org/sqlite/lib=-race=false' "${args[@]}"
   else
     echo "$skipped"
-    run go test ./...
+    run go test "${args[@]}"
   fi
   exit
 fi
@@ -80,6 +108,15 @@ for m in "$@"; do
   [ "$m" != "$server" ] || usage
   pkgs+=("./$m/...")
 done
+if targeted "${pkgs[@]}"; then
+  if [ "$race" = true ]; then
+    run go test -race "${args[@]}"
+  else
+    echo "$skipped"
+    run go test "${args[@]}"
+  fi
+  exit
+fi
 run go build "${pkgs[@]}"
 run go test "${pkgs[@]}"
 if [ "$race" = true ]; then
