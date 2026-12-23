@@ -98,7 +98,7 @@ export function streamName({ namespace, podName, containerName, previous }: LogL
 /** A line's hole as its notice draws it, unspelled; null with none. */
 export function gapNotice(line: LogLine, timestampStyle: TimestampStyle): string | null {
   if (!line.gap) return null;
-  return `Lines may be missing from ${streamName(line.stream)} between ${formatTimeOfDay(line.gap.after, timestampStyle)} and ${formatTimeOfDay(line.gap.before, timestampStyle)}: the cluster no longer holds them.`;
+  return `Lines may be missing from ${streamName(line.stream)} between ${formatTimeOfDay(line.gap.after, timestampStyle)} and ${formatTimeOfDay(line.gap.before, timestampStyle)}.`;
 }
 
 // A row's copy writes its hole too, so a pasted log still shows it.
@@ -369,6 +369,9 @@ function useSelectionState() {
 
 type SelectionState = ReturnType<typeof useSelectionState>;
 
+// A key press starts no drag: no mouseup would end it.
+const isKeyPress = (event: Press) => 'key' in event;
+
 function useRowDrag({ store, dragAbortRef }: SelectionState) {
   return useCallback(
     (key: number, event: Press) => {
@@ -389,6 +392,10 @@ function useRowDrag({ store, dragAbortRef }: SelectionState) {
 
       store.set('selectedKeys', new Set([key]));
       clearCellSelection(store);
+      if (isKeyPress(event)) {
+        store.set('lastClickedKey', key);
+        return;
+      }
 
       startDocumentDrag<number>({
         initialTarget: key,
@@ -453,6 +460,7 @@ function useCellDrag({ store, dragAbortRef }: SelectionState, columns: Column[])
       const start = { rowKey, col };
       selectSingleCell(store, start);
       clearRowSelection(store);
+      if (isKeyPress(event)) return;
 
       startDocumentDrag<Cell>({
         initialTarget: start,

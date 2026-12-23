@@ -118,7 +118,7 @@ func (e *taskTool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: "Task", Description: "starts a task", InputSchema: json.RawMessage(`{"type":"object"}`)}
 }
 
-func (e *taskTool) Prompt() string { return "## Task\n\nStarts a task." }
+func (e *taskTool) Prompt(context.Context) string { return "## Task\n\nStarts a task." }
 
 func (e *taskTool) Name() string                     { return "Task" }
 func (e *taskTool) ContractName() tools.ContractName { return "task/v1" }

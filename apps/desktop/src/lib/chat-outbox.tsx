@@ -677,7 +677,7 @@ export function useChatOutbox(mode: AppMode, chatID: string | null, clusterID?: 
       }),
     /**
      * Sends the draft on `picked`, the model the composer draws, with `snapshot`, what
-     * the focused log view shows, `dashboard`, what the dashboard shows, the draft's
+     * the chat's log window shows, `dashboard`, what the dashboard shows, the draft's
      * attachments, and `create`, the mode and sandbox a chat it creates starts with,
      * null for an open chat. With no model it sends nothing and lands `no-model`.
      */

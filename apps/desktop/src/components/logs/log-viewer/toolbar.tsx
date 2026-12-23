@@ -13,8 +13,9 @@
 // limitations under the License.
 
 // The log viewer's controls: jump to a time, to the start or to the end, pause and play, a grep
-// box, and a View popover for the columns, their order, and wrap. The pin has no button: scrolling pins and unpins.
-// The `panel` layout is a row of its own; the `bar` layout is portaled into a log window's
+// box, and a View popover for the columns, their order, how times are written, and wrap. The pin has no button: scrolling pins and unpins.
+// The `panel` layout is a row of its own, whose grep box gives up width in a narrow one so
+// every control stays in reach; the `bar` layout is portaled into a log window's
 // three-column bar: the playback controls in the first column, the grep box and View at the
 // end of the last.
 import { Button } from '@kubetail/ui/elements/button';
@@ -23,32 +24,33 @@ import { Label } from '@kubetail/ui/elements/label';
 import { Popover, PopoverContent, PopoverTrigger } from '@kubetail/ui/elements/popover';
 import { cn } from '@kubetail/ui/lib/utils';
 import { Columns3, Pause, Play, Search, SkipBack, SkipForward } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, ComponentProps, KeyboardEvent, ReactNode } from 'react';
 
 import { ColumnList } from '@/components/primitives/column-list';
 import { Input } from '@/components/primitives/text-entry';
-import { VisibleText } from '@/components/primitives/visible-text';
 import { APP_BAR_HOVER_CLASS } from '@/lib/control-style';
 import { isMacOS } from '@/lib/platform';
 import { runsAsGrep, smartCaseGrep, smartCaseText } from '@/lib/smart-case';
+import type { TimestampChoicesControl } from '@/lib/timestamp-settings';
+import { visibleSegments, visibleTitle } from '@/lib/visible-text';
 
 import type { ColumnChoices, PickableColumn } from './columns';
 import { JumpToTime } from './jump-to-time';
+import { TimestampOptions } from './timestamp-options';
 
 export type LogViewerToolbarProps = {
   /** `panel` by default. */
   layout?: 'panel' | 'bar';
-  /** The id of the line that says why a grep was refused, which the caller draws in the `bar` layout. */
-  grepErrorId?: string;
   loading: boolean;
   paused: boolean;
   columnChoices: ColumnChoices;
+  timestamps: TimestampChoicesControl;
   wrap: boolean;
   /** The grep in effect; it seeds the box, as its smart-case text. */
   grep: string;
-  /** Why the last submitted grep was refused, null while none is. */
-  grepError: string | null;
+  /** The id of the line that says why the last grep was refused, while the caller draws one. */
+  grepErrorId?: string;
   onJumpTo: (at: string) => void;
   onStart: () => void;
   onEnd: () => void;
@@ -57,63 +59,56 @@ export type LogViewerToolbarProps = {
   onWrapChange: (wrap: boolean) => void;
   /** The grep the box's text submits on Enter; empty clears the grep. */
   onGrepChange: (grep: string) => void;
-  /** The box's text as typed. */
-  onGrepDraftChange?: (draft: string) => void;
+  /** The caller's own control, after View. */
+  end?: ReactNode;
 };
 
-// A button on the log window's bar: round, and washed as the app bar's are, since the
-// library's hover fill is close to the bar's own tint.
+// Both layouts sit on the app bar's tint, which the library's hover fill is close to, so their
+// buttons are washed as the app bar's are. The log window's are round too.
 const BAR_BUTTON_CLASS = cn('rounded-full', APP_BAR_HOVER_CLASS);
+
+const hasInvisible = (text: string) => visibleSegments(text).some((segment) => segment.spelled);
 
 // The draft stays as typed after a refusal, so the user can fix it. The box is smart-case, so
 // its text is not the grep: `lib/smart-case` turns one into the other. In the bar the box is a
-// rounded search field (`BarSearch`), and the caller draws the refusal.
+// rounded search field (`BarSearch`).
 function GrepBox({
   layout,
   grep,
-  error,
-  errorId: callerErrorId,
+  errorId,
   onSubmit,
-  onDraftChange,
 }: {
   layout: 'panel' | 'bar';
   grep: string;
-  error: string | null;
-  errorId?: string;
+  errorId: string | undefined;
   onSubmit: (grep: string) => void;
-  onDraftChange?: (draft: string) => void;
 }) {
   const [draft, setDraft] = useState(() => smartCaseText(grep));
-  const ownErrorId = useId();
-  const errorId = callerErrorId ?? ownErrorId;
-  const invalid = error !== null;
+  const invalid = errorId !== undefined;
   // Text that runs as the grep in effect submits that grep, so Enter on `(?-i)panic` over
   // `panic` starts no new search.
   const submit = () => onSubmit(runsAsGrep(draft, grep) ? grep : smartCaseGrep(draft));
   const input = {
-    'aria-label': 'Grep',
+    'aria-label': 'Search',
     'aria-invalid': invalid,
-    'aria-describedby': invalid ? errorId : undefined,
-    title: 'Ignores case unless the text has a capital letter',
+    'aria-describedby': errorId,
+    // The box cannot show an invisible character, so the tooltip spells the grep in effect.
+    title: hasInvisible(grep)
+      ? `Searching for /${visibleTitle(grep)}/`
+      : 'Ignores case unless the text has a capital letter',
     value: draft,
-    onChange: (ev: ChangeEvent<HTMLInputElement>) => {
-      setDraft(ev.target.value);
-      onDraftChange?.(ev.target.value);
-    },
+    onChange: (ev: ChangeEvent<HTMLInputElement>) => setDraft(ev.target.value),
     onKeyDown: (ev: KeyboardEvent<HTMLInputElement>) => ev.key === 'Enter' && !ev.nativeEvent.isComposing && submit(),
   };
   if (layout === 'bar') {
     return <BarSearch input={input} holds={draft !== '' || grep !== '' || invalid} />;
   }
   return (
-    <>
-      <Input {...input} placeholder="Grep" className="ml-2 h-7 w-48 font-mono text-xs" />
-      {invalid && (
-        <p id={errorId} className="min-w-0 truncate text-xs text-destructive">
-          <VisibleText text={error} />
-        </p>
-      )}
-    </>
+    <Input
+      {...input}
+      placeholder="Search"
+      className="ml-2 h-7 w-48 min-w-0 shrink border-border bg-background font-mono text-xs placeholder:font-sans dark:bg-background"
+    />
   );
 }
 
@@ -195,7 +190,7 @@ function BarSearch({ input, holds }: { input: ComponentProps<'input'>; holds: bo
         ref={takeBox}
         data-tauri-drag-region="false"
         placeholder="Search"
-        className="size-full rounded-full border-0 bg-transparent px-3 font-mono text-xs dark:bg-transparent"
+        className="size-full rounded-full border-0 bg-transparent px-3 font-mono text-xs placeholder:font-sans dark:bg-transparent"
         onBlur={() => !holds && setOpen(false)}
         onKeyDown={(ev) => {
           input.onKeyDown?.(ev);
@@ -225,13 +220,13 @@ function BarPart({ className, children }: { className: string; children: ReactNo
 
 export function LogViewerToolbar({
   layout = 'panel',
-  grepErrorId,
   loading,
   paused,
   columnChoices,
+  timestamps,
   wrap,
   grep,
-  grepError,
+  grepErrorId,
   onJumpTo,
   onStart,
   onEnd,
@@ -239,7 +234,7 @@ export function LogViewerToolbar({
   onColumnChoicesChange,
   onWrapChange,
   onGrepChange,
-  onGrepDraftChange,
+  end,
 }: LogViewerToolbarProps) {
   const { order, shown } = columnChoices;
   const toggle = (key: string, on: boolean) => {
@@ -249,15 +244,17 @@ export function LogViewerToolbar({
   const reorder = (keys: string[]) => onColumnChoicesChange({ order: keys as PickableColumn[], shown });
   const bar = layout === 'bar';
 
-  const jump = <JumpToTime className={bar ? BAR_BUTTON_CLASS : undefined} disabled={loading} onJump={onJumpTo} />;
+  const jump = (
+    <JumpToTime className={bar ? BAR_BUTTON_CLASS : APP_BAR_HOVER_CLASS} disabled={loading} onJump={onJumpTo} />
+  );
   // On the playback pill's own fill the library's hover reads; it only needs the pill's shape.
-  const pillButton = bar ? 'rounded-full' : undefined;
+  const playbackButton = bar ? 'rounded-full' : APP_BAR_HOVER_CLASS;
   const playback = (
     <>
       <Button
         variant="ghost"
         size="icon-sm"
-        className={pillButton}
+        className={playbackButton}
         aria-label="Jump to the start"
         disabled={loading}
         onClick={onStart}
@@ -268,7 +265,7 @@ export function LogViewerToolbar({
         <Button
           variant="ghost"
           size="icon-sm"
-          className={pillButton}
+          className={playbackButton}
           aria-label="Play"
           disabled={loading}
           onClick={() => onPausedChange(false)}
@@ -279,7 +276,7 @@ export function LogViewerToolbar({
         <Button
           variant="ghost"
           size="icon-sm"
-          className={pillButton}
+          className={playbackButton}
           aria-label="Pause"
           disabled={loading}
           onClick={() => onPausedChange(true)}
@@ -290,7 +287,7 @@ export function LogViewerToolbar({
       <Button
         variant="ghost"
         size="icon-sm"
-        className={pillButton}
+        className={playbackButton}
         aria-label="Jump to the end"
         disabled={loading}
         onClick={onEnd}
@@ -299,33 +296,33 @@ export function LogViewerToolbar({
       </Button>
     </>
   );
-  const grepBox = (
-    <GrepBox
-      layout={layout}
-      grep={grep}
-      error={grepError}
-      errorId={grepErrorId}
-      onSubmit={onGrepChange}
-      onDraftChange={onGrepDraftChange}
-    />
-  );
+  const grepBox = <GrepBox layout={layout} grep={grep} errorId={grepErrorId} onSubmit={onGrepChange} />;
   const view = (
     <Popover>
       <PopoverTrigger
         render={
-          <Button variant="ghost" size="icon-sm" className={bar ? BAR_BUTTON_CLASS : 'ml-auto'} disabled={loading} />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={bar ? BAR_BUTTON_CLASS : cn('ml-auto', APP_BAR_HOVER_CLASS)}
+            disabled={loading}
+          />
         }
         aria-label="View"
       >
         <Columns3 aria-hidden />
       </PopoverTrigger>
-      <PopoverContent align="end" className="flex max-h-(--available-height) w-auto flex-col gap-2">
+      {/* The window never scrolls, so in a short one the popover scrolls as a whole. */}
+      <PopoverContent align="end" className="flex max-h-(--available-height) w-56 flex-col gap-2 overflow-y-auto">
         <p className="text-xs font-medium text-muted-foreground">Columns</p>
-        <ColumnList
-          columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}
-          onToggle={toggle}
-          onReorder={reorder}
-        />
+        <div className="flex shrink-0 flex-col">
+          <ColumnList
+            columns={order.map((col) => ({ key: col, header: col, shown: shown.includes(col), hideable: true }))}
+            onToggle={toggle}
+            onReorder={reorder}
+          />
+        </div>
+        <TimestampOptions {...timestamps} />
         <p className="mt-1 text-xs font-medium text-muted-foreground">Options</p>
         <Option label="Wrap" checked={wrap} onChange={onWrapChange} />
       </PopoverContent>
@@ -342,16 +339,18 @@ export function LogViewerToolbar({
         <BarPart className="col-start-3 row-start-1 justify-self-end gap-1">
           {grepBox}
           {view}
+          {end}
         </BarPart>
       </>
     );
   }
   return (
-    <div className="flex shrink-0 items-center gap-1 border-b px-2 py-1">
+    <div className="flex shrink-0 items-center gap-1 border-b bg-app-bar px-2 py-1">
       {jump}
       {playback}
       {grepBox}
       {view}
+      {end}
     </div>
   );
 }

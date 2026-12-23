@@ -63,7 +63,7 @@ func (t *Tool) Definition() llm.ToolDefinition {
 }
 
 // Prompt is empty: the description says it all.
-func (t *Tool) Prompt() string { return "" }
+func (t *Tool) Prompt(context.Context) string { return "" }
 
 func (t *Tool) Name() string { return Name }
 

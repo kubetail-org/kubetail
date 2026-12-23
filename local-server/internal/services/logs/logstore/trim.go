@@ -17,6 +17,7 @@ package logstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"time"
 )
 
@@ -30,14 +31,58 @@ func trimFinished(ctx context.Context, st stmts, id int64) (bool, error) {
 	return trim(ctx, st, id, finished.Int64)
 }
 
+// restart is one restart of a container, by the ids of its instances before and after.
+type restart struct{ namespace, podName, containerName, lastID, currentID string }
+
+// dropUnproven drops, from the last instance of r when it finished in the second the
+// current one started in, what the current one may have written there. Both wrote in that
+// second, so a line's moment cannot tell them apart. A chunk is one instance's: one that
+// starts before the second is the last instance's own, and one that starts inside it goes,
+// for a read of the previous log to bring back what was. at_end goes too, since the end a
+// read reached may be the current instance's.
+func dropUnproven(ctx context.Context, st stmts, r restart) error {
+	var id, finishedAt int64
+	err := st.QueryRow(ctx, stmtSelectRestart, r.namespace, r.podName, r.containerName, r.lastID, r.currentID).Scan(&id, &finishedAt)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil
+	case err != nil: // coverage:ignore the filing just wrote the same table; only the file failing between reaches it
+		return err
+	}
+	for _, stmt := range []stmtID{stmtDropUnprovenLines, stmtDropUnprovenChunks} {
+		if _, err := st.Exec(ctx, stmt, id, startOfSecond(finishedAt)); err != nil {
+			return err
+		}
+	}
+	_, err = st.Exec(ctx, stmtClearAtEnd, id)
+	return err
+}
+
+// unproven is whether what a tailer read for the stream id, in a chunk starting at
+// from, may be the next instance's: one that starts in or past the second id finished
+// and the next instance started in. A tailer reads the plain log, so one a restart
+// passed by follows the next instance.
+func unproven(ctx context.Context, st stmts, id int64, from Pos) (bool, error) {
+	var finishedAt int64
+	err := st.QueryRow(ctx, stmtSelectRestarted, id).Scan(&finishedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil && from.TS >= startOfSecond(finishedAt), err
+}
+
+// startOfSecond is the first nanosecond of ts's second.
+func startOfSecond(ts int64) int64 { return ts - ts%int64(time.Second) }
+
 // trim cuts the stream id to the instance that finished at finishedAt, and is
 // whether it removed anything. A container status's times are whole seconds and a
 // line's are nanoseconds, so the cut is the end of finishedAt's second: the lines
 // past it, which the next instance wrote under a lagging mirror's id, go, and the
 // chunks are cut to the last line left. A trim that removed anything clears at_end,
-// since the end that read reached was the next instance's.
+// since the end that read reached was the next instance's. What the next instance wrote
+// inside that second is dropUnproven's.
 func trim(ctx context.Context, st stmts, id, finishedAt int64) (bool, error) {
-	cut := finishedAt - finishedAt%int64(time.Second) + int64(time.Second) - 1
+	cut := startOfSecond(finishedAt) + int64(time.Second) - 1
 	removed := int64(0)
 	for _, stmt := range []stmtID{stmtTrimLines, stmtTrimChunks, stmtCutChunks} {
 		res, err := st.Exec(ctx, stmt, id, cut)

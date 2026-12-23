@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-FROM ghcr.io/grpc-ecosystem/grpc-health-probe:v0.4.64@sha256:d2a1e6ee25c7c16a7b4f259a95b00cd1c0c55d005a873254d35a88f4fd4db491 AS grpc-health-probe
+FROM ghcr.io/grpc-ecosystem/grpc-health-probe:v0.4.65@sha256:f001ffa19b799e0e4b4e1f5aaffd01c0f5545cf154b72950e2099815970b4065 AS grpc-health-probe
 
 # -----------------------------------------------------------
 
@@ -91,7 +91,7 @@ CMD []
 
 # -----------------------------------------------------------
 
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS final-alpine
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS final-alpine
 
 WORKDIR /cluster-agent
 

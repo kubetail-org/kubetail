@@ -1,6 +1,6 @@
 # src/components/chat — the chat
 
-The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `sandbox.tsx`, `held-still.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in the cluster guide ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)); where a log card's view goes is in the logs guide ([`../logs/CLAUDE.md`](../logs/CLAUDE.md)).
+The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx`, `chat-outbox.tsx`, `models.tsx`, `chat-switch.tsx`, `chat-model-switch.tsx`, `chat-sandbox-switch.tsx`, `sandbox-settings.ts`, `routed-chat.tsx`, `chat-grants.tsx`, `sandbox.tsx`, `held-still.ts`, `transcript-scroll.ts`, `visible-text.ts` and `dashboard-chat-tabs.tsx`. Memory is in the cluster guide ([`../cluster/CLAUDE.md`](../cluster/CLAUDE.md)); where a log card's view goes is in the logs guide ([`../logs/CLAUDE.md`](../logs/CLAUDE.md)).
 
 ## Panes
 
@@ -16,7 +16,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 
 **A chat belongs to one mode and one cluster** (`Chat.mode`, `Chat.clusterID`, fixed at creation). The list watch is unscoped and both filters are the client's, since `OpenChat` must tell a deleted chat from another cluster's. **A chat's settings are its session's**: its sandbox (with its capabilities), mode and model, as the list has them, are what runs; a cluster's mode only starts a new chat → [ADR](../../../docs/adr/2026-12-21-a-chats-settings-are-its-sessions-and-the-settings-panels-modes-start-new-chats.md).
 
-**`OpenChat` is keyed on the chat id** and owns both watches. **It draws a transcript and a composer only for a chat known to be the window's cluster's** (`useActiveCluster().known`): until both clusters are known it draws a spinner, whatever the messages watch holds. An id a live list lacks renders "This chat was deleted." A chat of another cluster renders its own notice, with `Switch to it` while that record is switchable. Switching cluster from the omnibox's picker clears the `chat` and `namespace` params, leaves `/chat/$chatId` for `/chat`, and clears the focused log view; `setCluster` itself touches none of them.
+**`OpenChat` is keyed on the chat id** and owns both watches. **It draws a transcript and a composer only for a chat known to be the window's cluster's** (`useActiveCluster().known`): until both clusters are known it draws a spinner, whatever the messages watch holds. An id a live list lacks renders "This chat was deleted." A chat of another cluster renders its own notice, with `Switch to it` while that record is switchable. Switching cluster from the omnibox's picker clears the `chat` and `namespace` params and leaves `/chat/$chatId` for `/chat`; `setCluster` itself touches neither.
 
 ## Writes
 
@@ -37,7 +37,7 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 - **`ModelPicker`** (`primitives/model-picker.tsx`, shared with the incident triage): the Provider submenu only browses. *Reset effort* appears for an effort the model does not offer.
 - **The pick is never checked against the catalog**: it is sent as it is, and the server's refusal draws its line. → [ADR](../../../docs/adr/2026-12-19-a-send-is-refused-by-the-server-and-the-view-that-sent-it-draws-why.md)
 - **Send waits only on what a send echoes**: the messages watch, a new chat's sandbox, the mode (an open chat's from a live list, not a replay's old rows), a pick or the catalog's first snapshot, an idle send, no switch in flight, no `Streaming` last message (in the guard too, since Enter takes the same path), and a new chat's cluster. IME composition is respected (`nativeEvent.isComposing`).
-- **A snapshot of the view rides a send** in chat mode, on a chat, while the transcript holds its call (the composer clears a focused view whose call went): the focused view while it is this chat's and the right sidebar is open, else `shownWindowOf(chatID)`'s log window. The composer reads the picked `LogViewportHandle` at the press. `snapshotOf` (`src/lib/logs-snapshot.ts`) keeps the first 50 selected lines and sends `selectedCount`. A send never waits on a log window, so it carries that window's last push. It carries the grep the viewer runs, which Local-Server's View section puts in place of the call's. A chip above the box names the snapshot's place, and says when fewer lines ride than were selected.
+- **A snapshot of the view rides a send** in chat mode, on a chat, while the transcript holds its call: `shownViewOf(chatID)`, the live card or log window the user was in last. The composer reads its `LogViewportHandle` at the press. `snapshotOf` (`src/lib/logs-snapshot.ts`) keeps the first 50 selected lines and sends `selectedCount`. A send never waits on a log window: it carries its last push. It carries the grep the viewer runs, which Local-Server's View section puts in place of the call's. A chip above the box says that a view rides, and when fewer lines ride than were selected.
 - **A selection rides every send** until it changes or the user presses the chip's ×, which takes the lines out of the send and leaves them selected in the viewer. The composer holds the removed selection array and compares by identity, since the viewer writes a new array only when the selection changes. A held send keeps its snapshot; Ask again sends none.
 - **A dashboard chat's send carries the dashboard's view and open object** (`useDashboardContext`), each behind a chip drawn through `VisibleText`, no `title` (`visibleTitle` in the ×'s label). A removed chip stays out whenever the dashboard shows what it named. A send in flight or held draws the chips it carries, with no ×; Ask again sends none.
 - **Only the user's pick in the OS picker attaches** (`pickAttachments`), by path, **and grants nothing**. An Edit sends none, a Reload its question's. → [record](../../../docs/security/2026-12-20-the-chat-attaches-files-and-folders.md)
@@ -59,10 +59,10 @@ The chat panes, composer, transcript and list. Also owns `src/lib/`'s `chats.tsx
 - A memory call for every cluster carries *for every cluster* whatever its status.
 - A sandboxed call's *Ran in* line says `sandboxed` (and `with full network access`); the request never does.
 - **A `KubeQuery` call's body** (`chat-transcript/kube-query.tsx`) reads its result through `queryResultOf` alone; an answer that is not rows draws as its text. Column names and cells go through `VisibleText`.
-- **A `LogsView` card**: the chat's newest pinned `Tail` view runs live; every other card reads one page and stops. A frozen tail card ends at its *until*: the next view's `resolvedAt` when pinned, its own when not, so a reload shows the same lines. `viewEnds` gives each card its *until*, null for the newest.
+- **A `LogsView` card**: the chat's newest pinned `Tail` view runs live, in chat mode as the log viewer; every other card draws eight lines of one page. A frozen tail card ends at its *until*: the next view's `resolvedAt` when pinned, its own when not, so a reload shows the same lines. `viewEnds` gives each card its *until*, null for the newest.
 - **A `LogsRead` card** draws the lines the model read from the action alone, requesting nothing. A line stamped before `since` is tagged *before*, one past the range's end *after* (`until`, else the nanosecond before `resolvedAt` when padded after), compared with `compareTimestamps`.
 - **A `LogsWatch` card** draws what it waits for off the action and its task's state off `ToolCall.background` alone, and fetches nothing. Why it ended can carry the cluster's words, so it goes through `VisibleText`.
-- *View around this* on a read or watch card sets the focused view to its `viewAround`, in chat mode alone.
+- *View around this* on a read or watch card opens its `viewAround` in the call's log window, in chat mode alone.
 
 ## Approval requests
 
@@ -100,7 +100,7 @@ The security records of the tools whose requests this draws: [bash offered to ev
 - Fences with a language are highlighted lazily by `src/lib/highlight.ts` (one chunk per grammar, `ALIASES` maps fence words). Text that is not markdown (an object's YAML, a query's SQL) takes the same colours through `HighlightedText`, which draws every run through `VisibleText`.
 - *Sources* and *Searched the web · N* draw under an answer as soon as seen — the queries left the machine.
 - A question is plain text, never markdown. The files and folders it attached are chips above it (`ContextChips`, read by `attachmentsOf` once per content); the rest of the context it carried (cluster card, memories, workspace, view, sandbox) is not drawn.
-- The transcript follows a growing answer only within 32px of the end.
+- The transcript follows its end only within 32px; a press holds its target (`createPressHold`). A log card that changes what it draws reports its growth (`useCardResize`), and the transcript holds the reader's place.
 - **While an answer streams, only its row renders.** `Message` is memoized by hand, so every prop `ChatTranscript` passes it must keep its identity across frames: the fold keeps an unchanged message's object, and `useViewEnds` keeps `ends` while its entries hold. `Markdown` is memoized on `text`, and a fence's highlight on its source.
 
 ## The chat list

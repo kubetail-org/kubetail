@@ -104,7 +104,7 @@ export function GapNotice({ line, gap }: { line: LogLine; gap: NonNullable<LogLi
     >
       Lines may be missing from <VisibleText text={streamName(line.stream)} /> between{' '}
       <AbsoluteTime timestamp={gap.after} style={timestampStyle} short /> and{' '}
-      <AbsoluteTime timestamp={gap.before} style={timestampStyle} short />: the cluster no longer holds them.
+      <AbsoluteTime timestamp={gap.before} style={timestampStyle} short />.
     </div>
   );
 }

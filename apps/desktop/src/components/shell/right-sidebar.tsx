@@ -17,26 +17,22 @@
 // the app bar asks for it.
 //
 // What it holds follows the mode, since the two have nothing in common: the dashboard
-// gets its chat alone, a tab per chat open in the window; chat mode the focused log view,
-// or the chat's context while none is set. The panel does not scroll — its contents own a
+// gets its chat alone, a tab per chat open in the window; chat mode the chat's context. The panel does not scroll — its contents own a
 // scroller each, and one inside another gives two scrollbars that fight.
 import type { RefObject } from 'react';
 import { useCallback, useRef } from 'react';
 
 import { ContextPanel } from '@/components/chat/context-panel';
 import { DashboardChat } from '@/components/chat/dashboard-chat';
-import { LogsViewPanel } from '@/components/logs/log-panel';
 import { ResizeHandle } from '@/components/primitives/resize-handle';
 import type { AppMode } from '@/lib/app-mode';
-import { useLogWindows } from '@/lib/log-windows';
-import { useLogsView } from '@/lib/logs-view';
 import { type WidthBounds, usePersistedWidth } from '@/lib/persisted-width';
 import { useRightSidebar } from '@/lib/right-sidebar';
 
 // Drag-resize bounds (px), per mode like the width itself: the two panels hold different
 // things. No fixed maximum: a drag stops where the page reaches its floor, and a stored
 // width wider than the window has room for shrinks to fit. `initial` leaves the page most
-// of a first-open window: chat mode's log view opens at its minimum, and the dashboard's
+// of a first-open window: chat mode's context opens at its minimum, and the dashboard's
 // chat wide enough to draw the composer's settings row whole.
 const WIDTH: Record<AppMode, WidthBounds> = {
   chat: { min: 240, max: Infinity, initial: 240 },
@@ -71,26 +67,6 @@ function room(aside: HTMLElement, page: HTMLElement) {
 }
 const widthKey = (mode: AppMode) => `right-sidebar-width:${mode}`;
 
-function ChatPanel() {
-  const { view, viewport, setGrep } = useLogsView();
-  const { close } = useRightSidebar();
-  const { ready, open } = useLogWindows();
-  // The panel's close is the toggle's collapse: the view stays focused, with its grep,
-  // for the toggle or the card's Expand to bring back. Open in window moves it.
-  if (view) {
-    return (
-      <LogsViewPanel
-        view={view}
-        viewport={viewport}
-        onClose={close}
-        onOpenInWindow={ready ? () => open(view) : undefined}
-        onGrepApplied={setGrep}
-      />
-    );
-  }
-  return <ContextPanel />;
-}
-
 export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) {
   const { mode, open } = useRightSidebar();
   const [width, setWidth] = usePersistedWidth(widthKey(mode), WIDTH[mode]);
@@ -119,7 +95,7 @@ export function RightSidebar({ page }: { page: RefObject<HTMLElement | null> }) 
       className={`relative flex flex-col overflow-hidden ${onDashboard ? 'border-l bg-background' : 'bg-card'}`}
       style={{ width, minWidth: WIDTH[mode].min }}
     >
-      {onDashboard ? <DashboardChat /> : <ChatPanel />}
+      {onDashboard ? <DashboardChat /> : <ContextPanel />}
       <ResizeHandle edge="left" bounds={bounds} onResize={setWidth} label="Resize right sidebar" />
     </aside>
   );

@@ -43,7 +43,7 @@ const (
 	ReasonNoConnection = "NoConnection"
 	// ReasonIdentityMismatch: the context's connection does not answer as ServerUID.
 	ReasonIdentityMismatch = "IdentityMismatch"
-	// ReasonDiscovering: a sweep is running and none has answered yet.
+	// ReasonDiscovering: no sweep has answered yet, or none has since the lease stopped refusing.
 	ReasonDiscovering = "Discovering"
 	// ReasonDiscovered: a sweep has answered; the kind set is current.
 	ReasonDiscovered = "Discovered"

@@ -683,7 +683,9 @@ func (e testTool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: e.name, Description: "says it back", InputSchema: json.RawMessage(`{"type":"object"}`)}
 }
 
-func (e testTool) Prompt() string { return "## " + e.name + "\n\nSays back what it is given." }
+func (e testTool) Prompt(context.Context) string {
+	return "## " + e.name + "\n\nSays back what it is given."
+}
 
 func (e testTool) Name() string { return e.name }
 func (e testTool) ContractName() tools.ContractName {

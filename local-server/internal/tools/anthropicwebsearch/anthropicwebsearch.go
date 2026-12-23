@@ -17,6 +17,7 @@
 package anthropicwebsearch
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -67,7 +68,7 @@ func (t *Tool) MaxUses() int { return maxUses }
 
 func (t *Tool) Allowance() int { return maxUses * searchResultTokens }
 
-func (t *Tool) Prompt() string {
+func (t *Tool) Prompt(context.Context) string {
 	return strings.TrimSpace(fmt.Sprintf(prompt, t.now().UTC().Format("January 2006")))
 }
 

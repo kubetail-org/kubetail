@@ -20,6 +20,7 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -94,7 +95,7 @@ func schemaFor(models []string) json.RawMessage {
 }
 
 // Prompt is empty: the description says it all.
-func (t *Tool) Prompt() string { return "" }
+func (t *Tool) Prompt(context.Context) string { return "" }
 
 func (t *Tool) Name() string { return Name }
 

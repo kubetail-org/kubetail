@@ -46,6 +46,9 @@ type Service struct {
 	Queried []Queried
 	// Conn is the connection AcquireConnection hands out, for a log service's reads.
 	Conn *cluster.Connection
+	// podsMoved tells the pods watch of a Restart, which it passes on to its tail. It
+	// holds one.
+	podsMoved chan struct{}
 }
 
 // Queried is one statement the fake ran, and the args bound to it.
@@ -127,6 +130,7 @@ func Over(store *clustertest.Store) *Service {
 		Active:      cluster.ActiveCluster{Cluster: &cluster.Cluster{}, Cache: &cluster.ClusterCache{ID: 11}},
 		CacheHealth: cluster.ClusterCacheHealth{Reason: "Watching"},
 		Store:       store,
+		podsMoved:   make(chan struct{}, 1),
 	}
 }
 

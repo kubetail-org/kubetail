@@ -225,7 +225,7 @@ describe('LogViewerRow', () => {
     const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: utc(2026, 9, 15, 9, 5, 3, 123) };
     render(<Row of={line({ gap })} />);
     expect(screen.getByTestId('log-gap')).toHaveTextContent(
-      'Lines may be missing from prod/webapp-7f9c/istio-proxy between 09:00:00.000Z and 09:05:03.123Z: the cluster no longer holds them.',
+      'Lines may be missing from prod/webapp-7f9c/istio-proxy between 09:00:00.000Z and 09:05:03.123Z.',
     );
     expect(screen.getByTestId('log-gap')).not.toHaveAttribute('role');
     expect(cols()).toEqual(['Pos', 'Timestamp', 'Dot', 'Message']);
@@ -241,7 +241,7 @@ describe('LogViewerRow', () => {
   it("spells out a hole's end it cannot read as a time", () => {
     const gap = { after: utc(2026, 9, 15, 9, 0, 0, 0), before: 'soon\u202e' };
     render(<Row of={line({ gap })} />);
-    expect(screen.getByTestId('log-gap')).toHaveTextContent('between 09:00:00.000Z and soon\\u{202E}:');
+    expect(screen.getByTestId('log-gap')).toHaveTextContent('between 09:00:00.000Z and soon\\u{202E}.');
   });
 
   it("names a previous instance's hole as the previous instance's", () => {

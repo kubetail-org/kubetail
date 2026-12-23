@@ -11,29 +11,31 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-// A LogsView call in the transcript: one block naming what the view reads and
-// where it opened, the model's description, the receipt it read, Expand, which
-// makes this call the focused view, Open in window, and the view's lines in a fixed
-// window. While the sidebar or a log window shows the call, the card says where in
-// the buttons' place and draws no window (`buttons.tsx`). On the dashboard,
-// which has no panel for a view yet, there are no buttons at all. The buttons and
-// the window wait for the chat's cluster.
+// A LogsView call in the transcript. Chat mode's newest live view is the log viewer
+// (`live.tsx`). Every other is a block over a fixed window of its lines (`inline.tsx`). While a
+// log window shows the call, the card is one row that names it and can move it back. The
+// dashboard's chat opens no log windows, so its cards have no button. The button and the lines
+// wait for the chat's cluster.
+import { ScrollText } from 'lucide-react';
 import { useState } from 'react';
 import { useClient } from 'urql';
 
 import { ModelDescription } from '@/components/chat/model-description';
 import { AnchorLine } from '@/components/logs/anchor-line';
-import { SourceLine } from '@/components/logs/log-source-line';
+import { SourcesLine } from '@/components/logs/log-source-line';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
 import type { ChatToolCall } from '@/lib/chats';
 import { INLINE_LOADING, useInlineLogLines } from '@/lib/inline-log-lines';
 import { createLogsClient } from '@/lib/logs-client';
+import { runsLive } from '@/lib/logs-view';
 import type { LogsViewAction } from '@/lib/logs-view';
+import { useCardResize } from '@/lib/transcript-scroll';
 import { descriptionLine } from '@/lib/visible-text';
 
-import { LogsViewButtons, useViewPlace } from './buttons';
+import { LogsViewButtons, MovedViewButtons, useViewPlace } from './buttons';
 import { LogsViewInline } from './inline';
+import { LogsViewLive, LogsViewReserved } from './live';
 
 // The window over the chat's cluster, its client built once per mount.
 function InlineWindow({
@@ -69,16 +71,50 @@ export function LogsViewCard({
   until: string | null;
 }) {
   const place = useViewPlace(chatID, call.id, mode);
-  const [first] = action.sources;
-  const more = action.sources.length - 1;
+  const live = place === 'card' && mode === 'chat' && runsLive(action, until);
+  const card = useCardResize(live ? 'live' : place);
+
+  if (live) {
+    return (
+      <div ref={card} className="mt-1">
+        {clusterID === undefined ? (
+          <LogsViewReserved />
+        ) : (
+          <LogsViewLive chatID={chatID} callID={call.id} clusterID={clusterID} action={action} />
+        )}
+        <div className="mt-1.5 flex items-center gap-1.5 px-1">
+          <ScrollText aria-hidden className="size-3.5 shrink-0" />
+          <p className="min-w-0 truncate">
+            <SourcesLine sources={action.sources} />
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (place === 'window') {
+    return (
+      <div
+        ref={card}
+        data-testid="logs-moved"
+        className="mt-1 flex items-center gap-2 rounded-md border bg-app-bar py-1 pr-1 pl-3"
+      >
+        <ScrollText aria-hidden className="size-4 shrink-0" />
+        <p className="min-w-0 flex-1 truncate font-medium text-foreground">
+          <SourcesLine sources={action.sources} />
+        </p>
+        <MovedViewButtons chatID={chatID} callID={call.id} />
+      </div>
+    );
+  }
+
   const line = descriptionLine(call.action?.description ?? '');
   return (
-    <div className="mt-1 rounded-md border px-3 py-2">
+    <div ref={card} className="mt-1 rounded-md border px-3 py-2">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-foreground">
-            Logs: <SourceLine source={first} />
-            {more > 0 && ` and ${more} more`}
+            Logs: <SourcesLine sources={action.sources} />
           </p>
           <p>
             <AnchorLine anchor={action.anchor} />
@@ -100,22 +136,14 @@ export function LogsViewCard({
           )}
         </div>
         {mode === 'chat' && (
-          <LogsViewButtons
-            label="Expand"
-            place={place}
-            chatID={chatID}
-            callID={call.id}
-            clusterID={clusterID}
-            action={action}
-          />
+          <LogsViewButtons label="Expand" place={place} chatID={chatID} callID={call.id} clusterID={clusterID} />
         )}
       </div>
-      {place === 'card' &&
-        (clusterID === undefined ? (
-          <LogsViewInline action={action} state={INLINE_LOADING} />
-        ) : (
-          <InlineWindow clusterID={clusterID} action={action} until={until} />
-        ))}
+      {clusterID === undefined ? (
+        <LogsViewInline action={action} state={INLINE_LOADING} />
+      ) : (
+        <InlineWindow clusterID={clusterID} action={action} until={until} />
+      )}
     </div>
   );
 }

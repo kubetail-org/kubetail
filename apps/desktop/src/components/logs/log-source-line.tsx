@@ -11,8 +11,8 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-// How a view is named in words, shared by the transcript's card and the right
-// sidebar's header: the enum's word is the app's own, every name the cluster's.
+// How a view is named in words, shared by the transcript's cards and the log
+// window's bar: the enum's word is the app's own, every name the cluster's.
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { LogsViewAction } from '@/lib/logs-view';
 
@@ -44,6 +44,18 @@ export function SourceLine({ source }: { source: Source }) {
       )}
       {source.allContainers && ' (every container)'}
       {source.previous && ', previous instance'}
+    </>
+  );
+}
+
+/** An action's sources on one line: the first, and how many more. */
+export function SourcesLine({ sources }: { sources: Source[] }) {
+  const [first] = sources;
+  const more = sources.length - 1;
+  return (
+    <>
+      <SourceLine source={first} />
+      {more > 0 && ` and ${more} more`}
     </>
   );
 }

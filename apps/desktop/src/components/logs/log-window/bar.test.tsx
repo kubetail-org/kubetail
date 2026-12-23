@@ -200,7 +200,7 @@ describe('LogsWindowBar', () => {
     const details = await screen.findByTestId('logs-window-details');
     expect(details).toHaveClass('max-h-(--available-height)', 'overflow-y-auto');
     for (const item of details.querySelectorAll('li, p')) {
-      expect(item).toHaveClass('break-words');
+      expect(item).toHaveClass('wrap-break-word');
       expect(item).not.toHaveClass('truncate');
     }
   });

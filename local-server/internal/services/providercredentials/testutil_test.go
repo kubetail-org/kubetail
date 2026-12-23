@@ -58,7 +58,7 @@ const (
 )
 
 // savedEntry is savedKey's entry.
-const savedEntry = `{"v":1,"key":"` + savedKey + `"}`
+const savedEntry = `{"schemaVersion":1,"key":"` + savedKey + `"}`
 
 // held is a keyring with entry under the twin's account, its calls of kinds
 // held until the test ends or calls the release it answers.

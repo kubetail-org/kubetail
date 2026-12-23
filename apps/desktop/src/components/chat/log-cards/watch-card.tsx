@@ -16,14 +16,14 @@
 // A running watch says so; a finished one draws the lines it held as its task
 // carries them, stripped, redacted and cut, with why it ended. Nothing is fetched,
 // so a reload, an evicted log or a gone cluster draws the same card. View around
-// this makes the watch's view at its first line the focused view, and Open in window
-// moves it to a window, as a LogsRead card's buttons do, in chat mode alone.
+// this opens the watch's view at its first line in a log window, as a LogsRead card's
+// does, in chat mode alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ModelDescription } from '@/components/chat/model-description';
-import { SourceLine } from '@/components/logs/log-source-line';
+import { SourcesLine } from '@/components/logs/log-source-line';
 import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
@@ -119,8 +119,6 @@ export function LogsWatchCard({
 }) {
   const place = useViewPlace(chatID, call.id, mode);
   const [all, setAll] = useState(false);
-  const [first] = action.sources;
-  const more = action.sources.length - 1;
   const line = descriptionLine(call.action?.description ?? '');
   const held = task?.matched ?? [];
   const lines = all ? held : held.slice(0, INLINE_LINES);
@@ -133,8 +131,7 @@ export function LogsWatchCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-foreground">
-            Watch: <SourceLine source={first} />
-            {more > 0 && ` and ${more} more`}
+            Watch: <SourcesLine sources={action.sources} />
           </p>
           <Waits action={action} />
           {line !== '' && <ModelDescription line={line} />}
@@ -146,7 +143,6 @@ export function LogsWatchCard({
             chatID={chatID}
             callID={call.id}
             clusterID={clusterID}
-            action={viewAround}
           />
         )}
       </div>

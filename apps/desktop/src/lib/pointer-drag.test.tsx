@@ -17,11 +17,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { dragFrom } from './pointer-drag';
 
-// jsdom doesn't implement pointer capture; the drag calls it, so stub it out.
-if (!HTMLElement.prototype.setPointerCapture) {
-  HTMLElement.prototype.setPointerCapture = () => {};
-}
-
 const setup = () => {
   const onMove = vi.fn();
   render(<div role="separator" aria-label="Resize" onPointerDown={(e) => dragFrom(e, 'ns-resize', onMove)} />);

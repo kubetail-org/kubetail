@@ -106,7 +106,7 @@ func TestConnectIsRefusedDuringAnAttemptAndWhileConnected(t *testing.T) {
 	assert.ErrorIs(t, r.svc.Connect(t.Context()), connectors.ErrSigningIn)
 	assert.Len(t, browser.opened(), 1)
 
-	r.keyring.put(keyAccount, `{"v":1,"key":"stored-openrouter-key-0001"}`)
+	r.keyring.put(keyAccount, `{"schemaVersion":1,"key":"stored-openrouter-key-0001"}`)
 	s := r.restart()
 	assert.ErrorIs(t, s.Connect(t.Context()), connectors.ErrConnected)
 	assert.Len(t, browser.opened(), 1)

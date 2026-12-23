@@ -24,10 +24,8 @@ const { requested } = vi.hoisted(() => ({ requested: [] as unknown[] }));
 vi.mock('urql', () => ({ useClient: () => requested.push('client') }));
 vi.mock('@/lib/logs-client', () => ({ createLogsClient: () => requested.push('logs client') }));
 
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
 const { LogWindowsContext } = await import('@/lib/log-windows');
 const { windows, value: logWindows } = fakeLogWindows();
-const { RightSidebarProvider } = await import('@/lib/right-sidebar');
 const { LogsWatchCard } = await import('./watch-card');
 
 beforeEach(() => {
@@ -110,15 +108,6 @@ const call = {
   sandboxActions: [],
 } as unknown as ChatToolCall;
 
-function Focused() {
-  const { view } = useLogsView();
-  return (
-    <output data-testid="focused">
-      {view ? `${view.clusterId}/${view.chatId}/${view.callId}/${view.action.anchor.at}` : 'none'}
-    </output>
-  );
-}
-
 const draw = ({
   mode = 'chat',
   watch = action,
@@ -126,21 +115,16 @@ const draw = ({
   clusterID = 'cluster-1',
 }: { mode?: AppMode; watch?: LogsWatchAction; task?: LogsWatchTask | null; clusterID?: string | null } = {}) =>
   render(
-    <RightSidebarProvider mode={mode}>
-      <LogsViewProvider>
-        <LogWindowsContext.Provider value={logWindows}>
-          <LogsWatchCard
-            call={call}
-            action={watch}
-            task={task}
-            chatID="chat-1"
-            clusterID={clusterID ?? undefined}
-            mode={mode}
-          />
-          <Focused />
-        </LogWindowsContext.Provider>
-      </LogsViewProvider>
-    </RightSidebarProvider>,
+    <LogWindowsContext.Provider value={logWindows}>
+      <LogsWatchCard
+        call={call}
+        action={watch}
+        task={task}
+        chatID="chat-1"
+        clusterID={clusterID ?? undefined}
+        mode={mode}
+      />
+    </LogWindowsContext.Provider>,
   );
 
 const rows = () => screen.queryAllByTestId('logs-inline-row');
@@ -202,30 +186,15 @@ describe('LogsWatchCard', () => {
     expect(container.querySelector('mark')).not.toBeNull();
   });
 
-  it('View around this focuses the task’s view around at this call', () => {
+  it('View around this opens the task’s view around in a window', () => {
     draw();
     fireEvent.click(screen.getByRole('button', { name: 'View around this' }));
-    expect(screen.getByTestId('focused')).toHaveTextContent('cluster-1/chat-1/call-1/2026-10-18T13:51:00Z');
-    expect(screen.getByText('Showing in the sidebar')).toBeInTheDocument();
+    expect(logWindows.open).toHaveBeenCalledWith({ clusterId: 'cluster-1', chatId: 'chat-1', callId: 'call-1' });
   });
 
-  it('Open in window moves the task’s view around to a window', () => {
-    draw();
-    fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
-    expect(logWindows.open).toHaveBeenCalledWith(
-      expect.objectContaining({
-        clusterId: 'cluster-1',
-        chatId: 'chat-1',
-        callId: 'call-1',
-        action: matched.viewAround,
-      }),
-    );
-  });
-
-  it('holds its buttons until the chat’s cluster is known', () => {
+  it('holds its button until the chat’s cluster is known', () => {
     draw({ clusterID: null });
     expect(screen.getByRole('button', { name: 'View around this' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Open in window' })).toBeDisabled();
   });
 
   it('says the view is in a window while its call has one', () => {
@@ -296,20 +265,16 @@ describe('LogsWatchCard', () => {
   it('keeps what it watches for when the same action arrives again', () => {
     const { container, rerender } = draw({ task: running });
     rerender(
-      <RightSidebarProvider mode="chat">
-        <LogsViewProvider>
-          <LogWindowsContext.Provider value={logWindows}>
-            <LogsWatchCard
-              call={call}
-              action={{ ...action }}
-              task={running}
-              chatID="chat-1"
-              clusterID="cluster-1"
-              mode="chat"
-            />
-          </LogWindowsContext.Provider>
-        </LogsViewProvider>
-      </RightSidebarProvider>,
+      <LogWindowsContext.Provider value={logWindows}>
+        <LogsWatchCard
+          call={call}
+          action={{ ...action }}
+          task={running}
+          chatID="chat-1"
+          clusterID="cluster-1"
+          mode="chat"
+        />
+      </LogWindowsContext.Provider>,
     );
     expect(container).toHaveTextContent(
       'watching for /panic|Exception/ from 2026-10-18T13:45:00.000Z, up to 100 lines, until 2026-10-18T14:00:00.000Z',

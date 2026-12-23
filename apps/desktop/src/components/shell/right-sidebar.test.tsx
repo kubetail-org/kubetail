@@ -17,11 +17,8 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppMode } from '@/lib/app-mode';
-import { LogWindowsContext } from '@/lib/log-windows';
-import { LogsViewProvider, useLogsView } from '@/lib/logs-view';
-import type { LogsView } from '@/lib/logs-view';
 import { RightSidebarProvider, useRightSidebar } from '@/lib/right-sidebar';
-import { fakeLogWindows, stubResizeObserver } from '@/test-utils';
+import { stubResizeObserver } from '@/test-utils';
 
 // The panel's contents have a suite of their own, and the real widgets want a router,
 // a urql client, the Tauri bridge and a layout. This file is about which one is mounted.
@@ -30,15 +27,6 @@ vi.mock('@/components/chat/dashboard-chat', () => ({
 }));
 vi.mock('@/components/chat/context-panel', () => ({
   ContextPanel: () => <div data-testid="context-panel" />,
-}));
-vi.mock('@/components/logs/log-viewer', () => ({
-  LogViewer: ({ query, onGrepApplied }: { query: { grep: string }; onGrepApplied: (grep: string) => void }) => (
-    <div data-testid="log-viewer" data-grep={query.grep}>
-      <button type="button" onClick={() => onGrepApplied('panic')}>
-        apply panic
-      </button>
-    </div>
-  ),
 }));
 
 const { RightSidebar, leftSidebarRoom } = await import('./right-sidebar');
@@ -52,8 +40,6 @@ function RightSidebarToggle() {
     </button>
   );
 }
-
-const { value: logWindows } = fakeLogWindows();
 
 // Helpers -------------------------------------------------------------
 
@@ -73,13 +59,8 @@ function Row() {
 const renderPanel = ({ mode = 'chat' }: { mode?: AppMode } = {}) =>
   render(
     <RightSidebarProvider mode={mode}>
-      <LogsViewProvider>
-        <LogWindowsContext.Provider value={logWindows}>
-          <RightSidebarToggle />
-          <Row />
-          <FocusView />
-        </LogWindowsContext.Provider>
-      </LogsViewProvider>
+      <RightSidebarToggle />
+      <Row />
     </RightSidebarProvider>,
   );
 
@@ -95,50 +76,11 @@ function layOut({ pageLeft = 0 }: { pageLeft?: number } = {}) {
   vi.spyOn(panel()!, 'getBoundingClientRect').mockReturnValue(new DOMRect(window.innerWidth - width, 0, width, 0));
 }
 
-const logsView: LogsView = {
-  clusterId: 'cluster-1',
-  chatId: 'chat-1',
-  callId: 'call-1',
-  action: {
-    sources: [
-      {
-        namespace: 'prod',
-        kind: 'Deployment',
-        name: 'webapp',
-        containers: [],
-        allContainers: false,
-        previous: false,
-        uid: '',
-      },
-    ],
-    filters: [],
-    grep: '',
-    anchor: { kind: 'Tail', at: null },
-    pinToEnd: true,
-    resolvedAt: '2026-10-08T14:04:00Z',
-  },
-};
-
-// Stands in for whatever sets the focused view: the card's Expand, or the newest call.
-function FocusView() {
-  const { set } = useLogsView();
-  return (
-    <button type="button" onClick={() => set(logsView)}>
-      focus view
-    </button>
-  );
-}
-
 stubResizeObserver();
 
 const panel = () => screen.queryByTestId('right-sidebar');
 const panelWidth = () => screen.getByTestId('right-sidebar').style.width;
 const handle = () => screen.getByRole('separator', { name: 'Resize right sidebar' });
-
-// jsdom doesn't implement pointer capture; the handle calls it, so stub it out.
-if (!HTMLElement.prototype.setPointerCapture) {
-  HTMLElement.prototype.setPointerCapture = () => {};
-}
 
 beforeEach(() => {
   localStorage.clear();
@@ -341,57 +283,11 @@ describe('RightSidebar', () => {
     expect(panelWidth()).toBe('500px');
   });
 
-  it('shows the chat’s context in chat mode while no log view is focused', () => {
+  it('shows the chat’s context in chat mode', () => {
     renderPanel();
     clickToggle();
     expect(screen.getByRole('complementary', { name: 'Chat details' })).toBeInTheDocument();
     expect(screen.getByTestId('context-panel')).toBeInTheDocument();
-  });
-
-  it('draws the focused log view in chat mode, and its close collapses the sidebar around it', () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
-    // Setting the view opens the panel by itself.
-    expect(screen.getByRole('heading', { name: /Logs: Deployment webapp in prod/ })).toBeInTheDocument();
-    expect(screen.queryByTestId('context-panel')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close log view' }));
-    expect(panel()).not.toBeInTheDocument();
-    // The view stays focused, so the toggle brings it back.
-    clickToggle();
-    expect(screen.getByRole('heading', { name: /Logs: Deployment webapp in prod/ })).toBeInTheDocument();
-  });
-
-  it('opens the focused log view in a window from its header', () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
-    expect(logWindows.open).toHaveBeenCalledWith(expect.objectContaining({ chatId: 'chat-1', callId: 'call-1' }));
-  });
-
-  it('draws no Open in window until the log windows are ready', () => {
-    logWindows.ready = false;
-    renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
-    expect(screen.queryByRole('button', { name: 'Open in window' })).not.toBeInTheDocument();
-    logWindows.ready = true;
-  });
-
-  it('keeps the user’s grep for the focused view across a collapse', () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole('button', { name: 'focus view' }));
-    fireEvent.click(screen.getByRole('button', { name: 'apply panic' }));
-    expect(screen.getByText(/matching/)).toHaveTextContent('matching /panic/');
-
-    clickToggle();
-    clickToggle();
-    expect(screen.getByText(/matching/)).toHaveTextContent('matching /panic/');
-    // The panel unmounted with the sidebar; the viewer it mounts again runs the held grep.
-    expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close log view' }));
-    clickToggle();
-    expect(screen.getByTestId('log-viewer')).toHaveAttribute('data-grep', 'panic');
   });
 
   it('holds a chat in dashboard mode', () => {

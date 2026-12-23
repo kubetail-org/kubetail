@@ -104,7 +104,6 @@ export function ResizeHandle({ edge, bounds, onResize, label, className }: Resiz
   };
 
   return (
-    // Focusable, a separator is a widget: it takes the arrows and carries its value.
     <div
       ref={ref}
       role="separator"
@@ -113,6 +112,7 @@ export function ResizeHandle({ edge, bounds, onResize, label, className }: Resiz
       aria-valuenow={range && Math.round(range.now)}
       aria-valuemin={range && Math.round(range.min)}
       aria-valuemax={range && Number.isFinite(range.max) ? Math.round(range.max) : undefined}
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focusable, a separator is a widget: it takes the arrows and carries its value
       tabIndex={0}
       onPointerDown={handlePointerDown}
       onKeyDown={onKeyDown}

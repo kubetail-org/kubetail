@@ -41,7 +41,7 @@ func TestAFirstLaunchIsSignedOut(t *testing.T) {
 // signed out, and the unparseable one is deleted.
 func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	r := newRig(t)
-	r.keyring.put(keyAccount, `{"v":1,"key":"stored-openrouter-key-0001"}`)
+	r.keyring.put(keyAccount, `{"schemaVersion":1,"key":"stored-openrouter-key-0001"}`)
 
 	s := r.restart()
 
@@ -53,7 +53,7 @@ func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	assert.Equal(t, "stored-openrouter-key-0001", tok)
 	assert.Empty(t, r.openRouter.keyChecks())
 
-	for _, bad := range []string{`not json`, `{"v":1}`, `{"v":1,"key":""}`, `{"v":0,"key":"sk-or-v1-old"}`, `{"v":1,"key":42}`} {
+	for _, bad := range []string{`not json`, `{"schemaVersion":1}`, `{"schemaVersion":1,"key":""}`, `{"schemaVersion":0,"key":"sk-or-v1-old"}`, `{"schemaVersion":1,"key":42}`} {
 		r.keyring.put(keyAccount, bad)
 
 		s = r.restart()
@@ -64,13 +64,30 @@ func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	}
 }
 
+// The raw entry is what a later build reads, so its keys are pinned here.
+func TestASavedEntryIsStampedSchemaVersion(t *testing.T) {
+	k := newFakeKeyring()
+	require.NoError(t, saveKey(k, "k"))
+	raw, err := k.Get(keyAccount)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"schemaVersion":1,"key":"k"}`, raw)
+}
+
+// desktop/v0.1.2 stamped the entry `v`: an upgrade keeps the connection.
+func TestAnEntryStampedVIsRestored(t *testing.T) {
+	r := newRig(t)
+	r.keyring.put(keyAccount, `{"v":1,"key":"stored-openrouter-key-0001"}`)
+
+	assert.Equal(t, connectors.Connected, r.restart().State().Phase)
+}
+
 // An entry a newer Kubetail wrote is left in place: that Kubetail reads it again,
 // and deleting it would strand a live key on OpenRouter.
 // Its version is read first, so a shape this build cannot decode is left too.
 func TestANewerEntryIsLeft(t *testing.T) {
 	for _, newer := range []string{
-		`{"v":2,"key":"sk-or-v1-newer","label":"x"}`,
-		`{"v":2,"key":{"id":"k1","secret":"sk-or-v1-newer"}}`,
+		`{"schemaVersion":2,"key":"sk-or-v1-newer","label":"x"}`,
+		`{"schemaVersion":2,"key":{"id":"k1","secret":"sk-or-v1-newer"}}`,
 	} {
 		r := newRig(t)
 		r.keyring.put(keyAccount, newer)
@@ -88,7 +105,7 @@ func TestANewerEntryIsLeft(t *testing.T) {
 // nothing written or deleted.
 func TestAnUnreadableKeyringWritesNothing(t *testing.T) {
 	r := newRig(t)
-	r.keyring.put(keyAccount, `{"v":1,"key":"stored-openrouter-key-0001"}`)
+	r.keyring.put(keyAccount, `{"schemaVersion":1,"key":"stored-openrouter-key-0001"}`)
 	r.keyring.failGet(errBoom)
 
 	s := r.restart()

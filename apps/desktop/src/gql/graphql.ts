@@ -329,7 +329,7 @@ export type LogsFetchInput = {
   /** 1 to 500; null or 0 is the server's default. */
   pageSize?: number | null | undefined;
   scope?: LogsScopeInput | null | undefined;
-  /** A line the caller has of each stream, by its `cursor`: with `First`, or beside a `next` or `follow`, that stream reads from strictly past it; with `Last`, from strictly before it. Every other stream reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its stream is read, so a stream whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count. */
+  /** A line the caller has of each container, by its `cursor`: with `First`, or beside a `next` or `follow`, that container reads from strictly past it; with `Last`, from strictly before it. Every other container reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its container is read, so a container whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count. */
   seen?: Array<string> | null | undefined;
   /** The range's bounds, each including every line at that moment. Null is open. */
   since?: string | null | undefined;
@@ -367,7 +367,7 @@ export type LogsTailInput = {
   maxMessageBytes?: number | null | undefined;
   /** What is tailed. Omitted beside `cursor`, which holds it. */
   scope?: LogsScopeInput | null | undefined;
-  /** The last line the caller has of each stream, by its `cursor`: that stream reads past it, and a stream not named reads from the start. Refused alone. */
+  /** The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start. Refused alone. */
   seen?: Array<string> | null | undefined;
   /** A start: that moment's lines included. Refused beside `cursor`. */
   since?: string | null | undefined;
@@ -431,6 +431,7 @@ export type LogsViewSourceInput = {
   kind: LogsViewSourceKind;
   name: string;
   namespace: string;
+  /** The instance before the last restart alone: see LogsViewSource. */
   previous: boolean;
   /** The UID of the object the source reads: one recreated under its name reads as missing. Null for whichever holds the name. */
   uid?: string | null | undefined;

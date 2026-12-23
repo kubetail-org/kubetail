@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// What rides a send about the focused log view: the call that opened it, never its
+// What rides a send about the log view it shows: the call that opened it, never its
 // action, which Local-Server reads from the call's row, and what the viewer shows,
 // the grep the user set from its toolbar included.
 import type { LogsViewSnapshotInput } from '@/gql/graphql';

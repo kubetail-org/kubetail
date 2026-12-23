@@ -19,6 +19,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import { compareTimestamps, resumeOf } from '@/lib/log-viewer';
 import type { Client, Cursor, FetchQuery, TailFrame, LogLine, Page } from '@/lib/log-viewer';
+import { runsLive } from '@/lib/logs-view';
 import type { LogsViewAction } from '@/lib/logs-view';
 
 /** The lines the window holds. One constant, so the card's height is fixed. */
@@ -59,13 +60,13 @@ export function inlinePlan(action: LogsViewAction, until: string | null): Inline
       until: null,
     };
   }
-  // A pinned tail runs live while it is the newest and ends where it stopped being live; an
-  // unpinned one never ran and ends at its own moment. The lines before an `At` page's anchor
-  // all precede the moment, so a frozen tail holds none at it.
-  const moment = pinToEnd ? until : resolvedAt;
-  if (moment === null) {
+  if (runsLive(action, until)) {
     return { first: { kind: 'Last', limit }, keep: 'all', end: 'tail', follow: true, until: null };
   }
+  // A pinned tail ends where it stopped being live; an unpinned one never ran and ends at its
+  // own moment. The lines before an `At` page's anchor all precede the moment, so a frozen
+  // tail holds none at it.
+  const moment = pinToEnd ? (until as string) : resolvedAt;
   return { first: { kind: 'At', at: moment, limit }, keep: 'before', end: 'tail', follow: false, until: moment };
 }
 

@@ -85,7 +85,7 @@ func TestTheToolIsOfKindLogsView(t *testing.T) {
 
 	assert.Equal(t, Name, tool.Name())
 	assert.Equal(t, tools.ActionLogsView, tool.ActionKind())
-	assert.Equal(t, prompt, tool.Prompt())
+	assert.Equal(t, prompt, tool.Prompt(t.Context()))
 }
 
 // The view is the run's: read off its arguments a call shows no action, so a

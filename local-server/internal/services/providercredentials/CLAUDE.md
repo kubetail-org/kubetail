@@ -11,8 +11,8 @@ It is not a connector: nothing signs in.
 - **A provider with no `KeyVar` takes no key**: no keyring read, no environment key, and `Save`
   and `Delete` are `ErrNoKey`. Its connector alone signs it.
 - **One entry per provider in the OS keyring**: account `<id>-api-key` (`openrouter-saved-api-key`
-  for OpenRouter, whose connector owns `openrouter-api-key`), `{"v":1,"key"}`. `account` is the one
-  spelling; `TestTheAccountNames` pins it. The restore reads as the connectors do: a newer `v` is
+  for OpenRouter, whose connector owns `openrouter-api-key`), `{"schemaVersion":1,"key"}`. `account` is the one
+  spelling; `TestTheAccountNames` pins it. The restore reads as the connectors do: a newer `schemaVersion` is
   left and marked, so `Delete` leaves it too; an entry that does not parse, or holds a key `Save` would refuse, is
   deleted; an unreadable keyring writes nothing, and `Delete` still reaches its entry.
 - **A provider is `SourceRestoring` until its own read has answered and its connector has

@@ -311,7 +311,6 @@ func TestEveryOperationOnAClosedClaimIsRefused(t *testing.T) {
 			_, err := s.PutStreams(ctx, []Stream{app()})
 			return err
 		},
-		"finish streams": func() error { return s.FinishStreams(ctx, []Stream{app()}) },
 		"pod streams": func() error {
 			_, err := s.PodStreams(ctx, "web", "api-7f9c", "")
 			return err

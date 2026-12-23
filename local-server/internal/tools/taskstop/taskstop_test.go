@@ -92,7 +92,7 @@ func TestTheTaskStopOffer(t *testing.T) {
 	require.NoError(t, json.Unmarshal(def.InputSchema, &schema))
 	assert.Equal(t, []string{"task_id"}, schema.Required)
 	assert.Len(t, schema.Properties, 1)
-	assert.Empty(t, tl.Prompt())
+	assert.Empty(t, tl.Prompt(t.Context()))
 
 	var tool tools.Tool = tl
 	_, gated := tool.(tools.Gated)

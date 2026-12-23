@@ -83,7 +83,7 @@ func (t *Tool) Definition() llm.ToolDefinition {
 	return llm.ToolDefinition{Name: Name, Description: description, InputSchema: json.RawMessage(inputSchema)}
 }
 
-func (t *Tool) Prompt() string { return prompt }
+func (t *Tool) Prompt(context.Context) string { return prompt }
 
 func (t *Tool) Name() string { return Name }
 

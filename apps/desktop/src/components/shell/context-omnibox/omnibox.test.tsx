@@ -67,10 +67,6 @@ vi.mock('@/lib/cluster-diagnostics', () => ({
 // Its retry sends a mutation; nothing here presses it.
 vi.mock('@/components/primitives/retry-button', () => ({ RetryButton: () => null }));
 
-// The focused log view, which a switch clears.
-const { clearView } = vi.hoisted(() => ({ clearView: vi.fn() }));
-vi.mock('@/lib/logs-view', () => ({ useLogsView: () => ({ clear: clearView }) }));
-
 // The lookups over the records are the real ones.
 vi.mock('@/lib/clusters', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/clusters')>()),

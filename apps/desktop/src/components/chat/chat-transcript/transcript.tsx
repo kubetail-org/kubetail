@@ -70,6 +70,8 @@ import { useHeldStill } from '@/lib/held-still';
 import { humanDuration } from '@/lib/human-duration';
 import { modelOf, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
+import { CardResizedContext, createPressHold, heldTop } from '@/lib/transcript-scroll';
+import type { ReadingPlace } from '@/lib/transcript-scroll';
 import { cutText, descriptionLine } from '@/lib/visible-text';
 
 import { DiffBlock } from './diff-block';
@@ -1778,21 +1780,60 @@ export function ChatTranscript({
     [openRewindOn],
   );
   const scroller = useRef<HTMLDivElement>(null);
-  // Whether the reader is at the end, sampled as they scroll. Starts true so opening
-  // a chat lands at the bottom.
-  const following = useRef(true);
+  // Where the reader is, sampled as they scroll. Starts at the end so opening a chat
+  // lands at the bottom.
+  const place = useRef<ReadingPlace>({ top: 0, following: true });
+
+  const content = useRef<HTMLDivElement>(null);
+  const [pressHold] = useState(createPressHold);
+  // Scrolls to keep a pressed control under the pointer; false when none is.
+  const holdPress = useCallback(() => {
+    const el = scroller.current;
+    const drift = pressHold.drift();
+    if (!el || drift === null) return false;
+    // A write, even of the same top, would stop the reader's smooth scroll.
+    if (drift !== 0) el.scrollTop += drift;
+    place.current.top = el.scrollTop;
+    return true;
+  }, [pressHold]);
 
   // After every commit, follow the answer down — but only for a reader who was
   // already there.
-  useEffect(() => {
+  const followEnd = useCallback(() => {
     const el = scroller.current;
-    if (el && following.current) el.scrollTop = el.scrollHeight;
-  });
+    if (el && !holdPress() && place.current.following) el.scrollTop = el.scrollHeight;
+  }, [holdPress]);
+  useLayoutEffect(followEnd);
+  useEffect(() => pressHold.watch(content.current!, followEnd), [pressHold, followEnd]);
+  // The composer changes height with no commit here, as when it draws a chip.
+  const footerRef = useCallback(
+    (el: HTMLDivElement) => {
+      const observer = new ResizeObserver(followEnd);
+      observer.observe(el);
+      return () => observer.disconnect();
+    },
+    [followEnd],
+  );
 
-  const onScroll = () => {
-    const el = scroller.current;
-    if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_SLACK_PX;
+  const onScroll = ({ currentTarget: el }: UIEvent<HTMLDivElement>) => {
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight <= PIN_SLACK_PX;
+    // Mid-press, growth can leave a reader who follows short of the end until the release.
+    const heldShort = pressHold.holding() && place.current.following;
+    place.current = { top: el.scrollTop, following: atEnd || heldShort };
   };
+
+  // Stable, so no card runs its effect again for it.
+  const onCardResized = useCallback(
+    (card: HTMLElement, grewBy: number) => {
+      const el = scroller.current;
+      /* v8 ignore next -- a card resizes only after its first commit, which mounts the scroller */
+      if (!el || holdPress()) return;
+      el.scrollTop = heldTop(el, place.current, card, grewBy);
+      // Two cards can resize in one commit, before the scroll event says where the first left it.
+      place.current.top = el.scrollTop;
+    },
+    [holdPress],
+  );
 
   // A model's name: the catalog's display name, or the stored id where a key has
   // since been taken away.
@@ -1904,9 +1945,11 @@ export function ChatTranscript({
     >
       <div className={`flex w-full grow flex-col ${COLUMN[mode]}`}>
         {/* Capped, so the answer keeps a readable line length. */}
-        <div className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">{body}</div>
+        <div ref={content} className="mx-auto flex w-full max-w-163.5 grow flex-col gap-3 p-4">
+          <CardResizedContext.Provider value={onCardResized}>{body}</CardResizedContext.Provider>
+        </div>
         {footer && (
-          <div className={`sticky bottom-0 ${FOOTER[mode]}`}>
+          <div ref={footerRef} className={`sticky bottom-0 ${FOOTER[mode]}`}>
             <AskAgainOffer failedID={onAskAgain ? last!.id : null} question={question}>
               {footer}
             </AskAgainOffer>

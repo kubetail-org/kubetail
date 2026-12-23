@@ -143,7 +143,7 @@ func TestASignInConnects(t *testing.T) {
 	assert.Empty(t, st.UserCode)
 	e, ok := r.stored()
 	require.True(t, ok)
-	assert.Equal(t, entry{V: entryVersion, Token: minted[0], Login: "octocat"}, e)
+	assert.Equal(t, entry{SchemaVersion: entryVersion, Token: minted[0], Login: "octocat"}, e)
 	assert.True(t, safe.HasSecret(minted[0]))
 	tok, err := r.svc.Token(t.Context())
 	require.NoError(t, err)

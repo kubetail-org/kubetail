@@ -1120,6 +1120,10 @@
         {
           "path": "src/components/chat/log-cards/view-card.tsx",
           "blob": "efe26ec4d7d286f73c07a989a8853d74d1b4a61d"
+        },
+        {
+          "path": "src/components/chat/log-cards/live.tsx",
+          "blob": "282f76cb8e79de334d55e1d8da0bbdac72c555af"
         }
       ],
       "security": true
@@ -1309,11 +1313,8 @@
         "name": "LogsViewHeader",
         "hash": "4f926f100b25b06c"
       },
-      "code": [
-        {
-          "path": "src/components/logs/log-panel.tsx",
-          "blob": "611ba925efd3de7c84e67f870219f3eb26f0d908"
-        }
+      "notes": [
+        "No code draws it: a chat's log view opens only in a log window, whose bar names the view."
       ]
     },
     {

@@ -89,7 +89,7 @@ func (t *Tool) Definition() llm.ToolDefinition {
 }
 
 // Prompt is the tool's section of the system prompt.
-func (t *Tool) Prompt() string { return prompt }
+func (t *Tool) Prompt(context.Context) string { return prompt }
 
 // Approval asks about a call for every cluster alone, once the store says it
 // would take it, so the user is never asked to approve a call that must fail and

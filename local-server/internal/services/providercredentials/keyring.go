@@ -21,6 +21,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/schemaversion"
 )
 
 // openRouterAccount is OpenRouter's saved key's account: its connector owns
@@ -32,8 +33,8 @@ const entryVersion = 1
 
 // entry is an account's value.
 type entry struct {
-	V   int    `json:"v"`
-	Key string `json:"key"`
+	SchemaVersion int    `json:"schemaVersion"`
+	Key           string `json:"key"`
 }
 
 // account is id's keyring account under the service's name.
@@ -45,7 +46,7 @@ func account(id string) string {
 }
 
 func encode(key string) string {
-	data, _ := json.Marshal(entry{V: entryVersion, Key: key}) // a struct of a string and an int encodes
+	data, _ := json.Marshal(entry{SchemaVersion: entryVersion, Key: key}) // a struct of a string and an int encodes
 	return string(data)
 }
 
@@ -90,15 +91,13 @@ func readKey(id, v string, err error) (key string, newer, unusable bool) {
 	}
 	// The stamp is read alone, so a newer shape is recognised before it fails
 	// to decode as this one.
-	var stamp struct {
-		V int `json:"v"`
-	}
-	if json.Unmarshal([]byte(v), &stamp) == nil && stamp.V > entryVersion {
-		slog.Warn("providercredentials: the saved key's entry is a newer Kubetail's; leaving it", "provider", id, "v", stamp.V)
+	version := schemaversion.Of([]byte(v))
+	if version > entryVersion {
+		slog.Warn("providercredentials: the saved key's entry is a newer Kubetail's; leaving it", "provider", id, "schemaVersion", version)
 		return "", true, false
 	}
 	var e entry
-	if json.Unmarshal([]byte(v), &e) != nil || e.V != entryVersion || !isKey(e.Key) {
+	if json.Unmarshal([]byte(v), &e) != nil || version != entryVersion || !isKey(e.Key) {
 		return "", false, true
 	}
 	return e.Key, false, false

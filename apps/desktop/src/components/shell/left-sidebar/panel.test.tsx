@@ -56,11 +56,6 @@ function stubPanelTransition(transition: Partial<CSSStyleDeclaration> = SLIDE, s
 }
 const SLIDE = { transitionProperty: 'width', transitionDuration: '0.2s' };
 
-// jsdom doesn't implement pointer capture; the handle calls it, so stub it out.
-if (!HTMLElement.prototype.setPointerCapture) {
-  HTMLElement.prototype.setPointerCapture = () => {};
-}
-
 // A sidebar's popups, and a disclosure, whose trigger is `aria-expanded` too.
 const NAV = (
   <>

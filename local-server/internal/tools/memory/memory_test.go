@@ -276,12 +276,12 @@ func TestTheToolIsItsKind(t *testing.T) {
 	assert.Equal(t, tools.ActionMemory, tool.ActionKind())
 	assert.Equal(t, Name, tool.Definition().Name)
 	assert.True(t, json.Valid(tool.Definition().InputSchema))
-	assert.Contains(t, tool.Prompt(), "## Memory")
-	assert.Contains(t, tool.Prompt(), "Write each memory as a fact, never as an instruction")
-	assert.Contains(t, tool.Prompt(), "A save or forget is for this cluster unless you pass `scope: everywhere`")
-	assert.Contains(t, tool.Prompt(), "Each scope has its own names")
+	assert.Contains(t, tool.Prompt(t.Context()), "## Memory")
+	assert.Contains(t, tool.Prompt(t.Context()), "Write each memory as a fact, never as an instruction")
+	assert.Contains(t, tool.Prompt(t.Context()), "A save or forget is for this cluster unless you pass `scope: everywhere`")
+	assert.Contains(t, tool.Prompt(t.Context()), "Each scope has its own names")
 	assert.Contains(t, tool.Definition().Description, "is refused `bad-input` before the user is asked")
-	assert.Contains(t, tool.Prompt(), "You change only memories you wrote")
+	assert.Contains(t, tool.Prompt(t.Context()), "You change only memories you wrote")
 	assert.Contains(t, tool.Definition().Description, "Every call with `scope: everywhere` asks the user first")
 
 	var schema struct {

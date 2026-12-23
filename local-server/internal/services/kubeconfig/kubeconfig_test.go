@@ -264,11 +264,9 @@ func TestSymlinkTargetEditWakesThePoll(t *testing.T) {
 // recomputed per reload rather than captured once, so the new target's directory is
 // picked up — otherwise edits to it would be invisible until the backstop.
 //
-// The poll drives this one, not the notifier: replacing a symlink is invisible to
-// kqueue. It registers a directory's entries with O_EVTONLY, which follows the link, so
-// unlinking it leaves that descriptor's inode alive and fires no delete — and the
-// directory diff behind the watch synthesizes Create alone. This is the case pull-first
-// exists for, and the only mechanism that covers it on every platform.
+// fsnotify's kqueue backend sees no replaced symlink: it registers a directory's entries
+// with O_EVTONLY, which follows the link. macOS has the link's directory watched by a kqueue
+// of its own (linkWatch), which TestARepointedSymlinkWakesThePoll pins without the tick.
 func TestRepointedSymlinkFollowsToTheNewTarget(t *testing.T) {
 	w, link, target := newSymlinkedService(t, testInterval)
 	start(t, w)

@@ -706,14 +706,49 @@ func TestAnIdentityRefusalIsReadWithoutARunReachingTheGate(t *testing.T) {
 func TestAConnectionNotYetIdentifiedRefusesNoCache(t *testing.T) {
 	t.Parallel()
 
-	svc, lease, _ := newTrackingService(t, "uid-1")
+	cluster := newFakeCluster(t)
+	cluster.serve("v1", listable("Pod", "pods", true))
+	svc, pool := newTestService(t)
+	lease := pool.lease("prod")
+	lease.connect(t, cluster, "uid-1")
+	stop, err := svc.Start(t.Context())
+	require.NoError(t, err)
+	svc.TrackDiscovery(1, testParams)
 	awaitDiscovered(t, svc, 1)
+	// Stopped, which joins the bridge and every run: a probe can be queued to run again after
+	// the sweep reads Discovered, and would suspend on the refusal below. The stop can fail a
+	// run it cancels, so the answer is compared with the one before the refusal.
+	require.NoError(t, stop(t.Context()))
+	before, ok := svc.GetDiscoveryState(1)
+	require.True(t, ok)
+	require.NotEqual(t, ReasonIdentityMismatch, before.Reason)
 
 	lease.refuseQuietly(fmt.Errorf("context %q: %w", "prod", kubeconn.ErrNotIdentified))
 
-	state, ok := svc.GetDiscoveryState(1)
+	after, ok := svc.GetDiscoveryState(1)
 	require.True(t, ok)
-	assert.Equal(t, ReasonDiscovered, state.Reason)
+	assert.Equal(t, before, after)
+}
+
+// A sweep suspended at the gate keeps the reason it was refused with until it runs again. Whether
+// the cache is refused is the lease's answer alone, so that reason is never served for it.
+func TestASuspendedSweepsOwnMismatchRefusesNoCache(t *testing.T) {
+	t.Parallel()
+
+	svc, pool := newTestService(t)
+	pool.lease("prod").refuse(fmt.Errorf("context %q: %w", "prod", kubeconn.ErrNotIdentified))
+	start(t, svc)
+	svc.TrackDiscovery(1, testParams)
+	sess := svc.sessionOf(1)
+	require.Eventually(t, func() bool {
+		return sess.discoveryReason() == ReasonIdentityMismatch
+	}, testutil.Timeout, time.Millisecond, "the sweep suspends at the gate")
+
+	state, ok := svc.GetDiscoveryState(1)
+
+	require.True(t, ok)
+	assert.Equal(t, ReasonDiscovering, state.Reason)
+	assert.Empty(t, state.Message)
 }
 
 func TestAnIdentityRefusalHoldsAcrossAClear(t *testing.T) {
@@ -858,6 +893,6 @@ func TestAReaderHandedATransientRefusalHearsItLift(t *testing.T) {
 	lease.publish()
 
 	testutil.Recv(t, news.Chan(), "the news that the refusal lifted")
-	state, _ := svc.GetDiscoveryState(1)
-	assert.Equal(t, ReasonDiscovered, state.Reason)
+	// Waited for: a probe still queued when the lease refused suspends, and runs again now.
+	awaitDiscovered(t, svc, 1)
 }

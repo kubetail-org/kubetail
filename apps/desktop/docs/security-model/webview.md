@@ -15,7 +15,7 @@ This page covers what keeps hostile code and markup out of the webview, and what
 | WEB-5 | A chat answer is rendered to React elements, never an HTML string. Raw HTML in it stays text. | **Enforced** | — |
 | WEB-6 | Printer columns are evaluated by a restricted reader, not a template engine. | **Enforced** | — |
 | WEB-7 | An unverified cluster connection is visible in the UI. | **Enforced** | Local-Server draws no verdict, so the frontend tests are the fence. |
-| WEB-8 | No permission is granted to the webview ahead of a consumer: a window calls only the commands its capability allows, and no page emits an event or calls the menu, tray, image, resources, path or app API. An app window holds sixteen commands. | **Enforced** | — |
+| WEB-8 | No permission is granted to the webview ahead of a consumer: a window calls only the commands its capability allows, and no page emits an event or calls the menu, tray, image, resources, path or app API. An app window holds twenty-one commands. | **Enforced** | — |
 | WEB-9 | A log window holds the viewer's commands and cannot open a window, change a preference, quit or open the account URL. | **Enforced** | — |
 | WEB-10 | The command list in `build.rs` is held to `invoke_handler`'s. | **Enforced** | — |
 | WEB-11 | Each log-window command also checks its caller's window kind. | **Enforced** | — |

@@ -45,7 +45,7 @@ func savedKey(t *testing.T, path string) []byte {
 	require.NoError(t, err)
 	var e fingerprintKeyEntry
 	require.NoError(t, json.Unmarshal(data, &e))
-	assert.Equal(t, fingerprintKeyVersion, e.V)
+	assert.Equal(t, fingerprintKeyVersion, e.SchemaVersion)
 	key, err := base64.StdEncoding.DecodeString(e.Key)
 	require.NoError(t, err)
 	return key
@@ -74,7 +74,11 @@ func TestAStartWithNoFingerprintKeyFileMakesAndSavesOne(t *testing.T) {
 	path := fingerprintKeyPath(t)
 
 	assert.NotNil(t, loadedKey(t, path))
-	assert.Len(t, savedKey(t, path), fingerprintKeySize)
+	key := savedKey(t, path)
+	assert.Len(t, key, fingerprintKeySize)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"schemaVersion":1,"key":"`+base64.StdEncoding.EncodeToString(key)+`"}`, string(data))
 }
 
 // The next start reads the same key, so a value keeps its fingerprint across starts.
@@ -94,10 +98,25 @@ func TestTheNextStartReadsTheSameFingerprintKey(t *testing.T) {
 	assert.Equal(t, saved, again, "the second start writes nothing")
 }
 
+// desktop/v0.1.2 stamped the file `v`: an upgrade keeps every fingerprint.
+func TestAFingerprintKeyFileStampedVIsRead(t *testing.T) {
+	t.Parallel()
+
+	path := fingerprintKeyPath(t)
+	key := bytes.Repeat([]byte{8}, fingerprintKeySize)
+	entry := `{"v":1,"key":"` + base64.StdEncoding.EncodeToString(key) + `"}`
+	require.NoError(t, os.WriteFile(path, []byte(entry), 0o600))
+
+	assert.Equal(t, kubestore.NewFingerprinter(key), loadedKey(t, path))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, entry, string(data), "the file is left as it was")
+}
+
 func TestAFingerprintKeyFileThatDoesNotParseIsReplaced(t *testing.T) {
 	t.Parallel()
 
-	for _, v := range []string{"garbage", `{"v":1,"key":"not base64!"}`, `{"v":1,"key":"c2hvcnQ="}`} {
+	for _, v := range []string{"garbage", `{"schemaVersion":1,"key":"not base64!"}`, `{"schemaVersion":1,"key":"c2hvcnQ="}`} {
 		path := fingerprintKeyPath(t)
 		require.NoError(t, os.WriteFile(path, []byte(v), 0o600))
 
@@ -113,7 +132,7 @@ func TestAFingerprintKeyFilePastTheLimitIsLeft(t *testing.T) {
 
 	path := fingerprintKeyPath(t)
 	key := bytes.Repeat([]byte{7}, fingerprintKeySize)
-	entry := `{"v":1,"key":"` + base64.StdEncoding.EncodeToString(key) + `"}`
+	entry := `{"schemaVersion":1,"key":"` + base64.StdEncoding.EncodeToString(key) + `"}`
 	padded := entry + strings.Repeat(" ", maxFingerprintKeyFile)
 	require.NoError(t, os.WriteFile(path, []byte(padded), 0o600))
 
@@ -128,7 +147,7 @@ func TestAFingerprintKeyFileOfANewerVersionIsLeft(t *testing.T) {
 	t.Parallel()
 
 	path := fingerprintKeyPath(t)
-	newer := `{"v":2,"key":"anything"}`
+	newer := `{"schemaVersion":2,"key":"anything"}`
 	require.NoError(t, os.WriteFile(path, []byte(newer), 0o600))
 
 	assert.Nil(t, loadedKey(t, path))

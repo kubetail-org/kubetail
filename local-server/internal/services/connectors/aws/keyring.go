@@ -21,6 +21,7 @@ import (
 
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/oskeyring"
 	"github.com/kubetail-org/kubetail/local-server/internal/lib/safe"
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/schemaversion"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/connectors"
 )
 
@@ -39,7 +40,7 @@ const entryVersion = 1
 // entry is the session account's value: what a later launch needs to refresh
 // the session. The credentials themselves are memory's alone.
 type entry struct {
-	V int `json:"v"`
+	SchemaVersion int `json:"schemaVersion"`
 	// Refresh is the refresh token, bound to DPoPKey.
 	Refresh string `json:"refresh"`
 	// DPoPKey is the session's P-256 private key, PEM-encoded.
@@ -50,7 +51,7 @@ type entry struct {
 
 // saveEntry writes the session's entry.
 func saveEntry(k oskeyring.Keyring, e entry) error {
-	e.V = entryVersion
+	e.SchemaVersion = entryVersion
 	data, _ := json.Marshal(e) // a struct of strings and an int encodes
 	return k.Set(sessionAccount, string(data))
 }
@@ -66,6 +67,7 @@ func parseEntry(v string, err error) (e entry, found bool, _ error) {
 		return entry{}, false, err
 	}
 	_ = json.Unmarshal([]byte(v), &e)
+	e.SchemaVersion = schemaversion.Of([]byte(v))
 	return e, true, nil
 }
 
@@ -114,13 +116,13 @@ func readSession(v string, err error) (sess *session, unusable bool) {
 	if !found {
 		return nil, false
 	}
-	if e.V > entryVersion {
-		slog.Warn("aws: the session's entry is a newer Kubetail's; leaving it", "v", e.V)
+	if e.SchemaVersion > entryVersion {
+		slog.Warn("aws: the session's entry is a newer Kubetail's; leaving it", "schemaVersion", e.SchemaVersion)
 		return nil, false
 	}
 	key, keyErr := parseKey(e.DPoPKey)
 	_, arnErr := accountOf(e.ARN)
-	if e.V != entryVersion || e.Refresh == "" || keyErr != nil || arnErr != nil {
+	if e.SchemaVersion != entryVersion || e.Refresh == "" || keyErr != nil || arnErr != nil {
 		return nil, true
 	}
 	return &session{refresh: e.Refresh, key: key, arn: e.ARN}, false

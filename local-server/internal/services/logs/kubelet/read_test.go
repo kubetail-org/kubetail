@@ -99,7 +99,7 @@ func TestAForwardReadOfAFinishedInstanceSaysAtEnd(t *testing.T) {
 	assert.False(t, read(web, Options{}).AtEnd, "running")
 	assert.False(t, read(done, Options{Until: to(2 * time.Second)}).AtEnd, "until")
 	previous := web
-	previous.Key.Previous, previous.Finished = true, true
+	previous.Previous, previous.Finished = true, true
 	assert.True(t, read(previous, Options{}).AtEnd, "previous")
 }
 
@@ -154,7 +154,7 @@ func TestThePreviousInstanceIsSent(t *testing.T) {
 	s := newLogServer()
 	s.Add("prod/web/app/previous", logstest.Stamped(0, "before the restart"))
 	src := web
-	src.Key.Previous, src.Finished = true, true
+	src.Key.Previous, src.Previous, src.Finished = true, true, true
 
 	r := readForward(t.Context(), s.Get, src, Options{})
 
@@ -1629,4 +1629,82 @@ func TestALoudSecondPastTheEndIsNotRead(t *testing.T) {
 
 	assert.Equal(t, []string{"below"}, messages(drain(r)))
 	assert.NoError(t, r.Err)
+}
+
+// A previous log's body that ends in the kubelet's own failure ends the read with it, after
+// the lines before it, whichever way the log is read. A current log's is no line.
+func TestAPreviousLogThatFailsLateEndsWithItsMessage(t *testing.T) {
+	t.Parallel()
+	const (
+		gone   = "unable to retrieve container logs for containerd://a"
+		broken = `failed to read log file "/var/log/pods/app/0.log": input/output error`
+	)
+	previous := web
+	previous.Previous = true
+	long := "/var/log/pods/" + strings.Repeat("x", 2*firstBytes)
+	for name, c := range map[string]struct {
+		message string
+		lines   []string
+	}{
+		"gone, at length": {message: "failed to try resolving symlinks in path \"" + long + "\": lstat " + long + ": no such file or directory"},
+		"gone":            {message: gone},
+		"broken part way": {message: broken, lines: logstest.LineEvery(2)},
+	} {
+		s := newLogServer()
+		for _, key := range []string{"prod/web/app", "prod/web/app/previous"} {
+			s.Add(key, c.lines...)
+			s.SetRefusal(key, &logstest.Denial{Late: true, Message: c.message})
+		}
+		for way, read := range map[string]func(Log) *Read{
+			"forward":  func(l Log) *Read { return readForward(t.Context(), s.Get, l, Options{}) },
+			"backward": func(l Log) *Read { return readBackward(t.Context(), s.Get, l, backwardOpts()) },
+		} {
+			want := len(c.lines)
+			if way == "backward" && want > 0 {
+				want-- // a window leaves the moment it began in to the next
+			}
+			r := read(previous)
+			assert.Len(t, drain(r), want, "%s, %s", name, way)
+			require.EqualError(t, r.Err, c.message, "%s, %s", name, way)
+
+			r = read(web)
+			assert.Len(t, drain(r), len(c.lines), "%s, %s", name, way)
+			assert.NoError(t, r.Err, "%s, %s", name, way)
+		}
+	}
+}
+
+// A previous log cut to since inside a line the runtime split opens with the line's rest,
+// which has no timestamp. The rest is no line, and the ones after it are read.
+func TestAPreviousLogThatOpensInsideASplitLineIsRead(t *testing.T) {
+	t.Parallel()
+	previous := web
+	previous.Previous = true
+	for name, end := range map[string]string{"a whole last line": "", "a last line cut short": "the rest of another"} {
+		text := "the rest of a long line\n" + logstest.Stamped(time.Second, "a") + "\n" + end
+		get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader(text)), nil
+		}
+
+		r := readForward(t.Context(), get, previous, Options{})
+
+		assert.Equal(t, []string{"a"}, messages(drain(r)), name)
+		assert.NoError(t, r.Err, name)
+	}
+}
+
+// Finding the first line of a previous log whose failure is cut short fails as the
+// connection did.
+func TestAFirstLineReadCutInsideAFailureEndsWithTheCut(t *testing.T) {
+	t.Parallel()
+	previous := web
+	previous.Previous = true
+	get := func(context.Context, string, url.Values) (io.ReadCloser, error) {
+		return io.NopCloser(io.MultiReader(strings.NewReader(strings.Repeat("x", firstBytes)), iotest.ErrReader(logstest.ErrBroken))), nil
+	}
+
+	r := readBackward(t.Context(), get, previous, backwardOpts())
+
+	assert.Empty(t, drain(r))
+	assert.ErrorIs(t, r.Err, logstest.ErrBroken)
 }

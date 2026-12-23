@@ -205,7 +205,8 @@ turn](../../../apps/desktop/docs/security/2026-09-22-bash-offered-to-every-turn.
 
 - **The shell**: on Unix the login shell if `zsh` or `bash`, else bash on `PATH`; on Windows Git for
   Windows' from its install record, never `PATH` (WSL's launcher). Read the version with
-  `--version`, never `-c` (sources `BASH_ENV`).
+  `--version`, never `-c` (sources `BASH_ENV`), and never in `New`, which holds up the start: the
+  first `Prompt` starts one read for every turn, and a turn waits only until its own context ends.
 - **The gate picks the side**: sandboxed = the tool has a sandbox and `Session.Sandbox` is enabled;
   the model has no say. A sandboxed call on a sandbox that `Confines` runs unasked except for
   full network access (`networkFor`). **The run takes its side, network and platforms from the approval, never the

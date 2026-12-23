@@ -17,7 +17,7 @@
           "resource": { "type": "string", "description": "<kind>/<name>, such as deployments/web" },
           "containers": { "type": "array", "items": { "type": "string" }, "description": "By exact name. Omit for the default container." },
           "all_containers": { "type": "boolean", "description": "Not with containers." },
-          "previous": { "type": "boolean", "description": "The instance before the last restart." }
+          "previous": { "type": "boolean", "description": "true reads the instance before the last restart alone. Without it, a source reads that instance and the current one." }
         }
       }
     },

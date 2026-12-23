@@ -230,7 +230,7 @@ closes once it has published, a credential asked for meanwhile waits, and a chan
 `ErrRestoring`. The restore reaches no network, and `Close` leaves a keyring call that never
 answers behind. → [ADR](../apps/desktop/docs/adr/2026-11-20-a-launch-restores-keyring-credentials-in-the-background.md).
 **A connector outside `oauthconn` (`openrouter`, `github`, `aws`) keeps one keyring entry, and an
-entry present is connected**: a newer `v` is left in place, an entry this build cannot use is
+entry present is connected**: a newer `schemaVersion` is left, an entry this build cannot use is
 deleted, and an unreadable keyring writes nothing. Its `Connect` checks the keyring before any
 browser opens, and is refused during an attempt, while connected and in `Failed{NotDeleted}`. Its
 `Disconnect` drops the credential from memory first, then deletes the entry; a refused delete is
@@ -253,9 +253,10 @@ file list. `Close()` ends every subscription in the process, so only the app cal
 - **A merge with no contexts at all is never published**, since `clientcmd` truncates before it
   writes. A reload stats the chain before and after its load and drops a load any file changed
   under.
-- Watches are pull-first: a 30-minute backstop tick under fsnotify, plus pokes. **Keep the tick
-  under any new push layer.** Use `resolvePaths` and keep every path in one namespace (no
-  `filepath.EvalSymlinks`, which matches nothing on macOS).
+- Watches are pull-first: a 30-minute tick under fsnotify and pokes. **Keep the tick under any
+  new push layer.** macOS adds `kqueue` on a link's folder: fsnotify misses re-pointed links.
+  Use `resolvePaths`; paths share one namespace (no `filepath.EvalSymlinks`, which matches
+  nothing on macOS).
 
 **Resync (`services/poke`)**: a wall-clock gap detector plus a broadcast hub. `Poke(src)` never
 blocks. A poke is a fan-out, never a cascade through spec counters or conditions. →

@@ -239,7 +239,7 @@ core-foundation = "0.10"
 # The picker for the chat's attach control (`pick_attachments` in `app.rs`).
 # It selects files and folders at once, which Tauri's dialog plugin does not
 # offer.
-rfd = { version = "0.17.2", default-features = false }
+rfd = { version = "0.18.0", default-features = false }
 
 # The OS notifications on Windows and Linux (`os_notifications/`). It is granted to
 # no window: the host alone sends one.

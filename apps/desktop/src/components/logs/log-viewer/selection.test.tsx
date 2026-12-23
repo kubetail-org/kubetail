@@ -102,7 +102,7 @@ describe('formatRowsForCopy', () => {
     const gap = { after: '2024-06-15T10:00:00.000Z', before: '2024-06-15T10:30:02.000Z' };
     const holed = [lines[0], { ...lines[1], gap }];
     expect(formatRowsForCopy(holed, ['Message'], STYLE)).toBe(
-      `line one\n[Lines may be missing from default/my-pod-abc/my-container between ${formatTimeOfDay(gap.after, STYLE)} and ${formatTimeOfDay(gap.before, STYLE)}: the cluster no longer holds them.]\nline two`,
+      `line one\n[Lines may be missing from default/my-pod-abc/my-container between ${formatTimeOfDay(gap.after, STYLE)} and ${formatTimeOfDay(gap.before, STYLE)}.]\nline two`,
     );
     expect(formatCellsForCopy(new Map([[1, new Set(['Message' as const])]]), ['Message'], () => holed[1], STYLE)).toBe(
       'line two',
@@ -754,6 +754,28 @@ describe('useSelection', () => {
       mouseUp();
       moveTo(makeRowEl(4));
       expect(result.current.selectedKeys).toEqual(new Set([1, 2]));
+    });
+
+    const keyPress = (overrides = {}) =>
+      ({ ...clickEvent(), key: 'Enter', ...overrides }) as unknown as React.KeyboardEvent;
+
+    it('starts no drag from a key, and lets a shift press extend from its row', () => {
+      const { result } = renderUseSelection();
+      act(() => result.current.handleRowMouseDown(1, keyPress()));
+      moveTo(makeRowEl(4));
+      expect(result.current.selectedKeys).toEqual(new Set([1]));
+      act(() => result.current.handleRowMouseDown(3, keyPress({ shiftKey: true })));
+      expect(result.current.selectedKeys).toEqual(new Set([1, 2, 3]));
+    });
+
+    it('starts no drag from a key on a cell', () => {
+      const { result } = renderUseSelection();
+      act(() => result.current.handleCellMouseDown(1, 'Message', keyPress()));
+      const row = makeRowEl(4);
+      const cell = row.appendChild(document.createElement('div'));
+      cell.dataset.col = 'Message';
+      moveTo(cell);
+      expect([...result.current.selectedCells.keys()]).toEqual([1]);
     });
 
     it('does not start drag on shift+mousedown', () => {

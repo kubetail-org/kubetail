@@ -37,7 +37,7 @@ is a change. No uid, path, kind or cluster goes in, so equal values get equal fi
 they are. An empty value (`""`, `null`, `{}`, `[]`) is stored as it is.
 
 **One key fingerprints every cluster of an install, and it is a file in the data folder**:
-`<data>/fingerprint-key.json`, `{"v":1,"key":…}`, the key 32 random bytes, mode 0600, written
+`<data>/fingerprint-key.json`, `{"schemaVersion":1,"key":…}`, the key 32 random bytes, mode 0600, written
 atomically. `cluster.New` reads it, or makes and saves it, before any cache is written; it is
 registered with `safe.AddSecret` and never written to a cache file or a log. A newer build's file, or
 one that cannot be read or saved, leaves the caches storing `[redacted]`. A file that does not parse

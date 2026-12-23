@@ -145,9 +145,10 @@ type Tool struct {
 	home string
 	// scripts holds the snapshot, and on Windows each command's script.
 	scripts string
-	// version is bash's major.minor, named in the prompt; "" for zsh, or when it
-	// could not be read.
-	version  string
+	// version is bash's major.minor, named in the prompt, or "" when it could
+	// not be read or ctx ended first. Its first call runs bash, and every later
+	// one waits for that run; nil for zsh.
+	version  func(ctx context.Context) string
 	platform string // runtime.GOOS, the prompt's Platform line
 	// env is what Kubetail adds to a command's environment.
 	env []string
@@ -227,7 +228,7 @@ type Tool struct {
 // Definition. The app's prompt goldens read it. The sandbox it holds is never
 // asked anything: Prompt reads only that there is one.
 func Described(platform, kind, version string, sandboxed bool) *Tool {
-	t := &Tool{platform: platform, kind: kind, version: version}
+	t := &Tool{platform: platform, kind: kind, version: func(context.Context) string { return version }}
 	if sandboxed {
 		t.sandboxer = &sandbox.Sandbox{}
 	}
@@ -251,7 +252,9 @@ const findShellTimeout = 10 * time.Second
 
 // New finds the shell — on Unix the login shell when it is zsh or bash, else
 // bash on PATH, each only if trusted passes it; on Windows only Git for Windows', through Git's own install
-// record, never off PATH — and the user's home. ok false offers no tool. What a
+// record, never off PATH — and the user's home. ok false offers no tool. ctx
+// must last as long as Local-Server: its end stops the search, which then finds
+// no shell, and the read of bash's version, which the first Prompt makes. What a
 // crash left behind in paths.ShellDir is swept here. On a goroutine of its
 // own, New sweeps the kubectl cache of every cluster clusterSvc no longer
 // holds. runs is where each sandboxed run makes its directory and its TMPDIR,
@@ -262,25 +265,25 @@ const findShellTimeout = 10 * time.Second
 // service, which a sandboxed run reads the chat's cluster through. pathList is the
 // user's PATH setting expanded, which a sandboxed run reads at its start, since
 // a save or a read of the shell changes it while the tool lives; nil for none. userEnv is the user's variables; nil for none.
-func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, trusted func(shell string) bool, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func New(ctx context.Context, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, trusted func(shell string) bool, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	// Finding the shell reads folders a stalled mount can hang.
 	type found struct {
 		shell, kind string
 		ok          bool
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), findShellTimeout)
+	searchCtx, cancel := context.WithTimeout(ctx, findShellTimeout)
 	defer cancel()
-	f, err := sandbox.Bounded(ctx, func() (found, error) {
+	f, err := sandbox.Bounded(searchCtx, func() (found, error) {
 		shell, kind, ok := findShell(trusted)
 		return found{shell, kind, ok}, nil
 	})
-	if err != nil { // coverage:ignore only a mount that stalls the search reaches this
+	if err != nil && ctx.Err() == nil { // coverage:ignore only a mount that stalls the search reaches this
 		slog.Warn("bash tool: the shell was not found in time", "timeout", findShellTimeout)
 	}
 	if !f.ok {
 		return nil, false
 	}
-	t, ok = newTool(f.shell, f.kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
+	t, ok = newTool(ctx, f.shell, f.kind, paths, runs, hostPID, boxer, clusterSvc, pathList, userEnv, cloud)
 	if ok {
 		t.trusted = trusted
 	}
@@ -289,7 +292,7 @@ func New(paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, tr
 
 // newTool is New over a shell already found, so a test can name one without
 // setting $SHELL on the process.
-func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
+func newTool(ctx context.Context, shell, kind string, paths Paths, runs rundir.Paths, hostPID int, boxer *sandbox.Sandbox, clusterSvc cluster.Service, pathList func(context.Context) (settings.RunPath, error), userEnv UserEnv, cloud Cloud) (t *Tool, ok bool) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil, false
@@ -326,7 +329,8 @@ func newTool(shell, kind string, paths Paths, runs rundir.Paths, hostPID int, bo
 	t.launch = t.launchDump
 	t.statDir = os.Stat
 	if kind == "bash" {
-		t.version = readVersion(shell)
+		// Not read here, since the app's start waits for New.
+		t.version = readOnce(func() string { return versionOf(ctx, t.trusted, shell) })
 	}
 	return t, true
 }
@@ -366,16 +370,73 @@ func kubetailEnv(hostPID int) []string {
 	return env
 }
 
-// versionTimeout bounds the one bash --version New runs.
-const versionTimeout = 2 * time.Second
+// versionTimeout bounds the run of bash --version, and so how long a chat waits
+// for it.
+const versionTimeout = 30 * time.Second
+
+// readOnce shares one run of read, which the first call starts. Each call waits
+// for it until its own ctx ends, then answers "" and leaves it running.
+func readOnce(read func() string) func(ctx context.Context) string {
+	var value string
+	done := make(chan struct{})
+	start := sync.OnceFunc(func() {
+		go func() {
+			defer close(done)
+			value = read()
+		}()
+	})
+	return func(ctx context.Context) string {
+		start()
+		select {
+		case <-done:
+			return value
+		case <-ctx.Done():
+			return ""
+		}
+	}
+}
+
+// versionOf is the version of bash, or "" when it cannot be read, which is
+// logged unless ctx ended the read.
+func versionOf(ctx context.Context, trusted func(shell string) bool, bash string) string {
+	readCtx, cancel := context.WithTimeout(ctx, versionTimeout)
+	defer cancel()
+	version, err := readVersion(readCtx, trusted, bash)
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("bash tool: the version was not read", "err", err)
+	}
+	return version
+}
+
+// errVersion is a bash --version that did not print bash's own first line.
+var errVersion = errors.New("bash --version did not name a version")
+
+// trustedWithin reports whether trusted passes shell before ctx ends, since
+// it reads folders a stalled mount can hang. A nil trusted passes every shell.
+func trustedWithin(ctx context.Context, trusted func(shell string) bool, shell string) bool {
+	if trusted == nil {
+		return true
+	}
+	ok, err := sandbox.Bounded(ctx, func() (bool, error) { return trusted(shell), nil })
+	return err == nil && ok
+}
+
+// errUntrustedShell is a shell trusted refuses now, whatever it said at New.
+var errUntrustedShell = errors.New("the shell is not trusted to run outside the sandbox")
 
 // readVersion asks bash for its version with --version, which exits before any
-// startup file is read — -c would source BASH_ENV first. "" on any failure,
-// a lookup of bash that a stalled mount hangs past versionTimeout among them.
-func readVersion(bash string) string {
-	ctx, cancel := context.WithTimeout(context.Background(), versionTimeout)
-	defer cancel()
-	version, _ := sandbox.Bounded(ctx, func() (string, error) {
+// startup file is read — -c would source BASH_ENV first. A bash trusted refuses
+// now is not run. A lookup of bash that a stalled mount hangs fails once ctx
+// ends.
+func readVersion(ctx context.Context, trusted func(shell string) bool, bash string) (string, error) {
+	if !trustedWithin(ctx, trusted, bash) {
+		// Out of time, trusted gave no verdict.
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		return "", errUntrustedShell
+	}
+	return sandbox.Bounded(ctx, func() (string, error) {
 		cmd, err := outside.Command(ctx, "", bash, "--version")
 		if err != nil {
 			return "", err
@@ -385,9 +446,12 @@ func readVersion(bash string) string {
 		if err != nil {
 			return "", err
 		}
-		return parseVersion(string(out)), nil
+		version := parseVersion(string(out))
+		if version == "" {
+			return "", errVersion
+		}
+		return version, nil
 	})
-	return version
 }
 
 // versionRE reads major.minor off the first line of bash --version.
@@ -563,11 +627,14 @@ func withoutFullNetworkProperty(schema []byte) json.RawMessage {
 // by the sandbox's where there is one, then the platform and the shell that runs
 // the command. A model writes bash 4 or later
 // unless told otherwise, and macOS ships 3.2, so an older one comes with what it
-// lacks.
-func (t *Tool) Prompt() string {
-	shell := t.kind
-	if t.version != "" {
-		shell += " " + t.version
+// lacks. The first call runs bash for its version.
+func (t *Tool) Prompt(ctx context.Context) string {
+	shell, version := t.kind, ""
+	if t.version != nil {
+		version = t.version(ctx)
+	}
+	if version != "" {
+		shell += " " + version
 	}
 	if t.platform == "windows" {
 		shell += " (Git for Windows)"
@@ -594,7 +661,7 @@ func (t *Tool) Prompt() string {
 	b.WriteString("\n- Shell: ")
 	b.WriteString(shell)
 	b.WriteString("\n")
-	major, _, _ := strings.Cut(t.version, ".")
+	major, _, _ := strings.Cut(version, ".")
 	if n, err := strconv.Atoi(major); err == nil && n < 4 {
 		b.WriteString("\nThe shell is older than bash 4: no associative arrays, `mapfile` or `readarray`, " +
 			"`${var,,}` or `${var^^}`, `**` globs, `|&` or `&>>`.\n")

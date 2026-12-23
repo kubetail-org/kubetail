@@ -74,8 +74,9 @@ type Tool interface {
 	Reader
 	// Prompt is the tool's section of "What you can do": how to use it, what its
 	// results mean. Markdown opening with its own ## heading, or empty for a tool
-	// whose description says it all.
-	Prompt() string
+	// whose description says it all. A section that waits on anything stops once
+	// ctx, the turn's, ends: the turn sends no prompt then.
+	Prompt(ctx context.Context) string
 }
 
 // Runner is a Tool Local-Server runs.

@@ -629,7 +629,7 @@ func tool(t *testing.T) *Tool {
 	if !found {
 		t.Skip("no bash found on this machine")
 	}
-	tl, ok := newTool(shell, "bash", Paths{ShellDir: filepath.Join(k.runtime, "shell")}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
+	tl, ok := newTool(t.Context(), shell, "bash", Paths{ShellDir: filepath.Join(k.runtime, "shell")}, rundir.Paths{}, 0, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
@@ -798,14 +798,14 @@ func (f *fakeSandboxer) seen() []sandbox.Run {
 func TestNewTakesNoSandboxAsNone(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
-	none, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	none, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
 	assert.Nil(t, none.sandboxer)
 	assert.JSONEq(t, string(unsandboxedSchema), string(none.Definition().InputSchema))
 
-	some, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, &sandbox.Sandbox{}, nil, nil, nil, nil, Cloud{})
+	some, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, &sandbox.Sandbox{}, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	assert.NotNil(t, some.sandboxer)
 	assert.JSONEq(t, string(inputSchema), string(some.Definition().InputSchema))
@@ -871,7 +871,7 @@ func TestTheToolsHomeIsTheUsers(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	if !ok {
 		t.Skip("no bash found on this machine")
 	}
@@ -886,7 +886,7 @@ func TestNewSweepsWhatACrashLeft(t *testing.T) {
 	left := filepath.Join(shell, "cmd-left-behind")
 	require.NoError(t, os.MkdirAll(shell, 0o700))
 	require.NoError(t, os.WriteFile(left, []byte("x"), 0o400))
-	if _, ok := New(Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{}); !ok {
+	if _, ok := New(t.Context(), Paths{ShellDir: shell}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{}); !ok {
 		t.Skip("no bash found on this machine")
 	}
 	_, err := os.Stat(left)
@@ -1154,7 +1154,7 @@ func TestParseVersion(t *testing.T) {
 func TestTheToolSectionNamesPlatformAndShell(t *testing.T) {
 	t.Parallel()
 
-	modern := (&Tool{platform: "darwin", kind: "bash", version: "5.2"}).Prompt()
+	modern := Described("darwin", "bash", "5.2", false).Prompt(t.Context())
 	assert.True(t, strings.HasPrefix(modern, "## Bash\n"), "the section carries its own heading")
 	for _, want := range []string{"approve", "`kubectl`", "`mktemp`", "`could not start`", "kubectl --context <context>", "last resort"} {
 		assert.Contains(t, modern, want)
@@ -1163,21 +1163,21 @@ func TestTheToolSectionNamesPlatformAndShell(t *testing.T) {
 	assert.NotContains(t, modern, "associative arrays")
 	assert.NotContains(t, modern, "Git Bash")
 
-	old := (&Tool{platform: "darwin", kind: "bash", version: "3.2"}).Prompt()
+	old := Described("darwin", "bash", "3.2", false).Prompt(t.Context())
 	assert.Contains(t, old, "- Shell: bash 3.2\n")
 	for _, want := range []string{"associative arrays", "`mapfile`", "`${var,,}`"} {
 		assert.Contains(t, old, want)
 	}
 
-	unknown := (&Tool{platform: "linux", kind: "bash"}).Prompt()
+	unknown := (&Tool{platform: "linux", kind: "bash"}).Prompt(t.Context())
 	assert.Contains(t, unknown, "\n- Platform: linux\n- Shell: bash\n")
 	assert.NotContains(t, unknown, "associative arrays")
 
-	zsh := (&Tool{platform: "darwin", kind: "zsh"}).Prompt()
+	zsh := (&Tool{platform: "darwin", kind: "zsh"}).Prompt(t.Context())
 	assert.Contains(t, zsh, "\n- Platform: darwin\n- Shell: zsh\n")
 	assert.NotContains(t, zsh, "associative arrays")
 
-	windows := (&Tool{platform: "windows", kind: "bash", version: "5.2"}).Prompt()
+	windows := Described("windows", "bash", "5.2", false).Prompt(t.Context())
 	assert.Contains(t, windows, "\n- Platform: windows\n- Shell: bash 5.2 (Git for Windows)\n")
 	assert.Contains(t, windows, "`/c/Users/ana`")
 	assert.Contains(t, windows, "`workdir` takes either form of a drive path, and no other Git Bash path such as `/tmp`.")
@@ -1311,7 +1311,7 @@ func TestAFailedSaveFallsBackToACut(t *testing.T) {
 func TestTheToolSectionExplainsSavedOutput(t *testing.T) {
 	t.Parallel()
 
-	got := (&Tool{kind: "bash", platform: "linux"}).Prompt()
+	got := (&Tool{kind: "bash", platform: "linux"}).Prompt(t.Context())
 	assert.Contains(t, got, "output over 30,000 bytes is saved to a file, and each `Read` of it counts toward the turn's calls.")
 }
 
@@ -1322,12 +1322,12 @@ func TestTheToolSectionExplainsSavedOutput(t *testing.T) {
 func TestThePromptOpensWithTheSandboxWhenThereIsOne(t *testing.T) {
 	t.Parallel()
 
-	plain := (&Tool{kind: "bash", platform: "linux"}).Prompt()
+	plain := (&Tool{kind: "bash", platform: "linux"}).Prompt(t.Context())
 	assert.True(t, strings.HasPrefix(plain, prompt), "bash.md whole")
 	assert.NotContains(t, plain, "sandbox")
 	assert.Contains(t, plain, "Every command waits for the user to approve it")
 
-	got := (&Tool{kind: "bash", platform: "darwin", sandboxer: &fakeSandboxer{}}).Prompt()
+	got := (&Tool{kind: "bash", platform: "darwin", sandboxer: &fakeSandboxer{}}).Prompt(t.Context())
 	body := strings.TrimPrefix(prompt, "## Bash\n\n")
 	require.NotEqual(t, prompt, body, "bash.md opens with its heading")
 	_, shared, ok := strings.Cut(body, "\n\n")
@@ -1391,12 +1391,12 @@ func TestTheSandboxPromptSaysWhatIsEachCloudPlatformsOwn(t *testing.T) {
 func TestTheLinuxPromptSaysASnapRunsOutside(t *testing.T) {
 	t.Parallel()
 
-	got := (&Tool{kind: "bash", platform: "linux", sandboxer: &fakeSandboxer{}}).Prompt()
+	got := (&Tool{kind: "bash", platform: "linux", sandboxer: &fakeSandboxer{}}).Prompt(t.Context())
 
 	assert.True(t, strings.HasPrefix(got, "## Bash\n\n"+sandboxPrompt+sandboxLinuxPrompt), got)
 	assert.Contains(t, sandboxLinuxPrompt, "snap")
 	assert.Contains(t, sandboxLinuxPrompt, "A command that runs one needs to run outside the sandbox.")
-	assert.NotContains(t, (&Tool{kind: "bash", platform: "linux"}).Prompt(), "snap")
+	assert.NotContains(t, (&Tool{kind: "bash", platform: "linux"}).Prompt(t.Context()), "snap")
 }
 
 // The model has no way out of the sandbox, so nothing it reads names one.
@@ -1408,7 +1408,7 @@ func TestNoPromptNamesTheFlag(t *testing.T) {
 		{kind: "bash", platform: "linux", sandboxer: &fakeSandboxer{}},
 		{kind: "bash", platform: "darwin", sandboxer: &fakeSandboxer{}},
 	} {
-		assert.NotContains(t, tl.Prompt(), "dangerouslyDisableSandbox")
+		assert.NotContains(t, tl.Prompt(t.Context()), "dangerouslyDisableSandbox")
 		def := tl.Definition()
 		assert.NotContains(t, def.Description, "dangerouslyDisableSandbox")
 		assert.NotContains(t, string(def.InputSchema), "dangerouslyDisableSandbox")
@@ -1432,7 +1432,7 @@ func TestThePromptNamesTheWorkspace(t *testing.T) {
 	t.Parallel()
 
 	for _, tl := range []*Tool{{kind: "bash", platform: "linux"}, {kind: "bash", platform: "linux", sandboxer: &fakeSandboxer{}}} {
-		got := tl.Prompt()
+		got := tl.Prompt(t.Context())
 		assert.Contains(t, got, "Keep a file you need again in the chat's workspace; put one you need for a moment under `mktemp`.")
 		assert.NotContains(t, got, "never a relative path")
 	}
@@ -1586,7 +1586,25 @@ func typedDefaultPath(context.Context) (settings.RunPath, error) {
 // A bash that cannot be started has no version.
 func TestAMissingBashHasNoVersion(t *testing.T) {
 	t.Parallel()
-	assert.Empty(t, readVersion(filepath.Join(t.TempDir(), "bash")))
+	version, err := readVersion(t.Context(), nil, filepath.Join(t.TempDir(), "bash"))
+	require.Error(t, err)
+	assert.Empty(t, version)
+}
+
+// A trust check that runs out of time gave no verdict, so the version read
+// answers the context's error, not a refusal.
+func TestATrustCheckOutOfTimeIsNotARefusal(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	trusted := func(string) bool {
+		cancel()
+		<-stuck
+		return true
+	}
+	_, err := readVersion(ctx, trusted, "bash")
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 // Where commands run is said of the run's own commands: a run can differ from

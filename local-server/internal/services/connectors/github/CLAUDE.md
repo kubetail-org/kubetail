@@ -6,7 +6,7 @@ provider: it is a granted key, like `openrouter`, and shares `lib/oskeyring` wit
 → [ADR](../../../../docs/adr/2026-11-19-the-github-connector-signs-in-with-githubs-device-flow.md),
 [security record](../../../../../apps/desktop/docs/security/2026-11-19-the-github-connector.md).
 
-- **Its keyring entry** is account `github-token`, `{"v":1,"token","login"}`.
+- **Its keyring entry** is account `github-token`, `{"schemaVersion":1,"token","login"}`.
 - **While `Restoring`**, `Token` waits (`Tokens` reaches `gh` only once signed out).
 - **`Connect` is refused with no client id** (`connectors.ErrNoClient`). After the keyring check it asks for a code, publishes `SigningIn` with
   the `UserCode`, and opens the browser only on a page on `AuthURL`'s origin. It returns once the

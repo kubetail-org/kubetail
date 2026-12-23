@@ -355,7 +355,7 @@ Read a window of logs yourself: one or more resources merged by timestamp over a
           },
           "previous": {
             "type": "boolean",
-            "description": "The instance before the last restart."
+            "description": "true reads the instance before the last restart alone. Without it, a source reads that instance and the current one."
           }
         }
       }

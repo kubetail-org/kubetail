@@ -27,7 +27,7 @@ export type LogLine = {
   message: string;
   /** The bytes the server cut off `message` at the request's cap, 0 when whole. */
   truncatedBytes: number;
-  /** The log the line came from. Its four fields together name it. */
+  /** The container the line came from. `previous` describes its instance when it was sent, and names nothing. */
   stream: { namespace: string; podName: string; containerName: string; previous: boolean };
   /** Where the stream's pod runs. Empty where unknown, and no part of the stream's name. */
   place: { nodeName: string; region: string; zone: string; os: string; arch: string };

@@ -22,7 +22,6 @@ import { useActiveCluster } from '@/lib/active-cluster';
 import { useAppendChatDraft, useChatOutbox } from '@/lib/chat-outbox';
 import type { Incident } from '@/lib/incidents';
 import { useKubeConfig } from '@/lib/kube-config';
-import { useLogsView } from '@/lib/logs-view';
 import type { Notification } from '@/lib/notifications';
 import { visibleTitle } from '@/lib/visible-text';
 
@@ -50,7 +49,7 @@ export function investigationDraft(
  * the chat it created and leaves the draft behind, and a held one keeps the box read-only
  * with Retry resending its own text. `investigate` starts a new chat on `clusterID` with
  * `draft` joined onto what is waiting in that cluster's box. A switch of cluster leaves the
- * namespace scope and the focused log view, as the cluster picker's does.
+ * namespace scope, as the cluster picker's does.
  */
 export function useInvestigateInChat(clusterID: string | undefined) {
   const appendDraft = useAppendChatDraft();
@@ -58,14 +57,12 @@ export function useInvestigateInChat(clusterID: string | undefined) {
   const navigate = useNavigate();
   const { clusterID: windowClusterID } = useActiveCluster();
   const { canSwitchTo } = useKubeConfig();
-  const { clear: clearView } = useLogsView();
   const reachable = canSwitchTo(clusterID);
   const investigate = (draft: string) => {
     /* v8 ignore next -- a reachable cluster has an id; this narrows its type */
     if (clusterID === undefined) return;
     appendDraft('chat', clusterID, draft);
     const switching = clusterID !== windowClusterID;
-    if (switching) clearView();
     void navigate({
       to: '/chat',
       search: (prev) => ({

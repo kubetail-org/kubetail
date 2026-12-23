@@ -30,11 +30,7 @@ const (
 	stmtSelectStream
 	stmtDefaultUnsettled
 	stmtMoveDefault
-	stmtFinishStream
 	stmtSelectPodStreams
-	stmtInsertOwner
-	stmtOwnerFiled
-	stmtSelectOwnedStreams
 	stmtSelectChunks
 	stmtInsertLine
 	stmtInsertChunk
@@ -46,6 +42,10 @@ const (
 	stmtTrimChunks
 	stmtCutChunks
 	stmtClearAtEnd
+	stmtSelectRestart
+	stmtSelectRestarted
+	stmtDropUnprovenLines
+	stmtDropUnprovenChunks
 	stmtWalkForward
 	stmtWalkBackward
 	stmtEvictLines
@@ -61,7 +61,6 @@ const (
 	stmtCandidates
 	stmtEmptyStreams
 	stmtRemoveStreams
-	stmtRemoveOrphanOwners
 )
 
 // statements is every statement the store runs, each on the pool its callers need: a
@@ -86,18 +85,13 @@ var statements = []sqlstmt.Statement{
 			AND ((node_name, region, zone, os, arch, labels_json, is_default) IS NOT (?5, ?6, ?7, ?8, ?9, ?10, ?13)
 				OR started_at IS NULL AND ?11 IS NOT NULL
 				OR finished_at IS NULL AND ?12 IS NOT NULL)`),
-	// A time once known is kept, as stmtUpdateStream keeps it.
-	stmtFinishStream: sqlstmt.OnWriter(`
-		UPDATE streams SET finished_at = ?5
-		WHERE namespace = ?1 AND pod_name = ?2 AND container_name = ?3 AND container_id = ?4 AND finished_at IS NULL
-		RETURNING id`),
 	// A pod has one default container, so filing one moves the mark onto every
 	// instance of it and off every other container's.
 	stmtMoveDefault: sqlstmt.OnWriter(`
 		UPDATE streams SET is_default = (container_name = ?4)
 		WHERE namespace = ?1 AND pod_name = ?2 AND pod_uid = ?3 AND is_default <> (container_name = ?4)`),
 	stmtSelectStreamState: sqlstmt.OnBoth(`
-		SELECT id, finished_at FROM streams
+		SELECT id, started_at, finished_at FROM streams
 		WHERE namespace = ? AND pod_name = ? AND container_name = ? AND container_id = ?`),
 	stmtSelectStream: sqlstmt.OnReader(`
 		SELECT ` + streamColumns + ` FROM streams
@@ -112,20 +106,6 @@ var statements = []sqlstmt.Statement{
 		SELECT ` + streamColumns + ` FROM streams
 		WHERE namespace = ?1 AND pod_name = ?2 AND (?3 = '' OR pod_uid = ?3)
 		ORDER BY container_name, started_at DESC, id DESC`),
-	stmtInsertOwner: sqlstmt.OnWriter(`INSERT OR IGNORE INTO pod_owners (pod_uid, owner_uid) VALUES (?, ?)`),
-	stmtOwnerFiled: sqlstmt.OnReader(`
-		SELECT EXISTS (SELECT 1 FROM pod_owners WHERE pod_uid = ? AND owner_uid = ?)`),
-	// Each end of a stream's lines is one seek of lines_stream_position.
-	stmtSelectOwnedStreams: sqlstmt.OnReader(`
-		SELECT ` + streamColumns + `,
-			(SELECT ts_ns FROM lines l WHERE l.stream_id = s.id ORDER BY ts_ns, ord LIMIT 1),
-			(SELECT ord FROM lines l WHERE l.stream_id = s.id ORDER BY ts_ns, ord LIMIT 1),
-			(SELECT ts_ns FROM lines l WHERE l.stream_id = s.id ORDER BY ts_ns DESC, ord DESC LIMIT 1),
-			(SELECT ord FROM lines l WHERE l.stream_id = s.id ORDER BY ts_ns DESC, ord DESC LIMIT 1)
-		FROM streams s
-		WHERE pod_uid IN (SELECT pod_uid FROM pod_owners WHERE owner_uid = ?1)
-			AND EXISTS (SELECT 1 FROM lines l WHERE l.stream_id = s.id)
-		ORDER BY pod_uid, container_name, started_at DESC, id DESC`),
 	// A pattern is covered by its own chunks and the unlabelled ones, since every line
 	// is a superset of the matches.
 	stmtSelectChunks: sqlstmt.OnBoth(`
@@ -181,6 +161,29 @@ var statements = []sqlstmt.Statement{
 		)
 		WHERE stream_id = ?1 AND to_ns > ?2`),
 	stmtClearAtEnd: sqlstmt.OnWriter(`UPDATE chunks SET at_end = 0 WHERE stream_id = ?`),
+	// The container's last instance, when it finished in the second its current one started in.
+	stmtSelectRestart: sqlstmt.OnWriter(`
+		SELECT l.id, l.finished_at FROM streams l JOIN streams c
+			ON c.namespace = l.namespace AND c.pod_name = l.pod_name AND c.container_name = l.container_name
+				AND c.started_at / 1000000000 = l.finished_at / 1000000000
+		WHERE l.namespace = ?1 AND l.pod_name = ?2 AND l.container_name = ?3 AND l.container_id = ?4 AND c.container_id = ?5`),
+	// Whether a later instance started in the second p finished in. Two that started in one
+	// second go by id, since the file holds the earlier first, and so does a p whose start is
+	// unknown.
+	stmtSelectRestarted: sqlstmt.OnWriter(`
+		SELECT p.finished_at FROM streams p JOIN streams n
+			ON n.namespace = p.namespace AND n.pod_name = p.pod_name AND n.container_name = p.container_name
+				AND n.pod_uid = p.pod_uid AND n.started_at / 1000000000 = p.finished_at / 1000000000
+				AND (n.started_at, n.id) > (coalesce(p.started_at, n.started_at), p.id)
+		WHERE p.id = ? LIMIT 1`),
+	// A chunk from before the second may run into it, and claims its lines there. With no
+	// such chunk the comparison is NULL, and every line goes.
+	stmtDropUnprovenLines: sqlstmt.OnWriter(`
+		DELETE FROM lines WHERE stream_id = ?1 AND ts_ns >= ?2 AND ((ts_ns, ord) <= (
+			SELECT to_ns, to_ord FROM chunks WHERE stream_id = ?1 AND from_ns < ?2
+			ORDER BY to_ns DESC, to_ord DESC LIMIT 1
+		)) IS NOT TRUE`),
+	stmtDropUnprovenChunks: sqlstmt.OnWriter(`DELETE FROM chunks WHERE stream_id = ?1 AND from_ns >= ?2`),
 	// One walk of lines_stream_position each way, which the index answers in order.
 	stmtWalkForward: sqlstmt.OnReader(`
 		SELECT ts_ns, ord, message FROM lines
@@ -228,8 +231,6 @@ var statements = []sqlstmt.Statement{
 	stmtRemoveStreams: sqlstmt.OnWriter(`
 		DELETE FROM streams
 		WHERE id IN (SELECT value FROM json_each(?)) AND NOT EXISTS (SELECT 1 FROM chunks c WHERE c.stream_id = streams.id)`),
-	stmtRemoveOrphanOwners: sqlstmt.OnWriter(`
-		DELETE FROM pod_owners WHERE pod_uid NOT IN (SELECT pod_uid FROM streams)`),
 	// A chunk stamped within the interval keeps its stamp, so a page re-reading it
 	// writes nothing.
 	stmtStampChunks: sqlstmt.OnWriter(`

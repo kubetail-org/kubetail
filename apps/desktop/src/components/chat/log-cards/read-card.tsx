@@ -15,15 +15,14 @@
 // which range, the model's description, and the lines it read as the action holds
 // them, stripped, redacted and cut, a line outside the range tagged with its side.
 // Nothing is fetched, so a reload, an evicted log or a gone cluster draws the same
-// lines. A footer says what the model saw beyond them. View around this makes the
-// read's view the focused view, and Open in window moves it to a window, as a LogsView
-// card's buttons do, in chat mode alone.
+// lines. A footer says what the model saw beyond them. View around this opens
+// the read's view in a log window, as a LogsView card's Expand does, in chat mode alone.
 import { Button } from '@kubetail/ui/elements/button';
 import { Fragment, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ModelDescription } from '@/components/chat/model-description';
-import { SourceLine } from '@/components/logs/log-source-line';
+import { SourcesLine } from '@/components/logs/log-source-line';
 import { AbsoluteTime } from '@/components/primitives/absolute-time';
 import { VisibleText } from '@/components/primitives/visible-text';
 import type { AppMode } from '@/lib/app-mode';
@@ -138,8 +137,6 @@ export function LogsReadCard({
 }) {
   const place = useViewPlace(chatID, call.id, mode);
   const [all, setAll] = useState(false);
-  const [first] = action.sources;
-  const more = action.sources.length - 1;
   const line = descriptionLine(call.action?.description ?? '');
   const oneStream = readsOneStream(action);
   const lines = all ? action.lines : action.lines.slice(0, INLINE_LINES);
@@ -150,8 +147,7 @@ export function LogsReadCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <p className="font-semibold text-foreground">
-            Read: <SourceLine source={first} />
-            {more > 0 && ` and ${more} more`}
+            Read: <SourcesLine sources={action.sources} />
           </p>
           <p>
             <RangeLine action={action} />
@@ -173,7 +169,6 @@ export function LogsReadCard({
             chatID={chatID}
             callID={call.id}
             clusterID={clusterID}
-            action={viewAround}
           />
         )}
       </div>

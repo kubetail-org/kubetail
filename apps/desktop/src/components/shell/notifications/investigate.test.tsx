@@ -33,9 +33,6 @@ vi.mock('@/lib/kube-config', () => ({
     canSwitchTo: (id: string) => kubePhase.current === 'live' && ['dev', '1', '2'].includes(id),
   }),
 }));
-// The focused log view, which a switch of cluster clears.
-const { clearView } = vi.hoisted(() => ({ clearView: vi.fn() }));
-vi.mock('@/lib/logs-view', () => ({ useLogsView: () => ({ clear: clearView }) }));
 
 const { investigationDraft, useInvestigateInChat } = await import('./investigate');
 
@@ -169,12 +166,11 @@ describe('useInvestigateInChat', () => {
     expect(result.current.newChatIdle).toBe(true);
   });
 
-  it('lands the draft unsent in the new chat on the cluster, leaving its namespace and focused view', () => {
+  it('lands the draft unsent in the new chat on the cluster, leaving its namespace', () => {
     const { result } = renderInvestigate();
     act(() => result.current.investigate('Investigate this'));
     expect(result.current.newChat.draft).toBe('Investigate this');
     expect(result.current.newChat.send).toEqual({ status: 'idle' });
-    expect(clearView).toHaveBeenCalledTimes(1);
 
     expect(navigate).toHaveBeenCalledTimes(1);
     expect(navigate.mock.lastCall![0].to).toBe('/chat');
@@ -186,12 +182,11 @@ describe('useInvestigateInChat', () => {
     });
   });
 
-  it('keeps the namespace and focused view on the cluster the window is on, and joins onto a waiting draft', () => {
+  it('keeps the namespace on the cluster the window is on, and joins onto a waiting draft', () => {
     const { result } = renderInvestigate('dev');
     act(() => result.current.newChat.setDraft('typed'));
     act(() => result.current.investigate('Investigate this'));
     expect(result.current.newChat.draft).toBe('typed\n\nInvestigate this');
-    expect(clearView).not.toHaveBeenCalled();
     expect(searchFrom({ cluster: 'dev', namespace: 'web', chat: 'c1' })).toEqual({
       cluster: 'dev',
       namespace: 'web',

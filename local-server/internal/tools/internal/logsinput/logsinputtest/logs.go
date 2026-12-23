@@ -22,7 +22,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	"github.com/kubetail-org/kubetail/local-server/internal/lib/testutil"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/cluster"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs"
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/logstest"
@@ -71,6 +73,26 @@ func (l *Logs) Add(pod, container string, lines ...string) {
 	l.Server.Add("prod/"+pod+"/"+container, lines...)
 }
 
+// Restart has container of prod/<pod>, a fixture pod running its first instance, run
+// its second, writing lines: the mirror and the server change, then the open tail
+// hears of it.
+func (l *Logs) Restart(t *testing.T, pod, container string, lines ...string) {
+	t.Helper()
+	body := PodOf(pod, "", nil, Container{Name: container, Restarted: true})
+	status := body["status"].(map[string]any)["containerStatuses"].([]any)[0].(map[string]any)
+	first := status["containerID"].(string)
+	status["containerID"] = first + "-new"
+	status["lastState"] = map[string]any{"terminated": map[string]any{"containerID": first}}
+	l.Store.Apply(t, body)
+	key := "prod/" + pod + "/" + container
+	l.Server.End(key)
+	// A follow still open would take the new instance's lines for its own.
+	require.Eventually(t, func() bool { return l.Server.FollowsClosed(key) == l.Server.FollowsOpened(key) }, testutil.Timeout, time.Millisecond, "the first instance's follows closed")
+	l.Server.Restart(key, lines...)
+	l.Server.Resume(key)
+	l.podsMoved <- struct{}{}
+}
+
 // lease is the claim AcquireConnection hands out: Conn, whatever the server.
 type lease struct {
 	cluster.Lease
@@ -90,14 +112,24 @@ func (f fakeClusters) WatchCollectionByID(ctx context.Context, _ cluster.Cluster
 	return quiet[cluster.ClusterCollectionWatchFrame](ctx), nil
 }
 
-// WatchObjectCollection and WatchObjectCollectionByNamespaces are the mirror's watches,
-// which send nothing until ctx ends: the mirror does not change under a tail.
+// WatchObjectCollection and WatchObjectCollectionByNamespaces are the mirror's watches.
+// The first sends nothing until ctx ends. The second, which a Pod source's tail opens on
+// pods, sends a bookmark after each Restart, so the tail resolves its view again.
 func (f fakeCachedData) WatchObjectCollection(ctx context.Context, _ cluster.ClusterID, _ cluster.ClusterCacheID, _, _ string) (*cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame], error) {
 	return quiet[cluster.ClusterCachedDataObjectCollectionWatchFrame](ctx), nil
 }
 
 func (f fakeCachedData) WatchObjectCollectionByNamespaces(ctx context.Context, _ cluster.ClusterID, _ cluster.ClusterCacheID, _, _ string, _ []string) (*cluster.Stream[cluster.ClusterCachedDataObjectCollectionWatchFrame], error) {
-	return quiet[cluster.ClusterCachedDataObjectCollectionWatchFrame](ctx), nil
+	return cluster.NewStream(ctx, func(ctx context.Context, out chan<- cluster.ClusterCachedDataObjectCollectionWatchFrame) error {
+		for {
+			select {
+			case <-f.podsMoved:
+				out <- cluster.ClusterCachedDataObjectCollectionWatchFrame{Type: cluster.CollectionWatchFrameBookmark}
+			case <-ctx.Done():
+				return nil
+			}
+		}
+	}), nil
 }
 
 // quiet is a stream that sends nothing and ends clean with ctx.

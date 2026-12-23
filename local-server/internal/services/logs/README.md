@@ -13,7 +13,10 @@ A request is either a **first page** or a **continuation**. Never both.
 A **first page** names:
 
 - **Scope.** What to read: one or more sources (a pod or a workload), which of their containers,
-  optional filters on the node a line ran on, and an optional grep over each message.
+  optional filters on the node a line ran on, and an optional grep over each message. A source
+  reads each container's previous run and its current one, or with `Previous` the previous alone.
+  If a container ran A, then B, and runs C now, a page has B and C. It has no line of A, or of a
+  deleted pod, though the file may still hold some.
 - **Window.** When to read. `Since` and `Until` bound the range. Each includes every line at that
   exact moment. Either can be open. `Before` and `After` pad the range: a number of lines, or a
   span of time, never both. The grep does not apply to padding.
@@ -47,6 +50,8 @@ cut, so a page for the model is cut on the redacted text.
 A response carries:
 
 - **Records**, oldest first, each with its timestamp, message, stream, and a line cursor.
+  The stream names the container. Its `Previous` says a plain log request would serve another
+  instance, as of the resolve the line was read under, whichever source led to it.
 - **Page**: `Prev`, `Next` and `Follow`, each a page cursor or nil.
   - `Prev` goes on toward older lines.
   - `Next` goes on toward newer lines.
@@ -103,21 +108,25 @@ as `cursor-invalid`.
 
 **The pages**
 
-11. Along one direction, no line is repeated and no line is skipped, whatever each page's caps.
-    The one exception is a second too loud to read, named in a `stream-skipped` notice.
+11. Along one direction, no line is repeated, whatever each page's caps. None is skipped but
+    what a `stream-skipped` notice names: a second too loud to read, and a previous run whose
+    log failed while the page went on with the current one (rule 14).
 12. `Prev` is set only when a line is known to lie older inside the window, `Next` only when one
     is known to lie newer.
 13. A late line, stamped among lines already delivered, arrives on the next `Next` or `Follow`
     page. Each container resumes from its own last line, so a container whose clock runs behind
     loses nothing.
 14. A container that fails to read on one page is skipped and named in a notice. The page is
-    still served. That container resumes where it stopped on the next `Next`. A container whose
+    still served. That container resumes where it stopped on the next `Next`. One whose read fails
+    part way is named too, and the page is cut at its last line read: other containers'
+    lines past it wait for the next page, which reads on from there. A container whose
     pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
-    notice names it.
+    notice names it. A previous run whose log cannot be read is always named, unless it finished before
+    the page's start: the page serves what the file holds of it. Once a page goes on with the current run past one skipped on a failure that may
+    pass, the pages after it do not read it: read the view again for its lines.
 15. The scope is resolved again on every page. A scope that is now refused keeps the refusal's
-    code. A workload's pods the mirror no longer holds are read from the file, found by the
-    controller chain filed with their streams, so a replaced pod's lines read as previous on any
-    page, a landing's included. A workload the mirror no longer holds reads none.
+    code. A pod deleted or a run replaced since the last page gives no more lines, and a cursor
+    whose last line is of one goes on with the runs in scope now.
 
 **The refusals**
 
@@ -146,4 +155,8 @@ refusal that ended it. `MaxMessageBytes` and `ForModel` cut each message as a pa
 response echoes the request as it ran, the cursor's scope on a cursor start, and `ResolvedAt`, the
 cursor's first page's clock or now, beside the frames. A tail hands out no
 cursor: to reopen one, send the same start and the last line you hold of each container as
-`Seen`. Lines are ordered per container only. See `CLAUDE.md` for how it works.
+`Seen`. Lines are ordered per container only, an earlier instance's before a later one's.
+
+A tail takes no line back. When a container restarts within one second, an open tail may send a line
+under both runs, or miss one of the earlier run's. Reading the view again corrects it, as long as the
+previous log can still be read. See `CLAUDE.md` for how it works.

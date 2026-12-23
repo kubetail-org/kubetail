@@ -293,21 +293,27 @@ impl Entry {
 }
 
 impl Registry {
-    /// Sends `frame` to app window `app`'s channel, if it has a page.
-    fn send(&self, app: &str, frame: Frame) {
-        if let Some(page) = self.pages.get(app) {
-            if let Err(err) = page.channel.send(frame) {
-                warn!(%err, window = app, "failed to send a log-window frame");
-            }
+    /// Sends `frame` to app window `app`'s channel, if it has a page. Returns
+    /// whether it was sent.
+    fn send(&self, app: &str, frame: Frame) -> bool {
+        let Some(page) = self.pages.get(app) else {
+            return false;
+        };
+        if let Err(err) = page.channel.send(frame) {
+            warn!(%err, window = app, "failed to send a log-window frame");
+            return false;
         }
+        true
     }
 
     /// Sends `frame` to log window `label`'s app window, if the window is
-    /// live. A building one is unseen until `opened`.
-    fn send_if_live(&self, label: &str, frame: Frame) {
-        if let Some(entry) = self.entries.get(label).filter(|entry| entry.live()) {
-            self.send(&entry.app, frame);
-        }
+    /// live. A building one is unseen until `opened`. Returns whether it was
+    /// sent.
+    fn send_if_live(&self, label: &str, frame: Frame) -> bool {
+        self.entries
+            .get(label)
+            .filter(|entry| entry.live())
+            .is_some_and(|entry| self.send(&entry.app, frame))
     }
 
     /// Refuses a call from anything but app window `app`'s current page.
@@ -454,11 +460,9 @@ impl LogWindows {
         app: &str,
         page: u64,
         source: Source,
-        grep: Option<String>,
         mint: impl FnOnce() -> String,
     ) -> Result<Reserved> {
         source.check()?;
-        check_grep(grep.as_deref())?;
         let mut registry = self.lock();
         registry.check_page(app, page)?;
         if let Some((label, entry)) = registry.on_source(app, &source) {
@@ -474,7 +478,7 @@ impl LogWindows {
             app: app.to_string(),
             state: State::Building(outcome),
             source,
-            grep,
+            grep: None,
             generation: 0,
             focus_seq,
             push: None,
@@ -513,6 +517,17 @@ impl LogWindows {
                 error => Outcome::Failed(error.to_string()),
             });
         }
+    }
+
+    /// Removes app window `app`'s log window on `source`, as its page `page`
+    /// asks. Returns its label if it was live, for the wiring to destroy.
+    pub fn close(&self, app: &str, page: u64, source: &Source) -> Result<Option<String>> {
+        let mut registry = self.lock();
+        registry.check_page(app, page)?;
+        let label = registry
+            .on_source(app, source)
+            .map(|(label, _)| label.clone());
+        Ok(label.filter(|label| registry.remove(label)))
     }
 
     /// Removes every log window of app window `app`'s, as its page `page`
@@ -589,8 +604,8 @@ impl LogWindows {
             .map(|(label, _)| label.clone()))
     }
 
-    /// What log window `label` draws: the grep of its last push, else its
-    /// open's, so a reload keeps the toolbar's.
+    /// What log window `label` draws: its source, and the grep of its last
+    /// push, so a reload keeps the toolbar's.
     pub fn view(&self, label: &str) -> Result<View> {
         let registry = self.lock();
         let entry = registry.entry(label)?;
@@ -655,9 +670,10 @@ impl LogWindows {
     }
 
     /// Asks log window `label`'s app window to show its chat. Returns the app
-    /// window's label, for the wiring to surface. An object's window has no
-    /// chat, and is refused.
-    pub fn show_chat(&self, label: &str) -> Result<String> {
+    /// window's label, for the wiring to surface, and whether it was asked: one
+    /// still loading is not, nor is any by a window still building. An object's
+    /// window has no chat, and is refused.
+    pub fn show_chat(&self, label: &str) -> Result<(String, bool)> {
         let registry = self.lock();
         let entry = registry.entry(label)?;
         let chat_id = entry
@@ -666,8 +682,8 @@ impl LogWindows {
             .ok_or(AppError::Refused("a log window with no chat"))?
             .to_string();
         let app = entry.app.clone();
-        registry.send_if_live(label, Frame::ShowChat { chat_id });
-        Ok(app)
+        let asked = registry.send_if_live(label, Frame::ShowChat { chat_id });
+        Ok((app, asked))
     }
 }
 
@@ -691,15 +707,11 @@ pub async fn open<R: Runtime>(
     caller: &str,
     page: u64,
     source: Source,
-    grep: Option<String>,
 ) -> Result<String> {
     let state = app.state::<AppState>();
     let manager = &state.window_manager;
     let mint = || manager.next_logs_label();
-    match state
-        .log_windows
-        .reserve(caller, page, source, grep, mint)?
-    {
+    match state.log_windows.reserve(caller, page, source, mint)? {
         Reserved::Surface(label) => match manager.surface_window(&app, &label)? {
             true => Ok(label),
             // Destroyed before it could be shown.
@@ -742,6 +754,22 @@ async fn build<R: Runtime>(app: AppHandle<R>, label: String, anchor: String) -> 
             Err(err)
         }
     }
+}
+
+/// Removes and destroys app window `caller`'s log window on `source`, as its
+/// page `page` asks.
+pub fn close<R: Runtime>(
+    app: &AppHandle<R>,
+    caller: &str,
+    page: u64,
+    source: &Source,
+) -> Result<()> {
+    let label = app
+        .state::<AppState>()
+        .log_windows
+        .close(caller, page, source)?;
+    destroy_labels(app, label.into_iter().collect());
+    Ok(())
 }
 
 /// Removes and destroys app window `caller`'s log windows, as its page `page`
@@ -790,7 +818,7 @@ pub fn live_for_test(windows: &LogWindows, page: u64, label: &str) {
         chat_id: "chat".into(),
         call_id: "a".into(),
     };
-    let reserved = windows.reserve("main", page, call, None, || label.to_string());
+    let reserved = windows.reserve("main", page, call, || label.to_string());
     assert!(matches!(reserved, Ok(Reserved::Build(_))));
     assert!(windows.built(label));
 }
@@ -866,7 +894,7 @@ mod tests {
 
     fn reserve(windows: &LogWindows, page: u64, call_id: &str, mint: &mut Mint) -> Reserved {
         windows
-            .reserve("main", page, call(call_id), None, || mint.next())
+            .reserve("main", page, call(call_id), || mint.next())
             .unwrap()
     }
 
@@ -944,7 +972,7 @@ mod tests {
         take(&second_frames);
         let mut mint = Mint(0);
 
-        let refused = windows.reserve("main", old, call("a"), None, || mint.next());
+        let refused = windows.reserve("main", old, call("a"), || mint.next());
         assert!(matches!(refused, Err(AppError::Refused(_))));
         live(&windows, new, "a", &mut mint);
 
@@ -966,10 +994,12 @@ mod tests {
                 windows.destroyed("main");
             }
 
-            let reserved = windows.reserve("main", page, call("b"), None, || mint.next());
+            let reserved = windows.reserve("main", page, call("b"), || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{end}");
             let focus = windows.focus_target("main", page, &call("a"));
             assert!(matches!(focus, Err(AppError::Refused(_))), "{end}");
+            let closed = windows.close("main", page, &call("a"));
+            assert!(matches!(closed, Err(AppError::Refused(_))), "{end}");
             let closed = windows.close_all("main", page);
             assert!(matches!(closed, Err(AppError::Refused(_))), "{end}");
             assert_eq!(mint.0, 1, "{end}: no label minted");
@@ -989,7 +1019,7 @@ mod tests {
         take(&frames);
         let mut mint = Mint(0);
 
-        let queued = windows.reserve("main", old, call("a"), None, || mint.next());
+        let queued = windows.reserve("main", old, call("a"), || mint.next());
         assert!(matches!(queued, Err(AppError::Refused(_))));
         assert_eq!(mint.0, 0);
 
@@ -1009,8 +1039,9 @@ mod tests {
             windows.subscribe("logs-1", channel),
             Err(AppError::Refused(_))
         ));
-        let reserved = windows.reserve("logs-1", 1, call("a"), None, || mint.next());
+        let reserved = windows.reserve("logs-1", 1, call("a"), || mint.next());
         assert!(matches!(reserved, Err(AppError::Refused(_))));
+        assert!(windows.close("logs-1", 1, &call("a")).is_err());
         assert!(windows.close_all("logs-1", 1).is_err());
         assert!(windows.focus_target("logs-1", 1, &call("a")).is_err());
 
@@ -1045,7 +1076,7 @@ mod tests {
                 windows.destroyed("main");
             }
 
-            let reserved = windows.reserve("main", page, object("u"), None, || mint.next());
+            let reserved = windows.reserve("main", page, object("u"), || mint.next());
 
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{end}");
             assert_eq!(mint.0, 0, "{end}: no label minted");
@@ -1062,7 +1093,7 @@ mod tests {
         take(&frames);
 
         for caller in [label.as_str(), "logs-9"] {
-            let reserved = windows.reserve(caller, page, object("u"), None, || mint.next());
+            let reserved = windows.reserve(caller, page, object("u"), || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{caller}");
         }
 
@@ -1098,7 +1129,7 @@ mod tests {
             .viewport(&label, 1, Some("err".into()), json!({"n": 1}))
             .unwrap();
         windows.focused(&label);
-        assert_eq!(windows.show_chat(&label).unwrap(), "main");
+        assert_eq!(windows.show_chat(&label).unwrap(), ("main".into(), false));
         assert!(take(&frames).is_empty());
         let (channel, snapshot) = recorder();
         windows.subscribe("main", channel).unwrap();
@@ -1173,18 +1204,21 @@ mod tests {
         assert!(matches!(wait(outcome).await, Err(AppError::Cancelled)));
     }
 
-    /// An open on a live window's call surfaces it and keeps its grep; another
-    /// call builds.
+    /// An open on a live window's call surfaces it and keeps the grep its page
+    /// pushed; another call builds.
     #[test]
     fn build_an_open_surfaces_a_live_window_on_the_same_call() {
         let (windows, page, _) = subscribed();
         let mut mint = Mint(0);
-        let reserved = windows.reserve("main", page, call("a"), Some("one".into()), || mint.next());
+        let reserved = windows.reserve("main", page, call("a"), || mint.next());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         let label = "logs-1".to_string();
         windows.built(&label);
+        windows
+            .viewport(&label, 0, Some("one".into()), json!(1))
+            .unwrap();
 
-        let again = windows.reserve("main", page, call("a"), Some("two".into()), || mint.next());
+        let again = windows.reserve("main", page, call("a"), || mint.next());
         assert!(matches!(again, Ok(Reserved::Surface(ref l)) if *l == label));
         assert_eq!(windows.view(&label).unwrap().grep.as_deref(), Some("one"));
 
@@ -1214,7 +1248,7 @@ mod tests {
             call_id: "a".into(),
         };
         for chat in ["one", "two"] {
-            let reserved = windows.reserve("main", page, in_chat(chat), None, || mint.next());
+            let reserved = windows.reserve("main", page, in_chat(chat), || mint.next());
             assert!(matches!(reserved, Ok(Reserved::Build(_))), "{chat}");
             assert!(windows.built(&format!("logs-{}", mint.0)));
         }
@@ -1270,10 +1304,10 @@ mod tests {
         let app = mock_app(scratch.path(), ServerService::without_process(None));
         let log_windows = &app.state::<AppState>().log_windows;
         let page = log_windows.subscribe("main", recorder().0).unwrap();
-        let reserved = log_windows.reserve("main", page, call("a"), None, || "logs-9".into());
+        let reserved = log_windows.reserve("main", page, call("a"), || "logs-9".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
 
-        let mut opening = Box::pin(open(app.handle().clone(), "main", page, call("a"), None));
+        let mut opening = Box::pin(open(app.handle().clone(), "main", page, call("a")));
         let mut cx = Context::from_waker(Waker::noop());
         assert!(matches!(opening.as_mut().poll(&mut cx), Poll::Pending));
         assert!(log_windows.built("logs-9"));
@@ -1291,7 +1325,7 @@ mod tests {
         window(&app, "main");
         let log_windows = &app.state::<AppState>().log_windows;
         let page = log_windows.subscribe("main", recorder().0).unwrap();
-        let reserved = log_windows.reserve("main", page, call("a"), None, || "logs-9".into());
+        let reserved = log_windows.reserve("main", page, call("a"), || "logs-9".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         log_windows.close_all("main", page).unwrap();
 
@@ -1330,6 +1364,28 @@ mod tests {
             assert!(!windows.built(&label), "{cancel}: the build is destroyed");
             assert!(take(&frames).is_empty(), "{cancel}");
         }
+    }
+
+    /// `close` takes the window on the source it names and leaves the others;
+    /// one still building is cancelled, with no window to destroy.
+    #[test]
+    fn cancel_close_takes_the_window_on_its_source_alone() {
+        let (windows, page, frames) = subscribed();
+        let mut mint = Mint(0);
+        let a = live(&windows, page, "a", &mut mint);
+        let b = live(&windows, page, "b", &mut mint);
+        let building = building(&windows, page, "c", &mut mint);
+        take(&frames);
+
+        let close = |id: &str| windows.close("main", page, &call(id)).unwrap();
+        assert_eq!(close("a"), Some(a.clone()));
+        assert_eq!(take(&frames), [json!({"closed": {"label": a}})]);
+        assert_eq!(close("a"), None);
+        assert_eq!(close("c"), None);
+        assert!(!windows.built(&building));
+
+        assert!(take(&frames).is_empty());
+        assert!(windows.view(&b).is_ok());
     }
 
     /// `close_all` reports each live window closed and returns its label;
@@ -1401,7 +1457,7 @@ mod tests {
         let mut mint = Mint(0);
         let open = |source: Source, mint: &mut Mint| {
             windows
-                .reserve("main", page, source, None, || mint.next())
+                .reserve("main", page, source, || mint.next())
                 .unwrap()
         };
 
@@ -1439,7 +1495,7 @@ mod tests {
     #[test]
     fn object_view_answers_the_object() {
         let (windows, page, _) = subscribed();
-        let reserved = windows.reserve("main", page, object("u"), None, || "logs-1".into());
+        let reserved = windows.reserve("main", page, object("u"), || "logs-1".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         assert!(windows.built("logs-1"));
 
@@ -1455,12 +1511,27 @@ mod tests {
         );
     }
 
+    /// A log window whose app window is reloading learns that it was not asked.
+    #[test]
+    fn own_show_chat_says_whether_the_app_window_was_asked() {
+        let (windows, page, frames) = subscribed();
+        let mut mint = Mint(0);
+        let label = live(&windows, page, "a", &mut mint);
+        take(&frames);
+
+        assert_eq!(windows.show_chat(&label).unwrap(), ("main".into(), true));
+        windows.page_started("main");
+        assert_eq!(windows.show_chat(&label).unwrap(), ("main".into(), false));
+
+        assert_eq!(take(&frames).len(), 1);
+    }
+
     /// An object's window has no chat: it cannot ask for one, and its push is
     /// refused, so no chat's send can carry its lines. It still titles itself.
     #[test]
     fn object_a_window_on_an_object_reaches_no_chat() {
         let (windows, page, frames) = subscribed();
-        let reserved = windows.reserve("main", page, object("u"), None, || "logs-1".into());
+        let reserved = windows.reserve("main", page, object("u"), || "logs-1".into());
         assert!(matches!(reserved, Ok(Reserved::Build(_))));
         assert!(windows.built("logs-1"));
         take(&frames);
@@ -1495,7 +1566,7 @@ mod tests {
                 pod[field] = json!("x".repeat(len));
                 let source: Source = serde_json::from_value(pod).unwrap();
 
-                let reserved = windows.reserve("main", page, source, None, || mint.next());
+                let reserved = windows.reserve("main", page, source, || mint.next());
 
                 assert_eq!(reserved.is_err(), refused, "{field}, {len} bytes");
             }
@@ -1509,7 +1580,7 @@ mod tests {
         let (windows, page, _) = subscribed();
         let mut mint = Mint(0);
 
-        let reserved = windows.reserve("main", page, object(""), None, || mint.next());
+        let reserved = windows.reserve("main", page, object(""), || mint.next());
 
         assert!(matches!(reserved, Err(AppError::Refused(_))));
         assert_eq!(mint.0, 0);
@@ -1601,7 +1672,7 @@ mod tests {
         let label = live(&windows, main, "a", &mut mint);
 
         windows.viewport(&label, 0, None, json!(1)).unwrap();
-        assert_eq!(windows.show_chat(&label).unwrap(), "main");
+        assert_eq!(windows.show_chat(&label).unwrap(), ("main".into(), true));
 
         let frames = take(&main_frames);
         assert_eq!(frames.len(), 3, "opened, viewport, showChat");
@@ -1637,7 +1708,7 @@ mod tests {
         let mut mint = Mint(0);
         let long_id = "x".repeat(super::MAX_ID_BYTES + 1);
         let long_grep = "x".repeat(super::MAX_GREP_BYTES + 1);
-        for (what, call, grep) in [
+        for (what, call) in [
             (
                 "cluster",
                 Source::Call {
@@ -1645,7 +1716,6 @@ mod tests {
                     chat_id: "chat".into(),
                     call_id: "a".into(),
                 },
-                None,
             ),
             (
                 "chat",
@@ -1654,12 +1724,10 @@ mod tests {
                     chat_id: long_id.clone(),
                     call_id: "a".into(),
                 },
-                None,
             ),
-            ("call", call(&long_id), None),
-            ("grep", call("a"), Some(long_grep.clone())),
+            ("call", call(&long_id)),
         ] {
-            let reserved = windows.reserve("main", page, call, grep, || mint.next());
+            let reserved = windows.reserve("main", page, call, || mint.next());
             assert!(matches!(reserved, Err(AppError::Refused(_))), "{what}");
         }
         assert_eq!(mint.0, 0);

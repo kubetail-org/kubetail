@@ -71,34 +71,8 @@ func TestAWorkloadIsWalkedDownItsControllers(t *testing.T) {
 	assert.Len(t, keysOf(got), 2)
 }
 
-// A stream carries the controllers above its pod, nearest first, under a Pod source
-// as under its workload, so the file can find the pod by any of them once it is gone.
-// A pod the mirror shows before its ReplicaSet carries the ReplicaSet alone, and the
-// Deployment too once the ReplicaSet arrives.
-func TestAStreamCarriesItsPodsControllerChain(t *testing.T) {
-	t.Parallel()
-	f := webMirror(t)
-	web1 := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-1", Containers: []string{"app"}}}}
-	for _, scope := range []Scope{webScope, web1} {
-		got, err := resolveOf(t, f, scope)
-		require.NoError(t, err)
-		assert.Equal(t, []string{"rs-web", "dep-web"}, got.streams[0].owners)
-	}
-
-	f.store.Apply(t, pod("api-1", "uid-api-1", "node-a", controller("apps/v1", "ReplicaSet", "api-5c", "rs-api"), container{name: "app"}))
-	api1 := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "api-1"}}}
-	got, err := resolveOf(t, f, api1)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"rs-api"}, got.streams[0].owners)
-
-	f.store.Apply(t, workload("apps/v1", "ReplicaSet", "api-5c", "rs-api", controller("apps/v1", "Deployment", "api", "dep-api")))
-	got, err = resolveOf(t, f, api1)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"rs-api", "dep-api"}, got.streams[0].owners)
-}
-
-// A target carries each source's UID, which the file's chains name: a source with
-// pods carries its own as one with none does, and a source the mirror lacks, none.
+// A target carries each source's UID: a source with pods carries its own as one with
+// none does, and a source the mirror lacks, none.
 func TestATargetCarriesEachSourcesUID(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
@@ -143,10 +117,6 @@ func TestASourceBoundToAUIDReadsItsObjectAlone(t *testing.T) {
 		{Namespace: "prod", PodName: "web-1", ContainerName: "app"},
 		{Namespace: "prod", PodName: "web-2", ContainerName: "app"},
 	}, keysOf(got))
-
-	other, err := resolveOf(t, f, Scope{Sources: []ScopeSource{bound(web1, "uid-web-1-before")}})
-	require.NoError(t, err)
-	assert.Empty(t, other.pods, "a pod of another UID is not the source's")
 }
 
 // AllContainers reads every container, and previous goes through.
@@ -276,9 +246,9 @@ func TestALabelFilterWithNoNodesIsRefused(t *testing.T) {
 
 	for _, follow := range []bool{false, true} {
 		got, err := resolve(t.Context(), f, "7", "", view, follow)
-		require.NoError(t, err, "a page and a tail look in the file before they refuse")
+		require.NoError(t, err, "the caller refuses")
 		assert.EqualError(t, got.noNodes, refused)
-		assert.Equal(t, []string{"dep-web"}, got.sourceUIDs, "the file is asked for the workload's gone pods")
+		assert.Equal(t, []string{"dep-web"}, got.sourceUIDs, "a running tail judges by it whether the workload is gone")
 	}
 }
 
@@ -312,6 +282,61 @@ func TestAPreviousInstanceIsReadOnlyWhereItRestarted(t *testing.T) {
 	assert.Equal(t, []logline.StreamKey{{Namespace: "prod", PodName: "web-2", ContainerName: "app", Previous: true}}, keysOf(got))
 }
 
+// A source reads each container's previous and current instances, the previous first;
+// one with previous, the previous alone.
+func TestASourceReadsThePreviousAndCurrentInstances(t *testing.T) {
+	t.Parallel()
+	odd := web1At(2)
+	appStatus(odd)["lastState"] = map[string]any{"terminated": map[string]any{"containerID": "containerd://a\tb"}}
+	id := func(n int) string { return containerID("uid-web-1", "app", n) }
+	for name, c := range map[string]struct {
+		body            map[string]any
+		plain, previous []string
+	}{
+		"never restarted":         {body: web1At(0), plain: []string{id(0)}},
+		"restarted":               {body: web1At(2), plain: []string{id(1), id(2)}, previous: []string{id(1)}},
+		"waiting to restart":      {body: waiting(web1At(2)), plain: []string{id(1)}, previous: []string{id(1)}},
+		"an id no cursor carries": {body: odd, plain: []string{id(2)}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newMirror(t, c.body)
+			for previous, want := range map[bool][]string{false: c.plain, true: c.previous} {
+				got, err := resolveOf(t, f, podSource("web-1", previous, "app"))
+
+				require.NoError(t, err)
+				var ids []string
+				for _, st := range got.streams {
+					ids = append(ids, st.gen.instance)
+				}
+				assert.Equal(t, want, ids, "previous %v", previous)
+			}
+		})
+	}
+}
+
+// MaxStreams counts containers, so a restarted one's two instances count once.
+func TestARestartedContainerCountsOnceTowardTheMostStreams(t *testing.T) {
+	t.Parallel()
+	f := newMirror(t, workload("apps/v1", "ReplicaSet", "crash", "rs-crash", nil))
+	add := func(i int) {
+		name := "crash-" + strconv.Itoa(i)
+		f.store.Apply(t, pod(name, "uid-"+name, "node-a", controller("apps/v1", "ReplicaSet", "crash", "rs-crash"), container{name: "app", restarted: true}))
+	}
+	for i := range MaxStreams {
+		add(i)
+	}
+	scope := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourceReplicaSet, Name: "crash"}}}
+
+	got, err := resolveOf(t, f, scope)
+	require.NoError(t, err)
+	assert.Equal(t, 2*MaxStreams, len(got.streams))
+
+	add(MaxStreams)
+	_, err = resolveOf(t, f, scope)
+	assert.ErrorIs(t, err, ErrTooMany)
+}
+
 // Each stream carries the runtime id of the instance it reads, and a container
 // whose id a cursor could not carry is not read: the cluster wrote the id, and a
 // page must never hand out a cursor it would refusal.New.
@@ -332,9 +357,8 @@ func TestAStreamCarriesItsInstancesID(t *testing.T) {
 }
 
 // Each stream carries the snapshot its file row keeps once the pod is gone: the
-// pod's UID and labels, whether the container is the pod's default, when the
-// instance read started and finished, and the pod's current instance; a fetch
-// learns each Pod source's pod and its current instances too.
+// pod's UID and labels, whether the container is the pod's default, and when the
+// instance read started and finished.
 func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
 	t.Parallel()
 	f := webMirror(t)
@@ -354,7 +378,7 @@ func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Len(t, got.streams, 3)
-	current, sidecar, last := got.streams[0], got.streams[1], got.streams[2]
+	last, current, sidecar := got.streams[0], got.streams[1], got.streams[2]
 	assert.Equal(t, "uid-api", current.gen.uid)
 	assert.JSONEq(t, `{"app":"api"}`, current.labels)
 	assert.True(t, current.isDefault)
@@ -365,12 +389,6 @@ func TestResolveCarriesEachStreamsSnapshot(t *testing.T) {
 	assert.Equal(t, containerID("uid-api", "app", 0), last.gen.instance)
 	assert.Equal(t, at(0).UnixNano(), last.startedAt)
 	assert.Equal(t, at(5*time.Minute-time.Second).UnixNano(), last.finishedAt)
-	assert.Equal(t, map[string]string{"prod/api": "uid-api"}, got.pods)
-	assert.Equal(t, map[string]string{"prod/api": "app"}, got.defaults)
-	assert.Equal(t, map[string]string{
-		"prod/api/app":     containerID("uid-api", "app", 1),
-		"prod/api/sidecar": containerID("uid-api", "sidecar", 0),
-	}, got.current)
 }
 
 // A container waiting to start has no log, so its source is idle until it does;
@@ -425,6 +443,7 @@ func TestEachSourceSaysWhatItHoldsNow(t *testing.T) {
 		{ScopeSource{Namespace: "prod", Kind: SourceDeployment, Name: "web", Previous: true}, Idle},
 		{ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "bare"}, Idle},
 		{ScopeSource{Namespace: "prod", Kind: SourcePod, Name: "web-1", Previous: true}, Idle},
+		{ScopeSource{Namespace: "prod", Kind: SourceDeployment, Name: "idle", UID: "dep-web"}, Missing},
 	}
 	var view Scope
 	var want []SourceState
@@ -514,9 +533,6 @@ func TestACacheNotReadyIsRefused(t *testing.T) {
 // A read of the cluster that fails is the failure, whichever statement it fails on.
 func TestAFailedReadIsTheFailure(t *testing.T) {
 	t.Parallel()
-	// web1Elsewhere reads a container web-1 lacks, so only the pod's own reading
-	// asks where it runs.
-	web1Elsewhere := podSource("web-1", false, "db")
 	// starting opens with a previous instance, which never starts, so the check
 	// asks of the source after it.
 	starting := Scope{Sources: []ScopeSource{{Namespace: "prod", Kind: SourcePod, Name: "web-2", Previous: true}, webScope.Sources[0]}}
@@ -535,10 +551,6 @@ func TestAFailedReadIsTheFailure(t *testing.T) {
 		"the source's kind": {set: func(f *fakeService) {
 			f.queryErr, f.queryErrOn = errors.New("db closed"), "FROM kinds WHERE api_version = 'apps/v1'"
 		}, view: webScope},
-		"a pod source's query": {set: func(f *fakeService) {
-			f.queryErr, f.queryErrOn = errors.New("db closed"), "json_group_object"
-		}, view: web1Scope},
-		"a pod source's node": {set: func(f *fakeService) { f.queryErr, f.queryErrOn = errors.New("db closed"), "kind = 'Node'" }, view: web1Elsewhere},
 		"the nodes listed": {set: func(f *fakeService) {
 			f.queryErr, f.queryErrOn = errors.New("db closed"), "n.kind = 'Node' LIMIT 1"
 		}, view: nowhere},
@@ -675,7 +687,6 @@ func TestAResolveFailsWithEachOfItsReads(t *testing.T) {
 	for name, on := range map[string]string{
 		"kinds":        "FROM kinds",
 		"object":       "SELECT uid FROM objects WHERE api_version",
-		"pod's ids":    "json_group_object",
 		"first starts": "JOIN containers c ON c.pod_uid = p.uid",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -714,7 +725,7 @@ func TestEveryRefusalCarriesItsCode(t *testing.T) {
 		refusal.CodeFinished:     {errStopped},
 		refusal.CodeBadGrep:      {badGrep, longGrep},
 		refusal.CodeBadScope:     {checkFilters([]ScopeFilter{{Field: "color"}}), badKind},
-		refusal.CodeReadFailed:   {everyStreamFailed([]string{"web-1/app: refused"})},
+		refusal.CodeReadFailed:   {everyStreamFailed(unreadStreams{all: []string{"web-1/app: refused"}})},
 		refusal.CodeUnauthorized: {unauthorized},
 		refusal.CodeTooLoud:      {kubelet.LoudAt(time.Time{}).Refusal},
 	} {
@@ -735,5 +746,112 @@ func BenchmarkResolve(b *testing.B) {
 		if _, err := resolve(b.Context(), f, "7", "", webScope, false); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+// bothSources is the current and the previous log of pod's app container, the
+// previous source first with previousFirst.
+func bothSources(pod string, previousFirst bool) Scope {
+	current := ScopeSource{Namespace: "prod", Kind: SourcePod, Name: pod, Containers: []string{"app"}}
+	previous := current
+	previous.Previous = true
+	if previousFirst {
+		return Scope{Sources: []ScopeSource{previous, current}}
+	}
+	return Scope{Sources: []ScopeSource{current, previous}}
+}
+
+// Every stream carries its container's two ids as the mirror holds them, whichever
+// it reads: none running while the container waits.
+func TestAStreamCarriesItsContainersIDs(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	f.store.Apply(t, restartedWeb1())
+	f.store.Apply(t, waiting(pod("crash", "uid-crash", "node-a", nil, container{name: "app", restarted: true})))
+	workload := webScope.Sources[0]
+	workload.Previous = true
+	for name, c := range map[string]struct {
+		scope         Scope
+		current, last string
+	}{
+		"current source":           {web1Scope, containerID("uid-web-1", "app", 1), containerID("uid-web-1", "app", 0)},
+		"previous workload source": {Scope{Sources: []ScopeSource{workload}}, containerID("uid-web-1", "app", 1), containerID("uid-web-1", "app", 0)},
+		"waiting container":        {Scope{Sources: bothSources("crash", false).Sources[:1]}, "", containerID("uid-crash", "app", 0)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := resolveOf(t, f, c.scope)
+
+			require.NoError(t, err)
+			require.NotEmpty(t, got.streams)
+			for _, st := range got.streams {
+				assert.Equal(t, c.current, st.current)
+				assert.Equal(t, c.last, st.last)
+			}
+		})
+	}
+}
+
+// A waiting container's current and previous logs are one instance, handed out once
+// and served by a plain request: each source keeps its state, and the stream says a
+// current source leads to it, whichever comes first.
+func TestAnInstanceTwoSourcesLeadToIsHandedOutOnce(t *testing.T) {
+	t.Parallel()
+	f := newMirror(t, waiting(pod("crash", "uid-crash", "node-a", nil, container{name: "app", restarted: true})))
+	for _, previousFirst := range []bool{false, true} {
+		got, err := resolveOf(t, f, bothSources("crash", previousFirst))
+
+		require.NoError(t, err)
+		require.Len(t, got.streams, 1)
+		assert.False(t, got.streams[0].lineKey().Previous)
+		assert.True(t, got.streams[0].fromCurrent)
+		assert.Equal(t, []SourceState{Reading, Reading}, got.states)
+	}
+	got, err := resolveOf(t, f, Scope{Sources: bothSources("crash", true).Sources[:1]})
+	require.NoError(t, err)
+	assert.False(t, got.streams[0].fromCurrent)
+}
+
+// A container two sources lead to through one instance counts once toward MaxStreams.
+func TestAnInstanceCountsOnceTowardTheMostStreams(t *testing.T) {
+	t.Parallel()
+	f := webMirror(t)
+	for i := range MaxStreams {
+		name := "crash-" + strconv.Itoa(i)
+		f.store.Apply(t, waiting(pod(name, "uid-"+name, "node-a", controller("apps/v1", "ReplicaSet", "crash", "rs-crash"), container{name: "app", restarted: true})))
+	}
+	f.store.Apply(t, workload("apps/v1", "ReplicaSet", "crash", "rs-crash", nil))
+	current := ScopeSource{Namespace: "prod", Kind: SourceReplicaSet, Name: "crash"}
+	previous := current
+	previous.Previous = true
+
+	got, err := resolveOf(t, f, Scope{Sources: []ScopeSource{current, previous}})
+
+	require.NoError(t, err)
+	assert.Len(t, got.streams, MaxStreams)
+}
+
+// The request that serves an instance follows from its container's two ids.
+func TestTheAskFollowsFromTheContainersIDs(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		current, last, state string
+		want                 ask
+		finished             bool
+	}{
+		"running":                {current: "a", last: "z", state: stateRunning, want: askPlain},
+		"terminated":             {current: "a", state: stateTerminated, want: askPlain, finished: true},
+		"last while it waits":    {last: "a", state: stateWaiting, want: askPlain, finished: true},
+		"last, another running":  {current: "b", last: "a", state: stateRunning, want: askPrevious, finished: true},
+		"last, another finished": {current: "b", last: "a", state: stateTerminated, want: askPrevious, finished: true},
+		"neither":                {current: "c", last: "b", state: stateRunning, want: askNone, finished: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			st := stream{gen: generation{instance: "a", state: c.state}, current: c.current, last: c.last}
+
+			assert.Equal(t, c.want, st.ask())
+			assert.Equal(t, c.finished, st.finished())
+			assert.Equal(t, c.want == askPrevious, st.log().Previous)
+		})
 	}
 }

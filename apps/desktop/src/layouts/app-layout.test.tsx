@@ -40,18 +40,10 @@ vi.mock('@/components/shell/context-omnibox/omnibox', () => ({
   ContextOmnibox: () => <div data-testid="context-omnibox" />,
 }));
 // The dialogs host mounts the real overlay panels (which need the GraphQL/clusters
-// provider stack); stub it — this test is about chrome placement, not dialogs. The
-// stub reads the focused view, which the inbox's Investigate in chat clears, so it
-// throws if the host leaves its provider.
-vi.mock('@/components/shell/app-dialogs', async () => {
-  const { useLogsView } = await import('@/lib/logs-view');
-  return {
-    AppDialogs: () => {
-      useLogsView();
-      return <div data-testid="app-dialogs" />;
-    },
-  };
-});
+// provider stack); stub it — this test is about chrome placement, not dialogs.
+vi.mock('@/components/shell/app-dialogs', () => ({
+  AppDialogs: () => <div data-testid="app-dialogs" />,
+}));
 vi.mock('@/components/shell/app-bar/settings-button', () => ({
   SettingsButton: () => <div data-testid="settings-button" />,
 }));
@@ -64,14 +56,8 @@ vi.mock('@/components/shell/update-notice', () => ({
 const { logWindowsMounted } = vi.hoisted(() => ({ logWindowsMounted: { current: false } }));
 vi.mock('@/lib/log-windows', async (importOriginal) => {
   const { LogWindowsContext, useLogWindows } = await importOriginal<typeof import('@/lib/log-windows')>();
-  const value = {
-    ready: true,
-    windowOf: () => undefined,
-    open: () => {},
-    openObject: () => {},
-    focus: () => {},
-    shownWindowOf: () => null,
-  };
+  const { fakeLogWindows } = await import('@/test-utils');
+  const { value } = fakeLogWindows();
   return {
     useLogWindows,
     LogWindowsProvider: ({ children }: { children: import('react').ReactNode }) => {
@@ -247,7 +233,7 @@ describe('AppLayout', () => {
     expect(bands.indexOf(notice)).toBeLessThan(bands.indexOf(contentRowOf(container)));
   });
 
-  it('mounts the dialogs host outside the content row, inside the focused view’s provider', async () => {
+  it('mounts the dialogs host outside the content row', async () => {
     const { container } = await renderWithRouter(buildTree(), '/');
     const host = screen.getByTestId('app-dialogs');
     expect(contentRowOf(container).contains(host)).toBe(false);

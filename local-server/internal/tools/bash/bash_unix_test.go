@@ -67,17 +67,17 @@ func TestNewFindsBashOrDeclines(t *testing.T) {
 	require.NoError(t, os.Symlink(bash, filepath.Join(bin, "bash")))
 	t.Setenv("SHELL", "")
 	t.Setenv("PATH", bin)
-	_, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	_, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	assert.True(t, ok)
 
 	t.Setenv("PATH", "")
-	_, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	_, ok = New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	assert.False(t, ok)
 
 	// A bash with no home to start in is no tool either.
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", "")
-	_, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	_, ok = New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	assert.False(t, ok)
 }
 
@@ -106,7 +106,7 @@ func TestTheShellIsTheLoginShellWhenItIsZshOrBash(t *testing.T) {
 		"":                           {onPath, "bash"},
 	} {
 		t.Setenv("SHELL", shell)
-		tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+		tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 		require.True(t, ok, shell)
 		assert.Equal(t, want.path, tl.shell, shell)
 		assert.Equal(t, want.kind, tl.kind, shell)
@@ -115,7 +115,7 @@ func TestTheShellIsTheLoginShellWhenItIsZshOrBash(t *testing.T) {
 	notExecutable := filepath.Join(t.TempDir(), "zsh")
 	require.NoError(t, os.WriteFile(notExecutable, nil, 0o644))
 	t.Setenv("SHELL", notExecutable)
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	assert.Equal(t, onPath, tl.shell)
 }
@@ -182,7 +182,7 @@ func TestACommandOutsideTheSandboxStartsNoUntrustedShell(t *testing.T) {
 	assert.Equal(t, []string{"/bin/sh"}, asked)
 }
 
-// New reads the version off the bash it found, and a bash whose version cannot be
+// The version is read off the bash New found, and a bash whose version cannot be
 // read is still offered, unnamed: the version is a hint to the model, not the gate.
 func TestNewReadsTheBashVersion(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
@@ -195,10 +195,137 @@ func TestNewReadsTheBashVersion(t *testing.T) {
 		bin := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(bin, "bash"), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
 		t.Setenv("PATH", bin)
-		tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+		tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 		require.True(t, ok, script)
-		assert.Equal(t, want, tl.version, script)
+		assert.Equal(t, want, tl.version(t.Context()), script)
 	}
+}
+
+// bashOnPath makes a script the bash New finds.
+func bashOnPath(t *testing.T, script string) {
+	t.Helper()
+	bin := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "bash"), []byte("#!/bin/sh\n"+script+"\n"), 0o755))
+	t.Setenv("SHELL", "")
+	t.Setenv("PATH", bin)
+}
+
+// New does not run bash for its version, so a slow one cannot hold up the start.
+// The first prompt does, once for every prompt.
+func TestTheFirstPromptReadsTheVersion(t *testing.T) {
+	// bashOnPath sets the process's environment, so this test stays serial.
+	runs := filepath.Join(t.TempDir(), "runs")
+	bashOnPath(t, "echo run >> "+outsidetest.ShellQuote(runs)+"\necho 'GNU bash, version 3.2.57(1)-release'")
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	require.True(t, ok)
+	assert.NoFileExists(t, runs)
+
+	first := tl.Prompt(t.Context())
+	assert.Contains(t, first, "- Shell: bash 3.2\n")
+	assert.Contains(t, first, "older than bash 4")
+	assert.Equal(t, first, tl.Prompt(t.Context()))
+	got, err := os.ReadFile(runs)
+	require.NoError(t, err)
+	assert.Equal(t, "run\n", string(got))
+}
+
+// A shell can change between New and the first prompt, so the version read asks
+// again and does not run one refused.
+func TestTheVersionReadRunsNoShellThatLostItsTrust(t *testing.T) {
+	// The logger and the environment are the process's, so this test stays serial.
+	logs := testutil.CaptureLogs(t)
+	runs := filepath.Join(t.TempDir(), "runs")
+	bashOnPath(t, "echo run >> "+outsidetest.ShellQuote(runs)+"\necho 'GNU bash, version 3.2.57(1)-release'")
+	trust := true
+	trusted := func(string) bool { return trust }
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, trusted, nil, nil, nil, Cloud{})
+	require.True(t, ok)
+
+	trust = false
+	assert.Contains(t, tl.Prompt(t.Context()), "- Shell: bash\n")
+	assert.NoFileExists(t, runs)
+	assert.Contains(t, logs.String(), "not trusted")
+}
+
+// A version that cannot be read is logged, and the prompt goes without it.
+func TestAFailedVersionReadIsLogged(t *testing.T) {
+	for name, script := range map[string]string{"not bash": "echo 'not bash'", "fails": "exit 1"} {
+		t.Run(name, func(t *testing.T) {
+			// The logger and the environment are the process's, so this test stays serial.
+			logs := testutil.CaptureLogs(t)
+			bashOnPath(t, script)
+			tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+			require.True(t, ok)
+			assert.Contains(t, tl.Prompt(t.Context()), "- Shell: bash\n")
+			assert.Contains(t, logs.String(), "the version was not read")
+		})
+	}
+}
+
+// A turn cancelled while bash is slow stops waiting at once. The read goes on, and
+// the next prompt has its answer.
+func TestACancelledTurnStopsWaitingForTheVersion(t *testing.T) {
+	// bashOnPath sets the process's environment, so this test stays serial.
+	h := newHolder(t)
+	fifo := filepath.Join(t.TempDir(), "release")
+	require.NoError(t, syscall.Mkfifo(fifo, 0o600))
+	// O_RDWR never waits for a reader.
+	release, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = release.Close() })
+	bashOnPath(t, "echo started > "+outsidetest.ShellQuote(h.path)+"; read -r _ < "+outsidetest.ShellQuote(fifo)+
+		"\necho 'GNU bash, version 3.2.57(1)-release'")
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	require.True(t, ok)
+	turn, cancel := context.WithCancel(t.Context())
+	prompt := make(chan string, 1)
+	go func() { prompt <- tl.Prompt(turn) }()
+	testutil.Recv(t, h.line, "bash to start")
+
+	cancel()
+	assert.Contains(t, testutil.Recv(t, prompt, "the cancelled turn's prompt"), "- Shell: bash\n")
+
+	_, err = release.WriteString("go\n")
+	require.NoError(t, err)
+	assert.Contains(t, tl.Prompt(t.Context()), "- Shell: bash 3.2\n")
+}
+
+// A quit ends a prompt waiting on a stuck version read, and is not logged as a
+// failure.
+func TestAQuitStopsTheVersionRead(t *testing.T) {
+	// The logger and the environment are the process's, so this test stays serial.
+	logs := testutil.CaptureLogs(t)
+	h := newHolder(t)
+	bashOnPath(t, "echo started > "+outsidetest.ShellQuote(h.path)+blocked(t))
+	ctx, quit := context.WithCancel(t.Context())
+	tl, ok := New(ctx, Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	require.True(t, ok)
+	prompt := make(chan string, 1)
+	go func() { prompt <- tl.Prompt(t.Context()) }()
+	testutil.Recv(t, h.line, "bash to start")
+
+	quit()
+	assert.Contains(t, testutil.Recv(t, prompt, "the prompt"), "- Shell: bash\n")
+	assert.Empty(t, logs.String())
+}
+
+// A quit ends a stuck search for the shell, and is not logged as one that timed
+// out.
+func TestAQuitStopsTheShellSearch(t *testing.T) {
+	// The logger is the process's, so this test stays serial.
+	logs := testutil.CaptureLogs(t)
+	ctx, quit := context.WithCancel(t.Context())
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	trusted := func(string) bool {
+		quit()
+		<-stuck
+		return false
+	}
+
+	_, ok := New(ctx, Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, trusted, nil, nil, nil, Cloud{})
+	assert.False(t, ok)
+	assert.Empty(t, logs.String())
 }
 
 // holder is a FIFO a command's sleep greets the test through, with the sleep's
@@ -390,12 +517,12 @@ func TestACommandSeesKubetailsOwnVariables(t *testing.T) {
 	// t.Setenv sets the process's environment, so this test stays serial.
 	t.Setenv("SHELL", "")
 	line := `echo "$KUBETAIL/$KUBETAIL_SERVER_PID/${KUBETAIL_DESKTOP_PID-unset}"`
-	tl, ok := New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 4242, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok := New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 4242, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	r := run(t.Context(), tl.spec(line, 1024))
 	assert.Equal(t, "1/"+strconv.Itoa(os.Getpid())+"/4242\n", r.Output)
 
-	tl, ok = New(Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
+	tl, ok = New(t.Context(), Paths{ShellDir: t.TempDir()}, rundir.Paths{}, 0, nil, nil, nil, nil, nil, Cloud{})
 	require.True(t, ok)
 	r = run(t.Context(), tl.spec(line, 1024))
 	assert.Equal(t, "1/"+strconv.Itoa(os.Getpid())+"/unset\n", r.Output)
@@ -429,7 +556,7 @@ func TestMain(m *testing.M) {
 			}
 		},
 		"version": func(program string) {
-			readVersion(program)
+			readVersion(context.Background(), nil, program)
 		},
 	})
 	if len(os.Args) > 1 && os.Args[1] == clientCommand {

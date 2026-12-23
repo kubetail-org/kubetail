@@ -11,25 +11,11 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
-// The focused view: the one log view a window draws in full, in chat mode's right
-// sidebar. It is a call of a chat, the call's id and the view Local-Server resolved:
-// a LogsView call's action, or a LogsRead or LogsWatch call's View around this. It is held
-// beside the right sidebar's state. It is chrome, not what the window
-// is looking at, so it is out of the URL and not persisted: a new window opens with
-// none. `set` also opens the right sidebar, since a view set with the panel closed is
-// a view nobody sees. The grep the user applies from the viewer's toolbar is held here,
-// not in the panel, so it outlives the panel's unmount while the sidebar is collapsed.
-// `viewport` is where the viewer writes what is on screen, one per window, which the
-// composer pulls at send.
-import { createContext, useContext, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
-
+// A log view: what a log window or a transcript card reads, as the action Local-Server
+// resolved for a chat's call, or one built here for an object.
 import type { ChatToolCall } from '@/lib/chats';
-import type { LogViewportHandle } from '@/lib/log-viewport';
-import { createLogViewportHandle } from '@/lib/log-viewport';
 import { logsSourceKind } from '@/lib/object-actions';
 import type { ObjectRef } from '@/lib/object-actions';
-import { useRightSidebar } from '@/lib/right-sidebar';
 
 export type LogsViewAction = NonNullable<NonNullable<ChatToolCall['action']>['logsView']>;
 
@@ -46,12 +32,10 @@ export type LogsView = {
   chatId: string;
   callId: string;
   action: LogsViewAction;
-  /** The grep the user applied over the action's; unset until they do. */
-  grep?: string;
 };
 
 /**
- * The view a call opens, as its card's Expand or View around this sets it: a LogsView
+ * The view a call opens, as its card's Expand or View around this opens it: a LogsView
  * call's action, a LogsRead call's view around, or a LogsWatch task's, which arrives
  * when the watch ends. Null for any other call.
  */
@@ -60,6 +44,14 @@ export function viewOfCall(call: Pick<ChatToolCall, 'action' | 'background'>): L
   if (call.action?.logsRead) return call.action.logsRead.viewAround;
   if (call.action?.logsWatch) return call.background?.viewAround ?? null;
   return null;
+}
+
+/**
+ * Whether a view follows the log on its card: a tail pinned to the end, while it is its chat's
+ * newest view. `until` is the next view's `resolvedAt`, null for the newest.
+ */
+export function runsLive({ anchor, pinToEnd }: LogsViewAction, until: string | null): boolean {
+  return anchor.kind === 'Tail' && pinToEnd && until === null;
 }
 
 const TAIL: LogsViewAction['anchor'] = { kind: 'Tail', at: null };
@@ -83,41 +75,4 @@ export function objectLogsAction(
     pinToEnd: true,
     resolvedAt: '',
   };
-}
-
-type LogsViewContextValue = {
-  view: LogsView | null;
-  /** Focuses a view, keeping the user's grep when it is the call already focused. */
-  set: (view: LogsView) => void;
-  setGrep: (grep: string) => void;
-  clear: () => void;
-  viewport: LogViewportHandle;
-};
-
-const LogsViewContext = createContext<LogsViewContextValue | null>(null);
-
-export function LogsViewProvider({ children }: { children: ReactNode }) {
-  const [view, setView] = useState<LogsView | null>(null);
-  const [viewport] = useState(createLogViewportHandle);
-  const { show } = useRightSidebar();
-  const value = useMemo<LogsViewContextValue>(
-    () => ({
-      view,
-      set: (next) => {
-        setView((last) => (last?.callId === next.callId ? { ...next, grep: last.grep } : next));
-        show();
-      },
-      setGrep: (grep) => setView((last) => last && { ...last, grep }),
-      clear: () => setView(null),
-      viewport,
-    }),
-    [view, show, viewport],
-  );
-  return <LogsViewContext.Provider value={value}>{children}</LogsViewContext.Provider>;
-}
-
-export function useLogsView(): LogsViewContextValue {
-  const ctx = useContext(LogsViewContext);
-  if (!ctx) throw new Error('useLogsView must be used within a LogsViewProvider');
-  return ctx;
 }

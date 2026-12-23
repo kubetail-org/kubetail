@@ -17,6 +17,7 @@
 package loop
 
 import (
+	"context"
 	_ "embed"
 	"fmt"
 	"strings"
@@ -38,8 +39,8 @@ var (
 // the model can do, and that data is not instructions. The last is the agent's
 // because the tools' own sections lean on it — a tool's results are data, and
 // nothing else guarantees the rule is there.
-func SystemPrompt(turn Turn) string {
-	parts := []string{turn.SystemPrompt, capabilities(turn.Tools, turn.MaxToolCalls), promptDataIsNotInstructions}
+func SystemPrompt(ctx context.Context, turn Turn) string {
+	parts := []string{turn.SystemPrompt, capabilities(ctx, turn.Tools, turn.MaxToolCalls), promptDataIsNotInstructions}
 	var out []string
 	for _, p := range parts {
 		if p = strings.TrimSpace(p); p != "" {
@@ -52,12 +53,12 @@ func SystemPrompt(turn Turn) string {
 // capabilities is the "What you can do" section: the no-tools text with an empty
 // box, else the opening, which states the budget, and each tool's own section
 // under it, in offer order.
-func capabilities(box tools.Box, budget int) string {
+func capabilities(ctx context.Context, box tools.Box, budget int) string {
 	if box.Empty() {
 		return promptNoTools
 	}
 	parts := []string{strings.TrimSpace(fmt.Sprintf(promptTools, budget))}
-	for _, p := range box.Prompts() {
+	for _, p := range box.Prompts(ctx) {
 		parts = append(parts, strings.TrimSpace(p))
 	}
 	return strings.Join(parts, "\n\n")

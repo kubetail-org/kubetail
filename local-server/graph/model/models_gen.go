@@ -153,7 +153,7 @@ type LogsFetchInput struct {
 	After  *LogsPaddingInput `json:"after,omitempty"`
 	// Required on a first page, omitted on a continuation: there is no default.
 	PageFrom *logs.PageFrom `json:"pageFrom,omitempty"`
-	// A line the caller has of each stream, by its `cursor`: with `First`, or beside a `next` or `follow`, that stream reads from strictly past it; with `Last`, from strictly before it. Every other stream reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its stream is read, so a stream whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count.
+	// A line the caller has of each container, by its `cursor`: with `First`, or beside a `next` or `follow`, that container reads from strictly past it; with `Last`, from strictly before it. Every other container reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its container is read, so a container whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count.
 	Seen []string `json:"seen,omitempty"`
 	// A page's `prev`, `next` or `follow` as it came. It holds the scope and the window, so sending either beside it is refused.
 	Cursor *string `json:"cursor,omitempty"`
@@ -217,7 +217,7 @@ type LogsTailInput struct {
 	Scope *logs.Scope `json:"scope,omitempty"`
 	// A start: that moment's lines included. Refused beside `cursor`.
 	Since *time.Time `json:"since,omitempty"`
-	// The last line the caller has of each stream, by its `cursor`: that stream reads past it, and a stream not named reads from the start. Refused alone.
+	// The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start. Refused alone.
 	Seen []string `json:"seen,omitempty"`
 	// A page's `next` or `follow`: each stream reads past where that page left it, and on past the page's window.
 	Cursor *string `json:"cursor,omitempty"`

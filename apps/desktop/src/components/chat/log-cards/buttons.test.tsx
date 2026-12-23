@@ -12,60 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { fireEvent, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { AppMode } from '@/lib/app-mode';
 import type { CallSource, LogWindow } from '@/lib/log-windows';
-import type { LogsView } from '@/lib/logs-view';
+import { fakeLogWindows } from '@/test-utils';
 
 const { LogWindowsContext } = await import('@/lib/log-windows');
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
-const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
-const { LogsViewButtons, useViewPlace } = await import('./buttons');
+const { LogsViewButtons, MovedViewButtons, useViewPlace } = await import('./buttons');
 
-const view: LogsView = {
-  clusterId: 'cluster-1',
-  chatId: 'chat-1',
-  callId: 'call-1',
-  action: {
-    sources: [
-      { namespace: 'prod', kind: 'Pod', name: 'web-0', containers: [], allContainers: false, previous: false, uid: '' },
-    ],
-    filters: [],
-    grep: '',
-    anchor: { kind: 'Tail', at: null },
-    pinToEnd: true,
-    resolvedAt: '2026-10-08T14:04:00Z',
-  },
-};
-
-const open = vi.fn();
-const focus = vi.fn();
+const { windows: calls, value: logWindows } = fakeLogWindows();
+const { open, focus, close } = logWindows;
 
 function Card({ mode, clusterID }: { mode: AppMode; clusterID: string | undefined }) {
   const place = useViewPlace('chat-1', 'call-1', mode);
-  const { view: focused, set } = useLogsView();
-  const { close } = useRightSidebar();
   return (
     <>
       <output data-testid="place">{place}</output>
-      <output data-testid="focused">{focused?.callId ?? 'none'}</output>
       {mode === 'chat' && (
-        <LogsViewButtons
-          label="Expand"
-          place={place}
-          chatID="chat-1"
-          callID="call-1"
-          clusterID={clusterID}
-          action={view.action}
-        />
+        <LogsViewButtons label="Expand" place={place} chatID="chat-1" callID="call-1" clusterID={clusterID} />
       )}
-      <button type="button" onClick={() => set(view)}>
-        focus it
-      </button>
-      <button type="button" onClick={close}>
-        collapse
-      </button>
     </>
   );
 }
@@ -75,25 +41,14 @@ const draw = ({
   windows = [],
   clusterID = 'cluster-1',
   ready = true,
-}: { mode?: AppMode; windows?: LogWindow<CallSource>[]; clusterID?: string | null; ready?: boolean } = {}) =>
-  render(
-    <RightSidebarProvider mode={mode}>
-      <LogsViewProvider>
-        <LogWindowsContext.Provider
-          value={{
-            ready,
-            windowOf: (chatId, callId) => windows.find((w) => w.chatId === chatId && w.callId === callId),
-            open,
-            openObject: vi.fn(),
-            focus,
-            shownWindowOf: () => null,
-          }}
-        >
-          <Card mode={mode} clusterID={clusterID ?? undefined} />
-        </LogWindowsContext.Provider>
-      </LogsViewProvider>
-    </RightSidebarProvider>,
+}: { mode?: AppMode; windows?: LogWindow<CallSource>[]; clusterID?: string | null; ready?: boolean } = {}) => {
+  calls.splice(0, calls.length, ...windows);
+  return render(
+    <LogWindowsContext.Provider value={{ ...logWindows, ready }}>
+      <Card mode={mode} clusterID={clusterID ?? undefined} />
+    </LogWindowsContext.Provider>,
   );
+};
 
 const inWindow: LogWindow<CallSource> = {
   type: 'call',
@@ -107,28 +62,15 @@ const inWindow: LogWindow<CallSource> = {
 beforeEach(() => {
   open.mockReset();
   focus.mockReset();
-  localStorage.clear();
+  close.mockReset();
 });
 
 describe('a view’s place', () => {
-  it('is its card: the card’s button and Open in window, each acting on the view', () => {
+  it('is its card, whose button opens the call in a window', () => {
     draw();
     expect(screen.getByTestId('place')).toHaveTextContent('card');
-    fireEvent.click(screen.getByRole('button', { name: 'Open in window' }));
-    expect(open).toHaveBeenCalledWith(view);
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
-    expect(screen.getByTestId('focused')).toHaveTextContent('call-1');
-  });
-
-  it('is the sidebar while the call is focused and the sidebar is open, with no buttons', () => {
-    draw();
-    fireEvent.click(screen.getByText('focus it'));
-    expect(screen.getByTestId('place')).toHaveTextContent('sidebar');
-    expect(screen.getByText('Showing in the sidebar')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Open in window' })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByText('collapse'));
-    expect(screen.getByTestId('place')).toHaveTextContent('card');
+    expect(open).toHaveBeenCalledWith({ clusterId: 'cluster-1', chatId: 'chat-1', callId: 'call-1' });
   });
 
   it('is a window while its call has one, with Show window surfacing it', () => {
@@ -143,21 +85,42 @@ describe('a view’s place', () => {
   it('is its card on the dashboard, whatever holds the call, with no buttons', () => {
     draw({ mode: 'dashboard', windows: [inWindow] });
     expect(screen.getByTestId('place')).toHaveTextContent('card');
-    expect(screen.queryByRole('button', { name: /Expand|Open in window|Show window/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Expand|Show window/ })).not.toBeInTheDocument();
   });
 
-  it('holds both buttons until the view is known', () => {
+  it('holds its button until the chat’s cluster is known', () => {
     draw({ clusterID: null });
     expect(screen.getByRole('button', { name: 'Expand' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Open in window' })).toBeDisabled();
   });
 
-  it('holds the window buttons, and not Expand, until the provider is ready', () => {
+  it('holds its button until the provider is ready', () => {
     draw({ ready: false });
-    expect(screen.getByRole('button', { name: 'Expand' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Open in window' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Expand' })).toBeDisabled();
 
     draw({ ready: false, windows: [inWindow] });
     expect(screen.getByRole('button', { name: 'Show window' })).toBeDisabled();
+  });
+});
+
+describe('the buttons of a view in a window', () => {
+  const drawMoved = (ready: boolean) =>
+    render(
+      <LogWindowsContext.Provider value={{ ...logWindows, ready }}>
+        <MovedViewButtons chatID="chat-1" callID="call-1" />
+      </LogWindowsContext.Provider>,
+    );
+
+  it('surface the window, or close it', () => {
+    drawMoved(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Show window' }));
+    expect(focus).toHaveBeenCalledWith('chat-1', 'call-1');
+    expect(close).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Move back to chat' }));
+    expect(close).toHaveBeenCalledWith('chat-1', 'call-1');
+  });
+
+  it('wait until the provider is ready', () => {
+    drawMoved(false);
+    screen.getAllByRole('button').forEach((button) => expect(button).toBeDisabled());
   });
 });

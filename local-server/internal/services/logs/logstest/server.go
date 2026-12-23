@@ -76,11 +76,13 @@ var ErrBroken = errors.New("connection reset")
 
 // Denial is a refusal the server answers with: an HTTP status and a message.
 // PodGone is the API server's own answer that the pod does not exist: a Status
-// of reason NotFound naming the pod.
+// of reason NotFound naming the pod. Late is a failure the kubelet met once its answer
+// had begun: the status is a 200, and the message ends the body, after the log's lines.
 type Denial struct {
 	Code    int
 	Message string
 	PodGone bool
+	Late    bool
 }
 
 // New is an empty server whose Part is the runtime's 16 KiB.
@@ -130,6 +132,14 @@ func (s *Server) Add(key string, lines ...string) {
 	defer s.Mu.Unlock()
 	s.Logs[key] = append(s.Logs[key], lines...)
 	s.Wake(key)
+}
+
+// Restart has key's container run its next instance, writing lines: the log it had
+// becomes its previous one. An open follow of the old instance stays open.
+func (s *Server) Restart(key string, lines ...string) {
+	s.Mu.Lock()
+	defer s.Mu.Unlock()
+	s.Logs[key+"/previous"], s.Logs[key] = s.Logs[key], lines
 }
 
 // Rotate drops key's lines before d past 10:00, as a rotation drops the oldest.
@@ -223,7 +233,7 @@ func keyOf(path string, q url.Values) string {
 // bytes arrive as the server wrote them. It never follows.
 func (s *Server) Get(_ context.Context, path string, q url.Values) (io.ReadCloser, error) {
 	text, _, broken, refused := s.serve(keyOf(path, q), q)
-	if refused != nil {
+	if refused != nil && !refused.Late {
 		return nil, s.Refused(*refused)
 	}
 	if broken {
@@ -241,7 +251,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text, n, broken, refused := s.serve(key, r.URL.Query())
-	if refused != nil {
+	if refused != nil && !refused.Late {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(refused.Code)
 		if refused.PodGone {
@@ -257,7 +267,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.(http.Flusher).Flush()
 		panic(http.ErrAbortHandler)
 	}
-	if r.URL.Query().Get("follow") != "true" {
+	if refused != nil || r.URL.Query().Get("follow") != "true" {
 		return
 	}
 	w.(http.Flusher).Flush()
@@ -291,7 +301,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // serve is key's log as the request's parameters cut it, how many lines the log
-// held, and whether its body breaks after it, or the refusal set for key, after the
+// held, whether its body breaks after it, and the refusal set for key, after the
 // request is counted and the hook has run. As the kubelet's: sinceTime is whole
 // seconds and filters from the file's first line, and tailLines counts a long line's
 // parts.
@@ -318,7 +328,7 @@ func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
 	}
 	part := s.Part
 	s.Mu.Unlock()
-	if isRefused {
+	if isRefused && !refused.Late {
 		return "", 0, false, &refused
 	}
 	if since := q.Get("sinceTime"); since != "" {
@@ -359,6 +369,9 @@ func (s *Server) serve(key string, q url.Values) (string, int, bool, *Denial) {
 	if limit := q.Get("limitBytes"); limit != "" {
 		n, _ := strconv.Atoi(limit)
 		text = text[:min(n, len(text))]
+	}
+	if isRefused {
+		return text + refused.Message, held, false, &refused
 	}
 	return text, held, broken >= 0, nil
 }

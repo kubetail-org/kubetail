@@ -56,8 +56,8 @@ func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	assert.Empty(t, r.github.userRequests())
 
 	for _, bad := range []string{
-		`not json`, `{"v":1}`, `{"v":1,"token":"","login":"octocat"}`, `{"v":1,"token":"` + storedToken + `"}`,
-		`{"v":0,"token":"` + storedToken + `","login":"octocat"}`, `{"v":1,"token":42,"login":"octocat"}`,
+		`not json`, `{"schemaVersion":1}`, `{"schemaVersion":1,"token":"","login":"octocat"}`, `{"schemaVersion":1,"token":"` + storedToken + `"}`,
+		`{"schemaVersion":0,"token":"` + storedToken + `","login":"octocat"}`, `{"schemaVersion":1,"token":42,"login":"octocat"}`,
 	} {
 		r.keyring.put(tokenAccount, bad)
 
@@ -69,12 +69,32 @@ func TestNewRestoresWhatTheKeyringHolds(t *testing.T) {
 	}
 }
 
+// The raw entry is what a later build reads, so its keys are pinned here.
+func TestASavedEntryIsStampedSchemaVersion(t *testing.T) {
+	k := newFakeKeyring()
+	require.NoError(t, saveEntry(k, "t", "octocat"))
+	raw, err := k.Get(tokenAccount)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"schemaVersion":1,"token":"t","login":"octocat"}`, raw)
+}
+
+// desktop/v0.1.2 stamped the entry `v`: an upgrade keeps the connection.
+func TestAnEntryStampedVIsRestored(t *testing.T) {
+	r := newRig(t)
+	r.keyring.put(tokenAccount, `{"v":1,"token":"`+storedToken+`","login":"octocat"}`)
+
+	st := r.restart().State()
+
+	assert.Equal(t, connectors.Connected, st.Phase)
+	assert.Equal(t, "octocat", st.Name)
+}
+
 // An entry a newer Kubetail wrote is left in place, whatever its shape: that
 // Kubetail reads it again.
 func TestANewerEntryIsLeft(t *testing.T) {
 	for _, newer := range []string{
-		`{"v":2,"token":"gho_newer","login":"octocat","host":"x"}`,
-		`{"v":2,"token":{"value":"gho_newer"}}`,
+		`{"schemaVersion":2,"token":"gho_newer","login":"octocat","host":"x"}`,
+		`{"schemaVersion":2,"token":{"value":"gho_newer"}}`,
 	} {
 		r := newRig(t)
 		r.keyring.put(tokenAccount, newer)

@@ -195,10 +195,12 @@ func (w *writer) answer(batches []batch, err error) {
 	}
 }
 
-// writeBatches files every batch, each extending its tail's chunk, then trims each
-// stream they wrote that has finished.
+// writeBatches files every batch, each extending its tail's chunk, but for lines that
+// may be the next instance's, which it takes out of their batch, so nothing counts them as
+// written. It then trims each stream they wrote that has finished.
 func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]tailState, batches []batch) error {
-	for _, b := range batches {
+	for i := range batches {
+		b := &batches[i]
 		s, ok := tails[b.tail]
 		if !ok {
 			s = tailState{prev: b.tail.prev, atBeginning: b.tail.atBeginning}
@@ -208,7 +210,20 @@ func writeBatches(ctx context.Context, st stmts, ret Retention, tails map[*Tail]
 			// its chunk.
 			b.lines = nil
 		}
-		s, err := writeBatch(ctx, st, ret, b, s)
+		if len(b.lines) > 0 {
+			from := b.lines[0].Pos
+			if s.chunk != nil {
+				from = s.chunk.From
+			}
+			drop, err := unproven(ctx, st, b.tail.stream, from)
+			if err != nil {
+				return err
+			}
+			if drop {
+				b.lines = nil
+			}
+		}
+		s, err := writeBatch(ctx, st, ret, *b, s)
 		if err != nil {
 			return err
 		}

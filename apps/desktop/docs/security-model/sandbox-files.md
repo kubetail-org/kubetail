@@ -340,7 +340,7 @@ A command the sandbox confines runs without asking, so the sandbox is the gate b
 - `TestAFolderCheckReadsOneSnapshot` — a typed `PATH` folder expands over the home of the boundaries the check reads, also when a `SetShellPath` lands during the check.
 - `TestTrustedShellTrustsOnlyAShellTheUserCannotChange`, `TestTheUserCanWriteWhatTheyOwn`, `TestAFilesModeTellsWhoMayWriteIt`, `TestAFileWithAnACLCountsAsWritable`, `TestAFileWithAnAllowACLCountsAsWritable`, `TestALinksTargetClimbsOnlyFromItsOwnFolder` — a shell is trusted only as a native binary the user cannot write, in a system folder, reached through folders they cannot write; a program or a link in a folder of theirs, a `..` in the spelling or after a name in a target, a dangling link, a script and a denied folder are not.
 - `TestAccountShellPassesOverAnUntrustedShell`, `TestAccountShellFallsBackToTheSystemsShellOfTheSameName`, `TestFindShellPassesOverAnUntrustedShell` — the login shell and the bash tool's give way to the system's own when untrusted.
-- `TestTheSnapshotRunsNoShellThatLostItsTrust`, `TestACommandOutsideTheSandboxStartsNoUntrustedShell` — the bash tool asks again at each launch outside the sandbox.
+- `TestTheSnapshotRunsNoShellThatLostItsTrust`, `TestTheVersionReadRunsNoShellThatLostItsTrust`, `TestACommandOutsideTheSandboxStartsNoUntrustedShell` — the bash tool asks again at each launch outside the sandbox.
 - `TestACredentialProcessRunsTheSystemsShNotOneOnPath`, `TestACredentialProcessRunsOnlyUnderATrustedSh` — a `credential_process` runs under `/bin/sh`, and only while it is trusted.
 - `TestSandboxUntrustedShellGetAnswersTheShellPassedOver`, `says when the login shell is not the one Kubetail runs, its name spelled` — Settings names the login shell passed over.
 

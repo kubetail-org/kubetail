@@ -437,6 +437,8 @@ export function stubResizeObserver() {
         this.cb([], this);
       }
 
+      unobserve() {}
+
       disconnect() {}
     },
   );
@@ -480,7 +482,7 @@ export function expectProseText(el: HTMLElement) {
 }
 
 // A `LogWindowsContext` value for a suite that draws what reads the app window's log
-// windows: `windows` holds the calls that have one; `open` and `focus` record calls.
+// windows: `windows` holds the calls that have one; `open`, `focus` and `close` record calls.
 export function fakeLogWindows() {
   const windows: LogWindow<CallSource>[] = [];
   return {
@@ -491,7 +493,10 @@ export function fakeLogWindows() {
       open: vi.fn(),
       openObject: vi.fn(),
       focus: vi.fn(),
-      shownWindowOf: () => null,
+      close: vi.fn(),
+      shownViewOf: () => null,
+      claimView: vi.fn(),
+      releaseView: vi.fn(),
     },
   };
 }

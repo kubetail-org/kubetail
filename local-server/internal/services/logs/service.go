@@ -43,6 +43,9 @@ type Service struct {
 	retry    time.Duration
 	retryCap time.Duration
 	settle   time.Duration
+	// instanceWait is how long a tail's read of one instance may hold up the lines of
+	// its container's next instance without making progress.
+	instanceWait time.Duration
 	// caps is the limits a page's and a tail's fills keep to: DefaultQuota, or a
 	// test's.
 	caps kubelet.Quota
@@ -75,7 +78,7 @@ func New(clusters cluster.Service, dir string, ret logstore.Retention) *Service 
 	files := logstore.NewManager(dir, ret)
 	s := &Service{
 		clusters: clusters, files: files, backends: []namedBackend{{"kubelet", kubelet.New}}, now: time.Now,
-		retry: tailRetry, retryCap: tailRetryCap, settle: tailSettle,
+		retry: tailRetry, retryCap: tailRetryCap, settle: tailSettle, instanceWait: tailInstanceWait,
 		caps: kubelet.DefaultQuota, walkBudget: maxWalkBudget, grace: ret.TailGrace,
 		tails: map[cluster.ClusterCacheID]*registry{},
 	}
@@ -95,7 +98,7 @@ func (s *Service) Remove(cacheID int64) error { return s.files.Remove(cacheID) }
 var _ cluster.CacheFileOwner = (*Service)(nil)
 
 // podsGone answers which of uids the mirror of the cache cacheID no longer holds,
-// for the log file's sweep and for a page's gone pods. It answers none unless that
+// for the log file's sweep. It answers none unless that
 // cache is its cluster's active one, trusted and mirroring pods: a stream the sweep
 // removes is gone for good, so a pod is gone only when the mirror is sure.
 func (s *Service) podsGone(ctx context.Context, cacheID int64, uids []string) ([]string, error) {

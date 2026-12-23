@@ -14,15 +14,13 @@
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Profiler, useState, useSyncExternalStore } from 'react';
+import { Profiler, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AskedAgain } from '@/lib/chat-outbox';
 import type { LogLine } from '@/lib/log-viewer';
 import { createLogViewportHandle, EMPTY_LOG_VIEWPORT } from '@/lib/log-viewport';
-import type { LogViewportHandle } from '@/lib/log-viewport';
-import type { CallSource, LogWindow } from '@/lib/log-windows';
-import type { LogsViewAction } from '@/lib/logs-view';
+import type { ShownView } from '@/lib/log-windows';
 import type { ModelPick } from '@/lib/models';
 import type { CloudAccess } from '@/lib/sandbox-cloud-access';
 import { expectProseText, fakeLogWindows, capabilitiesOf, sandboxStateOf } from '@/test-utils';
@@ -132,8 +130,6 @@ vi.mock('@/gql', () => ({
 
 const { AskAgainOfferedContext, ChatOutboxProvider, useAppendChatDraft, useChatOutbox } =
   await import('@/lib/chat-outbox');
-const { LogsViewProvider, useLogsView } = await import('@/lib/logs-view');
-const { RightSidebarProvider, useRightSidebar } = await import('@/lib/right-sidebar');
 const { LogWindowsContext } = await import('@/lib/log-windows');
 const { DashboardViewProvider, useShowDashboardObject, useShowDashboardPage } = await import('@/lib/dashboard-view');
 const { ChatComposer } = await import('./composer');
@@ -163,7 +159,7 @@ const composerRendered = vi.fn();
 
 type Props = Partial<Parameters<typeof ChatComposer>[0]>;
 
-// A line the user selected in the focused view.
+// A line the user selected in a log window.
 const selectedLine = (i: number): LogLine => ({
   timestamp: `2026-10-17T09:14:0${i}.000Z`,
   cursor: `c${i}`,
@@ -174,60 +170,12 @@ const selectedLine = (i: number): LogLine => ({
   gap: null,
 });
 
-// What a test does to the window's focused view and right sidebar, as the
-// transcript card's Expand and the viewer would.
-function ViewControls() {
-  const { view, set, viewport } = useLogsView();
-  const { close } = useRightSidebar();
-  const focus = (chatId: string) => set({ clusterId: '1', chatId, callId: 'call-1', action: {} as LogsViewAction });
-  const selected = useSyncExternalStore(viewport.subscribe, () => viewport.get().selection.length);
-  return (
-    <>
-      <span data-testid="viewer-selection">{selected}</span>
-      <span data-testid="focused-call">{view?.callId}</span>
-      <button type="button" onClick={() => focus('c1')}>
-        Focus c1
-      </button>
-      <button type="button" onClick={() => focus('c2')}>
-        Focus c2
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          viewport.set({ ...EMPTY_LOG_VIEWPORT, selection: [0, 1, 2].map(selectedLine), selectedCount: 3 })
-        }
-      >
-        Select three
-      </button>
-      <button
-        type="button"
-        onClick={() =>
-          viewport.set({
-            ...EMPTY_LOG_VIEWPORT,
-            selection: Array.from({ length: 212 }, (_, i) => selectedLine(i)),
-            selectedCount: 212,
-          })
-        }
-      >
-        Select 212
-      </button>
-      {/* A following tail: the range moves, the selection array stays. */}
-      <button type="button" onClick={() => viewport.set({ ...viewport.get(), visible: viewport.get().visible + 1 })}>
-        Tail
-      </button>
-      <button type="button" onClick={close}>
-        Close sidebar
-      </button>
-    </>
-  );
-}
-
-// The log window the app window's provider would pick for chat c1, if any: its call
-// and the mirror of its viewport.
-const inWindow: { current: { window: LogWindow<CallSource>; viewport: LogViewportHandle } | null } = { current: null };
+// The view the app window's provider would pick for chat c1, if any: its call and its
+// viewport, a live card's or the mirror of a log window's.
+const shownView: { current: ShownView | null } = { current: null };
 const logWindows = {
   ...fakeLogWindows().value,
-  shownWindowOf: (chatId: string) => (chatId === 'c1' ? inWindow.current : null),
+  shownViewOf: (chatId: string) => (chatId === 'c1' ? shownView.current : null),
 };
 
 type HarnessProps = Props & { replaced?: boolean; offered?: AskedAgain | null };
@@ -245,42 +193,37 @@ const FAKE_HIGH: ModelPick = { model: { providerID: 'fake', id: 'fake' }, effort
 function Harness({ replaced = false, offered = null, onSwitchModel, ...props }: HarnessProps) {
   const [watched, setWatched] = useState(FAKE_HIGH);
   return (
-    <RightSidebarProvider mode={props.mode ?? 'chat'}>
-      <LogsViewProvider>
-        <ViewControls />
-        <LogWindowsContext.Provider value={logWindows}>
-          <ChatOutboxProvider>
-            <Profiler id="composer" onRender={composerRendered}>
-              <AskAgainOfferedContext.Provider value={offered}>
-                <ChatComposer
-                  key={replaced ? 'second' : 'first'}
-                  chatID="c1"
-                  mode="chat"
-                  clusterID="1"
-                  phase="live"
-                  messages={TRANSCRIPT}
-                  onCreated={onCreated}
-                  sandboxState={sandboxStateOf()}
-                  sandbox={IN}
-                  permissionMode="Manual"
-                  chatModel={watched}
-                  onSwitchModel={(pick) => {
-                    onSwitchModel?.(pick);
-                    setWatched(pick);
-                  }}
-                  {...props}
-                />
-              </AskAgainOfferedContext.Provider>
-            </Profiler>
-            {/* The entry the composer writes into, which the transcript's Ask again reads. */}
-            <SendStatus chatID={props.chatID ?? 'c1'} />
-            <AppendDraft />
-            <MoveDraft />
-            <RowActions />
-          </ChatOutboxProvider>
-        </LogWindowsContext.Provider>
-      </LogsViewProvider>
-    </RightSidebarProvider>
+    <LogWindowsContext.Provider value={logWindows}>
+      <ChatOutboxProvider>
+        <Profiler id="composer" onRender={composerRendered}>
+          <AskAgainOfferedContext.Provider value={offered}>
+            <ChatComposer
+              key={replaced ? 'second' : 'first'}
+              chatID="c1"
+              mode="chat"
+              clusterID="1"
+              phase="live"
+              messages={TRANSCRIPT}
+              onCreated={onCreated}
+              sandboxState={sandboxStateOf()}
+              sandbox={IN}
+              permissionMode="Manual"
+              chatModel={watched}
+              onSwitchModel={(pick) => {
+                onSwitchModel?.(pick);
+                setWatched(pick);
+              }}
+              {...props}
+            />
+          </AskAgainOfferedContext.Provider>
+        </Profiler>
+        {/* The entry the composer writes into, which the transcript's Ask again reads. */}
+        <SendStatus chatID={props.chatID ?? 'c1'} />
+        <AppendDraft />
+        <MoveDraft />
+        <RowActions />
+      </ChatOutboxProvider>
+    </LogWindowsContext.Provider>
   );
 }
 
@@ -431,7 +374,7 @@ const answered = { fetching: false, data: { models: [fake, plain] } };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  inWindow.current = null;
+  shownView.current = null;
   clusterMode.current = 'Manual';
   settingsReadError.current = null;
   macOS.current = false;
@@ -1868,94 +1811,85 @@ describe('the ChatGPT plan', () => {
   });
 });
 
-// What the user looks at rides the send: the focused view, when it is this chat's
-// and the sidebar beside the chat shows it. The chip above the box says so.
-describe('the view', () => {
-  beforeEach(() => localStorage.clear());
-
+// What the user looks at rides the send: this chat's live card or log window, whichever the
+// provider answers. The chip above the box says so.
+describe('the log view', () => {
   const unsend = "Don't send the selected lines";
-
   const sent = async () => {
     type('what is this?');
     await click('Send');
     return sendMock.mock.calls[0][0];
   };
 
-  it("rides with this chat's view open in the sidebar, with the selected lines", async () => {
-    renderComposer();
-    fireEvent.click(button('Focus c1'));
-    expect(screen.getByText('With the view in the sidebar')).toBeInTheDocument();
-    fireEvent.click(button('Select three'));
-    expect(screen.getByText('With the view in the sidebar and 3 selected lines')).toBeInTheDocument();
+  // The view of call-9 the provider picks for chat c1, its viewport holding `carried` lines of
+  // `count` selected.
+  const viewWith = (carried: number, count = carried) => {
+    const viewport = createLogViewportHandle();
+    viewport.set({
+      ...EMPTY_LOG_VIEWPORT,
+      visible: 5,
+      selection: Array.from({ length: carried }, (_, i) => selectedLine(i)),
+      selectedCount: count,
+    });
+    shownView.current = { callId: 'call-9', viewport };
+    return viewport;
+  };
 
+  it("rides this chat's shown view", async () => {
+    viewWith(2);
+    renderComposer();
+    expect(screen.getByText('With the log view and 2 selected lines')).toBeInTheDocument();
     expect((await sent()).snapshot).toMatchObject({
-      callID: 'call-1',
-      selectedCount: 3,
-      selected: [{ message: 'line 0' }, { message: 'line 1' }, { message: 'line 2' }],
+      callID: 'call-9',
+      lines: 5,
+      selectedCount: 2,
+      selected: [{ message: 'line 0' }, { message: 'line 1' }],
     });
   });
 
-  // The focused view of a call a resend deleted goes, here as in the sidebar.
-  it('clears a focused view whose call the chat no longer holds', async () => {
+  // A resend can delete the call a view shows. The view stops riding: Local-Server would
+  // refuse a send naming it.
+  it('leaves out a view whose call the chat no longer holds', async () => {
+    viewWith(2);
     const view = renderComposer();
-    fireEvent.click(button('Focus c1'));
-    view.rerender({ messages: [answer('m1', 'Complete', ['call-9'])] as Props['messages'] });
+    view.rerender({ messages: [answer('m1', 'Complete', ['call-1'])] as Props['messages'] });
 
-    expect(screen.queryByText(/With the view/)).toBeNull();
-    expect(screen.getByTestId('focused-call')).toBeEmptyDOMElement();
+    expect(screen.queryByText(/With the log view/)).toBeNull();
     expect((await sent()).snapshot).toBeNull();
   });
 
-  // Before the transcript has answered, a view's call is not missing, only not yet read.
-  it('keeps a focused view while the transcript connects', () => {
+  it('rides again once the transcript a replay empties holds the call', () => {
+    viewWith(2);
     const view = renderComposer();
-    fireEvent.click(button('Focus c1'));
     view.rerender({ phase: 'connecting', messages: [] });
+    expect(screen.queryByText(/With the log view/)).toBeNull();
 
-    expect(screen.getByTestId('focused-call')).toHaveTextContent('call-1');
+    view.rerender({ phase: 'live', messages: TRANSCRIPT });
+    expect(screen.getByText('With the log view and 2 selected lines')).toBeInTheDocument();
   });
 
-  it('takes the selected lines out of the send on ×, and leaves them selected', async () => {
+  it('offers no × while no line is selected', () => {
+    viewWith(0);
     renderComposer();
-    fireEvent.click(button('Focus c1'));
     expect(screen.queryByRole('button', { name: unsend })).toBeNull();
-    fireEvent.click(button('Select three'));
-    fireEvent.click(button(unsend));
-
-    expect(screen.getByText('With the view in the sidebar (3 selected lines not sent)')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: unsend })).toBeNull();
-    expect(screen.getByTestId('viewer-selection')).toHaveTextContent('3');
-    expect((await sent()).snapshot).toMatchObject({ callID: 'call-1', selected: [], selectedCount: 0 });
   });
 
-  it('says how many selected lines are sent past the cap', async () => {
-    renderComposer();
-    fireEvent.click(button('Focus c1'));
-    fireEvent.click(button('Select 212'));
-
-    expect(
-      screen.getByText('With the view in the sidebar and 212 selected lines (the first 50 sent)'),
-    ).toBeInTheDocument();
-    expect((await sent()).snapshot).toMatchObject({ selectedCount: 212 });
-  });
-
-  // The viewer writes a new array for every new selection, a click on the same cell
-  // included, so selecting the same lines again is a new selection.
+  // A push names a new array for every new selection, so selecting the same lines
+  // again is a new selection.
   it('rides a new selection after ×, of the same lines too', async () => {
+    const viewport = viewWith(3);
     renderComposer();
-    fireEvent.click(button('Focus c1'));
-    fireEvent.click(button('Select three'));
     fireEvent.click(button(unsend));
-    fireEvent.click(button('Select three'));
+    expect(screen.queryByRole('button', { name: unsend })).toBeNull();
+    act(() => viewport.set({ ...viewport.get(), selection: [0, 1, 2].map(selectedLine) }));
 
-    expect(screen.getByText('With the view in the sidebar and 3 selected lines')).toBeInTheDocument();
+    expect(screen.getByText('With the log view and 3 selected lines')).toBeInTheDocument();
     expect((await sent()).snapshot).toMatchObject({ selectedCount: 3 });
   });
 
   it('rides every send while it is selected', async () => {
+    viewWith(3);
     const view = renderComposer();
-    fireEvent.click(button('Focus c1'));
-    fireEvent.click(button('Select three'));
     type('what is this?');
     await click('Send');
     view.rerender({ messages: landed() });
@@ -1968,9 +1902,8 @@ describe('the view', () => {
 
   it('retries a held send with the snapshot it holds, whatever × did since', async () => {
     sendMock.mockResolvedValue(dropped());
+    viewWith(3);
     renderComposer();
-    fireEvent.click(button('Focus c1'));
-    fireEvent.click(button('Select three'));
     type('what is this?');
     await click('Send');
     fireEvent.click(button(unsend));
@@ -1980,115 +1913,25 @@ describe('the view', () => {
     expect(sendMock.mock.calls[1][0].snapshot).toMatchObject({ selectedCount: 3 });
   });
 
-  it('does not draw again as a following tail writes the viewport', () => {
+  it('does not draw again as a following tail moves the viewport', () => {
+    const viewport = viewWith(3);
     renderComposer();
-    fireEvent.click(button('Focus c1'));
-    fireEvent.click(button('Select three'));
     const renders = composerRendered.mock.calls.length;
-    fireEvent.click(button('Tail'));
-    fireEvent.click(button('Tail'));
+    act(() => viewport.set({ ...viewport.get(), visible: 6 }));
+    act(() => viewport.set({ ...viewport.get(), visible: 7 }));
     expect(composerRendered).toHaveBeenCalledTimes(renders);
   });
 
-  it('does not ride with the sidebar closed', async () => {
-    renderComposer();
-    fireEvent.click(button('Focus c1'));
-    fireEvent.click(button('Close sidebar'));
-    expect(screen.queryByText(/With the view/)).toBeNull();
-    expect((await sent()).snapshot).toBeNull();
-  });
-
-  it("does not ride with another chat's view", async () => {
-    renderComposer();
-    fireEvent.click(button('Focus c2'));
-    expect(screen.queryByText(/With the view/)).toBeNull();
-    expect((await sent()).snapshot).toBeNull();
-  });
-
-  it('does not ride on a send that creates a chat', async () => {
-    renderComposer({ chatID: null });
-    fireEvent.click(button('Focus c1'));
-    expect(screen.queryByText(/With the view/)).toBeNull();
-    expect((await sent()).snapshot).toBeNull();
-  });
-
-  it('does not ride on the dashboard', async () => {
-    renderComposer({ mode: 'dashboard' });
-    fireEvent.click(button('Focus c1'));
-    expect(screen.queryByText(/With the view/)).toBeNull();
-    expect((await sent()).snapshot).toBeNull();
-  });
-});
-
-// A log window's selection reaches the composer as its mirror, which the app window's
-// provider folds from the window's pushes.
-describe('the view in a window', () => {
-  beforeEach(() => localStorage.clear());
-
-  const unsend = "Don't send the selected lines";
-  const sent = async () => {
-    type('what is this?');
-    await click('Send');
-    return sendMock.mock.calls[0][0];
-  };
-
-  // The window on call-9 of chat c1, its mirror holding `carried` lines of `count` selected.
-  const windowWith = (carried: number, count = carried) => {
-    const viewport = createLogViewportHandle();
-    viewport.set({
-      ...EMPTY_LOG_VIEWPORT,
-      visible: 5,
-      selection: Array.from({ length: carried }, (_, i) => selectedLine(i)),
-      selectedCount: count,
-    });
-    inWindow.current = {
-      window: { type: 'call', label: 'logs-1', clusterId: '1', chatId: 'c1', callId: 'call-9', focusSeq: 1 },
-      viewport,
-    };
-    return viewport;
-  };
-
-  it("rides the mirror of this chat's window when the sidebar shows none", async () => {
-    windowWith(2);
-    renderComposer();
-    expect(screen.getByText('With the view in a window and 2 selected lines')).toBeInTheDocument();
-    expect((await sent()).snapshot).toMatchObject({
-      callID: 'call-9',
-      lines: 5,
-      selectedCount: 2,
-      selected: [{ message: 'line 0' }, { message: 'line 1' }],
-    });
-  });
-
-  // A resend can delete the call a window shows. The window says so itself, and
-  // its view no longer rides: Local-Server would refuse a send naming it.
-  it('leaves out a window whose call the chat no longer holds', async () => {
-    windowWith(2);
-    const view = renderComposer();
-    view.rerender({ messages: [answer('m1', 'Complete', ['call-1'])] as Props['messages'] });
-
-    expect(screen.queryByText(/With the view/)).toBeNull();
-    expect((await sent()).snapshot).toBeNull();
-  });
-
-  it("prefers the sidebar's view of this chat", async () => {
-    windowWith(2);
-    renderComposer();
-    fireEvent.click(button('Focus c1'));
-    expect(screen.getByText('With the view in the sidebar')).toBeInTheDocument();
-    expect((await sent()).snapshot).toMatchObject({ callID: 'call-1', selectedCount: 0 });
-  });
-
   it('draws each row of the chip, and × sends neither lines nor count', async () => {
-    const viewport = windowWith(0);
+    const viewport = viewWith(0);
     renderComposer();
-    expect(screen.getByText('With the view in a window')).toBeInTheDocument();
+    expect(screen.getByText('With the log view')).toBeInTheDocument();
 
     act(() => viewport.set({ ...viewport.get(), selection: [0, 1, 2].map(selectedLine), selectedCount: 70 }));
-    expect(screen.getByText('With the view in a window and 70 selected lines (the first 3 sent)')).toBeInTheDocument();
+    expect(screen.getByText('With the log view and 70 selected lines (the first 3 sent)')).toBeInTheDocument();
 
     fireEvent.click(button(unsend));
-    expect(screen.getByText('With the view in a window (70 selected lines not sent)')).toBeInTheDocument();
+    expect(screen.getByText('With the log view (70 selected lines not sent)')).toBeInTheDocument();
     expect((await sent()).snapshot).toMatchObject({ callID: 'call-9', selected: [], selectedCount: 0 });
   });
 
@@ -2097,9 +1940,9 @@ describe('the view in a window', () => {
     ['on the dashboard', { mode: 'dashboard' as const }],
     ['for another chat', { chatID: 'c2' }],
   ])('does not ride %s', async (_, props) => {
-    windowWith(2);
+    viewWith(2);
     renderComposer(props);
-    expect(screen.queryByText(/With the view/)).toBeNull();
+    expect(screen.queryByText(/With the log view/)).toBeNull();
     expect((await sent()).snapshot).toBeNull();
   });
 });

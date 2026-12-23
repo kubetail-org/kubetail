@@ -101,7 +101,7 @@ func renderTurn(t *testing.T, prompt string, box tools.Box, budget int) string {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString("==== system prompt ====\n\n")
-	b.WriteString(loop.SystemPrompt(loop.Turn{SystemPrompt: prompt, Tools: box, MaxToolCalls: budget}))
+	b.WriteString(loop.SystemPrompt(t.Context(), loop.Turn{SystemPrompt: prompt, Tools: box, MaxToolCalls: budget}))
 	b.WriteString("\n")
 	defs, native := box.Offer()
 	for _, d := range defs {

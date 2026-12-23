@@ -33,18 +33,22 @@ cache](../../../docs/adr/2026-10-17-the-log-cache.md).
   nothing. `Store.WriteHeld` holds a tail's gap fill from commit until its walk returns.
 - **The janitor** protects open, recently read and held chunks, evicts over-share streams first
   and never-read before read, then removes chunkless streams whose pod `PodsGone` says is gone (at
-  most `sweepPods` pods a sweep, round robin), then each chain whose pod has no stream left.
-- **A pod's controller chain is filed with its streams** (`pod_owners`): each filing adds the
-  pairs the file lacks, since the mirror can show a pod before its ReplicaSet, and none is removed
-  but with the pod.
+  most `sweepPods` pods a sweep, round robin). Lines no view reads go by eviction alone. → [ADR:
+  saved logs leave the file only through the byte
+  budget](../../../docs/adr/2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md).
 - **Coverage is a pure function** (`CoverageOf`). **A `Fill` is one read of one gap.** **The trim**
   cuts a finished stream at the end of `finished_at`'s second (container times are whole seconds).
+  A next run that started in that second, once known, drops the chunks that start there
+  (`dropUnproven`). →
+  [ADR](../../../docs/adr/2026-12-22-drop-what-a-restart-leaves-unproven.md).
 
 ## The line (`logline`)
 
 - **Every `Record` carries its own cursor.** A line cursor is versioned JSON in base64url; one with
   no runtime id is a moment. → [ADR: a log read is a window over a
   range](../../../../apps/desktop/docs/adr/2026-10-23-a-log-read-is-a-window-over-a-range.md).
+- **`Stream.Previous` names nothing.** It says a plain request serves another instance by the
+  line's resolve (`stream.previous`).
 - **Every message goes through `KeepColor` before the file and the wire**: every control dropped
   but SGR sequences. Grep and `ForModel` read a stored line through `StripControl`, which drops
   those too; a refusal's message goes through `StripControl` alone.
@@ -100,11 +104,11 @@ words. The sentinels a scope raises (`ErrNoCache`, `ErrSyncing`, `ErrTooMany`) l
 change in `scope.go` bumps each tool's contract. "View" is the panel the user looks at. `Service`
 owns the log store and is the cluster service's `CacheFileOwner`.
 
-- **A scope resolves inside one `ReadActive`**; workloads walk down controller references. With no
+- **A scope resolves inside one `ReadActive`**, which hands out each instance once with its
+  container's two ids; workloads walk down controller references. With no
   container named, each pod's default: the `default-container` annotation, else the first, never
   an init container. A source with a `UID` reads that object alone (`boundTo`): one recreated
-  under its name is `Missing`. A bound Pod source's file rows are its UID's; a workload's are read
-  only while the mirror holds it, since a pod's chain keeps every owner it had. A source with nothing
+  under its name is `Missing`. A source with nothing
   now is not refused: it carries a `SourceState`.
   Refused: `Unmirrored`, `NoNodes`, more than `MaxStreams` containers, or a reading cut at its row
   or byte cap.
@@ -113,14 +117,15 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **A page cursor holds everything a continuation needs and nothing of the file**: deflated,
   versioned JSON in base64url, never expiring. The service keeps nothing. Going newer, each stream
   goes on from its own last line passed (`edges`); going older, one position is exact.
-- **A page adds the streams only the file holds** (`fileOnlyStreams`): a Pod source's gone
-  instances and a workload's gone pods, found by its UID in the file's chains, each only where the
-  read can deliver a line of it (`reaches`). A cursor's entries position streams and add none.
-  **Gone means the mirror no longer holds the pod, and the mirror is asked** (`gonePods`, through
-  `podsGone`), never that the resolve handed out no stream of it or that the workload's walk no
-  longer reaches it. A gone pod's rows keep their filed place and default though a pod of its name
-  runs (`podOf` by UID). → [ADR: a bounded log window reads its dropped lines
-  back](../../../../apps/desktop/docs/adr/2026-10-24-a-bounded-log-window-reads-dropped-lines-back.md).
+- **A source reads each container's previous and current instances of the pods the mirror holds,
+  and nothing else the file has**: an older instance or a deleted pod can have a hole nobody could
+  see. A cursor's entries position streams and add none. **A previous log that cannot be read is always
+  named in a `stream-skipped` notice.** One the server answers it does not serve
+  (`stream.unserved`, by status alone, often at the end of a 200's body, `reader.lateFailure`)
+  is served from the file. A newer page is past a previous run that finished before its start
+  (`pageQuery.past`): its failure is no news, and it counts toward no refusal. →
+  [ADR: show the previous and current runs of living
+  pods](../../../docs/adr/2026-12-22-show-the-previous-and-current-runs-of-living-pods.md).
 - **A read is written a batch at a time as it arrives**, each batch checked against the mirror
   first and stamped.
   - A forward read is one window: its first batch links down, its last links up only when it read
@@ -133,7 +138,8 @@ owns the log store and is the cluster service's `CacheFileOwner`.
     (`streamFill.up`).
 - **A page never passes lines a stream did not read**: a short stop becomes the cut, and one with
   no edge is an internal error in `mergePage` unless the connection's retirement cut it
-  (`errReplaced`).
+  (`errReplaced`). A read that fails part way on a transient failure
+  (`streamFill.shortErr`) is such a stop, and the page names its stream.
 - **A change to a read path answers to `TestPagesJoinWithoutLossOrRepeat` and
   `TestTheFileKeepsItsInvariant`** (seeded; fewer seeds under `-short`).
 - **A read that reaches its backend's beginning never links** (`rotatedAway`, shared by the filler
@@ -150,28 +156,29 @@ owns the log store and is the cluster service's `CacheFileOwner`.
 - **Either start is one page cursor** (`tailStartCursor`): a first page from `Since`, or the
   cursor with `Seen` merged in and its `Until` and `After` cleared, since a tail does not stop.
   Every stream, at open or joining later, starts at its `keyFor`.
-- **A tail whose start is not now reads the instances only the file holds first**
-  (`fileOnlyStreams`, then `pageOver` with `grepAll`, a page of `MaxPageSize` at a time): its
-  streams are keyed by `StreamKey` and cannot hold them, and they never grow. The open defers
-  `NoNodes` as a page does, refusing only with no such instance to read; a scope of gone pods
-  alone then ends with it.
-- A stream that ends on an error says so once a generation, in a `stream-skipped` notice, unless
-  it is waiting to start or gone.
-- **A tail walks the file from a watermark per stream.** One tailer per stream is shared through
+- **A tail asks for no previous log that finished before its start.** `NoNodes` refuses its open.
+- **A tail has one reader per instance** (`reader.go`). The request that serves it (`stream.ask`) is
+  worked out from the latest resolve, never kept.
+- **A container's instances are sent in restart order**, which only the pod's status tells. Once a
+  later instance sends a line, no earlier one does.
+- **A done reader stays done; a stopped one keeps its watermark** and reads on at another
+  generation. One that holds up a later instance for `instanceWait` with no progress is retired.
+- A reader ended by an error sends one `stream-skipped` notice a generation, unless
+  waiting to start or gone. One whose instance no request serves sends what
+  the file holds up to its first gap, then leaves a `Gap` (`leave`).
+- **A tail walks the file from a watermark per reader.** One tailer per stream is shared through
   the file's registry and outlives its last tail by `TailGrace`. Tailers hand lines to the file's
   writer (`logstore/writer.go`) in batches; a tailer the writer cannot take from within
   `WriteWait` closes its chunk and reads from now, or ends with no tail. Every commit pings the
   file's bus. A walk crosses a tailer's gap only up to `Tail.Committed`. From now a tailer reads
   from `sinceTime`, never `tailLines=0`.
 - **A walk that meets a live gap starts its fill on a goroutine of its own and stops**
-  (`cursorTail.fill`); the fill's end comes back to the tail's loop (`filledGap`). Until then the
-  stream is `filling`: no walk reads it, its watermark waits at the gap, and the view counts it as
-  waiting.
-- **A tail's streams are one reconcile** (`cursorTail.reconcile`), run after every mirror event
-  (settled by `tailSettle`), node change, stream end or retry. A container is tailed unless it
-  ended at the `generation` the view sees now. A dropped container is held for a backoff up to
-  `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the view
-  resolves after, no stream is read (`dropStreams`).
+  (`cursorTail.fill`); the fill's end comes back to the tail's loop (`filledGap`). Until then no
+  walk reads it and its watermark waits at the gap.
+- **A tail's readers are one reconcile** (`cursorTail.reconcile`), run after every mirror event
+  (settled by `tailSettle`), node change, reader's end or retry. A dropped reader is held for a
+  backoff up to `tailRetryCap`. A source leaves the view once gone by UID (`sourcesGone`); until the
+  view resolves after, nothing is read (`dropReaders`).
 - **An ending the user can read is an `Ended` frame, not an error** (any `Refusal`); any other
   ending sets `Err`, and a cancel sets none. Its caller is the viewer's `logsTail`.
 

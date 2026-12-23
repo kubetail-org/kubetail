@@ -30,7 +30,7 @@ shares `lib/oskeyring` and `lib/oauth/browser`, imports neither the engine nor `
 calls the token endpoint through the AWS SDK's `signin` client, which already speaks its wire,
 with a finalize middleware that adds the proof.
 
-**One store: one keyring entry is the session.** Account `aws-session`, `{"v":1,"refresh",
+**One store: one keyring entry is the session.** Account `aws-session`, `{"schemaVersion":1,"refresh",
 "dpopKey","arn"}`: the refresh token, the session's P-256 key in SEC 1 PEM (as the AWS CLI keeps
 it), and the ARN. No `app.db` row: there is no registration to outlive a sign-out. A key is minted
 per sign-in. The credentials are memory's alone.

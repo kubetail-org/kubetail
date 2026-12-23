@@ -36,7 +36,7 @@ generation it began under ends. This is correct only because the `openrouter` ro
 and no entry overrides it, which `catalog_test.go` pins.
 
 **One store: an entry present is connected.** The key is one keyring entry,
-`{"v":1,"key":…}`, under account `openrouter-api-key`. There is no `app.db` row: OpenRouter has no
+`{"schemaVersion":1,"key":…}`, under account `openrouter-api-key`. There is no `app.db` row: OpenRouter has no
 registration to outlive a sign-out, and the label is a constant.
 
 **The row keeps its place among the keyed providers.** A keyed provider may name a connector.

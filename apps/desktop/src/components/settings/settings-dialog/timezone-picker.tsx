@@ -12,27 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// The time zone picker: System, UTC, then every place this engine knows, each with its offset
-// now. A native select, so typing a zone's first letters finds it.
-import { useEffect, useMemo, useState } from 'react';
-
-import { timezoneOffset } from '@/lib/timestamp-format';
-import { isPlaceTimezone, SYSTEM_TIMEZONE } from '@/lib/timestamp-settings';
+// The time zone picker, over the zones `useTimezoneOptions` offers. A native select, so typing a
+// zone's first letters finds it.
+import { useTimezoneOptions } from '@/lib/timestamp-settings';
 
 import { Select } from './field';
-
-type ZoneOption = { value: string; label: string };
-
-function zoneOptions(now: Date, systemTimezone: string): ZoneOption[] {
-  const named = (zone: string) => `${zone} (${timezoneOffset(zone, now)})`;
-  return [
-    { value: SYSTEM_TIMEZONE, label: `System: ${named(systemTimezone)}` },
-    { value: 'UTC', label: 'UTC' },
-    ...Intl.supportedValuesOf('timeZone')
-      .filter(isPlaceTimezone)
-      .map((zone) => ({ value: zone, label: named(zone) })),
-  ];
-}
 
 type TimezonePickerProps = {
   /** The setting as saved: `system`, or an IANA name. */
@@ -44,28 +28,16 @@ type TimezonePickerProps = {
 };
 
 export function TimezonePicker({ value, systemTimezone, disabled, onChange }: TimezonePickerProps) {
-  // The offsets are now's, read again when the machine's zone moves and when the window takes
-  // focus, so they follow daylight saving.
-  const [now, setNow] = useState(() => new Date());
-  const options = useMemo(() => zoneOptions(now, systemTimezone), [now, systemTimezone]);
-  useEffect(() => {
-    const read = () => setNow(new Date());
-    read();
-    window.addEventListener('focus', read);
-    return () => window.removeEventListener('focus', read);
-  }, [systemTimezone]);
-  // Until the setting is read the select names no zone, and a saved zone this engine does not
-  // list still shows, by its name: a select left on a value no option has shows its first.
-  let shown = options;
-  if (value === undefined) shown = [{ value: '', label: '' }, ...options];
-  else if (!options.some((o) => o.value === value)) shown = [...options, { value, label: value }];
+  const options = useTimezoneOptions([value], systemTimezone);
   return (
     <Select
       aria-label="Time zone"
       className="w-72"
       disabled={disabled}
       value={value ?? ''}
-      options={shown}
+      // Until the setting is read the select names no zone: left on a value no option has, it
+      // would show its first.
+      options={value === undefined ? [{ value: '', label: '' }, ...options] : options}
       onChange={(next) => {
         if (next !== value) onChange(next);
       }}

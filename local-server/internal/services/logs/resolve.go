@@ -15,6 +15,7 @@
 package logs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,8 +30,8 @@ import (
 	"github.com/kubetail-org/kubetail/local-server/internal/services/logs/refusal"
 )
 
-// MaxStreams is the most containers one view reads at once: each is its own
-// request to the API server, held open for as long as a tail runs.
+// MaxStreams is the most containers one view reads at once: each running one is a
+// request to the API server held open for as long as a tail runs.
 const MaxStreams = 100
 
 // The mirror reads' bounds. No statement reads more than MaxStreams plus one rows,
@@ -65,15 +66,11 @@ const (
 )
 
 // target is what a view reads on one cluster: the server the mirror's pods came
-// from, one stream per container, in the order the sources were asked, and each
+// from, one stream per instance, in the order the sources were asked, and each
 // source's state and its object's UID, by the source's index, the UID empty for one
-// the mirror lacks. pods is the UID of each Pod source's pod the mirror holds, by
-// "<ns>/<name>", whether or not it has a log to read, defaults its default container,
-// places where it runs now, and current the runtime id of each of its containers'
-// current instance, by "<ns>/<pod>/<container>". noNodes is a label filter the
-// read could not apply for want of nodes, which a page or a tail answers only
-// when the file holds nothing of the view either. For a tail, starting is whether a container the view
-// reads has no log yet, which the tail waits for.
+// the mirror lacks. noNodes is a label filter the read could not apply for want of
+// nodes, which refuses a page and a tail's open. For a tail, starting is whether a
+// container the view reads has no log yet, which the tail waits for.
 type target struct {
 	cacheID    cluster.ClusterCacheID
 	serverUID  string
@@ -81,15 +78,11 @@ type target struct {
 	states     []SourceState
 	sourceUIDs []string
 	starting   bool
-	pods       map[string]string
-	defaults   map[string]string
-	places     map[string]logline.Place
 	noNodes    error
-	current    map[string]string
 }
 
-// stream is one container a view reads: the log it names, where its pod runs,
-// and the generation of that log; and the snapshot its file row keeps, since the
+// stream is one instance of a container a view reads: the log it names, where its pod
+// runs, and the generation of that log; and the snapshot its file row keeps, since the
 // lines outlive the pod: the pod's labels as a JSON object, whether the container is
 // the pod's default, when the instance read started and finished in unix
 // nanoseconds, zero when unknown or while it runs.
@@ -101,12 +94,17 @@ type stream struct {
 	isDefault  bool
 	startedAt  int64
 	finishedAt int64
-	// previous and previousFinishedAt are the instance before the one read and when it
-	// finished, when the stream reads the current one and the container restarted.
-	previous           string
-	previousFinishedAt int64
-	// owners is the UID of each controller above the pod, nearest first.
-	owners []string
+	// podCreated is when the pod was created, in whole seconds, the epoch when unknown.
+	podCreated time.Time
+	// current and last are the container's two instances as the mirror holds them,
+	// whichever the stream reads: the one running or terminated now, empty while the
+	// container waits, and the one before the last restart.
+	current string
+	last    string
+	// fromCurrent is whether a source without previous leads to the instance, so a
+	// waiting container has a log to come, and fromPrevious whether one with it does.
+	fromCurrent  bool
+	fromPrevious bool
 }
 
 // generation is which log a stream's path serves now: the pod's UID, since a pod
@@ -120,16 +118,70 @@ type generation struct {
 	state    string
 }
 
+// A container's states in the mirror.
+const (
+	stateRunning    = "running"
+	stateWaiting    = "waiting"
+	stateTerminated = "terminated"
+)
+
+// ask is the request that reads one instance's log from the kubelet, which serves
+// a container's current and previous logs and takes no instance's id.
+type ask int
+
+const (
+	// askPlain is a request with no previous: the current instance's log, or the last
+	// one's while the container waits.
+	askPlain ask = iota
+	// askPrevious is a request with previous=true: the log of the instance before
+	// the current one.
+	askPrevious
+	// askNone is an instance no request serves.
+	askNone
+)
+
+// ask is the request that serves the instance st reads, by its container's two ids.
+func (st stream) ask() ask {
+	switch st.gen.instance {
+	case cmp.Or(st.current, st.last):
+		return askPlain
+	case st.last:
+		return askPrevious
+	}
+	return askNone
+}
+
+// previous is whether a plain request serves another instance than the one st reads.
+// Each of its lines says so, and the source that led to it plays no part.
+func (st stream) previous() bool { return st.ask() != askPlain }
+
+// optional is whether the view reads st only as the instance before the current one:
+// no source asks for the previous log itself.
+func (st stream) optional() bool { return st.ask() == askPrevious && !st.fromPrevious }
+
+// unserved is whether err, the end of a read of st, is the server's answer that it does
+// not serve the previous log st is: the file's lines are all there is of it.
+func (st stream) unserved(err error) bool {
+	return st.ask() == askPrevious && kubelet.FailureKind(err) == kubelet.FailEnded
+}
+
+// lineKey is st's key as a line carries it: with previous, as of st's resolve.
+func (st stream) lineKey() logline.StreamKey {
+	key := st.key
+	key.Previous = st.previous()
+	return key
+}
+
 // finished is whether the instance st reads has stopped, so its log never grows:
-// a previous instance, or a container terminated or waiting, whose log is the last
+// one before the current, or a container terminated or waiting, whose log is the last
 // instance's.
 func (st stream) finished() bool {
-	return st.key.Previous || st.gen.state == "terminated" || st.gen.state == "waiting"
+	return st.previous() || st.gen.state == stateTerminated || st.gen.state == stateWaiting
 }
 
 // log is st's log as a backend reads it.
 func (st stream) log() kubelet.Log {
-	return kubelet.Log{Key: st.key, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
+	return kubelet.Log{Key: st.lineKey(), Previous: st.ask() == askPrevious, Place: st.place, Instance: st.gen.instance, Finished: st.finished()}
 }
 
 // run is st's container and runtime id, at no moment: what orders its lines
@@ -150,18 +202,13 @@ func resolve(ctx context.Context, svc cluster.Service, id cluster.ClusterID, ser
 		streams, states, uids, err := r.streamsOf(scope)
 		var deferred error
 		if _, ok := errors.AsType[refusal.NoNodes](err); ok {
-			// The file's rows of a gone pod may still hold the filter's place.
+			// A running tail still judges which sources are gone.
 			deferred, err = err, nil
 		}
 		if err != nil {
 			return err
 		}
 		if err := r.place(streams); err != nil {
-			return err
-		}
-		// After the streams, so a view of too many containers is refused as that.
-		pods, current, defaults, places, err := r.podSources(scope)
-		if err != nil {
 			return err
 		}
 		starting := false
@@ -171,7 +218,7 @@ func resolve(ctx context.Context, svc cluster.Service, id cluster.ClusterID, ser
 			}
 		}
 		// Set whole, never appended to: ReadActive may run this twice.
-		t = target{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, pods: pods, current: current, defaults: defaults, places: places, noNodes: deferred}
+		t = target{cacheID: active.Cache.ID, serverUID: active.Cache.Spec.ServerUID, streams: streams, states: states, sourceUIDs: uids, starting: starting, noNodes: deferred}
 		return nil
 	})
 	if err != nil {
@@ -194,7 +241,7 @@ func mirrorErr(err error) error {
 
 // serves is whether the pod st reads still runs the instance st was resolved as: the
 // pod of its name still the one of its UID, and the instance the kubelet serves for
-// st, the current one or with Previous the last, still st's.
+// its request, still st's.
 func (r reading) serves(st stream) (bool, error) {
 	rows, err := r.rows(`SELECT p.uid, coalesce(c.container_id, ''), coalesce(c.last_container_id, '')
 FROM objects p JOIN containers c ON c.pod_uid = p.uid
@@ -204,7 +251,7 @@ WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND p.namespace = ? AND p.name = ?
 		return false, err
 	}
 	served := cluster.CellText(rows[0][1])
-	if st.key.Previous || served == "" {
+	if st.ask() == askPrevious || served == "" {
 		served = cluster.CellText(rows[0][2])
 	}
 	return cluster.CellText(rows[0][0]) == st.gen.uid && served == st.gen.instance, nil
@@ -235,8 +282,9 @@ func (r reading) rows(sql string, args ...any) ([][]any, error) {
 	return res.Rows, nil
 }
 
-// streamsOf is every stream of view's sources, each once, in the order asked,
-// with the filters applied, and each source's state and UID.
+// streamsOf is every instance view's sources lead to, each once, in the order asked,
+// with the filters applied, and each source's state and UID. The stream of the first
+// source that leads to an instance stands.
 func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, error) {
 	if err := checkFilters(scope.Filters); err != nil {
 		return nil, nil, nil, err
@@ -251,7 +299,8 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 	var streams []stream
 	var states []SourceState
 	var uids []string
-	seen := map[logline.StreamKey]bool{}
+	seen := map[logline.Cursor]int{}
+	containers := map[podContainer]bool{}
 	for i, src := range scope.Sources {
 		found, state, uid, err := r.streams(i, src, scope.Filters)
 		if err != nil {
@@ -259,18 +308,21 @@ func (r reading) streamsOf(scope Scope) ([]stream, []SourceState, []string, erro
 		}
 		states, uids = append(states, state), append(uids, uid)
 		for _, s := range found {
-			if !seen[s.key] {
-				seen[s.key] = true
-				streams = append(streams, s)
+			if at, ok := seen[s.run()]; ok {
+				streams[at].fromCurrent = streams[at].fromCurrent || s.fromCurrent
+				streams[at].fromPrevious = streams[at].fromPrevious || s.fromPrevious
+				continue
 			}
+			seen[s.run()] = len(streams)
+			streams = append(streams, s)
+			containers[podContainer{s.gen.uid, s.key.ContainerName}] = true
 		}
-		if len(streams) > MaxStreams {
+		if len(containers) > MaxStreams {
 			return nil, nil, nil, ErrTooMany
 		}
 	}
 	if len(streams) == 0 {
-		// The UIDs go with NoNodes, which a read defers while the file may hold a
-		// workload's gone pods.
+		// The UIDs go with NoNodes: a running tail judges by them which sources are gone.
 		if err := r.nodesListed(scope.Filters); err != nil {
 			return nil, nil, uids, err
 		}
@@ -318,11 +370,12 @@ func (r reading) mirrors(kind mirrorKind) (bool, error) {
 	return len(rows) > 0, err
 }
 
-// streams is one stream per container of each of src's pods that the filters
-// keep and whose runtime id a line cursor takes, the source at index i, src's
-// state and its object's UID. A kind the cache does not mirror
-// is refused, since no object of it could ever appear to follow. The statement
-// reads at most one row past MaxStreams, which is enough to refusal.New the view.
+// streams is one stream per instance src, the source at index i, reads of each
+// container of its pods that the filters keep: the last, then the current one, or the
+// last alone with Previous, each whose runtime id a line cursor takes. It answers src's
+// state and its object's UID too. A kind the cache does not mirror is refused, since no
+// object of it could ever appear to follow. The statement reads at most one row past
+// MaxStreams, which is enough to refuse the view.
 func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]stream, SourceState, string, error) {
 	kind, err := kindOf(src)
 	if err != nil {
@@ -352,38 +405,34 @@ func (r reading) streams(i int, src ScopeSource, filters []ScopeFilter) ([]strea
 	}
 	streams := make([]stream, 0, len(rows))
 	for _, row := range rows {
-		instance := cluster.CellText(row[4])
-		last := src.Previous || instance == ""
-		if last {
-			instance = cluster.CellText(row[5])
+		started, finished := instanceTimes(cluster.CellText(row[9]), false)
+		lastStarted, lastFinished := instanceTimes(cluster.CellText(row[9]), true)
+		current := stream{
+			key:          logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1])},
+			place:        logline.Place{NodeName: cluster.CellText(row[2])},
+			gen:          generation{uid: cluster.CellText(row[3]), instance: cluster.CellText(row[4]), state: cluster.CellText(row[6])},
+			labels:       cluster.CellText(row[7]),
+			isDefault:    cluster.CellInteger(row[8]) == 1,
+			startedAt:    started,
+			finishedAt:   finished,
+			podCreated:   time.UnixMilli(cluster.CellInteger(row[10])),
+			current:      cluster.CellText(row[4]),
+			last:         cluster.CellText(row[5]),
+			fromCurrent:  !src.Previous,
+			fromPrevious: src.Previous,
 		}
-		// The id is the cluster's text, and a page's cursor carries it.
-		if !logline.ValidContainerID(instance) {
-			continue
+		last := current
+		last.gen.instance, last.startedAt, last.finishedAt = last.last, lastStarted, lastFinished
+		instances := []stream{last, current}
+		if src.Previous {
+			instances = instances[:1]
 		}
-		var owners []string
-		if err := json.Unmarshal([]byte(cluster.CellText(row[10])), &owners); err != nil { // coverage:ignore SQLite's json_group_array always builds a list
-			return nil, 0, "", err
+		for _, st := range instances {
+			// The id is the cluster's text, and a page's cursor carries it.
+			if logline.ValidContainerID(st.gen.instance) {
+				streams = append(streams, st)
+			}
 		}
-		started, finished := instanceTimes(cluster.CellText(row[9]), last)
-		var previous string
-		var previousFinished int64
-		if !last {
-			previous = cluster.CellText(row[5])
-			_, previousFinished = instanceTimes(cluster.CellText(row[9]), true)
-		}
-		streams = append(streams, stream{
-			key:                logline.StreamKey{Namespace: src.Namespace, PodName: cluster.CellText(row[0]), ContainerName: cluster.CellText(row[1]), Previous: src.Previous},
-			place:              logline.Place{NodeName: cluster.CellText(row[2])},
-			gen:                generation{uid: cluster.CellText(row[3]), instance: instance, state: cluster.CellText(row[6])},
-			labels:             cluster.CellText(row[7]),
-			isDefault:          cluster.CellInteger(row[8]) == 1,
-			startedAt:          started,
-			finishedAt:         finished,
-			previous:           previous,
-			previousFinishedAt: previousFinished,
-			owners:             owners,
-		})
 	}
 	if len(streams) == 0 {
 		return nil, Idle, uid, nil
@@ -442,13 +491,11 @@ FROM objects n WHERE n.api_version = 'v1' AND n.kind = 'Node' AND n.name IN (`+c
 // podsStatement is the statement of src's pods' containers, each row the pod's
 // name, the container's name, the pod's node, the pod's UID, the container's
 // runtime id and its last one, its state, the pod's labels, whether it is the pod's
-// default container, its status off the pod's body and the controllers above the pod
-// as a JSON array of UIDs, nearest first, init containers first, as they run and as
-// kubectl lists them. The containers src names, having a log the
-// kubelet serves — a previous instance when src asks for one, else a running or
-// finished instance, the last one standing in while the container waits, as
-// kubectl logs reads it — and the filters narrow it, so the row cap counts only
-// what the view reads, and nothing else applies them.
+// default container, its status off the pod's body, and when the pod was created in
+// unix milliseconds, init containers first, as they run and as kubectl lists them. The
+// containers src names, having a log the kubelet serves — a previous instance when src
+// asks for one, else any instance — and the filters narrow it, so the row cap counts
+// only what the view reads, and nothing else applies them.
 func podsStatement(src ScopeSource, kind mirrorKind, filters []ScopeFilter) (string, []any) {
 	sql, args := containersSelect(`p.name, c.name, p.node_name, p.uid, c.container_id, c.last_container_id, c.state,
 coalesce(p.body -> '$.metadata.labels', '{}'),
@@ -456,21 +503,13 @@ c.name = `+defaultContainer+`,
 (SELECT s.value FROM json_each(p.body,
 	CASE c.is_init WHEN 1 THEN '$.status.initContainerStatuses' ELSE '$.status.containerStatuses' END) s
 WHERE s.value ->> '$.name' = c.name),
-`+podOwners, src, kind, filters)
+p.created_at`, src, kind, filters)
 	hasLog := "c.container_id <> '' OR c.last_container_id <> ''"
 	if src.Previous {
 		hasLog = "c.last_container_id <> ''"
 	}
 	return sql + " WHERE " + hasLog + fmt.Sprintf(` ORDER BY p.name, c.is_init DESC, c.position LIMIT %d`, MaxStreams+1), args
 }
-
-// podOwners is the controllers above the pod p as a JSON array of UIDs, nearest
-// first: the walk podsOf makes down, read up, to the same depth.
-const podOwners = `(SELECT json_group_array(uid) FROM (WITH RECURSIVE up(uid, depth) AS (
-SELECT r.owner_uid, 1 FROM owners r WHERE r.object_uid = p.uid AND r.is_controller = 1
-UNION ALL
-SELECT r.owner_uid, up.depth + 1 FROM up JOIN owners r ON r.object_uid = up.uid WHERE r.is_controller = 1 AND up.depth < 8
-) SELECT uid FROM up ORDER BY depth))`
 
 // containersSelect is the SELECT of columns from the containers c that src reads
 // of the pods p that it reads and the filters keep, with the args it binds. It has
@@ -492,7 +531,7 @@ FROM pods p JOIN containers c ON c.pod_uid = p.uid` + containers, append(args, c
 // p.body off objects decompresses it at every mention: for each container row, and
 // again inside each defaultContainer.
 func withPods(cond string) string {
-	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.name, p.node_name, p.body FROM objects p
+	return `WITH pods AS MATERIALIZED (SELECT p.uid, p.name, p.node_name, p.created_at, p.body FROM objects p
 WHERE p.api_version = 'v1' AND p.kind = 'Pod' AND ` + cond + `)
 `
 }
@@ -516,54 +555,6 @@ func (r reading) starting(scope Scope) (bool, error) {
 		}
 	}
 	return false, nil
-}
-
-// podSources is the UID, the default container and the place of each of view's Pod
-// sources' pods the mirror holds, by "<ns>/<name>", and the runtime id of the current
-// instance of each of their containers, by "<ns>/<pod>/<container>": the one a read
-// with no Previous serves, so the instance before while the container waits. Each pod is one
-// row, its containers folded into it, so what a pod holds never counts against the
-// row cap, which bounds what a view selects.
-func (r reading) podSources(scope Scope) (uids, current, defaults map[string]string, places map[string]logline.Place, err error) {
-	uids, current, defaults, places = map[string]string{}, map[string]string{}, map[string]string{}, map[string]logline.Place{}
-	var held []stream
-	for _, src := range scope.Sources {
-		if src.Kind != SourcePod {
-			continue
-		}
-		pods, args := podsOf(src, mirrorKinds[SourcePod])
-		rows, err := r.rows(withPods(pods)+`SELECT p.uid, coalesce(`+defaultContainer+`, ''), p.node_name,
-(SELECT json_group_object(c.name, coalesce(nullif(c.container_id, ''), c.last_container_id, '')) FROM containers c WHERE c.pod_uid = p.uid)
-FROM pods p`, args...)
-		if err != nil {
-			return nil, nil, nil, nil, err
-		}
-		if len(rows) == 0 {
-			continue
-		}
-		key := src.Namespace + "/" + src.Name
-		uids[key], defaults[key] = cluster.CellText(rows[0][0]), cluster.CellText(rows[0][1])
-		held = append(held, stream{key: logline.StreamKey{Namespace: src.Namespace, PodName: src.Name}, place: logline.Place{NodeName: cluster.CellText(rows[0][2])}})
-		var ids map[string]string
-		if err := json.Unmarshal([]byte(cluster.CellText(rows[0][3])), &ids); err != nil { // coverage:ignore SQLite's json_group_object always builds an object
-			return nil, nil, nil, nil, err
-		}
-		for name, id := range ids {
-			current[containerKey(src.Namespace, src.Name, name)] = id
-		}
-	}
-	if err := r.place(held); err != nil {
-		return nil, nil, nil, nil, err
-	}
-	for _, st := range held {
-		places[st.key.Namespace+"/"+st.key.PodName] = st.place
-	}
-	return uids, current, defaults, places, nil
-}
-
-// containerKey is how target.current names a container: "<ns>/<pod>/<container>".
-func containerKey(namespace, pod, container string) string {
-	return namespace + "/" + pod + "/" + container
 }
 
 // instanceTimes is when the instance a container's status names started and

@@ -93,7 +93,7 @@ func TestASignInConnectsAsThePrincipalAndKeepsTheSession(t *testing.T) {
 
 	e, ok := r.stored()
 	require.True(t, ok)
-	require.Equal(t, entryVersion, e.V)
+	require.Equal(t, entryVersion, e.SchemaVersion)
 	require.Equal(t, testARN, e.ARN)
 	require.NotEmpty(t, e.Refresh)
 	_, err := parseKey(e.DPoPKey)

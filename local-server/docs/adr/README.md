@@ -175,3 +175,8 @@ What differs here:
 | 2026-12-18 | [Fold a cache's health by its worst kind](2026-12-18-fold-a-caches-health-by-its-worst-kind.md) | local-server | Accepted |
 | 2026-12-18 | [Read a cache's verdicts when asked](2026-12-18-read-a-caches-verdicts-when-asked.md) | local-server | Accepted |
 | 2026-12-20 | [Read the machine's time zone in Local-Server](2026-12-20-read-the-machines-time-zone-in-local-server.md) | local-server | Accepted |
+| 2026-12-21 | [Share the macOS folder watch through internal/lib/kqueue](2026-12-21-share-the-macos-folder-watch-through-kqueue.md) | local-server | Accepted |
+| 2026-12-22 | [A tail reads by instance, in restart order](2026-12-22-a-tail-reads-by-instance-in-restart-order.md) | local-server | Accepted |
+| 2026-12-22 | [Show the previous and current runs of living pods](2026-12-22-show-the-previous-and-current-runs-of-living-pods.md) | local-server | Accepted |
+| 2026-12-22 | [Saved logs leave the file only through the byte budget](2026-12-22-saved-logs-leave-the-file-only-through-the-byte-budget.md) | local-server | Accepted |
+| 2026-12-22 | [Drop what a restart leaves unproven](2026-12-22-drop-what-a-restart-leaves-unproven.md) | local-server | Accepted |

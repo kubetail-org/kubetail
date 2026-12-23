@@ -18,10 +18,12 @@
 // submits, lands at `openAt`, starts pinned as `pinToEnd` says, draws each line as a row,
 // and writes what is on screen and what is selected into `viewport` for whoever pulls it.
 // Given a `toolbarSlot`, it portals its toolbar into that element, a log window's bar.
+// Told not to take the wheel, it covers its lines, so the page around it scrolls instead.
 import { Button } from '@kubetail/ui/elements/button';
 import { Spinner } from '@kubetail/ui/elements/spinner';
 import { cn } from '@kubetail/ui/lib/utils';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useClient } from 'urql';
 
@@ -43,12 +45,11 @@ import { EMPTY_LOG_VIEWPORT, type LogViewportHandle } from '@/lib/log-viewport';
 import { createLogsClient } from '@/lib/logs-client';
 import type { LogsViewAction } from '@/lib/logs-view';
 import { usePersistedFlag } from '@/lib/persisted-flag';
-import { runsAsGrep, smartCaseText } from '@/lib/smart-case';
-import { useTimestampStyle } from '@/lib/timestamp-settings';
-import { visibleSegments } from '@/lib/visible-text';
+import { type TimestampChoices, TimestampStyleProvider, useTimestampChoices } from '@/lib/timestamp-settings';
 
 import { type Column, useLogViewerColumns, visibleColumns } from './columns';
 import { LogViewerHeader } from './header';
+import { LinesCover } from './lines-cover';
 import { useMessageWidth } from './message-width';
 import { LOG_ROW_H, LOG_ROW_PX, LogViewerRow, estimateRowHeight, gridTemplate } from './row';
 import { hasMultipleSelectedCells, useSelection } from './selection';
@@ -65,12 +66,22 @@ export type LogViewerProps = {
   pinToEnd: boolean;
   viewport: LogViewportHandle;
   /** Called with each grep the toolbar submits and Local-Server accepts. */
-  onGrepApplied: (grep: string) => void;
+  onGrepApplied?: (grep: string) => void;
+  /** The timestamp settings chosen for this view, over the saved ones. */
+  timestampChoices: TimestampChoices;
+  onTimestampChoicesChange: (choices: TimestampChoices) => void;
   /**
    * Where the toolbar goes in the `bar` layout, null until it is mounted. Without it the
    * toolbar draws as a row over the lines.
    */
   toolbarSlot?: HTMLElement | null;
+  /** The caller's own control, at the toolbar's end. */
+  toolbarEnd?: ReactNode;
+  /**
+   * For a viewer in a page that scrolls: whether a wheel over the lines is theirs, both ends
+   * included, or the page's. Left out, nothing around the viewer scrolls.
+   */
+  takesWheel?: boolean;
   /** Called with the feed whenever it changes. */
   onFeed?: (feed: LogFeed) => void;
 };
@@ -96,8 +107,6 @@ function feedState({
   if (failed) return 'failed';
   return following ? 'live' : 'paused';
 }
-
-const hasInvisible = (text: string) => visibleSegments(text).some((segment) => segment.spelled);
 
 const measureHeight = (el: Element) => el.getBoundingClientRect().height;
 
@@ -325,7 +334,11 @@ export function LogViewer({
   pinToEnd,
   viewport,
   onGrepApplied,
+  timestampChoices,
+  onTimestampChoicesChange,
   toolbarSlot,
+  toolbarEnd,
+  takesWheel,
   onFeed,
 }: LogViewerProps) {
   // Built once per mount, and again per accepted grep; it opens nothing until the core asks.
@@ -340,7 +353,8 @@ export function LogViewer({
   const [columnChoices, setColumnChoices] = useLogViewerColumns();
   const columns = useMemo(() => visibleColumns(columnChoices), [columnChoices]);
   const template = useMemo(() => gridTemplate(columns), [columns]);
-  const widths = useMeasureWidths(useTimestampStyle(), TIMESTAMP_COLUMN);
+  const { style: timestampStyle, ...timestamps } = useTimestampChoices(timestampChoices, onTimestampChoicesChange);
+  const widths = useMeasureWidths(timestampStyle, TIMESTAMP_COLUMN);
   const [wrap, persistWrap] = usePersistedFlag('log-viewer-wrap', false);
   // Chrome like the pin: a new view starts playing, which the mount's key gives for free.
   const [paused, setPaused] = useState(false);
@@ -355,6 +369,17 @@ export function LogViewer({
     persistWrap(on);
     core.current?.measure();
   };
+
+  // `overscroll-contain` keeps a wheel at either end of the lines from scrolling the page, but
+  // not one over lines too few to scroll, which some engines hand on.
+  useEffect(() => {
+    if (!scroller || !takesWheel) return undefined;
+    const onWheel = (ev: WheelEvent) => {
+      if (scroller.scrollHeight <= scroller.clientHeight && ev.deltaX === 0 && !ev.ctrlKey) ev.preventDefault();
+    };
+    scroller.addEventListener('wheel', onWheel, { passive: false });
+    return () => scroller.removeEventListener('wheel', onWheel);
+  }, [scroller, takesWheel]);
 
   // The range moves with the store, the selection with the rows, and the pause and the
   // grep with the toolbar; each write carries all four.
@@ -392,8 +417,6 @@ export function LogViewer({
   // alone counts.
   const [grep, setGrep] = useState(query.grep);
   const [grepError, setGrepError] = useState<string | null>(null);
-  // The box's text, which the bar's search box alone does not tell apart from the grep in effect.
-  const [grepDraft, setGrepDraft] = useState(() => smartCaseText(query.grep));
   const submissions = useRef(0);
   const onGrepChange = (next: string) => {
     submissions.current += 1;
@@ -411,7 +434,7 @@ export function LogViewer({
         setGrep(next);
         setGrepError(null);
         setClient(watchClient(candidate, setError));
-        onGrepApplied(next);
+        onGrepApplied?.(next);
         // The landing writes the viewport as it publishes, so no write pairs the old
         // lines with the new grep. It mounts a fresh selection.
         grepNow.current = next;
@@ -454,13 +477,13 @@ export function LogViewer({
   const toolbar = (
     <LogViewerToolbar
       layout={inBar ? 'bar' : 'panel'}
-      grepErrorId={grepErrorId}
       loading={state.loading}
       paused={paused}
       columnChoices={columnChoices}
+      timestamps={timestamps}
       wrap={wrap}
       grep={grep}
-      grepError={grepError}
+      grepErrorId={grepError === null ? undefined : grepErrorId}
       onJumpTo={(at) => core.current?.jumpTo({ kind: 'At', at })}
       onStart={() => core.current?.jumpTo({ kind: 'Head', at: null })}
       onEnd={() => core.current?.jumpTo({ kind: 'Tail', at: null })}
@@ -468,50 +491,52 @@ export function LogViewer({
       onColumnChoicesChange={setColumnChoices}
       onWrapChange={setWrap}
       onGrepChange={onGrepChange}
-      onGrepDraftChange={setGrepDraft}
+      end={toolbarEnd}
     />
   );
 
+  // A failed landing says so over the rows, and the landing Try again starts shows the overlay alone.
+  const pageError = state.loading || state.failed ? null : error;
+  const hasNotices = grepError !== null || pageError !== null || state.ended !== null || state.notices.length > 0;
   const muted = 'border-b px-3 py-1 text-xs text-muted-foreground';
   return (
-    <>
+    <TimestampStyleProvider style={timestampStyle}>
       {inBar ? toolbarSlot && createPortal(toolbar, toolbarSlot) : toolbar}
-      {/* Under the bar, so the box's refusal is said where the panel's toolbar would. */}
-      {inBar && grepError !== null && (
-        <p id={grepErrorId} className="border-b px-3 py-1 text-xs text-destructive">
-          <VisibleText text={grepError} />
-        </p>
-      )}
-      {/* The box cannot spell an invisible character, so a grep with one is named here too. */}
-      {inBar && (!runsAsGrep(grepDraft, grep) || hasInvisible(grep)) && (
-        <p data-testid="log-viewer-grep-applied" className={muted}>
-          {grep === '' ? (
-            'No search applied'
-          ) : (
-            <>
-              Showing lines matching{' '}
-              <span className="font-mono whitespace-pre-wrap">
-                /<VisibleText text={grep} />/
-              </span>
-            </>
+      {/* Capped, so however many notices a read brings, the lines keep their room. An error comes
+          first, above the notices that would hide it. */}
+      {hasNotices && (
+        <div
+          data-testid="log-notices"
+          role="group"
+          aria-label="Notices"
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- WebKit leaves a scroller out of the tab order without it
+          tabIndex={0}
+          className={cn(
+            'max-h-24 shrink-0 -outline-offset-1',
+            takesWheel === false ? 'overflow-hidden' : 'overflow-y-auto overscroll-contain',
           )}
-        </p>
-      )}
-      {state.notices.map(({ code, message }) => (
-        <p key={`${code}:${message}`} className={muted} title={code}>
-          <VisibleText text={message} />
-        </p>
-      ))}
-      {state.ended !== null && (
-        <p className={muted}>
-          No new lines: <VisibleText text={state.ended} />
-        </p>
-      )}
-      {/* A failed landing says so over the rows, and the landing Try again starts shows the overlay alone. */}
-      {error !== null && !state.loading && !state.failed && (
-        <p className={muted}>
-          <VisibleText text={error} />
-        </p>
+        >
+          {grepError !== null && (
+            <p id={grepErrorId} className="border-b px-3 py-1 text-xs text-destructive">
+              <VisibleText text={grepError} />
+            </p>
+          )}
+          {pageError !== null && (
+            <p className={muted}>
+              <VisibleText text={pageError} />
+            </p>
+          )}
+          {state.ended !== null && (
+            <p className={muted}>
+              No new lines: <VisibleText text={state.ended} />
+            </p>
+          )}
+          {state.notices.map(({ code, message }) => (
+            <p key={`${code}:${message}`} className={muted} title={code}>
+              <VisibleText text={message} />
+            </p>
+          ))}
+        </div>
       )}
       {/* `relative` anchors the loading overlay over the header and the lines. */}
       <div className="relative flex min-h-0 flex-1 flex-col">
@@ -538,7 +563,7 @@ export function LogViewer({
           edgeRowHeight={LOG_ROW_PX}
           estimateRowHeight={wrap ? wrapped : estimateRowHeight}
           measureElement={wrap ? measureHeight : undefined}
-          className="relative min-h-0 w-full flex-1 font-mono text-xs/6 "
+          className="relative min-h-0 w-full flex-1 overscroll-contain font-mono text-xs/6"
         >
           {(rows) => (
             <Rows
@@ -553,7 +578,8 @@ export function LogViewer({
             />
           )}
         </LogViewerCore>
+        <LinesCover covering={takesWheel === false} />
       </div>
-    </>
+    </TimestampStyleProvider>
   );
 }

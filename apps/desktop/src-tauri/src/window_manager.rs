@@ -2054,6 +2054,7 @@ mod tests {
                 "allow-log-window-subscribe",
                 "allow-log-window-open",
                 "allow-log-window-focus",
+                "allow-log-window-close",
                 "allow-log-window-close-all",
                 "allow-os-notification-permission-state-watch",
                 "allow-os-notification-press-take",

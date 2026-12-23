@@ -65,7 +65,7 @@ func TestDisconnectDuringASignInEndsIt(t *testing.T) {
 
 func TestDisconnectSignedOutDeletesNothing(t *testing.T) {
 	r := newRig(t)
-	newer := jsonEntry(t, entry{V: entryVersion + 1, Refresh: "r", ARN: testARN})
+	newer := jsonEntry(t, entry{SchemaVersion: entryVersion + 1, Refresh: "r", ARN: testARN})
 	r.keyring.put(sessionAccount, newer)
 	r.restart()
 

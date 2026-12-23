@@ -43,7 +43,7 @@ func TestTheToolIsAShownBoundedWatch(t *testing.T) {
 	assert.Equal(t, description, def.Description)
 	assert.JSONEq(t, string(inputSchema), string(def.InputSchema))
 	assert.Equal(t, tools.ActionLogsWatch, tool.ActionKind())
-	assert.Equal(t, prompt, tool.Prompt())
+	assert.Equal(t, prompt, tool.Prompt(t.Context()))
 	assert.Equal(t, callTimeout, tool.CallTimeout(nil))
 	_, err := tool.Action(json.RawMessage(`{"sources":[{"namespace":"prod","resource":"deployments/webapp"}]}`), "", false)
 	assert.ErrorIs(t, err, errNotShown)
@@ -296,12 +296,12 @@ func TestBadInputOpensNothing(t *testing.T) {
 	assert.False(t, f.opened)
 }
 
-// watchOver starts a watch over the fixture l at a clock near real time with raw,
+// watchOver starts a watch over svc and tails at a clock near real time with raw,
 // runs it to its end on a goroutine of its own, as the chat does, and answers how
 // it ended.
-func watchOver(t *testing.T, l *logsinputtest.Logs, raw string, write func()) tools.WatchEnd {
+func watchOver(t *testing.T, svc cluster.Service, tails LogTailer, raw string, write func()) tools.WatchEnd {
 	t.Helper()
-	tool := New(l.Service, l.Logs)
+	tool := New(svc, tails)
 	w := &fakeWatches{}
 	text, isError, _ := tool.RunShown(t.Context(), tools.Runtime{ClusterID: "7", Watches: w}, json.RawMessage(raw))
 	require.False(t, isError, text)
@@ -325,7 +325,7 @@ func TestAWatchHoldsALineCut(t *testing.T) {
 	l := logsinputtest.LogsOf(t, logsinputtest.WebappObjects()...)
 	l.Add("webapp-a", "app", logstest.Stamped(0, "0123456789abcdef"))
 
-	end := watchOver(t, l, `{"sources":[{"namespace":"prod","resource":"pods/webapp-a"}],"since":"2026-10-08T10:00:00Z","max_message_bytes":10}`, nil)
+	end := watchOver(t, l.Service, l.Logs, `{"sources":[{"namespace":"prod","resource":"pods/webapp-a"}],"since":"2026-10-08T10:00:00Z","max_message_bytes":10}`, nil)
 
 	require.Len(t, end.Result.Lines, 1)
 	assert.Equal(t, "0123456789", end.Result.Lines[0].Message)
@@ -346,13 +346,60 @@ func TestAWatchGoesOnFromARead(t *testing.T) {
 	require.Len(t, page.Records, 2)
 	require.NotNil(t, page.Page.Follow)
 
-	end := watchOver(t, l, `{"cursor":"`+*page.Page.Follow+`","limit":1}`, func() {
+	end := watchOver(t, l.Service, l.Logs, `{"cursor":"`+*page.Page.Follow+`","limit":1}`, func() {
 		l.Add("webapp-a", "app", logstest.Stamped(2*time.Second, "m2"))
 	})
 
 	require.Len(t, end.Result.Lines, 1)
 	assert.Equal(t, "m2", end.Result.Lines[0].Message)
 	assert.Equal(t, tools.WatchMatched, end.Status)
+}
+
+// sentTails is a log service whose tails send each line's message to sent once the
+// line has gone out.
+type sentTails struct {
+	LogTailer
+	sent chan string
+}
+
+func (s sentTails) TailFromCursor(ctx context.Context, id cluster.ClusterID, q logs.TailRequest) (logs.TailResponse, error) {
+	opened, err := s.LogTailer.TailFromCursor(ctx, id, q)
+	if err != nil {
+		return opened, err
+	}
+	from := opened.Frames
+	opened.Frames = cluster.NewStream(ctx, func(ctx context.Context, out chan<- logs.TailFrame) error {
+		for f := range from.Frames {
+			out <- f
+			if f.Record != nil {
+				s.sent <- f.Record.Message
+			}
+		}
+		return from.Err()
+	})
+	return opened, nil
+}
+
+// A watch of a container's current and previous logs holds each line once across a
+// restart: the instance it was reading, that one's rest, then the next one.
+func TestAWatchHoldsEachLineOnceAcrossARestart(t *testing.T) {
+	t.Parallel()
+	l := logsinputtest.LogsOf(t, logsinputtest.WebappObjects()...)
+	l.Add("webapp-b", "app", logstest.Stamped(0, "a1"))
+	tails := sentTails{l.Logs, make(chan string, 8)}
+
+	end := watchOver(t, l.Service, tails, `{"sources":[{"namespace":"prod","resource":"pods/webapp-b","containers":["app"]},{"namespace":"prod","resource":"pods/webapp-b","containers":["app"],"previous":true}],"since":"2026-10-08T10:00:00Z","limit":4}`, func() {
+		require.Equal(t, "a1", testutil.Recv(t, tails.sent, "the first line"))
+		l.Add("webapp-b", "app", logstest.Stamped(time.Second, "a2"))
+		l.Restart(t, "webapp-b", "app", logstest.Stamped(2*time.Second, "b1"), logstest.Stamped(3*time.Second, "b2"))
+	})
+
+	messages := []string{}
+	for _, line := range end.Result.Lines {
+		messages = append(messages, line.Message)
+	}
+	assert.Equal(t, []string{"a1", "a2", "b1", "b2"}, messages)
+	assert.True(t, strings.HasPrefix(end.Result.Text, "Watched 4 lines of "), end.Result.Text)
 }
 
 // Stored shown actions and watch results decode the same forever: never edit

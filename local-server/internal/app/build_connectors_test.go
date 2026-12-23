@@ -167,7 +167,7 @@ func everyConnectorIs(phase connectors.Phase) map[string]connectors.Phase {
 }
 
 // savedEntry is a saved provider key's entry.
-const savedEntry = `{"v":1,"key":"sk-saved-0123456789abcdef"}`
+const savedEntry = `{"schemaVersion":1,"key":"sk-saved-0123456789abcdef"}`
 
 // New returns while the keyring holds every call, with every connector and
 // every provider the keyring restores Restoring, and closes with the reads
@@ -199,8 +199,8 @@ func TestABadEntrySignsOutItsOwnServiceAlone(t *testing.T) {
 	t.Parallel()
 
 	k := oskeyringtest.New()
-	require.NoError(t, k.Set("openrouter-api-key", `{"v":1,"key":"sk-or-0123456789abcdef"}`))
-	require.NoError(t, k.Set("github-token", `{"v":1,"token":"ghs_0123456789abcdef","login":"octocat"}`))
+	require.NoError(t, k.Set("openrouter-api-key", `{"schemaVersion":1,"key":"sk-or-0123456789abcdef"}`))
+	require.NoError(t, k.Set("github-token", `{"schemaVersion":1,"token":"ghs_0123456789abcdef","login":"octocat"}`))
 	k.FailGet("github-token", errors.New("read failed"))
 	a, err := New(t.Context(), withDirs(t, Config{Keyring: oskeyring.Gate(k, oskeyring.Pace{})}))
 	require.NoError(t, err)

@@ -477,6 +477,6 @@ func connect(t *testing.T, s *Service) connectors.State {
 
 // storedEntry is an entry as the keyring holds it.
 func storedEntry(token, login string) string {
-	data, _ := json.Marshal(entry{V: entryVersion, Token: token, Login: login})
+	data, _ := json.Marshal(entry{SchemaVersion: entryVersion, Token: token, Login: login})
 	return string(data)
 }

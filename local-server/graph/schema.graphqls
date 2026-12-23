@@ -1740,7 +1740,7 @@ type LogsViewSource {
   containers: [String!]!
   "Every container of each pod, when no container is named."
   allContainers: Boolean!
-  "The instance before the last restart, rather than the running one. Finished: nothing arrives on it."
+  "The instance before the last restart alone. Finished: nothing arrives on it. False reads that instance and the current one."
   previous: Boolean!
   "The UID of the object the source reads, empty for whichever holds the name: see LogsViewSourceInput."
   uid: String!
@@ -2025,16 +2025,16 @@ type LogGap {
   before: Time!
 }
 
-"The log a line came from. Its four fields together name the stream."
+"The container a line came from, named by its namespace, pod and container. `previous` takes no part in the name."
 type LogStream {
   namespace: String!
   podName: String!
   containerName: String!
-  "Whether the log is the instance before the last restart."
+  "Whether a plain log request would serve another instance than the line's, as of when the line was sent: true once another instance follows, or the pod is gone. Lines of one instance can differ across a restart."
   previous: Boolean!
 }
 
-"Where a stream's pod runs: its node and the node's labels. Empty where the mirror does not know. It takes no part in naming the stream."
+"Where a stream's pod runs: its node and the node's labels. Empty where the mirror does not know. It takes no part in naming the container."
 type LogPlace {
   nodeName: String!
   region: String!
@@ -2069,7 +2069,7 @@ input LogsFetchInput {
   after: LogsPaddingInput
   "Required on a first page, omitted on a continuation: there is no default."
   pageFrom: LogsPageFrom
-  "A line the caller has of each stream, by its `cursor`: with `First`, or beside a `next` or `follow`, that stream reads from strictly past it; with `Last`, from strictly before it. Every other stream reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its stream is read, so a stream whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count."
+  "A line the caller has of each container, by its `cursor`: with `First`, or beside a `next` or `follow`, that container reads from strictly past it; with `Last`, from strictly before it. Every other container reads from the window's edge, or from where the page left it beside a `cursor`. A first page from `Last` with `seen` hands each entry on in its `prev`, moved back as its container is read, so a container whose clock runs behind never reads past it. Refused with padding on a first page, beside a `prev`, and beside a cursor whose `after` is a count."
   seen: [String!]
   "A page's `prev`, `next` or `follow` as it came. It holds the scope and the window, so sending either beside it is refused."
   cursor: String
@@ -2146,6 +2146,7 @@ input LogsViewSourceInput {
   name: String!
   containers: [String!]!
   allContainers: Boolean!
+  "The instance before the last restart alone: see LogsViewSource."
   previous: Boolean!
   "The UID of the object the source reads: one recreated under its name reads as missing. Null for whichever holds the name."
   uid: String
@@ -2256,7 +2257,7 @@ input LogsTailInput {
   scope: LogsScopeInput
   "A start: that moment's lines included. Refused beside `cursor`."
   since: Time
-  "The last line the caller has of each stream, by its `cursor`: that stream reads past it, and a stream not named reads from the start. Refused alone."
+  "The last line the caller has of each container, by its `cursor`: that container reads past it, and one not named reads from the start. Refused alone."
   seen: [String!]
   "A page's `next` or `follow`: each stream reads past where that page left it, and on past the page's window."
   cursor: String
@@ -3626,7 +3627,7 @@ type Subscription {
   Lines are ordered per container, and across containers by arrival. A tail that ends for
   a reason the user can read sends one `Ended` frame and completes: stop subscribing. One
   that fails reports `subscriptionFailed`; tail again from the same start, with `seen`
-  naming the last line held of each stream.
+  naming the last line held of each container.
   """
   logsTail(id: ClusterID!, request: LogsTailInput!): LogsTailFrame!
 

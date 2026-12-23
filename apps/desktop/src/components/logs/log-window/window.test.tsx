@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LogFeed } from '@/components/logs/log-viewer';
@@ -22,6 +23,7 @@ import type { LogViewportHandle } from '@/lib/log-viewport';
 import type { ViewportPush } from '@/lib/log-window-push';
 import type { LogWindowSource } from '@/lib/log-windows';
 import type { LogsViewAction } from '@/lib/logs-view';
+import type { TimestampChoices } from '@/lib/timestamp-settings';
 import {
   clusterRecord,
   mockTauriCore,
@@ -97,14 +99,20 @@ vi.mock('@/components/logs/log-viewer', async () => {
       query,
       viewport,
       onGrepApplied,
+      timestampChoices,
+      onTimestampChoicesChange,
       toolbarSlot,
+      toolbarEnd,
       onFeed,
     }: {
       clusterId: string;
       query: { grep: string; sources: { uid?: string }[] };
       viewport: LogViewportHandle;
       onGrepApplied: (grep: string) => void;
+      timestampChoices: TimestampChoices;
+      onTimestampChoicesChange: (choices: TimestampChoices) => void;
       toolbarSlot?: HTMLElement | null;
+      toolbarEnd?: ReactNode;
       onFeed?: (feed: LogFeed) => void;
     }) => {
       useEffect(() => {
@@ -123,12 +131,15 @@ vi.mock('@/components/logs/log-viewer', async () => {
       };
       return (
         <div data-testid="log-viewer" data-cluster={clusterId} data-grep={query.grep} data-uid={query.sources[0].uid}>
-          {toolbarSlot && createPortal(<span data-testid="viewer-toolbar" />, toolbarSlot)}
+          {toolbarSlot && createPortal(<span data-testid="viewer-toolbar">{toolbarEnd}</span>, toolbarSlot)}
           <button type="button" onClick={() => onFeed?.({ state: 'live' })}>
             feed
           </button>
           <button type="button" onClick={() => onGrepApplied('panic')}>
             apply panic
+          </button>
+          <button type="button" onClick={() => onTimestampChoicesChange({ timezone: 'Asia/Tokyo' })}>
+            zone {timestampChoices.timezone ?? 'saved'}
           </button>
           <button type="button" onClick={() => select(['boom', 'bang'])}>
             select two
@@ -187,7 +198,10 @@ function live({ calls = [call('call-1', action)], title }: { calls?: ChatToolCal
   state.clusters = { clusters: [prod], phase: 'live' };
 }
 
-type Answer = LogWindowSource & { grep: string | null; generation: number };
+type Answer = LogWindowSource & {
+  grep: string | null;
+  generation: number;
+};
 const answer: Answer = {
   type: 'call',
   clusterId: prod.id,
@@ -285,6 +299,15 @@ describe('LogsWindow', () => {
     await settle();
     expect(screen.getByText('Loading…')).toBeInTheDocument();
     expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+  });
+
+  it('offers Move back to chat in the toolbar', async () => {
+    live();
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    expect(screen.getByTestId('logs-window-toolbar')).toContainElement(
+      screen.getByRole('button', { name: 'Move back to chat' }),
+    );
   });
 
   it('links the chat by its title while the messages load, and by Show chat before it has one', async () => {
@@ -673,7 +696,7 @@ describe("LogsWindow's viewport push", () => {
     );
   });
 
-  it('names the grep applied here, over the open one', async () => {
+  it('names the grep applied here, over one kept across a reload', async () => {
     live();
     answering(() => Promise.resolve({ ...answer, grep: 'warn' }));
     render(<LogsWindow />);
@@ -706,6 +729,28 @@ describe("LogsWindow's viewport push", () => {
     fireEvent.click(screen.getByRole('button', { name: 'select one' }));
     await blur();
     expect(pushes().at(-1)!.viewport.selectionRevision).toBeGreaterThan(before + 1);
+  });
+
+  it('writes the bar’s start time in the timestamp choices made here', async () => {
+    live({ calls: [call('call-1', { ...action, anchor: { kind: 'At', at: '2026-10-08T14:02:00Z' } })] });
+    render(<LogsWindow />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'zone saved' }));
+    fireEvent.click(screen.getByTestId('logs-window-sources'));
+    expect(await screen.findByText(/^from /)).toHaveTextContent('from 2026-10-08T23:02:00.000+09:00');
+  });
+
+  it('keeps the timestamp choices made here when a notice replaces the viewer for a while', async () => {
+    live();
+    render(<LogsWindow />);
+    await viewerShown();
+    fireEvent.click(screen.getByRole('button', { name: 'zone saved' }));
+    publish(() => {
+      state.chats = { chats: [], phase: 'live' };
+    });
+    expect(screen.queryByTestId('log-viewer')).not.toBeInTheDocument();
+    publish(() => live());
+    expect(screen.getByRole('button', { name: 'zone Asia/Tokyo' })).toBeInTheDocument();
   });
 
   it('sends a scroll alone after 250 ms', async () => {
@@ -747,6 +792,12 @@ describe('LogsWindow on an object', () => {
   beforeEach(() => {
     answering(() => Promise.resolve(objectAnswer));
     state.clusters = { clusters: [prod], phase: 'live' };
+  });
+
+  it('offers no Move back to chat, having no chat', async () => {
+    render(<LogsWindow />);
+    await screen.findByTestId('log-viewer');
+    expect(screen.queryByRole('button', { name: 'Move back to chat' })).not.toBeInTheDocument();
   });
 
   it('tails the object on its cluster, naming it in the bar, with no chat in the footer', async () => {

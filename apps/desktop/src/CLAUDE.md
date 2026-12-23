@@ -26,7 +26,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 | --- | --- |
 | [`components/chat/CLAUDE.md`](components/chat/CLAUDE.md) | the chat: reads, outbox, composer, tool calls, approval requests, transcript, list |
 | [`components/dashboard/CLAUDE.md`](components/dashboard/CLAUDE.md) | the resource nav, the cached-data watches, pages, tables, the YAML dialog |
-| [`components/logs/CLAUDE.md`](components/logs/CLAUDE.md) | the focused log view, log windows, `LogViewer`, `src/lib/log-viewer/` |
+| [`components/logs/CLAUDE.md`](components/logs/CLAUDE.md) | log windows, `LogViewer`, `src/lib/log-viewer/` |
 | [`components/monitoring/CLAUDE.md`](components/monitoring/CLAUDE.md) | the Incidents dialog, the target status lines, the monitoring reads |
 | [`components/shell/CLAUDE.md`](components/shell/CLAUDE.md) | the startup gate, the app bar, both sidebars, the window frame |
 | [`components/cluster/CLAUDE.md`](components/cluster/CLAUDE.md) | the context omnibox, the cluster picker and status popover, the kubeconfig mirror, memory |
@@ -55,7 +55,7 @@ Each larger subsystem has a guide beside its components. A nested guide loads on
 
 `cluster`, `resource`, `namespace` and `chat` are search params on `_app`, kept across modes by `retainSearchParams`: per-window, deep-linkable, history-pushing. → [ADR: URL params](../docs/adr/2026-08-09-url-params-as-window-state.md). `useActiveCluster` (`src/lib/active-cluster.tsx`) resolves `cluster` (an ID) to a `standing`; `clusterID` waits for the record; `scopeID`, for filters, not. `useFixWindowCluster` writes a default only off a live list. → [ADR](../docs/adr/2026-12-19-a-window-names-its-cluster-by-id-in-the-url.md) `chat` is the dashboard chat's active tab, read through `useDashboardChatTabs` alone. `namespace` is the dashboard's namespace scope, absent for every namespace, read and written only through `useNamespaceScope` (`src/lib/namespace-scope.ts`). **The cluster is the window's one high-level scope**; everything else follows from it. → [ADR: the cluster is the scope](../docs/adr/2026-09-11-the-cluster-is-the-apps-scope.md), [ADR: the namespace param](../docs/adr/2026-11-12-the-namespace-scope-is-a-search-param.md). **Links writing one param must spread the previous search** (`(prev) => ({ ...prev, resource })`).
 
-**Chrome stays out of the URL**, so Back and Forward leave it alone: sidebar widths and open flags, the focused log view (`useLogsView`), the dashboard chat's open tabs.
+**Chrome stays out of the URL**, so Back and Forward leave it alone: sidebar widths and open flags, the dashboard chat's open tabs.
 
 **The layout bounds the scroll, and the window never scrolls.** `html` is `overflow: clip` (`index.css`), so a wheel outside every scroller moves nothing. The chain is `h-(--app-min-h) min-h-0` on the `SidebarProvider` column, `min-h-0 flex-1 overflow-clip` on the content row, the inset box, `min-h-0 flex-1 overflow-hidden` on `<main>` (all in `app-layout.tsx`), `flex min-h-0 flex-1 flex-col` on the route's `<section>`, then the table's `flex-1 overflow-auto`. Traps:
 

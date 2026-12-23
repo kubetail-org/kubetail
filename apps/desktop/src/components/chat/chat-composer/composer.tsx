@@ -41,14 +41,13 @@ import { useDashboardContext } from '@/lib/dashboard-view';
 import { useDialog } from '@/lib/dialog';
 import { hasSnapshot, snapshotState } from '@/lib/graphql/use-folded-subscription';
 import type { SubscriptionPhase } from '@/lib/graphql/use-folded-subscription';
-import type { LogViewportHandle, SelectedLine } from '@/lib/log-viewport';
+import { createLogViewportHandle } from '@/lib/log-viewport';
+import type { SelectedLine } from '@/lib/log-viewport';
 import { useLogWindows } from '@/lib/log-windows';
 import { MAX_SELECTED, snapshotOf } from '@/lib/logs-snapshot';
-import { useLogsView } from '@/lib/logs-view';
 import { modelOf, seedPick, useModels } from '@/lib/models';
 import type { ModelPick } from '@/lib/models';
 import { isMacOS, isWindows } from '@/lib/platform';
-import { useRightSidebar } from '@/lib/right-sidebar';
 import type { SandboxState } from '@/lib/sandbox';
 import { patchSandbox } from '@/lib/sandbox-settings';
 import type { SandboxSettings, SandboxSettingsPatch } from '@/lib/sandbox-settings';
@@ -156,16 +155,13 @@ function newChatSandboxOf(sandbox: SandboxSettings, fullNetworkAvailable: boolea
 // Send and Cancel share one look, so only the icon changes as a turn starts and ends.
 const ROUND_ACTION = 'shrink-0 rounded-full bg-foreground text-background hover:bg-foreground/90 disabled:opacity-50';
 
-/** Where the view that rides the send is drawn. */
-type Place = 'sidebar' | 'window';
-
-/** The view that rides the send: its call, the handle its lines are read from, and where it is. */
-type ShownView = { callId: string; viewport: LogViewportHandle; where: Place };
+// What the composer reads while no view rides the send. Nothing writes it.
+const NO_VIEWPORT = createLogViewportHandle();
 
 // The chip's words: what rides the send with the view. `count` is every line
 // selected, `carried` the lines the send would carry.
-function viewLine(where: Place, count: number, carried: number, riding: boolean): string {
-  const view = `With the view in ${where === 'sidebar' ? 'the sidebar' : 'a window'}`;
+function viewLine(count: number, carried: number, riding: boolean): string {
+  const view = 'With the log view';
   if (count === 0) return view;
   const lines = `${count} selected ${count === 1 ? 'line' : 'lines'}`;
   if (!riding) return `${view} (${lines} not sent)`;
@@ -255,34 +251,18 @@ export function ChatComposer({
   const picked = modelOf(models, pick?.model ?? null);
   const [, chatCancel] = useMutation(ChatCancelMutation);
 
-  // What the user looks at rides the send, in chat mode on a chat: the focused view
-  // while the sidebar beside the chat shows it, else this chat's log window focused
-  // last, with the selected lines unless × removed them. The viewer writes a new
-  // selection array only when the selection changes, and a window's mirror keeps its
-  // array while the push names the same one, so reading it by identity keeps a
-  // following tail from drawing the composer again, and a new selection is never
-  // `removed`.
-  const { view, viewport: sidebarViewport, clear: clearView } = useLogsView();
-  const { open: sidebarOpen } = useRightSidebar();
-  const { shownWindowOf } = useLogWindows();
+  // What the user looks at rides the send, in chat mode on a chat: this chat's live card
+  // or log window, whichever they were in last, with the selected lines unless × removed
+  // them. A card's viewer and a window's mirror write a new selection array only for a new
+  // selection, so reading it by identity keeps a following tail from drawing the composer
+  // again, and a new selection is never `removed`.
+  const { shownViewOf } = useLogWindows();
   // A view rides only while its call is in the transcript: a resend can delete it,
   // and Local-Server refuses a send naming a call the chat does not hold.
   const callIDs = useMemo(() => new Set(messages.flatMap((m) => m.toolCalls.map((call) => call.id))), [messages]);
-  const ownView = chatID !== null && view?.chatId === chatID;
-  const viewGone = ownView && phase === 'live' && !callIDs.has(view.callId);
-  useEffect(() => {
-    if (viewGone) clearView();
-  }, [viewGone, clearView]);
-  let shownView: ShownView | null = null;
-  if (mode === 'chat' && chatID !== null) {
-    const inWindow = shownWindowOf(chatID);
-    if (sidebarOpen && ownView && callIDs.has(view.callId)) {
-      shownView = { callId: view.callId, viewport: sidebarViewport, where: 'sidebar' };
-    } else if (inWindow && callIDs.has(inWindow.window.callId)) {
-      shownView = { callId: inWindow.window.callId, viewport: inWindow.viewport, where: 'window' };
-    }
-  }
-  const viewport = shownView?.viewport ?? sidebarViewport;
+  const lastView = mode === 'chat' && chatID !== null ? shownViewOf(chatID) : null;
+  const shownView = lastView && callIDs.has(lastView.callId) ? lastView : null;
+  const viewport = shownView?.viewport ?? NO_VIEWPORT;
   const selection = useSyncExternalStore(viewport.subscribe, () => viewport.get().selection);
   const selectedCount = useSyncExternalStore(viewport.subscribe, () => viewport.get().selectedCount);
   const [removed, setRemoved] = useState<SelectedLine[] | null>(null);
@@ -431,8 +411,7 @@ export function ChatComposer({
 
   const onSend = () => {
     if (canSend) {
-      // Read at the press: the sidebar's handle as its viewer wrote it, a window's
-      // mirror as its last push left it.
+      // Read at the press: a card's viewer as it is, a window's mirror as its last push left it.
       const shown = viewport.get();
       const snapshot = shownView
         ? snapshotOf(shownView, shown.selection === removed ? { ...shown, selection: [], selectedCount: 0 } : shown)
@@ -523,7 +502,7 @@ export function ChatComposer({
       )}
       {shownView && (
         <p className="flex w-fit items-center gap-1 rounded-full border px-2 text-xs text-muted-foreground">
-          <span>{viewLine(shownView.where, selectedCount, Math.min(selection.length, MAX_SELECTED), riding)}</span>
+          <span>{viewLine(selectedCount, Math.min(selection.length, MAX_SELECTED), riding)}</span>
           {riding && (
             <Button
               type="button"

@@ -15,6 +15,7 @@
 package logstore
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -44,6 +45,12 @@ func TestATrimCutsAtTheEndOfFinishedAtsSecond(t *testing.T) {
 	assert.Equal(t, []Chunk{chunk(at(1, 0), halfPast(5, 0))}, chunksOfStream(t, s, id))
 }
 
+// ended is c with its last line the last of the log.
+func ended(c Chunk) Chunk {
+	c.AtEnd = true
+	return c
+}
+
 // A trim that removes nothing leaves at_end alone.
 func TestATrimThatRemovesNothingKeepsAtEnd(t *testing.T) {
 	t.Parallel()
@@ -56,9 +63,7 @@ func TestATrimThatRemovesNothingKeepsAtEnd(t *testing.T) {
 	_, err := s.PutStreams(t.Context(), []Stream{done})
 	require.NoError(t, err)
 
-	end := chunk(at(1, 0), halfPast(5, 0))
-	end.AtEnd = true
-	assert.Equal(t, []Chunk{end}, chunksOfStream(t, s, id))
+	assert.Equal(t, []Chunk{ended(chunk(at(1, 0), halfPast(5, 0)))}, chunksOfStream(t, s, id))
 }
 
 // A write to a finished stream is trimmed after it, since a read the instance check
@@ -77,30 +82,299 @@ func TestAWriteToAFinishedStreamIsTrimmed(t *testing.T) {
 	assert.Equal(t, []Chunk{chunk(at(4, 0), at(4, 0))}, chunksOfStream(t, s, ids[0]))
 }
 
-// Finishing a stream the file holds sets its finished_at and trims it, as a resolve
-// that files it does; one the file lacks stays absent, and one already finished keeps
-// its time.
-func TestFinishStreamsTrimsWhatTheFileHolds(t *testing.T) {
+// A filing that says when a stream the file holds finished sets its finished_at and
+// trims it; one already finished keeps its time.
+func TestAFilingThatFinishesAStreamTrimsWhatTheFileHolds(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	id := streamOf(t, s)
 	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), at(6, 0))})
-	done, absent := app(), app()
+	for _, finished := range []int64{second(5), second(9)} {
+		done := app()
+		done.FinishedAt = finished
+
+		_, err := s.PutStreams(t.Context(), []Stream{done})
+
+		require.NoError(t, err)
+		assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, id))
+		rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "")
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		assert.Equal(t, second(5), rows[0].FinishedAt)
+	}
+}
+
+// restarted is the app instance finished at second 5 and the one after it, started at
+// second s, as a pod's status names the two.
+func restarted(s int64) []Stream {
+	done, next := app(), app()
 	done.FinishedAt = second(5)
-	absent.ContainerID, absent.FinishedAt = "containerd://9", second(5)
+	next.ContainerID, next.StartedAt = "containerd://2", second(s)
+	return inOrder(done, next)
+}
 
-	require.NoError(t, s.FinishStreams(t.Context(), []Stream{done, absent}))
+// inOrder is last and current as the status of a pod that restarted from one to the other
+// has them filed.
+func inOrder(last, current Stream) []Stream {
+	rows := []Stream{last, current}
+	for i := range rows {
+		rows[i].LastID, rows[i].CurrentID = last.ContainerID, current.ContainerID
+	}
+	return rows
+}
 
-	assert.Equal(t, []Pos{at(1, 0)}, positions(t, s, id))
-	rows, err := s.PodStreams(t.Context(), "web", "api-7f9c", "")
+// Filing the instance after one, started in the second that one finished in, drops
+// every chunk that starts in that second, which may be the next instance's, and at_end
+// with it. A chunk from before the second keeps the lines it has there: one read is of
+// one instance.
+func TestARestartInsideTheFinishSecondDropsWhatItCannotProve(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	early, late := Pos{TS: second(5) + 100_000_000}, Pos{TS: second(5) + 800_000_000}
+	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0), at(5, 0), early)},
+		Fill{Stream: id, Backend: "kubelet", Lines: lines(halfPast(5, 0), late), AtBeginning: true, AtEnd: true})
+
+	_, err := s.PutStreams(t.Context(), restarted(5))
 	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.Equal(t, second(5), rows[0].FinishedAt)
 
-	later := app()
-	later.FinishedAt = second(9)
-	require.NoError(t, s.FinishStreams(t.Context(), []Stream{later}))
-	rows, err = s.PodStreams(t.Context(), "web", "api-7f9c", "")
+	assert.Equal(t, []Pos{at(1, 0), at(5, 0), early}, positions(t, s, id))
+	assert.Equal(t, []Chunk{chunk(at(1, 0), early)}, chunksOfStream(t, s, id))
+}
+
+// The two are filed in one call in either order.
+func TestARestartIsFoundWhicheverInstanceIsFiledFirst(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+
+	rows := restarted(5)
+	slices.Reverse(rows)
+	_, err := s.PutStreams(t.Context(), rows)
 	require.NoError(t, err)
-	assert.Equal(t, second(5), rows[0].FinishedAt)
+
+	assert.Empty(t, positions(t, s, id))
+}
+
+// A second restart in the same second costs the first instance nothing: what the file
+// holds of it was read from its own log, which is gone by now.
+func TestASecondRestartInsideTheSecondDropsFromTheOneBeforeItAlone(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	rows := restarted(5)
+	ids, err := s.PutStreams(t.Context(), rows)
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0)), AtEnd: true},
+		Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+
+	middle, third := rows[1], rows[1]
+	middle.FinishedAt, third.ContainerID = second(5), "containerd://3"
+	_, err = s.PutStreams(t.Context(), inOrder(middle, third))
+	require.NoError(t, err)
+
+	assert.Equal(t, []Chunk{ended(chunk(halfPast(5, 0), halfPast(5, 0)))}, chunksOfStream(t, s, ids[0]))
+	assert.Empty(t, chunksOfStream(t, s, ids[1]))
+}
+
+// The pod's status says which instance came before, so one whose start is unknown is still
+// the one dropped from, and an older one keeps what the file holds of it.
+func TestAnUnknownStartHidesNoRestart(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	rows := restarted(5)
+	rows[1].StartedAt = 0
+	ids, err := s.PutStreams(t.Context(), rows)
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))},
+		Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+
+	middle, third := rows[1], rows[1]
+	middle.FinishedAt = second(5)
+	third.ContainerID, third.StartedAt = "containerd://3", second(5)
+	_, err = s.PutStreams(t.Context(), inOrder(middle, third))
+	require.NoError(t, err)
+
+	assert.Equal(t, []Pos{halfPast(5, 0)}, positions(t, s, ids[0]))
+	assert.Empty(t, positions(t, s, ids[1]))
+
+	// The start that comes late settles nothing again.
+	write(t, s, Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	middle.StartedAt = second(5)
+	_, err = s.PutStreams(t.Context(), inOrder(middle, third))
+	require.NoError(t, err)
+	assert.Equal(t, []Pos{halfPast(5, 0)}, positions(t, s, ids[1]))
+}
+
+// Nor does an older instance the file still holds hide one whose start is unknown.
+func TestAnOlderInstanceHidesNoRestart(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	older, rows := app(), restarted(5)
+	older.ContainerID, older.FinishedAt = "containerd://0", second(3)
+	rows[0].StartedAt = 0
+	ids, err := s.PutStreams(t.Context(), inOrder(older, rows[0]))
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[1], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+
+	_, err = s.PutStreams(t.Context(), rows)
+	require.NoError(t, err)
+
+	assert.Empty(t, positions(t, s, ids[1]))
+}
+
+// A finish a view of the previous instance alone brings settles the restart too.
+func TestAFinishFiledAloneSettlesTheRestart(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	rows := restarted(5)
+	rows[0].FinishedAt = 0
+	ids, err := s.PutStreams(t.Context(), rows)
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+
+	_, err = s.PutStreams(t.Context(), restarted(5)[:1])
+	require.NoError(t, err)
+
+	assert.Empty(t, positions(t, s, ids[0]))
+}
+
+// A time the first filing lacked settles the restart once a later one brings it, and
+// what a read brings back after that stays.
+func TestARestartIsSettledOnceItsTimesAreKnown(t *testing.T) {
+	t.Parallel()
+	for name, forget := range map[string]func(rows []Stream){
+		"the next one's start": func(rows []Stream) { rows[1].StartedAt = 0 },
+		"the last one's end":   func(rows []Stream) { rows[0].FinishedAt = 0 },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			rows := restarted(5)
+			forget(rows)
+			ids, err := s.PutStreams(t.Context(), rows)
+			require.NoError(t, err)
+			fill := Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))}
+			write(t, s, fill)
+
+			rows = restarted(5)
+			_, err = s.PutStreams(t.Context(), rows)
+			require.NoError(t, err)
+			assert.Empty(t, positions(t, s, ids[0]))
+
+			write(t, s, fill)
+			rows[0].NodeName, rows[1].NodeName = "node-b", "node-b"
+			_, err = s.PutStreams(t.Context(), rows)
+			require.NoError(t, err)
+			assert.Equal(t, []Pos{halfPast(5, 0)}, positions(t, s, ids[0]))
+		})
+	}
+}
+
+// The end of a stream's log is unproven too, when a read of the next instance's log
+// found no line past it.
+func TestARestartInsideTheFinishSecondClearsAtEnd(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(at(1, 0)), AtEnd: true})
+
+	_, err := s.PutStreams(t.Context(), restarted(5))
+	require.NoError(t, err)
+
+	assert.Equal(t, []Chunk{chunk(at(1, 0), at(1, 0))}, chunksOfStream(t, s, id))
+}
+
+// An instance that starts and finishes in the second the one before it finished in is
+// not that one's restart: what it wrote stays.
+func TestAnInstanceInsideOneSecondIsNotRestartedByTheOneBeforeIt(t *testing.T) {
+	t.Parallel()
+	for name, startedAt := range map[string]int64{"its start known": second(5), "its start unknown": 0} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			rows := restarted(5)
+			rows[0].StartedAt, rows[1].StartedAt, rows[1].FinishedAt = second(5), startedAt, second(5)
+			ids, err := s.PutStreams(t.Context(), rows)
+			require.NoError(t, err)
+			tail := openTail(t, s, ids[1], nil, true)
+
+			require.NoError(t, tail.Close(t.Context(), lines(halfPast(5, 0))))
+
+			assert.Equal(t, []Pos{halfPast(5, 0)}, positions(t, s, ids[1]))
+		})
+	}
+}
+
+// An instance started in a later second wrote nothing in the finish second, so every
+// line there is the stream's own.
+func TestARestartPastTheFinishSecondDropsNothing(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	id := streamOf(t, s)
+	write(t, s, Fill{Stream: id, Backend: "kubelet", Lines: lines(halfPast(5, 0)), AtEnd: true})
+
+	_, err := s.PutStreams(t.Context(), restarted(6))
+	require.NoError(t, err)
+
+	assert.Equal(t, []Chunk{ended(chunk(halfPast(5, 0), halfPast(5, 0)))}, chunksOfStream(t, s, id))
+}
+
+// Once the file holds the next instance, a fill reads the stream's own log, so what it
+// writes in the finish second stays, however often the two are filed again.
+func TestALineReadOnceTheRestartIsKnownStays(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ids, err := s.PutStreams(t.Context(), restarted(5))
+	require.NoError(t, err)
+
+	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0)), AtEnd: true})
+	moved := restarted(5)
+	moved[0].NodeName, moved[1].NodeName = "node-b", "node-b"
+	_, err = s.PutStreams(t.Context(), moved)
+	require.NoError(t, err)
+
+	assert.Equal(t, []Chunk{ended(chunk(halfPast(5, 0), halfPast(5, 0)))}, chunksOfStream(t, s, ids[0]))
+}
+
+// A filing whose drop the file refuses fails whole.
+func TestADropTheFileRefusesFailsTheFiling(t *testing.T) {
+	t.Parallel()
+	for name, breakFile := range map[string]func(t *testing.T, s *Store){
+		"the lines":  func(t *testing.T, s *Store) { refuse(t, s, "DELETE", "lines") },
+		"the at_end": func(t *testing.T, s *Store) { refuse(t, s, "UPDATE", "chunks") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newTestStore(t)
+			rows := restarted(5)
+			ids, err := s.PutStreams(t.Context(), rows[:1])
+			require.NoError(t, err)
+			write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(at(1, 0))},
+				Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+			breakFile(t, s)
+
+			_, err = s.PutStreams(t.Context(), rows)
+
+			assert.ErrorContains(t, err, "refused")
+			assert.Equal(t, []Pos{at(1, 0), halfPast(5, 0)}, positions(t, s, ids[0]))
+		})
+	}
+}
+
+// So does one that learns only then when the instance finished.
+func TestADropTheFileRefusesFailsTheFilingOfALateFinish(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	rows := restarted(5)
+	rows[0].FinishedAt = 0
+	ids, err := s.PutStreams(t.Context(), rows)
+	require.NoError(t, err)
+	write(t, s, Fill{Stream: ids[0], Backend: "kubelet", Lines: lines(halfPast(5, 0))})
+	refuse(t, s, "DELETE", "lines")
+
+	_, err = s.PutStreams(t.Context(), restarted(5))
+
+	assert.ErrorContains(t, err, "refused")
+	assert.Equal(t, []Pos{halfPast(5, 0)}, positions(t, s, ids[0]))
 }
