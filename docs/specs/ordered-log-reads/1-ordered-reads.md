@@ -236,6 +236,12 @@ Every tail works this way, wherever it starts:
 
 Nothing in the frames marks where catching up ends.
 
+**A tail's grep applies to every line, while catching up too.** A page shows its extra lines
+whatever the grep says. A tail does not: it sends only lines that match. Example: a tail with a
+grep for `error` opens from a cursor whose page had 2 extra lines. The old lines it sends are the
+ones that match `error`, and no others. `TestATailGrepsTheCursorsPadding` checks this today, and
+must pass through the new catching-up path.
+
 In the code, catching up is the page engine run over the tail's start cursor with its end at the
 open time, and the live part opens its readers from the last page's positions, the same way a
 tail opens from a caller's cursor today.
@@ -395,8 +401,8 @@ Built in this order. Each is one PR into `wip/ordered-log-reads`.
    `unreadStreams`, `everyStreamFailed`, the cut at `streamFill.shortErr`. A view the user may
    read none of becomes `unauthorized`. Extend `TestPagesJoinWithoutLossOrRepeat` to fail random
    containers on random pages and to check that every page is in order. Status: Planned.
-5. **Send a tail's old lines in time order.** The open time, catching up over pages, and the
-   live readers' start from the last page's positions. Status: Planned.
+5. **Send a tail's old lines in time order.** The open time, catching up over pages, the grep on
+   every line, and the live readers' start from the last page's positions. Status: Planned.
 6. **Give a live tail's retries a limit.** The notice once per outage, when a try has worked,
    the two-minute clock, both fields on `Service`, the `Ended` frame when the clock runs out.
    Status: Planned.
@@ -479,24 +485,26 @@ All use `web-1` (10:00:00, 10:00:05) and `web-2` (10:00:03, 10:00:12).
     one notice and ends when the two minutes are up.
 28. A try to `web-1` connects five seconds before the two minutes are up and stays open. The tail
     does not end.
-29. `web-1` is quiet, fails, and connects again without writing a line. Ten seconds later it has
+29. A try to `web-1` connects five seconds before the two minutes are up, and breaks three seconds
+    after them with no line. The tail ends at once with `Ended`, `read-failed`, naming `web-1`.
+30. `web-1` is quiet, fails, and connects again without writing a line. Ten seconds later it has
     recovered. An hour later it fails again, and the tail sends a second notice.
-30. `web-1` restarts while the tail waits between tries, and its old run cannot be read. 30
+31. `web-1` restarts while the tail waits between tries, and its old run cannot be read. 30
     seconds later the tail gives up the old run, sends a notice, and sends the new run's lines
     with the hole marked. It does not end.
-31. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
+32. `web-1` answers 403 during a tail. The tail sends a notice that names `web-1` and goes on with
     `web-2`.
-32. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
-33. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
-34. A tail opened with `Seen` and no start is refused, as today.
+33. `web-1`'s pod is deleted during a tail. The tail goes on with `web-2`.
+34. `web-1`'s quiet connection is closed with no error. The tail goes on, with no notice.
+35. A tail opened with `Seen` and no start is refused, as today.
 
 **The viewer**
 
-35. The wire sends `Ended` with `read-failed`. The adapter passes the code on, the view stops
+36. The wire sends `Ended` with `read-failed`. The adapter passes the code on, the view stops
     following, and its ended state is not set.
-36. The user then scrolls to the bottom. The view reads a page, follows again, and the message is
+37. The user then scrolls to the bottom. The view reads a page, follows again, and the message is
     gone.
-37. The wire sends `Ended` with any other code. The follow ends, as today.
+38. The wire sends `Ended` with any other code. The follow ends, as today.
 
 ## Not in scope
 

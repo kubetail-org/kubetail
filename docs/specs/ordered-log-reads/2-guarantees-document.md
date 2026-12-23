@@ -111,7 +111,7 @@ and no others:
 | A page is complete: every line Kubetail can read between its first and last line is on it | A second with more than 1 MiB of log is cut, and a notice says so |
 | Paging one way repeats no line and skips none that Kubetail can read | A hole in the log itself is marked on the line after it. A container that restarts within one second can show a line under both runs in an open tail |
 | A cursor never expires | A cursor Kubetail did not write is refused |
-| A failed container is tried again, then is an error that names it | Three tries for a page, two minutes for a tail. A page whose read limits run out stops early when it has a safe place to stop, and is an error when it has none |
+| A failed container is tried again, then is an error that names it | Three tries for a page. Two minutes of tries for a tail, which can end up to 10 seconds later when a try is connected as the two minutes run out. A page whose read limits run out stops early when it has a safe place to stop, and is an error when it has none |
 | A container that comes back inside a tail's two minutes loses no line | Not when it restarted while it was failing: its old run is given up after 30 seconds, and the hole is marked |
 | A page that fails moves nothing: ask again with the same request | — |
 | A deleted pod, or a container not started yet, stops nothing | Lines of a deleted pod are no longer shown |
