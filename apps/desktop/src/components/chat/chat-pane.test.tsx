@@ -126,11 +126,11 @@ vi.mock('@/components/chat/chat-composer', async () => {
       onShowWaiting?: () => void;
       onSwitchSandbox?: (patch: { enabled: boolean }) => void;
       onSwitchPermissionMode?: (mode: 'ReadOnly') => void;
-      onRetrySandbox?: () => void;
+      sandboxState: { retry: () => void };
       onRetrySandboxDefault?: () => void;
     }) => {
       const { chatID, mode, clusterID, onShowWaiting, onSwitchSandbox, onSwitchPermissionMode } = props;
-      const { onRetrySandbox, onRetrySandboxDefault } = props;
+      const { sandboxState, onRetrySandboxDefault } = props;
       const { draft, setDraft, askAgain } = useChatOutbox(mode, chatID, clusterID);
       const ask = () => askAgain('hi', { model: { providerID: 'fake', id: 'fake' }, effort: 'high' }, 'f1');
       return (
@@ -157,11 +157,9 @@ vi.mock('@/components/chat/chat-composer', async () => {
               make it read-only
             </button>
           )}
-          {onRetrySandbox && (
-            <button type="button" onClick={onRetrySandbox}>
-              read the sandbox again
-            </button>
-          )}
+          <button type="button" onClick={sandboxState.retry}>
+            read the sandbox again
+          </button>
           {onRetrySandboxDefault && (
             <button type="button" onClick={onRetrySandboxDefault}>
               read the default again
@@ -366,9 +364,7 @@ describe('NewChatPane', () => {
     renderPanes().fresh();
 
     expect(props('composer')).toMatchObject({
-      sandboxAvailable: true,
-      fullNetworkAvailable: false,
-      fullNetworkReason: 'pasta not found',
+      sandboxState: { available: true, fullNetworkAvailable: false, fullNetworkReason: 'pasta not found' },
     });
   });
 });
@@ -378,7 +374,7 @@ describe('NewChatPane, the sandbox default', () => {
     useActiveClusterMock.mockReturnValue({ clusterID: '1', known: true, phase: 'reconnecting' });
     useSandboxMock.mockReturnValue({ available: undefined, failed: true, retry: sandboxRetry });
     renderPanes().fresh();
-    expect(props('composer')).toMatchObject({ sandboxReadFailed: true });
+    expect(props('composer')).toMatchObject({ sandboxState: { failed: true } });
     expect(sandboxRetry).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'read the sandbox again' }));
     expect(sandboxRetry).toHaveBeenCalledOnce();
@@ -492,9 +488,7 @@ describe('ChatPane', () => {
     const panes = renderPanes();
     panes.open('c1', { chats: [chat('c1', '1', 'Manual', { enabled: false, capabilities: capabilitiesOf(true) })] });
     expect(props('composer')).toMatchObject({
-      sandboxAvailable: true,
-      fullNetworkAvailable: true,
-      fullNetworkReason: '',
+      sandboxState: { available: true, fullNetworkAvailable: true, fullNetworkReason: '' },
       sandbox: { enabled: false, capabilities: capabilitiesOf(true) },
       sandboxPending: false,
     });
@@ -521,7 +515,7 @@ describe('ChatPane', () => {
 
     useSandboxMock.mockReturnValue({ available: undefined, failed: false, retry: sandboxRetry });
     panes.open('c1', { chats: [chat('c1')] });
-    expect(props('composer').sandboxAvailable).toBeUndefined();
+    expect(props('composer').sandboxState.available).toBeUndefined();
     expect(props('transcript').sandboxAvailable).toBeUndefined();
   });
 

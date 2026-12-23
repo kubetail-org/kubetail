@@ -17,7 +17,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SandboxCloudAccess } from '@/lib/sandbox-cloud-access';
-import { capabilitiesOf } from '@/test-utils';
+import { capabilitiesOf, sandboxStateOf } from '@/test-utils';
 
 const { cloud } = vi.hoisted(() => ({ cloud: { current: {} as SandboxCloudAccess } }));
 vi.mock('@/lib/sandbox-cloud-access', () => ({ useSandboxCloudAccess: () => cloud.current }));
@@ -31,7 +31,7 @@ const networkSwitch = () => screen.findByRole('switch', { name: "Give this chat'
 const row = (control: HTMLElement) => control.parentElement!.parentElement!;
 const onSwitch = vi.fn();
 const onOpenSettings = vi.fn();
-const props = { fullNetworkAvailable: true, fullNetworkReason: '', locked: false, onSwitch, onOpenSettings };
+const props = { sandboxState: sandboxStateOf({ fullNetworkAvailable: true }), locked: false, onSwitch, onOpenSettings };
 
 const IN = { enabled: true, capabilities: capabilitiesOf(false) };
 const IN_WITH_NETWORK = { enabled: true, capabilities: capabilitiesOf(true) };
@@ -94,7 +94,7 @@ describe('SandboxPopover', () => {
     ],
   ] as const)('says a chat is %s', async (_, sandbox, fullNetworkAvailable, icon, label, tooltip, name) => {
     const user = userEvent.setup();
-    render(<SandboxPopover {...props} sandbox={sandbox} fullNetworkAvailable={fullNetworkAvailable} />);
+    render(<SandboxPopover {...props} sandbox={sandbox} sandboxState={sandboxStateOf({ fullNetworkAvailable })} />);
     expect(trigger()).toHaveTextContent(new RegExp(`^${label}$`));
     expect(trigger()).toHaveAccessibleName(name);
     const drawn = ['lock', 'globe', 'triangle-alert'].filter((i) => trigger().querySelector(`.lucide-${i}`));
@@ -224,7 +224,10 @@ describe('SandboxPopover', () => {
 
   it('says why network is unavailable, which a stored on can still leave', async () => {
     const user = userEvent.setup();
-    const unavailable = { ...props, fullNetworkAvailable: false, fullNetworkReason: 'pasta not found' };
+    const unavailable = {
+      ...props,
+      sandboxState: sandboxStateOf({ fullNetworkAvailable: false, fullNetworkReason: 'pasta not found' }),
+    };
     const view = render(<SandboxPopover {...unavailable} sandbox={IN} />);
     await user.click(trigger());
     expect(await networkSwitch()).toHaveAttribute('aria-disabled', 'true');

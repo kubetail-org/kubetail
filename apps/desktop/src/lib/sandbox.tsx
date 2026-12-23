@@ -39,7 +39,7 @@ const SandboxStateGetDocument = graphql(`
  * `failed` is that failure, and `retry` the only way back, since a query re-runs
  * for nobody.
  */
-export type Sandbox = {
+export type SandboxState = {
   available: boolean | undefined;
   reason: string;
   fullNetworkAvailable: boolean | undefined;
@@ -48,7 +48,7 @@ export type Sandbox = {
   retry: () => void;
 };
 
-export function useSandbox(): Sandbox {
+export function useSandbox(): SandboxState {
   const [{ data, error, fetching }, reexecute] = useQuery({ query: SandboxStateGetDocument });
   const available = data?.sandboxStateGet.available;
   const reason = data?.sandboxStateGet.reason ?? '';
