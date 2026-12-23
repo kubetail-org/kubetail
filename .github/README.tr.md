@@ -372,7 +372,7 @@ Derleme tamamlandığında çalıştırılabilir dosyayı yerel `bin/` dizininde
 
 ### Dashboard
 
-Kubetail Dashboard sunucusunun üretim ortamı dağıtımına yönelik bir docker görüntüsü (image) oluşturmak için aşağıdaki komutu çalıştırın:
+Kubetail Dashboard sunucusunun üretim ortamı dağıtımına yönelik bir docker görüntüsü oluşturmak için aşağıdaki komutu çalıştırın:
 
 ```console
 docker build -f dashboard/Dockerfile -t kubetail-dashboard:latest .
@@ -380,7 +380,7 @@ docker build -f dashboard/Dockerfile -t kubetail-dashboard:latest .
 
 ### Cluster API
 
-Kubetail Cluster API sunucusunun üretim ortamı dağıtımına yönelik bir docker görüntüsü (image) oluşturmak için aşağıdaki komutu çalıştırın:
+Kubetail Cluster API sunucusunun üretim ortamı dağıtımına yönelik bir docker görüntüsü oluşturmak için aşağıdaki komutu çalıştırın:
 
 ```console
 docker build -f cluster/api/Dockerfile -t kubetail-cluster-api:latest .
@@ -388,7 +388,7 @@ docker build -f cluster/api/Dockerfile -t kubetail-cluster-api:latest .
 
 ### Cluster Agent
 
-Kubetail Cluster Agent'ın üretim ortamı dağıtımına yönelik bir docker görüntüsü (image) oluşturmak için aşağıdaki komutu çalıştırın:
+Kubetail Cluster Agent'ın üretim ortamı dağıtımına yönelik bir docker görüntüsü oluşturmak için aşağıdaki komutu çalıştırın:
 
 ```console
 docker build -f cluster/agent/Dockerfile -t kubetail-cluster-agent:latest .
