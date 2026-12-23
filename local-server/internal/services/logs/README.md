@@ -84,8 +84,8 @@ as `cursor-invalid`.
    or past it is padding.
 3. Padding by span widens a bound by that much time. Padding by count is a number of lines past
    the bound, which the pages share: as pages move away from the bound they deliver up to that
-   many, and no more. A page that fills the count while a container is still unread sets `Next`,
-   which reads that container's lines in the range and no more padding.
+   many, and no more. A page that fills the count while a container is still unread sets `Next`
+   (`Prev` going older), which reads that container's lines in the range and no more padding.
 4. With an open `Since` there is no padding before it, and the first page says so
    (`empty-padding`). With an open `Until`, padding after it is measured from the first page's
    clock.
@@ -118,13 +118,16 @@ as `cursor-invalid`.
     page. Each container resumes from its own last line, so a container whose clock runs behind
     loses nothing.
 14. A container that fails to read on one page is skipped and named in a notice. The page is
-    still served. That container resumes where it stopped on the next `Next`. One whose read fails
-    part way is named too, and the page is cut at its last line read: other containers'
-    lines past it wait for the next page, which reads on from there. A container whose
-    pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
-    notice names it. A previous run whose log cannot be read is always named, unless it finished before
-    the page's start: the page serves what the file holds of it. Once a page goes on with the current run past one skipped on a failure that may
-    pass, the pages after it do not read it: read the view again for its lines.
+    still served. That container resumes where it stopped on the next `Next` or `Prev`, so its
+    lines can arrive after farther ones of other containers. When a first page sets `Follow`,
+    `Follow` reads the container's lines newer than the page, and `Prev` the rest. One whose
+    read fails part way is named too, and the page is cut at its last line read: other
+    containers' lines past it wait for the next page, which reads on from there. A container
+    whose pod is gone (the API server answers NotFound for the pod) is finished, not skipped: no
+    notice names it. A previous run whose log cannot be read is always named, unless it finished
+    before the page's start: the page serves what the file holds of it. Once a newer page goes
+    on with the current run past one skipped on a failure that may pass, the pages after it do
+    not read it: read the view again for its lines.
 15. The scope is resolved again on every page. A scope that is now refused keeps the refusal's
     code. A pod deleted or a run replaced since the last page gives no more lines, and a cursor
     whose last line is of one goes on with the runs in scope now.

@@ -116,7 +116,9 @@ owns the log store and is the cluster service's `CacheFileOwner`.
   of a secret.
 - **A page cursor holds everything a continuation needs and nothing of the file**: deflated,
   versioned JSON in base64url, never expiring. The service keeps nothing. Going newer, each stream
-  goes on from its own last line passed (`edges`); going older, one position is exact.
+  goes on from its own last line passed (`edges`); going older, all go on from one position, but for
+  a run the pages have yet to catch up (`unread`). →
+  [ADR](../../../docs/adr/2026-12-23-keep-a-skipped-runs-place-on-an-older-cursor.md).
 - **A source reads each container's previous and current instances of the pods the mirror holds,
   and nothing else the file has**: an older instance or a deleted pod can have a hole nobody could
   see. A cursor's entries position streams and add none. **A previous log that cannot be read is always

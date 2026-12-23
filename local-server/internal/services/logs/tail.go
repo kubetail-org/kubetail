@@ -948,7 +948,7 @@ func (f *cursorTail) admit(ctx context.Context, streams []stream) error {
 		c := f.want(podContainer{st.gen.uid, st.key.ContainerName})
 		rd := c.reader(st.gen.instance)
 		if rd == nil {
-			rd = &instanceReader{st: st, row: rows[i].ID, wm: f.start.keyFor(pageStream{row: rows[i]}), begun: f.start.holds(st.run())}
+			rd = &instanceReader{st: st, row: rows[i].ID, wm: f.start.keyFor(pageStream{row: rows[i]}.run()), begun: f.start.holds(st.run())}
 			// A finish time has whole seconds.
 			finishedBefore := st.finishedAt != 0 && st.finishedAt+int64(time.Second) <= rd.wm.TS
 			if finishedBefore && st.optional() {

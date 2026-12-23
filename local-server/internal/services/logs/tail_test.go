@@ -119,7 +119,7 @@ func TestTailIsRefusedBeforeItOpens(t *testing.T) {
 }
 
 // keyIn is where the start cursor c seeds pod's app stream.
-func keyIn(c pageCursor, pod string) logstore.Pos { return c.keyFor(psOf(pod, "app")) }
+func keyIn(c pageCursor, pod string) logstore.Pos { return c.keyFor(psOf(pod, "app").run()) }
 
 // fromMoment and pastLine are an app stream's key from the moment d past 10:00,
 // and past its first line there.
