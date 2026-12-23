@@ -1,14 +1,10 @@
 # Give each chat its own settings, and each run the ones it started with
 
-This sequence covers [issue #2723](https://github.com/kubetail-org/kubetail/issues/2723). Each step is one implementation PR into `wip/live-chat-settings`, built after the step before it has landed there.
+This sequence covers [issue #2723](https://github.com/kubetail-org/kubetail/issues/2723). Each step was one implementation PR into `wip/live-chat-settings`.
 
 The draft PR from `wip/live-chat-settings` into `main` shows the integrated change, is where the integrated review happens, and lands the sequence.
 
-Steps 1 to 6 have landed on the branch.
-
-| Step | Spec | Builds |
-| --- | --- | --- |
-| 7 | [Cloud platforms and defaults](7-cloud-platforms-and-defaults.md) | Each cloud platform as a capability of the sandbox record, and every capability starting at its scope's default |
+Every step has landed on the branch.
 
 **The sequence ignores migration.** The app has no real users yet, so `0001_init.sql` changes in place, and no step converts or reads data in an older shape.
 
