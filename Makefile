@@ -102,6 +102,9 @@ check-ci-full:
 	@if [ "$(CI)" = true ] && [ "$(FULL)" != 1 ]; then \
 		echo "in CI, pass FULL=1: a scoped vet-, test- or cover- run checks next to nothing" >&2; exit 1; \
 	fi
+	@if [ "$(CI)" = true ] && [ -n "$(TARGETED)" ]; then \
+		echo "in CI, unset RUN and PKG: they run the named tests alone, whatever FULL is" >&2; exit 1; \
+	fi
 
 # RUN=<regexp> and PKG=<package pattern> have a Go area's test target run those
 # tests alone, through scripts/test-go.sh, whatever FULL is. Each is taken as typed,

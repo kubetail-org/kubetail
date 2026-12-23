@@ -161,3 +161,13 @@ EOF
     grep -qF -- '-run ^TestA$|^TestB$ ./p (in ' "$GO_LOG"
   done
 }
+
+@test "make refuses RUN or PKG in CI, where they would cut the full run short" {
+  command -v make >/dev/null || skip "needs make"
+  for sel in RUN=TestA PKG=./p; do
+    CI=true FULL=1 MAKEFLAGS='' run make -C "$root" test-cli "$sel"
+    [ "$status" -ne 0 ]
+    [[ "$output" == *"in CI, unset RUN and PKG"* ]]
+    [ ! -s "$GO_LOG" ]
+  done
+}
